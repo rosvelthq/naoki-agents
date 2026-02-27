@@ -1,0 +1,17 @@
+module codara/presentation
+
+go 1.25.1
+
+require (
+	codara/adapters/anthropic v0.0.0
+	codara/adapters/gemini    v0.0.0
+	codara/adapters/system     v0.0.0
+	codara/core                v0.0.0
+)
+
+replace (
+	codara/adapters/anthropic => ../adapters/anthropic
+	codara/adapters/gemini    => ../adapters/gemini
+	codara/adapters/system     => ../adapters/system
+	codara/core                => ../core
+)

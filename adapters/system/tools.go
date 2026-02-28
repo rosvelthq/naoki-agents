@@ -1,5 +1,5 @@
 package system
-
+/* 
 import (
 	"fmt"
 	"os"
@@ -8,6 +8,9 @@ import (
 
 	"codara/core"
 )
+
+// Deprecated: Use NewRegistry(), Registry.Execute(core.ToolCall), and the tools in fs.go/shell.go
+// instead. This file is kept for backward compatibility only.
 
 // ReadFile reads a file and returns its contents or an error string.
 func ReadFile(path string) string {
@@ -53,3 +56,4 @@ func ExecuteTool(a *core.Action) string {
 		return fmt.Sprintf("unknown action: %s", a.Action)
 	}
 }
+ */

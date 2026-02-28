@@ -12,18 +12,14 @@ import (
 	"codara/core"
 )
 
-const systemPrompt = `You are an autonomous coding agent. You have access to the following tools:
-
-- read_file: read a file. Respond with JSON: {"action": "read_file", "path": "<path>"}
-- write_file: write content to a file. Respond with JSON: {"action": "write_file", "path": "<path>", "content": "<content>"}
-- run_command: run a shell command. Respond with JSON: {"action": "run_command", "command": "<command>"}
-- done: when the task is complete. Respond with JSON: {"action": "done"}
+const systemPromptPrefix = `You are an autonomous coding agent. You have access to the following tools.
 
 Rules:
 - Respond ONLY with a single JSON object for the next action. No explanation before or after.
 - One action per message. Repeat step-by-step until the task is done.
-- For write_file, "content" must be the full file content (you can use \n for newlines).
-- When finished, respond with {"action": "done"}.`
+- Use the "tool" and "params" format shown below.
+- When finished, respond with {"tool": "done", "params": {"summary": "<what you accomplished>"}}
+`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -32,6 +28,9 @@ func main() {
 		os.Exit(1)
 	}
 	task := strings.Join(os.Args[1:], " ")
+
+	registry := system.NewRegistry()
+	systemPrompt := systemPromptPrefix + "\n" + registry.SystemPrompt()
 
 	ctx := core.NewContextManager(systemPrompt, task)
 	llm := strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM")))
@@ -59,19 +58,19 @@ func main() {
 		ctx.AddAssistant(response)
 		fmt.Println("[assistant]", response)
 
-		action, err := core.ParseAction(response)
+		call, err := core.ParseToolCall(response)
 		if err != nil {
-			ctx.AddUser(fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON action only.", err))
+			ctx.AddUser(fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON object with \"tool\" and \"params\" only.", err))
 			continue
 		}
 
-		if action.Action == "done" || action.Done {
+		if call.Tool == "done" {
 			fmt.Println("Agent finished.")
 			break
 		}
 
-		result := system.ExecuteTool(action)
-		fmt.Println("[tool result]", result)
-		ctx.AddUser(fmt.Sprintf("Tool result:\n%s", result))
+		result := registry.Execute(*call)
+		fmt.Println("[tool result]", result.Output)
+		ctx.AddUser(fmt.Sprintf("Tool result (%s): %s", result.Tool, result.Output))
 	}
 }

@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// Deprecated: Use ToolCall, ToolResult, and ParseToolCall in core/tools.go with
+// adapters/system.Registry instead. Action-based dispatch is replaced by the tool registry.
+
 // Action represents a single tool call from the model.
 type Action struct {
 	Action  string `json:"action"`

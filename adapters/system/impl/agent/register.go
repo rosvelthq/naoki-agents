@@ -1,4 +1,4 @@
-package impl
+package agent
 
 import (
 	"codara/core/domain"
@@ -16,8 +16,6 @@ func RegisterAgent(r ports.ToolRegistry) {
 				{Name: "summary", Type: "string", Description: "What was done and any follow-up notes.", Required: true},
 			},
 		},
-		Execute: func(p map[string]interface{}) domain.ToolResult {
-			return domain.Ok("done", "%s", domain.PStr(p, "summary"))
-		},
+		Execute: done,
 	})
 }

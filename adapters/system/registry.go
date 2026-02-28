@@ -5,34 +5,41 @@ import (
 	"sort"
 	"strings"
 
-	"codara/adapters/system/tools"
-	"codara/core"
+	"codara/adapters/system/impl"
+	"codara/core/domain"
+	"codara/core/ports"
 )
 
-// Registry holds named tools and dispatches by name.
+// Ensure Registry implements the tool ports.
+var (
+	_ ports.ToolRegistry = (*Registry)(nil)
+	_ ports.ToolExecutor = (*Registry)(nil)
+)
+
+// Registry holds named tools and dispatches by name (implements ports.ToolRegistry).
 type Registry struct {
-	tools map[string]*core.Tool
+	tools map[string]*domain.Tool
 }
 
-// NewRegistry creates a registry and registers all built-in tools from adapters/system/tools.
+// NewRegistry creates a registry and registers all built-in tools from adapters/system/impl.
 func NewRegistry() *Registry {
-	r := &Registry{tools: make(map[string]*core.Tool)}
-	tools.RegisterFilesystem(r)
-	tools.RegisterShell(r)
-	tools.RegisterAgent(r)
+	r := &Registry{tools: make(map[string]*domain.Tool)}
+	impl.RegisterFilesystem(r)
+	impl.RegisterShell(r)
+	impl.RegisterAgent(r)
 	return r
 }
 
-// Register adds a tool to the registry (implements core.ToolRegistry).
-func (r *Registry) Register(t core.Tool) {
+// Register adds a tool to the registry (implements ports.ToolRegistry).
+func (r *Registry) Register(t domain.Tool) {
 	r.tools[t.Spec.Name] = &t
 }
 
 // Execute runs the tool for the given call and returns the result.
-func (r *Registry) Execute(call core.ToolCall) core.ToolResult {
+func (r *Registry) Execute(call domain.ToolCall) domain.ToolResult {
 	t, ok := r.tools[call.Tool]
 	if !ok {
-		return core.ToolResult{
+		return domain.ToolResult{
 			Tool:    call.Tool,
 			Success: false,
 			Output:  fmt.Sprintf("unknown tool %q — respond with a valid tool name and params", call.Tool),
@@ -42,8 +49,8 @@ func (r *Registry) Execute(call core.ToolCall) core.ToolResult {
 }
 
 // Specs returns all tool specs, sorted by category then name.
-func (r *Registry) Specs() []core.ToolSpec {
-	out := make([]core.ToolSpec, 0, len(r.tools))
+func (r *Registry) Specs() []domain.ToolSpec {
+	out := make([]domain.ToolSpec, 0, len(r.tools))
 	for _, t := range r.tools {
 		out = append(out, t.Spec)
 	}
@@ -59,7 +66,7 @@ func (r *Registry) Specs() []core.ToolSpec {
 // SystemPrompt returns markdown documentation for all tools, for use in the agent system prompt.
 func (r *Registry) SystemPrompt() string {
 	specs := r.Specs()
-	grouped := make(map[string][]core.ToolSpec)
+	grouped := make(map[string][]domain.ToolSpec)
 	seenCat := make(map[string]bool)
 	var categories []string
 	for _, s := range specs {

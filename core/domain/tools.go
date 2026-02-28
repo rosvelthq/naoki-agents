@@ -1,4 +1,4 @@
-package core
+package domain
 
 import (
 	"encoding/json"
@@ -43,11 +43,6 @@ type ToolFunc func(params map[string]interface{}) ToolResult
 type Tool struct {
 	Spec    ToolSpec
 	Execute ToolFunc
-}
-
-// ToolRegistry is the interface for registering tools (used by adapters/system/tools).
-type ToolRegistry interface {
-	Register(t Tool)
 }
 
 // ParseToolCall extracts a ToolCall from the model's raw text response.

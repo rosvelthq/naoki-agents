@@ -9,8 +9,12 @@ import (
 	"os"
 	"strings"
 
-	"codara/core"
+	"codara/core/domain"
+	"codara/core/ports"
 )
+
+// Ensure Client implements the CompletionPort.
+var _ ports.CompletionPort = (*Client)(nil)
 
 const (
 	anthropicURL = "https://api.anthropic.com/v1/messages"
@@ -19,23 +23,30 @@ const (
 	maxTokens    = 4096
 )
 
-// Call sends the current context to Claude and returns the assistant text.
-func Call(ctx *core.ContextManager) (string, error) {
-	apiKey := os.Getenv("ANTHROPIC_API_KEY")
-	if apiKey == "" {
+// Client is the Anthropic adapter implementing ports.CompletionPort.
+type Client struct {
+	apiKey string
+}
+
+// New returns an Anthropic completion adapter.
+func New() *Client {
+	return &Client{apiKey: os.Getenv("ANTHROPIC_API_KEY")}
+}
+
+// Complete sends the context to Claude and returns the assistant text (implements ports.CompletionPort).
+func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
+	if c.apiKey == "" {
 		return "", fmt.Errorf("ANTHROPIC_API_KEY not set")
 	}
-
 	body, err := ctx.BuildRequestBody(model, maxTokens)
 	if err != nil {
 		return "", err
 	}
-
 	req, err := http.NewRequest(http.MethodPost, anthropicURL, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("x-api-key", apiKey)
+	req.Header.Set("x-api-key", c.apiKey)
 	req.Header.Set("anthropic-version", apiVersion)
 	req.Header.Set("content-type", "application/json")
 
@@ -66,4 +77,9 @@ func Call(ctx *core.ContextManager) (string, error) {
 		}
 	}
 	return text.String(), nil
+}
+
+// Call sends the current context to Claude and returns the assistant text (convenience; uses default client).
+func Call(ctx *domain.ContextManager) (string, error) {
+	return New().Complete(ctx)
 }

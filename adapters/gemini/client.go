@@ -9,22 +9,25 @@ import (
 	"os"
 	"strings"
 
-	"codara/core"
+	"codara/core/domain"
+	"codara/core/ports"
 )
 
-// Default free-tier model; override with GEMINI_MODEL if your project has quota for another model.
+// Ensure Client implements the CompletionPort.
+var _ ports.CompletionPort = (*Client)(nil)
+
 const (
-	baseURL   = "https://generativelanguage.googleapis.com/v1beta"
-	defaultModel = "gemini-3-flash-preview" // widely available free tier in Google AI Studio
-	maxTokens = 4096
-	apiKeyEnv = "GEMINI_API_KEY"
-	modelEnv  = "GEMINI_MODEL"
+	baseURL       = "https://generativelanguage.googleapis.com/v1beta"
+	defaultModel  = "gemini-3-flash-preview"
+	maxTokens     = 4096
+	apiKeyEnv     = "GEMINI_API_KEY"
+	modelEnv      = "GEMINI_MODEL"
 )
 
 // geminiContent is one turn in the conversation.
 type geminiContent struct {
-	Role  string       `json:"role"` // "user" or "model"
-	Parts []geminiPart  `json:"parts"`
+	Role  string      `json:"role"` // "user" or "model"
+	Parts []geminiPart `json:"parts"`
 }
 
 type geminiPart struct {
@@ -32,7 +35,7 @@ type geminiPart struct {
 }
 
 type geminiRequest struct {
-	Contents         []geminiContent  `json:"contents"`
+	Contents          []geminiContent `json:"contents"`
 	SystemInstruction *struct {
 		Parts []geminiPart `json:"parts"`
 	} `json:"systemInstruction,omitempty"`
@@ -51,20 +54,29 @@ type geminiResponse struct {
 	} `json:"candidates"`
 }
 
-func modelName() string {
-	if m := strings.TrimSpace(os.Getenv(modelEnv)); m != "" {
-		return m
-	}
-	return defaultModel
+// Client is the Gemini adapter implementing ports.CompletionPort.
+type Client struct {
+	apiKey string
+	model  string
 }
 
-// Call sends the current context to Gemini and returns the model text.
-func Call(ctx *core.ContextManager) (string, error) {
-	apiKey := os.Getenv(apiKeyEnv)
-	if apiKey == "" {
+// New returns a Gemini completion adapter.
+func New() *Client {
+	model := strings.TrimSpace(os.Getenv(modelEnv))
+	if model == "" {
+		model = defaultModel
+	}
+	return &Client{
+		apiKey: os.Getenv(apiKeyEnv),
+		model:  model,
+	}
+}
+
+// Complete sends the context to Gemini and returns the model text (implements ports.CompletionPort).
+func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
+	if c.apiKey == "" {
 		return "", fmt.Errorf("%s not set", apiKeyEnv)
 	}
-
 	contents := buildContents(ctx)
 	body := geminiRequest{
 		Contents: contents,
@@ -77,15 +89,13 @@ func Call(ctx *core.ContextManager) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	model := modelName()
-	url := baseURL + "/models/" + model + ":generateContent"
+	url := baseURL + "/models/" + c.model + ":generateContent"
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", apiKey)
+	req.Header.Set("x-goog-api-key", c.apiKey)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -112,7 +122,7 @@ func Call(ctx *core.ContextManager) (string, error) {
 	return text.String(), nil
 }
 
-func buildContents(ctx *core.ContextManager) []geminiContent {
+func buildContents(ctx *domain.ContextManager) []geminiContent {
 	msgs := ctx.Messages()
 	out := make([]geminiContent, 0, len(msgs))
 	for _, m := range msgs {
@@ -126,4 +136,9 @@ func buildContents(ctx *core.ContextManager) []geminiContent {
 		})
 	}
 	return out
+}
+
+// Call sends the current context to Gemini and returns the model text (convenience; uses default client).
+func Call(ctx *domain.ContextManager) (string, error) {
+	return New().Complete(ctx)
 }

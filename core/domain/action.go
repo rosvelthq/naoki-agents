@@ -1,4 +1,4 @@
-package core
+package domain
 
 import (
 	"encoding/json"
@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Deprecated: Use ToolCall, ToolResult, and ParseToolCall in core/tools.go with
+// Deprecated: Use ToolCall, ToolResult, and ParseToolCall in domain with
 // adapters/system.Registry instead. Action-based dispatch is replaced by the tool registry.
 
 // Action represents a single tool call from the model.

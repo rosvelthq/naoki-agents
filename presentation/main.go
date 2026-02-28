@@ -1,4 +1,4 @@
-// POC: Autonomous coding agent — agent loop wired with core, LLM adapter (Anthropic or Gemini), system tools.
+// POC: Autonomous coding agent — agent loop wired with core (domain + ports), LLM adapter (Anthropic or Gemini), system tools.
 package main
 
 import (
@@ -9,7 +9,8 @@ import (
 	"codara/adapters/anthropic"
 	"codara/adapters/gemini"
 	"codara/adapters/system"
-	"codara/core"
+	"codara/core/domain"
+	"codara/core/ports"
 )
 
 const systemPromptPrefix = `You are an autonomous coding agent. You have access to the following tools.
@@ -29,27 +30,26 @@ func main() {
 	}
 	task := strings.Join(os.Args[1:], " ")
 
+	// Wire adapters to ports
 	registry := system.NewRegistry()
-	systemPrompt := systemPromptPrefix + "\n" + registry.SystemPrompt()
-
-	ctx := core.NewContextManager(systemPrompt, task)
-	llm := strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM")))
-	if llm == "" {
-		llm = "anthropic"
+	var executor ports.ToolExecutor = registry
+	var llm ports.CompletionPort
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM"))) {
+	case "gemini":
+		llm = gemini.New()
+	default:
+		llm = anthropic.New()
 	}
+
+	systemPrompt := systemPromptPrefix + "\n" + registry.SystemPrompt()
+	ctx := domain.NewContextManager(systemPrompt, task)
+
 	fmt.Println("Task:", task)
-	fmt.Println("LLM:", llm)
+	fmt.Println("LLM:", llmEnv())
 	fmt.Println("---")
 
 	for {
-		var response string
-		var err error
-		switch llm {
-		case "gemini":
-			response, err = gemini.Call(ctx)
-		default:
-			response, err = anthropic.Call(ctx)
-		}
+		response, err := llm.Complete(ctx)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "llm error: %v\n", err)
 			os.Exit(1)
@@ -58,7 +58,7 @@ func main() {
 		ctx.AddAssistant(response)
 		fmt.Println("[assistant]", response)
 
-		call, err := core.ParseToolCall(response)
+		call, err := domain.ParseToolCall(response)
 		if err != nil {
 			ctx.AddUser(fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON object with \"tool\" and \"params\" only.", err))
 			continue
@@ -69,8 +69,16 @@ func main() {
 			break
 		}
 
-		result := registry.Execute(*call)
+		result := executor.Execute(*call)
 		fmt.Println("[tool result]", result.Output)
 		ctx.AddUser(fmt.Sprintf("Tool result (%s): %s", result.Tool, result.Output))
 	}
+}
+
+func llmEnv() string {
+	s := strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM")))
+	if s == "" {
+		return "anthropic"
+	}
+	return s
 }

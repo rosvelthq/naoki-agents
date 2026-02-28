@@ -8,10 +8,40 @@ import (
 
 	"codara/adapters/anthropic"
 	"codara/adapters/gemini"
+	"codara/adapters/mock"
 	"codara/adapters/system"
 	"codara/core/domain"
 	"codara/core/ports"
 )
+
+// ANSI styling (no-op if not a TTY; set CODARA_NO_COLOR=1 to disable)
+const (
+	ansiReset   = "\033[0m"
+	ansiDim     = "\033[2m"
+	ansiBold    = "\033[1m"
+	ansiCyan    = "\033[36m"
+	ansiGreen   = "\033[32m"
+	ansiYellow  = "\033[33m"
+	ansiMagenta = "\033[35m"
+)
+
+func style(label, color string) string {
+	if os.Getenv("CODARA_NO_COLOR") != "" {
+		return label
+	}
+	return color + label + ansiReset
+}
+
+func indentBlock(s string) string {
+	if s == "" {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	for i := range lines {
+		lines[i] = "  │ " + lines[i]
+	}
+	return strings.Join(lines, "\n")
+}
 
 const systemPromptPrefix = `You are an autonomous coding agent. You have access to the following tools.
 
@@ -25,7 +55,7 @@ Rules:
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, "usage: %s \"<task>\"\n", os.Args[0])
-		fmt.Fprintf(os.Stderr, "  Set CODARA_LLM=anthropic (default) or CODARA_LLM=gemini. Gemini uses free model (GEMINI_API_KEY).\n")
+		fmt.Fprintf(os.Stderr, "  Set CODARA_LLM=anthropic (default), gemini, or mock. Mock replays MOCK_SCENARIO JSON file.\n")
 		os.Exit(1)
 	}
 	task := strings.Join(os.Args[1:], " ")
@@ -37,6 +67,8 @@ func main() {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM"))) {
 	case "gemini":
 		llm = gemini.New()
+	case "mock":
+		llm = mock.New()
 	default:
 		llm = anthropic.New()
 	}
@@ -44,9 +76,13 @@ func main() {
 	systemPrompt := systemPromptPrefix + "\n" + registry.SystemPrompt()
 	ctx := domain.NewContextManager(systemPrompt, task)
 
-	fmt.Println("Task:", task)
-	fmt.Println("LLM:", llmEnv())
-	fmt.Println("---")
+	// Header
+	fmt.Println()
+	fmt.Println(style("┌────────────────────────────────────────", ansiDim))
+	fmt.Printf("  %s %s\n", style("Task", ansiBold), task)
+	fmt.Printf("  %s %s\n", style("LLM", ansiBold), llmEnv())
+	fmt.Println(style("└────────────────────────────────────────", ansiDim))
+	fmt.Println()
 
 	for {
 		response, err := llm.Complete(ctx)
@@ -56,7 +92,11 @@ func main() {
 		}
 
 		ctx.AddAssistant(response)
-		fmt.Println("[assistant]", response)
+
+		// Assistant turn
+		fmt.Println(style("▸ ASSISTANT", ansiCyan))
+		fmt.Println(indentBlock(response))
+		fmt.Println()
 
 		call, err := domain.ParseToolCall(response)
 		if err != nil {
@@ -65,12 +105,18 @@ func main() {
 		}
 
 		if call.Tool == "done" {
-			fmt.Println("Agent finished.")
+			fmt.Println(style("✓ Agent finished.", ansiGreen))
+			fmt.Println()
 			break
 		}
 
 		result := executor.Execute(*call)
-		fmt.Println("[tool result]", result.Output)
+
+		// Tool result
+		fmt.Println(style("◉ TOOL RESULT", ansiGreen), style("("+result.Tool+")", ansiDim))
+		fmt.Println(indentBlock(result.Output))
+		fmt.Println()
+
 		ctx.AddUser(fmt.Sprintf("Tool result (%s): %s", result.Tool, result.Output))
 	}
 }

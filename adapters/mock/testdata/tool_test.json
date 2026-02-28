@@ -1,0 +1,18 @@
+[
+  "{\"tool\": \"list_directory\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox\"}}",
+  "{\"tool\": \"read_file\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/hello.txt\"}}",
+  "{\"tool\": \"read_file\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/test.txt\"}}",
+  "{\"tool\": \"read_file\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/tool_test.txt\"}}",
+  "{\"tool\": \"write_file\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/new_test_file.txt\", \"content\": \"This is a new file created by the agent for testing purposes.\\nIt has multiple lines.\\nTesting complete!\"}}",
+  "{\"tool\": \"file_info\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/new_test_file.txt\"}}",
+  "{\"tool\": \"edit_file\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/new_test_file.txt\", \"old_string\": \"Testing complete!\", \"new_string\": \"Testing complete! Updated by edit_file tool.\"}}",
+  "{\"tool\": \"search_files\", \"params\": {\"pattern\": \"test\", \"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox\"}}",
+  "{\"tool\": \"find_files\", \"params\": {\"pattern\": \"*.txt\", \"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox\"}}",
+  "{\"tool\": \"bash\", \"params\": {\"command\": \"echo 'Testing bash tool' && date\", \"working_dir\": \"/Users/me/src/codara-pocs/codara-agents/sandbox\"}}",
+  "{\"tool\": \"background_exec\", \"params\": {\"command\": \"sleep 2 && echo 'Background process completed'\", \"working_dir\": \"/Users/me/src/codara-pocs/codara-agents/sandbox\"}}",
+  "{\"tool\": \"read_output\", \"params\": {\"pid\": {{pid}}}}",
+  "{\"tool\": \"read_output\", \"params\": {\"pid\": {{pid}}}}",
+  "{\"tool\": \"read_output\", \"params\": {\"pid\": {{pid}}}}",
+  "{\"tool\": \"delete_file\", \"params\": {\"path\": \"/Users/me/src/codara-pocs/codara-agents/sandbox/new_test_file.txt\"}}",
+  "{\"tool\": \"done\", \"params\": {\"summary\": \"Successfully tested all available tools in the sandbox directory: list_directory, read_file, write_file, file_info, edit_file, search_files, find_files, bash, background_exec, read_output, and delete_file. All tools functioned correctly.\"}}"
+]

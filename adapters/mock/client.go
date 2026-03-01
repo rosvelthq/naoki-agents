@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"codara/core/domain"
+	"codara/core/lib/chat"
 	"codara/core/ports"
 )
 
@@ -54,7 +54,7 @@ func NewFromFile(path string) *Client {
 }
 
 // Complete returns the next scripted response, with variable substitution applied.
-func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
+func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	if c.step >= len(c.responses) {
 		return `{"tool": "done", "params": {"summary": "mock scenario completed — no more scripted steps"}}`, nil
 	}
@@ -85,6 +85,6 @@ func (c *Client) extractVars(content string) {
 }
 
 // Call is a convenience wrapper that creates a new client and completes once.
-func Call(ctx *domain.ContextManager) (string, error) {
+func Call(ctx *chat.ContextManager) (string, error) {
 	return New().Complete(ctx)
 }

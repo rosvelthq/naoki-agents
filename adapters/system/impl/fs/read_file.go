@@ -4,19 +4,20 @@ import (
 	"os"
 	"strings"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
-func readFile(p map[string]interface{}) domain.ToolResult {
-	path := domain.PStr(p, "path")
+func readFile(p map[string]interface{}) tools.Result {
+	path := params.PStr(p, "path")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return domain.Fail("read_file", "cannot read %s: %v", path, err)
+		return tools.Fail("read_file", "cannot read %s: %v", path, err)
 	}
-	startLine := domain.PInt(p, "start_line", 0)
-	endLine := domain.PInt(p, "end_line", 0)
+	startLine := params.PInt(p, "start_line", 0)
+	endLine := params.PInt(p, "end_line", 0)
 	if startLine == 0 && endLine == 0 {
-		return domain.Ok("read_file", "%s", string(data))
+		return tools.Ok("read_file", "%s", string(data))
 	}
 	lines := strings.Split(string(data), "\n")
 	start := startLine - 1
@@ -28,7 +29,7 @@ func readFile(p map[string]interface{}) domain.ToolResult {
 		end = len(lines)
 	}
 	if start >= end {
-		return domain.Fail("read_file", "invalid range %d–%d (file has %d lines)", start+1, end, len(lines))
+		return tools.Fail("read_file", "invalid range %d–%d (file has %d lines)", start+1, end, len(lines))
 	}
 	var b strings.Builder
 	for i := start; i < end; i++ {
@@ -37,5 +38,5 @@ func readFile(p map[string]interface{}) domain.ToolResult {
 		}
 		b.WriteString(strings.TrimSuffix(lines[i], "\r"))
 	}
-	return domain.Ok("read_file", "%s", b.String())
+	return tools.Ok("read_file", "%s", b.String())
 }

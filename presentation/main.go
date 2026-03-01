@@ -1,4 +1,4 @@
-// POC: Autonomous coding agent — agent loop wired with core (domain + ports), LLM adapter (Anthropic or Gemini), system tools.
+// POC: Autonomous coding agent — agent loop wired with core (lib + ports), LLM adapter (Anthropic or Gemini), system tools.
 package main
 
 import (
@@ -10,7 +10,8 @@ import (
 	"codara/adapters/gemini"
 	"codara/adapters/mock"
 	"codara/adapters/system"
-	"codara/core/domain"
+	"codara/core/lib/chat"
+	"codara/core/lib/tools"
 	"codara/core/ports"
 )
 
@@ -60,9 +61,11 @@ func main() {
 	}
 	task := strings.Join(os.Args[1:], " ")
 
-	// Wire adapters to ports
-	registry := system.NewRegistry()
-	var executor ports.ToolExecutor = registry
+	// Wire adapters to ports: composite tool provider (extensible — add more adapters via AddProvider)
+	toolsProvider := tools.NewRegistryBuilder().
+		AddProvider(system.NewRegistry()).
+		Build()
+
 	var llm ports.CompletionPort
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM"))) {
 	case "gemini":
@@ -73,8 +76,8 @@ func main() {
 		llm = anthropic.New()
 	}
 
-	systemPrompt := systemPromptPrefix + "\n" + registry.SystemPrompt()
-	ctx := domain.NewContextManager(systemPrompt, task)
+	systemPrompt := systemPromptPrefix + "\n" + toolsProvider.SystemPrompt()
+	ctx := chat.NewContextManager(systemPrompt, task)
 
 	// Header
 	fmt.Println()
@@ -98,7 +101,7 @@ func main() {
 		fmt.Println(indentBlock(response))
 		fmt.Println()
 
-		call, err := domain.ParseToolCall(response)
+		call, err := tools.ParseCall(response)
 		if err != nil {
 			ctx.AddUser(fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON object with \"tool\" and \"params\" only.", err))
 			continue
@@ -110,7 +113,7 @@ func main() {
 			break
 		}
 
-		result := executor.Execute(*call)
+		result := toolsProvider.Execute(*call)
 
 		// Tool result
 		fmt.Println(style("◉ TOOL RESULT", ansiGreen), style("("+result.Tool+")", ansiDim))

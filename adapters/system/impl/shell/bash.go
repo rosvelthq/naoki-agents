@@ -5,16 +5,17 @@ import (
 	"strings"
 	"time"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
-func bash(p map[string]interface{}) domain.ToolResult {
-	command := domain.PStr(p, "command")
+func bash(p map[string]interface{}) tools.Result {
+	command := params.PStr(p, "command")
 	if command == "" {
-		return domain.Fail("bash", "empty command")
+		return tools.Fail("bash", "empty command")
 	}
-	workingDir := domain.PStr(p, "working_dir")
-	timeoutMs := domain.PInt(p, "timeout_ms", defaultBashTimeoutMs)
+	workingDir := params.PStr(p, "working_dir")
+	timeoutMs := params.PInt(p, "timeout_ms", defaultBashTimeoutMs)
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 
 	cmd := exec.Command("bash", "-c", command)
@@ -34,13 +35,13 @@ func bash(p map[string]interface{}) domain.ToolResult {
 	case <-done:
 		text := strings.TrimSpace(string(out))
 		if cmdErr != nil {
-			return domain.Fail("bash", "exit error: %v\n%s", cmdErr, text)
+			return tools.Fail("bash", "exit error: %v\n%s", cmdErr, text)
 		}
-		return domain.Ok("bash", "%s", text)
+		return tools.Ok("bash", "%s", text)
 	case <-time.After(timeout):
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
-		return domain.Fail("bash", "command timed out after %v — use background_exec for long-running processes", timeout)
+		return tools.Fail("bash", "command timed out after %v — use background_exec for long-running processes", timeout)
 	}
 }

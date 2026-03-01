@@ -1,63 +1,68 @@
 # Architecture — Hexagonal (Ports & Adapters)
 
-The project uses **hexagonal architecture**: the core defines **ports** (interfaces) and **domain** types; **adapters** implement those ports. The **presentation** layer wires adapters to ports and runs the agent loop.
+The project uses **hexagonal architecture**: the **core** is **ports** (interfaces) + **lib** (types and shared logic). There is no separate `core/domain` or `core/application`; all core types and behavior live under **core/lib**. Adapters implement the ports; the **presentation** layer wires adapters and runs the agent loop. Tools can come from **multiple adapters**; the lib provides a composite registry to merge them.
 
 ## Layout
 
 ```
 codara-agents/
-├── core/                    # Domain + ports (no external deps)
-│   ├── domain/              # Types, entities, helpers
-│   │   ├── context.go       # Message, ContextManager
-│   │   ├── params.go        # PStr, PInt, PBool, Ok, Fail
-│   │   ├── tools.go         # ToolSpec, ToolCall, ToolResult, Tool, ParseToolCall
-│   │   └── action.go        # (deprecated) Action, ParseAction
-│   └── ports/               # Interfaces implemented by adapters
-│       ├── registry.go      # ToolRegistry
-│       ├── executor.go      # ToolExecutor
-│       └── llm.go           # CompletionPort
+├── core/                    # Ports + lib only (no external deps)
+│   ├── ports/               # Interfaces implemented by adapters
+│   │   └── llm.go           # CompletionPort (uses lib/conv)
+│   └── lib/                 # Types, helpers, composite implementations
+│       ├── conv/            # Conversation context
+│       │   └── context.go   # Message, ContextManager
+│       ├── params/          # Tool param helpers
+│       │   └── params.go    # PStr, PInt, PBool
+│       ├── parse/           # Shared parsing convention and helpers
+│       │   ├── doc.go       # Naming: Parse{Type}, Decode{Type}, Deserialize{Type}
+│       │   └── response.go  # ExtractJSON (raw response → JSON string)
+│       ├── tools/           # Tool types, interfaces, registry, parsing
+│       │   ├── types.go     # Param, Spec, Call, Result, Tool, Func, Ok, Fail
+│       │   ├── parse_call.go # ParseCall (model response → Call)
+│       │   ├── provider.go  # Provider interface
+│       │   ├── sink.go      # Sink interface
+│       │   ├── registry.go        # Composite Registry (merges multiple ToolProviders)
+│       │   └── registry_builder.go
+│       └── actions/         # Deprecated action path
+│           └── action.go    # Action, ParseAction
 │
 ├── adapters/
-│   ├── anthropic/           # LLM adapter — implements CompletionPort
-│   │   └── client.go        # Client, New(), Complete(), Call()
-│   ├── gemini/              # LLM adapter — implements CompletionPort
-│   │   └── client.go        # Client, New(), Complete(), Call()
-│   └── system/              # Tools adapter — implements ToolRegistry, ToolExecutor
-│       ├── registry.go      # Registry, NewRegistry(), Execute(), SystemPrompt()
-│       ├── tools.go         # (deprecated notice)
-│       └── impl/            # Tool implementations
-│           ├── agent.go    # done
-│           ├── shell.go    # run_command
-│           └── fs.go       # read_file, write_file
+│   ├── anthropic/           # LLM — implements CompletionPort
+│   ├── gemini/              # LLM — implements CompletionPort
+│   ├── mock/                # LLM (replay)
+│   └── system/              # Tools — implements Provider, Sink
+│       ├── registry.go
+│       └── impl/            # fs, shell, agent tool implementations
 │
 └── presentation/            # Entrypoint — wires ports to adapters
-    └── main.go              # Agent loop: domain + ports; adapters chosen by env
+    └── main.go
 ```
 
 ## Ports (core/ports)
 
-| Port             | Implemented by              | Purpose                          |
-|------------------|----------------------------|----------------------------------|
-| `CompletionPort` | anthropic, gemini          | LLM completion (context → text) |
-| `ToolRegistry`   | system.Registry            | Register tools                    |
-| `ToolExecutor`  | system.Registry            | Execute a single tool call        |
+| Port             | Implemented by                         | Purpose                     |
+|------------------|----------------------------------------|-----------------------------|
+| `CompletionPort` | anthropic, gemini, mock                | LLM completion (context → text) |
 
-## Domain (core/domain)
+Tool interfaces live in **core/lib/tools** (Provider, Sink) to avoid import cycles. Implemented by system.Registry and by lib/tools.Registry (composite).
 
-- **Context**: `Message`, `ContextManager` — conversation state and API payload building.
-- **Tools**: `ToolSpec`, `ToolCall`, `ToolResult`, `Tool`, `ToolFunc`, `ParseToolCall` — tool schema and execution contract.
-- **Params**: `PStr`, `PInt`, `PBool`, `Ok`, `Fail` — param parsing and result helpers.
+## Lib (core/lib)
+
+- **conv**: `Message`, `ContextManager` — conversation state and API payload building.
+- **params**: `PStr`, `PInt`, `PBool` — param extraction for tool implementations.
+- **parse**: Naming convention **Parse{Type}** for "raw response string → *Type" (see doc.go). `ExtractJSON` strips markdown code blocks. Used by tools and actions.
+- **tools**: `Param`, `Spec`, `Call`, `Result`, `Tool`, `Func`, `Ok`, `Fail`, `ParseCall`; `Provider` (read/execute), `Sink` (add tools); composite `Registry` + builder.
+- **actions**: Deprecated `Action`, `ParseAction` (prefer tools flow).
 
 ## Adapters
 
-- **adapters/anthropic**, **adapters/gemini**: `Client` struct with `Complete(ctx *domain.ContextManager) (string, error)`. `New()` returns the adapter; `Call(ctx)` is a convenience that uses a default client.
-- **adapters/system**: `Registry` implements both `ToolRegistry` (register tools from `impl/`) and `ToolExecutor` (execute by name). Tool implementations live in **adapters/system/impl** (filesystem, shell, agent).
+- **anthropic**, **gemini**, **mock**: Implement `ports.CompletionPort`; use `lib/conv` for context.
+- **system**: `Registry` implements `Provider` and `Sink`. fs/shell/agent contribute tools via `sink.Add(tool)`. Other adapters can implement `Provider` and be composed in the registry.
 
 ## Wiring (presentation)
 
-`main.go` depends only on **domain** and **ports**; it chooses adapters by env (`CODARA_LLM=anthropic|gemini`):
+- `ports.CompletionPort` ← chosen by env (`CODARA_LLM=anthropic|gemini|mock`).
+- `tools.ToolProvider` ← `tools.NewRegistryBuilder().AddProvider(system.NewRegistry()).AddProvider(...).Build()`.
 
-- `ports.CompletionPort` ← `anthropic.New()` or `gemini.New()`
-- `ports.ToolExecutor` ← `system.NewRegistry()`
-
-No other package imports concrete adapters for interface satisfaction; the app composes them at startup.
+No duplicate or obsolete layer: core is **ports + lib** only.

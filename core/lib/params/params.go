@@ -1,4 +1,4 @@
-package domain
+package params
 
 import (
 	"fmt"
@@ -52,14 +52,4 @@ func pBoolVal(v interface{}) bool {
 		return b != 0
 	}
 	return false
-}
-
-// Ok returns a successful ToolResult.
-func Ok(tool, format string, a ...interface{}) ToolResult {
-	return ToolResult{Tool: tool, Success: true, Output: fmt.Sprintf(format, a...)}
-}
-
-// Fail returns a failed ToolResult.
-func Fail(tool, format string, a ...interface{}) ToolResult {
-	return ToolResult{Tool: tool, Success: false, Output: fmt.Sprintf(format, a...)}
 }

@@ -4,15 +4,16 @@ import (
 	"os/exec"
 	"time"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
-func backgroundExec(p map[string]interface{}) domain.ToolResult {
-	command := domain.PStr(p, "command")
+func backgroundExec(p map[string]interface{}) tools.Result {
+	command := params.PStr(p, "command")
 	if command == "" {
-		return domain.Fail("background_exec", "empty command")
+		return tools.Fail("background_exec", "empty command")
 	}
-	workingDir := domain.PStr(p, "working_dir")
+	workingDir := params.PStr(p, "working_dir")
 
 	cmd := exec.Command("bash", "-c", command)
 	if workingDir != "" {
@@ -24,7 +25,7 @@ func backgroundExec(p map[string]interface{}) domain.ToolResult {
 	cmd.Stderr = buf
 
 	if err := cmd.Start(); err != nil {
-		return domain.Fail("background_exec", "start: %v", err)
+		return tools.Fail("background_exec", "start: %v", err)
 	}
 	pid := cmd.Process.Pid
 
@@ -48,5 +49,5 @@ func backgroundExec(p map[string]interface{}) domain.ToolResult {
 	backgroundProcs[pid] = bp
 	backgroundProcsMu.Unlock()
 
-	return domain.Ok("background_exec", "started pid=%d — use read_output to check progress, kill_process to stop", pid)
+	return tools.Ok("background_exec", "started pid=%d — use read_output to check progress, kill_process to stop", pid)
 }

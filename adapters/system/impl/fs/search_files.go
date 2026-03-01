@@ -9,18 +9,19 @@ import (
 	"regexp"
 	"strings"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
 const searchMaxMatches = 200
 
-func searchFiles(p map[string]interface{}) domain.ToolResult {
-	pattern := domain.PStr(p, "pattern")
-	dir := domain.PStr(p, "path")
+func searchFiles(p map[string]interface{}) tools.Result {
+	pattern := params.PStr(p, "pattern")
+	dir := params.PStr(p, "path")
 	if dir == "" {
 		dir = "."
 	}
-	include := domain.PStr(p, "include")
+	include := params.PStr(p, "include")
 
 	// Try ripgrep first
 	args := []string{"--line-number", "--no-heading", "--color=never", "-e", pattern}
@@ -31,19 +32,19 @@ func searchFiles(p map[string]interface{}) domain.ToolResult {
 	if out, err := exec.Command("rg", args...).CombinedOutput(); err == nil || len(out) > 0 {
 		text := strings.TrimSpace(string(out))
 		if text == "" {
-			return domain.Ok("search_files", "no matches found")
+			return tools.Ok("search_files", "no matches found")
 		}
 		lines := strings.Split(text, "\n")
 		if len(lines) > searchMaxMatches {
 			text = strings.Join(lines[:searchMaxMatches], "\n") + "\n... truncated (" + fmt.Sprint(len(lines)) + " total matches)"
 		}
-		return domain.Ok("search_files", "%s", text)
+		return tools.Ok("search_files", "%s", text)
 	}
 
 	// Pure Go fallback
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return domain.Fail("search_files", "invalid regex: %v", err)
+		return tools.Fail("search_files", "invalid regex: %v", err)
 	}
 	var b strings.Builder
 	matches := 0
@@ -64,7 +65,7 @@ func searchFiles(p map[string]interface{}) domain.ToolResult {
 		return nil
 	})
 	if b.Len() == 0 {
-		return domain.Ok("search_files", "no matches found")
+		return tools.Ok("search_files", "no matches found")
 	}
-	return domain.Ok("search_files", "%s", strings.TrimSuffix(b.String(), "\n"))
+	return tools.Ok("search_files", "%s", strings.TrimSuffix(b.String(), "\n"))
 }

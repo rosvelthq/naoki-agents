@@ -4,16 +4,17 @@ import (
 	"fmt"
 	"time"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
-func readOutput(p map[string]interface{}) domain.ToolResult {
-	pid := domain.PInt(p, "pid", 0)
+func readOutput(p map[string]interface{}) tools.Result {
+	pid := params.PInt(p, "pid", 0)
 	backgroundProcsMu.RLock()
 	bp, exists := backgroundProcs[pid]
 	backgroundProcsMu.RUnlock()
 	if !exists {
-		return domain.Fail("read_output", "no tracked process with pid=%d", pid)
+		return tools.Fail("read_output", "no tracked process with pid=%d", pid)
 	}
 	bp.mu.Lock()
 	out := bp.output.String()
@@ -29,5 +30,5 @@ func readOutput(p map[string]interface{}) domain.ToolResult {
 	if out == "" {
 		out = "(no output yet)"
 	}
-	return domain.Ok("read_output", "%s\n---\n%s", header, out)
+	return tools.Ok("read_output", "%s\n---\n%s", header, out)
 }

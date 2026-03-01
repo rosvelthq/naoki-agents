@@ -9,14 +9,15 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
 const findMaxFiles = 200
 
-func findFiles(p map[string]interface{}) domain.ToolResult {
-	pattern := domain.PStr(p, "pattern")
-	root := domain.PStr(p, "path")
+func findFiles(p map[string]interface{}) tools.Result {
+	pattern := params.PStr(p, "pattern")
+	root := params.PStr(p, "path")
 	if root == "" {
 		root = "."
 	}
@@ -30,14 +31,14 @@ func findFiles(p map[string]interface{}) domain.ToolResult {
 		return nil
 	}, doublestar.WithFilesOnly())
 	if err != nil {
-		return domain.Fail("find_files", "glob: %v", err)
+		return tools.Fail("find_files", "glob: %v", err)
 	}
 	if len(matches) == 0 {
-		return domain.Ok("find_files", "no files matching %q", pattern)
+		return tools.Ok("find_files", "no files matching %q", pattern)
 	}
 	out := strings.Join(matches, "\n")
 	if len(matches) >= findMaxFiles {
 		out += "\n... truncated (" + fmt.Sprint(len(matches)) + " total)"
 	}
-	return domain.Ok("find_files", "%s", out)
+	return tools.Ok("find_files", "%s", out)
 }

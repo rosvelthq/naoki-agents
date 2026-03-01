@@ -1,7 +1,10 @@
 package agent
 
-import "codara/core/domain"
+import (
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
+)
 
-func done(p map[string]interface{}) domain.ToolResult {
-	return domain.Ok("done", "%s", domain.PStr(p, "summary"))
+func done(p map[string]interface{}) tools.Result {
+	return tools.Ok("done", "%s", params.PStr(p, "summary"))
 }

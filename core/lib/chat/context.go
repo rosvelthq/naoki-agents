@@ -1,4 +1,4 @@
-package domain
+package chat
 
 import "encoding/json"
 

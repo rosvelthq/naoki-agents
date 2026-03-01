@@ -6,19 +6,20 @@ import (
 	"path/filepath"
 	"strings"
 
-	"codara/core/domain"
+	"codara/core/lib/params"
+	"codara/core/lib/tools"
 )
 
 var listDirIgnored = map[string]bool{
 	".git": true, "node_modules": true, "__pycache__": true, ".DS_Store": true, "vendor": true,
 }
 
-func listDirectory(p map[string]interface{}) domain.ToolResult {
-	root := domain.PStr(p, "path")
+func listDirectory(p map[string]interface{}) tools.Result {
+	root := params.PStr(p, "path")
 	if root == "" {
 		root = "."
 	}
-	maxDepth := domain.PInt(p, "depth", 3)
+	maxDepth := params.PInt(p, "depth", 3)
 	if maxDepth > 10 {
 		maxDepth = 10
 	}
@@ -53,5 +54,5 @@ func listDirectory(p map[string]interface{}) domain.ToolResult {
 		b.WriteString(indent + name + "\n")
 		return nil
 	})
-	return domain.Ok("list_directory", "%s", strings.TrimSuffix(b.String(), "\n"))
+	return tools.Ok("list_directory", "%s", strings.TrimSuffix(b.String(), "\n"))
 }

@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"codara/core/domain"
+	"codara/core/lib/chat"
 	"codara/core/ports"
 )
 
@@ -73,7 +73,7 @@ func New() *Client {
 }
 
 // Complete sends the context to Gemini and returns the model text (implements ports.CompletionPort).
-func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
+func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	if c.apiKey == "" {
 		return "", fmt.Errorf("%s not set", apiKeyEnv)
 	}
@@ -122,7 +122,7 @@ func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
 	return text.String(), nil
 }
 
-func buildContents(ctx *domain.ContextManager) []geminiContent {
+func buildContents(ctx *chat.ContextManager) []geminiContent {
 	msgs := ctx.Messages()
 	out := make([]geminiContent, 0, len(msgs))
 	for _, m := range msgs {
@@ -139,6 +139,6 @@ func buildContents(ctx *domain.ContextManager) []geminiContent {
 }
 
 // Call sends the current context to Gemini and returns the model text (convenience; uses default client).
-func Call(ctx *domain.ContextManager) (string, error) {
+func Call(ctx *chat.ContextManager) (string, error) {
 	return New().Complete(ctx)
 }

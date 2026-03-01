@@ -1,0 +1,34 @@
+## Codara HexArch
+
+- adapters
+    - athropic
+        - llm
+            - client.go
+        - go.mod
+    - gemini
+        - llm
+            - client.go
+        - go.mod
+    - openai
+        - llm
+            - client.go
+        - go.mod
+    - system
+        - tools
+            - 
+        - go.mod
+- core
+    - lib
+        - tools
+            - registry.go
+            - registry_builder.go
+            - tool.go
+            - call.go
+            - decoder.go
+        - actions
+            - decoder.go
+        - param_helper.go
+    - ports
+        - llm
+        - 
+- Presentation

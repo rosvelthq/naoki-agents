@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"codara/core/domain"
+	"codara/core/lib/chat"
 	"codara/core/ports"
 )
 
@@ -34,7 +34,7 @@ func New() *Client {
 }
 
 // Complete sends the context to Claude and returns the assistant text (implements ports.CompletionPort).
-func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
+func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	if c.apiKey == "" {
 		return "", fmt.Errorf("ANTHROPIC_API_KEY not set")
 	}
@@ -80,6 +80,6 @@ func (c *Client) Complete(ctx *domain.ContextManager) (string, error) {
 }
 
 // Call sends the current context to Claude and returns the assistant text (convenience; uses default client).
-func Call(ctx *domain.ContextManager) (string, error) {
+func Call(ctx *chat.ContextManager) (string, error) {
 	return New().Complete(ctx)
 }

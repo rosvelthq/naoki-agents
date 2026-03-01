@@ -7,6 +7,8 @@ import (
 
 	"codara/adapters/system/tools/agent"
 	"codara/adapters/system/tools/fs"
+	"codara/adapters/system/tools/git"
+	"codara/adapters/system/tools/project"
 	"codara/adapters/system/tools/shell"
 	"codara/core/lib/tools"
 )
@@ -27,6 +29,8 @@ func NewRegistry() *Registry {
 	r := &Registry{tools: make(map[string]*tools.Tool)}
 	fs.RegisterFilesystem(r)
 	shell.RegisterShell(r)
+	git.RegisterGit(r)
+	project.RegisterProject(r)
 	agent.RegisterAgent(r)
 	return r
 }

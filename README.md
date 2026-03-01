@@ -5,10 +5,10 @@ El modelo solo decide acciones; tu código las ejecuta.
 
 ## Estructura del proyecto
 
-- **core**: `Action`, `Message`, `ContextManager`, `ParseAction`
+- **core**: `Message`, `ContextManager`, `ParseCall`, tipos de tools (`Call`, `Spec`, `Result`)
 - **adapters/anthropic**: cliente HTTP para la API de Claude
-- **adapters/gemini**: cliente HTTP para la API de Gemini (por defecto **gemini-1.5-flash**; opcional `GEMINI_MODEL` para otro modelo)
-- **adapters/system**: herramientas `ReadFile`, `WriteFile`, `RunCommand`, `ExecuteTool`
+- **adapters/gemini**: cliente HTTP para la API de Gemini (por defecto **gemini-3-flash-preview**; opcional `GEMINI_MODEL` para otro modelo)
+- **adapters/system**: herramientas `read_file`, `write_file`, `edit_file`, `bash`, `done`, etc.
 - **presentation**: `main.go` — loop del agente que ensambla todo
 
 ## Cómo ejecutar
@@ -45,23 +45,25 @@ cd presentation && go run . "tu tarea"
 ```
 User task
    ↓
-Send context to Claude
+Send context to LLM
    ↓
-Claude responde JSON: { "action": "read_file", "path": "main.go" }
+LLM responde JSON: { "tool": "read_file", "params": { "path": "main.go" } }
    ↓
-Go ejecuta tool → resultado vuelve al modelo
+Go valida y ejecuta tool → resultado vuelve al modelo
    ↓
-Loop continúa hasta action: "done"
+Loop continúa hasta tool: "done"
 ```
 
 ## Herramientas
 
+Cada respuesta del director es un único objeto JSON con `tool` y `params`:
+
 | Tool         | JSON example |
 |-------------|--------------|
-| `read_file` | `{"action": "read_file", "path": "main.go"}` |
-| `write_file`| `{"action": "write_file", "path": "x.txt", "content": "..."}` |
-| `run_command` | `{"action": "run_command", "command": "ls -la"}` |
-| `done`      | `{"action": "done"}` |
+| `read_file` | `{"tool": "read_file", "params": {"path": "main.go"}}` |
+| `write_file`| `{"tool": "write_file", "params": {"path": "x.txt", "content": "..."}}` |
+| `bash`      | `{"tool": "bash", "params": {"command": "ls -la"}}` (opcional: `working_dir`) |
+| `done`      | `{"tool": "done", "params": {"summary": "..."}}` |
 
 ## Nivel PRO (próximos pasos)
 

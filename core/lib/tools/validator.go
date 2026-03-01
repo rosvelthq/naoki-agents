@@ -46,6 +46,7 @@ func NewValidator(provider Provider, opts ValidatorOpts) *ActionValidator {
 }
 
 // Validate returns nil if the call is allowed and well-formed; otherwise an error with reason.
+// It may mutate call.Params in place (e.g. path normalization for path and working_dir params).
 func (v *ActionValidator) Validate(call Call) error {
 	if call.Tool == "" {
 		return fmt.Errorf("missing tool name")

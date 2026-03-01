@@ -8,9 +8,9 @@ The project uses **hexagonal architecture**: the **core** is **ports** (interfac
 codara-agents/
 ├── core/                    # Ports + lib only (no external deps)
 │   ├── ports/               # Interfaces implemented by adapters
-│   │   └── agent.go         # Agent (uses lib/conv)
+│   │   └── agent.go         # Agent (uses lib/chat)
 │   └── lib/                 # Types, helpers, composite implementations
-│       ├── conv/            # Conversation context
+│       ├── chat/            # Conversation context
 │       │   └── context.go   # Message, ContextManager
 │       ├── params/          # Tool param helpers
 │       │   └── params.go    # PStr, PInt, PBool
@@ -50,7 +50,7 @@ Tool interfaces live in **core/lib/tools** (Provider, Sink) to avoid import cycl
 
 ## Lib (core/lib)
 
-- **conv**: `Message`, `ContextManager` — conversation state and API payload building.
+- **chat**: `Message`, `ContextManager` — conversation state and API payload building.
 - **params**: `PStr`, `PInt`, `PBool` — param extraction for tool implementations.
 - **parse**: Naming convention **Parse{Type}** for "raw response string → *Type" (see doc.go). `ExtractJSON` strips markdown code blocks. Used by tools and actions.
 - **tools**: `Param`, `Spec`, `Call`, `Result`, `Tool`, `Func`, `Ok`, `Fail`, `ParseCall`; `Provider` (read/execute), `Sink` (add tools); composite `Registry` + builder.
@@ -58,7 +58,7 @@ Tool interfaces live in **core/lib/tools** (Provider, Sink) to avoid import cycl
 
 ## Adapters
 
-- **anthropic**, **claudecode**, **gemini**, **mock**: Implement `ports.Agent`; use `lib/conv` for context.
+- **anthropic**, **claudecode**, **gemini**, **mock**: Implement `ports.Agent`; use `lib/chat` for context.
 - **system**: `Registry` implements `Provider` and `Sink`. fs/shell/agent contribute tools via `sink.Add(tool)`. Other adapters can implement `Provider` and be composed in the registry.
 
 ## Wiring (presentation)

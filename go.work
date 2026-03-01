@@ -2,9 +2,10 @@ go 1.25.1
 
 use (
 	./core
+	./presentation
 	./adapters/anthropic
 	./adapters/claudecode
 	./adapters/gemini
+	./adapters/mock
 	./adapters/system
-	./presentation
 )

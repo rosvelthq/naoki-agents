@@ -12,15 +12,11 @@ var _ Provider = (*Registry)(nil)
 // Registry composes multiple Providers into one.
 type Registry struct {
 	providers []Provider
-	specs     []Spec
 	byName    map[string]Provider
 }
 
 // Specs returns all specs from all providers, merged and sorted by category then name.
 func (r *Registry) Specs() []Spec {
-	if r.specs != nil {
-		return r.specs
-	}
 	seen := make(map[string]bool)
 	var out []Spec
 	for _, p := range r.providers {

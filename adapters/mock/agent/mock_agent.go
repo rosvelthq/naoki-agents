@@ -53,15 +53,15 @@ func NewFromFile(path string) *Client {
 	}
 }
 
-// Complete returns the next scripted response, with variable substitution applied.
-func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
+// Complete returns the next scripted response as a text-only Response (ParseCall fallback).
+func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	if c.step >= len(c.responses) {
-		return `{"tool": "done", "params": {"summary": "mock scenario completed — no more scripted steps"}}`, nil
+		return chat.TextResponse(`{"tool": "done", "params": {"summary": "mock scenario completed — no more scripted steps"}}`), nil
 	}
 
 	msgs := ctx.Messages()
 	if len(msgs) > 0 {
-		c.extractVars(msgs[len(msgs)-1].Content)
+		c.extractVars(msgs[len(msgs)-1].TextContent())
 	}
 
 	resp := c.responses[c.step]
@@ -71,13 +71,11 @@ func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 		resp = strings.ReplaceAll(resp, "{{"+k+"}}", v)
 	}
 
-	return resp, nil
+	return chat.TextResponse(resp), nil
 }
 
 var pidRe = regexp.MustCompile(`pid[=:]\s*(\d+)`)
 
-// extractVars pulls dynamic values (like PIDs) from tool results so they can
-// be substituted into subsequent scripted responses via {{pid}} placeholders.
 func (c *Client) extractVars(content string) {
 	if m := pidRe.FindStringSubmatch(content); len(m) > 1 {
 		c.vars["pid"] = m[1]
@@ -85,6 +83,6 @@ func (c *Client) extractVars(content string) {
 }
 
 // Call is a convenience wrapper that creates a new client and completes once.
-func Call(ctx *chat.ContextManager) (string, error) {
+func Call(ctx *chat.ContextManager) (*chat.Response, error) {
 	return New().Complete(ctx)
 }

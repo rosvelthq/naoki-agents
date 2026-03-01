@@ -20,6 +20,7 @@ type Spec struct {
 
 // Call is a single invocation from the model (tool name + params).
 type Call struct {
+	ID     string                 `json:"id,omitempty"`
 	Tool   string                 `json:"tool"`
 	Params map[string]interface{} `json:"params"`
 }

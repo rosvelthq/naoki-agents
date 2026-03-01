@@ -1,11 +1,21 @@
 package chat
 
-import "encoding/json"
-
-// Message is a single chat message (user or assistant).
+// Message is a single chat message with multi-part content.
+// Parts can be text, tool_use (assistant), or tool_result (user).
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role  string `json:"role"`
+	Parts []Part `json:"parts"`
+}
+
+// TextContent returns the concatenated text from all text parts in the message.
+func (m *Message) TextContent() string {
+	var text string
+	for _, p := range m.Parts {
+		if p.Type == "text" {
+			text += p.Text
+		}
+	}
+	return text
 }
 
 // ContextManager holds conversation and tool results for the agent loop.
@@ -19,19 +29,41 @@ func NewContextManager(systemPrompt, userTask string) *ContextManager {
 	return &ContextManager{
 		system: systemPrompt,
 		messages: []Message{
-			{Role: "user", Content: userTask},
+			{Role: "user", Parts: []Part{TextPart(userTask)}},
 		},
 	}
 }
 
-// AddAssistant adds the model's reply to context.
+// AddAssistant adds a text-only assistant message (used by fallback / text-mode adapters).
 func (c *ContextManager) AddAssistant(content string) {
-	c.messages = append(c.messages, Message{Role: "assistant", Content: content})
+	c.messages = append(c.messages, Message{
+		Role:  "assistant",
+		Parts: []Part{TextPart(content)},
+	})
 }
 
-// AddUser adds a user message (e.g. tool result) to context.
+// AddResponse adds an assistant message from a structured Response (preserving tool_use parts).
+func (c *ContextManager) AddResponse(resp *Response) {
+	c.messages = append(c.messages, Message{
+		Role:  "assistant",
+		Parts: resp.Parts,
+	})
+}
+
+// AddUser adds a text-only user message (e.g. error feedback, fallback tool result).
 func (c *ContextManager) AddUser(content string) {
-	c.messages = append(c.messages, Message{Role: "user", Content: content})
+	c.messages = append(c.messages, Message{
+		Role:  "user",
+		Parts: []Part{TextPart(content)},
+	})
+}
+
+// AddToolResults adds a user message with one or more tool_result parts.
+func (c *ContextManager) AddToolResults(results []Part) {
+	c.messages = append(c.messages, Message{
+		Role:  "user",
+		Parts: results,
+	})
 }
 
 // System returns the system prompt.
@@ -39,18 +71,7 @@ func (c *ContextManager) System() string {
 	return c.system
 }
 
-// Messages returns a copy of the message history for the API.
+// Messages returns a copy of the message history.
 func (c *ContextManager) Messages() []Message {
 	return append([]Message(nil), c.messages...)
-}
-
-// BuildRequestBody returns the payload for the Messages API (used by adapters).
-func (c *ContextManager) BuildRequestBody(model string, maxTokens int) ([]byte, error) {
-	body := map[string]interface{}{
-		"model":      model,
-		"max_tokens": maxTokens,
-		"system":     c.system,
-		"messages":   c.messages,
-	}
-	return json.Marshal(body)
 }

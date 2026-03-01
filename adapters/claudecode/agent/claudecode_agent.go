@@ -21,7 +21,6 @@ const (
 	defaultTimeoutSec = 60
 )
 
-// Ensure Client implements the Agent port.
 var _ ports.Agent = (*Client)(nil)
 
 // Client invokes the Claude Code CLI (the product) in headless mode and returns the assistant response.
@@ -53,8 +52,8 @@ func New() *Client {
 }
 
 // Complete builds a single prompt from the context, runs the Claude Code CLI with -p, and returns
-// the stdout so the main loop can ParseCall the response (implements ports.Agent).
-func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
+// a text-only Response so the main loop can ParseCall as fallback.
+func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	prompt := c.buildPrompt(ctx)
 	cmdCtx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
@@ -73,22 +72,21 @@ func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	errStr := strings.TrimSpace(stderr.String())
 
 	if cmdCtx.Err() == context.DeadlineExceeded {
-		return "", fmt.Errorf("claude code CLI timed out after %v: %s", c.timeout, errStr)
+		return nil, fmt.Errorf("claude code CLI timed out after %v: %s", c.timeout, errStr)
 	}
 	if err != nil {
 		if errStr != "" {
-			return "", fmt.Errorf("claude code CLI failed: %w — stderr: %s", err, errStr)
+			return nil, fmt.Errorf("claude code CLI failed: %w — stderr: %s", err, errStr)
 		}
-		return "", fmt.Errorf("claude code CLI failed: %w (run 'claude auth login' if auth is required)", err)
+		return nil, fmt.Errorf("claude code CLI failed: %w (run 'claude auth login' if auth is required)", err)
 	}
 
 	if out == "" {
-		return "", fmt.Errorf("claude code CLI produced no output")
+		return nil, fmt.Errorf("claude code CLI produced no output")
 	}
-	return out, nil
+	return chat.TextResponse(out), nil
 }
 
-// buildPrompt formats the full conversation (system + messages) into one text block for a single -p argument.
 func (c *Client) buildPrompt(ctx *chat.ContextManager) string {
 	var b strings.Builder
 	b.WriteString(ctx.System())
@@ -103,7 +101,7 @@ func (c *Client) buildPrompt(ctx *chat.ContextManager) string {
 			b.WriteString(m.Role)
 			b.WriteString(": ")
 		}
-		b.WriteString(m.Content)
+		b.WriteString(m.TextContent())
 		b.WriteString("\n\n")
 	}
 	b.WriteString("Assistant: ")

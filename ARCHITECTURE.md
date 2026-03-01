@@ -8,7 +8,7 @@ The project uses **hexagonal architecture**: the **core** is **ports** (interfac
 codara-agents/
 ├── core/                    # Ports + lib only (no external deps)
 │   ├── ports/               # Interfaces implemented by adapters
-│   │   └── llm.go           # CompletionPort (uses lib/conv)
+│   │   └── agent.go         # Agent (uses lib/conv)
 │   └── lib/                 # Types, helpers, composite implementations
 │       ├── conv/            # Conversation context
 │       │   └── context.go   # Message, ContextManager
@@ -28,9 +28,10 @@ codara-agents/
 │           └── action.go    # Action, ParseAction
 │
 ├── adapters/
-│   ├── anthropic/           # LLM — implements CompletionPort
-│   ├── gemini/              # LLM — implements CompletionPort
-│   ├── mock/                # LLM (replay)
+│   ├── anthropic/           # Agent — implements Agent
+│   ├── claudecode/          # Agent (Claude Code CLI) — implements Agent
+│   ├── gemini/              # Agent — implements Agent
+│   ├── mock/                # Agent (replay)
 │   └── system/              # Tools — implements Provider, Sink
 │       ├── registry.go
 │       └── impl/            # fs, shell, agent tool implementations
@@ -41,9 +42,9 @@ codara-agents/
 
 ## Ports (core/ports)
 
-| Port             | Implemented by                         | Purpose                     |
-|------------------|----------------------------------------|-----------------------------|
-| `CompletionPort` | anthropic, gemini, mock                | LLM completion (context → text) |
+| Port   | Implemented by                              | Purpose                        |
+|--------|---------------------------------------------|--------------------------------|
+| `Agent` | anthropic, claudecode, gemini, mock         | Agent completion (context → text) |
 
 Tool interfaces live in **core/lib/tools** (Provider, Sink) to avoid import cycles. Implemented by system.Registry and by lib/tools.Registry (composite).
 
@@ -57,12 +58,12 @@ Tool interfaces live in **core/lib/tools** (Provider, Sink) to avoid import cycl
 
 ## Adapters
 
-- **anthropic**, **gemini**, **mock**: Implement `ports.CompletionPort`; use `lib/conv` for context.
+- **anthropic**, **claudecode**, **gemini**, **mock**: Implement `ports.Agent`; use `lib/conv` for context.
 - **system**: `Registry` implements `Provider` and `Sink`. fs/shell/agent contribute tools via `sink.Add(tool)`. Other adapters can implement `Provider` and be composed in the registry.
 
 ## Wiring (presentation)
 
-- `ports.CompletionPort` ← chosen by env (`CODARA_LLM=anthropic|gemini|mock`).
+- `ports.Agent` ← chosen by env (`CODARA_LLM=anthropic|claudecode|gemini|mock`).
 - `tools.ToolProvider` ← `tools.NewRegistryBuilder().AddProvider(system.NewRegistry()).AddProvider(...).Build()`.
 
 No duplicate or obsolete layer: core is **ports + lib** only.

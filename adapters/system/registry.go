@@ -5,9 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	"codara/adapters/system/impl/agent"
-	"codara/adapters/system/impl/fs"
-	"codara/adapters/system/impl/shell"
+	"codara/adapters/system/tools/agent"
+	"codara/adapters/system/tools/fs"
+	"codara/adapters/system/tools/shell"
 	"codara/core/lib/tools"
 )
 
@@ -22,7 +22,7 @@ type Registry struct {
 	tools map[string]*tools.Tool
 }
 
-// NewRegistry creates a registry and registers all built-in tools from adapters/system/impl.
+// NewRegistry creates a registry and registers all built-in tools from adapters/system/tools.
 func NewRegistry() *Registry {
 	r := &Registry{tools: make(map[string]*tools.Tool)}
 	fs.RegisterFilesystem(r)

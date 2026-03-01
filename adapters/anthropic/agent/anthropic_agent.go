@@ -1,4 +1,4 @@
-package anthropic
+package agent
 
 import (
 	"bytes"
@@ -13,8 +13,8 @@ import (
 	"codara/core/ports"
 )
 
-// Ensure Client implements the CompletionPort.
-var _ ports.CompletionPort = (*Client)(nil)
+// Ensure Client implements the Agent port.
+var _ ports.Agent = (*Client)(nil)
 
 const (
 	anthropicURL     = "https://api.anthropic.com/v1/messages"
@@ -25,7 +25,7 @@ const (
 	modelEnvVar      = "ANTHROPIC_MODEL"
 )
 
-// Client is the Anthropic adapter implementing ports.CompletionPort.
+// Client is the Anthropic adapter implementing ports.Agent.
 type Client struct {
 	apiKey string
 	model  string
@@ -50,7 +50,7 @@ func NewCode() *Client {
 	return &Client{apiKey: os.Getenv("ANTHROPIC_API_KEY"), model: model}
 }
 
-// Complete sends the context to Claude and returns the assistant text (implements ports.CompletionPort).
+// Complete sends the context to Claude and returns the assistant text (implements ports.Agent).
 func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	if c.apiKey == "" {
 		return "", fmt.Errorf("ANTHROPIC_API_KEY not set")

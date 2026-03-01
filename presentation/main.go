@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"codara/adapters/anthropic"
-	"codara/adapters/claudecode"
-	"codara/adapters/gemini"
-	"codara/adapters/mock"
+	anthropicAgent "codara/adapters/anthropic/agent"
+	claudecodeAgent "codara/adapters/claudecode/agent"
+	geminiAgent "codara/adapters/gemini/agent"
+	mockAgent "codara/adapters/mock/agent"
 	"codara/adapters/system"
 	"codara/core/lib/audit"
 	"codara/core/lib/chat"
@@ -92,20 +92,20 @@ func main() {
 	}
 	toolCallCount := 0
 
-	var llm ports.CompletionPort
+	var agent ports.Agent
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM"))) {
 	case "claudecode":
-		llm = claudecode.New()
+		agent = claudecodeAgent.New()
 	case "claude-code":
-		llm = anthropic.NewCode()
+		agent = anthropicAgent.NewCode()
 	case "gemini":
-		llm = gemini.New()
+		agent = geminiAgent.New()
 	case "mock":
-		llm = mock.New()
+		agent = mockAgent.New()
 	case "anthropic":
-		llm = anthropic.New()
+		agent = anthropicAgent.New()
 	default:
-		llm = anthropic.NewCode()
+		agent = anthropicAgent.NewCode()
 	}
 
 	systemPrompt := systemPromptPrefix + "\n" + toolsProvider.SystemPrompt()
@@ -120,9 +120,9 @@ func main() {
 	fmt.Println()
 
 	for {
-		response, err := llm.Complete(ctx)
+		response, err := agent.Complete(ctx)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "llm error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "agent error: %v\n", err)
 			os.Exit(1)
 		}
 

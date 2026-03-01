@@ -1,4 +1,4 @@
-package claudecode
+package agent
 
 import (
 	"bytes"
@@ -15,20 +15,20 @@ import (
 )
 
 const (
-	envCLIPath    = "CLAUDE_CODE_CLI_PATH"
-	envTimeoutSec = "CLAUDE_CODE_CLI_TIMEOUT_SEC"
-	defaultCLI    = "claude"
+	envCLIPath        = "CLAUDE_CODE_CLI_PATH"
+	envTimeoutSec     = "CLAUDE_CODE_CLI_TIMEOUT_SEC"
+	defaultCLI        = "claude"
 	defaultTimeoutSec = 60
 )
 
-// Ensure Client implements the CompletionPort.
-var _ ports.CompletionPort = (*Client)(nil)
+// Ensure Client implements the Agent port.
+var _ ports.Agent = (*Client)(nil)
 
 // Client invokes the Claude Code CLI (the product) in headless mode and returns the assistant response.
 // Auth is handled by Claude Code; user must run "claude auth login" or configure Claude Code separately.
 type Client struct {
-	cliPath   string
-	timeout   time.Duration
+	cliPath    string
+	timeout    time.Duration
 	workingDir string
 }
 
@@ -46,14 +46,14 @@ func New() *Client {
 		}
 	}
 	return &Client{
-		cliPath:   path,
-		timeout:   time.Duration(sec) * time.Second,
+		cliPath:    path,
+		timeout:    time.Duration(sec) * time.Second,
 		workingDir: os.Getenv("CLAUDE_CODE_CLI_WORKING_DIR"),
 	}
 }
 
 // Complete builds a single prompt from the context, runs the Claude Code CLI with -p, and returns
-// the stdout so the main loop can ParseCall the response (implements ports.CompletionPort).
+// the stdout so the main loop can ParseCall the response (implements ports.Agent).
 func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	prompt := c.buildPrompt(ctx)
 	cmdCtx, cancel := context.WithTimeout(context.Background(), c.timeout)

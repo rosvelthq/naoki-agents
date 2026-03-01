@@ -1,4 +1,4 @@
-package mock
+package agent
 
 import (
 	"encoding/json"
@@ -11,7 +11,7 @@ import (
 	"codara/core/ports"
 )
 
-var _ ports.CompletionPort = (*Client)(nil)
+var _ ports.Agent = (*Client)(nil)
 
 const scenarioEnv = "MOCK_SCENARIO"
 

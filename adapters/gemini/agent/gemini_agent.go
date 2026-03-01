@@ -1,4 +1,4 @@
-package gemini
+package agent
 
 import (
 	"bytes"
@@ -13,15 +13,15 @@ import (
 	"codara/core/ports"
 )
 
-// Ensure Client implements the CompletionPort.
-var _ ports.CompletionPort = (*Client)(nil)
+// Ensure Client implements the Agent port.
+var _ ports.Agent = (*Client)(nil)
 
 const (
-	baseURL       = "https://generativelanguage.googleapis.com/v1beta"
-	defaultModel  = "gemini-3-flash-preview"
-	maxTokens     = 4096
-	apiKeyEnv     = "GEMINI_API_KEY"
-	modelEnv      = "GEMINI_MODEL"
+	baseURL      = "https://generativelanguage.googleapis.com/v1beta"
+	defaultModel = "gemini-3-flash-preview"
+	maxTokens    = 4096
+	apiKeyEnv    = "GEMINI_API_KEY"
+	modelEnv     = "GEMINI_MODEL"
 )
 
 // geminiContent is one turn in the conversation.
@@ -54,7 +54,7 @@ type geminiResponse struct {
 	} `json:"candidates"`
 }
 
-// Client is the Gemini adapter implementing ports.CompletionPort.
+// Client is the Gemini adapter implementing ports.Agent.
 type Client struct {
 	apiKey string
 	model  string
@@ -72,7 +72,7 @@ func New() *Client {
 	}
 }
 
-// Complete sends the context to Gemini and returns the model text (implements ports.CompletionPort).
+// Complete sends the context to Gemini and returns the model text (implements ports.Agent).
 func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	if c.apiKey == "" {
 		return "", fmt.Errorf("%s not set", apiKeyEnv)

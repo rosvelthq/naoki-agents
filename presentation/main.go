@@ -4,12 +4,15 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"codara/adapters/anthropic"
+	"codara/adapters/claudecode"
 	"codara/adapters/gemini"
 	"codara/adapters/mock"
 	"codara/adapters/system"
+	"codara/core/lib/audit"
 	"codara/core/lib/chat"
 	"codara/core/lib/tools"
 	"codara/core/ports"
@@ -44,7 +47,10 @@ func indentBlock(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-const systemPromptPrefix = `You are an autonomous coding agent. You have access to the following tools.
+// systemPromptPrefix instructs the director (LLM). The director has no direct OS/FS/network access;
+// it only outputs JSON actions. The CLI validates and executes them (sole executor).
+const systemPromptPrefix = `You are an autonomous coding agent (director). You do NOT execute anything yourself.
+The system will execute your chosen actions for you. You have access to the following tools.
 
 Rules:
 - Respond ONLY with a single JSON object for the next action. No explanation before or after.
@@ -56,7 +62,14 @@ Rules:
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, "usage: %s \"<task>\"\n", os.Args[0])
-		fmt.Fprintf(os.Stderr, "  Set CODARA_LLM=anthropic (default), gemini, or mock. Mock replays MOCK_SCENARIO JSON file.\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_LLM=claudecode|claude-code|anthropic|gemini|mock (default: claude-code). claudecode = Claude Code product via CLI.\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_USE_DIRECTOR=true (default) — LLM is director-only (reasoning); CLI is sole executor.\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_PATH_ROOT=dir — restrict path params to this root. CODARA_MAX_TOOL_CALLS=N (default 200).\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_AUDIT_LOG=1|stderr|path — structured JSON audit log (stderr or file).\n")
+		os.Exit(1)
+	}
+	if v := os.Getenv("CODARA_USE_DIRECTOR"); v == "false" || v == "0" {
+		fmt.Fprintf(os.Stderr, "Director is required for this agent. Set CODARA_USE_DIRECTOR=true or unset to run.\n")
 		os.Exit(1)
 	}
 	task := strings.Join(os.Args[1:], " ")
@@ -66,14 +79,33 @@ func main() {
 		AddProvider(system.NewRegistry()).
 		Build()
 
+	actionValidator := tools.NewValidator(toolsProvider, tools.ValidatorOpts{
+		PathRoot: os.Getenv("CODARA_PATH_ROOT"),
+	})
+
+	auditLog := audit.FromEnv()
+	maxToolCalls := 200
+	if n := os.Getenv("CODARA_MAX_TOOL_CALLS"); n != "" {
+		if v, err := strconv.Atoi(n); err == nil && v > 0 {
+			maxToolCalls = v
+		}
+	}
+	toolCallCount := 0
+
 	var llm ports.CompletionPort
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM"))) {
+	case "claudecode":
+		llm = claudecode.New()
+	case "claude-code":
+		llm = anthropic.NewCode()
 	case "gemini":
 		llm = gemini.New()
 	case "mock":
 		llm = mock.New()
-	default:
+	case "anthropic":
 		llm = anthropic.New()
+	default:
+		llm = anthropic.NewCode()
 	}
 
 	systemPrompt := systemPromptPrefix + "\n" + toolsProvider.SystemPrompt()
@@ -95,6 +127,7 @@ func main() {
 		}
 
 		ctx.AddAssistant(response)
+		auditLog.Log(audit.EventDirectorResponse, map[string]interface{}{"response_len": len(response)})
 
 		// Assistant turn
 		fmt.Println(style("▸ ASSISTANT", ansiCyan))
@@ -113,7 +146,27 @@ func main() {
 			break
 		}
 
+		if err := actionValidator.Validate(*call); err != nil {
+			rejectMsg := fmt.Sprintf("Action rejected: %v. Reply with a valid action.", err)
+			ctx.AddUser(rejectMsg)
+			auditLog.Log(audit.EventValidationReject, map[string]interface{}{"tool": call.Tool, "reason": err.Error()})
+			fmt.Println(style("◉ REJECTED", ansiYellow), style("(validation)", ansiDim))
+			fmt.Println(indentBlock(rejectMsg))
+			fmt.Println()
+			continue
+		}
+		auditLog.Log(audit.EventValidationAccept, map[string]interface{}{"tool": call.Tool})
+
+		if toolCallCount >= maxToolCalls {
+			capMsg := fmt.Sprintf("Max tool calls (%d) reached. Stopping.", maxToolCalls)
+			ctx.AddUser(capMsg)
+			fmt.Fprintln(os.Stderr, capMsg)
+			break
+		}
+		toolCallCount++
+
 		result := toolsProvider.Execute(*call)
+		auditLog.Log(audit.EventExecution, map[string]interface{}{"tool": result.Tool, "success": result.Success})
 
 		// Tool result
 		fmt.Println(style("◉ TOOL RESULT", ansiGreen), style("("+result.Tool+")", ansiDim))
@@ -127,7 +180,7 @@ func main() {
 func llmEnv() string {
 	s := strings.ToLower(strings.TrimSpace(os.Getenv("CODARA_LLM")))
 	if s == "" {
-		return "anthropic"
+		return "claude-code"
 	}
 	return s
 }

@@ -13,15 +13,15 @@ El modelo solo decide acciones; tu código las ejecuta.
 
 ## Cómo ejecutar
 
-Variable de entorno **`CODARA_LLM`** elige el proveedor: `anthropic` (por defecto) o `gemini`.
+Variable de entorno **`CODARA_LLM`** elige el proveedor: `claude-code` (por defecto), `anthropic`, `gemini` o `mock`. **Claude Code** es el director (solo razonamiento; la CLI ejecuta las acciones).
 
-**Con Anthropic (Claude):**
+**Con Claude Code (por defecto) o Anthropic:**
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
 go run ./presentation "Lista los archivos del directorio actual"
-# o
-CODARA_LLM=anthropic ./agent "Crea un archivo hello.txt con contenido Hello World"
+# Claude Code (director): CODARA_LLM=claude-code o por defecto
+# Claude clásico: CODARA_LLM=anthropic
 ```
 
 **Con Gemini (modelo gratuito):**

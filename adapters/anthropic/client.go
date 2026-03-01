@@ -17,20 +17,37 @@ import (
 var _ ports.CompletionPort = (*Client)(nil)
 
 const (
-	anthropicURL = "https://api.anthropic.com/v1/messages"
-	apiVersion   = "2023-06-01"
-	model        = "claude-sonnet-4-20250514"
-	maxTokens    = 4096
+	anthropicURL     = "https://api.anthropic.com/v1/messages"
+	apiVersion       = "2023-06-01"
+	defaultModel     = "claude-sonnet-4-20250514"
+	claudeCodeModel  = "claude-sonnet-4-6" // Code-oriented director model (speed + intelligence for coding)
+	maxTokens        = 4096
+	modelEnvVar      = "ANTHROPIC_MODEL"
 )
 
 // Client is the Anthropic adapter implementing ports.CompletionPort.
 type Client struct {
 	apiKey string
+	model  string
 }
 
-// New returns an Anthropic completion adapter.
+// New returns an Anthropic completion adapter. Model is ANTHROPIC_MODEL if set, else defaultModel.
 func New() *Client {
-	return &Client{apiKey: os.Getenv("ANTHROPIC_API_KEY")}
+	model := os.Getenv(modelEnvVar)
+	if model == "" {
+		model = defaultModel
+	}
+	return &Client{apiKey: os.Getenv("ANTHROPIC_API_KEY"), model: model}
+}
+
+// NewCode returns an Anthropic adapter configured for Claude Code (director-only reasoning).
+// Uses claude-sonnet-4-6 unless ANTHROPIC_MODEL is set.
+func NewCode() *Client {
+	model := os.Getenv(modelEnvVar)
+	if model == "" {
+		model = claudeCodeModel
+	}
+	return &Client{apiKey: os.Getenv("ANTHROPIC_API_KEY"), model: model}
 }
 
 // Complete sends the context to Claude and returns the assistant text (implements ports.CompletionPort).
@@ -38,7 +55,7 @@ func (c *Client) Complete(ctx *chat.ContextManager) (string, error) {
 	if c.apiKey == "" {
 		return "", fmt.Errorf("ANTHROPIC_API_KEY not set")
 	}
-	body, err := ctx.BuildRequestBody(model, maxTokens)
+	body, err := ctx.BuildRequestBody(c.model, maxTokens)
 	if err != nil {
 		return "", err
 	}

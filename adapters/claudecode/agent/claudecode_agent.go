@@ -17,8 +17,11 @@ import (
 const (
 	envCLIPath        = "CLAUDE_CODE_CLI_PATH"
 	envTimeoutSec     = "CLAUDE_CODE_CLI_TIMEOUT_SEC"
+	envSkipPerms      = "CLAUDE_CODE_CLI_SKIP_PERMISSIONS"
+	envExtraArgs      = "CLAUDE_CODE_CLI_ARGS"
+	envDisableTools   = "CLAUDE_CODE_CLI_DISABLE_TOOLS"
 	defaultCLI        = "claude"
-	defaultTimeoutSec = 60
+	defaultTimeoutSec = 60 * 10
 )
 
 var _ ports.Agent = (*Client)(nil)
@@ -29,6 +32,9 @@ type Client struct {
 	cliPath    string
 	timeout    time.Duration
 	workingDir string
+	skipPerms  bool
+	extraArgs  []string
+	disableTools bool
 }
 
 // New returns a client that runs the Claude Code CLI. Uses CLAUDE_CODE_CLI_PATH (default "claude")
@@ -45,9 +51,12 @@ func New() *Client {
 		}
 	}
 	return &Client{
-		cliPath:    path,
-		timeout:    time.Duration(sec) * time.Second,
-		workingDir: os.Getenv("CLAUDE_CODE_CLI_WORKING_DIR"),
+		cliPath:      path,
+		timeout:      time.Duration(sec) * time.Second,
+		workingDir:   os.Getenv("CLAUDE_CODE_CLI_WORKING_DIR"),
+		skipPerms:    parseBoolWithDefault(os.Getenv(envSkipPerms), false),
+		extraArgs:    splitArgs(os.Getenv(envExtraArgs)),
+		disableTools: parseBoolWithDefault(os.Getenv(envDisableTools), true),
 	}
 }
 
@@ -58,7 +67,20 @@ func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	cmdCtx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(cmdCtx, c.cliPath, "-p", prompt)
+	// Write prompt to prompt.text at project root for inspection
+	// _ = os.WriteFile(os.Getenv("CODARA_ROOT") + "/prompt.md", []byte(prompt), 0644)
+
+	args := make([]string, 0, 4+len(c.extraArgs))
+	if c.skipPerms {
+		args = append(args, "--dangerously-skip-permissions")
+	}
+	if c.disableTools {
+		// Run Claude in decision-only mode. Tool execution is handled by Codara.
+		args = append(args, "--tools", "")
+	}
+	args = append(args, c.extraArgs...)
+	args = append(args, "-p", prompt)
+	cmd := exec.CommandContext(cmdCtx, c.cliPath, args...)
 	cmd.Stdin = nil
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -106,4 +128,22 @@ func (c *Client) buildPrompt(ctx *chat.ContextManager) string {
 	}
 	b.WriteString("Assistant: ")
 	return b.String()
+}
+
+func parseBoolWithDefault(value string, defaultValue bool) bool {
+	if value == "" {
+		return defaultValue
+	}
+	v, err := strconv.ParseBool(strings.TrimSpace(value))
+	if err != nil {
+		return defaultValue
+	}
+	return v
+}
+
+func splitArgs(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	return strings.Fields(raw)
 }

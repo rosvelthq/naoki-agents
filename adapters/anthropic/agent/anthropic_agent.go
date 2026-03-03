@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"codara/core/lib/chat"
+	"codara/core/lib/httpretry"
 	"codara/core/lib/tools"
 	"codara/core/ports"
 )
@@ -50,6 +51,7 @@ func NewCode(specs []tools.Spec) *Client {
 }
 
 // Complete sends the context to Claude with tool definitions and returns a structured Response.
+// Retries automatically on 429 / 5xx via httpretry.
 func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	if c.apiKey == "" {
 		return nil, fmt.Errorf("ANTHROPIC_API_KEY not set")
@@ -58,15 +60,17 @@ func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, anthropicURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("x-api-key", c.apiKey)
-	req.Header.Set("anthropic-version", apiVersion)
-	req.Header.Set("content-type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
+	apiKey := c.apiKey
+	resp, err := httpretry.Do(func() (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodPost, anthropicURL, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("x-api-key", apiKey)
+		req.Header.Set("anthropic-version", apiVersion)
+		req.Header.Set("content-type", "application/json")
+		return req, nil
+	})
 	if err != nil {
 		return nil, err
 	}

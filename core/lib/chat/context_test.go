@@ -111,6 +111,60 @@ func TestResponse_HasToolUse(t *testing.T) {
 	}
 }
 
+func TestContextManager_Len(t *testing.T) {
+	ctx := NewContextManager("sys", "task")
+	if ctx.Len() != 1 {
+		t.Errorf("Len(): got %d, want 1", ctx.Len())
+	}
+	ctx.AddAssistant("reply")
+	if ctx.Len() != 2 {
+		t.Errorf("Len(): got %d, want 2", ctx.Len())
+	}
+}
+
+func TestContextManager_SlidingWindow_NoTrim(t *testing.T) {
+	ctx := NewContextManager("sys", "task").WithMaxMessages(5)
+	ctx.AddAssistant("a1")
+	ctx.AddUser("u1")
+	ctx.AddAssistant("a2")
+	// 4 messages total, under the limit
+	if ctx.Len() != 4 {
+		t.Errorf("expected 4 messages, got %d", ctx.Len())
+	}
+}
+
+func TestContextManager_SlidingWindow_Trims(t *testing.T) {
+	ctx := NewContextManager("sys", "task").WithMaxMessages(3)
+	// messages[0] = "task" (always kept)
+	ctx.AddAssistant("a1") // [task, a1] → 2
+	ctx.AddUser("u1")      // [task, a1, u1] → 3 (at limit)
+	ctx.AddAssistant("a2") // [task, a1, u1, a2] → trim → [task, u1, a2] = 3
+	msgs := ctx.Messages()
+	if len(msgs) != 3 {
+		t.Fatalf("expected 3 messages after trim, got %d", len(msgs))
+	}
+	if msgs[0].TextContent() != "task" {
+		t.Errorf("messages[0] should always be the initial task, got %q", msgs[0].TextContent())
+	}
+	if msgs[1].TextContent() != "u1" {
+		t.Errorf("messages[1] should be u1, got %q", msgs[1].TextContent())
+	}
+	if msgs[2].TextContent() != "a2" {
+		t.Errorf("messages[2] should be a2, got %q", msgs[2].TextContent())
+	}
+}
+
+func TestContextManager_SlidingWindow_Disabled(t *testing.T) {
+	ctx := NewContextManager("sys", "task") // no WithMaxMessages
+	for i := 0; i < 50; i++ {
+		ctx.AddAssistant("reply")
+		ctx.AddUser("result")
+	}
+	if ctx.Len() != 101 {
+		t.Errorf("unlimited context: expected 101 messages, got %d", ctx.Len())
+	}
+}
+
 func TestTextResponse(t *testing.T) {
 	r := TextResponse("hello")
 	if r.Text() != "hello" {

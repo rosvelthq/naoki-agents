@@ -2,6 +2,7 @@
 package runner
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -60,6 +61,11 @@ func IndentBlock(s string) string {
 	return strings.Join(lines, "\n")
 }
 
+const (
+	maxParseFailures       = 2
+	maxConsecToolFailures  = 3
+)
+
 // RunTask runs the agent loop until the agent calls "done", maxToolCalls is reached, or an error occurs.
 // All output is written to w. Returns done=true when the agent finished with "done", done=false when
 // max tool calls was reached, and err for agent/complete failures.
@@ -73,6 +79,14 @@ func RunTask(
 	w io.Writer,
 ) (done bool, err error) {
 	toolCallCount := 0
+
+	// Consecutive parse-failure counter (fallback path only).
+	parseFailures := 0
+
+	// Consecutive same-tool-and-params failure tracking.
+	var lastFailKey string
+	consecToolFails := 0
+
 	for {
 		resp, err := agent.Complete(ctx)
 		if err != nil {
@@ -99,8 +113,7 @@ func RunTask(
 				}
 
 				if call.Tool == "done" {
-					fmt.Fprintln(w, Style("✓ Agent finished.", AnsiGreen))
-					fmt.Fprintln(w)
+					printDone(w, call.Params)
 					return true, nil
 				}
 
@@ -129,6 +142,10 @@ func RunTask(
 				fmt.Fprintln(w)
 
 				resultParts = append(resultParts, chat.ToolResultPart(call.ID, call.Tool, result.Output, !result.Success))
+
+				if abort, abortErr := trackToolFailure(&lastFailKey, &consecToolFails, call, result); abort {
+					return false, abortErr
+				}
 			}
 
 			ctx.AddToolResults(resultParts)
@@ -142,13 +159,18 @@ func RunTask(
 
 			call, err := tools.ParseCall(text)
 			if err != nil {
-				ctx.AddUser(fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON object with \"tool\" and \"params\" only.", err))
+				parseFailures++
+				msg := fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON object with \"tool\" and \"params\" only.", err)
+				if parseFailures >= maxParseFailures {
+					return false, fmt.Errorf("parse failed %d consecutive times, last error: %v", parseFailures, err)
+				}
+				ctx.AddUser(msg)
 				continue
 			}
+			parseFailures = 0
 
 			if call.Tool == "done" {
-				fmt.Fprintln(w, Style("✓ Agent finished.", AnsiGreen))
-				fmt.Fprintln(w)
+				printDone(w, call.Params)
 				return true, nil
 			}
 
@@ -179,6 +201,54 @@ func RunTask(
 			fmt.Fprintln(w)
 
 			ctx.AddUser(fmt.Sprintf("Tool result (%s): %s", result.Tool, result.Output))
+
+			if abort, abortErr := trackToolFailure(&lastFailKey, &consecToolFails, *call, result); abort {
+				return false, abortErr
+			}
 		}
 	}
+}
+
+// printDone displays the done banner and optional summary from the agent's done call.
+func printDone(w io.Writer, params map[string]interface{}) {
+	fmt.Fprintln(w, Style("✓ Agent finished.", AnsiGreen))
+	if summary, _ := params["summary"].(string); summary != "" {
+		fmt.Fprintln(w, IndentBlock(summary))
+	}
+	if files, _ := params["files_modified"].(string); files != "" {
+		fmt.Fprintln(w, Style("  Files modified:", AnsiDim))
+		fmt.Fprintln(w, IndentBlock(files))
+	}
+	if cmds, _ := params["commands_run"].(string); cmds != "" {
+		fmt.Fprintln(w, Style("  Commands run:", AnsiDim))
+		fmt.Fprintln(w, IndentBlock(cmds))
+	}
+	fmt.Fprintln(w)
+}
+
+// trackToolFailure updates the consecutive-failure counter and returns (true, err) when
+// the same tool+params has failed maxConsecToolFailures times in a row.
+func trackToolFailure(lastKey *string, count *int, call tools.Call, result tools.Result) (abort bool, err error) {
+	if result.Success {
+		*lastKey = ""
+		*count = 0
+		return false, nil
+	}
+	key := callKey(call)
+	if key == *lastKey {
+		*count++
+	} else {
+		*lastKey = key
+		*count = 1
+	}
+	if *count >= maxConsecToolFailures {
+		return true, fmt.Errorf("tool %q failed %d consecutive times with the same params, aborting", call.Tool, *count)
+	}
+	return false, nil
+}
+
+// callKey returns a stable string identity for a tool call used to detect repeated failures.
+func callKey(call tools.Call) string {
+	b, _ := json.Marshal(call.Params)
+	return call.Tool + ":" + string(b)
 }

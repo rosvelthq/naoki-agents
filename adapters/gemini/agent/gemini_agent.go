@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"codara/core/lib/chat"
+	"codara/core/lib/httpretry"
 	"codara/core/lib/tools"
 	"codara/core/ports"
 )
@@ -45,6 +46,7 @@ func New(specs []tools.Spec) *Client {
 }
 
 // Complete sends the context to Gemini with tool declarations and returns a structured Response.
+// Retries automatically on 429 / 5xx via httpretry.
 func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	if c.apiKey == "" {
 		return nil, fmt.Errorf("%s not set", apiKeyEnv)
@@ -54,14 +56,16 @@ func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 		return nil, err
 	}
 	url := baseURL + "/models/" + c.model + ":generateContent"
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", c.apiKey)
-
-	resp, err := http.DefaultClient.Do(req)
+	apiKey := c.apiKey
+	resp, err := httpretry.Do(func() (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("x-goog-api-key", apiKey)
+		return req, nil
+	})
 	if err != nil {
 		return nil, err
 	}

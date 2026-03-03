@@ -25,6 +25,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  For interactive session use: codara (see presentation/cli)\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_LLM=claudecode|claude-code|anthropic|gemini|mock (default: claude-code).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_PATH_ROOT=dir — restrict path params to this root. CODARA_MAX_TOOL_CALLS=N (default 200).\n")
+	fmt.Fprintf(os.Stderr, "  CODARA_CONTEXT_WINDOW=N — max messages in context window (default 40, 0=unlimited).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_AUDIT_LOG=1|stderr|path — structured JSON audit log (stderr or file).\n")
 		os.Exit(1)
 	}
@@ -44,6 +45,12 @@ func main() {
 	if n := os.Getenv("CODARA_MAX_TOOL_CALLS"); n != "" {
 		if v, err := strconv.Atoi(n); err == nil && v > 0 {
 			maxToolCalls = v
+		}
+	}
+	contextWindow := 40
+	if n := os.Getenv("CODARA_CONTEXT_WINDOW"); n != "" {
+		if v, err := strconv.Atoi(n); err == nil && v > 0 {
+			contextWindow = v
 		}
 	}
 
@@ -74,7 +81,7 @@ func main() {
 	} else {
 		systemPrompt = runner.FallbackSystemPromptPrefix + "\n" + toolsProvider.SystemPrompt()
 	}
-	ctx := chat.NewContextManager(systemPrompt, task)
+	ctx := chat.NewContextManager(systemPrompt, task).WithMaxMessages(contextWindow)
 
 	fmt.Println()
 	fmt.Println(runner.Style("┌────────────────────────────────────────", runner.AnsiDim))

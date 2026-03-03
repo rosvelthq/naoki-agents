@@ -44,6 +44,12 @@ func main() {
 			maxToolCalls = v
 		}
 	}
+	contextWindow := 40
+	if n := os.Getenv("CODARA_CONTEXT_WINDOW"); n != "" {
+		if v, err := strconv.Atoi(n); err == nil && v > 0 {
+			contextWindow = v
+		}
+	}
 
 	nativeToolUse := false
 	var agent ports.Agent
@@ -74,15 +80,15 @@ func main() {
 	}
 
 	if *oneShot != "" {
-		runOneShot(systemPrompt, *oneShot, nativeToolUse, agent, toolsProvider, actionValidator, auditLog, maxToolCalls)
+		runOneShot(systemPrompt, *oneShot, nativeToolUse, agent, toolsProvider, actionValidator, auditLog, maxToolCalls, contextWindow)
 		return
 	}
 
-	runInteractive(systemPrompt, agent, toolsProvider, actionValidator, auditLog, maxToolCalls)
+	runInteractive(systemPrompt, agent, toolsProvider, actionValidator, auditLog, maxToolCalls, contextWindow)
 }
 
-func runOneShot(systemPrompt, task string, nativeToolUse bool, agent ports.Agent, toolsProvider tools.Provider, actionValidator *tools.ActionValidator, auditLog *audit.Logger, maxToolCalls int) {
-	ctx := chat.NewContextManager(systemPrompt, task)
+func runOneShot(systemPrompt, task string, nativeToolUse bool, agent ports.Agent, toolsProvider tools.Provider, actionValidator *tools.ActionValidator, auditLog *audit.Logger, maxToolCalls, contextWindow int) {
+	ctx := chat.NewContextManager(systemPrompt, task).WithMaxMessages(contextWindow)
 	fmt.Println()
 	fmt.Println(runner.Style("┌────────────────────────────────────────", runner.AnsiDim))
 	fmt.Printf("  %s %s\n", runner.Style("Task", runner.AnsiBold), task)
@@ -101,7 +107,7 @@ func runOneShot(systemPrompt, task string, nativeToolUse bool, agent ports.Agent
 	}
 }
 
-func runInteractive(systemPrompt string, agent ports.Agent, toolsProvider tools.Provider, actionValidator *tools.ActionValidator, auditLog *audit.Logger, maxToolCalls int) {
+func runInteractive(systemPrompt string, agent ports.Agent, toolsProvider tools.Provider, actionValidator *tools.ActionValidator, auditLog *audit.Logger, maxToolCalls, contextWindow int) {
 	fmt.Println()
 	fmt.Println(runner.Style("┌── Codara interactive session ──", runner.AnsiDim))
 	fmt.Printf("  %s %s\n", runner.Style("LLM", runner.AnsiBold), llmEnv())
@@ -127,7 +133,7 @@ func runInteractive(systemPrompt string, agent ports.Agent, toolsProvider tools.
 		}
 
 		if ctx == nil {
-			ctx = chat.NewContextManager(systemPrompt, line)
+			ctx = chat.NewContextManager(systemPrompt, line).WithMaxMessages(contextWindow)
 		} else {
 			ctx.AddUser(line)
 		}

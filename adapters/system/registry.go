@@ -2,6 +2,7 @@ package system
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"codara/adapters/system/tools/git"
 	"codara/adapters/system/tools/project"
 	"codara/adapters/system/tools/shell"
+	"codara/adapters/system/tools/user"
 	"codara/core/lib/tools"
 )
 
@@ -25,13 +27,16 @@ type Registry struct {
 }
 
 // NewRegistry creates a registry and registers all built-in tools from adapters/system/tools.
-func NewRegistry() *Registry {
+// stdin and stderr are used by the interactive user tools (ask_user, present_plan).
+// Pass os.Stdin and os.Stderr from the presentation layer.
+func NewRegistry(stdin io.Reader, stderr io.Writer) *Registry {
 	r := &Registry{tools: make(map[string]*tools.Tool)}
 	fs.RegisterFilesystem(r)
 	shell.RegisterShell(r)
 	git.RegisterGit(r)
 	project.RegisterProject(r)
 	agent.RegisterAgent(r)
+	user.RegisterUser(r, stdin, stderr)
 	return r
 }
 

@@ -32,7 +32,7 @@ func main() {
 	task := strings.Join(os.Args[1:], " ")
 
 	toolsProvider := tools.NewRegistryBuilder().
-		AddProvider(system.NewRegistry()).
+		AddProvider(system.NewRegistry(os.Stdin, os.Stderr)).
 		Build()
 
 	specs := toolsProvider.Specs()

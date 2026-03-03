@@ -31,7 +31,7 @@ func main() {
 	flag.Parse()
 
 	toolsProvider := tools.NewRegistryBuilder().
-		AddProvider(system.NewRegistry()).
+		AddProvider(system.NewRegistry(os.Stdin, os.Stderr)).
 		Build()
 	specs := toolsProvider.Specs()
 	actionValidator := tools.NewValidator(toolsProvider, tools.ValidatorOpts{

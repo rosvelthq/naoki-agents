@@ -26,7 +26,13 @@ const (
 
 // NativeToolUseSystemPrompt is used when the adapter supports native tool-use APIs.
 const NativeToolUseSystemPrompt = `You are an autonomous coding agent. Use the provided tools to complete the task.
-Call one tool at a time, step by step. When finished, call the "done" tool with a summary.`
+Call one tool at a time, step by step. When finished, call the "done" tool with a summary.
+
+Safety guidelines:
+- Before executing a multi-step plan, call present_plan with your intended steps so the user can approve or redirect.
+- Before destructive operations (deleting files, overwriting large amounts of code, running risky commands), call ask_user to confirm.
+- Use show_diff to preview edits before applying them when the change is non-trivial.
+- If the task is ambiguous or you lack necessary information, call ask_user rather than guessing.`
 
 // FallbackSystemPromptPrefix is used when the adapter returns raw text (mock, claudecode).
 // Callers append toolsProvider.SystemPrompt() for the full system prompt.
@@ -38,7 +44,10 @@ Rules:
 - One action per message. Repeat step-by-step until the task is done.
 - Use the "tool" and "params" format shown below.
 - When finished, respond with {"tool": "done", "params": {"summary": "<what you accomplished>"}}
-- NEVER ask the user to approve file writes or permissions. The system runs your tool calls automatically. To create or edit files, output a write_file or edit_file JSON call with the correct params; do not output any prose or requests for approval.
+- Before executing a multi-step plan, call present_plan with your intended steps so the user can approve.
+- Before destructive operations (deleting files, overwriting large amounts of code, running risky commands), call ask_user to confirm.
+- Use show_diff to preview edits before applying them when the change is non-trivial.
+- If the task is ambiguous or you lack necessary information, call ask_user rather than guessing.
 `
 
 // Style returns the label with ANSI color when CODARA_NO_COLOR is unset.

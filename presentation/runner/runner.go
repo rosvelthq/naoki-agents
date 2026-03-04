@@ -71,8 +71,8 @@ func IndentBlock(s string) string {
 }
 
 const (
-	maxParseFailures       = 2
-	maxConsecToolFailures  = 3
+	maxParseFailures      = 2
+	maxConsecToolFailures = 3
 )
 
 // RunTask runs the agent loop until the agent calls "done", maxToolCalls is reached, or an error occurs.
@@ -169,7 +169,7 @@ func RunTask(
 			call, err := tools.ParseCall(text)
 			if err != nil {
 				parseFailures++
-				msg := fmt.Sprintf("Failed to parse your response as JSON: %v. Reply with a valid JSON object with \"tool\" and \"params\" only.", err)
+				msg := parseFailureFeedback(err, text)
 				if parseFailures >= maxParseFailures {
 					return false, fmt.Errorf("parse failed %d consecutive times, last error: %v", parseFailures, err)
 				}
@@ -216,6 +216,19 @@ func RunTask(
 			}
 		}
 	}
+}
+
+func parseFailureFeedback(err error, raw string) string {
+	base := "Reply with exactly one JSON object: {\"tool\": \"<name>\", \"params\": {...}} or {\"tool\": \"done\", \"params\": {\"summary\": \"...\"}}. No code blocks, no file contents, no other text."
+	trimmed := strings.TrimSpace(raw)
+	errText := strings.ToLower(err.Error())
+	if strings.Contains(errText, "unexpected end of json input") {
+		return "Failed to parse (response truncated). " + base + " For large write_file content, use shorter payloads or edit_file in chunks."
+	}
+	if trimmed != "" && !strings.HasPrefix(trimmed, "{") {
+		return "Your reply was not valid JSON (you may have output code or file content). " + base
+	}
+	return "Failed to parse your response as JSON: " + err.Error() + ". " + base
 }
 
 // printDone displays the done banner and optional summary from the agent's done call.

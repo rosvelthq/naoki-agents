@@ -67,8 +67,7 @@ func main() {
 		agent = geminiAgent.New(specs)
 		nativeToolUse = true
 	case "ollama":
-		agent = ollamaAgent.New(specs)
-		nativeToolUse = ollamaAgent.NativeToolsEnabled()
+		agent = ollamaAgent.New()
 	case "mock":
 		agent = mockAgent.New()
 	case "claude-code":

@@ -14,6 +14,11 @@ func makePresentPlan(stdin io.Reader, stderr io.Writer) tools.Func {
 	return func(p map[string]interface{}) tools.Result {
 		steps := params.PStr(p, "steps")
 		context := params.PStr(p, "context")
+		// Compatibility alias for weaker models that incorrectly send
+		// {"question": "..."} with present_plan.
+		if context == "" {
+			context = params.PStr(p, "question")
+		}
 
 		if steps == "" {
 			return tools.Fail("present_plan", "steps param is required")

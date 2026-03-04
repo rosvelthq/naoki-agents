@@ -46,6 +46,7 @@ func RegisterUser(sink tools.Sink, stdin io.Reader, stderr io.Writer) {
 			Parameters: []tools.Param{
 				{Name: "steps", Type: "string", Description: "Newline-separated list of planned steps.", Required: true},
 				{Name: "context", Type: "string", Description: "Optional background or goal description shown above the steps."},
+				{Name: "question", Type: "string", Description: "Deprecated alias for context; accepted for compatibility."},
 			},
 		},
 		Execute: makePresentPlan(stdin, stderr),

@@ -13,6 +13,7 @@ import (
 	claudecodeAgent "codara/adapters/claudecode/agent"
 	geminiAgent "codara/adapters/gemini/agent"
 	"codara/adapters/lsp"
+	"codara/adapters/mcp"
 	mockAgent "codara/adapters/mock/agent"
 	ollamaAgent "codara/adapters/ollama/agent"
 	"codara/adapters/system"
@@ -35,6 +36,19 @@ func main() {
 	builder := tools.NewRegistryBuilder().AddProvider(system.NewRegistry(os.Stdin, os.Stderr))
 	if os.Getenv("CODARA_LSP") != "" {
 		builder = builder.AddProvider(lsp.NewProvider(lsp.NewClient(lsp.DefaultConfig())))
+	}
+	if os.Getenv("CODARA_MCP") != "" {
+		mcpClient := mcp.NewClient()
+		if cfgPath := os.Getenv("CODARA_MCP_CONFIG"); cfgPath != "" {
+			if cfg, err := mcp.LoadConfig(cfgPath); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: failed to load MCP config %s: %v\n", cfgPath, err)
+			} else {
+				if _, err := cfg.ConnectAll(mcpClient); err != nil {
+					fmt.Fprintf(os.Stderr, "warning: MCP auto-connect: %v\n", err)
+				}
+			}
+		}
+		builder = builder.AddProvider(mcp.NewProvider(mcpClient))
 	}
 	toolsProvider := builder.Build()
 	specs := toolsProvider.Specs()

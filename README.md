@@ -65,9 +65,17 @@ Cada respuesta del director es un único objeto JSON con `tool` y `params`:
 | `bash`      | `{"tool": "bash", "params": {"command": "ls -la"}}` (opcional: `working_dir`) |
 | `done`      | `{"tool": "done", "params": {"summary": "..."}}` |
 
-## Nivel PRO (próximos pasos)
+## Funcionalidades implementadas
+
+- **Native tool-use**: Anthropic y Gemini usan tool-use nativo de la API (JSON schema). Selección automática según `CODARA_LLM`.
+- **Sliding context window**: `CODARA_CONTEXT_WINDOW=N` limita el historial de mensajes (default 40, 0=ilimitado).
+- **User safety tools**: `ask_user`, `present_plan`, `show_diff` — el agente puede pedir confirmación antes de ejecutar acciones destructivas.
+- **LSP integration**: `CODARA_LSP=1` habilita `goto_definition`, `find_references`, `get_hover`, `get_diagnostics`, `rename_symbol`.
+- **MCP integration**: `CODARA_MCP=1` habilita `mcp_connect`, `mcp_list_tools`, `mcp_call_tool`. Opcionalmente `CODARA_MCP_CONFIG=path` para auto-conectar servidores.
+- **Audit log**: `CODARA_AUDIT_LOG=1|stderr|path` genera log estructurado JSON.
+- **Interactive CLI**: `presentation/cli` soporta sesión interactiva y one-shot (`-p "<task>"`).
+
+## Próximos pasos
 
 - **Streaming**: no esperar respuesta completa; ir mostrando y decidiendo sobre chunks.
-- **Structured tool calling**: usar tool-use nativo de la API (beta) con JSON schema.
-- **Context pruning**: no mandar todo el historial; resumir o ventana deslizante.
 - **Planning phase**: PLAN → EXECUTE → VERIFY antes de ejecutar herramientas.

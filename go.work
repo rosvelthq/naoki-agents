@@ -10,4 +10,5 @@ use (
 	./adapters/ollama
 	./adapters/system
 	./adapters/mcp
+	./adapters/lsp
 )

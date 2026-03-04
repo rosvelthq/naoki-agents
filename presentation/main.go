@@ -11,6 +11,7 @@ import (
 	claudecodeAgent "codara/adapters/claudecode/agent"
 	geminiAgent "codara/adapters/gemini/agent"
 	"codara/adapters/lsp"
+	"codara/adapters/mcp"
 	mockAgent "codara/adapters/mock/agent"
 	ollamaAgent "codara/adapters/ollama/agent"
 	"codara/adapters/system"
@@ -29,6 +30,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  CODARA_PATH_ROOT=dir — restrict path params to this root. CODARA_MAX_TOOL_CALLS=N (default 200).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_CONTEXT_WINDOW=N — max messages in context window (default 40, 0=unlimited).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_LSP=1 — enable LSP tools (goto_definition, find_references, get_hover, get_diagnostics, rename_symbol).\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_MCP=1 — enable MCP tools (mcp_connect, mcp_list_tools, mcp_call_tool).\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_MCP_CONFIG=path — JSON config to auto-connect MCP servers at startup.\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_AUDIT_LOG=1|stderr|path — structured JSON audit log (stderr or file).\n")
 		os.Exit(1)
 	}
@@ -37,6 +40,19 @@ func main() {
 	builder := tools.NewRegistryBuilder().AddProvider(system.NewRegistry(os.Stdin, os.Stderr))
 	if os.Getenv("CODARA_LSP") != "" {
 		builder = builder.AddProvider(lsp.NewProvider(lsp.NewClient(lsp.DefaultConfig())))
+	}
+	if os.Getenv("CODARA_MCP") != "" {
+		mcpClient := mcp.NewClient()
+		if cfgPath := os.Getenv("CODARA_MCP_CONFIG"); cfgPath != "" {
+			if cfg, err := mcp.LoadConfig(cfgPath); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: failed to load MCP config %s: %v\n", cfgPath, err)
+			} else {
+				if _, err := cfg.ConnectAll(mcpClient); err != nil {
+					fmt.Fprintf(os.Stderr, "warning: MCP auto-connect: %v\n", err)
+				}
+			}
+		}
+		builder = builder.AddProvider(mcp.NewProvider(mcpClient))
 	}
 	toolsProvider := builder.Build()
 

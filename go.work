@@ -9,4 +9,5 @@ use (
 	./adapters/mock
 	./adapters/ollama
 	./adapters/system
+	./adapters/mcp
 )

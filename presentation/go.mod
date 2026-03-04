@@ -7,6 +7,7 @@ require (
 	codara/adapters/claudecode v0.0.0
 	codara/adapters/gemini v0.0.0
 	codara/adapters/lsp v0.0.0
+	codara/adapters/mcp v0.0.0
 	codara/adapters/mock v0.0.0
 	codara/adapters/ollama v0.0.0
 	codara/adapters/system v0.0.0
@@ -20,6 +21,7 @@ replace (
 	codara/adapters/claudecode => ../adapters/claudecode
 	codara/adapters/gemini => ../adapters/gemini
 	codara/adapters/lsp => ../adapters/lsp
+	codara/adapters/mcp => ../adapters/mcp
 	codara/adapters/mock => ../adapters/mock
 	codara/adapters/ollama => ../adapters/ollama
 	codara/adapters/system => ../adapters/system

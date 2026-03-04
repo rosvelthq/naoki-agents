@@ -10,6 +10,7 @@ import (
 	anthropicAgent "codara/adapters/anthropic/agent"
 	claudecodeAgent "codara/adapters/claudecode/agent"
 	geminiAgent "codara/adapters/gemini/agent"
+	"codara/adapters/lsp"
 	mockAgent "codara/adapters/mock/agent"
 	ollamaAgent "codara/adapters/ollama/agent"
 	"codara/adapters/system"
@@ -26,15 +27,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  For interactive session use: codara (see presentation/cli)\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_LLM=claudecode|claude-code|anthropic|gemini|ollama|mock (default: claude-code).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_PATH_ROOT=dir — restrict path params to this root. CODARA_MAX_TOOL_CALLS=N (default 200).\n")
-	fmt.Fprintf(os.Stderr, "  CODARA_CONTEXT_WINDOW=N — max messages in context window (default 40, 0=unlimited).\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_CONTEXT_WINDOW=N — max messages in context window (default 40, 0=unlimited).\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_LSP=1 — enable LSP tools (goto_definition, find_references, get_hover, get_diagnostics, rename_symbol).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_AUDIT_LOG=1|stderr|path — structured JSON audit log (stderr or file).\n")
 		os.Exit(1)
 	}
 	task := strings.Join(os.Args[1:], " ")
 
-	toolsProvider := tools.NewRegistryBuilder().
-		AddProvider(system.NewRegistry(os.Stdin, os.Stderr)).
-		Build()
+	builder := tools.NewRegistryBuilder().AddProvider(system.NewRegistry(os.Stdin, os.Stderr))
+	if os.Getenv("CODARA_LSP") != "" {
+		builder = builder.AddProvider(lsp.NewProvider(lsp.NewClient(lsp.DefaultConfig())))
+	}
+	toolsProvider := builder.Build()
 
 	specs := toolsProvider.Specs()
 	actionValidator := tools.NewValidator(toolsProvider, tools.ValidatorOpts{

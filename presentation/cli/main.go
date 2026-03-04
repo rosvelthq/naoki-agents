@@ -12,6 +12,7 @@ import (
 	anthropicAgent "codara/adapters/anthropic/agent"
 	claudecodeAgent "codara/adapters/claudecode/agent"
 	geminiAgent "codara/adapters/gemini/agent"
+	"codara/adapters/lsp"
 	mockAgent "codara/adapters/mock/agent"
 	ollamaAgent "codara/adapters/ollama/agent"
 	"codara/adapters/system"
@@ -31,9 +32,11 @@ func main() {
 	oneShot := flag.String("p", "", "Run a single task and exit (one-shot). Omit for interactive session.")
 	flag.Parse()
 
-	toolsProvider := tools.NewRegistryBuilder().
-		AddProvider(system.NewRegistry(os.Stdin, os.Stderr)).
-		Build()
+	builder := tools.NewRegistryBuilder().AddProvider(system.NewRegistry(os.Stdin, os.Stderr))
+	if os.Getenv("CODARA_LSP") != "" {
+		builder = builder.AddProvider(lsp.NewProvider(lsp.NewClient(lsp.DefaultConfig())))
+	}
+	toolsProvider := builder.Build()
 	specs := toolsProvider.Specs()
 	actionValidator := tools.NewValidator(toolsProvider, tools.ValidatorOpts{
 		PathRoot: os.Getenv("CODARA_PATH_ROOT"),

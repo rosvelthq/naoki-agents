@@ -11,6 +11,7 @@ import (
 	claudecodeAgent "codara/adapters/claudecode/agent"
 	geminiAgent "codara/adapters/gemini/agent"
 	mockAgent "codara/adapters/mock/agent"
+	ollamaAgent "codara/adapters/ollama/agent"
 	"codara/adapters/system"
 	"codara/core/lib/audit"
 	"codara/core/lib/chat"
@@ -23,7 +24,7 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintf(os.Stderr, "usage: %s \"<task>\"\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "  For interactive session use: codara (see presentation/cli)\n")
-		fmt.Fprintf(os.Stderr, "  CODARA_LLM=claudecode|claude-code|anthropic|gemini|mock (default: claude-code).\n")
+		fmt.Fprintf(os.Stderr, "  CODARA_LLM=claudecode|claude-code|anthropic|gemini|ollama|mock (default: claude-code).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_PATH_ROOT=dir — restrict path params to this root. CODARA_MAX_TOOL_CALLS=N (default 200).\n")
 	fmt.Fprintf(os.Stderr, "  CODARA_CONTEXT_WINDOW=N — max messages in context window (default 40, 0=unlimited).\n")
 		fmt.Fprintf(os.Stderr, "  CODARA_AUDIT_LOG=1|stderr|path — structured JSON audit log (stderr or file).\n")
@@ -65,6 +66,9 @@ func main() {
 	case "gemini":
 		agent = geminiAgent.New(specs)
 		nativeToolUse = true
+	case "ollama":
+		agent = ollamaAgent.New(specs)
+		nativeToolUse = ollamaAgent.NativeToolsEnabled()
 	case "mock":
 		agent = mockAgent.New()
 	case "claude-code":

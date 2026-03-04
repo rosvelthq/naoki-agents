@@ -13,6 +13,7 @@ import (
 	claudecodeAgent "codara/adapters/claudecode/agent"
 	geminiAgent "codara/adapters/gemini/agent"
 	mockAgent "codara/adapters/mock/agent"
+	ollamaAgent "codara/adapters/ollama/agent"
 	"codara/adapters/system"
 	"codara/core/lib/audit"
 	"codara/core/lib/chat"
@@ -62,6 +63,9 @@ func main() {
 	case "gemini":
 		agent = geminiAgent.New(specs)
 		nativeToolUse = true
+	case "ollama":
+		agent = ollamaAgent.New(specs)
+		nativeToolUse = ollamaAgent.NativeToolsEnabled()
 	case "mock":
 		agent = mockAgent.New()
 	case "claude-code":

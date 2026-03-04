@@ -12,6 +12,7 @@ import (
 	"codara/adapters/system/tools/project"
 	"codara/adapters/system/tools/shell"
 	"codara/adapters/system/tools/user"
+	"codara/adapters/system/tools/web"
 	"codara/core/lib/tools"
 )
 
@@ -37,6 +38,7 @@ func NewRegistry(stdin io.Reader, stderr io.Writer) *Registry {
 	project.RegisterProject(r)
 	agent.RegisterAgent(r)
 	user.RegisterUser(r, stdin, stderr)
+	web.RegisterWeb(r)
 	return r
 }
 

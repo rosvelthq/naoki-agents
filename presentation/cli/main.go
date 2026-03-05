@@ -39,16 +39,16 @@ func main() {
 	}
 	if os.Getenv("CODARA_MCP") != "" {
 		mcpClient := mcp.NewClient()
+		var mcpCfg *mcp.Config
 		if cfgPath := os.Getenv("CODARA_MCP_CONFIG"); cfgPath != "" {
 			if cfg, err := mcp.LoadConfig(cfgPath); err != nil {
 				fmt.Fprintf(os.Stderr, "warning: failed to load MCP config %s: %v\n", cfgPath, err)
 			} else {
-				if _, err := cfg.ConnectAll(mcpClient); err != nil {
-					fmt.Fprintf(os.Stderr, "warning: MCP auto-connect: %v\n", err)
-				}
+				mcpCfg = &cfg
+				// MCP servers connect on first use (lazy), not at startup.
 			}
 		}
-		builder = builder.AddProvider(mcp.NewProvider(mcpClient))
+		builder = builder.AddProvider(mcp.NewProviderWithConfig(mcpClient, mcpCfg))
 	}
 	toolsProvider := builder.Build()
 	specs := toolsProvider.Specs()

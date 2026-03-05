@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	envCLIPath        = "CLAUDE_CODE_CLI_PATH"
-	envTimeoutSec     = "CLAUDE_CODE_CLI_TIMEOUT_SEC"
-	envSkipPerms      = "CLAUDE_CODE_CLI_SKIP_PERMISSIONS"
-	envExtraArgs      = "CLAUDE_CODE_CLI_ARGS"
-	envDisableTools   = "CLAUDE_CODE_CLI_DISABLE_TOOLS"
-	defaultCLI        = "claude"
-	defaultTimeoutSec = 60 * 10
+	envCLIPath         = "CLAUDE_CODE_CLI_PATH"
+	envTimeoutSec      = "CLAUDE_CODE_CLI_TIMEOUT_SEC"
+	envSkipPerms       = "CLAUDE_CODE_CLI_SKIP_PERMISSIONS"
+	envExtraArgs       = "CLAUDE_CODE_CLI_ARGS"
+	envDisableTools    = "CLAUDE_CODE_CLI_DISABLE_TOOLS"
+	envDisableMCP      = "CLAUDE_CODE_CLI_DISABLE_MCP"
+	defaultCLI         = "claude"
+	defaultTimeoutSec  = 60 * 10
 )
 
 var _ ports.Agent = (*Client)(nil)
@@ -29,12 +30,13 @@ var _ ports.Agent = (*Client)(nil)
 // Client invokes the Claude Code CLI (the product) in headless mode and returns the assistant response.
 // Auth is handled by Claude Code; user must run "claude auth login" or configure Claude Code separately.
 type Client struct {
-	cliPath    string
-	timeout    time.Duration
-	workingDir string
-	skipPerms  bool
-	extraArgs  []string
-	disableTools bool
+	cliPath       string
+	timeout       time.Duration
+	workingDir    string
+	skipPerms     bool
+	extraArgs     []string
+	disableTools  bool
+	disableMCP    bool // when true, pass --strict-mcp-config so Claude Code ignores its MCP config
 }
 
 // New returns a client that runs the Claude Code CLI. Uses CLAUDE_CODE_CLI_PATH (default "claude")
@@ -50,13 +52,17 @@ func New() *Client {
 			sec = n
 		}
 	}
+	disableTools := parseBoolWithDefault(os.Getenv(envDisableTools), true)
+	// When disabling tools, also disable Claude Code's MCP by default so it only sees app tools from the prompt.
+	disableMCP := parseBoolWithDefault(os.Getenv(envDisableMCP), disableTools)
 	return &Client{
 		cliPath:      path,
 		timeout:      time.Duration(sec) * time.Second,
 		workingDir:   os.Getenv("CLAUDE_CODE_CLI_WORKING_DIR"),
 		skipPerms:    parseBoolWithDefault(os.Getenv(envSkipPerms), false),
 		extraArgs:    splitArgs(os.Getenv(envExtraArgs)),
-		disableTools: parseBoolWithDefault(os.Getenv(envDisableTools), true),
+		disableTools: disableTools,
+		disableMCP:   disableMCP,
 	}
 }
 
@@ -77,6 +83,10 @@ func (c *Client) Complete(ctx *chat.ContextManager) (*chat.Response, error) {
 	if c.disableTools {
 		// Run Claude in decision-only mode. Tool execution is handled by Codara.
 		args = append(args, "--tools", "")
+	}
+	if c.disableMCP {
+		// Ignore Claude Code's MCP config so it only sees tools from our system prompt (app tools).
+		args = append(args, "--strict-mcp-config")
 	}
 	args = append(args, c.extraArgs...)
 	args = append(args, "-p", prompt)

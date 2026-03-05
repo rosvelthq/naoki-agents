@@ -4,10 +4,11 @@ import mcpTools "codara/adapters/mcp/tools"
 
 type toolsClient struct {
 	client *Client
+	config *Config // optional: used for lazy connect when a server is used but not yet connected (e.g. auth on first use)
 }
 
-func newToolsClient(client *Client) mcpTools.Client {
-	return &toolsClient{client: client}
+func newToolsClient(client *Client, config *Config) mcpTools.Client {
+	return &toolsClient{client: client, config: config}
 }
 
 func (c *toolsClient) Connect(name, command string, args []string, env []string) (mcpTools.Server, error) {
@@ -19,6 +20,9 @@ func (c *toolsClient) Connect(name, command string, args []string, env []string)
 }
 
 func (c *toolsClient) ListTools(serverName string) ([]mcpTools.ToolDef, error) {
+	if serverName != "" && c.client.Server(serverName) == nil && c.config != nil {
+		_ = c.config.ConnectOne(c.client, serverName)
+	}
 	defs, err := c.client.ListTools(serverName)
 	if err != nil {
 		return nil, err
@@ -43,6 +47,9 @@ func (c *toolsClient) ServerNames() []string {
 }
 
 func (c *toolsClient) CallTool(serverName, toolName string, arguments map[string]any) (*mcpTools.ToolCallResponse, error) {
+	if c.client.Server(serverName) == nil && c.config != nil {
+		_ = c.config.ConnectOne(c.client, serverName)
+	}
 	resp, err := c.client.CallTool(serverName, toolName, arguments)
 	if err != nil {
 		return nil, err

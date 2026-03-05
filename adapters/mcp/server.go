@@ -9,11 +9,11 @@ import (
 	"sync"
 )
 
-// Server represents a single MCP server subprocess.
+// Server represents a single MCP server (stdio subprocess or HTTP).
 type Server struct {
 	name string
 	cmd  *exec.Cmd
-	rpc  *jsonrpc2
+	rpc  rpcTransport
 	info ServerInfo
 	caps ServerCaps
 	mu   sync.Mutex
@@ -85,6 +85,41 @@ func StartServer(name, command string, args []string, env []string) (*Server, er
 	return &Server{
 		name: name,
 		cmd:  cmd,
+		rpc:  rpc,
+		info: initResp.ServerInfo,
+		caps: initResp.Capabilities,
+	}, nil
+}
+
+// StartServerHTTP connects to an MCP server over HTTP and performs the initialize handshake.
+// name is a human-friendly label. url is the MCP endpoint (e.g. https://mcp.supabase.com/mcp?project_ref=...).
+// headers are optional HTTP headers (e.g. Authorization).
+func StartServerHTTP(name, url string, headers map[string]string) (*Server, error) {
+	rpc := newHTTPRPC(url, headers)
+	initReq := InitializeRequest{
+		ProtocolVersion: ProtocolVersion,
+		Capabilities:    map[string]any{},
+		ClientInfo:      ClientInfo{Name: "codara", Version: "0.1.0"},
+	}
+	raw, err := rpc.Call("initialize", initReq)
+	if err != nil {
+		_ = rpc.Close()
+		return nil, fmt.Errorf("initialize: %w", err)
+	}
+	var initResp InitializeResponse
+	if raw != nil {
+		if err := json.Unmarshal(*raw, &initResp); err != nil {
+			_ = rpc.Close()
+			return nil, fmt.Errorf("parse initialize response: %w", err)
+		}
+	}
+	if err := rpc.Notify("notifications/initialized", map[string]any{}); err != nil {
+		_ = rpc.Close()
+		return nil, fmt.Errorf("initialized notification: %w", err)
+	}
+	return &Server{
+		name: name,
+		cmd:  nil,
 		rpc:  rpc,
 		info: initResp.ServerInfo,
 		caps: initResp.Capabilities,

@@ -71,7 +71,8 @@ Cada respuesta del director es un único objeto JSON con `tool` y `params`:
 - **Sliding context window**: `CODARA_CONTEXT_WINDOW=N` limita el historial de mensajes (default 40, 0=ilimitado).
 - **User safety tools**: `ask_user`, `present_plan`, `show_diff` — el agente puede pedir confirmación antes de ejecutar acciones destructivas.
 - **LSP integration**: `CODARA_LSP=1` habilita `goto_definition`, `find_references`, `get_hover`, `get_diagnostics`, `rename_symbol`.
-- **MCP integration**: `CODARA_MCP=1` habilita `mcp_connect`, `mcp_list_tools`, `mcp_call_tool`. Opcionalmente `CODARA_MCP_CONFIG=path` para auto-conectar servidores.
+- **MCP integration**: `CODARA_MCP=1` habilita `mcp_connect`, `mcp_list_tools`, `mcp_call_tool`. Opcionalmente `CODARA_MCP_CONFIG=path` para auto-conectar servidores. El formato de config es el estándar **mcpServers** (como VSCode, Claude Code y Cursor): objeto `mcpServers` con nombre → `{ "command", "args" }`. El proyecto incluye `mcp-config.json` con Supabase vía `npx -y mcp-remote <url>`. Ejecutar con `CODARA_MCP=1 CODARA_MCP_CONFIG=mcp-config.json`.
+- **Claude Code CLI (CODARA_LLM=claudecode)**: por defecto se pasan `--tools ""` y `--strict-mcp-config` para que solo use las herramientas del app (las del prompt). Para permitir las herramientas/MCP propias de Claude Code: `CLAUDE_CODE_CLI_DISABLE_TOOLS=false` y/o `CLAUDE_CODE_CLI_DISABLE_MCP=false`.
 - **Audit log**: `CODARA_AUDIT_LOG=1|stderr|path` genera log estructurado JSON.
 - **Interactive CLI**: `presentation/cli` soporta sesión interactiva y one-shot (`-p "<task>"`).
 

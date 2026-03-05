@@ -17,7 +17,7 @@ func NewClient() *Client {
 	return &Client{servers: make(map[string]*Server)}
 }
 
-// Connect spawns an MCP server and performs the initialize handshake.
+// Connect spawns an MCP server (stdio) and performs the initialize handshake.
 // name must be unique across connected servers.
 func (c *Client) Connect(name, command string, args []string, env []string) (*Server, error) {
 	c.mu.Lock()
@@ -27,6 +27,23 @@ func (c *Client) Connect(name, command string, args []string, env []string) (*Se
 		return nil, fmt.Errorf("server %q already connected", name)
 	}
 	s, err := StartServer(name, command, args, env)
+	if err != nil {
+		return nil, err
+	}
+	c.servers[name] = s
+	return s, nil
+}
+
+// ConnectURL connects to an MCP server over HTTP and performs the initialize handshake.
+// name must be unique. url is the MCP endpoint; headers are optional (e.g. Authorization).
+func (c *Client) ConnectURL(name, url string, headers map[string]string) (*Server, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, ok := c.servers[name]; ok {
+		return nil, fmt.Errorf("server %q already connected", name)
+	}
+	s, err := StartServerHTTP(name, url, headers)
 	if err != nil {
 		return nil, err
 	}

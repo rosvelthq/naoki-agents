@@ -61,7 +61,7 @@ Tool interfaces live in **core/lib/tools** (Provider, Sink) to avoid import cycl
 - **anthropic**, **claudecode**, **gemini**, **mock**: Implement `ports.Agent`; use `lib/chat` for context.
 - **system**: `Registry` implements `Provider` and `Sink`. fs/shell/agent contribute tools via `sink.Add(tool)`. Other adapters can implement `Provider` and be composed in the registry.
 - **lsp**: `Provider` wraps an LSP client — `goto_definition`, `find_references`, `get_hover`, `get_diagnostics`, `rename_symbol`. Enabled with `CODARA_LSP=1`.
-- **mcp**: `Provider` wraps an MCP client — `mcp_connect`, `mcp_list_tools`, `mcp_call_tool`. Enabled with `CODARA_MCP=1`; optional `CODARA_MCP_CONFIG` for auto-connect.
+- **mcp**: `Provider` wraps an MCP client — `mcp_connect`, `mcp_list_tools`, `mcp_call_tool`. Enabled with `CODARA_MCP=1`; optional `CODARA_MCP_CONFIG` for auto-connect. Config supports the standard **mcpServers** format (VSCode/Claude Code/Cursor): `{ "mcpServers": { "name": { "command", "args" } } }`.
 
 ## Wiring (presentation)
 

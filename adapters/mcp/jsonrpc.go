@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"sync"
 )
 
-// jsonrpc2 implements JSON-RPC 2.0 over a stream with Content-Length framing.
+// jsonrpc2 implements JSON-RPC 2.0 over a stream using newline-delimited JSON
+// (one JSON object per line). This matches mcp-remote, Cursor, and the common MCP stdio convention.
+// json.Encoder.Encode already appends a newline, so writes are one message per line.
 type jsonrpc2 struct {
 	conn      io.ReadWriteCloser
 	enc       *json.Encoder
@@ -26,53 +27,24 @@ type jsonrpc2 struct {
 func newJSONRPC2(conn io.ReadWriteCloser) *jsonrpc2 {
 	return &jsonrpc2{
 		conn:    conn,
-		enc:     json.NewEncoder(&contentLengthWriter{w: conn}),
+		enc:     json.NewEncoder(conn), // Encoder.Encode() adds \n per message
 		r:       bufio.NewReader(conn),
 		pending: make(map[int]chan *json.RawMessage),
 	}
 }
 
-type contentLengthWriter struct {
-	w io.Writer
-}
-
-func (c *contentLengthWriter) Write(p []byte) (n int, err error) {
-	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(p))
-	if _, err = c.w.Write([]byte(header)); err != nil {
-		return 0, err
-	}
-	return c.w.Write(p)
-}
-
 func (j *jsonrpc2) readMessage() ([]byte, error) {
-	var contentLen int
-	for {
-		line, err := j.r.ReadString('\n')
-		if err != nil {
-			return nil, err
-		}
-		line = strings.TrimSuffix(line, "\r\n")
-		line = strings.TrimSuffix(line, "\n")
-		if line == "" {
-			break
-		}
-		if strings.HasPrefix(strings.ToLower(line), "content-length:") {
-			parts := strings.SplitN(line, ":", 2)
-			if len(parts) == 2 {
-				if n, e := strconv.Atoi(strings.TrimSpace(parts[1])); e == nil && n > 0 && n <= 64*1024*1024 {
-					contentLen = n
-				}
-			}
-		}
-	}
-	if contentLen == 0 {
-		return nil, io.EOF
-	}
-	buf := make([]byte, contentLen)
-	if _, err := io.ReadFull(j.r, buf); err != nil {
+	// Newline-delimited: one JSON-RPC message per line
+	line, err := j.r.ReadString('\n')
+	if err != nil {
 		return nil, err
 	}
-	return buf, nil
+	line = strings.TrimSuffix(line, "\r\n")
+	line = strings.TrimSuffix(line, "\n")
+	if line == "" {
+		return nil, io.EOF
+	}
+	return []byte(line), nil
 }
 
 type rpcMessage struct {

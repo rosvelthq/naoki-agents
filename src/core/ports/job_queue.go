@@ -1,0 +1,16 @@
+package ports
+
+import (
+	"context"
+
+	"naokiagents/core/domain/job"
+)
+
+type JobQueue interface {
+	Enqueue(ctx context.Context, j *job.Job) error
+	Dequeue(ctx context.Context) (*job.Job, error)
+	Update(ctx context.Context, j *job.Job) error
+	GetByID(ctx context.Context, id string) (*job.Job, error)
+	GetByIssueID(ctx context.Context, issueID string) (*job.Job, error)
+	ListActive(ctx context.Context) ([]*job.Job, error)
+}

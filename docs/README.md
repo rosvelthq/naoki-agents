@@ -1,5 +1,11 @@
 # ナオキ — naoki-agents docs
 
+## Contributing
+
+| Document | Content |
+|----------|---------|
+| [Contribution rules](./contributing/README.md) | Branch naming, commits, and pull requests |
+
 ## MVP
 
 | # | Documento | Contenido |

@@ -4,165 +4,144 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
-	"naokiagents/core/domain/agent"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
 )
 
 var (
-	ErrMaxIterations = errors.New("max iterations exceeded")
-	ErrTokenBudget   = errors.New("token budget exceeded")
-	ErrPhaseTimeout  = errors.New("phase timeout exceeded")
+	ErrMaxIterations = errors.New("agent runner: max iterations exceeded")
+	ErrTokenBudget   = errors.New("agent runner: token budget exceeded")
+	ErrPhaseTimeout  = errors.New("agent runner: phase timeout exceeded")
 )
 
-// RunResult holds the output of an agent runner execution.
-type RunResult struct {
-	Content    string
-	TokensUsed int64
-}
-
-// AgentRunner implements the core ReAct loop: send prompts to the LLM,
-// execute tool calls, and feed results back until a final answer is produced.
 type AgentRunner struct {
 	llm    ports.LLMClient
 	tools  ports.ToolProvider
 	logger ports.Logger
 	config RunnerConfig
-	models map[agent.ModelTier]string
 }
 
-// NewAgentRunner creates a new AgentRunner.
-func NewAgentRunner(
-	llm ports.LLMClient,
-	tools ports.ToolProvider,
-	logger ports.Logger,
-	config RunnerConfig,
-	models map[agent.ModelTier]string,
-) *AgentRunner {
+func NewAgentRunner(llm ports.LLMClient, tools ports.ToolProvider, logger ports.Logger, config RunnerConfig) *AgentRunner {
 	return &AgentRunner{
 		llm:    llm,
 		tools:  tools,
 		logger: logger,
 		config: config,
-		models: models,
 	}
 }
 
-// Run executes the agentic loop until the LLM returns a final answer or limits are hit.
-func (ar *AgentRunner) Run(
-	ctx context.Context,
-	systemPrompt string,
-	userPrompt string,
-	tools []tool.Tool,
-	modelTier agent.ModelTier,
-) (RunResult, error) {
-	// Create a phase-timeout context
+type AgentResult struct {
+	Content    string
+	TokensUsed ports.TokenUsage
+}
+
+// Run executes the agentic ReAct loop: send prompt to LLM, execute tool calls,
+// feed results back, repeat until a final answer or limits are hit.
+func (ar *AgentRunner) Run(ctx context.Context, systemPrompt, userPrompt string, availableTools []tool.Tool, opts ports.LLMOptions) (AgentResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, ar.config.PhaseTimeout)
 	defer cancel()
 
-	cm := NewContextManager(6, 20)
-
-	// Build initial messages
+	cm := NewContextManager(10, 50, ar.config.TokenBudget)
 	cm.AddMessage(ports.LLMMessage{Role: ports.RoleSystem, Content: systemPrompt})
 	cm.AddMessage(ports.LLMMessage{Role: ports.RoleUser, Content: userPrompt})
 
-	model := ar.models[modelTier]
-	opts := ports.LLMOptions{Model: model}
+	var totalUsage ports.TokenUsage
 
-	var totalTokens int64
-	consecutiveToolFailures := make(map[string]int) // tool name → failure count
-
-	for iteration := 0; iteration < ar.config.MaxIterations; iteration++ {
-		// Check context cancellation
+	for i := 0; i < ar.config.MaxIterations; i++ {
 		if err := ctx.Err(); err != nil {
-			return RunResult{TokensUsed: totalTokens}, ErrPhaseTimeout
+			return AgentResult{}, ErrPhaseTimeout
 		}
 
-		// Send to LLM with per-call timeout
+		if cm.ShouldSummarize() {
+			if err := cm.Summarize(ctx, ar.llm); err != nil {
+				ar.logger.Warn("context summarization failed", ports.F("error", err.Error()))
+			}
+		}
+
 		llmCtx, llmCancel := context.WithTimeout(ctx, ar.config.LLMTimeout)
-		resp, err := ar.llm.SendMessage(llmCtx, cm.GetMessages(), tools, opts)
+		resp, err := ar.llm.SendMessage(llmCtx, cm.GetMessages(), availableTools, opts)
 		llmCancel()
 		if err != nil {
-			return RunResult{TokensUsed: totalTokens}, fmt.Errorf("llm call: %w", err)
+			return AgentResult{}, fmt.Errorf("agent runner: llm call failed at iteration %d: %w", i, err)
 		}
 
-		totalTokens += int64(resp.Usage.TotalTokens)
+		totalUsage.PromptTokens += resp.Usage.PromptTokens
+		totalUsage.CompletionTokens += resp.Usage.CompletionTokens
+		totalUsage.TotalTokens += resp.Usage.TotalTokens
 
-		// Check token budget
-		if ar.config.TokenBudget > 0 && totalTokens > ar.config.TokenBudget {
-			return RunResult{TokensUsed: totalTokens}, ErrTokenBudget
+		if int64(totalUsage.TotalTokens) > ar.config.TokenBudget {
+			return AgentResult{}, ErrTokenBudget
 		}
 
-		// If the response has tool calls, execute them
-		if resp.FinishReason == ports.FinishToolCalls && len(resp.ToolCalls) > 0 {
-			// Add assistant message with tool calls to history
-			cm.AddMessage(ports.LLMMessage{
-				Role:      ports.RoleAssistant,
-				Content:   resp.Content,
-				ToolCalls: resp.ToolCalls,
-			})
+		if resp.FinishReason == ports.FinishStop || len(resp.ToolCalls) == 0 {
+			ar.logger.Info("agent runner completed",
+				ports.F("iterations", i+1),
+				ports.F("total_tokens", totalUsage.TotalTokens),
+			)
+			return AgentResult{
+				Content:    resp.Content,
+				TokensUsed: totalUsage,
+			}, nil
+		}
 
-			for _, tc := range resp.ToolCalls {
-				// Execute tool with timeout
-				toolCtx, toolCancel := context.WithTimeout(ctx, ar.config.ToolTimeout)
-				result, execErr := ar.tools.Execute(toolCtx, tc.Name, tc.Arguments)
-				toolCancel()
+		cm.AddMessage(ports.LLMMessage{
+			Role:      ports.RoleAssistant,
+			Content:   resp.Content,
+			ToolCalls: resp.ToolCalls,
+		})
 
-				if execErr != nil {
-					consecutiveToolFailures[tc.Name]++
-					if consecutiveToolFailures[tc.Name] > ar.config.MaxToolRetries {
-						return RunResult{TokensUsed: totalTokens},
-							fmt.Errorf("tool %s exceeded max retries: %w", tc.Name, execErr)
-					}
-					// Feed error back to LLM
-					cm.AddMessage(ports.LLMMessage{
-						Role:       ports.RoleTool,
-						Content:    fmt.Sprintf("Error executing tool: %s", execErr.Error()),
-						ToolCallID: tc.ID,
-					})
-					continue
-				}
-
-				if !result.Success {
-					consecutiveToolFailures[tc.Name]++
-					if consecutiveToolFailures[tc.Name] > ar.config.MaxToolRetries {
-						return RunResult{TokensUsed: totalTokens},
-							fmt.Errorf("tool %s failed after max retries: %s", tc.Name, result.Error)
-					}
-					cm.AddMessage(ports.LLMMessage{
-						Role:       ports.RoleTool,
-						Content:    fmt.Sprintf("Tool error: %s", result.Error),
-						ToolCallID: tc.ID,
-					})
-					continue
-				}
-
-				// Success — reset failure counter
-				delete(consecutiveToolFailures, tc.Name)
+		for _, tc := range resp.ToolCalls {
+			toolResult, toolErr := ar.executeToolWithRetry(ctx, tc)
+			if toolErr != nil {
 				cm.AddMessage(ports.LLMMessage{
 					Role:       ports.RoleTool,
-					Content:    result.Output,
+					Content:    fmt.Sprintf("Error: %s", toolErr.Error()),
 					ToolCallID: tc.ID,
 				})
+				continue
 			}
 
-			// Check if context should be summarized
-			if cm.ShouldSummarize() {
-				if err := cm.Summarize(ctx, ar.llm); err != nil {
-					ar.logger.Warn("context summarization failed", ports.F("error", err.Error()))
-				}
+			content := toolResult.Output
+			if !toolResult.Success {
+				content = fmt.Sprintf("Tool error: %s", toolResult.Error)
 			}
-
-			continue
+			cm.AddMessage(ports.LLMMessage{
+				Role:       ports.RoleTool,
+				Content:    content,
+				ToolCallID: tc.ID,
+			})
 		}
-
-		// Final answer (stop or any non-tool-call finish)
-		return RunResult{
-			Content:    resp.Content,
-			TokensUsed: totalTokens,
-		}, nil
 	}
 
-	return RunResult{TokensUsed: totalTokens}, ErrMaxIterations
+	return AgentResult{}, ErrMaxIterations
+}
+
+func (ar *AgentRunner) executeToolWithRetry(ctx context.Context, tc ports.LLMToolCall) (ports.ToolResult, error) {
+	var lastErr error
+	for attempt := 0; attempt <= ar.config.MaxToolRetries; attempt++ {
+		toolCtx, toolCancel := context.WithTimeout(ctx, ar.config.ToolTimeout)
+		result, err := ar.tools.Execute(toolCtx, tc.Name, tc.Arguments)
+		toolCancel()
+
+		if err == nil {
+			return result, nil
+		}
+
+		lastErr = err
+		ar.logger.Warn("tool execution failed, retrying",
+			ports.F("tool", tc.Name),
+			ports.F("attempt", attempt+1),
+			ports.F("error", err.Error()),
+		)
+
+		select {
+		case <-ctx.Done():
+			return ports.ToolResult{}, ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * 500 * time.Millisecond):
+		}
+	}
+
+	return ports.ToolResult{}, fmt.Errorf("tool %s failed after %d retries: %w", tc.Name, ar.config.MaxToolRetries, lastErr)
 }

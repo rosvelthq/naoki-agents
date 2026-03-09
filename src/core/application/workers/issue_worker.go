@@ -2,93 +2,111 @@ package workers
 
 import (
 	"context"
-	"fmt"
+	"runtime/debug"
 	"sync"
-	"time"
 
 	"naokiagents/core/application/usecases"
+	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
 )
 
 // IssueWorker dequeues jobs and processes them with bounded concurrency.
+// It uses a buffered channel as a semaphore to limit goroutines.
 type IssueWorker struct {
-	queue        ports.JobQueue
+	jobQueue     ports.JobQueue
 	processIssue *usecases.ProcessIssue
 	logger       ports.Logger
 	concurrency  int
-	sem          chan struct{}
-	wg           sync.WaitGroup
-	cancel       context.CancelFunc
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 }
 
-// NewIssueWorker creates a new IssueWorker.
-func NewIssueWorker(
-	queue ports.JobQueue,
-	processIssue *usecases.ProcessIssue,
-	logger ports.Logger,
-	concurrency int,
-) *IssueWorker {
+func NewIssueWorker(jobQueue ports.JobQueue, processIssue *usecases.ProcessIssue, logger ports.Logger, concurrency int) *IssueWorker {
 	return &IssueWorker{
-		queue:        queue,
+		jobQueue:     jobQueue,
 		processIssue: processIssue,
 		logger:       logger,
 		concurrency:  concurrency,
-		sem:          make(chan struct{}, concurrency),
 	}
 }
 
-// Start begins the worker loop. It blocks until the context is cancelled.
-func (w *IssueWorker) Start(ctx context.Context) error {
+// Start begins the dispatch loop in a background goroutine. It is non-blocking;
+// errors from the loop are logged internally. Use Stop() for graceful shutdown.
+func (w *IssueWorker) Start(ctx context.Context) {
 	ctx, w.cancel = context.WithCancel(ctx)
+	sem := make(chan struct{}, w.concurrency)
 
-	for {
-		select {
-		case <-ctx.Done():
-			w.wg.Wait()
-			return nil
-		case w.sem <- struct{}{}:
-			// Acquired semaphore slot
-		}
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
 
-		j, err := w.queue.Dequeue(ctx)
-		if err != nil {
-			<-w.sem // release semaphore
-			if ctx.Err() != nil {
-				w.wg.Wait()
-				return nil
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case sem <- struct{}{}:
 			}
-			w.logger.Error("failed to dequeue job", ports.F("error", err.Error()))
-			continue
-		}
 
-		if j == nil {
-			<-w.sem // release semaphore, no job available
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-
-		w.wg.Add(1)
-		go func() {
-			defer w.wg.Done()
-			defer func() { <-w.sem }()
-			defer func() {
-				if r := recover(); r != nil {
-					w.logger.Error("panic in job processing",
-						ports.F("job_id", j.ID),
-						ports.F("panic", fmt.Sprintf("%v", r)))
+			j, err := w.jobQueue.Dequeue(ctx)
+			if err != nil {
+				<-sem
+				if ctx.Err() != nil {
+					return
 				}
-			}()
-
-			if err := w.processIssue.Execute(ctx, j); err != nil {
-				w.logger.Error("job processing failed",
-					ports.F("job_id", j.ID),
-					ports.F("error", err.Error()))
+				w.logger.Error("dequeue failed", ports.F("error", err.Error()))
+				continue
 			}
-		}()
+
+			if j == nil {
+				<-sem
+				continue
+			}
+
+			w.wg.Add(1)
+			go w.processJob(ctx, j, sem)
+		}
+	}()
+}
+
+func (w *IssueWorker) processJob(ctx context.Context, j *job.Job, sem <-chan struct{}) {
+	defer w.wg.Done()
+	defer func() { <-sem }()
+	defer func() {
+		if r := recover(); r != nil {
+			w.logger.Error("panic in job processing",
+				ports.F("job_id", j.ID),
+				ports.F("panic", r),
+				ports.F("stack", string(debug.Stack())),
+			)
+		}
+	}()
+
+	if err := j.Start(); err != nil {
+		w.logger.Error("failed to start job",
+			ports.F("job_id", j.ID),
+			ports.F("error", err.Error()),
+		)
+		return
+	}
+
+	if err := w.jobQueue.Update(ctx, j); err != nil {
+		w.logger.Error("failed to update started job",
+			ports.F("job_id", j.ID),
+			ports.F("error", err.Error()),
+		)
+		return
+	}
+
+	if err := w.processIssue.Execute(ctx, j); err != nil {
+		w.logger.Error("job processing failed",
+			ports.F("job_id", j.ID),
+			ports.F("error", err.Error()),
+		)
 	}
 }
 
-// Stop gracefully shuts down the worker: stops dequeuing and waits for in-flight jobs.
+// Stop gracefully shuts down: stops dequeuing and waits for in-flight jobs.
 func (w *IssueWorker) Stop() {
 	if w.cancel != nil {
 		w.cancel()

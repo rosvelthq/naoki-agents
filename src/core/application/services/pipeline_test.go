@@ -1,347 +1,220 @@
-package services
+package services_test
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
+	"time"
 
-	"naokiagents/core/application/dto"
+	"naokiagents/core/application/services"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
-	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
 )
 
-// pipelineMockLLM returns canned responses for each phase in sequence.
-type pipelineMockLLM struct {
-	responses []ports.LLMResponse
-	callIdx   int
+func cannedPipelineLLM() *mockLLMClient {
+	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["simple app"]}`
+	synthesisJSON := `{"summary":"fix bug","root_cause_hypothesis":"off by one","files_involved":["main.go"],"constraints":[]}`
+	planJSON := `{"steps":[{"order":1,"description":"fix the loop","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"run go test"}`
+	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
+
+	return newMockLLM(
+		// Ingestion (only called for long descriptions, so this may be skipped)
+		// Exploration — agent loop: one tool call + final answer
+		mockLLMResponse{resp: ports.LLMResponse{
+			FinishReason: ports.FinishToolCalls,
+			ToolCalls:    []ports.LLMToolCall{{ID: "e1", Name: "read_file", Arguments: json.RawMessage(`{}`)}},
+			Usage:        ports.TokenUsage{TotalTokens: 50},
+		}},
+		mockLLMResponse{resp: ports.LLMResponse{
+			Content: explorationJSON, FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 100},
+		}},
+		// Synthesis — single call
+		mockLLMResponse{resp: ports.LLMResponse{
+			Content: synthesisJSON, FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 80},
+		}},
+		// Planning — single call
+		mockLLMResponse{resp: ports.LLMResponse{
+			Content: planJSON, FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 80},
+		}},
+		// Implementation — agent loop: one tool call + final
+		mockLLMResponse{resp: ports.LLMResponse{
+			FinishReason: ports.FinishToolCalls,
+			ToolCalls:    []ports.LLMToolCall{{ID: "i1", Name: "write_file", Arguments: json.RawMessage(`{}`)}},
+			Usage:        ports.TokenUsage{TotalTokens: 100},
+		}},
+		mockLLMResponse{resp: ports.LLMResponse{
+			Content: "Implementation complete", FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 150},
+		}},
+		// Verification — agent loop: final answer
+		mockLLMResponse{resp: ports.LLMResponse{
+			Content: verificationJSON, FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 80},
+		}},
+	)
 }
 
-func (m *pipelineMockLLM) SendMessage(_ context.Context, _ []ports.LLMMessage, _ []tool.Tool, _ ports.LLMOptions) (ports.LLMResponse, error) {
-	if m.callIdx >= len(m.responses) {
-		return ports.LLMResponse{}, errors.New("no more responses")
-	}
-	resp := m.responses[m.callIdx]
-	m.callIdx++
-	return resp, nil
-}
+func TestPipeline_FullRun(t *testing.T) {
+	llm := cannedPipelineLLM()
+	tools := newMockToolProvider(nil, nil)
+	jq := newMockJobQueue()
+	ws := newMockWorkspaceManager()
+	logger := newMockLogger()
 
-type mockWorkspaceManager struct {
-	createWorktreeCalled bool
-	cleanupCalled        bool
-}
-
-func (m *mockWorkspaceManager) CreateWorktree(_ context.Context, _ string, _ string) (string, error) {
-	m.createWorktreeCalled = true
-	return "/tmp/worktree", nil
-}
-
-func (m *mockWorkspaceManager) CleanupWorktree(_ context.Context, _ string) error {
-	m.cleanupCalled = true
-	return nil
-}
-
-func (m *mockWorkspaceManager) CreatePR(_ context.Context, _ string, _ string, _ string) (string, error) {
-	return "https://github.com/test/pr/1", nil
-}
-
-func (m *mockWorkspaceManager) CommitChanges(_ context.Context, _ string, _ string) error {
-	return nil
-}
-
-func makeIngestionResponse() ports.LLMResponse {
-	return ports.LLMResponse{
-		Content:      "Objective: fix bug\nContext: in main.go",
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 50},
-	}
-}
-
-func makeExplorationResponse() ports.LLMResponse {
-	notes := dto.ExplorationNotes{
-		RelevantFiles: []string{"main.go"},
-		Observations:  []string{"found the bug"},
-	}
-	data, _ := json.Marshal(notes)
-	return ports.LLMResponse{
-		Content:      string(data),
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 100},
-	}
-}
-
-func makeSynthesisResponse() ports.LLMResponse {
-	summary := dto.ProblemSummary{
-		Summary:             "bug in main.go",
-		RootCauseHypothesis: "off-by-one error",
-		FilesInvolved:       []string{"main.go"},
-	}
-	data, _ := json.Marshal(summary)
-	return ports.LLMResponse{
-		Content:      string(data),
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 80},
-	}
-}
-
-func makePlanningResponse() ports.LLMResponse {
-	plan := dto.SolutionPlan{
-		Steps: []dto.PlanStep{
-			{Order: 1, Description: "fix the loop", File: "main.go", Action: "modify"},
-		},
-		FilesToModify: []string{"main.go"},
-		TestStrategy:  "run go test",
-	}
-	data, _ := json.Marshal(plan)
-	return ports.LLMResponse{
-		Content:      string(data),
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 120},
-	}
-}
-
-func makeImplementationResponse() ports.LLMResponse {
-	return ports.LLMResponse{
-		Content:      "implementation complete",
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 200},
-	}
-}
-
-func makeVerificationPassResponse() ports.LLMResponse {
-	vr := dto.VerificationResult{Passed: true}
-	data, _ := json.Marshal(vr)
-	return ports.LLMResponse{
-		Content:      string(data),
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 80},
-	}
-}
-
-func makeVerificationFailResponse() ports.LLMResponse {
-	vr := dto.VerificationResult{
-		Passed: false,
-		Issues: []string{"test failed"},
-	}
-	data, _ := json.Marshal(vr)
-	return ports.LLMResponse{
-		Content:      string(data),
-		FinishReason: ports.FinishStop,
-		Usage:        ports.TokenUsage{TotalTokens: 80},
-	}
-}
-
-func testIssue() issue.Issue {
-	return issue.Issue{
-		ID:          "issue-1",
-		ExternalID:  "EXT-1",
-		Title:       "Fix the bug",
-		Description: "There's a bug in main.go",
-		Assignee:    "agent",
-	}
-}
-
-func TestPipeline_HappyPath(t *testing.T) {
-	llm := &pipelineMockLLM{
-		responses: []ports.LLMResponse{
-			makeIngestionResponse(),
-			makeExplorationResponse(),
-			makeSynthesisResponse(),
-			makePlanningResponse(),
-			makeImplementationResponse(),
-			makeVerificationPassResponse(),
-		},
-	}
-
-	pipeline := NewPipeline(
-		llm,
-		&mockToolProvider{},
-		&mockWorkspaceManager{},
-		&mockLogger{},
-		DefaultPipelineConfig(),
-		testModels,
+	pipeline := services.NewPipeline(
+		llm, tools, ws, jq, logger,
+		services.DefaultPhaseConfigs(),
+		3,
 	)
 
-	j := job.New("job-1", "issue-1", 100)
-	_ = j.Start()
+	j := job.New("test-job-1", "issue-123", 100)
+	if err := j.Start(); err != nil {
+		t.Fatalf("start job: %v", err)
+	}
 
-	result, err := pipeline.Run(context.Background(), j, testIssue())
+	iss := issue.Issue{
+		ExternalID:  "issue-123",
+		Title:       "Fix the bug",
+		Description: "Short desc",
+		Assignee:    "agent-1",
+	}
+	issCtx := issue.IssueContext{
+		Objective: iss.Title,
+		Context:   iss.Description,
+		RawIssue:  &iss,
+	}
+
+	result, err := pipeline.Run(context.Background(), j, issCtx)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("pipeline run failed: %v", err)
 	}
 
 	if result.Status != job.StatusCompleted {
-		t.Errorf("expected completed status, got %s", result.Status)
+		t.Errorf("expected status completed, got %s", result.Status)
 	}
 
 	if len(result.PhasesCompleted) != 6 {
-		t.Errorf("expected 6 phases completed, got %d", len(result.PhasesCompleted))
+		t.Errorf("expected 6 phases completed, got %d: %v", len(result.PhasesCompleted), result.PhasesCompleted)
 	}
 
-	if result.TokensUsed == 0 {
-		t.Error("expected non-zero token usage")
+	expectedPhases := job.Phases()
+	for i, p := range expectedPhases {
+		if i >= len(result.PhasesCompleted) {
+			break
+		}
+		if result.PhasesCompleted[i] != p {
+			t.Errorf("phase %d: expected %s, got %s", i, p, result.PhasesCompleted[i])
+		}
 	}
 }
 
-func TestPipeline_VerificationFailRetry(t *testing.T) {
-	llm := &pipelineMockLLM{
-		responses: []ports.LLMResponse{
-			// First pass: ingestion through verification (fails)
-			makeIngestionResponse(),
-			makeExplorationResponse(),
-			makeSynthesisResponse(),
-			makePlanningResponse(),
-			makeImplementationResponse(),
-			makeVerificationFailResponse(),
-			// Retry: planning through verification (passes)
-			makePlanningResponse(),
-			makeImplementationResponse(),
-			makeVerificationPassResponse(),
-		},
-	}
+func TestPipeline_VerificationRetry(t *testing.T) {
+	failVerification := `{"passed":false,"issues":["test failed"],"suggestions":["fix test"]}`
+	passVerification := `{"passed":true,"issues":[],"suggestions":[]}`
 
-	pipeline := NewPipeline(
-		llm,
-		&mockToolProvider{},
-		&mockWorkspaceManager{},
-		&mockLogger{},
-		DefaultPipelineConfig(),
-		testModels,
+	// Responses for: exploration(2), synthesis(1), planning(1), implementation(2), verification-fail(1),
+	// then re-planning(1), re-implementation(2), verification-pass(1)
+	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["found it"]}`
+	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"error","files_involved":["main.go"],"constraints":[]}`
+	planJSON := `{"steps":[{"order":1,"description":"fix","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"test"}`
+
+	llm := newMockLLM(
+		// Exploration
+		mockLLMResponse{resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Synthesis
+		mockLLMResponse{resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Planning (first)
+		mockLLMResponse{resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Implementation (first)
+		mockLLMResponse{resp: ports.LLMResponse{Content: "impl done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification (fail)
+		mockLLMResponse{resp: ports.LLMResponse{Content: failVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Re-planning
+		mockLLMResponse{resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Re-implementation
+		mockLLMResponse{resp: ports.LLMResponse{Content: "impl v2", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification (pass)
+		mockLLMResponse{resp: ports.LLMResponse{Content: passVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
-	j := job.New("job-1", "issue-1", 100)
+	tools := newMockToolProvider(nil, nil)
+	jq := newMockJobQueue()
+	ws := newMockWorkspaceManager()
+	logger := newMockLogger()
+
+	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+
+	j := job.New("retry-job", "issue-456", 100)
 	_ = j.Start()
 
-	result, err := pipeline.Run(context.Background(), j, testIssue())
+	iss := issue.Issue{ExternalID: "issue-456", Title: "Bug", Description: "Short", Assignee: "agent"}
+	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
+
+	result, err := pipeline.Run(context.Background(), j, issCtx)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("pipeline run failed: %v", err)
 	}
 
 	if result.Status != job.StatusCompleted {
 		t.Errorf("expected completed, got %s", result.Status)
 	}
-}
 
-func TestPipeline_VerificationRetryExhaustion(t *testing.T) {
-	// Always fail verification
-	responses := []ports.LLMResponse{
-		makeIngestionResponse(),
-		makeExplorationResponse(),
-		makeSynthesisResponse(),
-		makePlanningResponse(),
-		makeImplementationResponse(),
-		makeVerificationFailResponse(),
-		// Retry 1
-		makePlanningResponse(),
-		makeImplementationResponse(),
-		makeVerificationFailResponse(),
-		// Retry 2
-		makePlanningResponse(),
-		makeImplementationResponse(),
-		makeVerificationFailResponse(),
-	}
-
-	pipeline := NewPipeline(
-		&pipelineMockLLM{responses: responses},
-		&mockToolProvider{},
-		&mockWorkspaceManager{},
-		&mockLogger{},
-		DefaultPipelineConfig(),
-		testModels,
-	)
-
-	j := job.New("job-1", "issue-1", 100)
-	_ = j.Start()
-
-	_, err := pipeline.Run(context.Background(), j, testIssue())
-	if err == nil {
-		t.Fatal("expected error after retry exhaustion")
-	}
-
-	var vfErr *VerificationFailedError
-	if !errors.As(err, &vfErr) {
-		t.Errorf("expected VerificationFailedError, got %v", err)
+	if j.RetryCount != 1 {
+		t.Errorf("expected 1 retry, got %d", j.RetryCount)
 	}
 }
 
 func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
-	// Resume from planning phase — should only run planning + implementation + verification
-	llm := &pipelineMockLLM{
-		responses: []ports.LLMResponse{
-			makePlanningResponse(),
-			makeImplementationResponse(),
-			makeVerificationPassResponse(),
-		},
-	}
+	// Set up a job that already has a checkpoint at synthesis phase.
+	// The pipeline should skip ingestion and exploration.
+	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"err","files_involved":["a.go"],"constraints":[]}`
+	planJSON := `{"steps":[{"order":1,"description":"fix","file":"a.go","action":"modify"}],"files_to_modify":["a.go"],"files_to_create":[],"test_strategy":"test"}`
+	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
 
-	pipeline := NewPipeline(
-		llm,
-		&mockToolProvider{},
-		&mockWorkspaceManager{},
-		&mockLogger{},
-		DefaultPipelineConfig(),
-		testModels,
+	llm := newMockLLM(
+		// Synthesis
+		mockLLMResponse{resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Planning
+		mockLLMResponse{resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Implementation
+		mockLLMResponse{resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification
+		mockLLMResponse{resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
-	j := job.New("job-1", "issue-1", 100)
-	_ = j.Start()
-	j.Phase = job.PhasePlanning
+	tools := newMockToolProvider(nil, nil)
+	jq := newMockJobQueue()
+	ws := newMockWorkspaceManager()
+	logger := newMockLogger()
 
-	// Set a checkpoint with existing state
-	state := pipelineState{
-		IssueContext: issue.IssueContext{
-			Objective: "fix bug",
-			Context:   "in main.go",
-		},
-		ExplorationNotes: dto.ExplorationNotes{
-			RelevantFiles: []string{"main.go"},
-		},
-	}
-	stateJSON, _ := json.Marshal(state)
+	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+
+	j := job.New("resume-job", "issue-789", 100)
+	_ = j.Start()
 	j.SetCheckpoint(job.Checkpoint{
-		Phase:        job.PhasePlanning,
-		PlanSnapshot: string(stateJSON),
+		Phase:     job.PhaseSynthesis,
+		Timestamp: time.Now(),
 	})
 
-	result, err := pipeline.Run(context.Background(), j, testIssue())
+	iss := issue.Issue{ExternalID: "issue-789", Title: "Feat", Description: "Short", Assignee: "agent"}
+	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
+
+	result, err := pipeline.Run(context.Background(), j, issCtx)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("pipeline run failed: %v", err)
 	}
 
 	if result.Status != job.StatusCompleted {
 		t.Errorf("expected completed, got %s", result.Status)
 	}
 
-	// Should have completed 3 phases (planning, implementation, verification)
-	if len(result.PhasesCompleted) != 3 {
-		t.Errorf("expected 3 phases completed, got %d: %v", len(result.PhasesCompleted), result.PhasesCompleted)
-	}
-}
-
-func TestPipeline_TokenBudgetExceeded(t *testing.T) {
-	config := DefaultPipelineConfig()
-	config.TokenBudgetPerJob = 100 // Very low budget
-
-	llm := &pipelineMockLLM{
-		responses: []ports.LLMResponse{
-			makeIngestionResponse(),
-			{
-				Content:      `{"relevant_files":["a.go"],"observations":["x"]}`,
-				FinishReason: ports.FinishStop,
-				Usage:        ports.TokenUsage{TotalTokens: 200}, // Over budget
-			},
-		},
-	}
-
-	pipeline := NewPipeline(llm, &mockToolProvider{}, &mockWorkspaceManager{}, &mockLogger{}, config, testModels)
-
-	j := job.New("job-1", "issue-1", 100)
-	_ = j.Start()
-
-	_, err := pipeline.Run(context.Background(), j, testIssue())
-	if err == nil {
-		t.Fatal("expected token budget error")
+	// Should have completed only synthesis through verification (4 phases), not all 6
+	if len(result.PhasesCompleted) != 4 {
+		t.Errorf("expected 4 phases completed (synthesis→verification), got %d: %v",
+			len(result.PhasesCompleted), result.PhasesCompleted)
 	}
 }

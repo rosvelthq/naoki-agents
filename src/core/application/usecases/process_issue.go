@@ -2,138 +2,121 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"naokiagents/core/application/services"
-	"naokiagents/core/domain/agent"
+	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
 )
 
-// ProcessIssue orchestrates the full issue processing flow:
-// fetch issue, create worktree, run pipeline, handle outcomes, cleanup.
 type ProcessIssue struct {
 	pipeline  *services.Pipeline
-	queue     ports.JobQueue
+	jobQueue  ports.JobQueue
 	workspace ports.WorkspaceManager
 	tracker   ports.IssueTracker
 	logger    ports.Logger
-	agentCfg  agent.Config
 }
 
-// NewProcessIssue creates a new ProcessIssue use case.
 func NewProcessIssue(
 	pipeline *services.Pipeline,
-	queue ports.JobQueue,
+	jobQueue ports.JobQueue,
 	workspace ports.WorkspaceManager,
 	tracker ports.IssueTracker,
 	logger ports.Logger,
-	agentCfg agent.Config,
 ) *ProcessIssue {
 	return &ProcessIssue{
 		pipeline:  pipeline,
-		queue:     queue,
+		jobQueue:  jobQueue,
 		workspace: workspace,
 		tracker:   tracker,
 		logger:    logger,
-		agentCfg:  agentCfg,
 	}
 }
 
-// Execute processes a single job through the full pipeline.
-func (pi *ProcessIssue) Execute(ctx context.Context, j *job.Job) error {
-	logger := pi.logger.WithJob(j.ID)
+func (uc *ProcessIssue) Execute(ctx context.Context, j *job.Job) error {
+	logger := uc.logger.WithJob(j.ID)
 
-	// Start the job
-	if err := j.Start(); err != nil {
-		return fmt.Errorf("start job: %w", err)
-	}
-	if err := pi.queue.Update(ctx, j); err != nil {
-		return fmt.Errorf("update job after start: %w", err)
-	}
+	logger.Info("processing issue", ports.F("issue_id", j.IssueID))
 
-	// Fetch the issue
-	iss, err := pi.tracker.GetIssue(ctx, j.IssueID)
+	iss, err := uc.tracker.GetIssue(ctx, j.IssueID)
 	if err != nil {
-		return pi.failJob(ctx, j, logger, fmt.Sprintf("fetch issue: %v", err))
+		return uc.handleFailure(ctx, j, fmt.Errorf("fetch issue: %w", err))
 	}
 
-	// Create worktree
 	branchName := fmt.Sprintf("naoki/%s", j.IssueID)
-	workspacePath, err := pi.workspace.CreateWorktree(ctx, j.IssueID, branchName)
+	workspacePath, err := uc.workspace.CreateWorktree(ctx, j.IssueID, branchName)
 	if err != nil {
-		return pi.failJob(ctx, j, logger, fmt.Sprintf("create worktree: %v", err))
+		return uc.handleFailure(ctx, j, fmt.Errorf("create worktree: %w", err))
 	}
 	defer func() {
-		if cleanupErr := pi.workspace.CleanupWorktree(ctx, j.IssueID); cleanupErr != nil {
-			logger.Error("failed to cleanup worktree", ports.F("error", cleanupErr.Error()))
+		if cleanErr := uc.workspace.CleanupWorktree(ctx, j.IssueID); cleanErr != nil {
+			logger.Error("failed to cleanup worktree", ports.F("error", cleanErr.Error()))
 		}
 	}()
 
-	// Run the pipeline
-	result, err := pi.pipeline.Run(ctx, j, iss)
+	issCtx := issue.IssueContext{
+		Objective: iss.Title,
+		Context:   iss.Description,
+		RawIssue:  &iss,
+	}
+
+	result, err := uc.pipeline.Run(ctx, j, issCtx)
 	if err != nil {
-		// Check if it was a "return" (ambiguous issue)
-		if j.Status == job.StatusReturned {
-			logger.Info("issue returned", ports.F("reason", *j.Error))
-			if commentErr := pi.tracker.AddComment(ctx, j.IssueID, "Issue returned: "+*j.Error); commentErr != nil {
-				logger.Error("failed to add return comment", ports.F("error", commentErr.Error()))
-			}
-			return pi.queue.Update(ctx, j)
+		if errors.Is(err, services.ErrIssueReturned) {
+			return uc.handleReturn(ctx, j, err)
+		}
+		return uc.handleFailure(ctx, j, fmt.Errorf("pipeline: %w", err))
+	}
+
+	if result.Status == job.StatusCompleted {
+		if commitErr := uc.workspace.CommitChanges(ctx, workspacePath, fmt.Sprintf("fix: %s", iss.Title)); commitErr != nil {
+			return uc.handleFailure(ctx, j, fmt.Errorf("commit: %w", commitErr))
 		}
 
-		// Regular failure
-		return pi.failJobWithRetry(ctx, j, logger, err.Error())
-	}
+		prURL, prErr := uc.workspace.CreatePR(ctx, workspacePath, iss.Title, fmt.Sprintf("Resolves %s", j.IssueID))
+		if prErr != nil {
+			return uc.handleFailure(ctx, j, fmt.Errorf("create PR: %w", prErr))
+		}
+		logger.Info("PR created", ports.F("url", prURL))
 
-	// Success — commit, create PR, complete
-	commitMsg := fmt.Sprintf("feat: resolve %s\n\n%s", j.IssueID, iss.Title)
-	if err := pi.workspace.CommitChanges(ctx, workspacePath, commitMsg); err != nil {
-		return pi.failJob(ctx, j, logger, fmt.Sprintf("commit changes: %v", err))
-	}
-
-	prTitle := fmt.Sprintf("fix: %s", iss.Title)
-	prBody := fmt.Sprintf("Resolves %s\n\nAutomated by Naoki agent.", j.IssueID)
-	prURL, err := pi.workspace.CreatePR(ctx, workspacePath, prTitle, prBody)
-	if err != nil {
-		return pi.failJob(ctx, j, logger, fmt.Sprintf("create PR: %v", err))
-	}
-
-	result.PRUrl = prURL
-	result.BranchName = branchName
-
-	if err := j.Complete(); err != nil {
-		return fmt.Errorf("complete job: %w", err)
-	}
-
-	logger.Info("job completed successfully",
-		ports.F("pr_url", prURL),
-		ports.F("tokens_used", result.TokensUsed))
-
-	return pi.queue.Update(ctx, j)
-}
-
-func (pi *ProcessIssue) failJob(ctx context.Context, j *job.Job, logger ports.Logger, reason string) error {
-	logger.Error("job failed", ports.F("reason", reason))
-	if err := j.Fail(reason); err != nil {
-		return fmt.Errorf("fail job: %w", err)
-	}
-	return pi.queue.Update(ctx, j)
-}
-
-func (pi *ProcessIssue) failJobWithRetry(ctx context.Context, j *job.Job, logger ports.Logger, reason string) error {
-	logger.Error("job failed", ports.F("reason", reason))
-	if err := j.Fail(reason); err != nil {
-		return fmt.Errorf("fail job: %w", err)
-	}
-
-	// Attempt retry if under max
-	if j.RetryCount < pi.agentCfg.MaxJobRetries {
-		j.Checkpoint = nil // clear stale checkpoint so the retry starts fresh
-		if err := j.Retry(pi.agentCfg.MaxJobRetries); err == nil {
-			logger.Info("job scheduled for retry", ports.F("retry_count", j.RetryCount))
+		if completeErr := j.Complete(); completeErr != nil {
+			return fmt.Errorf("mark job completed: %w", completeErr)
 		}
 	}
 
-	return pi.queue.Update(ctx, j)
+	return uc.jobQueue.Update(ctx, j)
+}
+
+func (uc *ProcessIssue) handleReturn(ctx context.Context, j *job.Job, err error) error {
+	uc.logger.WithJob(j.ID).Info("issue returned", ports.F("reason", err.Error()))
+
+	if commentErr := uc.tracker.AddComment(ctx, j.IssueID, "Returned: "+err.Error()); commentErr != nil {
+		uc.logger.WithJob(j.ID).Error("failed to add return comment", ports.F("error", commentErr.Error()))
+	}
+
+	if returnErr := j.Return(err.Error()); returnErr != nil {
+		return fmt.Errorf("mark job returned: %w (original: %v)", returnErr, err)
+	}
+
+	if updateErr := uc.jobQueue.Update(ctx, j); updateErr != nil {
+		return fmt.Errorf("update returned job: %w", updateErr)
+	}
+
+	return nil
+}
+
+func (uc *ProcessIssue) handleFailure(ctx context.Context, j *job.Job, err error) error {
+	uc.logger.WithJob(j.ID).Error("job failed", ports.F("error", err.Error()))
+
+	if failErr := j.Fail(err.Error()); failErr != nil {
+		return fmt.Errorf("mark job failed: %w (original: %v)", failErr, err)
+	}
+
+	if updateErr := uc.jobQueue.Update(ctx, j); updateErr != nil {
+		return fmt.Errorf("update failed job: %w (original: %v)", updateErr, err)
+	}
+
+	return err
 }

@@ -1,7 +1,7 @@
 package dto
 
 type VerificationResult struct {
-	Passed      bool
-	Issues      []string
-	Suggestions []string
+	Passed      bool     `json:"passed"`
+	Issues      []string `json:"issues"`
+	Suggestions []string `json:"suggestions"`
 }

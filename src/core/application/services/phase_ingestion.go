@@ -2,94 +2,87 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
-	"naokiagents/core/domain/agent"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
 )
 
-// PhaseIngestionResult holds the output of the ingestion phase.
-type PhaseIngestionResult struct {
-	IssueContext issue.IssueContext
-	ShouldReturn bool
-	ReturnReason string
+var ErrIssueReturned = errors.New("issue should be returned to the author")
+
+type IngestionRunner struct {
+	llm    ports.LLMClient
+	logger ports.Logger
+	config PhaseConfig
 }
 
-// RunIngestion parses a raw issue into a structured IssueContext.
-// If the issue is ambiguous or underspecified, ShouldReturn is set to true.
-func RunIngestion(
-	ctx context.Context,
-	iss issue.Issue,
-	llm ports.LLMClient,
-	logger ports.Logger,
-	config PhaseConfig,
-	models map[agent.ModelTier]string,
-) (PhaseIngestionResult, error) {
-	logger.Info("starting ingestion phase")
+func NewIngestionRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig) *IngestionRunner {
+	return &IngestionRunner{llm: llm, logger: logger, config: config}
+}
 
-	// Check for obviously incomplete issues
-	if iss.Title == "" || iss.Description == "" {
-		return PhaseIngestionResult{
-			ShouldReturn: true,
-			ReturnReason: "issue is missing title or description",
-		}, nil
-	}
+func (r *IngestionRunner) Run(ctx context.Context, iss issue.Issue) (issue.IssueContext, error) {
+	r.logger.Info("starting ingestion phase", ports.F("issue_id", iss.ExternalID))
 
 	if !iss.IsProcessable() {
-		return PhaseIngestionResult{
-			ShouldReturn: true,
-			ReturnReason: "issue is not processable (missing assignee, title, or description)",
-		}, nil
+		return issue.IssueContext{}, fmt.Errorf("%w: issue %s has missing required fields", ErrIssueReturned, iss.ExternalID)
 	}
 
-	// Build IssueContext from issue fields
-	ic := issue.IssueContext{
-		Objective: iss.Title,
-		Context:   iss.Description,
-		RawIssue:  &iss,
+	issCtx := issue.IssueContext{
+		Objective:     iss.Title,
+		Context:       iss.Description,
+		RelevantFiles: []string{},
+		Constraints:   []string{},
+		RawIssue:      &iss,
 	}
 
-	// Use LLM for ambiguous descriptions to extract structured context
+	for _, c := range iss.Comments {
+		issCtx.Context += "\n\n[Comment by " + c.Author + "]: " + c.Body
+	}
+
+	// For long/ambiguous descriptions, use LLM to extract structure
+	if len(iss.Description) > 500 {
+		parsed, err := r.parseWithLLM(ctx, iss)
+		if err != nil {
+			r.logger.Warn("LLM-assisted ingestion failed, using deterministic fallback",
+				ports.F("error", err.Error()),
+			)
+			return issCtx, nil
+		}
+		return parsed, nil
+	}
+
+	return issCtx, nil
+}
+
+func (r *IngestionRunner) parseWithLLM(ctx context.Context, iss issue.Issue) (issue.IssueContext, error) {
 	prompt := fmt.Sprintf(
-		"Analyze this issue and extract structured information.\n\n"+
-			"Title: %s\n"+
-			"Description: %s\n\n"+
-			"Respond with:\n"+
-			"1. OBJECTIVE: A clear one-sentence objective\n"+
-			"2. CONTEXT: Key background information\n"+
-			"3. FILES: Comma-separated list of likely relevant files (or 'unknown')\n"+
-			"4. CONSTRAINTS: Any constraints or requirements mentioned\n"+
-			"5. AMBIGUOUS: yes/no — is this issue too vague to act on?\n"+
-			"6. AMBIGUITY_REASON: If ambiguous, explain why",
+		"Parse the following issue into structured fields.\n\n"+
+			"Title: %s\nDescription: %s\n\n"+
+			"Extract:\n- A clear one-sentence objective\n- Context and background\n"+
+			"- Any mentioned file paths\n- Any constraints or requirements\n\n"+
+			"If the issue is too ambiguous to act on, respond with RETURN: followed by an explanation.",
 		iss.Title, iss.Description,
 	)
 
-	model := models[config.ModelTier]
-	messages := []ports.LLMMessage{
+	resp, err := r.llm.SendMessage(ctx, []ports.LLMMessage{
+		{Role: ports.RoleSystem, Content: "You are a technical issue parser. Extract structured information from issue descriptions."},
 		{Role: ports.RoleUser, Content: prompt},
-	}
-
-	llmCtx, cancel := context.WithTimeout(ctx, config.Timeout)
-	defer cancel()
-
-	resp, err := llm.SendMessage(llmCtx, messages, nil, ports.LLMOptions{Model: model})
+	}, nil, ports.LLMOptions{})
 	if err != nil {
-		// If LLM fails, fall back to basic parsing
-		logger.Warn("LLM call failed during ingestion, using basic parsing", ports.F("error", err.Error()))
-		return PhaseIngestionResult{IssueContext: ic}, nil
+		return issue.IssueContext{}, fmt.Errorf("ingestion LLM call: %w", err)
 	}
 
-	// Parse the LLM response — for now, use the raw content to enrich context
-	// The LLM response enriches but doesn't replace the basic parsing
-	ic.Context = iss.Description + "\n\n[LLM Analysis]\n" + resp.Content
-
-	// Add comments context if available
-	if len(iss.Comments) > 0 {
-		for _, c := range iss.Comments {
-			ic.Context += fmt.Sprintf("\n[Comment by %s]: %s", c.Author, c.Body)
-		}
+	if strings.HasPrefix(resp.Content, "RETURN:") {
+		return issue.IssueContext{}, fmt.Errorf("%w: %s", ErrIssueReturned, strings.TrimPrefix(resp.Content, "RETURN:"))
 	}
 
-	return PhaseIngestionResult{IssueContext: ic}, nil
+	return issue.IssueContext{
+		Objective:     iss.Title,
+		Context:       resp.Content,
+		RelevantFiles: []string{},
+		Constraints:   []string{},
+		RawIssue:      &iss,
+	}, nil
 }

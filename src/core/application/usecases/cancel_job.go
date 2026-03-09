@@ -7,23 +7,17 @@ import (
 	"naokiagents/core/ports"
 )
 
-// CancelJob cancels a pending or running job.
 type CancelJob struct {
-	queue  ports.JobQueue
-	logger ports.Logger
+	jobQueue ports.JobQueue
+	logger   ports.Logger
 }
 
-// NewCancelJob creates a new CancelJob use case.
-func NewCancelJob(queue ports.JobQueue, logger ports.Logger) *CancelJob {
-	return &CancelJob{
-		queue:  queue,
-		logger: logger,
-	}
+func NewCancelJob(jobQueue ports.JobQueue, logger ports.Logger) *CancelJob {
+	return &CancelJob{jobQueue: jobQueue, logger: logger}
 }
 
-// Execute cancels a job by ID.
-func (c *CancelJob) Execute(ctx context.Context, jobID string) error {
-	j, err := c.queue.GetByID(ctx, jobID)
+func (uc *CancelJob) Execute(ctx context.Context, jobID string) error {
+	j, err := uc.jobQueue.GetByID(ctx, jobID)
 	if err != nil {
 		return fmt.Errorf("get job: %w", err)
 	}
@@ -35,11 +29,11 @@ func (c *CancelJob) Execute(ctx context.Context, jobID string) error {
 		return fmt.Errorf("cancel job: %w", err)
 	}
 
-	if err := c.queue.Update(ctx, j); err != nil {
+	if err := uc.jobQueue.Update(ctx, j); err != nil {
 		return fmt.Errorf("update job: %w", err)
 	}
 
-	c.logger.Info("job cancelled", ports.F("job_id", jobID))
+	uc.logger.Info("job cancelled", ports.F("job_id", jobID))
 
 	return nil
 }

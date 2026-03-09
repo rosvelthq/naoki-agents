@@ -5,60 +5,84 @@ import (
 
 	"naokiagents/core/domain/agent"
 	"naokiagents/core/domain/job"
+	"naokiagents/core/domain/tool"
 )
 
-// PhaseConfig defines the configuration for a single pipeline phase.
 type PhaseConfig struct {
-	ModelTier    agent.ModelTier
-	MaxIterations int
-	Timeout      time.Duration
-	AllowedTools []string
-	SystemPrompt string
+	ModelTier            agent.ModelTier
+	MaxIterations        int
+	Timeout              time.Duration
+	AllowedTools         []string // empty slice means "all tools allowed"
+	SystemPromptTemplate string
 }
 
-// PipelineConfig holds configuration for the entire pipeline.
-type PipelineConfig struct {
-	Phases           map[job.Phase]PhaseConfig
-	MaxVerifyRetries int
-	TokenBudgetPerJob int64
+func (c PhaseConfig) AllToolsAllowed() bool {
+	return len(c.AllowedTools) == 0
 }
 
-// DefaultPipelineConfig returns default configuration for all phases.
-func DefaultPipelineConfig() PipelineConfig {
-	return PipelineConfig{
-		Phases: map[job.Phase]PhaseConfig{
-			job.PhaseIngestion: {
-				ModelTier:     agent.TierLight,
-				MaxIterations: 5,
-				Timeout:       2 * time.Minute,
-			},
-			job.PhaseExploration: {
-				ModelTier:     agent.TierLight,
-				MaxIterations: 20,
-				Timeout:       10 * time.Minute,
-			},
-			job.PhaseSynthesis: {
-				ModelTier:     agent.TierLight,
-				MaxIterations: 5,
-				Timeout:       3 * time.Minute,
-			},
-			job.PhasePlanning: {
-				ModelTier:     agent.TierMedium,
-				MaxIterations: 5,
-				Timeout:       5 * time.Minute,
-			},
-			job.PhaseImplementation: {
-				ModelTier:     agent.TierHeavy,
-				MaxIterations: 30,
-				Timeout:       10 * time.Minute,
-			},
-			job.PhaseVerification: {
-				ModelTier:     agent.TierMedium,
-				MaxIterations: 5,
-				Timeout:       5 * time.Minute,
-			},
+func (c PhaseConfig) IsToolAllowed(name string) bool {
+	if c.AllToolsAllowed() {
+		return true
+	}
+	for _, t := range c.AllowedTools {
+		if t == name {
+			return true
+		}
+	}
+	return false
+}
+
+// FilterTools returns only the tools permitted by this phase config.
+func (c PhaseConfig) FilterTools(all []tool.Tool) []tool.Tool {
+	if c.AllToolsAllowed() {
+		return all
+	}
+	var filtered []tool.Tool
+	for _, t := range all {
+		if c.IsToolAllowed(t.Name) {
+			filtered = append(filtered, t)
+		}
+	}
+	return filtered
+}
+
+func DefaultPhaseConfigs() map[job.Phase]PhaseConfig {
+	return map[job.Phase]PhaseConfig{
+		job.PhaseIngestion: {
+			ModelTier:     agent.TierLight,
+			MaxIterations: 1,
+			Timeout:       2 * time.Minute,
+			AllowedTools:  []string{},
 		},
-		MaxVerifyRetries:  2,
-		TokenBudgetPerJob: 500_000,
+		job.PhaseExploration: {
+			ModelTier:     agent.TierMedium,
+			MaxIterations: 20,
+			Timeout:       10 * time.Minute,
+			AllowedTools:  []string{"read_file", "list_dir", "search_files", "find_files"},
+		},
+		job.PhaseSynthesis: {
+			ModelTier:     agent.TierMedium,
+			MaxIterations: 1,
+			Timeout:       2 * time.Minute,
+			AllowedTools:  []string{},
+		},
+		job.PhasePlanning: {
+			ModelTier:     agent.TierMedium,
+			MaxIterations: 1,
+			Timeout:       3 * time.Minute,
+			AllowedTools:  []string{},
+		},
+		job.PhaseImplementation: {
+			ModelTier:     agent.TierHeavy,
+			MaxIterations: 50,
+			Timeout:       20 * time.Minute,
+			AllowedTools:  []string{"read_file", "write_file", "edit_file", "git_commit", "shell_exec"},
+		},
+		job.PhaseVerification: {
+			ModelTier:     agent.TierMedium,
+			MaxIterations: 10,
+			Timeout:       5 * time.Minute,
+			AllowedTools:  []string{"read_file", "shell_exec"},
+		},
 	}
 }

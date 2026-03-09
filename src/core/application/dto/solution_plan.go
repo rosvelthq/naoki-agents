@@ -1,15 +1,15 @@
 package dto
 
 type SolutionPlan struct {
-	Steps         []PlanStep
-	FilesToModify []string
-	FilesToCreate []string
-	TestStrategy  string
+	Steps         []PlanStep `json:"steps"`
+	FilesToModify []string   `json:"files_to_modify"`
+	FilesToCreate []string   `json:"files_to_create"`
+	TestStrategy  string     `json:"test_strategy"`
 }
 
 type PlanStep struct {
-	Order       int
-	Description string
-	File        string
-	Action      string // "modify", "create", "delete", "run"
+	Order       int    `json:"order"`
+	Description string `json:"description"`
+	File        string `json:"file"`
+	Action      string `json:"action"` // "modify", "create", "delete", "run"
 }

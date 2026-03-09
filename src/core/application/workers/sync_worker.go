@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"naokiagents/core/application/usecases"
@@ -14,59 +15,53 @@ type SyncWorker struct {
 	agentID    string
 	interval   time.Duration
 	logger     ports.Logger
-	cancel     context.CancelFunc
-	done       chan struct{}
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 }
 
-// NewSyncWorker creates a new SyncWorker.
-func NewSyncWorker(
-	syncIssues *usecases.SyncIssues,
-	agentID string,
-	interval time.Duration,
-	logger ports.Logger,
-) *SyncWorker {
+func NewSyncWorker(syncIssues *usecases.SyncIssues, agentID string, interval time.Duration, logger ports.Logger) *SyncWorker {
 	return &SyncWorker{
 		syncIssues: syncIssues,
 		agentID:    agentID,
 		interval:   interval,
 		logger:     logger,
-		done:       make(chan struct{}),
 	}
 }
 
-// Start begins the polling loop. It blocks until the context is cancelled.
-func (w *SyncWorker) Start(ctx context.Context) error {
+// Start begins the polling loop in a background goroutine. It is non-blocking;
+// errors from the loop are logged internally. Use Stop() for graceful shutdown.
+func (w *SyncWorker) Start(ctx context.Context) {
 	ctx, w.cancel = context.WithCancel(ctx)
-	defer close(w.done)
 
-	// Run immediately on start
-	if w.syncIssues != nil {
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+
+		ticker := time.NewTicker(w.interval)
+		defer ticker.Stop()
+
+		// Run once immediately on start
 		if err := w.syncIssues.Execute(ctx, w.agentID); err != nil {
 			w.logger.Error("sync issues failed", ports.F("error", err.Error()))
 		}
-	}
 
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			if w.syncIssues != nil {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
 				if err := w.syncIssues.Execute(ctx, w.agentID); err != nil {
 					w.logger.Error("sync issues failed", ports.F("error", err.Error()))
 				}
 			}
 		}
-	}
+	}()
 }
 
-// Stop gracefully shuts down the worker.
 func (w *SyncWorker) Stop() {
 	if w.cancel != nil {
 		w.cancel()
 	}
-	<-w.done
+	w.wg.Wait()
 }

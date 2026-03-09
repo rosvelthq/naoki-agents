@@ -3,48 +3,44 @@ package services
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"naokiagents/core/application/dto"
-	"naokiagents/core/domain/tool"
+	"naokiagents/core/ports"
 )
 
-// RunImplementation executes the solution plan using the agent runner with
-// write tools. Returns tokens used — side effects are worktree changes.
-func RunImplementation(
-	ctx context.Context,
-	plan dto.SolutionPlan,
-	runner *AgentRunner,
-	tools []tool.Tool,
-	config PhaseConfig,
-) (int64, error) {
-	systemPrompt := config.SystemPrompt
-	if systemPrompt == "" {
-		systemPrompt = `You are a code implementation agent. Follow the provided plan step by step.
+type ImplementationRunner struct {
+	agent  *AgentRunner
+	tools  ports.ToolProvider
+	logger ports.Logger
+	config PhaseConfig
+}
 
-RULES:
-- Execute each step in order.
-- Use the available tools to write files, edit files, run commands, and commit changes.
-- If you encounter an impediment on a step, note it and continue with the next step if possible.
-- When all steps are complete, respond with a summary of what was done.`
-	}
+func NewImplementationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig) *ImplementationRunner {
+	return &ImplementationRunner{agent: agent, tools: tools, logger: logger, config: config}
+}
 
-	// Build the user prompt with the plan
-	var sb strings.Builder
-	sb.WriteString("Execute the following implementation plan:\n\n")
+func (r *ImplementationRunner) Run(ctx context.Context, plan dto.SolutionPlan) (string, error) {
+	r.logger.Info("starting implementation phase", ports.F("steps", len(plan.Steps)))
+
+	systemPrompt := "You are a software engineer implementing changes according to a plan. " +
+		"Follow the plan step by step. Use the available tools to read, write, and edit files.\n\n" +
+		"After completing all steps, commit the changes with a descriptive message.\n" +
+		"If you encounter an impediment that prevents completing a step, explain the issue clearly."
+
+	userPrompt := "Implementation plan:\n"
 	for _, step := range plan.Steps {
-		sb.WriteString(fmt.Sprintf("Step %d [%s] %s: %s\n",
-			step.Order, step.Action, step.File, step.Description))
+		userPrompt += fmt.Sprintf("  %d. [%s] %s → %s\n", step.Order, step.Action, step.File, step.Description)
 	}
-
 	if plan.TestStrategy != "" {
-		sb.WriteString(fmt.Sprintf("\nTest strategy: %s\n", plan.TestStrategy))
+		userPrompt += "\nTest strategy: " + plan.TestStrategy + "\n"
 	}
 
-	result, err := runner.Run(ctx, systemPrompt, sb.String(), tools, config.ModelTier)
+	tools := r.config.FilterTools(r.tools.ListTools())
+
+	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, ports.LLMOptions{})
 	if err != nil {
-		return result.TokensUsed, fmt.Errorf("implementation phase: %w", err)
+		return "", fmt.Errorf("implementation phase: %w", err)
 	}
 
-	return result.TokensUsed, nil
+	return result.Content, nil
 }

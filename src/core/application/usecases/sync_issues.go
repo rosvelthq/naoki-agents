@@ -3,7 +3,6 @@ package usecases
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -11,100 +10,99 @@ import (
 	"naokiagents/core/ports"
 )
 
-// SyncIssues fetches assigned issues from the tracker and enqueues new jobs.
 type SyncIssues struct {
-	tracker ports.IssueTracker
-	queue   ports.JobQueue
-	logger  ports.Logger
+	tracker  ports.IssueTracker
+	jobQueue ports.JobQueue
+	logger   ports.Logger
 }
 
-// NewSyncIssues creates a new SyncIssues use case.
-func NewSyncIssues(
-	tracker ports.IssueTracker,
-	queue ports.JobQueue,
-	logger ports.Logger,
-) *SyncIssues {
-	return &SyncIssues{
-		tracker: tracker,
-		queue:   queue,
-		logger:  logger,
-	}
+func NewSyncIssues(tracker ports.IssueTracker, jobQueue ports.JobQueue, logger ports.Logger) *SyncIssues {
+	return &SyncIssues{tracker: tracker, jobQueue: jobQueue, logger: logger}
 }
 
-// Execute fetches assigned issues and creates/requeues jobs as needed.
-func (s *SyncIssues) Execute(ctx context.Context, agentID string) error {
-	issues, err := s.tracker.FetchAssignedIssues(ctx, agentID)
+func (uc *SyncIssues) Execute(ctx context.Context, agentID string) error {
+	issues, err := uc.tracker.FetchAssignedIssues(ctx, agentID)
 	if err != nil {
 		return fmt.Errorf("fetch assigned issues: %w", err)
 	}
 
+	uc.logger.Info("syncing issues", ports.F("count", len(issues)))
+
 	for _, iss := range issues {
 		if !iss.IsProcessable() || !iss.Status.IsProcessable() {
-			continue
-		}
-
-		existing, err := s.queue.GetByIssueID(ctx, iss.ExternalID)
-		if err != nil {
-			s.logger.Error("failed to check existing job",
+			uc.logger.Info("skipping non-processable issue",
 				ports.F("issue_id", iss.ExternalID),
-				ports.F("error", err.Error()))
+				ports.F("status", iss.Status.String()),
+			)
 			continue
 		}
 
-		if existing == nil {
-			// No job exists — create and enqueue
-			id, err := generateID()
-			if err != nil {
-				s.logger.Error("failed to generate job ID", ports.F("error", err.Error()))
-				continue
-			}
-
-			urgency := iss.CalculateUrgency(time.Now())
-			j := job.New(id, iss.ExternalID, urgency)
-
-			if err := s.queue.Enqueue(ctx, j); err != nil {
-				s.logger.Error("failed to enqueue job",
-					ports.F("issue_id", iss.ExternalID),
-					ports.F("error", err.Error()))
-				continue
-			}
-
-			s.logger.Info("enqueued new job",
-				ports.F("job_id", id),
-				ports.F("issue_id", iss.ExternalID))
+		existing, err := uc.jobQueue.GetByIssueID(ctx, iss.ExternalID)
+		if err != nil {
+			uc.logger.Error("check existing job",
+				ports.F("issue_id", iss.ExternalID),
+				ports.F("error", err.Error()),
+			)
 			continue
 		}
 
-		// Job exists — check if it's returned and the issue has changed
-		if existing.Status == job.StatusReturned {
-			changed, err := s.tracker.HasChanged(ctx, iss.ExternalID, existing.CreatedAt)
-			if err != nil {
-				s.logger.Error("failed to check issue changes",
-					ports.F("issue_id", iss.ExternalID),
-					ports.F("error", err.Error()))
-				continue
-			}
-
-			if changed {
-				if err := existing.Requeue(); err != nil {
-					s.logger.Error("failed to requeue job",
-						ports.F("job_id", existing.ID),
-						ports.F("error", err.Error()))
+		if existing != nil {
+			// For returned jobs, check if the issue has been updated and requeue
+			if existing.Status == job.StatusReturned && existing.CompletedAt != nil {
+				changed, err := uc.tracker.HasChanged(ctx, iss.ExternalID, *existing.CompletedAt)
+				if err != nil {
+					uc.logger.Error("check issue changes",
+						ports.F("issue_id", iss.ExternalID),
+						ports.F("error", err.Error()),
+					)
 					continue
 				}
-
-				if err := s.queue.Update(ctx, existing); err != nil {
-					s.logger.Error("failed to update requeued job",
-						ports.F("job_id", existing.ID),
-						ports.F("error", err.Error()))
-					continue
+				if changed {
+					if requeueErr := existing.Requeue(); requeueErr != nil {
+						uc.logger.Error("requeue returned job",
+							ports.F("job_id", existing.ID),
+							ports.F("error", requeueErr.Error()),
+						)
+						continue
+					}
+					if updateErr := uc.jobQueue.Update(ctx, existing); updateErr != nil {
+						uc.logger.Error("update requeued job",
+							ports.F("job_id", existing.ID),
+							ports.F("error", updateErr.Error()),
+						)
+					} else {
+						uc.logger.Info("requeued returned job",
+							ports.F("job_id", existing.ID),
+							ports.F("issue_id", iss.ExternalID),
+						)
+					}
 				}
-
-				s.logger.Info("requeued returned job",
-					ports.F("job_id", existing.ID),
-					ports.F("issue_id", iss.ExternalID))
 			}
+			continue
 		}
+
+		id, err := generateID()
+		if err != nil {
+			uc.logger.Error("generate job ID",
+				ports.F("issue_id", iss.ExternalID),
+				ports.F("error", err.Error()),
+			)
+			continue
+		}
+
+		newJob := job.New(id, iss.ExternalID, iss.CalculateUrgency(time.Now()))
+		if enqueueErr := uc.jobQueue.Enqueue(ctx, newJob); enqueueErr != nil {
+			uc.logger.Error("enqueue job",
+				ports.F("issue_id", iss.ExternalID),
+				ports.F("error", enqueueErr.Error()),
+			)
+			continue
+		}
+
+		uc.logger.Info("enqueued new job",
+			ports.F("job_id", newJob.ID),
+			ports.F("issue_id", iss.ExternalID),
+		)
 	}
 
 	return nil
@@ -113,7 +111,7 @@ func (s *SyncIssues) Execute(ctx context.Context, agentID string) error {
 func generateID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
-		return "", err
+		return "", fmt.Errorf("generate job ID: %w", err)
 	}
-	return hex.EncodeToString(b), nil
+	return fmt.Sprintf("job-%x", b), nil
 }

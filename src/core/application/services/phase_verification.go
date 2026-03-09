@@ -6,56 +6,69 @@ import (
 	"fmt"
 
 	"naokiagents/core/application/dto"
-	"naokiagents/core/domain/tool"
+	"naokiagents/core/ports"
 )
 
-// RunVerification reviews the implementation against the plan and runs tests.
-// Returns a VerificationResult indicating whether changes are acceptable.
-func RunVerification(
-	ctx context.Context,
-	plan dto.SolutionPlan,
-	runner *AgentRunner,
-	tools []tool.Tool,
-	config PhaseConfig,
-) (dto.VerificationResult, int64, error) {
-	systemPrompt := config.SystemPrompt
-	if systemPrompt == "" {
-		systemPrompt = `You are a code verification agent. Review the changes made against the original plan.
+type VerificationRunner struct {
+	agent  *AgentRunner
+	tools  ports.ToolProvider
+	logger ports.Logger
+	config PhaseConfig
+}
 
-RULES:
-- Use tools to read the git diff and inspect changed files.
-- If a test strategy is specified, run the tests.
-- Verify that each plan step was properly implemented.
-- Check for obvious bugs, missing error handling, or deviations from the plan.
+func NewVerificationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig) *VerificationRunner {
+	return &VerificationRunner{agent: agent, tools: tools, logger: logger, config: config}
+}
 
-When done, respond with a JSON object:
-{
-  "passed": true/false,
-  "issues": ["issue 1", "issue 2"],
-  "suggestions": ["suggestion 1"]
-}`
-	}
+func (r *VerificationRunner) Run(ctx context.Context, plan dto.SolutionPlan, implSummary string) (dto.VerificationResult, error) {
+	r.logger.Info("starting verification phase")
+
+	systemPrompt := "You are a code reviewer verifying that an implementation matches its plan.\n\n" +
+		"Review the changes by reading the modified files. If a test strategy is specified, run the tests.\n\n" +
+		"When done, provide your verdict as a JSON object with:\n" +
+		`- "passed": boolean` + "\n" +
+		`- "issues": list of issues found (empty if passed)` + "\n" +
+		`- "suggestions": list of improvement suggestions`
 
 	userPrompt := fmt.Sprintf(
-		"Verify the implementation against this plan:\n\nSteps: %d\nTest strategy: %s\n\n"+
-			"Review the git diff and run any specified tests.",
-		len(plan.Steps), plan.TestStrategy,
+		"Plan:\n%s\nImplementation summary:\n%s\n\nTest strategy: %s\n\n"+
+			"Please verify the implementation matches the plan and passes tests.",
+		formatPlan(plan), implSummary, plan.TestStrategy,
 	)
 
-	result, err := runner.Run(ctx, systemPrompt, userPrompt, tools, config.ModelTier)
+	tools := r.config.FilterTools(r.tools.ListTools())
+
+	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, ports.LLMOptions{})
 	if err != nil {
-		return dto.VerificationResult{}, result.TokensUsed,
-			fmt.Errorf("verification phase: %w", err)
+		return dto.VerificationResult{}, fmt.Errorf("verification phase: %w", err)
 	}
 
-	var vr dto.VerificationResult
-	if err := json.Unmarshal([]byte(result.Content), &vr); err != nil {
-		// If parsing fails, treat as failed verification
+	vr, err := parseVerificationResult(result.Content)
+	if err != nil {
+		r.logger.Warn("failed to parse verification result, treating as failed",
+			ports.F("error", err.Error()),
+		)
 		return dto.VerificationResult{
 			Passed: false,
-			Issues: []string{"failed to parse verification result: " + result.Content},
-		}, result.TokensUsed, nil
+			Issues: []string{"failed to parse verification output: " + err.Error()},
+		}, nil
 	}
 
-	return vr, result.TokensUsed, nil
+	return vr, nil
+}
+
+func formatPlan(plan dto.SolutionPlan) string {
+	s := ""
+	for _, step := range plan.Steps {
+		s += fmt.Sprintf("  %d. [%s] %s → %s\n", step.Order, step.Action, step.File, step.Description)
+	}
+	return s
+}
+
+func parseVerificationResult(content string) (dto.VerificationResult, error) {
+	var vr dto.VerificationResult
+	if err := json.Unmarshal([]byte(content), &vr); err != nil {
+		return dto.VerificationResult{}, fmt.Errorf("parse verification result: %w", err)
+	}
+	return vr, nil
 }

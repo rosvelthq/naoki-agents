@@ -7,55 +7,63 @@ import (
 
 	"naokiagents/core/application/dto"
 	"naokiagents/core/domain/issue"
-	"naokiagents/core/domain/tool"
+	"naokiagents/core/ports"
 )
 
-// RunExploration runs the exploration phase using the agent runner with
-// read-only tools. The model observes the codebase without proposing solutions.
-func RunExploration(
-	ctx context.Context,
-	ic issue.IssueContext,
-	runner *AgentRunner,
-	tools []tool.Tool,
-	config PhaseConfig,
-) (dto.ExplorationNotes, int64, error) {
-	systemPrompt := config.SystemPrompt
-	if systemPrompt == "" {
-		systemPrompt = `You are a code exploration agent. Your job is to understand the codebase relevant to the given issue.
+type ExplorationRunner struct {
+	agent  *AgentRunner
+	tools  ports.ToolProvider
+	logger ports.Logger
+	config PhaseConfig
+}
 
-RULES:
-- Only OBSERVE and REPORT. Do NOT propose solutions or make changes.
-- Use the available tools to read files, list directories, and search code.
-- Focus on understanding: relevant files, dependencies, affected parts, and key observations.
+func NewExplorationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig) *ExplorationRunner {
+	return &ExplorationRunner{agent: agent, tools: tools, logger: logger, config: config}
+}
 
-When you have gathered enough information, respond with a JSON object:
-{
-  "relevant_files": ["file1.go", "file2.go"],
-  "dependencies": ["package1", "package2"],
-  "affected_parts": ["component1", "component2"],
-  "observations": ["observation 1", "observation 2"]
-}`
+func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) (dto.ExplorationNotes, error) {
+	r.logger.Info("starting exploration phase")
+
+	systemPrompt := "You are a codebase exploration agent. Your task is to understand the codebase " +
+		"relevant to the given issue. Use the available tools to read files, list directories, and " +
+		"search for relevant code.\n\n" +
+		"IMPORTANT: You are in observation mode only. Do NOT propose solutions or make changes. " +
+		"Focus on understanding the existing code structure, dependencies, and relevant components.\n\n" +
+		"When you have gathered enough information, provide your findings as a JSON object with these fields:\n" +
+		`- "relevant_files": list of file paths relevant to the issue` + "\n" +
+		`- "dependencies": list of dependencies/imports involved` + "\n" +
+		`- "affected_parts": list of code areas that would be affected` + "\n" +
+		`- "observations": list of key observations about the codebase`
+
+	userPrompt := fmt.Sprintf("Issue objective: %s\nContext: %s\n", issCtx.Objective, issCtx.Context)
+	if len(issCtx.RelevantFiles) > 0 {
+		userPrompt += fmt.Sprintf("Suggested starting files: %v\n", issCtx.RelevantFiles)
 	}
 
-	userPrompt := fmt.Sprintf(
-		"Explore the codebase to understand this issue:\n\nObjective: %s\nContext: %s",
-		ic.Objective, ic.Context,
-	)
+	tools := r.config.FilterTools(r.tools.ListTools())
 
-	if len(ic.RelevantFiles) > 0 {
-		userPrompt += fmt.Sprintf("\nSuggested files to start with: %v", ic.RelevantFiles)
-	}
-
-	result, err := runner.Run(ctx, systemPrompt, userPrompt, tools, config.ModelTier)
+	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, ports.LLMOptions{})
 	if err != nil {
-		return dto.ExplorationNotes{}, result.TokensUsed, fmt.Errorf("exploration phase: %w", err)
+		return dto.ExplorationNotes{}, fmt.Errorf("exploration phase: %w", err)
 	}
 
+	notes, err := parseExplorationNotes(result.Content)
+	if err != nil {
+		r.logger.Warn("failed to parse structured exploration notes, using raw output",
+			ports.F("error", err.Error()),
+		)
+		return dto.ExplorationNotes{
+			Observations: []string{result.Content},
+		}, nil
+	}
+
+	return notes, nil
+}
+
+func parseExplorationNotes(content string) (dto.ExplorationNotes, error) {
 	var notes dto.ExplorationNotes
-	if err := json.Unmarshal([]byte(result.Content), &notes); err != nil {
-		// If JSON parsing fails, store raw content as an observation
-		notes.Observations = []string{result.Content}
+	if err := json.Unmarshal([]byte(content), &notes); err != nil {
+		return dto.ExplorationNotes{}, fmt.Errorf("parse exploration notes: %w", err)
 	}
-
-	return notes, result.TokensUsed, nil
+	return notes, nil
 }

@@ -6,102 +6,77 @@ import (
 	"fmt"
 
 	"naokiagents/core/application/dto"
-	"naokiagents/core/domain/agent"
 	"naokiagents/core/ports"
 )
 
-// RunPlanning produces a SolutionPlan from the ProblemSummary and ExplorationNotes.
-// Uses a medium-tier model with a single LLM call.
-func RunPlanning(
-	ctx context.Context,
-	summary dto.ProblemSummary,
-	notes dto.ExplorationNotes,
-	llm ports.LLMClient,
-	logger ports.Logger,
-	config PhaseConfig,
-	models map[agent.ModelTier]string,
-) (dto.SolutionPlan, int64, error) {
-	logger.Info("starting planning phase")
+type PlanningRunner struct {
+	llm    ports.LLMClient
+	logger ports.Logger
+	config PhaseConfig
+}
 
-	prompt := fmt.Sprintf(
-		`Create a detailed implementation plan for the following problem.
+func NewPlanningRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig) *PlanningRunner {
+	return &PlanningRunner{llm: llm, logger: logger, config: config}
+}
 
-Problem Summary: %s
-Root Cause Hypothesis: %s
-Files Involved: %v
-Constraints: %v
+func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, notes dto.ExplorationNotes) (dto.SolutionPlan, error) {
+	r.logger.Info("starting planning phase")
 
-Exploration Context:
-- Relevant files: %v
-- Dependencies: %v
-- Affected parts: %v
+	systemPrompt := "You are a senior software engineer creating a detailed implementation plan. " +
+		"Each step must be concrete and specify the exact file and action.\n\n" +
+		"Output a JSON object with:\n" +
+		`- "steps": array of {"order", "description", "file", "action"} where action is one of: modify, create, delete, run` + "\n" +
+		`- "files_to_modify": list of existing files to change` + "\n" +
+		`- "files_to_create": list of new files to create` + "\n" +
+		`- "test_strategy": description of how to verify the changes`
 
-Create a step-by-step plan. Each step must specify:
-- order: sequential number
-- description: what to do
-- file: which file to modify/create
-- action: one of "modify", "create", "delete", "run"
-
-Respond with a JSON object:
-{
-  "steps": [{"order": 1, "description": "...", "file": "...", "action": "modify"}],
-  "files_to_modify": ["existing_file.go"],
-  "files_to_create": ["new_file.go"],
-  "test_strategy": "description of how to verify the changes"
-}`,
+	userPrompt := fmt.Sprintf(
+		"Problem summary: %s\nRoot cause: %s\nFiles involved: %v\nConstraints: %v\n\n"+
+			"Exploration observations: %v\nAffected parts: %v",
 		summary.Summary, summary.RootCauseHypothesis,
 		summary.FilesInvolved, summary.Constraints,
-		notes.RelevantFiles, notes.Dependencies, notes.AffectedParts,
+		notes.Observations, notes.AffectedParts,
 	)
 
-	model := models[config.ModelTier]
-	messages := []ports.LLMMessage{
-		{Role: ports.RoleUser, Content: prompt},
-	}
-
-	planCtx, cancel := context.WithTimeout(ctx, config.Timeout)
-	defer cancel()
-
-	resp, err := llm.SendMessage(planCtx, messages, nil, ports.LLMOptions{Model: model})
+	resp, err := r.llm.SendMessage(ctx, []ports.LLMMessage{
+		{Role: ports.RoleSystem, Content: systemPrompt},
+		{Role: ports.RoleUser, Content: userPrompt},
+	}, nil, ports.LLMOptions{})
 	if err != nil {
-		return dto.SolutionPlan{}, 0, fmt.Errorf("planning phase: %w", err)
+		return dto.SolutionPlan{}, fmt.Errorf("planning LLM call: %w", err)
 	}
 
-	tokensUsed := int64(resp.Usage.TotalTokens)
-
-	var plan dto.SolutionPlan
-	if err := json.Unmarshal([]byte(resp.Content), &plan); err != nil {
-		return dto.SolutionPlan{}, tokensUsed,
-			fmt.Errorf("planning phase: parse response: %w", err)
+	plan, err := parseSolutionPlan(resp.Content)
+	if err != nil {
+		return dto.SolutionPlan{}, fmt.Errorf("planning phase: failed to parse plan: %w", err)
 	}
 
-	// Validate plan
 	if err := validatePlan(plan); err != nil {
-		return dto.SolutionPlan{}, tokensUsed,
-			fmt.Errorf("planning phase: invalid plan: %w", err)
+		return dto.SolutionPlan{}, fmt.Errorf("planning phase: invalid plan: %w", err)
 	}
 
-	return plan, tokensUsed, nil
+	return plan, nil
+}
+
+func parseSolutionPlan(content string) (dto.SolutionPlan, error) {
+	var plan dto.SolutionPlan
+	if err := json.Unmarshal([]byte(content), &plan); err != nil {
+		return dto.SolutionPlan{}, fmt.Errorf("parse solution plan: %w", err)
+	}
+	return plan, nil
 }
 
 func validatePlan(plan dto.SolutionPlan) error {
 	if len(plan.Steps) == 0 {
 		return fmt.Errorf("plan has no steps")
 	}
-
-	seen := make(map[int]bool)
-	for _, step := range plan.Steps {
-		if step.File == "" && step.Action != "run" {
-			return fmt.Errorf("step %d missing file", step.Order)
-		}
+	for i, step := range plan.Steps {
 		if step.Description == "" {
-			return fmt.Errorf("step %d missing description", step.Order)
+			return fmt.Errorf("step %d has no description", i)
 		}
-		if seen[step.Order] {
-			return fmt.Errorf("duplicate step order %d", step.Order)
+		if step.File == "" && step.Action != "run" {
+			return fmt.Errorf("step %d has no file specified", i)
 		}
-		seen[step.Order] = true
 	}
-
 	return nil
 }

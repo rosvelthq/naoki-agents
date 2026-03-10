@@ -121,6 +121,33 @@ func TestCommitChangesEmptyCommit(t *testing.T) {
 	}
 }
 
+func TestGeneratePRBody(t *testing.T) {
+	body := GeneratePRBody("ISSUE-42", "Fix the login bug", "Resolved race condition in auth handler", []string{"auth/handler.go", "auth/handler_test.go"})
+
+	if !strings.Contains(body, "ISSUE-42") {
+		t.Error("body should contain issue ID")
+	}
+	if !strings.Contains(body, "Fix the login bug") {
+		t.Error("body should contain issue title")
+	}
+	if !strings.Contains(body, "Resolved race condition") {
+		t.Error("body should contain summary")
+	}
+	if !strings.Contains(body, "`auth/handler.go`") {
+		t.Error("body should contain file paths")
+	}
+}
+
+func TestGeneratePRBodyEmpty(t *testing.T) {
+	body := GeneratePRBody("ISSUE-1", "Title", "", nil)
+	if strings.Contains(body, "Files Modified") {
+		t.Error("body should not have files section when empty")
+	}
+	if strings.Contains(body, "Summary") {
+		t.Error("body should not have summary section when empty")
+	}
+}
+
 func TestCreatePR(t *testing.T) {
 	runner := newMockRunner()
 	runner.results["gh pr create --title Fix bug --body Fixes the bug"] = "https://github.com/org/repo/pull/42"

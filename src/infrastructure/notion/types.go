@@ -1,0 +1,181 @@
+package notion
+
+import "time"
+
+// RichText represents a Notion rich text object.
+type RichText struct {
+	Type      string       `json:"type"`
+	Text      *TextContent `json:"text,omitempty"`
+	PlainText string       `json:"plain_text"`
+}
+
+// TextContent is the text content within a RichText object.
+type TextContent struct {
+	Content string `json:"content"`
+	Link    *Link  `json:"link,omitempty"`
+}
+
+// Link represents a URL link in Notion text.
+type Link struct {
+	URL string `json:"url"`
+}
+
+// SelectOption represents a select/status property value.
+type SelectOption struct {
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name"`
+}
+
+// DateProperty represents a date property value.
+type DateProperty struct {
+	Start string `json:"start"`
+	End   string `json:"end,omitempty"`
+}
+
+// Person represents a Notion user in a people property.
+type Person struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// Property represents a Notion page property (union type).
+type Property struct {
+	ID       string         `json:"id"`
+	Type     string         `json:"type"`
+	Title    []RichText     `json:"title,omitempty"`
+	RichText []RichText     `json:"rich_text,omitempty"`
+	Select   *SelectOption  `json:"select,omitempty"`
+	Status   *SelectOption  `json:"status,omitempty"`
+	Date     *DateProperty  `json:"date,omitempty"`
+	People   []Person       `json:"people,omitempty"`
+}
+
+// Page represents a Notion page.
+type Page struct {
+	ID             string              `json:"id"`
+	CreatedTime    time.Time           `json:"created_time"`
+	LastEditedTime time.Time           `json:"last_edited_time"`
+	Properties     map[string]Property `json:"properties"`
+	URL            string              `json:"url"`
+}
+
+// Block represents a Notion block.
+type Block struct {
+	ID               string            `json:"id"`
+	Type             string            `json:"type"`
+	Paragraph        *ParagraphBlock   `json:"paragraph,omitempty"`
+	Heading1         *HeadingBlock     `json:"heading_1,omitempty"`
+	Heading2         *HeadingBlock     `json:"heading_2,omitempty"`
+	Heading3         *HeadingBlock     `json:"heading_3,omitempty"`
+	Code             *CodeBlock        `json:"code,omitempty"`
+	BulletedListItem *ListItemBlock    `json:"bulleted_list_item,omitempty"`
+	NumberedListItem *ListItemBlock    `json:"numbered_list_item,omitempty"`
+}
+
+// ParagraphBlock contains paragraph content.
+type ParagraphBlock struct {
+	RichText []RichText `json:"rich_text"`
+}
+
+// HeadingBlock contains heading content.
+type HeadingBlock struct {
+	RichText []RichText `json:"rich_text"`
+}
+
+// CodeBlock contains code content.
+type CodeBlock struct {
+	RichText []RichText `json:"rich_text"`
+	Language string     `json:"language"`
+}
+
+// ListItemBlock contains list item content.
+type ListItemBlock struct {
+	RichText []RichText `json:"rich_text"`
+}
+
+// Comment represents a Notion comment.
+type Comment struct {
+	ID          string     `json:"id"`
+	RichText    []RichText `json:"rich_text"`
+	CreatedTime time.Time  `json:"created_time"`
+	CreatedBy   Person     `json:"created_by"`
+}
+
+// QueryResult is a paginated database query response.
+type QueryResult struct {
+	Results    []Page  `json:"results"`
+	HasMore    bool    `json:"has_more"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+// BlocksResult is a paginated blocks response.
+type BlocksResult struct {
+	Results    []Block `json:"results"`
+	HasMore    bool    `json:"has_more"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+// CommentsResult is a paginated comments response.
+type CommentsResult struct {
+	Results    []Comment `json:"results"`
+	HasMore    bool      `json:"has_more"`
+	NextCursor *string   `json:"next_cursor"`
+}
+
+// DatabaseFilter represents a compound filter for database queries.
+type DatabaseFilter struct {
+	And []PropertyFilter `json:"and,omitempty"`
+	Or  []PropertyFilter `json:"or,omitempty"`
+}
+
+// PropertyFilter represents a single property filter.
+type PropertyFilter struct {
+	Property string        `json:"property"`
+	Select   *SelectFilter `json:"select,omitempty"`
+	Status   *StatusFilter `json:"status,omitempty"`
+	People   *PeopleFilter `json:"people,omitempty"`
+}
+
+// SelectFilter filters on select properties.
+type SelectFilter struct {
+	Equals string `json:"equals"`
+}
+
+// StatusFilter filters on status properties.
+type StatusFilter struct {
+	Equals string `json:"equals"`
+}
+
+// PeopleFilter filters on people properties.
+type PeopleFilter struct {
+	Contains string `json:"contains"`
+}
+
+// QueryDatabaseRequest is the body for POST /v1/databases/{id}/query.
+type QueryDatabaseRequest struct {
+	Filter      *DatabaseFilter `json:"filter,omitempty"`
+	StartCursor *string         `json:"start_cursor,omitempty"`
+	PageSize    int             `json:"page_size,omitempty"`
+}
+
+// CreateCommentRequest is the body for POST /v1/comments.
+type CreateCommentRequest struct {
+	Parent   CommentParent `json:"parent"`
+	RichText []RichText    `json:"rich_text"`
+}
+
+// CommentParent identifies the page a comment belongs to.
+type CommentParent struct {
+	PageID string `json:"page_id"`
+}
+
+// APIError represents an error response from the Notion API.
+type APIError struct {
+	Status  int    `json:"status"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *APIError) Error() string {
+	return e.Message
+}

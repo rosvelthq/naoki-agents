@@ -13,13 +13,14 @@ import (
 var ErrIssueReturned = errors.New("issue should be returned to the author")
 
 type IngestionRunner struct {
-	llm    ports.LLMClient
-	logger ports.Logger
-	config PhaseConfig
+	llm     ports.LLMClient
+	logger  ports.Logger
+	config  PhaseConfig
+	llmOpts ports.LLMOptions
 }
 
-func NewIngestionRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig) *IngestionRunner {
-	return &IngestionRunner{llm: llm, logger: logger, config: config}
+func NewIngestionRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *IngestionRunner {
+	return &IngestionRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}
 }
 
 func (r *IngestionRunner) Run(ctx context.Context, iss issue.Issue) (issue.IssueContext, error) {
@@ -67,9 +68,9 @@ func (r *IngestionRunner) parseWithLLM(ctx context.Context, iss issue.Issue) (is
 	)
 
 	resp, err := r.llm.SendMessage(ctx, []ports.LLMMessage{
-		{Role: ports.RoleSystem, Content: "You are a technical issue parser. Extract structured information from issue descriptions."},
+		{Role: ports.RoleSystem, Content: IngestionSystemPrompt()},
 		{Role: ports.RoleUser, Content: prompt},
-	}, nil, ports.LLMOptions{})
+	}, nil, r.llmOpts)
 	if err != nil {
 		return issue.IssueContext{}, fmt.Errorf("ingestion LLM call: %w", err)
 	}

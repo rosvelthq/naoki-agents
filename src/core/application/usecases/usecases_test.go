@@ -311,7 +311,7 @@ func TestProcessIssue_FullFlow(t *testing.T) {
 	}
 	logger := &mockLogger{}
 
-	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
 
 	j := job.New("job-1", "ext-1", 100)

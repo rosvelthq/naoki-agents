@@ -10,25 +10,21 @@ import (
 )
 
 type VerificationRunner struct {
-	agent  *AgentRunner
-	tools  ports.ToolProvider
-	logger ports.Logger
-	config PhaseConfig
+	agent   *AgentRunner
+	tools   ports.ToolProvider
+	logger  ports.Logger
+	config  PhaseConfig
+	llmOpts ports.LLMOptions
 }
 
-func NewVerificationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig) *VerificationRunner {
-	return &VerificationRunner{agent: agent, tools: tools, logger: logger, config: config}
+func NewVerificationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *VerificationRunner {
+	return &VerificationRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
 }
 
 func (r *VerificationRunner) Run(ctx context.Context, plan dto.SolutionPlan, implSummary string) (dto.VerificationResult, error) {
 	r.logger.Info("starting verification phase")
 
-	systemPrompt := "You are a code reviewer verifying that an implementation matches its plan.\n\n" +
-		"Review the changes by reading the modified files. If a test strategy is specified, run the tests.\n\n" +
-		"When done, provide your verdict as a JSON object with:\n" +
-		`- "passed": boolean` + "\n" +
-		`- "issues": list of issues found (empty if passed)` + "\n" +
-		`- "suggestions": list of improvement suggestions`
+	systemPrompt := VerificationSystemPrompt()
 
 	userPrompt := fmt.Sprintf(
 		"Plan:\n%s\nImplementation summary:\n%s\n\nTest strategy: %s\n\n"+
@@ -38,7 +34,7 @@ func (r *VerificationRunner) Run(ctx context.Context, plan dto.SolutionPlan, imp
 
 	tools := r.config.FilterTools(r.tools.ListTools())
 
-	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, ports.LLMOptions{})
+	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, r.llmOpts)
 	if err != nil {
 		return dto.VerificationResult{}, fmt.Errorf("verification phase: %w", err)
 	}

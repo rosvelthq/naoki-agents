@@ -46,6 +46,19 @@ func (c PhaseConfig) FilterTools(all []tool.Tool) []tool.Tool {
 	return filtered
 }
 
+// ResolveModel returns the concrete model name for a given tier.
+func ResolveModel(tier agent.ModelTier, models map[agent.ModelTier]string) string {
+	if m, ok := models[tier]; ok {
+		return m
+	}
+	switch tier {
+	case agent.TierHeavy:
+		return "deepseek-reasoner"
+	default:
+		return "deepseek-chat"
+	}
+}
+
 func DefaultPhaseConfigs() map[job.Phase]PhaseConfig {
 	return map[job.Phase]PhaseConfig{
 		job.PhaseIngestion: {

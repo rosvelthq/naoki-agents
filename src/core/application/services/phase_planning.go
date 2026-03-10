@@ -10,25 +10,20 @@ import (
 )
 
 type PlanningRunner struct {
-	llm    ports.LLMClient
-	logger ports.Logger
-	config PhaseConfig
+	llm     ports.LLMClient
+	logger  ports.Logger
+	config  PhaseConfig
+	llmOpts ports.LLMOptions
 }
 
-func NewPlanningRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig) *PlanningRunner {
-	return &PlanningRunner{llm: llm, logger: logger, config: config}
+func NewPlanningRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *PlanningRunner {
+	return &PlanningRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}
 }
 
 func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, notes dto.ExplorationNotes) (dto.SolutionPlan, error) {
 	r.logger.Info("starting planning phase")
 
-	systemPrompt := "You are a senior software engineer creating a detailed implementation plan. " +
-		"Each step must be concrete and specify the exact file and action.\n\n" +
-		"Output a JSON object with:\n" +
-		`- "steps": array of {"order", "description", "file", "action"} where action is one of: modify, create, delete, run` + "\n" +
-		`- "files_to_modify": list of existing files to change` + "\n" +
-		`- "files_to_create": list of new files to create` + "\n" +
-		`- "test_strategy": description of how to verify the changes`
+	systemPrompt := PlanningSystemPrompt()
 
 	userPrompt := fmt.Sprintf(
 		"Problem summary: %s\nRoot cause: %s\nFiles involved: %v\nConstraints: %v\n\n"+
@@ -41,7 +36,7 @@ func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, no
 	resp, err := r.llm.SendMessage(ctx, []ports.LLMMessage{
 		{Role: ports.RoleSystem, Content: systemPrompt},
 		{Role: ports.RoleUser, Content: userPrompt},
-	}, nil, ports.LLMOptions{})
+	}, nil, r.llmOpts)
 	if err != nil {
 		return dto.SolutionPlan{}, fmt.Errorf("planning LLM call: %w", err)
 	}

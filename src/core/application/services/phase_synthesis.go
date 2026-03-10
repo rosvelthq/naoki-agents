@@ -11,24 +11,20 @@ import (
 )
 
 type SynthesisRunner struct {
-	llm    ports.LLMClient
-	logger ports.Logger
-	config PhaseConfig
+	llm     ports.LLMClient
+	logger  ports.Logger
+	config  PhaseConfig
+	llmOpts ports.LLMOptions
 }
 
-func NewSynthesisRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig) *SynthesisRunner {
-	return &SynthesisRunner{llm: llm, logger: logger, config: config}
+func NewSynthesisRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *SynthesisRunner {
+	return &SynthesisRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}
 }
 
 func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, notes dto.ExplorationNotes) (dto.ProblemSummary, error) {
 	r.logger.Info("starting synthesis phase")
 
-	systemPrompt := "You are a senior software engineer synthesizing findings from codebase exploration " +
-		"into a clear problem summary. Output a JSON object with:\n" +
-		`- "summary": concise description of the problem` + "\n" +
-		`- "root_cause_hypothesis": what you believe is the root cause` + "\n" +
-		`- "files_involved": list of file paths that need changes` + "\n" +
-		`- "constraints": any constraints or risks to consider`
+	systemPrompt := SynthesisSystemPrompt()
 
 	userPrompt := fmt.Sprintf(
 		"Issue: %s\nContext: %s\n\nExploration findings:\n- Relevant files: %v\n- Dependencies: %v\n- Affected parts: %v\n- Observations: %v",
@@ -40,7 +36,7 @@ func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, no
 	resp, err := r.llm.SendMessage(ctx, []ports.LLMMessage{
 		{Role: ports.RoleSystem, Content: systemPrompt},
 		{Role: ports.RoleUser, Content: userPrompt},
-	}, nil, ports.LLMOptions{})
+	}, nil, r.llmOpts)
 	if err != nil {
 		return dto.ProblemSummary{}, fmt.Errorf("synthesis LLM call: %w", err)
 	}

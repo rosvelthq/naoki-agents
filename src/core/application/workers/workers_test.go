@@ -177,7 +177,7 @@ func TestIssueWorker_ProcessesJobs(t *testing.T) {
 	ws := &mockWorkspaceManager{}
 	logger := &mockLogger{}
 
-	pipeline := services.NewPipeline(llm, &mockToolProvider{}, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+	pipeline := services.NewPipeline(llm, &mockToolProvider{}, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
 
 	worker := workers.NewIssueWorker(jq, processIssue, logger, 2)
@@ -221,7 +221,7 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 	ws := &mockWorkspaceManager{}
 	logger := &mockLogger{}
 
-	pipeline := services.NewPipeline(llm, &mockToolProvider{}, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+	pipeline := services.NewPipeline(llm, &mockToolProvider{}, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
 
 	concurrencyLimit := 2

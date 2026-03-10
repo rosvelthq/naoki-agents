@@ -68,6 +68,7 @@ func TestPipeline_FullRun(t *testing.T) {
 	pipeline := services.NewPipeline(
 		llm, tools, ws, jq, logger,
 		services.DefaultPhaseConfigs(),
+		nil,
 		3,
 	)
 
@@ -146,7 +147,7 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 
 	j := job.New("retry-job", "issue-456", 100)
 	_ = j.Start()
@@ -191,7 +192,7 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), 3)
+	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 
 	j := job.New("resume-job", "issue-789", 100)
 	_ = j.Start()

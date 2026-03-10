@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"naokiagents/core/application/dto"
+	"naokiagents/core/domain/agent"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
@@ -15,13 +16,14 @@ import (
 // from ingestion through verification. It handles phase transitions, checkpointing,
 // and retry loops when verification fails.
 type Pipeline struct {
-	llm        ports.LLMClient
-	tools      ports.ToolProvider
-	workspace  ports.WorkspaceManager
-	jobQueue   ports.JobQueue
-	logger     ports.Logger
-	configs    map[job.Phase]PhaseConfig
-	maxRetries int
+	llm         ports.LLMClient
+	tools       ports.ToolProvider
+	workspace   ports.WorkspaceManager
+	jobQueue    ports.JobQueue
+	logger      ports.Logger
+	configs     map[job.Phase]PhaseConfig
+	agentModels map[agent.ModelTier]string
+	maxRetries  int
 }
 
 func NewPipeline(
@@ -31,16 +33,18 @@ func NewPipeline(
 	jobQueue ports.JobQueue,
 	logger ports.Logger,
 	configs map[job.Phase]PhaseConfig,
+	agentModels map[agent.ModelTier]string,
 	maxRetries int,
 ) *Pipeline {
 	return &Pipeline{
-		llm:        llm,
-		tools:      tools,
-		workspace:  workspace,
-		jobQueue:   jobQueue,
-		logger:     logger,
-		configs:    configs,
-		maxRetries: maxRetries,
+		llm:         llm,
+		tools:       tools,
+		workspace:   workspace,
+		jobQueue:    jobQueue,
+		logger:      logger,
+		configs:     configs,
+		agentModels: agentModels,
+		maxRetries:  maxRetries,
 	}
 }
 
@@ -142,12 +146,19 @@ func (p *Pipeline) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContex
 	return result, nil
 }
 
+func (p *Pipeline) resolveOpts(phase job.Phase) ports.LLMOptions {
+	cfg := p.configs[phase]
+	return ports.LLMOptions{
+		Model: ResolveModel(cfg.ModelTier, p.agentModels),
+	}
+}
+
 func (p *Pipeline) runIngestion(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext) (issue.IssueContext, error) {
 	if issCtx.RawIssue == nil {
 		return issCtx, fmt.Errorf("ingestion: raw issue is nil")
 	}
 	cfg := p.configs[job.PhaseIngestion]
-	runner := NewIngestionRunner(p.llm, logger, cfg)
+	runner := NewIngestionRunner(p.llm, logger, cfg, p.resolveOpts(job.PhaseIngestion))
 	return runner.Run(ctx, *issCtx.RawIssue)
 }
 
@@ -161,20 +172,20 @@ func (p *Pipeline) runExploration(ctx context.Context, logger ports.Logger, issC
 		PhaseTimeout:   cfg.Timeout,
 		TokenBudget:    50_000,
 	}
-	agent := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
-	runner := NewExplorationRunner(agent, p.tools, logger, cfg)
+	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
+	runner := NewExplorationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseExploration))
 	return runner.Run(ctx, issCtx)
 }
 
 func (p *Pipeline) runSynthesis(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, notes dto.ExplorationNotes) (dto.ProblemSummary, error) {
 	cfg := p.configs[job.PhaseSynthesis]
-	runner := NewSynthesisRunner(p.llm, logger, cfg)
+	runner := NewSynthesisRunner(p.llm, logger, cfg, p.resolveOpts(job.PhaseSynthesis))
 	return runner.Run(ctx, issCtx, notes)
 }
 
 func (p *Pipeline) runPlanning(ctx context.Context, logger ports.Logger, summary dto.ProblemSummary, notes dto.ExplorationNotes) (dto.SolutionPlan, error) {
 	cfg := p.configs[job.PhasePlanning]
-	runner := NewPlanningRunner(p.llm, logger, cfg)
+	runner := NewPlanningRunner(p.llm, logger, cfg, p.resolveOpts(job.PhasePlanning))
 	return runner.Run(ctx, summary, notes)
 }
 
@@ -188,8 +199,8 @@ func (p *Pipeline) runImplementation(ctx context.Context, logger ports.Logger, p
 		PhaseTimeout:   cfg.Timeout,
 		TokenBudget:    100_000,
 	}
-	agent := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
-	runner := NewImplementationRunner(agent, p.tools, logger, cfg)
+	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
+	runner := NewImplementationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseImplementation))
 	return runner.Run(ctx, plan)
 }
 
@@ -203,8 +214,8 @@ func (p *Pipeline) runVerification(ctx context.Context, logger ports.Logger, pla
 		PhaseTimeout:   cfg.Timeout,
 		TokenBudget:    50_000,
 	}
-	agent := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
-	runner := NewVerificationRunner(agent, p.tools, logger, cfg)
+	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
+	runner := NewVerificationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseVerification))
 	return runner.Run(ctx, plan, implSummary)
 }
 

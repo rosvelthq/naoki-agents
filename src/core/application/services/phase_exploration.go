@@ -11,29 +11,21 @@ import (
 )
 
 type ExplorationRunner struct {
-	agent  *AgentRunner
-	tools  ports.ToolProvider
-	logger ports.Logger
-	config PhaseConfig
+	agent   *AgentRunner
+	tools   ports.ToolProvider
+	logger  ports.Logger
+	config  PhaseConfig
+	llmOpts ports.LLMOptions
 }
 
-func NewExplorationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig) *ExplorationRunner {
-	return &ExplorationRunner{agent: agent, tools: tools, logger: logger, config: config}
+func NewExplorationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ExplorationRunner {
+	return &ExplorationRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
 }
 
 func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) (dto.ExplorationNotes, error) {
 	r.logger.Info("starting exploration phase")
 
-	systemPrompt := "You are a codebase exploration agent. Your task is to understand the codebase " +
-		"relevant to the given issue. Use the available tools to read files, list directories, and " +
-		"search for relevant code.\n\n" +
-		"IMPORTANT: You are in observation mode only. Do NOT propose solutions or make changes. " +
-		"Focus on understanding the existing code structure, dependencies, and relevant components.\n\n" +
-		"When you have gathered enough information, provide your findings as a JSON object with these fields:\n" +
-		`- "relevant_files": list of file paths relevant to the issue` + "\n" +
-		`- "dependencies": list of dependencies/imports involved` + "\n" +
-		`- "affected_parts": list of code areas that would be affected` + "\n" +
-		`- "observations": list of key observations about the codebase`
+	systemPrompt := ExplorationSystemPrompt()
 
 	userPrompt := fmt.Sprintf("Issue objective: %s\nContext: %s\n", issCtx.Objective, issCtx.Context)
 	if len(issCtx.RelevantFiles) > 0 {
@@ -42,7 +34,7 @@ func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) 
 
 	tools := r.config.FilterTools(r.tools.ListTools())
 
-	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, ports.LLMOptions{})
+	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, r.llmOpts)
 	if err != nil {
 		return dto.ExplorationNotes{}, fmt.Errorf("exploration phase: %w", err)
 	}

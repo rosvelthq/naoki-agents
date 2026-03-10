@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"fmt"
+	"math"
+	"strings"
 
 	"naokiagents/core/ports"
 )
@@ -34,13 +36,20 @@ func (cm *ContextManager) AddMessage(msg ports.LLMMessage) {
 		return
 	}
 	cm.messages = append(cm.messages, msg)
-	cm.tokenEstimate += int64(len(msg.Content) / 4) // rough estimate: 4 chars ≈ 1 token
+	cm.tokenEstimate += estimateTokens(msg.Content)
 }
 
 func (cm *ContextManager) GetMessages() []ports.LLMMessage {
 	var all []ports.LLMMessage
 	if cm.systemMessage != nil {
-		all = append(all, *cm.systemMessage)
+		sys := *cm.systemMessage
+		if len(cm.artifacts) > 0 {
+			sys.Content += "\n\n--- Active Artifacts ---\n"
+			for _, a := range cm.artifacts {
+				sys.Content += a + "\n"
+			}
+		}
+		all = append(all, sys)
 	}
 	return append(all, cm.messages...)
 }
@@ -91,10 +100,15 @@ func (cm *ContextManager) Summarize(ctx context.Context, llm ports.LLMClient) er
 		recentMessages...,
 	)
 
-	cm.tokenEstimate = int64(len(summaryContent) / 4)
+	cm.tokenEstimate = estimateTokens(summaryContent)
 	for _, msg := range recentMessages {
-		cm.tokenEstimate += int64(len(msg.Content) / 4)
+		cm.tokenEstimate += estimateTokens(msg.Content)
 	}
 
 	return nil
+}
+
+func estimateTokens(content string) int64 {
+	words := len(strings.Fields(content))
+	return int64(math.Ceil(float64(words) * 1.3))
 }

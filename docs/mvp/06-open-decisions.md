@@ -9,11 +9,11 @@ Este documento recopila el estado real de cada decisión del sistema: qué está
 | ID | Tema | Nivel | Estado |
 |----|------|-------|--------|
 | go-mod-strategy | Estrategia de módulos Go | Decidido | Cerrado |
-| react-json-format | Protocolo tool calling | Dirección decidida, contrato pendiente | Abierto |
-| system-prompts | Prompts por fase | Arquitectura decidida, contenido pendiente | Abierto |
+| react-json-format | Protocolo tool calling | Resuelto: native function calling | Cerrado |
+| system-prompts | Prompts por fase | Resuelto: extraídos a `prompts.go` | Cerrado |
 | workspace-config | Config de workspace | Concepto claro, schema pendiente | Abierto |
 | notion-database-schema | Schema de Notion | Modelo interno definido, contrato externo pendiente | Abierto |
-| context-summarization | Resumen de contexto | Estrategia decidida, mecanismo pendiente | Abierto |
+| context-summarization | Resumen de contexto | Resuelto: enfoque híbrido implementado | Cerrado |
 | event-bus-vs-logger | Event bus vs logger | Dirección clara | Casi cerrado |
 | model-selection-logic | Selección de modelo | MVP estático, dinámico futuro | Parcial |
 | fallback-strategy | Fallback entre proveedores | Capacidad de diseño, MVP sin fallback | Parcial |
@@ -58,35 +58,23 @@ Eventos operativos definidos en [05-infrastructure.md](./05-infrastructure.md).
 
 Estas tienen una decisión arquitectónica tomada pero les falta el diseño concreto para implementar.
 
-### react-json-format
+### react-json-format — CERRADO
 
-**Decidido**: ReAct + JSON como protocolo de tool calling. Ref: [04-agentic-pipeline.md](./04-agentic-pipeline.md).
+**Resuelto**: usar **native function calling** compatible con el formato OpenAI. DeepSeek soporta function calling nativo vía el parámetro `tools` en la API.
 
-**Pendiente de diseño:**
+- Tool definitions se envían como `{"type":"function","function":{"name","description","parameters"}}`.
+- Tool results se envían como messages con `role: "tool"` y `tool_call_id`.
+- Errores se representan como JSON en el contenido: `{"error":true,"message":"...","type":"..."}`.
 
-| Pregunta | Estado |
-|----------|--------|
-| Schema del request (e.g. `{"action": "...", "action_input": {...}}`) | No definido |
-| Schema del response de tool al LLM | No definido |
-| Representación de errores de tool en JSON | No definido |
-| ¿Function calling nativo del proveedor o parseo de texto libre? | No decidido |
-
-**Impacto:** afecta `llm_client`, `tool_provider`, `agent_runner` y todos los system prompts.
+Implementado en `src/adapters/llmclient/deepseek/`.
 
 ---
 
-### system-prompts
+### system-prompts — CERRADO
 
-**Decidido**: cada fase tiene un prompt base compartido + prompt específico por fase. Ref: [04-agentic-pipeline.md](./04-agentic-pipeline.md).
+**Resuelto**: prompts extraídos a funciones en `src/core/application/services/prompts.go`. Cada fase tiene una función dedicada (`IngestionSystemPrompt()`, `ExplorationSystemPrompt()`, etc.). Los phase runners llaman a estas funciones en vez de usar strings inline.
 
-**Pendiente de diseño:**
-
-| Pregunta | Estado |
-|----------|--------|
-| Contenido concreto de cada prompt | No escrito |
-| Formato de inyección de contexto (IssueContext, ExplorationNotes, etc.) | No definido |
-| Estructura del resumen de progreso para retomar fases | No definido |
-| Inyección de info del SO del host (requerido por `shell_exec`) | No definido |
+Inyección de contexto se realiza por cada runner en el user prompt. Resumen de progreso se maneja vía el ContextManager con artifact injection.
 
 ---
 
@@ -126,17 +114,15 @@ Campos internos definidos: título, descripción, estado, prioridad, due date, a
 
 ---
 
-### context-summarization
+### context-summarization — CERRADO
 
-**Decidido**: enfoque híbrido — conservar iteraciones recientes intactas, resumir progreso previo, preservar artefactos. Ref: [04-agentic-pipeline.md](./04-agentic-pipeline.md).
+**Resuelto**: enfoque híbrido implementado en `ContextManager`:
 
-**Pendiente de diseño:**
-
-| Pregunta | Estado |
-|----------|--------|
-| ¿Quién genera el resumen? ¿LLM dedicado o reglas heurísticas? | No decidido |
-| ¿Cuántas iteraciones se conservan antes de resumir? | No definido |
-| ¿Qué umbral de tokens dispara la compresión? | No definido |
+- **Quién genera el resumen**: llamada LLM con tier ligero.
+- **Iteraciones conservadas**: últimas 10 mensajes (configurable vía `keepRecentN`).
+- **Umbral de tokens**: configurable vía `tokenThreshold` (default varía por fase).
+- **Estimación de tokens**: word-based (`len(strings.Fields(content)) * 1.3`).
+- **Artifact injection**: artefactos activos se inyectan en el system message al llamar `GetMessages()`.
 
 ---
 

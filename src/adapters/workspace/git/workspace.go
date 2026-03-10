@@ -1,0 +1,87 @@
+package git
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"naokiagents/core/ports"
+)
+
+// Compile-time interface check.
+var _ ports.WorkspaceManager = (*Manager)(nil)
+
+// Manager implements ports.WorkspaceManager using git worktrees.
+type Manager struct {
+	repoPath string
+	runner   CommandRunner
+}
+
+// New creates a new workspace Manager.
+func New(repoPath string, runner CommandRunner) *Manager {
+	return &Manager{repoPath: repoPath, runner: runner}
+}
+
+func (m *Manager) worktreePath(issueID string) (string, error) {
+	wtPath := filepath.Join(m.repoPath, ".worktrees", issueID)
+	base := filepath.Join(m.repoPath, ".worktrees") + string(filepath.Separator)
+	if !strings.HasPrefix(wtPath, base) {
+		return "", fmt.Errorf("invalid issueID: path escapes worktree directory")
+	}
+	return wtPath, nil
+}
+
+func (m *Manager) CreateWorktree(ctx context.Context, issueID string, branchName string) (string, error) {
+	wtPath, err := m.worktreePath(issueID)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = m.runner.Run(ctx, m.repoPath, "git", "worktree", "add", "-b", branchName, wtPath)
+	if err != nil {
+		return "", fmt.Errorf("create worktree: %w", err)
+	}
+	return wtPath, nil
+}
+
+func (m *Manager) CleanupWorktree(ctx context.Context, issueID string) error {
+	wtPath, err := m.worktreePath(issueID)
+	if err != nil {
+		return err
+	}
+
+	_, err = m.runner.Run(ctx, m.repoPath, "git", "worktree", "remove", wtPath, "--force")
+	if err != nil {
+		return fmt.Errorf("cleanup worktree: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) CommitChanges(ctx context.Context, workspacePath string, message string) error {
+	if _, err := m.runner.Run(ctx, workspacePath, "git", "add", "-A"); err != nil {
+		return fmt.Errorf("git add: %w", err)
+	}
+
+	_, err := m.runner.Run(ctx, workspacePath, "git", "commit", "-m", message)
+	if err != nil {
+		// Empty commit is not an error.
+		if strings.Contains(err.Error(), "nothing to commit") {
+			return nil
+		}
+		return fmt.Errorf("git commit: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) CreatePR(ctx context.Context, workspacePath string, title string, body string) (string, error) {
+	if _, err := m.runner.Run(ctx, workspacePath, "git", "push", "-u", "origin", "HEAD"); err != nil {
+		return "", fmt.Errorf("git push: %w", err)
+	}
+
+	prURL, err := m.runner.Run(ctx, workspacePath, "gh", "pr", "create", "--title", title, "--body", body)
+	if err != nil {
+		return "", fmt.Errorf("create pr: %w", err)
+	}
+	return prURL, nil
+}

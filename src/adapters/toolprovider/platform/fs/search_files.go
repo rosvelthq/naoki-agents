@@ -1,0 +1,109 @@
+package fs
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"naokiagents/core/domain/tool"
+)
+
+type searchFilesArgs struct {
+	Pattern string `json:"pattern"`
+	Path    string `json:"path,omitempty"`
+	Include string `json:"include,omitempty"`
+}
+
+const maxSearchResults = 100
+
+func SearchFilesDefinition() tool.Tool {
+	return tool.Tool{
+		Name:        "search_files",
+		Description: "Search file contents using a regex pattern. Returns matching lines with file paths and line numbers.",
+		Parameters: tool.NewParameterSchema(json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"pattern": {"type": "string", "description": "Regex pattern to search for"},
+				"path":    {"type": "string", "description": "Directory to search (default: \".\")"},
+				"include": {"type": "string", "description": "Glob filter for filenames (e.g. \"*.go\")"}
+			},
+			"required": ["pattern"]
+		}`)),
+	}
+}
+
+func NewSearchFilesHandler(root string) func(ctx context.Context, raw json.RawMessage) (string, error) {
+	return func(ctx context.Context, raw json.RawMessage) (string, error) {
+		var args searchFilesArgs
+		if err := json.Unmarshal(raw, &args); err != nil {
+			return "", fmt.Errorf("parsing args: %w", err)
+		}
+
+		re, err := regexp.Compile(args.Pattern)
+		if err != nil {
+			return "", fmt.Errorf("invalid regex: %w", err)
+		}
+
+		rel := args.Path
+		if rel == "" {
+			rel = "."
+		}
+
+		absPath, err := tool.ValidatePath(root, rel)
+		if err != nil {
+			return "", err
+		}
+
+		var b strings.Builder
+		count := 0
+
+		walkErr := filepath.WalkDir(absPath, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || count >= maxSearchResults {
+				return err
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+
+			relPath, _ := filepath.Rel(root, path)
+
+			if args.Include != "" {
+				matched, _ := filepath.Match(args.Include, filepath.Base(path))
+				if !matched {
+					return nil
+				}
+			}
+
+			f, err := os.Open(path)
+			if err != nil {
+				return nil // skip unreadable files
+			}
+			defer f.Close()
+
+			scanner := bufio.NewScanner(f)
+			lineNum := 0
+			for scanner.Scan() && count < maxSearchResults {
+				lineNum++
+				line := scanner.Text()
+				if re.MatchString(line) {
+					fmt.Fprintf(&b, "%s:%d:%s\n", relPath, lineNum, line)
+					count++
+				}
+			}
+			return nil
+		})
+		if walkErr != nil {
+			return "", fmt.Errorf("searching: %w", walkErr)
+		}
+
+		if count == 0 {
+			return "No matches found.", nil
+		}
+		return b.String(), nil
+	}
+}

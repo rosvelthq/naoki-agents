@@ -1,0 +1,56 @@
+agent:
+  id: "naoki-1"
+  concurrency: 1
+  max_retries: 3
+  sync_interval: 5m
+
+llm:
+  # Set via DEEPSEEK_API_KEY env var
+  # api_key: ""
+  base_url: "https://api.deepseek.com"
+  default_model: "deepseek-chat"
+  models:
+    light: "deepseek-chat"
+    medium: "deepseek-chat"
+    heavy: "deepseek-reasoner"
+  timeout: 2m
+  max_retries: 3
+
+queue:
+  # Override via NAOKI_DB_PATH env var
+  db_path: "./naoki.db"
+
+tracker:
+  # Set via NOTION_TOKEN env var
+  # notion_token: ""
+  database_id: ""
+  assignee_property: "Assignee"
+  status_property: "Status"
+  priority_property: "Priority"
+  title_property: "Name"
+  due_date_property: "Due Date"
+  processable_statuses:
+    - "Backlog"
+    - "To Do"
+  agent_assignee_value: ""
+  status_map:
+    "Backlog": "backlog"
+    "To Do": "todo"
+    "In Progress": "in_progress"
+    "Done": "done"
+    "Cancelled": "cancelled"
+  priority_map:
+    "Low": "low"
+    "Medium": "medium"
+    "High": "high"
+    "Urgent": "urgent"
+
+tools:
+  mcp: {}
+
+workspace:
+  repo_path: ""
+
+logging:
+  level: "info"
+  format: "json"

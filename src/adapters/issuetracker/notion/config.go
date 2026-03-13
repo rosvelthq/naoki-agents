@@ -4,12 +4,13 @@ import "naokiagents/core/domain/issue"
 
 // Config holds configuration for the Notion issue tracker adapter.
 type Config struct {
-	DatabaseID          string
-	AssigneeProperty    string
-	StatusProperty      string
-	PriorityProperty    string
-	TitleProperty       string
-	DueDateProperty     string
+	DatabaseID           string
+	AssigneeProperty     string
+	StatusProperty       string
+	PriorityProperty     string
+	TitleProperty        string
+	DescriptionProperty  string
+	DueDateProperty      string
 	ProcessableStatuses []string
 	AgentAssigneeValue  string
 	StatusMap           map[string]issue.Status
@@ -23,6 +24,7 @@ func DefaultConfig() Config {
 		StatusProperty:      "Status",
 		PriorityProperty:    "Priority",
 		TitleProperty:       "Name",
+		DescriptionProperty: "Description",
 		DueDateProperty:     "Due Date",
 		ProcessableStatuses: []string{"Backlog", "To Do"},
 		StatusMap: map[string]issue.Status{

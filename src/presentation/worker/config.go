@@ -46,6 +46,7 @@ type TrackerConfig struct {
 	StatusProperty      string            `yaml:"status_property"`
 	PriorityProperty    string            `yaml:"priority_property"`
 	TitleProperty       string            `yaml:"title_property"`
+	DescriptionProperty string            `yaml:"description_property"`
 	DueDateProperty     string            `yaml:"due_date_property"`
 	ProcessableStatuses []string          `yaml:"processable_statuses"`
 	AgentAssigneeValue  string            `yaml:"agent_assignee_value"`
@@ -119,6 +120,9 @@ func setDefaults(cfg *Config) {
 	}
 	if cfg.Tracker.TitleProperty == "" {
 		cfg.Tracker.TitleProperty = "Name"
+	}
+	if cfg.Tracker.DescriptionProperty == "" {
+		cfg.Tracker.DescriptionProperty = "Description"
 	}
 	if cfg.Tracker.DueDateProperty == "" {
 		cfg.Tracker.DueDateProperty = "Due Date"

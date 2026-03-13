@@ -60,11 +60,12 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 
 	// 6. Issue tracker
 	tracker := notiontracker.NewTracker(notionClient, notiontracker.Config{
-		DatabaseID:          cfg.Tracker.DatabaseID,
-		AssigneeProperty:    cfg.Tracker.AssigneeProperty,
-		StatusProperty:      cfg.Tracker.StatusProperty,
+		DatabaseID:           cfg.Tracker.DatabaseID,
+		AssigneeProperty:     cfg.Tracker.AssigneeProperty,
+		StatusProperty:       cfg.Tracker.StatusProperty,
 		PriorityProperty:    cfg.Tracker.PriorityProperty,
 		TitleProperty:       cfg.Tracker.TitleProperty,
+		DescriptionProperty: cfg.Tracker.DescriptionProperty,
 		DueDateProperty:     cfg.Tracker.DueDateProperty,
 		ProcessableStatuses: cfg.Tracker.ProcessableStatuses,
 		AgentAssigneeValue:  cfg.Tracker.AgentAssigneeValue,

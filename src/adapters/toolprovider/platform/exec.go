@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"naokiagents/core/ports"
 )
 
-// CommandRunner abstracts shell command execution for testability.
-type CommandRunner interface {
-	Run(ctx context.Context, dir string, name string, args ...string) (stdout string, err error)
-}
+// Compile-time interface check.
+var _ ports.CommandRunner = OSCommandRunner{}
 
 // OSCommandRunner executes commands via os/exec.
 type OSCommandRunner struct{}

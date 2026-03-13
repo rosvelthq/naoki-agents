@@ -11,14 +11,11 @@ import (
 )
 
 type SynthesisRunner struct {
-	llm     ports.LLMClient
-	logger  ports.Logger
-	config  PhaseConfig
-	llmOpts ports.LLMOptions
+	llmPhaseRunner
 }
 
 func NewSynthesisRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *SynthesisRunner {
-	return &SynthesisRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}
+	return &SynthesisRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
 func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, notes dto.ExplorationNotes) (dto.ProblemSummary, error) {

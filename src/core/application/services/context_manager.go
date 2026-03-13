@@ -108,7 +108,11 @@ func (cm *ContextManager) Summarize(ctx context.Context, llm ports.LLMClient) er
 	return nil
 }
 
+// wordsToTokenRatio is a heuristic multiplier for estimating token count from word count.
+// English text averages ~1.3 tokens per word across common LLM tokenizers.
+const wordsToTokenRatio = 1.3
+
 func estimateTokens(content string) int64 {
 	words := len(strings.Fields(content))
-	return int64(math.Ceil(float64(words) * 1.3))
+	return int64(math.Ceil(float64(words) * wordsToTokenRatio))
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/tool"
+	"naokiagents/core/ports"
 )
 
 type commitArgs struct {
@@ -28,7 +29,7 @@ func CommitDefinition() tool.Tool {
 	}
 }
 
-func NewCommitHandler(root string, runner CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
+func NewCommitHandler(root string, runner ports.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
 	return func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var args commitArgs
 		if err := json.Unmarshal(raw, &args); err != nil {

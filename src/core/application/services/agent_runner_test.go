@@ -13,7 +13,7 @@ import (
 
 func TestAgentRunner_FinalAnswerOnFirstCall(t *testing.T) {
 	llm := newMockLLM(mockLLMResponse{
-		resp: ports.LLMResponse{
+		Resp: ports.LLMResponse{
 			Content:      "The answer is 42",
 			FinishReason: ports.FinishStop,
 			Usage:        ports.TokenUsage{TotalTokens: 100},
@@ -47,7 +47,7 @@ func TestAgentRunner_ToolCallLoop(t *testing.T) {
 	llm := newMockLLM(
 		// First response: request a tool call
 		mockLLMResponse{
-			resp: ports.LLMResponse{
+			Resp: ports.LLMResponse{
 				Content:      "",
 				FinishReason: ports.FinishToolCalls,
 				ToolCalls: []ports.LLMToolCall{
@@ -58,7 +58,7 @@ func TestAgentRunner_ToolCallLoop(t *testing.T) {
 		},
 		// Second response: final answer after tool result
 		mockLLMResponse{
-			resp: ports.LLMResponse{
+			Resp: ports.LLMResponse{
 				Content:      "File contains a main function",
 				FinishReason: ports.FinishStop,
 				Usage:        ports.TokenUsage{TotalTokens: 80},
@@ -101,7 +101,7 @@ func TestAgentRunner_MaxIterationsExceeded(t *testing.T) {
 	infiniteToolCalls := make([]mockLLMResponse, 5)
 	for i := range infiniteToolCalls {
 		infiniteToolCalls[i] = mockLLMResponse{
-			resp: ports.LLMResponse{
+			Resp: ports.LLMResponse{
 				FinishReason: ports.FinishToolCalls,
 				ToolCalls: []ports.LLMToolCall{
 					{ID: "call", Name: "read_file", Arguments: json.RawMessage(`{}`)},
@@ -136,7 +136,7 @@ func TestAgentRunner_MaxIterationsExceeded(t *testing.T) {
 func TestAgentRunner_TokenBudgetExceeded(t *testing.T) {
 	llm := newMockLLM(
 		mockLLMResponse{
-			resp: ports.LLMResponse{
+			Resp: ports.LLMResponse{
 				FinishReason: ports.FinishToolCalls,
 				ToolCalls: []ports.LLMToolCall{
 					{ID: "c1", Name: "t", Arguments: json.RawMessage(`{}`)},
@@ -145,7 +145,7 @@ func TestAgentRunner_TokenBudgetExceeded(t *testing.T) {
 			},
 		},
 		mockLLMResponse{
-			resp: ports.LLMResponse{
+			Resp: ports.LLMResponse{
 				FinishReason: ports.FinishToolCalls,
 				ToolCalls: []ports.LLMToolCall{
 					{ID: "c2", Name: "t", Arguments: json.RawMessage(`{}`)},
@@ -178,7 +178,7 @@ func TestAgentRunner_TokenBudgetExceeded(t *testing.T) {
 
 func TestAgentRunner_NoToolCallsReturnsImmediately(t *testing.T) {
 	llm := newMockLLM(mockLLMResponse{
-		resp: ports.LLMResponse{
+		Resp: ports.LLMResponse{
 			Content:      "done",
 			ToolCalls:    nil,
 			FinishReason: ports.FinishToolCalls, // says tool_calls but actually no tools

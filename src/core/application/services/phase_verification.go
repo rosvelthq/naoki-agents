@@ -10,15 +10,11 @@ import (
 )
 
 type VerificationRunner struct {
-	agent   *AgentRunner
-	tools   ports.ToolProvider
-	logger  ports.Logger
-	config  PhaseConfig
-	llmOpts ports.LLMOptions
+	agentPhaseRunner
 }
 
 func NewVerificationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *VerificationRunner {
-	return &VerificationRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
+	return &VerificationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
 func (r *VerificationRunner) Run(ctx context.Context, plan dto.SolutionPlan, implSummary string) (dto.VerificationResult, error) {

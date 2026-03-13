@@ -10,14 +10,11 @@ import (
 )
 
 type PlanningRunner struct {
-	llm     ports.LLMClient
-	logger  ports.Logger
-	config  PhaseConfig
-	llmOpts ports.LLMOptions
+	llmPhaseRunner
 }
 
 func NewPlanningRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *PlanningRunner {
-	return &PlanningRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}
+	return &PlanningRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
 func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, notes dto.ExplorationNotes) (dto.SolutionPlan, error) {

@@ -21,37 +21,37 @@ func cannedPipelineLLM() *mockLLMClient {
 	return newMockLLM(
 		// Ingestion (only called for long descriptions, so this may be skipped)
 		// Exploration — agent loop: one tool call + final answer
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			FinishReason: ports.FinishToolCalls,
 			ToolCalls:    []ports.LLMToolCall{{ID: "e1", Name: "read_file", Arguments: json.RawMessage(`{}`)}},
 			Usage:        ports.TokenUsage{TotalTokens: 50},
 		}},
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			Content: explorationJSON, FinishReason: ports.FinishStop,
 			Usage: ports.TokenUsage{TotalTokens: 100},
 		}},
 		// Synthesis — single call
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			Content: synthesisJSON, FinishReason: ports.FinishStop,
 			Usage: ports.TokenUsage{TotalTokens: 80},
 		}},
 		// Planning — single call
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			Content: planJSON, FinishReason: ports.FinishStop,
 			Usage: ports.TokenUsage{TotalTokens: 80},
 		}},
 		// Implementation — agent loop: one tool call + final
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			FinishReason: ports.FinishToolCalls,
 			ToolCalls:    []ports.LLMToolCall{{ID: "i1", Name: "write_file", Arguments: json.RawMessage(`{}`)}},
 			Usage:        ports.TokenUsage{TotalTokens: 100},
 		}},
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			Content: "Implementation complete", FinishReason: ports.FinishStop,
 			Usage: ports.TokenUsage{TotalTokens: 150},
 		}},
 		// Verification — agent loop: final answer
-		mockLLMResponse{resp: ports.LLMResponse{
+		mockLLMResponse{Resp: ports.LLMResponse{
 			Content: verificationJSON, FinishReason: ports.FinishStop,
 			Usage: ports.TokenUsage{TotalTokens: 80},
 		}},
@@ -125,21 +125,21 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 
 	llm := newMockLLM(
 		// Exploration
-		mockLLMResponse{resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Synthesis
-		mockLLMResponse{resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Planning (first)
-		mockLLMResponse{resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Implementation (first)
-		mockLLMResponse{resp: ports.LLMResponse{Content: "impl done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: "impl done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Verification (fail)
-		mockLLMResponse{resp: ports.LLMResponse{Content: failVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: failVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Re-planning
-		mockLLMResponse{resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Re-implementation
-		mockLLMResponse{resp: ports.LLMResponse{Content: "impl v2", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: "impl v2", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Verification (pass)
-		mockLLMResponse{resp: ports.LLMResponse{Content: passVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: passVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
 	tools := newMockToolProvider(nil, nil)
@@ -178,13 +178,13 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 
 	llm := newMockLLM(
 		// Synthesis
-		mockLLMResponse{resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Planning
-		mockLLMResponse{resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Implementation
-		mockLLMResponse{resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Verification
-		mockLLMResponse{resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
 	tools := newMockToolProvider(nil, nil)

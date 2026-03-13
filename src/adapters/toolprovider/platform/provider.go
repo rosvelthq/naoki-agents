@@ -19,11 +19,11 @@ type Provider struct {
 	registry *tool.Registry
 	handlers map[string]ToolHandler
 	root     string
-	runner   CommandRunner
+	runner   ports.CommandRunner
 }
 
 // New creates a platform tool provider rooted at the given workspace path.
-func New(workspaceRoot string, runner CommandRunner) *Provider {
+func New(workspaceRoot string, runner ports.CommandRunner) *Provider {
 	return &Provider{
 		registry: tool.NewRegistry(),
 		handlers: make(map[string]ToolHandler),

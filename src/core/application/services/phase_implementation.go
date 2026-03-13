@@ -9,15 +9,11 @@ import (
 )
 
 type ImplementationRunner struct {
-	agent   *AgentRunner
-	tools   ports.ToolProvider
-	logger  ports.Logger
-	config  PhaseConfig
-	llmOpts ports.LLMOptions
+	agentPhaseRunner
 }
 
 func NewImplementationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ImplementationRunner {
-	return &ImplementationRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
+	return &ImplementationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
 func (r *ImplementationRunner) Run(ctx context.Context, plan dto.SolutionPlan) (string, error) {

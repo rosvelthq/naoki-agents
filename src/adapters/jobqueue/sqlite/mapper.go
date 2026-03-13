@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"naokiagents/core/domain/job"
@@ -84,45 +85,72 @@ func fromJob(j *job.Job) jobRow {
 	return r
 }
 
-func toCheckpoint(r checkpointRow) job.Checkpoint {
+func toCheckpoint(r checkpointRow) (job.Checkpoint, error) {
+	keyDecisions, err := unmarshalStrings(r.KeyDecisions)
+	if err != nil {
+		return job.Checkpoint{}, fmt.Errorf("unmarshal key_decisions: %w", err)
+	}
+	lastErrors, err := unmarshalStrings(r.LastErrors)
+	if err != nil {
+		return job.Checkpoint{}, fmt.Errorf("unmarshal last_errors: %w", err)
+	}
+	toolOutputs, err := unmarshalStrings(r.ToolOutputs)
+	if err != nil {
+		return job.Checkpoint{}, fmt.Errorf("unmarshal tool_outputs: %w", err)
+	}
 	return job.Checkpoint{
 		Phase:           job.Phase(r.Phase),
 		PlanSnapshot:    r.PlanSnapshot,
 		ProgressSummary: r.ProgressSummary,
-		KeyDecisions:    unmarshalStrings(r.KeyDecisions),
-		LastErrors:      unmarshalStrings(r.LastErrors),
-		ToolOutputs:     unmarshalStrings(r.ToolOutputs),
+		KeyDecisions:    keyDecisions,
+		LastErrors:      lastErrors,
+		ToolOutputs:     toolOutputs,
 		Timestamp:       parseTime(r.CreatedAt),
-	}
+	}, nil
 }
 
-func fromCheckpoint(cp job.Checkpoint, jobID string) checkpointRow {
+func fromCheckpoint(cp job.Checkpoint, jobID string) (checkpointRow, error) {
+	keyDecisions, err := marshalStrings(cp.KeyDecisions)
+	if err != nil {
+		return checkpointRow{}, fmt.Errorf("marshal key_decisions: %w", err)
+	}
+	lastErrors, err := marshalStrings(cp.LastErrors)
+	if err != nil {
+		return checkpointRow{}, fmt.Errorf("marshal last_errors: %w", err)
+	}
+	toolOutputs, err := marshalStrings(cp.ToolOutputs)
+	if err != nil {
+		return checkpointRow{}, fmt.Errorf("marshal tool_outputs: %w", err)
+	}
 	return checkpointRow{
 		JobID:           jobID,
 		Phase:           string(cp.Phase),
 		PlanSnapshot:    cp.PlanSnapshot,
 		ProgressSummary: cp.ProgressSummary,
-		KeyDecisions:    marshalStrings(cp.KeyDecisions),
-		LastErrors:      marshalStrings(cp.LastErrors),
-		ToolOutputs:     marshalStrings(cp.ToolOutputs),
+		KeyDecisions:    keyDecisions,
+		LastErrors:      lastErrors,
+		ToolOutputs:     toolOutputs,
 		CreatedAt:       formatTime(cp.Timestamp),
-	}
+	}, nil
 }
 
-func marshalStrings(ss []string) string {
+func marshalStrings(ss []string) (string, error) {
 	if ss == nil {
 		ss = []string{}
 	}
-	b, _ := json.Marshal(ss)
-	return string(b)
+	b, err := json.Marshal(ss)
+	if err != nil {
+		return "", fmt.Errorf("json marshal string slice: %w", err)
+	}
+	return string(b), nil
 }
 
-func unmarshalStrings(s string) []string {
+func unmarshalStrings(s string) ([]string, error) {
 	var out []string
 	if err := json.Unmarshal([]byte(s), &out); err != nil {
-		return nil
+		return nil, fmt.Errorf("json unmarshal string slice: %w", err)
 	}
-	return out
+	return out, nil
 }
 
 func formatTime(t time.Time) string {

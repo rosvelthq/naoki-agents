@@ -6,12 +6,8 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/tool"
+	"naokiagents/core/ports"
 )
-
-// CommandRunner abstracts shell command execution for testability.
-type CommandRunner interface {
-	Run(ctx context.Context, dir string, name string, args ...string) (stdout string, err error)
-}
 
 type execArgs struct {
 	Command string `json:"command"`
@@ -31,7 +27,7 @@ func ExecDefinition() tool.Tool {
 	}
 }
 
-func NewExecHandler(root string, runner CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
+func NewExecHandler(root string, runner ports.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
 	return func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var args execArgs
 		if err := json.Unmarshal(raw, &args); err != nil {

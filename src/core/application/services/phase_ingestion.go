@@ -12,15 +12,15 @@ import (
 
 var ErrIssueReturned = errors.New("issue should be returned to the author")
 
+// llmReturnPrefix is the string prefix the LLM uses to signal an issue should be returned.
+const llmReturnPrefix = "RETURN:"
+
 type IngestionRunner struct {
-	llm     ports.LLMClient
-	logger  ports.Logger
-	config  PhaseConfig
-	llmOpts ports.LLMOptions
+	llmPhaseRunner
 }
 
 func NewIngestionRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *IngestionRunner {
-	return &IngestionRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}
+	return &IngestionRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
 func (r *IngestionRunner) Run(ctx context.Context, iss issue.Issue) (issue.IssueContext, error) {
@@ -63,7 +63,7 @@ func (r *IngestionRunner) parseWithLLM(ctx context.Context, iss issue.Issue) (is
 			"Title: %s\nDescription: %s\n\n"+
 			"Extract:\n- A clear one-sentence objective\n- Context and background\n"+
 			"- Any mentioned file paths\n- Any constraints or requirements\n\n"+
-			"If the issue is too ambiguous to act on, respond with RETURN: followed by an explanation.",
+			"If the issue is too ambiguous to act on, respond with "+llmReturnPrefix+" followed by an explanation.",
 		iss.Title, iss.Description,
 	)
 
@@ -75,8 +75,8 @@ func (r *IngestionRunner) parseWithLLM(ctx context.Context, iss issue.Issue) (is
 		return issue.IssueContext{}, fmt.Errorf("ingestion LLM call: %w", err)
 	}
 
-	if strings.HasPrefix(resp.Content, "RETURN:") {
-		return issue.IssueContext{}, fmt.Errorf("%w: %s", ErrIssueReturned, strings.TrimPrefix(resp.Content, "RETURN:"))
+	if strings.HasPrefix(resp.Content, llmReturnPrefix) {
+		return issue.IssueContext{}, fmt.Errorf("%w: %s", ErrIssueReturned, strings.TrimPrefix(resp.Content, llmReturnPrefix))
 	}
 
 	return issue.IssueContext{

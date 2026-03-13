@@ -15,7 +15,7 @@ type Config struct {
 	Queue     QueueConfig     `yaml:"queue"`
 	Tracker   TrackerConfig   `yaml:"tracker"`
 	Tools     ToolsConfig     `yaml:"tools"`
-	Workspace WorkspaceConfig `yaml:"workspace"`
+	Workspace WorkspaceSettings `yaml:"workspace"`
 	Logging   LoggingConfig   `yaml:"logging"`
 }
 
@@ -64,7 +64,7 @@ type MCPServerConfig struct {
 	Disabled bool              `yaml:"disabled,omitempty"`
 }
 
-type WorkspaceConfig struct {
+type WorkspaceSettings struct {
 	RepoPath string `yaml:"repo_path"`
 }
 

@@ -11,15 +11,11 @@ import (
 )
 
 type ExplorationRunner struct {
-	agent   *AgentRunner
-	tools   ports.ToolProvider
-	logger  ports.Logger
-	config  PhaseConfig
-	llmOpts ports.LLMOptions
+	agentPhaseRunner
 }
 
 func NewExplorationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ExplorationRunner {
-	return &ExplorationRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
+	return &ExplorationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
 func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) (dto.ExplorationNotes, error) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"naokiagents/core/domain/tool"
+	"naokiagents/core/ports"
 )
 
 type diffArgs struct {
@@ -28,7 +29,7 @@ func DiffDefinition() tool.Tool {
 	}
 }
 
-func NewDiffHandler(root string, runner CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
+func NewDiffHandler(root string, runner ports.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
 	return func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var args diffArgs
 		if err := json.Unmarshal(raw, &args); err != nil {

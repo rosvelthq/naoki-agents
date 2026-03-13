@@ -21,8 +21,11 @@ const upsertCheckpointSQL = `
 
 // SaveCheckpoint upserts a checkpoint for a job at a specific phase.
 func (r *Repository) SaveCheckpoint(ctx context.Context, jobID string, cp job.Checkpoint) error {
-	row := fromCheckpoint(cp, jobID)
-	_, err := r.db.ExecContext(ctx, upsertCheckpointSQL,
+	row, err := fromCheckpoint(cp, jobID)
+	if err != nil {
+		return fmt.Errorf("save checkpoint: %w", err)
+	}
+	_, err = r.db.ExecContext(ctx, upsertCheckpointSQL,
 		row.JobID, row.Phase, row.PlanSnapshot, row.ProgressSummary,
 		row.KeyDecisions, row.LastErrors, row.ToolOutputs, row.CreatedAt,
 	)
@@ -34,8 +37,11 @@ func (r *Repository) SaveCheckpoint(ctx context.Context, jobID string, cp job.Ch
 
 // saveCheckpointTx upserts a checkpoint within an existing transaction.
 func saveCheckpointTx(ctx context.Context, tx *sql.Tx, jobID string, cp job.Checkpoint) error {
-	row := fromCheckpoint(cp, jobID)
-	_, err := tx.ExecContext(ctx, upsertCheckpointSQL,
+	row, err := fromCheckpoint(cp, jobID)
+	if err != nil {
+		return fmt.Errorf("save checkpoint: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, upsertCheckpointSQL,
 		row.JobID, row.Phase, row.PlanSnapshot, row.ProgressSummary,
 		row.KeyDecisions, row.LastErrors, row.ToolOutputs, row.CreatedAt,
 	)
@@ -61,7 +67,10 @@ func (r *Repository) LoadCheckpoint(ctx context.Context, jobID string, phase job
 	if err != nil {
 		return nil, fmt.Errorf("load checkpoint: %w", err)
 	}
-	cp := toCheckpoint(row)
+	cp, err := toCheckpoint(row)
+	if err != nil {
+		return nil, fmt.Errorf("load checkpoint: %w", err)
+	}
 	return &cp, nil
 }
 
@@ -81,6 +90,9 @@ func (r *Repository) LoadLatestCheckpoint(ctx context.Context, jobID string) (*j
 	if err != nil {
 		return nil, fmt.Errorf("load latest checkpoint: %w", err)
 	}
-	cp := toCheckpoint(row)
+	cp, err := toCheckpoint(row)
+	if err != nil {
+		return nil, fmt.Errorf("load latest checkpoint: %w", err)
+	}
 	return &cp, nil
 }

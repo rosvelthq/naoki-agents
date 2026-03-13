@@ -15,18 +15,19 @@ var _ ports.WorkspaceManager = (*Manager)(nil)
 // Manager implements ports.WorkspaceManager using git worktrees.
 type Manager struct {
 	repoPath string
-	runner   CommandRunner
+	runner   ports.CommandRunner
 }
 
 // New creates a new workspace Manager.
-func New(repoPath string, runner CommandRunner) *Manager {
+func New(repoPath string, runner ports.CommandRunner) *Manager {
 	return &Manager{repoPath: repoPath, runner: runner}
 }
 
 func (m *Manager) worktreePath(issueID string) (string, error) {
-	wtPath := filepath.Join(m.repoPath, ".worktrees", issueID)
-	base := filepath.Join(m.repoPath, ".worktrees") + string(filepath.Separator)
-	if !strings.HasPrefix(wtPath, base) {
+	base := filepath.Join(m.repoPath, ".worktrees")
+	wtPath := filepath.Join(base, issueID)
+	rel, err := filepath.Rel(base, wtPath)
+	if err != nil || strings.HasPrefix(rel, "..") {
 		return "", fmt.Errorf("invalid issueID: path escapes worktree directory")
 	}
 	return wtPath, nil

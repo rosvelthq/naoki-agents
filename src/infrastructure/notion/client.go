@@ -111,13 +111,13 @@ func (c *Client) ListComments(ctx context.Context, blockID string, startCursor *
 }
 
 func (c *Client) doRequest(ctx context.Context, method, path string, reqBody any, result any) error {
-	var bodyReader io.Reader
+	var data []byte
 	if reqBody != nil {
-		data, err := json.Marshal(reqBody)
+		var err error
+		data, err = json.Marshal(reqBody)
 		if err != nil {
 			return fmt.Errorf("notion: marshal request: %w", err)
 		}
-		bodyReader = bytes.NewReader(data)
 	}
 
 	url := c.cfg.BaseURL + path
@@ -133,21 +133,19 @@ func (c *Client) doRequest(ctx context.Context, method, path string, reqBody any
 			}
 		}
 
-		httpReq, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
+		var body io.Reader
+		if data != nil {
+			body = bytes.NewReader(data)
+		}
+
+		httpReq, err := http.NewRequestWithContext(ctx, method, url, body)
 		if err != nil {
 			return fmt.Errorf("notion: create request: %w", err)
 		}
 		httpReq.Header.Set("Authorization", "Bearer "+c.cfg.Token)
 		httpReq.Header.Set("Notion-Version", c.cfg.APIVersion)
-		if reqBody != nil {
+		if data != nil {
 			httpReq.Header.Set("Content-Type", "application/json")
-		}
-
-		// Reset body reader for retries.
-		if reqBody != nil {
-			data, _ := json.Marshal(reqBody)
-			bodyReader = bytes.NewReader(data)
-			httpReq.Body = io.NopCloser(bytes.NewReader(data))
 		}
 
 		httpResp, err := c.http.Do(httpReq)

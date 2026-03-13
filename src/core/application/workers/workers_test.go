@@ -2,7 +2,6 @@ package workers_test
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,78 +12,12 @@ import (
 	"naokiagents/core/application/workers"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
-	"naokiagents/core/domain/tool"
+	"naokiagents/core/internal/testutil"
 	"naokiagents/core/ports"
 )
 
-// --- Mocks ---
-
-type mockLLMClient struct {
-	mu        sync.Mutex
-	responses []ports.LLMResponse
-	callIdx   int
-}
-
-func (m *mockLLMClient) SendMessage(_ context.Context, _ []ports.LLMMessage, _ []tool.Tool, _ ports.LLMOptions) (ports.LLMResponse, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.callIdx >= len(m.responses) {
-		return ports.LLMResponse{Content: "default", FinishReason: ports.FinishStop}, nil
-	}
-	r := m.responses[m.callIdx]
-	m.callIdx++
-	return r, nil
-}
-
-type mockToolProvider struct{}
-
-func (m *mockToolProvider) Execute(_ context.Context, _ string, _ json.RawMessage) (ports.ToolResult, error) {
-	return ports.ToolResult{Success: true, Output: "ok"}, nil
-}
-func (m *mockToolProvider) ListTools() []tool.Tool { return nil }
-
-type mockLogger struct{}
-
-func (l *mockLogger) Debug(_ string, _ ...ports.Field) {}
-func (l *mockLogger) Info(_ string, _ ...ports.Field)  {}
-func (l *mockLogger) Warn(_ string, _ ...ports.Field)  {}
-func (l *mockLogger) Error(_ string, _ ...ports.Field) {}
-func (l *mockLogger) WithJob(_ string) ports.Logger    { return l }
-func (l *mockLogger) WithPhase(_ job.Phase) ports.Logger { return l }
-
-type mockIssueTracker struct {
-	issues map[string]issue.Issue
-}
-
-func (t *mockIssueTracker) FetchAssignedIssues(_ context.Context, _ string) ([]issue.Issue, error) {
-	var all []issue.Issue
-	for _, iss := range t.issues {
-		all = append(all, iss)
-	}
-	return all, nil
-}
-func (t *mockIssueTracker) GetIssue(_ context.Context, id string) (issue.Issue, error) {
-	return t.issues[id], nil
-}
-func (t *mockIssueTracker) AddComment(_ context.Context, _ string, _ string) error { return nil }
-func (t *mockIssueTracker) HasChanged(_ context.Context, _ string, _ time.Time) (bool, error) {
-	return false, nil
-}
-
-type mockWorkspaceManager struct{}
-
-func (w *mockWorkspaceManager) CreateWorktree(_ context.Context, id string, _ string) (string, error) {
-	return "/tmp/" + id, nil
-}
-func (w *mockWorkspaceManager) CleanupWorktree(_ context.Context, _ string) error { return nil }
-func (w *mockWorkspaceManager) CreatePR(_ context.Context, _ string, _ string, _ string) (string, error) {
-	return "https://github.com/test/pull/1", nil
-}
-func (w *mockWorkspaceManager) CommitChanges(_ context.Context, _ string, _ string) error {
-	return nil
-}
-
-// countingJobQueue wraps a job queue and counts dequeue calls
+// countingJobQueue wraps a job queue and counts dequeue calls.
+// Unique to worker tests — not shared via testutil.
 type countingJobQueue struct {
 	mu           sync.Mutex
 	jobs         []*job.Job
@@ -159,25 +92,26 @@ func TestIssueWorker_ProcessesJobs(t *testing.T) {
 	planJSON := `{"steps":[{"order":1,"description":"d","file":"f.go","action":"modify"}],"files_to_modify":["f.go"],"files_to_create":[],"test_strategy":"t"}`
 	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
 
-	llm := &mockLLMClient{responses: []ports.LLMResponse{
-		{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}},
-		{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}},
-		{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}},
-		{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}},
-		{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}},
-	}}
+	llm := testutil.NewMockLLM(
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+	)
 
-	tracker := &mockIssueTracker{issues: map[string]issue.Issue{
-		"ext-1": {ExternalID: "ext-1", Title: "Bug", Description: "Fix", Assignee: "a", Status: issue.StatusTodo},
-	}}
+	tracker := testutil.NewMockIssueTracker()
+	tracker.Issues["ext-1"] = issue.Issue{
+		ExternalID: "ext-1", Title: "Bug", Description: "Fix", Assignee: "a", Status: issue.StatusTodo,
+	}
 
 	j := job.New("w-job-1", "ext-1", 100)
 	jq := newCountingJobQueue(j)
 
-	ws := &mockWorkspaceManager{}
-	logger := &mockLogger{}
+	ws := testutil.NewMockWorkspaceManager()
+	logger := testutil.NewMockLogger()
 
-	pipeline := services.NewPipeline(llm, &mockToolProvider{}, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	pipeline := services.NewPipeline(llm, testutil.NewMockToolProvider(nil, nil), ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
 
 	worker := workers.NewIssueWorker(jq, processIssue, logger, 2)
@@ -202,26 +136,25 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 	var concurrent atomic.Int32
 	var maxConcurrent atomic.Int32
 
-	tracker := &mockIssueTracker{issues: map[string]issue.Issue{}}
+	tracker := testutil.NewMockIssueTracker()
 
-	// Create LLM that tracks concurrency via a slow response
-	llm := &mockLLMClient{}
+	llm := testutil.NewMockLLM()
 
 	jobs := make([]*job.Job, 5)
 	for i := range jobs {
 		id := "conc-job-" + string(rune('0'+i))
 		issueID := "ext-" + string(rune('0'+i))
 		jobs[i] = job.New(id, issueID, 100)
-		tracker.issues[issueID] = issue.Issue{
+		tracker.Issues[issueID] = issue.Issue{
 			ExternalID: issueID, Title: "T", Description: "D", Assignee: "a", Status: issue.StatusTodo,
 		}
 	}
 
 	jq := newCountingJobQueue(jobs...)
-	ws := &mockWorkspaceManager{}
-	logger := &mockLogger{}
+	ws := testutil.NewMockWorkspaceManager()
+	logger := testutil.NewMockLogger()
 
-	pipeline := services.NewPipeline(llm, &mockToolProvider{}, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	pipeline := services.NewPipeline(llm, testutil.NewMockToolProvider(nil, nil), ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
 
 	concurrencyLimit := 2
@@ -240,12 +173,13 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 }
 
 func TestSyncWorker_RunsOnInterval(t *testing.T) {
-	tracker := &mockIssueTracker{issues: map[string]issue.Issue{
-		"ext-1": {ExternalID: "ext-1", Title: "T", Description: "D", Assignee: "a", Status: issue.StatusTodo},
-	}}
+	tracker := testutil.NewMockIssueTracker()
+	tracker.Issues["ext-1"] = issue.Issue{
+		ExternalID: "ext-1", Title: "T", Description: "D", Assignee: "a", Status: issue.StatusTodo,
+	}
 
 	jq := newCountingJobQueue()
-	logger := &mockLogger{}
+	logger := testutil.NewMockLogger()
 
 	syncIssues := usecases.NewSyncIssues(tracker, jq, logger)
 	syncWorker := workers.NewSyncWorker(syncIssues, "agent-1", 100*time.Millisecond, logger)

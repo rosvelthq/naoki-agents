@@ -2,6 +2,7 @@ package notion
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"naokiagents/core/domain/issue"
@@ -53,7 +54,19 @@ func (t *Tracker) FetchAssignedIssues(ctx context.Context, agentID string) ([]is
 			continue
 		}
 		seen[page.ID] = true
-		iss := mapPageToIssue(page, nil, nil, t.cfg)
+		desc := t.fetchDescriptionFromProperty(ctx, page)
+		var blocks []notion.Block
+		if desc == "" {
+			// Description property is empty; use page body (blocks) as description
+			blocks, _ = notion.Paginate(ctx, func(ctx context.Context, cursor *string) ([]notion.Block, bool, *string, error) {
+				result, err := t.client.GetBlocks(ctx, page.ID, cursor)
+				if err != nil {
+					return nil, false, nil, err
+				}
+				return result.Results, result.HasMore, result.NextCursor, nil
+			})
+		}
+		iss := mapPageToIssue(page, blocks, nil, desc, t.cfg)
 		issues = append(issues, iss)
 	}
 	return issues, nil
@@ -87,7 +100,26 @@ func (t *Tracker) GetIssue(ctx context.Context, externalID string) (issue.Issue,
 		return issue.Issue{}, err
 	}
 
-	return mapPageToIssue(page, blocks, comments, t.cfg), nil
+	desc := t.fetchDescriptionFromProperty(ctx, page)
+	return mapPageToIssue(page, blocks, comments, desc, t.cfg), nil
+}
+
+// fetchDescriptionFromProperty fetches the description via "Retrieve a page property
+// item" when configured. Notion often omits rich_text content in database/page responses.
+func (t *Tracker) fetchDescriptionFromProperty(ctx context.Context, page notion.Page) string {
+	if t.cfg.DescriptionProperty == "" {
+		return ""
+	}
+	p, ok := page.Properties[t.cfg.DescriptionProperty]
+	if !ok {
+		return ""
+	}
+	resp, err := t.client.GetPageProperty(ctx, page.ID, p.ID)
+	if err != nil {
+		log.Printf("[notion] GetPageProperty page=%s prop=%q id=%q: %v", page.ID, t.cfg.DescriptionProperty, p.ID, err)
+		return ""
+	}
+	return propertyItemListToPlain(resp)
 }
 
 func (t *Tracker) AddComment(ctx context.Context, externalID string, comment string) error {

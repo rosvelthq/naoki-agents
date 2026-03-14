@@ -48,6 +48,11 @@ func testPage(id, title, status, priority string) notion.Page {
 func TestFetchAssignedIssues(t *testing.T) {
 	cfg := testConfig()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// GET /v1/blocks/{id}/children — fetch blocks when description property is empty
+		if r.Method == http.MethodGet && (r.URL.Path == "/v1/blocks/page-1/children" || r.URL.Path == "/v1/blocks/page-1/children/") {
+			json.NewEncoder(w).Encode(notion.BlocksResult{Results: nil, HasMore: false})
+			return
+		}
 		var req notion.QueryDatabaseRequest
 		json.NewDecoder(r.Body).Decode(&req)
 

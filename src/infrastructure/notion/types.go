@@ -115,6 +115,24 @@ type BlocksResult struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
+// PropertyItemListResponse is the response from "Retrieve a page property item"
+// for paginated property types (e.g. rich_text). Database/page responses often
+// omit rich_text content; this endpoint returns the full value.
+type PropertyItemListResponse struct {
+	Object     string                 `json:"object"`
+	Results    []PropertyItemResult   `json:"results"`
+	NextCursor *string                `json:"next_cursor"`
+	HasMore    bool                   `json:"has_more"`
+}
+
+// PropertyItemResult is one item in a paginated property list (e.g. one rich_text span).
+type PropertyItemResult struct {
+	Object   string   `json:"object"`
+	ID      string   `json:"id"`
+	Type    string   `json:"type"`
+	RichText *RichText `json:"rich_text,omitempty"`
+}
+
 // CommentsResult is a paginated comments response.
 type CommentsResult struct {
 	Results    []Comment `json:"results"`

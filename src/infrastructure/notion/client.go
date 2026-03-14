@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -86,6 +87,98 @@ func (c *Client) GetBlocks(ctx context.Context, blockID string, startCursor *str
 		return BlocksResult{}, err
 	}
 	return result, nil
+}
+
+// GetPageProperty retrieves a single page property by ID. For paginated types
+// (e.g. rich_text), it follows next_cursor and returns all pages merged.
+// Use this when page.Properties[name] has no content (Notion often omits
+// rich_text in database query responses). See:
+// https://developers.notion.com/reference/retrieve-a-page-property
+// Property ID is used exactly as returned by the API (do not re-encode).
+func (c *Client) GetPageProperty(ctx context.Context, pageID, propertyID string) (PropertyItemListResponse, error) {
+	var merged PropertyItemListResponse
+	var cursor *string
+	for {
+		path := "/v1/pages/" + pageID + "/properties/" + propertyID
+		if cursor != nil {
+			path += "?start_cursor=" + url.QueryEscape(*cursor)
+		}
+		reqURL := c.cfg.BaseURL + path
+
+		result, err := c.getPagePropertyOnce(ctx, reqURL)
+		if err != nil {
+			return PropertyItemListResponse{}, err
+		}
+		merged.Results = append(merged.Results, result.Results...)
+		merged.HasMore = result.HasMore
+		merged.NextCursor = result.NextCursor
+		if !result.HasMore || result.NextCursor == nil {
+			break
+		}
+		cursor = result.NextCursor
+	}
+	return merged, nil
+}
+
+// getPagePropertyOnce performs one GET and decodes the response. Handles both
+// list (paginated) and single property_item (e.g. one rich_text block) responses.
+func (c *Client) getPagePropertyOnce(ctx context.Context, reqURL string) (PropertyItemListResponse, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return PropertyItemListResponse{}, fmt.Errorf("notion: create request: %w", err)
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.Token)
+	httpReq.Header.Set("Notion-Version", c.cfg.APIVersion)
+
+	httpResp, err := c.http.Do(httpReq)
+	if err != nil {
+		return PropertyItemListResponse{}, fmt.Errorf("notion: http request: %w", err)
+	}
+	respBody, err := io.ReadAll(httpResp.Body)
+	httpResp.Body.Close()
+	if err != nil {
+		return PropertyItemListResponse{}, fmt.Errorf("notion: read response: %w", err)
+	}
+	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
+		var apiErr APIError
+		if json.Unmarshal(respBody, &apiErr) == nil && apiErr.Message != "" {
+			return PropertyItemListResponse{}, fmt.Errorf("notion: API error %d: %s (%s)", httpResp.StatusCode, apiErr.Message, apiErr.Code)
+		}
+		return PropertyItemListResponse{}, fmt.Errorf("notion: unexpected status %d: %s", httpResp.StatusCode, string(respBody))
+	}
+
+	var list PropertyItemListResponse
+	if err := json.Unmarshal(respBody, &list); err != nil {
+		return PropertyItemListResponse{}, fmt.Errorf("notion: unmarshal property list: %w", err)
+	}
+	// Notion may return a single property_item instead of a list for one rich_text block
+	if list.Object != "list" || len(list.Results) == 0 {
+		var single PropertyItemResult
+		if err := json.Unmarshal(respBody, &single); err == nil && single.Type == "rich_text" && single.RichText != nil {
+			list.Results = []PropertyItemResult{single}
+			list.Object = "list"
+		}
+	}
+	return list, nil
+}
+
+// GetPagePropertyRaw performs one GET for a page property and returns the raw JSON body.
+// Used for debugging when the parsed response has empty results.
+func (c *Client) GetPagePropertyRaw(ctx context.Context, pageID, propertyID string) ([]byte, error) {
+	path := "/v1/pages/" + pageID + "/properties/" + propertyID
+	reqURL := c.cfg.BaseURL + path
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.Token)
+	httpReq.Header.Set("Notion-Version", c.cfg.APIVersion)
+	httpResp, err := c.http.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer httpResp.Body.Close()
+	return io.ReadAll(httpResp.Body)
 }
 
 // CreateComment creates a comment on a page.

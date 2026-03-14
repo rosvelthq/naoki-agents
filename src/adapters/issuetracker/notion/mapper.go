@@ -8,11 +8,18 @@ import (
 	notion "naokiagents/infrastructure/notion"
 )
 
-func mapPageToIssue(page notion.Page, blocks []notion.Block, comments []notion.Comment, cfg Config) issue.Issue {
+// mapPageToIssue maps a Notion page to a domain issue. descriptionFromAPI is
+// the description fetched via GetPageProperty when the page's rich_text property
+// is omitted in the API response; if non-empty it overrides property/blocks.
+func mapPageToIssue(page notion.Page, blocks []notion.Block, comments []notion.Comment, descriptionFromAPI string, cfg Config) issue.Issue {
+	desc := descriptionFromAPI
+	if desc == "" {
+		desc = extractDescription(page, blocks, cfg)
+	}
 	iss := issue.Issue{
 		ExternalID:  page.ID,
 		Title:       extractTitle(page, cfg.TitleProperty),
-		Description: blocksToMarkdown(blocks),
+		Description: desc,
 		Status:      mapStatus(extractSelect(page, cfg.StatusProperty), cfg),
 		Priority:    mapPriority(extractSelect(page, cfg.PriorityProperty), cfg),
 		DueDate:     extractDueDate(page, cfg.DueDateProperty),
@@ -116,6 +123,29 @@ func extractTitle(page notion.Page, prop string) string {
 	return ""
 }
 
+// extractDescription returns the issue description: from the page's rich_text
+// Description property if configured and non-empty, otherwise from page body blocks.
+func extractDescription(page notion.Page, blocks []notion.Block, cfg Config) string {
+	if cfg.DescriptionProperty != "" {
+		if p, ok := page.Properties[cfg.DescriptionProperty]; ok && len(p.RichText) > 0 {
+			return richTextToPlain(p.RichText)
+		}
+	}
+	return blocksToMarkdown(blocks)
+}
+
+// propertyItemListToPlain concatenates plain_text from a "Retrieve a page property
+// item" response (e.g. for rich_text). Use when the page response omits property content.
+func propertyItemListToPlain(resp notion.PropertyItemListResponse) string {
+	var sb strings.Builder
+	for _, r := range resp.Results {
+		if r.RichText != nil {
+			sb.WriteString(r.RichText.PlainText)
+		}
+	}
+	return sb.String()
+}
+
 func extractSelect(page notion.Page, prop string) string {
 	p, ok := page.Properties[prop]
 	if !ok {
@@ -167,4 +197,3 @@ func buildStatusFilter(cfg Config, status string) *notion.DatabaseFilter {
 
 	return &notion.DatabaseFilter{And: filters}
 }
-

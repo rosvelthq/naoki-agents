@@ -12,6 +12,7 @@ type PhaseConfig struct {
 	ModelTier            agent.ModelTier
 	MaxIterations        int
 	Timeout              time.Duration
+	TokenBudget          int64
 	AllowedTools         []string // empty slice means "all tools allowed"
 	SystemPromptTemplate string
 }
@@ -65,36 +66,42 @@ func DefaultPhaseConfigs() map[job.Phase]PhaseConfig {
 			ModelTier:     agent.TierLight,
 			MaxIterations: 1,
 			Timeout:       2 * time.Minute,
+			TokenBudget:   0, // no agent loop
 			AllowedTools:  []string{},
 		},
 		job.PhaseExploration: {
 			ModelTier:     agent.TierMedium,
 			MaxIterations: 20,
 			Timeout:       10 * time.Minute,
+			TokenBudget:   200_000,
 			AllowedTools:  []string{"read_file", "list_dir", "search_files", "find_files"},
 		},
 		job.PhaseSynthesis: {
 			ModelTier:     agent.TierMedium,
 			MaxIterations: 1,
 			Timeout:       2 * time.Minute,
+			TokenBudget:   0, // no agent loop
 			AllowedTools:  []string{},
 		},
 		job.PhasePlanning: {
 			ModelTier:     agent.TierMedium,
 			MaxIterations: 1,
 			Timeout:       3 * time.Minute,
+			TokenBudget:   0, // no agent loop
 			AllowedTools:  []string{},
 		},
 		job.PhaseImplementation: {
 			ModelTier:     agent.TierHeavy,
 			MaxIterations: 50,
 			Timeout:       20 * time.Minute,
+			TokenBudget:   500_000,
 			AllowedTools:  []string{"read_file", "write_file", "edit_file", "git_commit", "shell_exec"},
 		},
 		job.PhaseVerification: {
 			ModelTier:     agent.TierMedium,
 			MaxIterations: 10,
 			Timeout:       5 * time.Minute,
+			TokenBudget:   200_000,
 			AllowedTools:  []string{"read_file", "shell_exec"},
 		},
 	}

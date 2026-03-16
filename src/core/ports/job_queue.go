@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"naokiagents/core/domain/job"
 )
@@ -13,4 +14,5 @@ type JobQueue interface {
 	GetByID(ctx context.Context, id string) (*job.Job, error)
 	GetByIssueID(ctx context.Context, issueID string) (*job.Job, error)
 	ListActive(ctx context.Context) ([]*job.Job, error)
+	ReclaimStale(ctx context.Context, threshold time.Duration) (int, error)
 }

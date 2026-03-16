@@ -10,6 +10,10 @@ import (
 	"naokiagents/core/ports"
 )
 
+// staleJobThreshold is how long a running job can go without a heartbeat
+// before it is considered stale and reclaimed.
+const staleJobThreshold = 5 * time.Minute
+
 type SyncIssues struct {
 	tracker  ports.IssueTracker
 	jobQueue ports.JobQueue
@@ -21,6 +25,13 @@ func NewSyncIssues(tracker ports.IssueTracker, jobQueue ports.JobQueue, logger p
 }
 
 func (uc *SyncIssues) Execute(ctx context.Context, agentID string) error {
+	reclaimed, err := uc.jobQueue.ReclaimStale(ctx, staleJobThreshold)
+	if err != nil {
+		uc.logger.Error("reclaim stale jobs failed", ports.F("error", err.Error()))
+	} else if reclaimed > 0 {
+		uc.logger.Info("reclaimed stale jobs", ports.F("count", reclaimed))
+	}
+
 	issues, err := uc.tracker.FetchAssignedIssues(ctx, agentID)
 	if err != nil {
 		return fmt.Errorf("fetch assigned issues: %w", err)
@@ -47,6 +58,11 @@ func (uc *SyncIssues) Execute(ctx context.Context, agentID string) error {
 		}
 
 		if existing != nil {
+			uc.logger.Info("skipping issue with existing job",
+				ports.F("issue_id", iss.ExternalID),
+				ports.F("job_id", existing.ID),
+				ports.F("job_status", string(existing.Status)),
+			)
 			// For returned jobs, check if the issue has been updated and requeue
 			if existing.Status == job.StatusReturned && existing.CompletedAt != nil {
 				changed, err := uc.tracker.HasChanged(ctx, iss.ExternalID, *existing.CompletedAt)

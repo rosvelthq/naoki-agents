@@ -108,11 +108,47 @@ func (cm *ContextManager) Summarize(ctx context.Context, llm ports.LLMClient) er
 	return nil
 }
 
-// wordsToTokenRatio is a heuristic multiplier for estimating token count from word count.
-// English text averages ~1.3 tokens per word across common LLM tokenizers.
-const wordsToTokenRatio = 1.3
+const (
+	// proseTokenRatio is the average tokens per word for natural language text.
+	proseTokenRatio = 1.3
+	// codeTokenRatio is the average tokens per word for source code, which is
+	// denser due to short identifiers, symbols, and punctuation.
+	codeTokenRatio = 2.2
+	// codeIndicatorThreshold is the fraction of lines that must look like code
+	// (braces, semicolons, imports, etc.) before we switch to the code ratio.
+	codeIndicatorThreshold = 0.25
+)
 
 func estimateTokens(content string) int64 {
 	words := len(strings.Fields(content))
-	return int64(math.Ceil(float64(words) * wordsToTokenRatio))
+	ratio := proseTokenRatio
+
+	lines := strings.Split(content, "\n")
+	if len(lines) > 3 {
+		codeLines := 0
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if looksLikeCode(trimmed) {
+				codeLines++
+			}
+		}
+		if float64(codeLines)/float64(len(lines)) >= codeIndicatorThreshold {
+			ratio = codeTokenRatio
+		}
+	}
+
+	return int64(math.Ceil(float64(words) * ratio))
+}
+
+// looksLikeCode returns true if a line has common code indicators.
+func looksLikeCode(line string) bool {
+	if line == "" {
+		return false
+	}
+	for _, indicator := range []string{"{", "}", ";", "//", "/*", "*/", "import ", "func ", "def ", "class ", "return ", "if ", "for ", "const ", "var ", "let "} {
+		if strings.Contains(line, indicator) {
+			return true
+		}
+	}
+	return false
 }

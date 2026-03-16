@@ -25,7 +25,8 @@ func (OSCommandRunner) Run(ctx context.Context, dir string, name string, args ..
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, stderr.String())
+		combined := strings.TrimSpace(stderr.String() + "\n" + stdout.String())
+		return "", fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, combined)
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }

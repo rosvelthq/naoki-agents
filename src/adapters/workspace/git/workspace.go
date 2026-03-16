@@ -39,8 +39,20 @@ func (m *Manager) CreateWorktree(ctx context.Context, issueID string, branchName
 		return "", err
 	}
 
+	// Clean up any stale worktree from a previous crashed run.
+	m.runner.Run(ctx, m.repoPath, "git", "worktree", "remove", wtPath, "--force")
+	m.runner.Run(ctx, m.repoPath, "git", "worktree", "prune")
+
 	_, err = m.runner.Run(ctx, m.repoPath, "git", "worktree", "add", "-b", branchName, wtPath)
 	if err != nil {
+		// Branch may already exist from a previous run; reuse it.
+		if strings.Contains(err.Error(), "already exists") {
+			_, err = m.runner.Run(ctx, m.repoPath, "git", "worktree", "add", wtPath, branchName)
+			if err != nil {
+				return "", fmt.Errorf("create worktree with existing branch: %w", err)
+			}
+			return wtPath, nil
+		}
 		return "", fmt.Errorf("create worktree: %w", err)
 	}
 	return wtPath, nil

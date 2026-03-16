@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime/debug"
 	"sync"
+	"time"
 
 	"naokiagents/core/application/usecases"
 	"naokiagents/core/domain/job"
@@ -60,6 +61,11 @@ func (w *IssueWorker) Start(ctx context.Context) {
 
 			if j == nil {
 				<-sem
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(5 * time.Second):
+				}
 				continue
 			}
 
@@ -81,22 +87,6 @@ func (w *IssueWorker) processJob(ctx context.Context, j *job.Job, sem <-chan str
 			)
 		}
 	}()
-
-	if err := j.Start(); err != nil {
-		w.logger.Error("failed to start job",
-			ports.F("job_id", j.ID),
-			ports.F("error", err.Error()),
-		)
-		return
-	}
-
-	if err := w.jobQueue.Update(ctx, j); err != nil {
-		w.logger.Error("failed to update started job",
-			ports.F("job_id", j.ID),
-			ports.F("error", err.Error()),
-		)
-		return
-	}
 
 	if err := w.processIssue.Execute(ctx, j); err != nil {
 		w.logger.Error("job processing failed",

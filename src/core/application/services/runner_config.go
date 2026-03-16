@@ -18,6 +18,6 @@ func DefaultRunnerConfig() RunnerConfig {
 		LLMTimeout:     2 * time.Minute,
 		ToolTimeout:    30 * time.Second,
 		PhaseTimeout:   10 * time.Minute,
-		TokenBudget:    100_000,
+		TokenBudget:    200_000,
 	}
 }

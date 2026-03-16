@@ -1,8 +1,8 @@
 package dto
 
 type ExplorationNotes struct {
-	RelevantFiles []string `json:"relevant_files"`
-	Dependencies  []string `json:"dependencies"`
-	AffectedParts []string `json:"affected_parts"`
-	Observations  []string `json:"observations"`
+	RelevantFiles FlexStrings `json:"relevant_files"`
+	Dependencies  FlexStrings `json:"dependencies"`
+	AffectedParts FlexStrings `json:"affected_parts"`
+	Observations  FlexStrings `json:"observations"`
 }

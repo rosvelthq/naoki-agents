@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"naokiagents/core/application/dto"
@@ -54,7 +53,7 @@ func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, no
 
 func parseProblemSummary(content string) (dto.ProblemSummary, error) {
 	var summary dto.ProblemSummary
-	if err := json.Unmarshal([]byte(content), &summary); err != nil {
+	if err := extractJSON(content, &summary); err != nil {
 		return dto.ProblemSummary{}, fmt.Errorf("parse problem summary: %w", err)
 	}
 	return summary, nil

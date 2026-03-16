@@ -133,10 +133,11 @@ func TestAgentRunner_MaxIterationsExceeded(t *testing.T) {
 	}
 }
 
-func TestAgentRunner_TokenBudgetExceeded(t *testing.T) {
+func TestAgentRunner_TokenBudgetGracefulReturn(t *testing.T) {
 	llm := newMockLLM(
 		mockLLMResponse{
 			Resp: ports.LLMResponse{
+				Content:      "partial findings so far",
 				FinishReason: ports.FinishToolCalls,
 				ToolCalls: []ports.LLMToolCall{
 					{ID: "c1", Name: "t", Arguments: json.RawMessage(`{}`)},
@@ -146,6 +147,7 @@ func TestAgentRunner_TokenBudgetExceeded(t *testing.T) {
 		},
 		mockLLMResponse{
 			Resp: ports.LLMResponse{
+				Content:      "more findings",
 				FinishReason: ports.FinishToolCalls,
 				ToolCalls: []ports.LLMToolCall{
 					{ID: "c2", Name: "t", Arguments: json.RawMessage(`{}`)},
@@ -167,12 +169,98 @@ func TestAgentRunner_TokenBudgetExceeded(t *testing.T) {
 		TokenBudget:    1000,
 	})
 
-	_, err := runner.Run(context.Background(), "sys", "user", nil, ports.LLMOptions{})
-	if err == nil {
-		t.Fatal("expected error for token budget, got nil")
+	result, err := runner.Run(context.Background(), "sys", "user", nil, ports.LLMOptions{})
+	if err != nil {
+		t.Fatalf("expected graceful return, got error: %v", err)
 	}
-	if err != services.ErrTokenBudget {
-		t.Errorf("expected ErrTokenBudget, got %v", err)
+	if result.Content != "more findings" {
+		t.Errorf("expected last content 'more findings', got %q", result.Content)
+	}
+	if result.TokensUsed.TotalTokens != 1200 {
+		t.Errorf("expected 1200 total tokens, got %d", result.TokensUsed.TotalTokens)
+	}
+}
+
+func TestAgentRunner_SoftBudgetNudge(t *testing.T) {
+	llm := newMockLLM(
+		// First call: uses 850 tokens out of 1000 budget (above 80% soft threshold)
+		mockLLMResponse{
+			Resp: ports.LLMResponse{
+				Content:      "",
+				FinishReason: ports.FinishToolCalls,
+				ToolCalls: []ports.LLMToolCall{
+					{ID: "c1", Name: "read_file", Arguments: json.RawMessage(`{}`)},
+				},
+				Usage: ports.TokenUsage{TotalTokens: 850},
+			},
+		},
+		// Second call: agent wraps up with final answer
+		mockLLMResponse{
+			Resp: ports.LLMResponse{
+				Content:      "final answer after nudge",
+				FinishReason: ports.FinishStop,
+				Usage:        ports.TokenUsage{TotalTokens: 100},
+			},
+		},
+	)
+
+	tools := newMockToolProvider(nil, nil)
+	logger := newMockLogger()
+
+	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+		MaxIterations:  10,
+		MaxToolRetries: 1,
+		LLMTimeout:     10 * time.Second,
+		ToolTimeout:    5 * time.Second,
+		PhaseTimeout:   30 * time.Second,
+		TokenBudget:    1000,
+	})
+
+	result, err := runner.Run(context.Background(), "sys", "user", nil, ports.LLMOptions{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Content != "final answer after nudge" {
+		t.Errorf("expected 'final answer after nudge', got %q", result.Content)
+	}
+}
+
+func TestAgentRunner_MaxIterationsGracefulReturn(t *testing.T) {
+	// LLM returns tool calls with content — runner should return partial content
+	// instead of ErrMaxIterations when lastContent is available.
+	responses := make([]mockLLMResponse, 5)
+	for i := range responses {
+		responses[i] = mockLLMResponse{
+			Resp: ports.LLMResponse{
+				Content:      "I found some relevant code",
+				FinishReason: ports.FinishToolCalls,
+				ToolCalls: []ports.LLMToolCall{
+					{ID: "call", Name: "read_file", Arguments: json.RawMessage(`{}`)},
+				},
+				Usage: ports.TokenUsage{TotalTokens: 10},
+			},
+		}
+	}
+
+	llm := newMockLLM(responses...)
+	tools := newMockToolProvider(nil, nil)
+	logger := newMockLogger()
+
+	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+		MaxIterations:  3,
+		MaxToolRetries: 1,
+		LLMTimeout:     10 * time.Second,
+		ToolTimeout:    5 * time.Second,
+		PhaseTimeout:   30 * time.Second,
+		TokenBudget:    10_000,
+	})
+
+	result, err := runner.Run(context.Background(), "system", "user", nil, ports.LLMOptions{})
+	if err != nil {
+		t.Fatalf("expected graceful return with partial content, got error: %v", err)
+	}
+	if result.Content != "I found some relevant code" {
+		t.Errorf("expected partial content, got %q", result.Content)
 	}
 }
 

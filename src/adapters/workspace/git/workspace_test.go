@@ -51,10 +51,11 @@ func TestCreateWorktree(t *testing.T) {
 		t.Errorf("path = %q, want /repo/.worktrees/ISSUE-1", path)
 	}
 
-	if len(runner.calls) != 1 {
-		t.Fatalf("expected 1 call, got %d", len(runner.calls))
+	// Should have: remove (cleanup stale), prune, add -b
+	if len(runner.calls) != 3 {
+		t.Fatalf("expected 3 calls, got %d", len(runner.calls))
 	}
-	c := runner.calls[0]
+	c := runner.calls[2] // the worktree add call
 	if c.Dir != "/repo" {
 		t.Errorf("dir = %q, want /repo", c.Dir)
 	}

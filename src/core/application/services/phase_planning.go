@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"naokiagents/core/application/dto"
@@ -52,7 +51,7 @@ func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, no
 
 func parseSolutionPlan(content string) (dto.SolutionPlan, error) {
 	var plan dto.SolutionPlan
-	if err := json.Unmarshal([]byte(content), &plan); err != nil {
+	if err := extractJSON(content, &plan); err != nil {
 		return dto.SolutionPlan{}, fmt.Errorf("parse solution plan: %w", err)
 	}
 	return plan, nil

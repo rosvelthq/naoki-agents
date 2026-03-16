@@ -146,14 +146,16 @@ func TestProcessIssue_FullFlow(t *testing.T) {
 	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["found it"]}`
 	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"err","files_involved":["main.go"],"constraints":[]}`
 	planJSON := `{"steps":[{"order":1,"description":"fix","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"test"}`
-	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
+	checkPassJSON := `{"passed":true,"reason":"correct"}`
 
 	llm := testutil.NewMockLLM(
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification — 2 isolated checks (file_modified + test_strategy)
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
 	tools := testutil.NewMockToolProvider(nil, nil)

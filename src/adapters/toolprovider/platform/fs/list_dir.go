@@ -51,6 +51,9 @@ func NewListDirHandler(root string) func(ctx context.Context, raw json.RawMessag
 
 		var b strings.Builder
 		for _, e := range entries {
+			if defaultSkipDirs[e.Name()] {
+				continue
+			}
 			if e.IsDir() {
 				fmt.Fprintf(&b, "%s/\n", e.Name())
 			} else {

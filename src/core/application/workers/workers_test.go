@@ -53,6 +53,10 @@ func (q *countingJobQueue) Dequeue(_ context.Context) (*job.Job, error) {
 	}
 	j := q.jobs[0]
 	q.jobs = q.jobs[1:]
+	// Mirror real SQLite Dequeue: atomically transition to running.
+	j.Status = job.StatusRunning
+	now := time.Now()
+	j.StartedAt = &now
 	return j, nil
 }
 
@@ -84,20 +88,26 @@ func (q *countingJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	return nil, nil
 }
 
+func (q *countingJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int, error) {
+	return 0, nil
+}
+
 // --- Tests ---
 
 func TestIssueWorker_ProcessesJobs(t *testing.T) {
 	explorationJSON := `{"relevant_files":[],"dependencies":[],"affected_parts":[],"observations":["ok"]}`
 	synthesisJSON := `{"summary":"s","root_cause_hypothesis":"r","files_involved":[],"constraints":[]}`
 	planJSON := `{"steps":[{"order":1,"description":"d","file":"f.go","action":"modify"}],"files_to_modify":["f.go"],"files_to_create":[],"test_strategy":"t"}`
-	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
+	checkPassJSON := `{"passed":true,"reason":"correct"}`
 
 	llm := testutil.NewMockLLM(
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
 		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+		// Verification — 2 isolated checks (file_modified + test_strategy)
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
+		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
 	)
 
 	tracker := testutil.NewMockIssueTracker()

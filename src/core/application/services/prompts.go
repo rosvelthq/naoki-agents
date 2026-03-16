@@ -16,7 +16,9 @@ func ExplorationSystemPrompt() string {
 		`- "relevant_files": list of file paths relevant to the issue` + "\n" +
 		`- "dependencies": list of dependencies/imports involved` + "\n" +
 		`- "affected_parts": list of code areas that would be affected` + "\n" +
-		`- "observations": list of key observations about the codebase`
+		`- "observations": list of key observations about the codebase` + "\n\n" +
+		"CRITICAL: Your final response MUST be a raw JSON object only. Do NOT wrap it in markdown code fences. " +
+		"Do NOT include any text before or after the JSON. Start your response with { and end with }."
 }
 
 func SynthesisSystemPrompt() string {
@@ -25,7 +27,9 @@ func SynthesisSystemPrompt() string {
 		`- "summary": concise description of the problem` + "\n" +
 		`- "root_cause_hypothesis": what you believe is the root cause` + "\n" +
 		`- "files_involved": list of file paths that need changes` + "\n" +
-		`- "constraints": any constraints or risks to consider`
+		`- "constraints": any constraints or risks to consider` + "\n\n" +
+		"CRITICAL: Respond with a raw JSON object only. Do NOT wrap it in markdown code fences. " +
+		"Do NOT include any text before or after the JSON. Start your response with { and end with }."
 }
 
 func PlanningSystemPrompt() string {
@@ -35,7 +39,9 @@ func PlanningSystemPrompt() string {
 		`- "steps": array of {"order", "description", "file", "action"} where action is one of: modify, create, delete, run` + "\n" +
 		`- "files_to_modify": list of existing files to change` + "\n" +
 		`- "files_to_create": list of new files to create` + "\n" +
-		`- "test_strategy": description of how to verify the changes`
+		`- "test_strategy": description of how to verify the changes` + "\n\n" +
+		"CRITICAL: Respond with a raw JSON object only. Do NOT wrap it in markdown code fences. " +
+		"Do NOT include any text before or after the JSON. Start your response with { and end with }."
 }
 
 func ImplementationSystemPrompt() string {
@@ -45,11 +51,13 @@ func ImplementationSystemPrompt() string {
 		"If you encounter an impediment that prevents completing a step, explain the issue clearly."
 }
 
-func VerificationSystemPrompt() string {
-	return "You are a code reviewer verifying that an implementation matches its plan.\n\n" +
-		"Review the changes by reading the modified files. If a test strategy is specified, run the tests.\n\n" +
-		"When done, provide your verdict as a JSON object with:\n" +
-		`- "passed": boolean` + "\n" +
-		`- "issues": list of issues found (empty if passed)` + "\n" +
-		`- "suggestions": list of improvement suggestions`
+func CheckEvalSystemPrompt() string {
+	return "You are a code verification judge. You will be given:\n" +
+		"1. A plan step describing an intended change\n" +
+		"2. Evidence (file contents or command output) gathered after implementation\n\n" +
+		"Determine whether the evidence confirms the plan step was correctly implemented.\n\n" +
+		"Respond with a JSON object:\n" +
+		`- "passed": boolean (true if the step is correctly implemented)` + "\n" +
+		`- "reason": string (brief explanation of your judgment)` + "\n\n" +
+		"CRITICAL: Raw JSON only. No markdown fences. Start with { and end with }."
 }

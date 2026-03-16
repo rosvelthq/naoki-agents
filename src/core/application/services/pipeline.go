@@ -170,7 +170,7 @@ func (p *Pipeline) runExploration(ctx context.Context, logger ports.Logger, issC
 		LLMTimeout:     2 * time.Minute,
 		ToolTimeout:    30 * time.Second,
 		PhaseTimeout:   cfg.Timeout,
-		TokenBudget:    50_000,
+		TokenBudget:    cfg.TokenBudget,
 	}
 	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
 	runner := NewExplorationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseExploration))
@@ -197,7 +197,7 @@ func (p *Pipeline) runImplementation(ctx context.Context, logger ports.Logger, p
 		LLMTimeout:     2 * time.Minute,
 		ToolTimeout:    30 * time.Second,
 		PhaseTimeout:   cfg.Timeout,
-		TokenBudget:    100_000,
+		TokenBudget:    cfg.TokenBudget,
 	}
 	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
 	runner := NewImplementationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseImplementation))
@@ -206,16 +206,7 @@ func (p *Pipeline) runImplementation(ctx context.Context, logger ports.Logger, p
 
 func (p *Pipeline) runVerification(ctx context.Context, logger ports.Logger, plan dto.SolutionPlan, implSummary string) (dto.VerificationResult, error) {
 	cfg := p.configs[job.PhaseVerification]
-	runnerCfg := RunnerConfig{
-		MaxIterations:  cfg.MaxIterations,
-		MaxToolRetries: 3,
-		LLMTimeout:     2 * time.Minute,
-		ToolTimeout:    30 * time.Second,
-		PhaseTimeout:   cfg.Timeout,
-		TokenBudget:    50_000,
-	}
-	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
-	runner := NewVerificationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseVerification))
+	runner := NewVerificationRunner(p.llm, p.tools, logger, cfg, p.resolveOpts(job.PhaseVerification))
 	return runner.Run(ctx, plan, implSummary)
 }
 

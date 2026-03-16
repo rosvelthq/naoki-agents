@@ -14,6 +14,7 @@ import (
 type findFilesArgs struct {
 	Pattern string `json:"pattern"`
 	Path    string `json:"path,omitempty"`
+	Exclude string `json:"exclude,omitempty"`
 }
 
 func FindFilesDefinition() tool.Tool {
@@ -24,7 +25,8 @@ func FindFilesDefinition() tool.Tool {
 			"type": "object",
 			"properties": {
 				"pattern": {"type": "string", "description": "Glob pattern to match filenames"},
-				"path":    {"type": "string", "description": "Directory to search (default: \".\")"}
+				"path":    {"type": "string", "description": "Directory to search (default: \".\")"},
+				"exclude": {"type": "string", "description": "Comma-separated glob patterns to exclude paths (e.g. \"test/*,*.min.js\")"}
 			},
 			"required": ["pattern"]
 		}`)),
@@ -49,21 +51,14 @@ func NewFindFilesHandler(root string) func(ctx context.Context, raw json.RawMess
 		}
 
 		var matches []string
-		walkErr := filepath.WalkDir(absPath, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil // skip errors
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-
-			matched, _ := filepath.Match(args.Pattern, filepath.Base(path))
-			if matched {
-				relPath, _ := filepath.Rel(root, path)
-				matches = append(matches, relPath)
-			}
-			return nil
-		})
+		walkErr := walkWithFilter(root, absPath, parseExcludes(args.Exclude), ctx,
+			func(path, relPath string, d os.DirEntry) error {
+				matched, _ := filepath.Match(args.Pattern, filepath.Base(path))
+				if matched {
+					matches = append(matches, relPath)
+				}
+				return nil
+			})
 		if walkErr != nil {
 			return "", fmt.Errorf("walking directory: %w", walkErr)
 		}

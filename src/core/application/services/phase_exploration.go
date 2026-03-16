@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"naokiagents/core/application/dto"
@@ -50,7 +49,7 @@ func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) 
 
 func parseExplorationNotes(content string) (dto.ExplorationNotes, error) {
 	var notes dto.ExplorationNotes
-	if err := json.Unmarshal([]byte(content), &notes); err != nil {
+	if err := extractJSON(content, &notes); err != nil {
 		return dto.ExplorationNotes{}, fmt.Errorf("parse exploration notes: %w", err)
 	}
 	return notes, nil

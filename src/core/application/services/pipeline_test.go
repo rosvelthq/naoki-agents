@@ -16,10 +16,9 @@ func cannedPipelineLLM() *mockLLMClient {
 	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["simple app"]}`
 	synthesisJSON := `{"summary":"fix bug","root_cause_hypothesis":"off by one","files_involved":["main.go"],"constraints":[]}`
 	planJSON := `{"steps":[{"order":1,"description":"fix the loop","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"run go test"}`
-	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
+	checkPassJSON := `{"passed":true,"reason":"change looks correct"}`
 
 	return newMockLLM(
-		// Ingestion (only called for long descriptions, so this may be skipped)
 		// Exploration — agent loop: one tool call + final answer
 		mockLLMResponse{Resp: ports.LLMResponse{
 			FinishReason: ports.FinishToolCalls,
@@ -50,10 +49,14 @@ func cannedPipelineLLM() *mockLLMClient {
 			Content: "Implementation complete", FinishReason: ports.FinishStop,
 			Usage: ports.TokenUsage{TotalTokens: 150},
 		}},
-		// Verification — agent loop: final answer
+		// Verification — 2 isolated LLM calls (file_modified check + test_strategy check)
 		mockLLMResponse{Resp: ports.LLMResponse{
-			Content: verificationJSON, FinishReason: ports.FinishStop,
-			Usage: ports.TokenUsage{TotalTokens: 80},
+			Content: checkPassJSON, FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 40},
+		}},
+		mockLLMResponse{Resp: ports.LLMResponse{
+			Content: checkPassJSON, FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 40},
 		}},
 	)
 }
@@ -114,11 +117,10 @@ func TestPipeline_FullRun(t *testing.T) {
 }
 
 func TestPipeline_VerificationRetry(t *testing.T) {
-	failVerification := `{"passed":false,"issues":["test failed"],"suggestions":["fix test"]}`
-	passVerification := `{"passed":true,"issues":[],"suggestions":[]}`
+	checkFailJSON := `{"passed":false,"reason":"test failed"}`
+	checkPassJSON := `{"passed":true,"reason":"looks good"}`
 
-	// Responses for: exploration(2), synthesis(1), planning(1), implementation(2), verification-fail(1),
-	// then re-planning(1), re-implementation(2), verification-pass(1)
+	// Plan: 1 modify step + test_strategy → 2 checks per verification attempt
 	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["found it"]}`
 	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"error","files_involved":["main.go"],"constraints":[]}`
 	planJSON := `{"steps":[{"order":1,"description":"fix","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"test"}`
@@ -132,14 +134,16 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Implementation (first)
 		mockLLMResponse{Resp: ports.LLMResponse{Content: "impl done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		// Verification (fail)
-		mockLLMResponse{Resp: ports.LLMResponse{Content: failVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification (fail) — 2 checks: file check passes, test check fails
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkFailJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Re-planning
 		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Re-implementation
 		mockLLMResponse{Resp: ports.LLMResponse{Content: "impl v2", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		// Verification (pass)
-		mockLLMResponse{Resp: ports.LLMResponse{Content: passVerification, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification (pass) — 2 checks both pass
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
 	tools := newMockToolProvider(nil, nil)
@@ -174,7 +178,7 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 	// The pipeline should skip ingestion and exploration.
 	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"err","files_involved":["a.go"],"constraints":[]}`
 	planJSON := `{"steps":[{"order":1,"description":"fix","file":"a.go","action":"modify"}],"files_to_modify":["a.go"],"files_to_create":[],"test_strategy":"test"}`
-	verificationJSON := `{"passed":true,"issues":[],"suggestions":[]}`
+	checkPassJSON := `{"passed":true,"reason":"correct"}`
 
 	llm := newMockLLM(
 		// Synthesis
@@ -183,8 +187,9 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 		// Implementation
 		mockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		// Verification
-		mockLLMResponse{Resp: ports.LLMResponse{Content: verificationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Verification — 2 checks (file_modified + test_strategy)
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
 	)
 
 	tools := newMockToolProvider(nil, nil)

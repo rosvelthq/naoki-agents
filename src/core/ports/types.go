@@ -14,10 +14,11 @@ const (
 )
 
 type LLMMessage struct {
-	Role       MessageRole
-	Content    string
-	ToolCallID string        // set when Role == RoleTool
-	ToolCalls  []LLMToolCall // set when Role == RoleAssistant and model requests tool calls
+	Role             MessageRole
+	Content          string
+	ToolCallID       string        // set when Role == RoleTool
+	ToolCalls        []LLMToolCall // set when Role == RoleAssistant and model requests tool calls
+	ReasoningContent string        // set when Role == RoleAssistant (DeepSeek reasoner thinking output)
 }
 
 type LLMToolCall struct {
@@ -27,10 +28,11 @@ type LLMToolCall struct {
 }
 
 type LLMResponse struct {
-	Content      string
-	ToolCalls    []LLMToolCall
-	Usage        TokenUsage
-	FinishReason FinishReason
+	Content          string
+	ToolCalls        []LLMToolCall
+	Usage            TokenUsage
+	FinishReason     FinishReason
+	ReasoningContent string // DeepSeek reasoner thinking output
 }
 
 type TokenUsage struct {

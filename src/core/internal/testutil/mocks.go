@@ -198,6 +198,10 @@ func (q *MockJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	return active, nil
 }
 
+func (q *MockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int, error) {
+	return 0, nil
+}
+
 // --- Mock Issue Tracker ---
 
 // MockIssueTracker implements ports.IssueTracker for tests.

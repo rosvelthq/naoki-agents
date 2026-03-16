@@ -8,13 +8,26 @@ import (
 	"naokiagents/core/ports"
 )
 
-func toAPIMessages(messages []ports.LLMMessage) []chatMessage {
+func toAPIMessages(messages []ports.LLMMessage, model string) []chatMessage {
+	isReasoner := model == "deepseek-reasoner"
 	out := make([]chatMessage, len(messages))
 	for i, m := range messages {
 		msg := chatMessage{
 			Role:       string(m.Role),
 			Content:    m.Content,
 			ToolCallID: m.ToolCallID,
+		}
+		// deepseek-reasoner requires reasoning_content on ALL assistant messages.
+		// Include it when present, or as empty string when the model demands it
+		// (e.g. after context summarization creates assistant messages without it).
+		if m.Role == ports.RoleAssistant {
+			if m.ReasoningContent != "" {
+				rc := m.ReasoningContent
+				msg.ReasoningContent = &rc
+			} else if isReasoner {
+				empty := ""
+				msg.ReasoningContent = &empty
+			}
 		}
 		if len(m.ToolCalls) > 0 {
 			msg.ToolCalls = make([]chatToolCall, len(m.ToolCalls))
@@ -68,6 +81,9 @@ func fromAPIResponse(resp chatResponse) (ports.LLMResponse, error) {
 			TotalTokens:      resp.Usage.TotalTokens,
 		},
 		FinishReason: mapFinishReason(choice.FinishReason),
+	}
+	if choice.Message.ReasoningContent != nil {
+		result.ReasoningContent = *choice.Message.ReasoningContent
 	}
 
 	return result, nil

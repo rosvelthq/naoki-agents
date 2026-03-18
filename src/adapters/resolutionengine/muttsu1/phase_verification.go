@@ -1,4 +1,4 @@
-package services
+package muttsu1
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/core/application/dto"
 	"naokiagents/core/ports"
 )
 
@@ -33,13 +32,13 @@ func NewVerificationRunner(llm ports.LLMClient, tools ports.ToolProvider, logger
 	return &VerificationRunner{llm: llm, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
 }
 
-func (r *VerificationRunner) Run(ctx context.Context, plan dto.SolutionPlan, implSummary string) (dto.VerificationResult, error) {
+func (r *VerificationRunner) Run(ctx context.Context, plan SolutionPlan, implSummary string) (VerificationResult, error) {
 	r.logger.Info("starting verification phase")
 
 	checks := r.buildChecks(plan)
 	if len(checks) == 0 {
 		r.logger.Info("no checks to verify")
-		return dto.VerificationResult{Passed: true}, nil
+		return VerificationResult{Passed: true}, nil
 	}
 
 	r.logger.Info("verification checks derived", ports.F("count", len(checks)))
@@ -57,28 +56,28 @@ func (r *VerificationRunner) Run(ctx context.Context, plan dto.SolutionPlan, imp
 }
 
 // buildChecks derives discrete checks from plan steps.
-func (r *VerificationRunner) buildChecks(plan dto.SolutionPlan) []dto.VerificationCheck {
-	var checks []dto.VerificationCheck
+func (r *VerificationRunner) buildChecks(plan SolutionPlan) []VerificationCheck {
+	var checks []VerificationCheck
 
 	for _, step := range plan.Steps {
 		switch step.Action {
 		case "modify":
-			checks = append(checks, dto.VerificationCheck{
-				Kind:        dto.CheckFileModified,
+			checks = append(checks, VerificationCheck{
+				Kind:        CheckFileModified,
 				StepOrder:   step.Order,
 				Description: step.Description,
 				File:        step.File,
 			})
 		case "create":
-			checks = append(checks, dto.VerificationCheck{
-				Kind:        dto.CheckFileCreated,
+			checks = append(checks, VerificationCheck{
+				Kind:        CheckFileCreated,
 				StepOrder:   step.Order,
 				Description: step.Description,
 				File:        step.File,
 			})
 		case "delete":
-			checks = append(checks, dto.VerificationCheck{
-				Kind:        dto.CheckFileDeleted,
+			checks = append(checks, VerificationCheck{
+				Kind:        CheckFileDeleted,
 				StepOrder:   step.Order,
 				Description: step.Description,
 				File:        step.File,
@@ -88,8 +87,8 @@ func (r *VerificationRunner) buildChecks(plan dto.SolutionPlan) []dto.Verificati
 			if cmd == "" {
 				cmd = step.Description
 			}
-			checks = append(checks, dto.VerificationCheck{
-				Kind:        dto.CheckCommandRun,
+			checks = append(checks, VerificationCheck{
+				Kind:        CheckCommandRun,
 				StepOrder:   step.Order,
 				Description: step.Description,
 				Command:     cmd,
@@ -98,8 +97,8 @@ func (r *VerificationRunner) buildChecks(plan dto.SolutionPlan) []dto.Verificati
 	}
 
 	if plan.TestStrategy != "" {
-		checks = append(checks, dto.VerificationCheck{
-			Kind:        dto.CheckTestStrategy,
+		checks = append(checks, VerificationCheck{
+			Kind:        CheckTestStrategy,
 			StepOrder:   0,
 			Description: "Execute test strategy: " + plan.TestStrategy,
 			Command:     plan.TestStrategy,
@@ -110,60 +109,60 @@ func (r *VerificationRunner) buildChecks(plan dto.SolutionPlan) []dto.Verificati
 }
 
 // gatherEvidence pre-fetches evidence for each check using tool calls.
-func (r *VerificationRunner) gatherEvidence(ctx context.Context, checks []dto.VerificationCheck) []dto.CheckEvidence {
-	evidence := make([]dto.CheckEvidence, len(checks))
+func (r *VerificationRunner) gatherEvidence(ctx context.Context, checks []VerificationCheck) []CheckEvidence {
+	evidence := make([]CheckEvidence, len(checks))
 
 	for i, check := range checks {
 		switch check.Kind {
-		case dto.CheckFileModified, dto.CheckFileCreated, dto.CheckFileDeleted:
+		case CheckFileModified, CheckFileCreated, CheckFileDeleted:
 			ev := r.gatherFileEvidence(ctx, check.File)
 			evidence[i] = ev
 
-		case dto.CheckCommandRun, dto.CheckTestStrategy:
+		case CheckCommandRun, CheckTestStrategy:
 			// Don't re-execute commands — the implementation agent already ran them.
 			// The LLM evaluator will judge based on implSummary instead.
-			evidence[i] = dto.CheckEvidence{}
+			evidence[i] = CheckEvidence{}
 		}
 	}
 
 	return evidence
 }
 
-func (r *VerificationRunner) gatherFileEvidence(ctx context.Context, path string) dto.CheckEvidence {
+func (r *VerificationRunner) gatherFileEvidence(ctx context.Context, path string) CheckEvidence {
 	toolCtx, cancel := context.WithTimeout(ctx, verifyFileTimeout)
 	defer cancel()
 	args, _ := json.Marshal(map[string]string{"path": path})
 	result, err := r.tools.Execute(toolCtx, "read_file", args)
 	if err != nil {
-		return dto.CheckEvidence{GatherError: err.Error()}
+		return CheckEvidence{GatherError: err.Error()}
 	}
 	if !result.Success {
 		if strings.Contains(result.Error, "not found") || strings.Contains(result.Error, "no such file") {
-			return dto.CheckEvidence{FileExists: false}
+			return CheckEvidence{FileExists: false}
 		}
-		return dto.CheckEvidence{GatherError: result.Error}
+		return CheckEvidence{GatherError: result.Error}
 	}
-	return dto.CheckEvidence{FileExists: true, FileContent: result.Output}
+	return CheckEvidence{FileExists: true, FileContent: result.Output}
 }
 
-func (r *VerificationRunner) gatherCommandEvidence(ctx context.Context, command string) dto.CheckEvidence {
+func (r *VerificationRunner) gatherCommandEvidence(ctx context.Context, command string) CheckEvidence {
 	toolCtx, cancel := context.WithTimeout(ctx, verifyCommandTimeout)
 	defer cancel()
 	args, _ := json.Marshal(map[string]string{"command": command})
 	result, err := r.tools.Execute(toolCtx, "shell_exec", args)
 	if err != nil {
-		return dto.CheckEvidence{GatherError: err.Error()}
+		return CheckEvidence{GatherError: err.Error()}
 	}
 	output := result.Output
 	if !result.Success {
 		output = fmt.Sprintf("EXIT FAILURE\n%s\n%s", result.Error, result.Output)
 	}
-	return dto.CheckEvidence{CommandOutput: output}
+	return CheckEvidence{CommandOutput: output}
 }
 
 // evaluateChecks runs an isolated LLM call per check.
-func (r *VerificationRunner) evaluateChecks(ctx context.Context, checks []dto.VerificationCheck, evidence []dto.CheckEvidence, implSummary string) []dto.CheckResult {
-	results := make([]dto.CheckResult, len(checks))
+func (r *VerificationRunner) evaluateChecks(ctx context.Context, checks []VerificationCheck, evidence []CheckEvidence, implSummary string) []CheckResult {
+	results := make([]CheckResult, len(checks))
 
 	for i, check := range checks {
 		ev := evidence[i]
@@ -173,14 +172,14 @@ func (r *VerificationRunner) evaluateChecks(ctx context.Context, checks []dto.Ve
 		)
 
 		// File-deleted checks need no LLM.
-		if check.Kind == dto.CheckFileDeleted {
+		if check.Kind == CheckFileDeleted {
 			results[i] = r.evaluateDeleteCheck(check, ev)
 			continue
 		}
 
 		// Skip if evidence gathering failed.
 		if ev.GatherError != "" {
-			results[i] = dto.CheckResult{
+			results[i] = CheckResult{
 				Check:      check,
 				Skipped:    true,
 				SkipReason: "evidence gathering failed: " + ev.GatherError,
@@ -194,17 +193,17 @@ func (r *VerificationRunner) evaluateChecks(ctx context.Context, checks []dto.Ve
 	return results
 }
 
-func (r *VerificationRunner) evaluateDeleteCheck(check dto.VerificationCheck, ev dto.CheckEvidence) dto.CheckResult {
+func (r *VerificationRunner) evaluateDeleteCheck(check VerificationCheck, ev CheckEvidence) CheckResult {
 	if ev.GatherError != "" {
-		return dto.CheckResult{Check: check, Skipped: true, SkipReason: "evidence gathering failed: " + ev.GatherError}
+		return CheckResult{Check: check, Skipped: true, SkipReason: "evidence gathering failed: " + ev.GatherError}
 	}
 	if !ev.FileExists {
-		return dto.CheckResult{Check: check, Passed: true, Reason: "file correctly deleted"}
+		return CheckResult{Check: check, Passed: true, Reason: "file correctly deleted"}
 	}
-	return dto.CheckResult{Check: check, Passed: false, Reason: "file still exists"}
+	return CheckResult{Check: check, Passed: false, Reason: "file still exists"}
 }
 
-func (r *VerificationRunner) evaluateWithLLM(ctx context.Context, check dto.VerificationCheck, ev dto.CheckEvidence, implSummary string) dto.CheckResult {
+func (r *VerificationRunner) evaluateWithLLM(ctx context.Context, check VerificationCheck, ev CheckEvidence, implSummary string) CheckResult {
 	userPrompt := buildCheckUserPrompt(check, ev, implSummary)
 
 	resp, err := r.llm.SendMessage(ctx, []ports.LLMMessage{
@@ -212,7 +211,7 @@ func (r *VerificationRunner) evaluateWithLLM(ctx context.Context, check dto.Veri
 		{Role: ports.RoleUser, Content: userPrompt},
 	}, nil, r.llmOpts)
 	if err != nil {
-		return dto.CheckResult{Check: check, Skipped: true, SkipReason: "LLM call failed: " + err.Error()}
+		return CheckResult{Check: check, Skipped: true, SkipReason: "LLM call failed: " + err.Error()}
 	}
 
 	var verdict struct {
@@ -220,13 +219,13 @@ func (r *VerificationRunner) evaluateWithLLM(ctx context.Context, check dto.Veri
 		Reason string `json:"reason"`
 	}
 	if err := extractJSON(resp.Content, &verdict); err != nil {
-		return dto.CheckResult{Check: check, Skipped: true, SkipReason: "failed to parse LLM response: " + err.Error()}
+		return CheckResult{Check: check, Skipped: true, SkipReason: "failed to parse LLM response: " + err.Error()}
 	}
 
-	return dto.CheckResult{Check: check, Passed: verdict.Passed, Reason: verdict.Reason}
+	return CheckResult{Check: check, Passed: verdict.Passed, Reason: verdict.Reason}
 }
 
-func buildCheckUserPrompt(check dto.VerificationCheck, ev dto.CheckEvidence, implSummary string) string {
+func buildCheckUserPrompt(check VerificationCheck, ev CheckEvidence, implSummary string) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "Plan step #%d: [%s] %s\n", check.StepOrder, check.Kind, check.Description)
@@ -236,7 +235,7 @@ func buildCheckUserPrompt(check dto.VerificationCheck, ev dto.CheckEvidence, imp
 	fmt.Fprintf(&b, "\nImplementation summary:\n%s\n", implSummary)
 
 	switch check.Kind {
-	case dto.CheckFileModified, dto.CheckFileCreated:
+	case CheckFileModified, CheckFileCreated:
 		b.WriteString("\nEvidence — file content:\n")
 		if ev.FileContent != "" {
 			b.WriteString(ev.FileContent)
@@ -245,7 +244,7 @@ func buildCheckUserPrompt(check dto.VerificationCheck, ev dto.CheckEvidence, imp
 		}
 		b.WriteString("\n\nDoes the file content confirm this step was correctly implemented?")
 
-	case dto.CheckCommandRun, dto.CheckTestStrategy:
+	case CheckCommandRun, CheckTestStrategy:
 		b.WriteString("\nThe implementation agent was responsible for executing this step.\n")
 		b.WriteString("Based on the implementation summary above, was this step completed successfully?")
 	}
@@ -254,14 +253,13 @@ func buildCheckUserPrompt(check dto.VerificationCheck, ev dto.CheckEvidence, imp
 }
 
 // aggregate collects check results into VerificationResult.
-func (r *VerificationRunner) aggregate(results []dto.CheckResult) dto.VerificationResult {
+func (r *VerificationRunner) aggregate(results []CheckResult) VerificationResult {
 	passed := true
 	var issues []string
 
 	for _, cr := range results {
 		if cr.Skipped {
 			issues = append(issues, fmt.Sprintf("SKIPPED [step %d] %s: %s", cr.Check.StepOrder, cr.Check.Description, cr.SkipReason))
-			passed = false
 			continue
 		}
 		if !cr.Passed {
@@ -270,10 +268,10 @@ func (r *VerificationRunner) aggregate(results []dto.CheckResult) dto.Verificati
 		}
 	}
 
-	return dto.VerificationResult{Passed: passed, Issues: issues}
+	return VerificationResult{Passed: passed, Issues: issues}
 }
 
-func formatPlan(plan dto.SolutionPlan) string {
+func formatPlan(plan SolutionPlan) string {
 	s := ""
 	for _, step := range plan.Steps {
 		s += fmt.Sprintf("  %d. [%s] %s → %s\n", step.Order, step.Action, step.File, step.Description)

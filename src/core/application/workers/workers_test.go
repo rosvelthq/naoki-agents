@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/core/application/services"
 	"naokiagents/core/application/usecases"
 	"naokiagents/core/application/workers"
 	"naokiagents/core/domain/issue"
@@ -92,23 +91,25 @@ func (q *countingJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int
 	return 0, nil
 }
 
+// mockResolutionEngine implements ports.ResolutionEngine for worker tests.
+type mockResolutionEngine struct {
+	result ports.ExecutionResult
+	err    error
+}
+
+func (m *mockResolutionEngine) Run(_ context.Context, _ *job.Job, _ issue.IssueContext, _ ports.ToolProvider) (ports.ExecutionResult, error) {
+	return m.result, m.err
+}
+
 // --- Tests ---
 
 func TestIssueWorker_ProcessesJobs(t *testing.T) {
-	explorationJSON := `{"relevant_files":[],"dependencies":[],"affected_parts":[],"observations":["ok"]}`
-	synthesisJSON := `{"summary":"s","root_cause_hypothesis":"r","files_involved":[],"constraints":[]}`
-	planJSON := `{"steps":[{"order":1,"description":"d","file":"f.go","action":"modify"}],"files_to_modify":["f.go"],"files_to_create":[],"test_strategy":"t"}`
-	checkPassJSON := `{"passed":true,"reason":"correct"}`
-
-	llm := testutil.NewMockLLM(
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-		// Verification — 2 isolated checks (file_modified + test_strategy)
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 10}}},
-	)
+	engine := &mockResolutionEngine{
+		result: ports.ExecutionResult{
+			Status:     job.StatusCompleted,
+			TokensUsed: 100,
+		},
+	}
 
 	tracker := testutil.NewMockIssueTracker()
 	tracker.Issues["ext-1"] = issue.Issue{
@@ -122,9 +123,8 @@ func TestIssueWorker_ProcessesJobs(t *testing.T) {
 	logger := testutil.NewMockLogger()
 
 	tools := testutil.NewMockToolProvider(nil, nil)
-	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
-	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger, newTools)
+	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools)
 
 	worker := workers.NewIssueWorker(jq, processIssue, logger, 2)
 	ctx := context.Background()
@@ -148,9 +148,14 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 	var concurrent atomic.Int32
 	var maxConcurrent atomic.Int32
 
-	tracker := testutil.NewMockIssueTracker()
+	engine := &mockResolutionEngine{
+		result: ports.ExecutionResult{
+			Status:     job.StatusCompleted,
+			TokensUsed: 10,
+		},
+	}
 
-	llm := testutil.NewMockLLM()
+	tracker := testutil.NewMockIssueTracker()
 
 	jobs := make([]*job.Job, 5)
 	for i := range jobs {
@@ -167,9 +172,8 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 	logger := testutil.NewMockLogger()
 
 	tools := testutil.NewMockToolProvider(nil, nil)
-	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
-	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger, newTools)
+	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools)
 
 	concurrencyLimit := 2
 	worker := workers.NewIssueWorker(jq, processIssue, logger, concurrencyLimit)

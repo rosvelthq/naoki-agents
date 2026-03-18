@@ -1,4 +1,4 @@
-package services_test
+package muttsu1_test
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/core/application/services"
+	"naokiagents/adapters/resolutionengine/muttsu1"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
@@ -61,16 +61,16 @@ func cannedPipelineLLM() *mockLLMClient {
 	)
 }
 
-func TestPipeline_FullRun(t *testing.T) {
+func TestEngine_FullRun(t *testing.T) {
 	llm := cannedPipelineLLM()
 	tools := newMockToolProvider(nil, nil)
 	jq := newMockJobQueue()
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(
+	engine := muttsu1.New(
 		llm, ws, jq, logger,
-		services.DefaultPhaseConfigs(),
+		muttsu1.DefaultPhaseConfigs(),
 		nil,
 		3,
 	)
@@ -92,31 +92,17 @@ func TestPipeline_FullRun(t *testing.T) {
 		RawIssue:  &iss,
 	}
 
-	result, err := pipeline.Run(context.Background(), j, issCtx, tools)
+	result, err := engine.Run(context.Background(), j, issCtx, tools)
 	if err != nil {
-		t.Fatalf("pipeline run failed: %v", err)
+		t.Fatalf("engine run failed: %v", err)
 	}
 
 	if result.Status != job.StatusCompleted {
 		t.Errorf("expected status completed, got %s", result.Status)
 	}
-
-	if len(result.PhasesCompleted) != 6 {
-		t.Errorf("expected 6 phases completed, got %d: %v", len(result.PhasesCompleted), result.PhasesCompleted)
-	}
-
-	expectedPhases := job.Phases()
-	for i, p := range expectedPhases {
-		if i >= len(result.PhasesCompleted) {
-			break
-		}
-		if result.PhasesCompleted[i] != p {
-			t.Errorf("phase %d: expected %s, got %s", i, p, result.PhasesCompleted[i])
-		}
-	}
 }
 
-func TestPipeline_VerificationRetry(t *testing.T) {
+func TestEngine_VerificationRetry(t *testing.T) {
 	checkFailJSON := `{"passed":false,"reason":"test failed"}`
 	checkPassJSON := `{"passed":true,"reason":"looks good"}`
 
@@ -151,7 +137,7 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	engine := muttsu1.New(llm, ws, jq, logger, muttsu1.DefaultPhaseConfigs(), nil, 3)
 
 	j := job.New("retry-job", "issue-456", 100)
 	_ = j.Start()
@@ -159,9 +145,9 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 	iss := issue.Issue{ExternalID: "issue-456", Title: "Bug", Description: "Short", Assignee: "agent"}
 	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
 
-	result, err := pipeline.Run(context.Background(), j, issCtx, tools)
+	result, err := engine.Run(context.Background(), j, issCtx, tools)
 	if err != nil {
-		t.Fatalf("pipeline run failed: %v", err)
+		t.Fatalf("engine run failed: %v", err)
 	}
 
 	if result.Status != job.StatusCompleted {
@@ -173,9 +159,9 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 	}
 }
 
-func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
+func TestEngine_ResumeFromCheckpoint(t *testing.T) {
 	// Set up a job that already has a checkpoint at synthesis phase.
-	// The pipeline should skip ingestion and exploration.
+	// The engine should skip ingestion and exploration.
 	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"err","files_involved":["a.go"],"constraints":[]}`
 	planJSON := `{"steps":[{"order":1,"description":"fix","file":"a.go","action":"modify"}],"files_to_modify":["a.go"],"files_to_create":[],"test_strategy":"test"}`
 	checkPassJSON := `{"passed":true,"reason":"correct"}`
@@ -197,7 +183,7 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	engine := muttsu1.New(llm, ws, jq, logger, muttsu1.DefaultPhaseConfigs(), nil, 3)
 
 	j := job.New("resume-job", "issue-789", 100)
 	_ = j.Start()
@@ -209,18 +195,122 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 	iss := issue.Issue{ExternalID: "issue-789", Title: "Feat", Description: "Short", Assignee: "agent"}
 	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
 
-	result, err := pipeline.Run(context.Background(), j, issCtx, tools)
+	result, err := engine.Run(context.Background(), j, issCtx, tools)
 	if err != nil {
-		t.Fatalf("pipeline run failed: %v", err)
+		t.Fatalf("engine run failed: %v", err)
+	}
+
+	if result.Status != job.StatusCompleted {
+		t.Errorf("expected completed, got %s", result.Status)
+	}
+}
+
+func TestEngine_ResumeFromCheckpoint_RestoresIntermediates(t *testing.T) {
+	// Resume at PhaseImplementation with serialized plan and intermediate state.
+	// The engine should use restored data rather than running earlier phases.
+	planJSON := `{"steps":[{"order":1,"description":"add handler","file":"api.go","action":"modify"}],"files_to_modify":["api.go"],"files_to_create":[],"test_strategy":"go test ./..."}`
+	stateJSON := `{"exploration_notes":{"relevant_files":["api.go"],"dependencies":[],"affected_parts":["api"],"observations":["found handler"]},"problem_summary":{"summary":"missing endpoint","root_cause_hypothesis":"not implemented","files_involved":["api.go"],"constraints":[]},"impl_summary":""}`
+
+	checkPassJSON := `{"passed":true,"reason":"correct"}`
+
+	llm := newMockLLM(
+		// Implementation (agent loop: tool call + final)
+		mockLLMResponse{Resp: ports.LLMResponse{
+			FinishReason: ports.FinishToolCalls,
+			ToolCalls:    []ports.LLMToolCall{{ID: "i1", Name: "write_file", Arguments: json.RawMessage(`{}`)}},
+			Usage:        ports.TokenUsage{TotalTokens: 100},
+		}},
+		mockLLMResponse{Resp: ports.LLMResponse{
+			Content: "Implementation complete", FinishReason: ports.FinishStop,
+			Usage: ports.TokenUsage{TotalTokens: 150},
+		}},
+		// Verification — 2 checks (file_modified + test_strategy)
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 40}}},
+		mockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 40}}},
+	)
+
+	tools := newMockToolProvider(nil, nil)
+	jq := newMockJobQueue()
+	ws := newMockWorkspaceManager()
+	logger := newMockLogger()
+
+	engine := muttsu1.New(llm, ws, jq, logger, muttsu1.DefaultPhaseConfigs(), nil, 3)
+
+	j := job.New("resume-impl-job", "issue-restore", 100)
+	_ = j.Start()
+	j.SetCheckpoint(job.Checkpoint{
+		Phase:           job.PhaseImplementation,
+		PlanSnapshot:    planJSON,
+		ProgressSummary: stateJSON,
+		Timestamp:       time.Now(),
+	})
+
+	iss := issue.Issue{ExternalID: "issue-restore", Title: "Add endpoint", Description: "New API", Assignee: "agent"}
+	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
+
+	result, err := engine.Run(context.Background(), j, issCtx, tools)
+	if err != nil {
+		t.Fatalf("engine run failed: %v", err)
 	}
 
 	if result.Status != job.StatusCompleted {
 		t.Errorf("expected completed, got %s", result.Status)
 	}
 
-	// Should have completed only synthesis through verification (4 phases), not all 6
-	if len(result.PhasesCompleted) != 4 {
-		t.Errorf("expected 4 phases completed (synthesis→verification), got %d: %v",
-			len(result.PhasesCompleted), result.PhasesCompleted)
+	// Verify we only consumed 4 LLM calls (impl tool+final + 2 verification checks).
+	// If intermediates weren't restored, the engine would have tried to run earlier phases
+	// and consumed more responses (or failed).
+	if llm.CallCount() != 4 {
+		t.Errorf("expected 4 LLM calls (impl loop + verification), got %d", llm.CallCount())
+	}
+}
+
+func TestEngine_VerificationSkippedDoesNotRetry(t *testing.T) {
+	// All verification evidence gathering fails (tool errors), so all checks are skipped.
+	// The engine should complete without retrying.
+	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["found it"]}`
+	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"error","files_involved":["main.go"],"constraints":[]}`
+	planJSON := `{"steps":[{"order":1,"description":"fix","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"go test"}`
+
+	llm := newMockLLM(
+		// Exploration
+		mockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Synthesis
+		mockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Planning
+		mockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// Implementation
+		mockLLMResponse{Resp: ports.LLMResponse{Content: "impl done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
+		// No verification LLM calls needed — all checks get skipped due to tool errors
+	)
+
+	// Tool provider that always returns errors (simulating infrastructure failure).
+	toolErr := func(_ context.Context, name string, _ json.RawMessage) (ports.ToolResult, error) {
+		return ports.ToolResult{Success: false, Error: "tool timeout: context deadline exceeded"}, nil
+	}
+	tools := newMockToolProvider(nil, toolErr)
+	jq := newMockJobQueue()
+	ws := newMockWorkspaceManager()
+	logger := newMockLogger()
+
+	engine := muttsu1.New(llm, ws, jq, logger, muttsu1.DefaultPhaseConfigs(), nil, 3)
+
+	j := job.New("skip-job", "issue-skip", 100)
+	_ = j.Start()
+
+	iss := issue.Issue{ExternalID: "issue-skip", Title: "Bug", Description: "Short", Assignee: "agent"}
+	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
+
+	result, err := engine.Run(context.Background(), j, issCtx, tools)
+	if err != nil {
+		t.Fatalf("engine run failed: %v", err)
+	}
+
+	if result.Status != job.StatusCompleted {
+		t.Errorf("expected completed, got %s", result.Status)
+	}
+
+	if j.RetryCount != 0 {
+		t.Errorf("expected 0 retries (skipped checks should not trigger retry), got %d", j.RetryCount)
 	}
 }

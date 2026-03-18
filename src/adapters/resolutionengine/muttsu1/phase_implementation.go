@@ -1,10 +1,9 @@
-package services
+package muttsu1
 
 import (
 	"context"
 	"fmt"
 
-	"naokiagents/core/application/dto"
 	"naokiagents/core/ports"
 )
 
@@ -16,7 +15,7 @@ func NewImplementationRunner(agent *AgentRunner, tools ports.ToolProvider, logge
 	return &ImplementationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
-func (r *ImplementationRunner) Run(ctx context.Context, plan dto.SolutionPlan) (string, error) {
+func (r *ImplementationRunner) Run(ctx context.Context, plan SolutionPlan) (string, error) {
 	r.logger.Info("starting implementation phase", ports.F("steps", len(plan.Steps)))
 
 	systemPrompt := ImplementationSystemPrompt()

@@ -3,10 +3,8 @@ package main
 import (
 	"fmt"
 
-	"naokiagents/core/application/services"
 	"naokiagents/core/application/usecases"
 	"naokiagents/core/application/workers"
-	"naokiagents/core/domain/agent"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
 
@@ -16,6 +14,7 @@ import (
 	"naokiagents/adapters/toolprovider/platform"
 	gitworkspace "naokiagents/adapters/workspace/git"
 
+	hatsu1 "naokiagents/adapters/resolutionengine/hatsu1"
 	notiontracker "naokiagents/adapters/issuetracker/notion"
 	sqliteadapter "naokiagents/adapters/jobqueue/sqlite"
 	notioninfra "naokiagents/infrastructure/notion"
@@ -47,18 +46,12 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		MaxRetries:   cfg.LLM.MaxRetries,
 	})
 
-	// 4. Agent models (string map → ModelTier map)
-	agentModels := make(map[agent.ModelTier]string, len(cfg.LLM.Models))
-	for tier, model := range cfg.LLM.Models {
-		agentModels[agent.ModelTier(tier)] = model
-	}
-
-	// 5. Notion client
+	// 4. Notion client
 	notionClient := notioninfra.NewClient(notioninfra.Config{
 		Token: cfg.Tracker.NotionToken,
 	})
 
-	// 6. Issue tracker
+	// 5. Issue tracker
 	tracker := notiontracker.NewTracker(notionClient, notiontracker.Config{
 		DatabaseID:           cfg.Tracker.DatabaseID,
 		AssigneeProperty:     cfg.Tracker.AssigneeProperty,
@@ -73,7 +66,7 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		PriorityMap:         parsePriorityMap(cfg.Tracker.PriorityMap),
 	})
 
-	// 7. MCP tools (optional, shared across worktrees)
+	// 6. MCP tools (optional, shared across worktrees)
 	var mcpProvider *mcpbeta.Provider
 
 	if len(cfg.Tools.MCP) > 0 {
@@ -93,7 +86,7 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		}
 	}
 
-	// 8. Tool factory: creates workspace-scoped tool providers per worktree
+	// 7. Tool factory: creates workspace-scoped tool providers per worktree
 	newTools := func(root string) (ports.ToolProvider, error) {
 		pp := platform.New(root, platform.OSCommandRunner{})
 		if err := platform.RegisterAllTools(pp); err != nil {
@@ -105,25 +98,23 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		return composite.New(pp), nil
 	}
 
-	// 9. Workspace manager
+	// 8. Workspace manager
 	workspace := gitworkspace.New(cfg.Workspace.RepoPath, cfg.Workspace.WorktreeDir, gitworkspace.OSCommandRunner{})
 
-	// 10. Pipeline
-	pipeline := services.NewPipeline(
+	// 9. Resolution engine
+	engine := hatsu1.New(
 		llmClient,
 		workspace,
 		jobQueue,
 		logger,
-		services.DefaultPhaseConfigs(),
-		agentModels,
-		cfg.Agent.MaxRetries,
+		hatsu1.DefaultConfig(),
 	)
 
-	// 11. Use cases
-	processIssue := usecases.NewProcessIssue(pipeline, jobQueue, workspace, tracker, logger, newTools)
+	// 10. Use cases
+	processIssue := usecases.NewProcessIssue(engine, jobQueue, workspace, tracker, logger, newTools)
 	syncIssues := usecases.NewSyncIssues(tracker, jobQueue, logger)
 
-	// 12. Workers
+	// 11. Workers
 	issueWorker := workers.NewIssueWorker(jobQueue, processIssue, logger, cfg.Agent.Concurrency)
 	syncWorker := workers.NewSyncWorker(syncIssues, cfg.Agent.ID, cfg.Agent.SyncInterval, logger)
 

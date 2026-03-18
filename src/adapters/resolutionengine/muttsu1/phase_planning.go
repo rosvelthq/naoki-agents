@@ -1,10 +1,9 @@
-package services
+package muttsu1
 
 import (
 	"context"
 	"fmt"
 
-	"naokiagents/core/application/dto"
 	"naokiagents/core/ports"
 )
 
@@ -16,7 +15,7 @@ func NewPlanningRunner(llm ports.LLMClient, logger ports.Logger, config PhaseCon
 	return &PlanningRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
-func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, notes dto.ExplorationNotes) (dto.SolutionPlan, error) {
+func (r *PlanningRunner) Run(ctx context.Context, summary ProblemSummary, notes ExplorationNotes) (SolutionPlan, error) {
 	r.logger.Info("starting planning phase")
 
 	systemPrompt := PlanningSystemPrompt()
@@ -34,30 +33,30 @@ func (r *PlanningRunner) Run(ctx context.Context, summary dto.ProblemSummary, no
 		{Role: ports.RoleUser, Content: userPrompt},
 	}, nil, r.llmOpts)
 	if err != nil {
-		return dto.SolutionPlan{}, fmt.Errorf("planning LLM call: %w", err)
+		return SolutionPlan{}, fmt.Errorf("planning LLM call: %w", err)
 	}
 
 	plan, err := parseSolutionPlan(resp.Content)
 	if err != nil {
-		return dto.SolutionPlan{}, fmt.Errorf("planning phase: failed to parse plan: %w", err)
+		return SolutionPlan{}, fmt.Errorf("planning phase: failed to parse plan: %w", err)
 	}
 
 	if err := validatePlan(plan); err != nil {
-		return dto.SolutionPlan{}, fmt.Errorf("planning phase: invalid plan: %w", err)
+		return SolutionPlan{}, fmt.Errorf("planning phase: invalid plan: %w", err)
 	}
 
 	return plan, nil
 }
 
-func parseSolutionPlan(content string) (dto.SolutionPlan, error) {
-	var plan dto.SolutionPlan
+func parseSolutionPlan(content string) (SolutionPlan, error) {
+	var plan SolutionPlan
 	if err := extractJSON(content, &plan); err != nil {
-		return dto.SolutionPlan{}, fmt.Errorf("parse solution plan: %w", err)
+		return SolutionPlan{}, fmt.Errorf("parse solution plan: %w", err)
 	}
 	return plan, nil
 }
 
-func validatePlan(plan dto.SolutionPlan) error {
+func validatePlan(plan SolutionPlan) error {
 	if len(plan.Steps) == 0 {
 		return fmt.Errorf("plan has no steps")
 	}

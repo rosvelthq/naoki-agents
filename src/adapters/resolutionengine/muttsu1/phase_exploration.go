@@ -1,10 +1,9 @@
-package services
+package muttsu1
 
 import (
 	"context"
 	"fmt"
 
-	"naokiagents/core/application/dto"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
 )
@@ -17,7 +16,7 @@ func NewExplorationRunner(agent *AgentRunner, tools ports.ToolProvider, logger p
 	return &ExplorationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
-func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) (dto.ExplorationNotes, error) {
+func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) (ExplorationNotes, error) {
 	r.logger.Info("starting exploration phase")
 
 	systemPrompt := ExplorationSystemPrompt()
@@ -31,7 +30,7 @@ func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) 
 
 	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, r.llmOpts)
 	if err != nil {
-		return dto.ExplorationNotes{}, fmt.Errorf("exploration phase: %w", err)
+		return ExplorationNotes{}, fmt.Errorf("exploration phase: %w", err)
 	}
 
 	notes, err := parseExplorationNotes(result.Content)
@@ -39,7 +38,7 @@ func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) 
 		r.logger.Warn("failed to parse structured exploration notes, using raw output",
 			ports.F("error", err.Error()),
 		)
-		return dto.ExplorationNotes{
+		return ExplorationNotes{
 			Observations: []string{result.Content},
 		}, nil
 	}
@@ -47,10 +46,10 @@ func (r *ExplorationRunner) Run(ctx context.Context, issCtx issue.IssueContext) 
 	return notes, nil
 }
 
-func parseExplorationNotes(content string) (dto.ExplorationNotes, error) {
-	var notes dto.ExplorationNotes
+func parseExplorationNotes(content string) (ExplorationNotes, error) {
+	var notes ExplorationNotes
 	if err := extractJSON(content, &notes); err != nil {
-		return dto.ExplorationNotes{}, fmt.Errorf("parse exploration notes: %w", err)
+		return ExplorationNotes{}, fmt.Errorf("parse exploration notes: %w", err)
 	}
 	return notes, nil
 }

@@ -6,6 +6,7 @@ replace (
 	naokiagents/adapters/issuetracker/notion => ../../adapters/issuetracker/notion
 	naokiagents/adapters/jobqueue/sqlite => ../../adapters/jobqueue/sqlite
 	naokiagents/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
+	naokiagents/adapters/resolutionengine/hatsu1 => ../../adapters/resolutionengine/hatsu1
 	naokiagents/adapters/toolprovider/composite => ../../adapters/toolprovider/composite
 	naokiagents/adapters/toolprovider/mcpbeta => ../../adapters/toolprovider/mcpbeta
 	naokiagents/adapters/toolprovider/platform => ../../adapters/toolprovider/platform
@@ -20,6 +21,7 @@ require (
 	naokiagents/adapters/issuetracker/notion v0.0.0-00010101000000-000000000000
 	naokiagents/adapters/jobqueue/sqlite v0.0.0-00010101000000-000000000000
 	naokiagents/adapters/llmclient/deepseek v0.0.0-00010101000000-000000000000
+	naokiagents/adapters/resolutionengine/hatsu1 v0.0.0-00010101000000-000000000000
 	naokiagents/adapters/toolprovider/composite v0.0.0-00010101000000-000000000000
 	naokiagents/adapters/toolprovider/mcpbeta v0.0.0-00010101000000-000000000000
 	naokiagents/adapters/toolprovider/platform v0.0.0-00010101000000-000000000000

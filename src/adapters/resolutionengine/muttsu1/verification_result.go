@@ -1,4 +1,4 @@
-package dto
+package muttsu1
 
 // VerificationResult is the aggregate outcome of the verification phase.
 type VerificationResult struct {

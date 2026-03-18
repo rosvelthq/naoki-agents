@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"naokiagents/core/application/services"
 	"naokiagents/core/application/usecases"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
@@ -142,21 +141,23 @@ func TestCancelJob(t *testing.T) {
 	}
 }
 
-func TestProcessIssue_FullFlow(t *testing.T) {
-	explorationJSON := `{"relevant_files":["main.go"],"dependencies":[],"affected_parts":["main"],"observations":["found it"]}`
-	synthesisJSON := `{"summary":"bug","root_cause_hypothesis":"err","files_involved":["main.go"],"constraints":[]}`
-	planJSON := `{"steps":[{"order":1,"description":"fix","file":"main.go","action":"modify"}],"files_to_modify":["main.go"],"files_to_create":[],"test_strategy":"test"}`
-	checkPassJSON := `{"passed":true,"reason":"correct"}`
+// mockResolutionEngine implements ports.ResolutionEngine for tests.
+type mockResolutionEngine struct {
+	result ports.ExecutionResult
+	err    error
+}
 
-	llm := testutil.NewMockLLM(
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: explorationJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: synthesisJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: planJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: "done", FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		// Verification — 2 isolated checks (file_modified + test_strategy)
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-		testutil.MockLLMResponse{Resp: ports.LLMResponse{Content: checkPassJSON, FinishReason: ports.FinishStop, Usage: ports.TokenUsage{TotalTokens: 50}}},
-	)
+func (m *mockResolutionEngine) Run(_ context.Context, _ *job.Job, _ issue.IssueContext, _ ports.ToolProvider) (ports.ExecutionResult, error) {
+	return m.result, m.err
+}
+
+func TestProcessIssue_FullFlow(t *testing.T) {
+	engine := &mockResolutionEngine{
+		result: ports.ExecutionResult{
+			Status:     job.StatusCompleted,
+			TokensUsed: 300,
+		},
+	}
 
 	tools := testutil.NewMockToolProvider(nil, nil)
 	jq := testutil.NewMockJobQueue()
@@ -170,9 +171,8 @@ func TestProcessIssue_FullFlow(t *testing.T) {
 	}
 	logger := testutil.NewMockLogger()
 
-	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
-	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger, newTools)
+	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools)
 
 	j := job.New("job-1", "ext-1", 100)
 	_ = j.Start()

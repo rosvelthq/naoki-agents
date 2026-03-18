@@ -1,4 +1,4 @@
-package dto
+package muttsu1
 
 type SolutionPlan struct {
 	Steps         []PlanStep `json:"steps"`

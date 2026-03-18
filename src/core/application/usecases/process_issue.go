@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 
-	"naokiagents/core/application/services"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
 )
 
 type ProcessIssue struct {
-	pipeline  *services.Pipeline
+	engine   ports.ResolutionEngine
 	jobQueue  ports.JobQueue
 	workspace ports.WorkspaceManager
 	tracker   ports.IssueTracker
@@ -21,7 +20,7 @@ type ProcessIssue struct {
 }
 
 func NewProcessIssue(
-	pipeline *services.Pipeline,
+	engine ports.ResolutionEngine,
 	jobQueue ports.JobQueue,
 	workspace ports.WorkspaceManager,
 	tracker ports.IssueTracker,
@@ -29,7 +28,7 @@ func NewProcessIssue(
 	newTools func(root string) (ports.ToolProvider, error),
 ) *ProcessIssue {
 	return &ProcessIssue{
-		pipeline:  pipeline,
+		engine:   engine,
 		jobQueue:  jobQueue,
 		workspace: workspace,
 		tracker:   tracker,
@@ -70,9 +69,9 @@ func (uc *ProcessIssue) Execute(ctx context.Context, j *job.Job) error {
 		RawIssue:  &iss,
 	}
 
-	result, err := uc.pipeline.Run(ctx, j, issCtx, tools)
+	result, err := uc.engine.Run(ctx, j, issCtx, tools)
 	if err != nil {
-		if errors.Is(err, services.ErrIssueReturned) {
+		if errors.Is(err, ports.ErrIssueReturned) {
 			return uc.handleReturn(ctx, j, err)
 		}
 		return uc.handleFailure(ctx, j, fmt.Errorf("pipeline: %w", err))

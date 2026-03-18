@@ -1,10 +1,9 @@
-package services
+package muttsu1
 
 import (
 	"context"
 	"fmt"
 
-	"naokiagents/core/application/dto"
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
 )
@@ -17,7 +16,7 @@ func NewSynthesisRunner(llm ports.LLMClient, logger ports.Logger, config PhaseCo
 	return &SynthesisRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
-func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, notes dto.ExplorationNotes) (dto.ProblemSummary, error) {
+func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, notes ExplorationNotes) (ProblemSummary, error) {
 	r.logger.Info("starting synthesis phase")
 
 	systemPrompt := SynthesisSystemPrompt()
@@ -34,7 +33,7 @@ func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, no
 		{Role: ports.RoleUser, Content: userPrompt},
 	}, nil, r.llmOpts)
 	if err != nil {
-		return dto.ProblemSummary{}, fmt.Errorf("synthesis LLM call: %w", err)
+		return ProblemSummary{}, fmt.Errorf("synthesis LLM call: %w", err)
 	}
 
 	summary, err := parseProblemSummary(resp.Content)
@@ -42,7 +41,7 @@ func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, no
 		r.logger.Warn("failed to parse structured problem summary, using raw output",
 			ports.F("error", err.Error()),
 		)
-		return dto.ProblemSummary{
+		return ProblemSummary{
 			Summary:       resp.Content,
 			FilesInvolved: notes.RelevantFiles,
 		}, nil
@@ -51,10 +50,10 @@ func (r *SynthesisRunner) Run(ctx context.Context, issCtx issue.IssueContext, no
 	return summary, nil
 }
 
-func parseProblemSummary(content string) (dto.ProblemSummary, error) {
-	var summary dto.ProblemSummary
+func parseProblemSummary(content string) (ProblemSummary, error) {
+	var summary ProblemSummary
 	if err := extractJSON(content, &summary); err != nil {
-		return dto.ProblemSummary{}, fmt.Errorf("parse problem summary: %w", err)
+		return ProblemSummary{}, fmt.Errorf("parse problem summary: %w", err)
 	}
 	return summary, nil
 }

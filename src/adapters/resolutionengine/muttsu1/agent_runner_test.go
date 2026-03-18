@@ -1,4 +1,4 @@
-package services_test
+package muttsu1_test
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/core/application/services"
+	"naokiagents/adapters/resolutionengine/muttsu1"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
 )
@@ -22,7 +22,7 @@ func TestAgentRunner_FinalAnswerOnFirstCall(t *testing.T) {
 	tools := newMockToolProvider(nil, nil)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations:  10,
 		MaxToolRetries: 3,
 		LLMTimeout:     10 * time.Second,
@@ -72,7 +72,7 @@ func TestAgentRunner_ToolCallLoop(t *testing.T) {
 	)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations:  10,
 		MaxToolRetries: 3,
 		LLMTimeout:     10 * time.Second,
@@ -115,7 +115,7 @@ func TestAgentRunner_MaxIterationsExceeded(t *testing.T) {
 	tools := newMockToolProvider(nil, nil)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations:  3,
 		MaxToolRetries: 1,
 		LLMTimeout:     10 * time.Second,
@@ -128,7 +128,7 @@ func TestAgentRunner_MaxIterationsExceeded(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for max iterations, got nil")
 	}
-	if err != services.ErrMaxIterations {
+	if err != muttsu1.ErrMaxIterations {
 		t.Errorf("expected ErrMaxIterations, got %v", err)
 	}
 }
@@ -160,7 +160,7 @@ func TestAgentRunner_TokenBudgetGracefulReturn(t *testing.T) {
 	tools := newMockToolProvider(nil, nil)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations:  10,
 		MaxToolRetries: 1,
 		LLMTimeout:     10 * time.Second,
@@ -207,7 +207,7 @@ func TestAgentRunner_SoftBudgetNudge(t *testing.T) {
 	tools := newMockToolProvider(nil, nil)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations:  10,
 		MaxToolRetries: 1,
 		LLMTimeout:     10 * time.Second,
@@ -246,7 +246,7 @@ func TestAgentRunner_MaxIterationsGracefulReturn(t *testing.T) {
 	tools := newMockToolProvider(nil, nil)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations:  3,
 		MaxToolRetries: 1,
 		LLMTimeout:     10 * time.Second,
@@ -276,7 +276,7 @@ func TestAgentRunner_NoToolCallsReturnsImmediately(t *testing.T) {
 	tools := newMockToolProvider(nil, nil)
 	logger := newMockLogger()
 
-	runner := services.NewAgentRunner(llm, tools, logger, services.RunnerConfig{
+	runner := muttsu1.NewAgentRunner(llm, tools, logger, muttsu1.RunnerConfig{
 		MaxIterations: 10,
 		LLMTimeout:    10 * time.Second,
 		PhaseTimeout:  30 * time.Second,

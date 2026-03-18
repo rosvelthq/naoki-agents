@@ -1,16 +1,13 @@
-package services
+package muttsu1
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
 )
-
-var ErrIssueReturned = errors.New("issue should be returned to the author")
 
 // llmReturnPrefix is the string prefix the LLM uses to signal an issue should be returned.
 const llmReturnPrefix = "RETURN:"
@@ -27,7 +24,7 @@ func (r *IngestionRunner) Run(ctx context.Context, iss issue.Issue) (issue.Issue
 	r.logger.Info("starting ingestion phase", ports.F("issue_id", iss.ExternalID))
 
 	if !iss.IsProcessable() {
-		return issue.IssueContext{}, fmt.Errorf("%w: issue %s has missing required fields", ErrIssueReturned, iss.ExternalID)
+		return issue.IssueContext{}, fmt.Errorf("%w: issue %s has missing required fields", ports.ErrIssueReturned, iss.ExternalID)
 	}
 
 	issCtx := issue.IssueContext{
@@ -76,7 +73,7 @@ func (r *IngestionRunner) parseWithLLM(ctx context.Context, iss issue.Issue) (is
 	}
 
 	if strings.HasPrefix(resp.Content, llmReturnPrefix) {
-		return issue.IssueContext{}, fmt.Errorf("%w: %s", ErrIssueReturned, strings.TrimPrefix(resp.Content, llmReturnPrefix))
+		return issue.IssueContext{}, fmt.Errorf("%w: %s", ports.ErrIssueReturned, strings.TrimPrefix(resp.Content, llmReturnPrefix))
 	}
 
 	return issue.IssueContext{

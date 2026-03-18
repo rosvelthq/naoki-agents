@@ -73,15 +73,8 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		PriorityMap:         parsePriorityMap(cfg.Tracker.PriorityMap),
 	})
 
-	// 7. Platform tools
-	platformProvider := platform.New(cfg.Workspace.RepoPath, platform.OSCommandRunner{})
-	if err := platform.RegisterAllTools(platformProvider); err != nil {
-		return nil, fmt.Errorf("register platform tools: %w", err)
-	}
-
-	// 8. MCP tools (optional)
+	// 7. MCP tools (optional, shared across worktrees)
 	var mcpProvider *mcpbeta.Provider
-	var toolProvider ports.ToolProvider
 
 	if len(cfg.Tools.MCP) > 0 {
 		serverConfigs := make(map[string]mcpbeta.ServerConfig, len(cfg.Tools.MCP))
@@ -97,21 +90,27 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		}
 		if len(serverConfigs) > 0 {
 			mcpProvider = mcpbeta.New(serverConfigs)
-			toolProvider = composite.New(platformProvider, mcpProvider)
-		} else {
-			toolProvider = composite.New(platformProvider)
 		}
-	} else {
-		toolProvider = composite.New(platformProvider)
+	}
+
+	// 8. Tool factory: creates workspace-scoped tool providers per worktree
+	newTools := func(root string) (ports.ToolProvider, error) {
+		pp := platform.New(root, platform.OSCommandRunner{})
+		if err := platform.RegisterAllTools(pp); err != nil {
+			return nil, fmt.Errorf("register platform tools: %w", err)
+		}
+		if mcpProvider != nil {
+			return composite.New(pp, mcpProvider), nil
+		}
+		return composite.New(pp), nil
 	}
 
 	// 9. Workspace manager
-	workspace := gitworkspace.New(cfg.Workspace.RepoPath, gitworkspace.OSCommandRunner{})
+	workspace := gitworkspace.New(cfg.Workspace.RepoPath, cfg.Workspace.WorktreeDir, gitworkspace.OSCommandRunner{})
 
 	// 10. Pipeline
 	pipeline := services.NewPipeline(
 		llmClient,
-		toolProvider,
 		workspace,
 		jobQueue,
 		logger,
@@ -121,7 +120,7 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 	)
 
 	// 11. Use cases
-	processIssue := usecases.NewProcessIssue(pipeline, jobQueue, workspace, tracker, logger)
+	processIssue := usecases.NewProcessIssue(pipeline, jobQueue, workspace, tracker, logger, newTools)
 	syncIssues := usecases.NewSyncIssues(tracker, jobQueue, logger)
 
 	// 12. Workers

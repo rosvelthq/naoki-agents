@@ -17,7 +17,6 @@ import (
 // and retry loops when verification fails.
 type Pipeline struct {
 	llm         ports.LLMClient
-	tools       ports.ToolProvider
 	workspace   ports.WorkspaceManager
 	jobQueue    ports.JobQueue
 	logger      ports.Logger
@@ -28,7 +27,6 @@ type Pipeline struct {
 
 func NewPipeline(
 	llm ports.LLMClient,
-	tools ports.ToolProvider,
 	workspace ports.WorkspaceManager,
 	jobQueue ports.JobQueue,
 	logger ports.Logger,
@@ -38,7 +36,6 @@ func NewPipeline(
 ) *Pipeline {
 	return &Pipeline{
 		llm:         llm,
-		tools:       tools,
 		workspace:   workspace,
 		jobQueue:    jobQueue,
 		logger:      logger,
@@ -48,7 +45,7 @@ func NewPipeline(
 	}
 }
 
-func (p *Pipeline) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext) (dto.ExecutionResult, error) {
+func (p *Pipeline) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools ports.ToolProvider) (dto.ExecutionResult, error) {
 	logger := p.logger.WithJob(j.ID)
 
 	result := dto.ExecutionResult{
@@ -94,7 +91,7 @@ func (p *Pipeline) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContex
 			issCtx, phaseErr = p.runIngestion(ctx, phaseLogger, issCtx)
 
 		case job.PhaseExploration:
-			explorationNotes, phaseErr = p.runExploration(ctx, phaseLogger, issCtx)
+			explorationNotes, phaseErr = p.runExploration(ctx, phaseLogger, issCtx, tools)
 
 		case job.PhaseSynthesis:
 			problemSummary, phaseErr = p.runSynthesis(ctx, phaseLogger, issCtx, explorationNotes)
@@ -103,11 +100,11 @@ func (p *Pipeline) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContex
 			solutionPlan, phaseErr = p.runPlanning(ctx, phaseLogger, problemSummary, explorationNotes)
 
 		case job.PhaseImplementation:
-			implSummary, phaseErr = p.runImplementation(ctx, phaseLogger, solutionPlan)
+			implSummary, phaseErr = p.runImplementation(ctx, phaseLogger, solutionPlan, tools)
 
 		case job.PhaseVerification:
 			var vr dto.VerificationResult
-			vr, phaseErr = p.runVerification(ctx, phaseLogger, solutionPlan, implSummary)
+			vr, phaseErr = p.runVerification(ctx, phaseLogger, solutionPlan, implSummary, tools)
 			if phaseErr == nil && !vr.Passed {
 				if j.RetryCount < p.maxRetries {
 					j.RetryCount++
@@ -162,7 +159,7 @@ func (p *Pipeline) runIngestion(ctx context.Context, logger ports.Logger, issCtx
 	return runner.Run(ctx, *issCtx.RawIssue)
 }
 
-func (p *Pipeline) runExploration(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext) (dto.ExplorationNotes, error) {
+func (p *Pipeline) runExploration(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, tools ports.ToolProvider) (dto.ExplorationNotes, error) {
 	cfg := p.configs[job.PhaseExploration]
 	runnerCfg := RunnerConfig{
 		MaxIterations:  cfg.MaxIterations,
@@ -172,8 +169,8 @@ func (p *Pipeline) runExploration(ctx context.Context, logger ports.Logger, issC
 		PhaseTimeout:   cfg.Timeout,
 		TokenBudget:    cfg.TokenBudget,
 	}
-	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
-	runner := NewExplorationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseExploration))
+	agentRunner := NewAgentRunner(p.llm, tools, logger, runnerCfg)
+	runner := NewExplorationRunner(agentRunner, tools, logger, cfg, p.resolveOpts(job.PhaseExploration))
 	return runner.Run(ctx, issCtx)
 }
 
@@ -189,7 +186,7 @@ func (p *Pipeline) runPlanning(ctx context.Context, logger ports.Logger, summary
 	return runner.Run(ctx, summary, notes)
 }
 
-func (p *Pipeline) runImplementation(ctx context.Context, logger ports.Logger, plan dto.SolutionPlan) (string, error) {
+func (p *Pipeline) runImplementation(ctx context.Context, logger ports.Logger, plan dto.SolutionPlan, tools ports.ToolProvider) (string, error) {
 	cfg := p.configs[job.PhaseImplementation]
 	runnerCfg := RunnerConfig{
 		MaxIterations:  cfg.MaxIterations,
@@ -199,14 +196,14 @@ func (p *Pipeline) runImplementation(ctx context.Context, logger ports.Logger, p
 		PhaseTimeout:   cfg.Timeout,
 		TokenBudget:    cfg.TokenBudget,
 	}
-	agentRunner := NewAgentRunner(p.llm, p.tools, logger, runnerCfg)
-	runner := NewImplementationRunner(agentRunner, p.tools, logger, cfg, p.resolveOpts(job.PhaseImplementation))
+	agentRunner := NewAgentRunner(p.llm, tools, logger, runnerCfg)
+	runner := NewImplementationRunner(agentRunner, tools, logger, cfg, p.resolveOpts(job.PhaseImplementation))
 	return runner.Run(ctx, plan)
 }
 
-func (p *Pipeline) runVerification(ctx context.Context, logger ports.Logger, plan dto.SolutionPlan, implSummary string) (dto.VerificationResult, error) {
+func (p *Pipeline) runVerification(ctx context.Context, logger ports.Logger, plan dto.SolutionPlan, implSummary string, tools ports.ToolProvider) (dto.VerificationResult, error) {
 	cfg := p.configs[job.PhaseVerification]
-	runner := NewVerificationRunner(p.llm, p.tools, logger, cfg, p.resolveOpts(job.PhaseVerification))
+	runner := NewVerificationRunner(p.llm, tools, logger, cfg, p.resolveOpts(job.PhaseVerification))
 	return runner.Run(ctx, plan, implSummary)
 }
 

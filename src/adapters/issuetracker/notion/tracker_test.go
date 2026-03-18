@@ -62,7 +62,7 @@ func TestFetchAssignedIssues(t *testing.T) {
 		}
 
 		json.NewEncoder(w).Encode(notion.QueryResult{
-			Results: []notion.Page{testPage("page-1", "Fix bug", "Backlog", "High")},
+			Results: []notion.Page{testPage("page-1", "Fix bug", "To Do", "High")},
 			HasMore: false,
 		})
 	}))
@@ -76,7 +76,7 @@ func TestFetchAssignedIssues(t *testing.T) {
 		t.Fatalf("FetchAssignedIssues: %v", err)
 	}
 
-	// 2 processable statuses × 1 page each, but same page deduped.
+	// 1 processable status × 1 page.
 	if len(issues) < 1 {
 		t.Fatal("expected at least 1 issue")
 	}

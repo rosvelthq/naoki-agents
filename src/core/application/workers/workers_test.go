@@ -121,8 +121,10 @@ func TestIssueWorker_ProcessesJobs(t *testing.T) {
 	ws := testutil.NewMockWorkspaceManager()
 	logger := testutil.NewMockLogger()
 
-	pipeline := services.NewPipeline(llm, testutil.NewMockToolProvider(nil, nil), ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
-	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
+	tools := testutil.NewMockToolProvider(nil, nil)
+	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
+	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger, newTools)
 
 	worker := workers.NewIssueWorker(jq, processIssue, logger, 2)
 	ctx := context.Background()
@@ -164,8 +166,10 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 	ws := testutil.NewMockWorkspaceManager()
 	logger := testutil.NewMockLogger()
 
-	pipeline := services.NewPipeline(llm, testutil.NewMockToolProvider(nil, nil), ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
-	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
+	tools := testutil.NewMockToolProvider(nil, nil)
+	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
+	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger, newTools)
 
 	concurrencyLimit := 2
 	worker := workers.NewIssueWorker(jq, processIssue, logger, concurrencyLimit)

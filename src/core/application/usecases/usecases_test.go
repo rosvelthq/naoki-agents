@@ -170,8 +170,9 @@ func TestProcessIssue_FullFlow(t *testing.T) {
 	}
 	logger := testutil.NewMockLogger()
 
-	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
-	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger)
+	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
+	processIssue := usecases.NewProcessIssue(pipeline, jq, ws, tracker, logger, newTools)
 
 	j := job.New("job-1", "ext-1", 100)
 	_ = j.Start()

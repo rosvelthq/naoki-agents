@@ -40,7 +40,7 @@ func (m *mockRunner) Run(_ context.Context, dir string, name string, args ...str
 
 func TestCreateWorktree(t *testing.T) {
 	runner := newMockRunner()
-	mgr := New("/repo", runner)
+	mgr := New("/repo", ".worktrees", runner)
 
 	path, err := mgr.CreateWorktree(context.Background(), "ISSUE-1", "naoki/issue-1")
 	if err != nil {
@@ -68,9 +68,23 @@ func TestCreateWorktree(t *testing.T) {
 	}
 }
 
+func TestCreateWorktreeAbsoluteDir(t *testing.T) {
+	runner := newMockRunner()
+	mgr := New("/repo", "/tmp/worktrees", runner)
+
+	path, err := mgr.CreateWorktree(context.Background(), "ISSUE-1", "naoki/issue-1")
+	if err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+
+	if path != "/tmp/worktrees/ISSUE-1" {
+		t.Errorf("path = %q, want /tmp/worktrees/ISSUE-1", path)
+	}
+}
+
 func TestCleanupWorktree(t *testing.T) {
 	runner := newMockRunner()
-	mgr := New("/repo", runner)
+	mgr := New("/repo", ".worktrees", runner)
 
 	if err := mgr.CleanupWorktree(context.Background(), "ISSUE-1"); err != nil {
 		t.Fatalf("cleanup: %v", err)
@@ -85,7 +99,7 @@ func TestCleanupWorktree(t *testing.T) {
 
 func TestCommitChanges(t *testing.T) {
 	runner := newMockRunner()
-	mgr := New("/repo", runner)
+	mgr := New("/repo", ".worktrees", runner)
 
 	if err := mgr.CommitChanges(context.Background(), "/repo/.worktrees/ISSUE-1", "fix: something"); err != nil {
 		t.Fatalf("commit: %v", err)
@@ -114,7 +128,7 @@ func TestCommitChanges(t *testing.T) {
 func TestCommitChangesEmptyCommit(t *testing.T) {
 	runner := newMockRunner()
 	runner.errors["git commit -m no changes"] = fmt.Errorf("nothing to commit")
-	mgr := New("/repo", runner)
+	mgr := New("/repo", ".worktrees", runner)
 
 	err := mgr.CommitChanges(context.Background(), "/repo/.worktrees/ISSUE-1", "no changes")
 	if err != nil {
@@ -152,7 +166,7 @@ func TestGeneratePRBodyEmpty(t *testing.T) {
 func TestCreatePR(t *testing.T) {
 	runner := newMockRunner()
 	runner.results["gh pr create --title Fix bug --body Fixes the bug"] = "https://github.com/org/repo/pull/42"
-	mgr := New("/repo", runner)
+	mgr := New("/repo", ".worktrees", runner)
 
 	url, err := mgr.CreatePR(context.Background(), "/repo/.worktrees/ISSUE-1", "Fix bug", "Fixes the bug")
 	if err != nil {

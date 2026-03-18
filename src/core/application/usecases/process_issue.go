@@ -17,6 +17,7 @@ type ProcessIssue struct {
 	workspace ports.WorkspaceManager
 	tracker   ports.IssueTracker
 	logger    ports.Logger
+	newTools  func(root string) (ports.ToolProvider, error)
 }
 
 func NewProcessIssue(
@@ -25,6 +26,7 @@ func NewProcessIssue(
 	workspace ports.WorkspaceManager,
 	tracker ports.IssueTracker,
 	logger ports.Logger,
+	newTools func(root string) (ports.ToolProvider, error),
 ) *ProcessIssue {
 	return &ProcessIssue{
 		pipeline:  pipeline,
@@ -32,6 +34,7 @@ func NewProcessIssue(
 		workspace: workspace,
 		tracker:   tracker,
 		logger:    logger,
+		newTools:  newTools,
 	}
 }
 
@@ -56,13 +59,18 @@ func (uc *ProcessIssue) Execute(ctx context.Context, j *job.Job) error {
 		}
 	}()
 
+	tools, err := uc.newTools(workspacePath)
+	if err != nil {
+		return uc.handleFailure(ctx, j, fmt.Errorf("create tools for worktree: %w", err))
+	}
+
 	issCtx := issue.IssueContext{
 		Objective: iss.Title,
 		Context:   iss.Description,
 		RawIssue:  &iss,
 	}
 
-	result, err := uc.pipeline.Run(ctx, j, issCtx)
+	result, err := uc.pipeline.Run(ctx, j, issCtx, tools)
 	if err != nil {
 		if errors.Is(err, services.ErrIssueReturned) {
 			return uc.handleReturn(ctx, j, err)

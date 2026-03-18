@@ -30,11 +30,9 @@ tracker:
   title_property: "Name"
   due_date_property: "Due Date"
   processable_statuses:
-    - "Backlog"
     - "To Do"
   agent_assignee_value: ""
   status_map:
-    "Backlog": "backlog"
     "To Do": "todo"
     "In Progress": "in_progress"
     "Done": "done"
@@ -50,6 +48,7 @@ tools:
 
 workspace:
   repo_path: ""
+  worktree_dir: ".worktrees"  # Relative to repo_path, or an absolute path
 
 logging:
   level: "info"

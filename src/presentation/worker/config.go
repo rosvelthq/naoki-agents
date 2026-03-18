@@ -66,7 +66,8 @@ type MCPServerConfig struct {
 }
 
 type WorkspaceSettings struct {
-	RepoPath string `yaml:"repo_path"`
+	RepoPath    string `yaml:"repo_path"`
+	WorktreeDir string `yaml:"worktree_dir"`
 }
 
 type LoggingConfig struct {
@@ -105,6 +106,10 @@ func setDefaults(cfg *Config) {
 		cfg.LLM.MaxRetries = 3
 	}
 
+	if cfg.Workspace.WorktreeDir == "" {
+		cfg.Workspace.WorktreeDir = ".worktrees"
+	}
+
 	if cfg.Queue.DBPath == "" {
 		cfg.Queue.DBPath = "./naoki.db"
 	}
@@ -128,11 +133,10 @@ func setDefaults(cfg *Config) {
 		cfg.Tracker.DueDateProperty = "Due Date"
 	}
 	if cfg.Tracker.ProcessableStatuses == nil {
-		cfg.Tracker.ProcessableStatuses = []string{"Backlog", "To Do"}
+		cfg.Tracker.ProcessableStatuses = []string{"To Do"}
 	}
 	if cfg.Tracker.StatusMap == nil {
 		cfg.Tracker.StatusMap = map[string]string{
-			"Backlog":     "backlog",
 			"To Do":       "todo",
 			"In Progress": "in_progress",
 			"Done":        "done",

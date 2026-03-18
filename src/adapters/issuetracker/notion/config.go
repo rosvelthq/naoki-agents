@@ -26,9 +26,8 @@ func DefaultConfig() Config {
 		TitleProperty:       "Name",
 		DescriptionProperty: "Description",
 		DueDateProperty:     "Due Date",
-		ProcessableStatuses: []string{"Backlog", "To Do"},
+		ProcessableStatuses: []string{"To Do"},
 		StatusMap: map[string]issue.Status{
-			"Backlog":     issue.StatusBacklog,
 			"To Do":       issue.StatusTodo,
 			"In Progress": issue.StatusInProgress,
 			"Done":        issue.StatusDone,

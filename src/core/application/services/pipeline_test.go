@@ -69,7 +69,7 @@ func TestPipeline_FullRun(t *testing.T) {
 	logger := newMockLogger()
 
 	pipeline := services.NewPipeline(
-		llm, tools, ws, jq, logger,
+		llm, ws, jq, logger,
 		services.DefaultPhaseConfigs(),
 		nil,
 		3,
@@ -92,7 +92,7 @@ func TestPipeline_FullRun(t *testing.T) {
 		RawIssue:  &iss,
 	}
 
-	result, err := pipeline.Run(context.Background(), j, issCtx)
+	result, err := pipeline.Run(context.Background(), j, issCtx, tools)
 	if err != nil {
 		t.Fatalf("pipeline run failed: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 
 	j := job.New("retry-job", "issue-456", 100)
 	_ = j.Start()
@@ -159,7 +159,7 @@ func TestPipeline_VerificationRetry(t *testing.T) {
 	iss := issue.Issue{ExternalID: "issue-456", Title: "Bug", Description: "Short", Assignee: "agent"}
 	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
 
-	result, err := pipeline.Run(context.Background(), j, issCtx)
+	result, err := pipeline.Run(context.Background(), j, issCtx, tools)
 	if err != nil {
 		t.Fatalf("pipeline run failed: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 	ws := newMockWorkspaceManager()
 	logger := newMockLogger()
 
-	pipeline := services.NewPipeline(llm, tools, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
+	pipeline := services.NewPipeline(llm, ws, jq, logger, services.DefaultPhaseConfigs(), nil, 3)
 
 	j := job.New("resume-job", "issue-789", 100)
 	_ = j.Start()
@@ -209,7 +209,7 @@ func TestPipeline_ResumeFromCheckpoint(t *testing.T) {
 	iss := issue.Issue{ExternalID: "issue-789", Title: "Feat", Description: "Short", Assignee: "agent"}
 	issCtx := issue.IssueContext{Objective: iss.Title, Context: iss.Description, RawIssue: &iss}
 
-	result, err := pipeline.Run(context.Background(), j, issCtx)
+	result, err := pipeline.Run(context.Background(), j, issCtx, tools)
 	if err != nil {
 		t.Fatalf("pipeline run failed: %v", err)
 	}

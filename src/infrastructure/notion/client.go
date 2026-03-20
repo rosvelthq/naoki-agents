@@ -181,6 +181,11 @@ func (c *Client) GetPagePropertyRaw(ctx context.Context, pageID, propertyID stri
 	return io.ReadAll(httpResp.Body)
 }
 
+// UpdatePage updates properties of a page.
+func (c *Client) UpdatePage(ctx context.Context, pageID string, req UpdatePageRequest) error {
+	return c.doRequest(ctx, http.MethodPatch, "/v1/pages/"+pageID, req, nil)
+}
+
 // CreateComment creates a comment on a page.
 func (c *Client) CreateComment(ctx context.Context, pageID string, richText []RichText) error {
 	req := CreateCommentRequest{

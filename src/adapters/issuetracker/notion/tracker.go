@@ -2,6 +2,7 @@ package notion
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
@@ -120,6 +121,20 @@ func (t *Tracker) fetchDescriptionFromProperty(ctx context.Context, page notion.
 		return ""
 	}
 	return propertyItemListToPlain(resp)
+}
+
+func (t *Tracker) UpdateStatus(ctx context.Context, externalID string, status issue.Status) error {
+	notionStatus, ok := t.cfg.ReverseStatusMap[status]
+	if !ok {
+		return fmt.Errorf("no Notion status mapping for %q", status)
+	}
+	return t.client.UpdatePage(ctx, externalID, notion.UpdatePageRequest{
+		Properties: map[string]notion.Property{
+			t.cfg.StatusProperty: {
+				Status: &notion.SelectOption{Name: notionStatus},
+			},
+		},
+	})
 }
 
 func (t *Tracker) AddComment(ctx context.Context, externalID string, comment string) error {

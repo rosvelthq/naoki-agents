@@ -42,6 +42,10 @@ func (uc *ProcessIssue) Execute(ctx context.Context, j *job.Job) error {
 
 	logger.Info("processing issue", ports.F("issue_id", j.IssueID))
 
+	if err := uc.tracker.UpdateStatus(ctx, j.IssueID, issue.StatusInProgress); err != nil {
+		logger.Error("failed to update issue status to in_progress", ports.F("error", err.Error()))
+	}
+
 	iss, err := uc.tracker.GetIssue(ctx, j.IssueID)
 	if err != nil {
 		return uc.handleFailure(ctx, j, fmt.Errorf("fetch issue: %w", err))
@@ -90,6 +94,10 @@ func (uc *ProcessIssue) Execute(ctx context.Context, j *job.Job) error {
 
 		if completeErr := j.Complete(); completeErr != nil {
 			return fmt.Errorf("mark job completed: %w", completeErr)
+		}
+
+		if statusErr := uc.tracker.UpdateStatus(ctx, j.IssueID, issue.StatusDone); statusErr != nil {
+			logger.Error("failed to update issue status to done", ports.F("error", statusErr.Error()))
 		}
 	}
 

@@ -209,6 +209,7 @@ type MockIssueTracker struct {
 	Issues   map[string]issue.Issue
 	Comments map[string][]string
 	Changed  map[string]bool
+	Statuses map[string]issue.Status
 }
 
 func NewMockIssueTracker() *MockIssueTracker {
@@ -216,6 +217,7 @@ func NewMockIssueTracker() *MockIssueTracker {
 		Issues:   make(map[string]issue.Issue),
 		Comments: make(map[string][]string),
 		Changed:  make(map[string]bool),
+		Statuses: make(map[string]issue.Status),
 	}
 }
 
@@ -233,6 +235,11 @@ func (t *MockIssueTracker) GetIssue(_ context.Context, externalID string) (issue
 		return issue.Issue{}, nil
 	}
 	return iss, nil
+}
+
+func (t *MockIssueTracker) UpdateStatus(_ context.Context, externalID string, status issue.Status) error {
+	t.Statuses[externalID] = status
+	return nil
 }
 
 func (t *MockIssueTracker) AddComment(_ context.Context, externalID string, comment string) error {

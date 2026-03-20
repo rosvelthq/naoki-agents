@@ -272,6 +272,10 @@ func (t *mockIssueTracker) GetIssue(_ context.Context, externalID string) (issue
 	return iss, nil
 }
 
+func (t *mockIssueTracker) UpdateStatus(_ context.Context, _ string, _ issue.Status) error {
+	return nil
+}
+
 func (t *mockIssueTracker) AddComment(_ context.Context, externalID string, comment string) error {
 	t.comments[externalID] = append(t.comments[externalID], comment)
 	return nil

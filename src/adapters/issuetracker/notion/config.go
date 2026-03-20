@@ -14,6 +14,7 @@ type Config struct {
 	ProcessableStatuses []string
 	AgentAssigneeValue  string
 	StatusMap           map[string]issue.Status
+	ReverseStatusMap    map[issue.Status]string
 	PriorityMap         map[string]issue.Priority
 }
 
@@ -32,6 +33,12 @@ func DefaultConfig() Config {
 			"In Progress": issue.StatusInProgress,
 			"Done":        issue.StatusDone,
 			"Cancelled":   issue.StatusCancelled,
+		},
+		ReverseStatusMap: map[issue.Status]string{
+			issue.StatusTodo:       "To Do",
+			issue.StatusInProgress: "In Progress",
+			issue.StatusDone:       "Done",
+			issue.StatusCancelled:  "Cancelled",
 		},
 		PriorityMap: map[string]issue.Priority{
 			"Low":    issue.PriorityLow,

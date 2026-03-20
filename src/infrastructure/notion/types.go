@@ -40,8 +40,8 @@ type Person struct {
 
 // Property represents a Notion page property (union type).
 type Property struct {
-	ID       string         `json:"id"`
-	Type     string         `json:"type"`
+	ID       string         `json:"id,omitempty"`
+	Type     string         `json:"type,omitempty"`
 	Title    []RichText     `json:"title,omitempty"`
 	RichText []RichText     `json:"rich_text,omitempty"`
 	Select   *SelectOption  `json:"select,omitempty"`
@@ -185,6 +185,11 @@ type CreateCommentRequest struct {
 // CommentParent identifies the page a comment belongs to.
 type CommentParent struct {
 	PageID string `json:"page_id"`
+}
+
+// UpdatePageRequest is the body for PATCH /v1/pages/{id}.
+type UpdatePageRequest struct {
+	Properties map[string]Property `json:"properties"`
 }
 
 // APIError represents an error response from the Notion API.

@@ -52,6 +52,7 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 	})
 
 	// 5. Issue tracker
+	statusMap := parseStatusMap(cfg.Tracker.StatusMap)
 	tracker := notiontracker.NewTracker(notionClient, notiontracker.Config{
 		DatabaseID:           cfg.Tracker.DatabaseID,
 		AssigneeProperty:     cfg.Tracker.AssigneeProperty,
@@ -62,7 +63,8 @@ func Wire(cfg Config, logger ports.Logger) (*App, error) {
 		DueDateProperty:     cfg.Tracker.DueDateProperty,
 		ProcessableStatuses: cfg.Tracker.ProcessableStatuses,
 		AgentAssigneeValue:  cfg.Tracker.AgentAssigneeValue,
-		StatusMap:           parseStatusMap(cfg.Tracker.StatusMap),
+		StatusMap:           statusMap,
+		ReverseStatusMap:    reverseStatusMap(statusMap),
 		PriorityMap:         parsePriorityMap(cfg.Tracker.PriorityMap),
 	})
 
@@ -131,6 +133,14 @@ func parseStatusMap(m map[string]string) map[string]issue.Status {
 	result := make(map[string]issue.Status, len(m))
 	for k, v := range m {
 		result[k] = issue.Status(v)
+	}
+	return result
+}
+
+func reverseStatusMap(m map[string]issue.Status) map[issue.Status]string {
+	result := make(map[issue.Status]string, len(m))
+	for k, v := range m {
+		result[v] = k
 	}
 	return result
 }

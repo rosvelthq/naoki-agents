@@ -133,7 +133,11 @@ All configuration is read exclusively by the presentation layer and injected int
 
 This project is in the **MVP design phase**. The architecture and domain model are documented; implementation has not started yet.
 
-See the [detailed design docs](./docs/README.md) for the full specification.
+Design and port documentation live under [`docs/`](./docs/).
+
+## Contributing
+
+Contributions must follow the Git rules in **[CONTRIBUTING.md](./CONTRIBUTING.md)** (branches, commits, pull requests). **AI-assisted work:** read **[AGENTS.md](./AGENTS.md)** first; **[CLAUDE.md](./CLAUDE.md)** points Claude / Claude Code at the same expectations.
 
 ## License
 

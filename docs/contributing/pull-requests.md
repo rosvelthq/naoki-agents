@@ -1,15 +1,17 @@
 # Pull requests
 
+Treat this page as required reading before you open a PR. It ties together [branches](./branches.md) and [commits](./commits.md).
+
 ## Before opening
 
-1. Branch from latest `main` and follow [branch naming](./branches.md).
-2. Commits follow [commit conventions](./commits.md).
-3. Code builds and tests pass locally.
-4. No unrelated changes — one PR = one logical change (feature, fix, or refactor).
+1. Branch from the latest `main` and follow [branch naming](./branches.md).
+2. Commits follow [commit conventions](./commits.md), including **PR number `(#N)` in the subject** once the PR number is known (see below).
+3. The project builds and tests pass locally (or you note known gaps explicitly in the description).
+4. **One PR = one logical change** — no unrelated refactors, no drive-by formatting sweeps mixed with feature work.
 
 ## Title
 
-Use the same style as commit subjects:
+Match commit subject style:
 
 ```
 <type>: <short description>
@@ -17,32 +19,41 @@ Use the same style as commit subjects:
 
 Examples: `feat: GitHub issue sync`, `fix: LLM timeout retries`, `docs: add contributing rules`.
 
-Optionally include issue ID: `feat: GitHub issue sync (#12)`.
+After the PR is created, **update the title** to include the PR number in parentheses after the type, same rule as [commit messages](./commits.md):
+
+```
+<type>(#<pr-number>): <short description>
+```
+
+Example: `fix(#132): LLM timeout retries` — here **132 must be this PR’s number**, not an issue number.
+
+Do not put issue-only references in the `(#…)` segment; link issues in the description or commit body (`Fixes #…`).
 
 ## Description
 
-Include:
+Include all of the following unless truly not applicable:
 
-1. **What** — brief summary of the change.
-2. **Why** — reason or context (e.g. “Fixes #123” or “Part of sync work”).
-3. **How** — high-level approach if it’s not obvious from the diff.
-4. **Checklist** (optional but useful):
-   - [ ] Tests added/updated
-   - [ ] Docs updated if needed
-   - [ ] No breaking changes (or they’re called out)
+1. **What** — short summary of the change.
+2. **Why** — motivation or context (link issues with `Fixes #123` / `Related to #…` as appropriate).
+3. **How** — approach at a high level if the diff is not self-explanatory.
+4. **Checklist** (use when it helps reviewers):
+   - [ ] Tests added or updated
+   - [ ] Docs updated if behavior or configuration changed
+   - [ ] Breaking changes called out (or confirm none)
 
 ## Review
 
-- Address review comments with new commits on the same branch (no force-push of shared branches unless agreed).
-- Keep the PR small; split large work into several PRs when possible.
+- Push additional commits on the same branch to address feedback; avoid rewriting published history unless the team agrees.
+- Keep the PR small; split work into multiple PRs when reviews would otherwise be huge.
 
 ## Merge
 
-- Prefer **squash merge** for a clean `main` history, unless the team prefers merge commits.
+- Prefer **squash merge** for a linear `main` history unless the team standard says otherwise.
+- The squashed commit message **must** follow [commit messages](./commits.md): include `(#N)` with **this PR’s number** in the subject.
 - Delete the branch after merge.
 
 ## What not to do
 
-- Don’t open a PR with failing CI or known broken state.
-- Don’t mix unrelated refactors or style fixes in a feature PR; use a separate PR.
-- Don’t force-push after review has started unless the team is fine with it.
+- Do not open a PR with failing CI or a known broken state without stating that in the description and why.
+- Do not mix unrelated refactors or style-only churn with functional changes; use a separate PR.
+- Do not force-push after review has started unless reviewers expect it.

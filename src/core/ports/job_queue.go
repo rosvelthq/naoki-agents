@@ -13,6 +13,10 @@ type JobQueue interface {
 	Update(ctx context.Context, j *job.Job) error
 	GetByID(ctx context.Context, id string) (*job.Job, error)
 	GetByIssueID(ctx context.Context, issueID string) (*job.Job, error)
+	GetByIssueIDAndProject(ctx context.Context, issueID, projectID string) (*job.Job, error)
+	ListByIssueID(ctx context.Context, issueID string) ([]*job.Job, error)
 	ListActive(ctx context.Context) ([]*job.Job, error)
-	ReclaimStale(ctx context.Context, threshold time.Duration) (int, error)
+	ListSubJobs(ctx context.Context, parentJobID string) ([]*job.Job, error)
+	ReclaimStale(ctx context.Context, threshold time.Duration) ([]string, error)
+	Heartbeat(ctx context.Context, jobID string) error
 }

@@ -57,9 +57,8 @@ func parseSolutionPlan(content string) (SolutionPlan, error) {
 }
 
 func validatePlan(plan SolutionPlan) error {
-	if len(plan.Steps) == 0 {
-		return fmt.Errorf("plan has no steps")
-	}
+	// An empty plan is valid — it means "nothing to do" (e.g., work already complete).
+	// The engine handles this by short-circuiting to completion.
 	for i, step := range plan.Steps {
 		if step.Description == "" {
 			return fmt.Errorf("step %d has no description", i)

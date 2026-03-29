@@ -12,6 +12,24 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// seedParentRows creates the minimum parent data (account, project, isstracker, issues)
+// so that job foreign keys are satisfied.
+func seedParentRows(t *testing.T, db *sql.DB, issueIDs ...string) {
+	t.Helper()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+
+	// Account
+	db.Exec(`INSERT INTO accounts (id, name, email, created_at, updated_at) VALUES ('acct-1', 'test', 'test@test.com', ?, ?)`, now, now)
+	// Project
+	db.Exec(`INSERT INTO projects (id, account_id, name, base_branch, created_at, updated_at) VALUES ('proj-1', 'acct-1', 'test-project', 'main', ?, ?)`, now, now)
+	// Issue tracker
+	db.Exec(`INSERT INTO isstrackers (id, project_id, adapter, dashboard_id, created_at, updated_at) VALUES ('tracker-1', 'proj-1', 'notion', 'db-1', ?, ?)`, now, now)
+	// Issues
+	for _, id := range issueIDs {
+		db.Exec(`INSERT INTO issues (id, isstracker_id, external_id, title, status, synced_at, created_at, updated_at) VALUES (?, 'tracker-1', ?, 'Test Issue', 'todo', ?, ?, ?)`, id, id, now, now, now)
+	}
+}
+
 func setupTestDB(t *testing.T) *Repository {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
@@ -29,11 +47,16 @@ func setupTestDB(t *testing.T) *Repository {
 	return New(db)
 }
 
+func newTestJob(id, issueID string, priority int) *job.Job {
+	return job.NewWithProject(id, issueID, "proj-1", priority)
+}
+
 func TestEnqueueAndGetByID(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	j := job.New("job-1", "issue-1", 5)
+	j := newTestJob("job-1", "issue-1", 5)
 	if err := repo.Enqueue(ctx, j); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
@@ -54,15 +77,18 @@ func TestEnqueueAndGetByID(t *testing.T) {
 	if got.Status != job.StatusPending {
 		t.Errorf("status = %q, want %q", got.Status, job.StatusPending)
 	}
+	if got.ProjectID != "proj-1" {
+		t.Errorf("project_id = %q, want %q", got.ProjectID, "proj-1")
+	}
 }
 
 func TestDequeuePriorityOrdering(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1", "issue-2")
 
-	// Enqueue low priority first, high priority second.
-	low := job.New("job-low", "issue-1", 1)
-	high := job.New("job-high", "issue-2", 10)
+	low := newTestJob("job-low", "issue-1", 1)
+	high := newTestJob("job-high", "issue-2", 10)
 
 	repo.Enqueue(ctx, low)
 	repo.Enqueue(ctx, high)
@@ -95,8 +121,9 @@ func TestDequeueEmptyQueue(t *testing.T) {
 func TestDequeueAtomicClaim(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
 
 	first, _ := repo.Dequeue(ctx)
 	second, _ := repo.Dequeue(ctx)
@@ -112,8 +139,9 @@ func TestDequeueAtomicClaim(t *testing.T) {
 func TestUpdateWithCheckpoint(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	j := job.New("job-1", "issue-1", 5)
+	j := newTestJob("job-1", "issue-1", 5)
 	repo.Enqueue(ctx, j)
 
 	j.Status = job.StatusRunning
@@ -149,8 +177,9 @@ func TestUpdateWithCheckpoint(t *testing.T) {
 func TestGetByIssueIDActiveOnly(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	j := job.New("job-1", "issue-1", 5)
+	j := newTestJob("job-1", "issue-1", 5)
 	repo.Enqueue(ctx, j)
 
 	got, _ := repo.GetByIssueID(ctx, "issue-1")
@@ -176,9 +205,10 @@ func TestGetByIssueIDActiveOnly(t *testing.T) {
 func TestListActive(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1", "issue-2")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
-	repo.Enqueue(ctx, job.New("job-2", "issue-2", 3))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
+	repo.Enqueue(ctx, newTestJob("job-2", "issue-2", 3))
 
 	// Complete job-1.
 	j1, _ := repo.GetByID(ctx, "job-1")
@@ -202,27 +232,54 @@ func TestListActive(t *testing.T) {
 func TestDuplicateActiveIssueConstraint(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
-	err := repo.Enqueue(ctx, job.New("job-2", "issue-1", 3))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
+	err := repo.Enqueue(ctx, newTestJob("job-2", "issue-1", 3))
 	if err == nil {
 		t.Error("expected error for duplicate active issue")
+	}
+}
+
+func TestListByIssueID(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
+
+	// Enqueue, complete, then enqueue again (N jobs per issue)
+	j1 := newTestJob("job-1", "issue-1", 5)
+	repo.Enqueue(ctx, j1)
+	j1.Status = job.StatusCompleted
+	now := time.Now()
+	j1.CompletedAt = &now
+	repo.Update(ctx, j1)
+
+	j2 := newTestJob("job-2", "issue-1", 3)
+	repo.Enqueue(ctx, j2)
+
+	jobs, err := repo.ListByIssueID(ctx, "issue-1")
+	if err != nil {
+		t.Fatalf("list by issue: %v", err)
+	}
+	if len(jobs) != 2 {
+		t.Fatalf("expected 2 jobs, got %d", len(jobs))
 	}
 }
 
 func TestHeartbeat(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
 	repo.Dequeue(ctx)
 
-	if err := repo.Heartbeat(ctx, "job-1", "worker-1"); err != nil {
+	if err := repo.Heartbeat(ctx, "job-1"); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 
 	// Heartbeat on non-running job should fail.
-	if err := repo.Heartbeat(ctx, "nonexistent", "worker-1"); err == nil {
+	if err := repo.Heartbeat(ctx, "nonexistent"); err == nil {
 		t.Error("expected error for non-running job heartbeat")
 	}
 }
@@ -230,20 +287,24 @@ func TestHeartbeat(t *testing.T) {
 func TestReclaimStale(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
 	repo.Dequeue(ctx)
 
 	// Set locked_at to the past using the same format as datetime('now').
 	past := time.Now().UTC().Add(-1 * time.Hour).Format("2006-01-02 15:04:05")
 	repo.db.ExecContext(ctx, "UPDATE jobs SET locked_by = 'w1', locked_at = ? WHERE id = 'job-1'", past)
 
-	n, err := repo.ReclaimStale(ctx, 30*time.Minute)
+	ids, err := repo.ReclaimStale(ctx, 30*time.Minute)
 	if err != nil {
 		t.Fatalf("reclaim: %v", err)
 	}
-	if n != 1 {
-		t.Errorf("reclaimed %d, want 1", n)
+	if len(ids) != 1 {
+		t.Errorf("reclaimed %d, want 1", len(ids))
+	}
+	if len(ids) > 0 && ids[0] != "job-1" {
+		t.Errorf("reclaimed ID = %q, want job-1", ids[0])
 	}
 
 	got, _ := repo.GetByID(ctx, "job-1")
@@ -255,8 +316,9 @@ func TestReclaimStale(t *testing.T) {
 func TestCheckpointUpsert(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
 
 	cp := job.Checkpoint{
 		Phase:        job.PhaseIngestion,
@@ -281,8 +343,9 @@ func TestCheckpointUpsert(t *testing.T) {
 func TestLoadLatestCheckpoint(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
 
-	repo.Enqueue(ctx, job.New("job-1", "issue-1", 5))
+	repo.Enqueue(ctx, newTestJob("job-1", "issue-1", 5))
 
 	t1 := time.Now().UTC()
 	repo.SaveCheckpoint(ctx, "job-1", job.Checkpoint{

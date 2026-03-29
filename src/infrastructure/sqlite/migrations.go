@@ -14,39 +14,242 @@ var migrations = []migration{
 	{
 		version: 1,
 		sql: `
+CREATE TABLE accounts (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    base_branch TEXT NOT NULL DEFAULT 'main',
+    account_id TEXT NOT NULL REFERENCES accounts(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE repositories (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    local_path TEXT NOT NULL,
+    remote TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE isstrackers (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    adapter TEXT NOT NULL,
+    dashboard_id TEXT NOT NULL,
+    agent_assignee_value TEXT,
+    processable_statuses TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (project_id, adapter, dashboard_id)
+);
+
+CREATE TABLE directives (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (
+        kind IN ('COMMAND', 'CONVENTION', 'RULE', 'WORKFLOW', 'GUIDE')
+    ),
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    apply_rules TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (project_id, kind, name)
+);
+
+CREATE TABLE issues (
+    id TEXT PRIMARY KEY,
+    isstracker_id TEXT NOT NULL REFERENCES isstrackers(id) ON DELETE CASCADE,
+    external_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 1,
+    assignee TEXT NOT NULL DEFAULT '',
+    due_date TEXT,
+    labels TEXT NOT NULL DEFAULT '[]',
+    comments TEXT NOT NULL DEFAULT '[]',
+    external_updated_at TEXT,
+    synced_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (isstracker_id, external_id)
+);
+CREATE INDEX idx_issues_tracker ON issues(isstracker_id);
+CREATE INDEX idx_issues_status ON issues(isstracker_id, status);
+
+CREATE TABLE isstracker_schemas (
+    id TEXT PRIMARY KEY,
+    isstracker_id TEXT NOT NULL REFERENCES isstrackers(id) ON DELETE CASCADE,
+    raw_schema TEXT NOT NULL,
+    discovered_at TEXT NOT NULL,
+    UNIQUE (isstracker_id)
+);
+
+CREATE TABLE isstracker_field_mappings (
+    id TEXT PRIMARY KEY,
+    isstracker_id TEXT NOT NULL REFERENCES isstrackers(id) ON DELETE CASCADE,
+    internal_field TEXT NOT NULL CHECK (
+        internal_field IN (
+            'title', 'description', 'status', 'priority',
+            'due_date', 'assignee', 'comments', 'external_id'
+        )
+    ),
+    external_field_key TEXT NOT NULL,
+    external_field_path TEXT NOT NULL,
+    external_field_type TEXT NOT NULL CHECK (
+        external_field_type IN (
+            'string', 'number', 'date', 'datetime', 'boolean',
+            'enum', 'array', 'object', 'rich_text', 'people', 'url'
+        )
+    ),
+    transform TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (isstracker_id, internal_field)
+);
+
+CREATE TABLE isstracker_value_mappings (
+    id TEXT PRIMARY KEY,
+    field_mapping_id TEXT NOT NULL REFERENCES isstracker_field_mappings(id) ON DELETE CASCADE,
+    external_value TEXT NOT NULL,
+    internal_value TEXT NOT NULL,
+    UNIQUE (field_mapping_id, external_value)
+);
+
+CREATE INDEX idx_isstracker_field_mappings_tracker
+ON isstracker_field_mappings(isstracker_id);
+
+CREATE INDEX idx_isstracker_value_mappings_field
+ON isstracker_value_mappings(field_mapping_id);
+
 CREATE TABLE jobs (
-    id            TEXT PRIMARY KEY,
-    issue_id      TEXT NOT NULL,
-    status        TEXT NOT NULL DEFAULT 'pending',
-    phase         TEXT NOT NULL DEFAULT 'ingestion',
-    priority      INTEGER NOT NULL DEFAULT 0,
-    created_at    TEXT NOT NULL,
-    started_at    TEXT,
-    completed_at  TEXT,
-    error         TEXT,
-    tokens_used   INTEGER NOT NULL DEFAULT 0,
-    retry_count   INTEGER NOT NULL DEFAULT 0,
-    locked_by     TEXT,
-    locked_at     TEXT
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL REFERENCES issues(id),
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    status TEXT NOT NULL DEFAULT 'pending',
+    phase TEXT NOT NULL DEFAULT 'ingestion',
+    priority INTEGER NOT NULL DEFAULT 0,
+    complexity_tier TEXT NOT NULL DEFAULT 'simple',
+    escalation_count INTEGER NOT NULL DEFAULT 0,
+    failure_count INTEGER NOT NULL DEFAULT 0,
+    tokens_used INTEGER NOT NULL DEFAULT 0,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    locked_by TEXT,
+    locked_at TEXT,
+    return_reason TEXT,
+    error TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE UNIQUE INDEX idx_jobs_active_issue
-    ON jobs(issue_id) WHERE status IN ('pending','running');
+ON jobs(issue_id)
+WHERE status IN ('pending', 'running');
 
 CREATE INDEX idx_jobs_dequeue
-    ON jobs(status, priority DESC, created_at ASC) WHERE status = 'pending';
+ON jobs(status, priority DESC, created_at ASC)
+WHERE status = 'pending';
+
+CREATE INDEX idx_jobs_project ON jobs(project_id);
+CREATE INDEX idx_jobs_issue ON jobs(issue_id);
 
 CREATE TABLE checkpoints (
-    job_id           TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-    phase            TEXT NOT NULL,
-    plan_snapshot    TEXT NOT NULL DEFAULT '',
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    phase TEXT NOT NULL,
+    plan_snapshot TEXT NOT NULL DEFAULT '',
     progress_summary TEXT NOT NULL DEFAULT '',
-    key_decisions    TEXT NOT NULL DEFAULT '[]',
-    last_errors      TEXT NOT NULL DEFAULT '[]',
-    tool_outputs     TEXT NOT NULL DEFAULT '[]',
-    created_at       TEXT NOT NULL,
+    key_decisions TEXT NOT NULL DEFAULT '[]',
+    last_errors TEXT NOT NULL DEFAULT '[]',
+    tool_outputs TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
     PRIMARY KEY (job_id, phase)
 );
+`,
+	},
+	{
+		version: 2,
+		sql: `
+CREATE TABLE worktrees (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    branch_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    cleaned_up_at TEXT
+);
+
+CREATE INDEX idx_worktrees_issue ON worktrees(issue_id);
+CREATE INDEX idx_worktrees_repository ON worktrees(repository_id);
+CREATE UNIQUE INDEX idx_worktrees_active ON worktrees(issue_id, repository_id) WHERE cleaned_up_at IS NULL;
+`,
+	},
+	{
+		version: 3,
+		sql: `
+-- Recreate jobs table with ON DELETE CASCADE on issue_id and project_id.
+-- SQLite does not support ALTER CONSTRAINT, so we recreate the table.
+CREATE TABLE jobs_new (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    phase TEXT NOT NULL DEFAULT 'ingestion',
+    priority INTEGER NOT NULL DEFAULT 0,
+    complexity_tier TEXT NOT NULL DEFAULT 'simple',
+    escalation_count INTEGER NOT NULL DEFAULT 0,
+    failure_count INTEGER NOT NULL DEFAULT 0,
+    tokens_used INTEGER NOT NULL DEFAULT 0,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    locked_by TEXT,
+    locked_at TEXT,
+    return_reason TEXT,
+    error TEXT,
+    started_at TEXT,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+INSERT INTO jobs_new SELECT * FROM jobs;
+DROP TABLE jobs;
+ALTER TABLE jobs_new RENAME TO jobs;
+
+CREATE UNIQUE INDEX idx_jobs_active_issue
+ON jobs(issue_id)
+WHERE status IN ('pending', 'running');
+
+CREATE INDEX idx_jobs_dequeue
+ON jobs(status, priority DESC, created_at ASC)
+WHERE status = 'pending';
+
+CREATE INDEX idx_jobs_project ON jobs(project_id);
+CREATE INDEX idx_jobs_issue ON jobs(issue_id);
+`,
+	},
+	{
+		version: 4,
+		sql:     `ALTER TABLE isstrackers ADD COLUMN enabled INTEGER NOT NULL DEFAULT 0;`,
+	},
+	{
+		version: 5,
+		sql: `
+ALTER TABLE jobs ADD COLUMN repository_ids TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE jobs ADD COLUMN parent_job_id TEXT REFERENCES jobs(id);
+CREATE INDEX idx_jobs_parent ON jobs(parent_job_id);
 `,
 	},
 }

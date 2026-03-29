@@ -26,6 +26,7 @@ func mapPageToIssue(page notion.Page, blocks []notion.Block, comments []notion.C
 		Assignee:    extractAssignee(page, cfg.AssigneeProperty),
 		Comments:    mapComments(comments),
 		Source:      "notion",
+		SourceURL:   page.URL,
 	}
 	return iss
 }
@@ -196,4 +197,19 @@ func buildStatusFilter(cfg Config, status string) *notion.DatabaseFilter {
 	})
 
 	return &notion.DatabaseFilter{And: filters}
+}
+
+func extractLabels(page notion.Page, cfg Config) []string {
+	if cfg.LabelsProperty == "" {
+		return nil
+	}
+	p, ok := page.Properties[cfg.LabelsProperty]
+	if !ok {
+		return nil
+	}
+	labels := make([]string, 0, len(p.MultiSelect))
+	for _, opt := range p.MultiSelect {
+		labels = append(labels, opt.Name)
+	}
+	return labels
 }

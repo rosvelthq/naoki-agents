@@ -238,3 +238,108 @@ func TestJobTokenBudget(t *testing.T) {
 		t.Errorf("AddTokens() over budget should fail, got %v", err)
 	}
 }
+
+func TestJobEscalation(t *testing.T) {
+	j := job.New("j-1", "issue-1", 0)
+	if j.ComplexityTier != job.ComplexitySimple {
+		t.Errorf("initial complexity = %s, want simple", j.ComplexityTier)
+	}
+
+	if err := j.Escalate(); err != nil {
+		t.Fatalf("Escalate() error = %v", err)
+	}
+	if j.ComplexityTier != job.ComplexityStandard {
+		t.Errorf("complexity = %s, want standard", j.ComplexityTier)
+	}
+	if j.EscalationCount != 1 {
+		t.Errorf("escalation count = %d, want 1", j.EscalationCount)
+	}
+
+	if err := j.Escalate(); err != nil {
+		t.Fatalf("Escalate() error = %v", err)
+	}
+	if j.ComplexityTier != job.ComplexityComplex {
+		t.Errorf("complexity = %s, want complex", j.ComplexityTier)
+	}
+	if j.EscalationCount != 2 {
+		t.Errorf("escalation count = %d, want 2", j.EscalationCount)
+	}
+
+	if err := j.Escalate(); !errors.Is(err, job.ErrCannotEscalate) {
+		t.Errorf("Escalate() at max should return ErrCannotEscalate, got %v", err)
+	}
+}
+
+func TestJobFailureCountTracking(t *testing.T) {
+	j := job.New("j-1", "issue-1", 0)
+	if j.FailureCount != 0 {
+		t.Errorf("initial failure count = %d, want 0", j.FailureCount)
+	}
+
+	j.IncrementFailure()
+	if j.FailureCount != 1 {
+		t.Errorf("failure count = %d, want 1", j.FailureCount)
+	}
+
+	j.IncrementFailure()
+	if j.FailureCount != 2 {
+		t.Errorf("failure count = %d, want 2", j.FailureCount)
+	}
+
+	j.ResetFailureCount()
+	if j.FailureCount != 0 {
+		t.Errorf("failure count after reset = %d, want 0", j.FailureCount)
+	}
+}
+
+func TestJobShouldEscalate(t *testing.T) {
+	j := job.New("j-1", "issue-1", 0)
+	failuresPerTier := 2
+
+	if j.ShouldEscalate(failuresPerTier) {
+		t.Error("should not escalate with 0 failures")
+	}
+
+	j.IncrementFailure()
+	if j.ShouldEscalate(failuresPerTier) {
+		t.Error("should not escalate with 1 failure (threshold 2)")
+	}
+
+	j.IncrementFailure()
+	if !j.ShouldEscalate(failuresPerTier) {
+		t.Error("should escalate with 2 failures at threshold 2")
+	}
+
+	_ = j.Escalate()
+	_ = j.Escalate()
+	j.IncrementFailure()
+	j.IncrementFailure()
+	if j.ShouldEscalate(failuresPerTier) {
+		t.Error("should not escalate when already at complex tier")
+	}
+}
+
+func TestJobReturnContext(t *testing.T) {
+	j := job.New("j-1", "issue-1", 0)
+	if j.ReturnCtx != nil {
+		t.Error("initial return context should be nil")
+	}
+
+	ctx := job.ReturnContext{
+		Phase:          job.PhaseIngestion,
+		AttemptedSteps: []string{"step1", "step2"},
+		BlockingIssue:  "Cannot understand the issue",
+		Suggestions:    []string{"Add more details", "Provide examples"},
+	}
+	j.SetReturnContext(ctx)
+
+	if j.ReturnCtx == nil {
+		t.Fatal("return context should be set")
+	}
+	if j.ReturnCtx.Phase != job.PhaseIngestion {
+		t.Errorf("phase = %s, want ingestion", j.ReturnCtx.Phase)
+	}
+	if len(j.ReturnCtx.Suggestions) != 2 {
+		t.Errorf("suggestions count = %d, want 2", len(j.ReturnCtx.Suggestions))
+	}
+}

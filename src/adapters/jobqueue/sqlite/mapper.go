@@ -10,19 +10,27 @@ import (
 )
 
 type jobRow struct {
-	ID          string
-	IssueID     string
-	Status      string
-	Phase       string
-	Priority    int
-	CreatedAt   string
-	StartedAt   sql.NullString
-	CompletedAt sql.NullString
-	Error       sql.NullString
-	TokensUsed  int64
-	RetryCount  int
-	LockedBy    sql.NullString
-	LockedAt    sql.NullString
+	ID              string
+	IssueID         string
+	ProjectID       string
+	Status          string
+	Phase           string
+	Priority        int
+	CreatedAt       string
+	UpdatedAt       string
+	StartedAt       sql.NullString
+	CompletedAt     sql.NullString
+	Error           sql.NullString
+	TokensUsed      int64
+	RetryCount      int
+	LockedBy        sql.NullString
+	LockedAt        sql.NullString
+	ComplexityTier  string
+	EscalationCount int
+	FailureCount    int
+	ReturnReason    sql.NullString
+	RepositoryIDs   string // JSON array
+	ParentJobID     sql.NullString
 }
 
 type checkpointRow struct {
@@ -38,14 +46,18 @@ type checkpointRow struct {
 
 func toJob(r jobRow) *job.Job {
 	j := &job.Job{
-		ID:         r.ID,
-		IssueID:    r.IssueID,
-		Status:     job.Status(r.Status),
-		Phase:      job.Phase(r.Phase),
-		Priority:   r.Priority,
-		CreatedAt:  parseTime(r.CreatedAt),
-		TokensUsed: r.TokensUsed,
-		RetryCount: r.RetryCount,
+		ID:              r.ID,
+		IssueID:         r.IssueID,
+		ProjectID:       r.ProjectID,
+		Status:          job.Status(r.Status),
+		Phase:           job.Phase(r.Phase),
+		Priority:        r.Priority,
+		CreatedAt:       parseTime(r.CreatedAt),
+		TokensUsed:      r.TokensUsed,
+		RetryCount:      r.RetryCount,
+		ComplexityTier:  job.ComplexityTier(r.ComplexityTier),
+		EscalationCount: r.EscalationCount,
+		FailureCount:    r.FailureCount,
 	}
 	if r.StartedAt.Valid {
 		t := parseTime(r.StartedAt.String)
@@ -59,19 +71,39 @@ func toJob(r jobRow) *job.Job {
 		s := r.Error.String
 		j.Error = &s
 	}
+	if r.RepositoryIDs != "" && r.RepositoryIDs != "[]" {
+		_ = json.Unmarshal([]byte(r.RepositoryIDs), &j.RepositoryIDs)
+	}
+	if r.ParentJobID.Valid {
+		s := r.ParentJobID.String
+		j.ParentJobID = &s
+	}
 	return j
 }
 
 func fromJob(j *job.Job) jobRow {
+	now := formatTime(time.Now())
+	repoIDs := "[]"
+	if len(j.RepositoryIDs) > 0 {
+		if b, err := json.Marshal(j.RepositoryIDs); err == nil {
+			repoIDs = string(b)
+		}
+	}
 	r := jobRow{
-		ID:         j.ID,
-		IssueID:    j.IssueID,
-		Status:     string(j.Status),
-		Phase:      string(j.Phase),
-		Priority:   j.Priority,
-		CreatedAt:  formatTime(j.CreatedAt),
-		TokensUsed: j.TokensUsed,
-		RetryCount: j.RetryCount,
+		ID:              j.ID,
+		IssueID:         j.IssueID,
+		ProjectID:       j.ProjectID,
+		Status:          string(j.Status),
+		Phase:           string(j.Phase),
+		Priority:        j.Priority,
+		CreatedAt:       formatTime(j.CreatedAt),
+		UpdatedAt:       now,
+		TokensUsed:      j.TokensUsed,
+		RetryCount:      j.RetryCount,
+		ComplexityTier:  string(j.ComplexityTier),
+		EscalationCount: j.EscalationCount,
+		FailureCount:    j.FailureCount,
+		RepositoryIDs:   repoIDs,
 	}
 	if j.StartedAt != nil {
 		r.StartedAt = sql.NullString{String: formatTime(*j.StartedAt), Valid: true}
@@ -81,6 +113,9 @@ func fromJob(j *job.Job) jobRow {
 	}
 	if j.Error != nil {
 		r.Error = sql.NullString{String: *j.Error, Valid: true}
+	}
+	if j.ParentJobID != nil {
+		r.ParentJobID = sql.NullString{String: *j.ParentJobID, Valid: true}
 	}
 	return r
 }

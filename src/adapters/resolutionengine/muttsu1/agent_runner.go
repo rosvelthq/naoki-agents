@@ -2,6 +2,7 @@ package muttsu1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -11,9 +12,13 @@ import (
 )
 
 var (
-	ErrMaxIterations = errors.New("agent runner: max iterations exceeded")
-	ErrTokenBudget   = errors.New("agent runner: token budget exceeded")
-	ErrPhaseTimeout  = errors.New("agent runner: phase timeout exceeded")
+	ErrMaxIterations   = errors.New("agent runner: max iterations exceeded")
+	ErrTokenBudget     = errors.New("agent runner: token budget exceeded")
+	ErrPhaseTimeout    = errors.New("agent runner: phase timeout exceeded")
+	ErrStallSpinning   = errors.New("agent runner: stall detected (spinning)")
+	ErrStallNoProgress = errors.New("agent runner: stall detected (no progress)")
+	ErrAgentDone       = errors.New("agent runner: agent called done")
+	ErrAgentReturned   = errors.New("agent runner: agent returned to author")
 )
 
 // softBudgetRatio is the fraction of the token budget at which the runner
@@ -37,9 +42,54 @@ func NewAgentRunner(llm ports.LLMClient, tools ports.ToolProvider, logger ports.
 	}
 }
 
+// AgentStatus indicates how the agent loop terminated.
+type AgentStatus int
+
+const (
+	AgentStatusNormal   AgentStatus = iota // Normal completion (LLM stopped)
+	AgentStatusDone                        // Agent called "done" virtual tool
+	AgentStatusReturned                    // Agent called "return_to_author" virtual tool
+)
+
 type AgentResult struct {
 	Content    string
 	TokensUsed ports.TokenUsage
+	Status     AgentStatus
+	Summary    string // Summary from "done" or reason from "return_to_author"
+}
+
+// VirtualTools returns the virtual tools that can be used by the agent to signal completion.
+func VirtualTools() []tool.Tool {
+	return []tool.Tool{
+		{
+			Name:        "done",
+			Description: "Signal that the task is complete. Provide a summary of what was accomplished.",
+			Parameters: tool.NewParameterSchema(json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"summary": {
+						"type": "string",
+						"description": "Summary of what was accomplished"
+					}
+				},
+				"required": ["summary"]
+			}`)),
+		},
+		{
+			Name:        "return_to_author",
+			Description: "Signal that the task needs clarification from the author and cannot be completed as-is.",
+			Parameters: tool.NewParameterSchema(json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"reason": {
+						"type": "string",
+						"description": "Why the task needs to be returned to the author"
+					}
+				},
+				"required": ["reason"]
+			}`)),
+		},
+	}
 }
 
 // Run executes the agentic ReAct loop: send prompt to LLM, execute tool calls,
@@ -56,7 +106,11 @@ func (ar *AgentRunner) Run(ctx context.Context, systemPrompt, userPrompt string,
 	softBudget := int64(float64(ar.config.TokenBudget) * softBudgetRatio)
 	softBudgetNudged := false
 	iterationNudged := false
+	stallNudged := false
 	var lastContent string
+
+	// Initialize stall detector.
+	stallDetector := NewStallDetector()
 
 	ar.logger.Info("agent runner starting",
 		ports.F("max_iterations", ar.config.MaxIterations),
@@ -166,6 +220,76 @@ func (ar *AgentRunner) Run(ctx context.Context, systemPrompt, userPrompt string,
 
 		for _, tc := range resp.ToolCalls {
 			ar.logger.Info("executing tool", ports.F("tool", tc.Name), ports.F("iteration", i+1))
+
+			// Check for virtual tools first.
+			if tc.Name == "done" {
+				var args struct{ Summary string }
+				_ = json.Unmarshal(tc.Arguments, &args)
+				ar.logger.Info("agent called done", ports.F("summary", args.Summary))
+				cm.AddMessage(ports.LLMMessage{
+					Role:       ports.RoleTool,
+					ToolCallID: tc.ID,
+					Content:    "Task marked as complete.",
+				})
+				return AgentResult{
+					Content:    args.Summary,
+					TokensUsed: totalUsage,
+					Status:     AgentStatusDone,
+					Summary:    args.Summary,
+				}, nil
+			}
+
+			if tc.Name == "return_to_author" {
+				var args struct{ Reason string }
+				_ = json.Unmarshal(tc.Arguments, &args)
+				ar.logger.Info("agent called return_to_author", ports.F("reason", args.Reason))
+				cm.AddMessage(ports.LLMMessage{
+					Role:       ports.RoleTool,
+					ToolCallID: tc.ID,
+					Content:    "Task returned to author.",
+				})
+				return AgentResult{
+					Content:    args.Reason,
+					TokensUsed: totalUsage,
+					Status:     AgentStatusReturned,
+					Summary:    args.Reason,
+				}, nil
+			}
+
+			// Check for stall patterns before executing.
+			stallType := stallDetector.RecordToolCall(tc)
+			if stallType != StallNone {
+				stats := stallDetector.GetStats()
+				recoveryLevel := stallDetector.GetRecoveryLevel()
+
+				ar.logger.Warn("stall detected",
+					ports.F("stall_type", string(stallType)),
+					ports.F("recovery_level", int(recoveryLevel)),
+					ports.F("stall_count", stats["stall_count"]),
+				)
+
+				// Check if we should abort.
+				if stallDetector.ShouldAbort() {
+					ar.logger.Warn("stall recovery exhausted, returning partial result",
+						ports.F("iterations", i+1),
+						ports.F("stall_type", string(stallType)),
+					)
+					return AgentResult{
+						Content:    lastContent,
+						TokensUsed: totalUsage,
+					}, nil
+				}
+
+				// Inject recovery nudge (only once per level to avoid flooding).
+				if !stallNudged || recoveryLevel > RecoveryNudge {
+					stallNudged = true
+					cm.AddMessage(ports.LLMMessage{
+						Role:    ports.RoleUser,
+						Content: ar.buildStallRecoveryMessage(stallType, recoveryLevel),
+					})
+				}
+			}
+
 			toolResult, toolErr := ar.executeToolWithRetry(ctx, tc)
 			if toolErr != nil {
 				cm.AddMessage(ports.LLMMessage{
@@ -202,6 +326,77 @@ func (ar *AgentRunner) Run(ctx context.Context, systemPrompt, userPrompt string,
 	}
 
 	return AgentResult{}, ErrMaxIterations
+}
+
+// buildStallRecoveryMessage generates a nudge message based on stall type and recovery level.
+func (ar *AgentRunner) buildStallRecoveryMessage(stallType StallType, level RecoveryLevel) string {
+	switch level {
+	case RecoveryFinal:
+		return `CRITICAL: This is your FINAL chance to provide output.
+
+You have been stuck for too long. You MUST now:
+1. STOP all tool calls
+2. Provide your best answer with whatever information you have gathered
+3. If you cannot complete the task, explain exactly what is blocking you
+
+DO NOT make any more tool calls. Respond with your final output NOW.`
+
+	case RecoveryInsistent:
+		switch stallType {
+		case StallSpinning:
+			return `WARNING: You are STILL stuck in a loop. This is your second warning.
+
+The same tool call will NOT produce different results. You MUST:
+1. Try a completely different approach
+2. Or provide your answer with what you have
+
+You have ONE more chance before I will force a response.`
+		case StallNoProgress:
+			return `WARNING: You are STILL making no progress. This is your second warning.
+
+You MUST take concrete action NOW:
+1. Make an edit
+2. Run a command
+3. Or provide your final answer
+
+You have ONE more chance before I will force a response.`
+		}
+
+	default: // RecoveryNudge
+		switch stallType {
+		case StallSpinning:
+			return `ATTENTION: You appear to be stuck in a loop, repeating the same tool call multiple times.
+
+This usually means one of:
+1. The tool output isn't changing, so repeating won't help
+2. You're waiting for something that won't happen
+3. You need to try a different approach
+
+STOP and reassess. Consider:
+- Is there a different tool that could help?
+- Should you try a different file or search pattern?
+- Is it time to report what you've learned and ask for guidance?
+
+If you cannot make progress, provide your best answer with what you know.`
+
+		case StallNoProgress:
+			return `ATTENTION: You have been working for several iterations without making observable progress.
+
+You have not:
+- Read any new files
+- Made any edits
+- Run any commands
+
+This suggests you may be stuck. Consider:
+- Are you overthinking the problem?
+- Should you just try implementing something?
+- Do you need to explore a different part of the codebase?
+
+Take concrete action now or provide your final answer.`
+		}
+	}
+
+	return "ATTENTION: Please reassess your approach and make progress."
 }
 
 func (ar *AgentRunner) executeToolWithRetry(ctx context.Context, tc ports.LLMToolCall) (ports.ToolResult, error) {

@@ -6,20 +6,42 @@ import (
 )
 
 type Issue struct {
-	ID          string
-	ExternalID  string
-	Title       string
-	Description string
-	Status      Status
-	Priority    Priority
-	DueDate     *time.Time
-	Assignee    string
-	Comments    []Comment
-	Source      string
+	ID                string
+	IssTrackerID      string
+	ExternalID        string
+	Title             string
+	Description       string
+	Status            Status
+	Priority          Priority
+	DueDate           *time.Time
+	Assignee          string
+	Labels            []string
+	Comments          []Comment
+	ExternalUpdatedAt *time.Time
+	SyncedAt          time.Time
+	Source            string
+	SourceURL         string
 }
 
 func (i *Issue) IsProcessable() bool {
-	return i.Assignee != "" && i.Title != "" && i.Description != ""
+	return len(i.MissingFields()) == 0
+}
+
+// MissingFields returns the names of required fields that are empty.
+// Only title and assignee are hard requirements; description is optional
+// because some trackers store it as page body (blocks) rather than a property.
+func (i *Issue) MissingFields() []string {
+	var missing []string
+	if i.Title == "" {
+		missing = append(missing, "title")
+	}
+	if i.Description == "" {
+		missing = append(missing, "description")
+	}
+	if i.Assignee == "" {
+		missing = append(missing, "assignee")
+	}
+	return missing
 }
 
 // CalculateUrgency returns a score where higher values mean more urgent.

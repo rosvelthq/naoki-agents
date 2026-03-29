@@ -83,13 +83,42 @@ func (q *countingJobQueue) GetByIssueID(_ context.Context, issueID string) (*job
 	return nil, nil
 }
 
+func (q *countingJobQueue) GetByIssueIDAndProject(_ context.Context, issueID, projectID string) (*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.allJobs {
+		if j.IssueID == issueID && j.ProjectID == projectID {
+			return j, nil
+		}
+	}
+	return nil, nil
+}
+
+func (q *countingJobQueue) ListByIssueID(_ context.Context, issueID string) ([]*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var result []*job.Job
+	for _, j := range q.allJobs {
+		if j.IssueID == issueID {
+			result = append(result, j)
+		}
+	}
+	return result, nil
+}
+
 func (q *countingJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	return nil, nil
 }
 
-func (q *countingJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int, error) {
-	return 0, nil
+func (q *countingJobQueue) ReclaimStale(_ context.Context, _ time.Duration) ([]string, error) {
+	return nil, nil
 }
+
+func (q *countingJobQueue) ListSubJobs(_ context.Context, _ string) ([]*job.Job, error) {
+	return nil, nil
+}
+
+func (q *countingJobQueue) Heartbeat(_ context.Context, _ string) error { return nil }
 
 // mockResolutionEngine implements ports.ResolutionEngine for worker tests.
 type mockResolutionEngine struct {
@@ -124,7 +153,7 @@ func TestIssueWorker_ProcessesJobs(t *testing.T) {
 
 	tools := testutil.NewMockToolProvider(nil, nil)
 	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
-	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools)
+	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools, usecases.EscalationConfig{}, "main")
 
 	worker := workers.NewIssueWorker(jq, processIssue, logger, 2)
 	ctx := context.Background()
@@ -173,7 +202,7 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 
 	tools := testutil.NewMockToolProvider(nil, nil)
 	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
-	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools)
+	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools, usecases.EscalationConfig{}, "main")
 
 	concurrencyLimit := 2
 	worker := workers.NewIssueWorker(jq, processIssue, logger, concurrencyLimit)

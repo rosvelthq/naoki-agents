@@ -18,32 +18,38 @@ var _ ports.ResolutionEngine = (*Engine)(nil)
 // from ingestion through verification. It handles phase transitions, checkpointing,
 // and retry loops when verification fails.
 type Engine struct {
-	llm         ports.LLMClient
-	workspace   ports.WorkspaceManager
-	jobQueue    ports.JobQueue
-	logger      ports.Logger
-	configs     map[job.Phase]PhaseConfig
-	agentModels map[agent.ModelTier]string
-	maxRetries  int
+	llm            ports.LLMClient
+	workspace      ports.WorkspaceManager
+	jobQueue       ports.JobQueue
+	tracker        ports.IssueTracker
+	logger         ports.Logger
+	configs        map[job.Phase]PhaseConfig
+	pipelineConfig PipelineConfig
+	agentModels    map[agent.ModelTier]string
+	maxRetries     int
 }
 
 func New(
 	llm ports.LLMClient,
 	workspace ports.WorkspaceManager,
 	jobQueue ports.JobQueue,
+	tracker ports.IssueTracker,
 	logger ports.Logger,
 	configs map[job.Phase]PhaseConfig,
+	pipelineConfig PipelineConfig,
 	agentModels map[agent.ModelTier]string,
 	maxRetries int,
 ) *Engine {
 	return &Engine{
-		llm:         llm,
-		workspace:   workspace,
-		jobQueue:    jobQueue,
-		logger:      logger,
-		configs:     configs,
-		agentModels: agentModels,
-		maxRetries:  maxRetries,
+		llm:            llm,
+		workspace:      workspace,
+		jobQueue:       jobQueue,
+		tracker:        tracker,
+		logger:         logger,
+		configs:        configs,
+		pipelineConfig: pipelineConfig,
+		agentModels:    agentModels,
+		maxRetries:     maxRetries,
 	}
 }
 
@@ -68,6 +74,7 @@ func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext,
 		problemSummary   ProblemSummary
 		solutionPlan     SolutionPlan
 		implSummary      string
+		implDone         bool // Agent explicitly called "done"
 	)
 
 	if j.Checkpoint != nil {
@@ -97,22 +104,49 @@ func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext,
 		switch phase {
 		case job.PhaseIngestion:
 			issCtx, phaseErr = e.runIngestion(ctx, phaseLogger, issCtx)
+			if phaseErr == nil {
+				// Apply confidence gate after successful ingestion
+				phaseErr = e.applyConfidenceGate(ctx, j, issCtx, phaseLogger)
+			}
 
 		case job.PhaseExploration:
-			explorationNotes, phaseErr = e.runExploration(ctx, phaseLogger, issCtx, tools)
+			explorationNotes, phaseErr = e.runExploration(ctx, phaseLogger, issCtx, j.ComplexityTier, tools)
 
 		case job.PhaseSynthesis:
-			problemSummary, phaseErr = e.runSynthesis(ctx, phaseLogger, issCtx, explorationNotes)
+			problemSummary, phaseErr = e.runSynthesis(ctx, phaseLogger, issCtx, explorationNotes, j.ComplexityTier)
 
 		case job.PhasePlanning:
-			solutionPlan, phaseErr = e.runPlanning(ctx, phaseLogger, problemSummary, explorationNotes)
+			solutionPlan, phaseErr = e.runPlanning(ctx, phaseLogger, problemSummary, explorationNotes, j.ComplexityTier)
+			if phaseErr == nil && len(solutionPlan.Steps) == 0 {
+				phaseLogger.Info("plan has no steps, nothing to implement")
+				result.Status = job.StatusCompleted
+				return result, nil
+			}
 
 		case job.PhaseImplementation:
-			implSummary, phaseErr = e.runImplementation(ctx, phaseLogger, solutionPlan, tools)
+			var implResult ImplementationResult
+			implResult, phaseErr = e.runImplementation(ctx, phaseLogger, solutionPlan, j.ComplexityTier, tools)
+			if phaseErr == nil {
+				implSummary = implResult.Summary
+				implDone = implResult.IsDone
+				if implResult.Returned {
+					j.SetReturnContext(job.ReturnContext{
+						Phase:         job.PhaseImplementation,
+						BlockingIssue: implResult.Summary,
+					})
+					phaseErr = fmt.Errorf("%w: agent returned during implementation: %s",
+						ports.ErrIssueReturned, implResult.Summary)
+				}
+			}
 
 		case job.PhaseVerification:
+			// Skip verification if agent explicitly called "done"
+			if implDone {
+				phaseLogger.Info("skipping verification - agent signaled completion")
+				continue
+			}
 			var vr VerificationResult
-			vr, phaseErr = e.runVerification(ctx, phaseLogger, solutionPlan, implSummary, tools)
+			vr, phaseErr = e.runVerification(ctx, phaseLogger, solutionPlan, implSummary, j.ComplexityTier, tools)
 			if phaseErr == nil && !vr.Passed {
 				if j.RetryCount < e.maxRetries {
 					j.RetryCount++
@@ -158,6 +192,84 @@ func (e *Engine) resolveOpts(phase job.Phase) ports.LLMOptions {
 	}
 }
 
+func (e *Engine) resolveOptsForComplexity(phase job.Phase, complexity job.ComplexityTier) ports.LLMOptions {
+	cfg := e.configs[phase]
+	effectiveTier := escalateModelTier(cfg.ModelTier, complexity)
+	return ports.LLMOptions{
+		Model: ResolveModel(effectiveTier, e.agentModels),
+	}
+}
+
+//
+// | Phase Config Tier | SIMPLE | STANDARD | COMPLEX |
+// |-------------------|--------|----------|---------|
+// | Light             | Light  | Medium   | Medium  |
+// | Medium            | Medium | Medium   | Heavy   |
+// | Heavy             | Heavy  | Heavy    | Heavy   |
+func escalateModelTier(baseTier agent.ModelTier, complexity job.ComplexityTier) agent.ModelTier {
+	switch complexity {
+	case job.ComplexitySimple:
+		return baseTier
+	case job.ComplexityStandard:
+		if baseTier == agent.TierLight {
+			return agent.TierMedium
+		}
+		return baseTier
+	case job.ComplexityComplex:
+		if baseTier == agent.TierLight || baseTier == agent.TierMedium {
+			return agent.TierHeavy
+		}
+		return baseTier
+	default:
+		return baseTier
+	}
+}
+
+// applyConfidenceGate checks the confidence score from ingestion and decides
+// whether to continue, request clarification, or return the issue.
+func (e *Engine) applyConfidenceGate(ctx context.Context, j *job.Job, issCtx issue.IssueContext, logger ports.Logger) error {
+	score := issCtx.ConfidenceScore
+
+	logger.Info("confidence gate evaluation",
+		ports.F("score", score),
+		ports.F("complexity", string(issCtx.ComplexityTier)),
+		ports.F("high_threshold", e.pipelineConfig.ConfidenceHighThreshold),
+		ports.F("low_threshold", e.pipelineConfig.ConfidenceLowThreshold),
+	)
+
+	j.SetComplexityTier(issCtx.ComplexityTier)
+
+	if score >= e.pipelineConfig.ConfidenceHighThreshold {
+		logger.Info("confidence gate passed, continuing")
+		return nil
+	}
+
+	if score < e.pipelineConfig.ConfidenceLowThreshold {
+		j.SetReturnContext(job.ReturnContext{
+			Phase:         job.PhaseIngestion,
+			BlockingIssue: "Insufficient context to understand the issue",
+			Suggestions:   issCtx.ClarificationQuestions,
+		})
+		return fmt.Errorf("%w: confidence score %d is below threshold %d - insufficient context",
+			ports.ErrIssueReturned, score, e.pipelineConfig.ConfidenceLowThreshold)
+	}
+
+	if len(issCtx.ClarificationQuestions) > 0 && e.tracker != nil && issCtx.RawIssue != nil {
+		if err := e.tracker.RequestClarification(ctx, issCtx.RawIssue.ExternalID, issCtx.ClarificationQuestions); err != nil {
+			logger.Warn("failed to request clarification", ports.F("error", err.Error()))
+		}
+	}
+
+	j.SetReturnContext(job.ReturnContext{
+		Phase:         job.PhaseIngestion,
+		BlockingIssue: "Issue requires clarification before processing",
+		Suggestions:   issCtx.ClarificationQuestions,
+	})
+
+	return fmt.Errorf("%w: confidence score %d requires clarification (threshold: %d)",
+		ports.ErrIssueReturned, score, e.pipelineConfig.ConfidenceHighThreshold)
+}
+
 func (e *Engine) runIngestion(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext) (issue.IssueContext, error) {
 	if issCtx.RawIssue == nil {
 		return issCtx, fmt.Errorf("ingestion: raw issue is nil")
@@ -167,7 +279,7 @@ func (e *Engine) runIngestion(ctx context.Context, logger ports.Logger, issCtx i
 	return runner.Run(ctx, *issCtx.RawIssue)
 }
 
-func (e *Engine) runExploration(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, tools ports.ToolProvider) (ExplorationNotes, error) {
+func (e *Engine) runExploration(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, complexity job.ComplexityTier, tools ports.ToolProvider) (ExplorationNotes, error) {
 	cfg := e.configs[job.PhaseExploration]
 	runnerCfg := RunnerConfig{
 		MaxIterations:  cfg.MaxIterations,
@@ -178,23 +290,23 @@ func (e *Engine) runExploration(ctx context.Context, logger ports.Logger, issCtx
 		TokenBudget:    cfg.TokenBudget,
 	}
 	agentRunner := NewAgentRunner(e.llm, tools, logger, runnerCfg)
-	runner := NewExplorationRunner(agentRunner, tools, logger, cfg, e.resolveOpts(job.PhaseExploration))
+	runner := NewExplorationRunner(agentRunner, tools, logger, cfg, e.resolveOptsForComplexity(job.PhaseExploration, complexity))
 	return runner.Run(ctx, issCtx)
 }
 
-func (e *Engine) runSynthesis(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, notes ExplorationNotes) (ProblemSummary, error) {
+func (e *Engine) runSynthesis(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, notes ExplorationNotes, complexity job.ComplexityTier) (ProblemSummary, error) {
 	cfg := e.configs[job.PhaseSynthesis]
-	runner := NewSynthesisRunner(e.llm, logger, cfg, e.resolveOpts(job.PhaseSynthesis))
+	runner := NewSynthesisRunner(e.llm, logger, cfg, e.resolveOptsForComplexity(job.PhaseSynthesis, complexity))
 	return runner.Run(ctx, issCtx, notes)
 }
 
-func (e *Engine) runPlanning(ctx context.Context, logger ports.Logger, summary ProblemSummary, notes ExplorationNotes) (SolutionPlan, error) {
+func (e *Engine) runPlanning(ctx context.Context, logger ports.Logger, summary ProblemSummary, notes ExplorationNotes, complexity job.ComplexityTier) (SolutionPlan, error) {
 	cfg := e.configs[job.PhasePlanning]
-	runner := NewPlanningRunner(e.llm, logger, cfg, e.resolveOpts(job.PhasePlanning))
+	runner := NewPlanningRunner(e.llm, logger, cfg, e.resolveOptsForComplexity(job.PhasePlanning, complexity))
 	return runner.Run(ctx, summary, notes)
 }
 
-func (e *Engine) runImplementation(ctx context.Context, logger ports.Logger, plan SolutionPlan, tools ports.ToolProvider) (string, error) {
+func (e *Engine) runImplementation(ctx context.Context, logger ports.Logger, plan SolutionPlan, complexity job.ComplexityTier, tools ports.ToolProvider) (ImplementationResult, error) {
 	cfg := e.configs[job.PhaseImplementation]
 	runnerCfg := RunnerConfig{
 		MaxIterations:  cfg.MaxIterations,
@@ -205,13 +317,13 @@ func (e *Engine) runImplementation(ctx context.Context, logger ports.Logger, pla
 		TokenBudget:    cfg.TokenBudget,
 	}
 	agentRunner := NewAgentRunner(e.llm, tools, logger, runnerCfg)
-	runner := NewImplementationRunner(agentRunner, tools, logger, cfg, e.resolveOpts(job.PhaseImplementation))
+	runner := NewImplementationRunner(agentRunner, tools, logger, cfg, e.resolveOptsForComplexity(job.PhaseImplementation, complexity))
 	return runner.Run(ctx, plan)
 }
 
-func (e *Engine) runVerification(ctx context.Context, logger ports.Logger, plan SolutionPlan, implSummary string, tools ports.ToolProvider) (VerificationResult, error) {
+func (e *Engine) runVerification(ctx context.Context, logger ports.Logger, plan SolutionPlan, implSummary string, complexity job.ComplexityTier, tools ports.ToolProvider) (VerificationResult, error) {
 	cfg := e.configs[job.PhaseVerification]
-	runner := NewVerificationRunner(e.llm, tools, logger, cfg, e.resolveOpts(job.PhaseVerification))
+	runner := NewVerificationRunner(e.llm, tools, logger, cfg, e.resolveOptsForComplexity(job.PhaseVerification, complexity))
 	return runner.Run(ctx, plan, implSummary)
 }
 

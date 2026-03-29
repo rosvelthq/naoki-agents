@@ -9,6 +9,9 @@
 *.so
 *.dylib
 
+# Go binaries (no extension on Unix)
+src/presentation/naoki/naoki
+
 # Test binary, built with `go test -c`
 *.test
 
@@ -31,3 +34,5 @@ go.work.sum
 # Editor/IDE
 .vscode/
 .cursor/
+
+__ignore*

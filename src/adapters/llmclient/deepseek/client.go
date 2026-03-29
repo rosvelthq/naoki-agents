@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"naokiagents/core/domain/tool"
@@ -103,16 +102,6 @@ func (c *Client) doRequest(ctx context.Context, req chatRequest) (chatResponse, 
 		if err != nil {
 			lastErr = fmt.Errorf("deepseek: read response: %w", err)
 			continue
-		}
-
-		// Write request and response to llm_trace.log for debugging.
-		// TODO: Remove this before production.
-		llmTracePath := "/Users/me/src/naoki-dist/assets/logs/out.log"
-		if f, openErr := os.OpenFile(llmTracePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); openErr == nil {
-			entry := fmt.Sprintf("\n=== %s ===\nREQUEST:\n%s\nRESPONSE (status %d):\n%s\n",
-				time.Now().UTC().Format(time.RFC3339), body, httpResp.StatusCode, respBody)
-			_, _ = f.WriteString(entry)
-			_ = f.Close()
 		}
 
 		if httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode >= 500 {

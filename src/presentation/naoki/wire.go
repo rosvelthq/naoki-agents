@@ -1,0 +1,418 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"naokiagents/core/application/usecases"
+	"naokiagents/core/application/workers"
+	"naokiagents/core/domain/agent"
+	"naokiagents/core/domain/issue"
+	"naokiagents/core/domain/project"
+	"naokiagents/core/ports"
+
+	staticauth "naokiagents/adapters/auth/static"
+	sqliteissuestore "naokiagents/adapters/issuestore/sqlite"
+	notiontracker "naokiagents/adapters/issuetracker/notion"
+	sqlitejobqueue "naokiagents/adapters/jobqueue/sqlite"
+	"naokiagents/adapters/llmclient/deepseek"
+	sqliteregistry "naokiagents/adapters/projectregistry/sqlite"
+	muttsu1 "naokiagents/adapters/resolutionengine/muttsu1"
+	sqliteschemastore "naokiagents/adapters/schemastore/sqlite"
+	"naokiagents/adapters/toolprovider/composite"
+	"naokiagents/adapters/toolprovider/mcpbeta"
+	"naokiagents/adapters/toolprovider/multirepo"
+	"naokiagents/adapters/toolprovider/platform"
+	gitworkspace "naokiagents/adapters/workspace/git"
+	"naokiagents/core/domain/tracker"
+	notioninfra "naokiagents/infrastructure/notion"
+	sqliteinfra "naokiagents/infrastructure/sqlite"
+)
+
+// Hardwired defaults — no YAML config.
+const (
+	defaultLLMBaseURL   = "https://api.deepseek.com"
+	defaultModel        = "deepseek-chat"
+	defaultHeavyModel   = "deepseek-reasoner"
+	defaultConcurrency  = 5
+	defaultSyncInterval = 5 * time.Minute
+	defaultLLMTimeout   = 5 * time.Minute
+	defaultMaxRetries   = 3
+	defaultAgentID      = "naoki-1"
+)
+
+// WireProject sets up only what project CRUD commands need.
+func WireProject(env Env) (accountID string, account *ports.Account, sqlDB *sql.DB, registry ports.ProjectRegistry, schemaStore ports.SchemaStore, llm ports.LLMClient, cleanup func(), err error) {
+	if err := os.MkdirAll(env.NaokiPath, 0o755); err != nil {
+		return "", nil, nil, nil, nil, nil, nil, fmt.Errorf("create naoki path: %w", err)
+	}
+
+	db, err := sqliteinfra.Open(env.DBPath)
+	if err != nil {
+		return "", nil, nil, nil, nil, nil, nil, fmt.Errorf("open database: %w", err)
+	}
+
+	if err := sqliteinfra.Migrate(db.DB()); err != nil {
+		db.Close()
+		return "", nil, nil, nil, nil, nil, nil, fmt.Errorf("run migrations: %w", err)
+	}
+
+	acct, err := seedAccount(db)
+	if err != nil {
+		db.Close()
+		return "", nil, nil, nil, nil, nil, nil, fmt.Errorf("seed account: %w", err)
+	}
+
+	reg := sqliteregistry.New(db.DB())
+	ss := sqliteschemastore.New(db.DB())
+
+	// LLM is optional for project commands — schema discovery degrades gracefully
+	var llmClient ports.LLMClient
+	if env.DeepSeekAPIKey != "" {
+		llmClient = deepseek.New(deepseek.Config{
+			APIKey:       env.DeepSeekAPIKey,
+			BaseURL:      defaultLLMBaseURL,
+			DefaultModel: defaultModel,
+			Models: map[string]string{
+				"light":  defaultModel,
+				"medium": defaultModel,
+				"heavy":  defaultHeavyModel,
+			},
+			Timeout:    defaultLLMTimeout,
+			MaxRetries: defaultMaxRetries,
+		})
+	}
+
+	return acct.ID, acct, db.DB(), reg, ss, llmClient, func() { db.Close() }, nil
+}
+
+// WireStart sets up the full worker with all adapters.
+func WireStart(env Env, logger ports.Logger) (*App, error) {
+	if env.DeepSeekAPIKey == "" {
+		return nil, fmt.Errorf("NAOKI_ENVS__DEEPSEEK_API_KEY is required")
+	}
+
+	if err := os.MkdirAll(env.NaokiPath, 0o755); err != nil {
+		return nil, fmt.Errorf("create naoki path: %w", err)
+	}
+
+	// 1. Database
+	db, err := sqliteinfra.Open(env.DBPath)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := sqliteinfra.Migrate(db.DB()); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("run migrations: %w", err)
+	}
+
+	// 2. Seed default account
+	acct, err := seedAccount(db)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("seed account: %w", err)
+	}
+
+	// 3. Job queue
+	jobQueue := sqlitejobqueue.New(db.DB())
+
+	// 4. LLM client (DeepSeek hardwired)
+	llmClient := deepseek.New(deepseek.Config{
+		APIKey:       env.DeepSeekAPIKey,
+		BaseURL:      defaultLLMBaseURL,
+		DefaultModel: defaultModel,
+		Models: map[string]string{
+			"light":  defaultModel,
+			"medium": defaultModel,
+			"heavy":  defaultHeavyModel,
+		},
+		Timeout:    defaultLLMTimeout,
+		MaxRetries: defaultMaxRetries,
+	})
+
+	// 5. Agent model tiers
+	agentModels := map[agent.ModelTier]string{
+		agent.TierLight:  defaultModel,
+		agent.TierMedium: defaultModel,
+		agent.TierHeavy:  defaultHeavyModel,
+	}
+
+	// 6. MCP tools (optional)
+	var mcpProvider *mcpbeta.Provider
+	// MCP servers can be added here in the future
+
+	// 7. Tool factories
+	newTools := func(root string) (ports.ToolProvider, error) {
+		pp := platform.New(root, platform.OSCommandRunner{})
+		if err := platform.RegisterAllTools(pp); err != nil {
+			return nil, fmt.Errorf("register platform tools: %w", err)
+		}
+		if mcpProvider != nil {
+			return composite.New(pp, mcpProvider), nil
+		}
+		return composite.New(pp), nil
+	}
+
+	// Multi-repo tool factory: creates a provider that wraps per-repo tool providers
+	// with switch_repository / list_repositories virtual tools.
+	newMultiRepoTools := func(repoWorktrees map[string]usecases.RepoWorktree) (ports.ToolProvider, error) {
+		entries := make(map[string]multirepo.RepoEntry, len(repoWorktrees))
+		var firstID string
+		for repoID, rw := range repoWorktrees {
+			if firstID == "" {
+				firstID = repoID
+			}
+			pp := platform.New(rw.Path, platform.OSCommandRunner{})
+			if err := platform.RegisterAllTools(pp); err != nil {
+				return nil, fmt.Errorf("register tools for repo %s: %w", repoID, err)
+			}
+			var provider ports.ToolProvider = pp
+			if mcpProvider != nil {
+				provider = composite.New(pp, mcpProvider)
+			}
+			entries[repoID] = multirepo.RepoEntry{
+				Provider: provider,
+				Label:    rw.Label,
+				Path:     rw.Path,
+			}
+		}
+		return multirepo.New(entries, firstID), nil
+	}
+
+	// 8. Project registry + schema store + issue store
+	registry := sqliteregistry.New(db.DB())
+	schemaStore := sqliteschemastore.New(db.DB())
+	issueStore := sqliteissuestore.New(db.DB())
+
+	// 9. Load projects and wire trackers
+	ctx := context.Background()
+	projects, err := registry.List(ctx)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+
+	if len(projects) == 0 {
+		db.Close()
+		return nil, fmt.Errorf("no projects registered — run 'naoki project create' first")
+	}
+
+	// Resolve worktree base directory from config
+	worktreeBase := env.DefaultWorktreeDir
+	if worktreeBase != "" {
+		worktreeBase = env.ResolveTemplatePath(worktreeBase, acct.Email)
+	}
+
+	trackers := make(map[string]ports.IssueTracker)
+	trackerInternalIDs := make(map[string]string)         // compositeKey → isstrackers.id
+	workspaces := make(map[string]ports.WorkspaceManager) // repoID → workspace
+	projectRepos := make(map[string][]project.Repository) // projectID → repos
+
+	for _, p := range projects {
+		if len(p.Repositories) == 0 {
+			logger.Warn("project has no repositories, skipping", ports.F("project", p.Name))
+			continue
+		}
+		projectRepos[p.ID] = p.Repositories
+		for _, repo := range p.Repositories {
+			repoName := filepath.Base(repo.LocalPath)
+			worktreeDir := filepath.Join(worktreeBase, repoName)
+			if worktreeBase == "" {
+				worktreeDir = repo.LocalPath + "-worktrees"
+			}
+			workspaces[repo.ID] = gitworkspace.New(repo.LocalPath, worktreeDir, gitworkspace.OSCommandRunner{})
+		}
+
+		// Trackers
+		for _, t := range p.IssueTrackers {
+			if !t.Enabled {
+				logger.Info("skipping disabled tracker", ports.F("tracker", fmt.Sprintf("%s:%s", t.Type, t.DashboardID)))
+				continue
+			}
+
+			trackerID := fmt.Sprintf("%s:%s", t.Type, t.DashboardID)
+			if _, exists := trackers[trackerID]; exists {
+				continue
+			}
+
+			// Load stored field mappings to build dynamic config
+			mappings, err := schemaStore.GetFieldMappings(ctx, t.ID)
+			if err != nil {
+				logger.Warn("failed to load field mappings, using defaults", ports.F("tracker", trackerID), ports.F("error", err.Error()))
+			}
+
+			tr, err := createTracker(t, env, logger, mappings)
+			if err != nil {
+				logger.Error("failed to create tracker", ports.F("tracker", trackerID), ports.F("error", err.Error()))
+				continue
+			}
+			trackers[trackerID] = tr
+			trackerInternalIDs[trackerID] = t.ID
+		}
+	}
+
+	if len(trackers) == 0 {
+		db.Close()
+		return nil, fmt.Errorf("no enabled trackers — enable with 'naoki project <name> isstracker <ref> enable'")
+	}
+
+	// 10. Resolution engine (uses primary workspace/tracker)
+	var primaryWorkspace ports.WorkspaceManager
+	var primaryTracker ports.IssueTracker
+	for _, p := range projects {
+		if repo, ok := p.PrimaryRepository(); ok {
+			if ws, found := workspaces[repo.ID]; found {
+				primaryWorkspace = ws
+				break
+			}
+		}
+	}
+	for _, t := range trackers {
+		primaryTracker = t
+		break
+	}
+
+	engine := muttsu1.New(
+		llmClient,
+		primaryWorkspace,
+		jobQueue,
+		primaryTracker,
+		logger,
+		muttsu1.DefaultPhaseConfigs(),
+		muttsu1.DefaultPipelineConfig(),
+		agentModels,
+		defaultMaxRetries,
+	)
+
+	// 11. Use cases
+	processIssue := usecases.NewProcessIssueMultiProject(engine, jobQueue, workspaces, projectRepos, trackers, registry, issueStore, llmClient, logger, newTools, newMultiRepoTools, usecases.EscalationConfig{})
+	syncIssues := usecases.NewSyncIssuesMultiProject(trackers, trackerInternalIDs, registry, issueStore, jobQueue, logger)
+
+	// 12. Workers
+	issueWorker := workers.NewIssueWorker(jobQueue, processIssue, logger, defaultConcurrency)
+
+	// Wire stale reclaim → cancel in-flight jobs in the worker.
+	syncIssues.SetOnReclaim(func(jobIDs []string) {
+		for _, id := range jobIDs {
+			issueWorker.CancelJob(id)
+		}
+	})
+
+	syncWorker := workers.NewSyncWorkerMultiProject(syncIssues, defaultAgentID, defaultSyncInterval, logger)
+
+	return &App{
+		issueWorker: issueWorker,
+		syncWorker:  syncWorker,
+		db:          db,
+		mcpProvider: mcpProvider,
+		logger:      logger,
+	}, nil
+}
+
+func seedAccount(db *sqliteinfra.DB) (*ports.Account, error) {
+	auth := staticauth.New()
+	acct, err := auth.CurrentAccount(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = db.DB().Exec(`
+		INSERT INTO accounts (id, name, email, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO NOTHING`,
+		acct.ID, acct.Name, acct.Email, now, now,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return acct, nil
+}
+
+func createTracker(t project.IssueTrackerRef, env Env, logger ports.Logger, mappings []tracker.FieldMapping) (ports.IssueTracker, error) {
+	switch t.Type {
+	case "notion", "":
+		if env.NotionToken == "" {
+			return nil, fmt.Errorf("NAOKI_ENVS__NOTION_TOKEN is required for notion tracker")
+		}
+		notionClient := notioninfra.NewClient(notioninfra.Config{Token: env.NotionToken})
+
+		cfg := buildNotionConfig(t, mappings)
+		return notiontracker.NewTracker(notionClient, cfg), nil
+	default:
+		return nil, fmt.Errorf("unsupported tracker type: %s", t.Type)
+	}
+}
+
+// buildNotionConfig creates a notiontracker.Config from stored field mappings,
+// falling back to DefaultConfig when no mappings exist.
+func buildNotionConfig(t project.IssueTrackerRef, mappings []tracker.FieldMapping) notiontracker.Config {
+	if len(mappings) == 0 {
+		cfg := notiontracker.DefaultConfig()
+		cfg.DatabaseID = t.DashboardID
+		cfg.ProcessableStatuses = t.ProcessableStatuses
+		cfg.AgentAssigneeValue = t.AgentAssigneeValue
+		return cfg
+	}
+
+	cfg := notiontracker.Config{
+		DatabaseID:          t.DashboardID,
+		ProcessableStatuses: t.ProcessableStatuses,
+		AgentAssigneeValue:  t.AgentAssigneeValue,
+		StatusMap:           make(map[string]issue.Status),
+		PriorityMap:         make(map[string]issue.Priority),
+	}
+
+	for _, fm := range mappings {
+		switch fm.InternalField {
+		case "title":
+			cfg.TitleProperty = fm.ExternalFieldKey
+		case "description":
+			cfg.DescriptionProperty = fm.ExternalFieldKey
+		case "status":
+			cfg.StatusProperty = fm.ExternalFieldKey
+			cfg.StatusPropertyType = fm.ExternalFieldType
+			for _, vm := range fm.ValueMappings {
+				cfg.StatusMap[vm.ExternalValue] = issue.Status(vm.InternalValue)
+			}
+		case "priority":
+			cfg.PriorityProperty = fm.ExternalFieldKey
+			for _, vm := range fm.ValueMappings {
+				cfg.PriorityMap[vm.ExternalValue] = parsePriority(vm.InternalValue)
+			}
+		case "due_date":
+			cfg.DueDateProperty = fm.ExternalFieldKey
+		case "assignee":
+			cfg.AssigneeProperty = fm.ExternalFieldKey
+		}
+	}
+
+	cfg.ReverseStatusMap = reverseStatusMap(cfg.StatusMap)
+	return cfg
+}
+
+func parsePriority(s string) issue.Priority {
+	switch s {
+	case "0":
+		return issue.PriorityLow
+	case "1":
+		return issue.PriorityMedium
+	case "2":
+		return issue.PriorityHigh
+	case "3":
+		return issue.PriorityUrgent
+	default:
+		return issue.PriorityMedium
+	}
+}
+
+func reverseStatusMap(m map[string]issue.Status) map[issue.Status]string {
+	result := make(map[issue.Status]string, len(m))
+	for k, v := range m {
+		result[v] = k
+	}
+	return result
+}

@@ -38,16 +38,38 @@ type Person struct {
 	Name string `json:"name,omitempty"`
 }
 
+// User represents a Notion user (from /v1/users endpoints).
+type User struct {
+	Object    string `json:"object"`
+	ID        string `json:"id"`
+	Type      string `json:"type"` // "person" or "bot"
+	Name      string `json:"name,omitempty"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+	Bot       *Bot   `json:"bot,omitempty"`
+}
+
+// Bot contains bot-specific user information.
+type Bot struct {
+	Owner         BotOwner `json:"owner"`
+	WorkspaceName string   `json:"workspace_name,omitempty"`
+}
+
+// BotOwner identifies who owns the bot.
+type BotOwner struct {
+	Type string `json:"type"` // "workspace" or "user"
+}
+
 // Property represents a Notion page property (union type).
 type Property struct {
-	ID       string         `json:"id,omitempty"`
-	Type     string         `json:"type,omitempty"`
-	Title    []RichText     `json:"title,omitempty"`
-	RichText []RichText     `json:"rich_text,omitempty"`
-	Select   *SelectOption  `json:"select,omitempty"`
-	Status   *SelectOption  `json:"status,omitempty"`
-	Date     *DateProperty  `json:"date,omitempty"`
-	People   []Person       `json:"people,omitempty"`
+	ID          string         `json:"id,omitempty"`
+	Type        string         `json:"type,omitempty"`
+	Title       []RichText     `json:"title,omitempty"`
+	RichText    []RichText     `json:"rich_text,omitempty"`
+	Select      *SelectOption  `json:"select,omitempty"`
+	Status      *SelectOption  `json:"status,omitempty"`
+	MultiSelect []SelectOption `json:"multi_select,omitempty"`
+	Date        *DateProperty  `json:"date,omitempty"`
+	People      []Person       `json:"people,omitempty"`
 }
 
 // Page represents a Notion page.
@@ -99,6 +121,42 @@ type Comment struct {
 	RichText    []RichText `json:"rich_text"`
 	CreatedTime time.Time  `json:"created_time"`
 	CreatedBy   Person     `json:"created_by"`
+}
+
+// Database represents a Notion database with its property schema.
+type Database struct {
+	ID         string                        `json:"id"`
+	Title      []RichText                    `json:"title"`
+	Properties map[string]DatabaseProperty   `json:"properties"`
+	URL        string                        `json:"url"`
+}
+
+// DatabaseProperty describes a single property in a database schema.
+type DatabaseProperty struct {
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Type        string               `json:"type"`
+	Select      *SelectConfig        `json:"select,omitempty"`
+	MultiSelect *SelectConfig        `json:"multi_select,omitempty"`
+	Status      *StatusConfig        `json:"status,omitempty"`
+}
+
+// SelectConfig holds the options for a select or multi_select property.
+type SelectConfig struct {
+	Options []SelectOption `json:"options"`
+}
+
+// StatusConfig holds status groups and options.
+type StatusConfig struct {
+	Options []SelectOption `json:"options"`
+	Groups  []StatusGroup  `json:"groups,omitempty"`
+}
+
+// StatusGroup represents a status grouping (e.g. "To-do", "In progress", "Complete").
+type StatusGroup struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	OptionIDs []string `json:"option_ids"`
 }
 
 // QueryResult is a paginated database query response.

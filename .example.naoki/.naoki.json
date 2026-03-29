@@ -1,0 +1,4 @@
+{
+    "default-repository-path": "{{NAOKI_PATH}}/{{USER}}/src/repositories",
+    "default-worktree-dir": "{{NAOKI_PATH}}/{{USER}}/src/worktrees"
+}

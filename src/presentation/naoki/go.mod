@@ -1,14 +1,20 @@
-module naokiagents/presentation/worker
+module naokiagents/presentation/naoki
 
 go 1.25
 
 replace (
+	naokiagents/adapters/auth/static => ../../adapters/auth/static
+	naokiagents/adapters/issuestore/sqlite => ../../adapters/issuestore/sqlite
 	naokiagents/adapters/issuetracker/notion => ../../adapters/issuetracker/notion
 	naokiagents/adapters/jobqueue/sqlite => ../../adapters/jobqueue/sqlite
 	naokiagents/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
+	naokiagents/adapters/projectregistry/sqlite => ../../adapters/projectregistry/sqlite
 	naokiagents/adapters/resolutionengine/hatsu1 => ../../adapters/resolutionengine/hatsu1
+	naokiagents/adapters/resolutionengine/muttsu1 => ../../adapters/resolutionengine/muttsu1
+	naokiagents/adapters/schemastore/sqlite => ../../adapters/schemastore/sqlite
 	naokiagents/adapters/toolprovider/composite => ../../adapters/toolprovider/composite
 	naokiagents/adapters/toolprovider/mcpbeta => ../../adapters/toolprovider/mcpbeta
+	naokiagents/adapters/toolprovider/multirepo => ../../adapters/toolprovider/multirepo
 	naokiagents/adapters/toolprovider/platform => ../../adapters/toolprovider/platform
 	naokiagents/adapters/workspace/git => ../../adapters/workspace/git
 	naokiagents/core => ../../core
@@ -17,18 +23,22 @@ replace (
 )
 
 require (
-	gopkg.in/yaml.v3 v3.0.1
-	naokiagents/adapters/issuetracker/notion v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/jobqueue/sqlite v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/llmclient/deepseek v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/resolutionengine/hatsu1 v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/toolprovider/composite v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/toolprovider/mcpbeta v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/toolprovider/platform v0.0.0-00010101000000-000000000000
-	naokiagents/adapters/workspace/git v0.0.0-00010101000000-000000000000
-	naokiagents/core v0.0.0-00010101000000-000000000000
-	naokiagents/infrastructure/notion v0.0.0-00010101000000-000000000000
-	naokiagents/infrastructure/sqlite v0.0.0-00010101000000-000000000000
+	naokiagents/adapters/auth/static v0.0.0
+	naokiagents/adapters/issuestore/sqlite v0.0.0
+	naokiagents/adapters/issuetracker/notion v0.0.0
+	naokiagents/adapters/jobqueue/sqlite v0.0.0
+	naokiagents/adapters/llmclient/deepseek v0.0.0
+	naokiagents/adapters/projectregistry/sqlite v0.0.0
+	naokiagents/adapters/resolutionengine/muttsu1 v0.0.0
+	naokiagents/adapters/schemastore/sqlite v0.0.0
+	naokiagents/adapters/toolprovider/composite v0.0.0
+	naokiagents/adapters/toolprovider/mcpbeta v0.0.0
+	naokiagents/adapters/toolprovider/multirepo v0.0.0
+	naokiagents/adapters/toolprovider/platform v0.0.0
+	naokiagents/adapters/workspace/git v0.0.0
+	naokiagents/core v0.0.0
+	naokiagents/infrastructure/notion v0.0.0
+	naokiagents/infrastructure/sqlite v0.0.0
 )
 
 require (

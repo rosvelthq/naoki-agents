@@ -24,8 +24,13 @@ func TestMigrate(t *testing.T) {
 		t.Fatalf("first migrate: %v", err)
 	}
 
-	// Verify tables exist.
-	for _, table := range []string{"jobs", "checkpoints", "schema_migrations"} {
+	tables := []string{
+		"accounts", "projects", "repositories", "isstrackers",
+		"directives", "issues", "isstracker_schemas",
+		"isstracker_field_mappings", "isstracker_value_mappings",
+		"jobs", "checkpoints", "schema_migrations", "worktrees",
+	}
+	for _, table := range tables {
 		var name string
 		err := db.QueryRow(
 			"SELECT name FROM sqlite_master WHERE type='table' AND name=?", table,
@@ -50,7 +55,7 @@ func TestMigrateIdempotent(t *testing.T) {
 	if err := db.QueryRow("SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("query version: %v", err)
 	}
-	if version != 1 {
-		t.Errorf("expected version 1, got %d", version)
+	if version != 5 {
+		t.Errorf("expected version 5, got %d", version)
 	}
 }

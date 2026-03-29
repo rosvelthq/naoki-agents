@@ -65,3 +65,58 @@ func (w *SyncWorker) Stop() {
 	}
 	w.wg.Wait()
 }
+
+// SyncWorkerMultiProject runs SyncIssuesMultiProject on a configurable polling interval.
+type SyncWorkerMultiProject struct {
+	syncIssues *usecases.SyncIssuesMultiProject
+	agentID    string
+	interval   time.Duration
+	logger     ports.Logger
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+func NewSyncWorkerMultiProject(syncIssues *usecases.SyncIssuesMultiProject, agentID string, interval time.Duration, logger ports.Logger) *SyncWorkerMultiProject {
+	return &SyncWorkerMultiProject{
+		syncIssues: syncIssues,
+		agentID:    agentID,
+		interval:   interval,
+		logger:     logger,
+	}
+}
+
+func (w *SyncWorkerMultiProject) Start(ctx context.Context) {
+	ctx, w.cancel = context.WithCancel(ctx)
+
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+
+		ticker := time.NewTicker(w.interval)
+		defer ticker.Stop()
+
+		// Run once immediately on start
+		if err := w.syncIssues.Execute(ctx, w.agentID); err != nil {
+			w.logger.Error("sync issues failed", ports.F("error", err.Error()))
+		}
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := w.syncIssues.Execute(ctx, w.agentID); err != nil {
+					w.logger.Error("sync issues failed", ports.F("error", err.Error()))
+				}
+			}
+		}
+	}()
+}
+
+func (w *SyncWorkerMultiProject) Stop() {
+	if w.cancel != nil {
+		w.cancel()
+	}
+	w.wg.Wait()
+}

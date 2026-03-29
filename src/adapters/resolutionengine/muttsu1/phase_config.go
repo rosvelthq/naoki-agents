@@ -95,7 +95,7 @@ func DefaultPhaseConfigs() map[job.Phase]PhaseConfig {
 			MaxIterations: 50,
 			Timeout:       20 * time.Minute,
 			TokenBudget:   500_000,
-			AllowedTools:  []string{"read_file", "write_file", "edit_file", "git_commit", "shell_exec"},
+			AllowedTools:  []string{"read_file", "write_file", "edit_file", "shell_exec"},
 		},
 		job.PhaseVerification: {
 			ModelTier:     agent.TierMedium,

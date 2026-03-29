@@ -67,6 +67,15 @@ func (c *Client) QueryDatabase(ctx context.Context, databaseID string, req Query
 	return result, nil
 }
 
+// GetDatabase retrieves database metadata including property schema.
+func (c *Client) GetDatabase(ctx context.Context, databaseID string) (Database, error) {
+	var result Database
+	if err := c.doRequest(ctx, http.MethodGet, "/v1/databases/"+databaseID, nil, &result); err != nil {
+		return Database{}, err
+	}
+	return result, nil
+}
+
 // GetPage retrieves a single page by ID.
 func (c *Client) GetPage(ctx context.Context, pageID string) (Page, error) {
 	var result Page
@@ -204,6 +213,16 @@ func (c *Client) ListComments(ctx context.Context, blockID string, startCursor *
 	var result CommentsResult
 	if err := c.doRequest(ctx, http.MethodGet, path, nil, &result); err != nil {
 		return CommentsResult{}, err
+	}
+	return result, nil
+}
+
+// GetMe retrieves the bot user associated with the current token.
+// Returns the bot's user ID which can be used for assignee filtering.
+func (c *Client) GetMe(ctx context.Context) (User, error) {
+	var result User
+	if err := c.doRequest(ctx, http.MethodGet, "/v1/users/me", nil, &result); err != nil {
+		return User{}, err
 	}
 	return result, nil
 }

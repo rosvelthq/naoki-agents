@@ -6,10 +6,15 @@ import (
 )
 
 // GeneratePRBody creates a structured PR description from issue context.
-func GeneratePRBody(issueID, issueTitle, summary string, filesModified []string) string {
+// If issueURL is non-empty, the issue ID is rendered as a hyperlink.
+func GeneratePRBody(issueID, issueTitle, summary, issueURL string, filesModified []string) string {
 	var sb strings.Builder
 
-	sb.WriteString(fmt.Sprintf("## Issue\n\n**%s**: %s\n\n", issueID, issueTitle))
+	issueRef := issueID
+	if issueURL != "" {
+		issueRef = fmt.Sprintf("[%s](%s)", issueID, issueURL)
+	}
+	sb.WriteString(fmt.Sprintf("## Issue\n\n**%s**: %s\n\n", issueRef, issueTitle))
 
 	if summary != "" {
 		sb.WriteString(fmt.Sprintf("## Summary\n\n%s\n\n", summary))

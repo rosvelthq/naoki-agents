@@ -71,22 +71,34 @@ func (m *mockToolProvider) Execute(_ context.Context, name string, _ json.RawMes
 
 type mockWorkspace struct{}
 
-func (m *mockWorkspace) CreateWorktree(_ context.Context, _, _ string) (string, error) {
+func (m *mockWorkspace) CreateWorktree(_ context.Context, _, _, _ string) (string, error) {
 	return "/tmp/worktree", nil
 }
-func (m *mockWorkspace) CleanupWorktree(_ context.Context, _ string) error        { return nil }
-func (m *mockWorkspace) CreatePR(_ context.Context, _, _, _ string) (string, error) { return "", nil }
-func (m *mockWorkspace) CommitChanges(_ context.Context, _, _ string) error        { return nil }
+func (m *mockWorkspace) CleanupWorktree(_ context.Context, _ string) error { return nil }
+func (m *mockWorkspace) CreatePR(_ context.Context, _, _, _, _ string) (string, error) {
+	return "", nil
+}
+func (m *mockWorkspace) CommitChanges(_ context.Context, _, _ string) error { return nil }
 
 type mockJobQueue struct{}
 
-func (m *mockJobQueue) Enqueue(_ context.Context, _ *job.Job) error                    { return nil }
-func (m *mockJobQueue) Dequeue(_ context.Context) (*job.Job, error)                    { return nil, nil }
-func (m *mockJobQueue) Update(_ context.Context, _ *job.Job) error                     { return nil }
-func (m *mockJobQueue) GetByID(_ context.Context, _ string) (*job.Job, error)          { return nil, nil }
-func (m *mockJobQueue) GetByIssueID(_ context.Context, _ string) (*job.Job, error)     { return nil, nil }
-func (m *mockJobQueue) ListActive(_ context.Context) ([]*job.Job, error)               { return nil, nil }
-func (m *mockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int, error)   { return 0, nil }
+func (m *mockJobQueue) Enqueue(_ context.Context, _ *job.Job) error                { return nil }
+func (m *mockJobQueue) Dequeue(_ context.Context) (*job.Job, error)                { return nil, nil }
+func (m *mockJobQueue) Update(_ context.Context, _ *job.Job) error                 { return nil }
+func (m *mockJobQueue) GetByID(_ context.Context, _ string) (*job.Job, error)      { return nil, nil }
+func (m *mockJobQueue) GetByIssueID(_ context.Context, _ string) (*job.Job, error) { return nil, nil }
+func (m *mockJobQueue) GetByIssueIDAndProject(_ context.Context, _, _ string) (*job.Job, error) {
+	return nil, nil
+}
+func (m *mockJobQueue) ListByIssueID(_ context.Context, _ string) ([]*job.Job, error) {
+	return nil, nil
+}
+func (m *mockJobQueue) ListActive(_ context.Context) ([]*job.Job, error)            { return nil, nil }
+func (m *mockJobQueue) ListSubJobs(_ context.Context, _ string) ([]*job.Job, error) { return nil, nil }
+func (m *mockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) ([]string, error) {
+	return nil, nil
+}
+func (m *mockJobQueue) Heartbeat(_ context.Context, _ string) error { return nil }
 
 // --- Helpers ---
 

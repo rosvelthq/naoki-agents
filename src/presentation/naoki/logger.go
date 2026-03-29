@@ -16,17 +16,17 @@ type SlogLogger struct {
 	logger *slog.Logger
 }
 
-// NewLogger creates a new structured logger from config.
-func NewLogger(cfg LoggingConfig) *SlogLogger {
-	level := parseLevel(cfg.Level)
-	opts := &slog.HandlerOptions{Level: level}
+// NewLogger creates a new structured logger.
+func NewLogger(level, format string) *SlogLogger {
+	lvl := parseLevel(level)
+	opts := &slog.HandlerOptions{Level: lvl}
 
 	var handler slog.Handler
-	switch strings.ToLower(cfg.Format) {
-	case "text":
-		handler = slog.NewTextHandler(os.Stdout, opts)
-	default:
+	switch strings.ToLower(format) {
+	case "json":
 		handler = slog.NewJSONHandler(os.Stdout, opts)
+	default:
+		handler = slog.NewTextHandler(os.Stdout, opts)
 	}
 
 	return &SlogLogger{logger: slog.New(handler)}

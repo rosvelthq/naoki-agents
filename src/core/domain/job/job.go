@@ -11,11 +11,20 @@ var (
 	ErrMaxRetries        = errors.New("max retries exceeded")
 	ErrAlreadyTerminal   = errors.New("job is in a terminal state")
 	ErrNotRunning        = errors.New("job is not running")
+	ErrCannotEscalate    = errors.New("job is already at maximum complexity tier")
 )
+
+type ReturnContext struct {
+	Phase          Phase
+	AttemptedSteps []string
+	BlockingIssue  string
+	Suggestions    []string
+}
 
 type Job struct {
 	ID          string
 	IssueID     string
+	ProjectID   string
 	Status      Status
 	Phase       Phase
 	Priority    int
@@ -26,16 +35,55 @@ type Job struct {
 	Error       *string
 	TokensUsed  int64
 	RetryCount  int
+
+	ComplexityTier  ComplexityTier
+	EscalationCount int
+	FailureCount    int
+	ReturnCtx       *ReturnContext
+
+	// Multi-repo support
+	RepositoryIDs []string // Selected repository IDs (cached from LLM selection)
+	ParentJobID   *string  // Non-nil for sub-jobs created by ticket splitting
 }
 
 func New(id, issueID string, priority int) *Job {
 	return &Job{
-		ID:        id,
-		IssueID:   issueID,
-		Status:    StatusPending,
-		Phase:     PhaseIngestion,
-		Priority:  priority,
-		CreatedAt: time.Now(),
+		ID:             id,
+		IssueID:        issueID,
+		Status:         StatusPending,
+		Phase:          PhaseIngestion,
+		Priority:       priority,
+		CreatedAt:      time.Now(),
+		ComplexityTier: ComplexitySimple,
+	}
+}
+
+func NewWithProject(id, issueID, projectID string, priority int) *Job {
+	return &Job{
+		ID:             id,
+		IssueID:        issueID,
+		ProjectID:      projectID,
+		Status:         StatusPending,
+		Phase:          PhaseIngestion,
+		Priority:       priority,
+		CreatedAt:      time.Now(),
+		ComplexityTier: ComplexitySimple,
+	}
+}
+
+// NewSubJob creates a child job bound to a specific repository.
+func NewSubJob(id, issueID, projectID, parentJobID, repoID string, priority int) *Job {
+	return &Job{
+		ID:             id,
+		IssueID:        issueID,
+		ProjectID:      projectID,
+		Status:         StatusPending,
+		Phase:          PhaseIngestion,
+		Priority:       priority,
+		CreatedAt:      time.Now(),
+		ComplexityTier: ComplexitySimple,
+		ParentJobID:    &parentJobID,
+		RepositoryIDs:  []string{repoID},
 	}
 }
 
@@ -149,4 +197,34 @@ func (j *Job) AddTokens(n int64, budget int64) error {
 
 func (j *Job) SetCheckpoint(cp Checkpoint) {
 	j.Checkpoint = &cp
+}
+
+func (j *Job) Escalate() error {
+	next, ok := j.ComplexityTier.Next()
+	if !ok {
+		return ErrCannotEscalate
+	}
+	j.ComplexityTier = next
+	j.EscalationCount++
+	return nil
+}
+
+func (j *Job) SetComplexityTier(tier ComplexityTier) {
+	j.ComplexityTier = tier
+}
+
+func (j *Job) SetReturnContext(ctx ReturnContext) {
+	j.ReturnCtx = &ctx
+}
+
+func (j *Job) IncrementFailure() {
+	j.FailureCount++
+}
+
+func (j *Job) ResetFailureCount() {
+	j.FailureCount = 0
+}
+
+func (j *Job) ShouldEscalate(failuresPerTier int) bool {
+	return j.FailureCount >= failuresPerTier && j.ComplexityTier.CanEscalate()
 }

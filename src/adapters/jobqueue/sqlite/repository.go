@@ -22,6 +22,20 @@ func New(db *sql.DB) *Repository {
 	return &Repository{db: db}
 }
 
+const jobColumns = `id, issue_id, project_id, status, phase, priority, created_at, updated_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at, complexity_tier, escalation_count, failure_count, return_reason, repository_ids, parent_job_id`
+
+func scanJobRow(sc interface{ Scan(...any) error }) (jobRow, error) {
+	var row jobRow
+	err := sc.Scan(
+		&row.ID, &row.IssueID, &row.ProjectID, &row.Status, &row.Phase, &row.Priority,
+		&row.CreatedAt, &row.UpdatedAt, &row.StartedAt, &row.CompletedAt, &row.Error,
+		&row.TokensUsed, &row.RetryCount, &row.LockedBy, &row.LockedAt,
+		&row.ComplexityTier, &row.EscalationCount, &row.FailureCount, &row.ReturnReason,
+		&row.RepositoryIDs, &row.ParentJobID,
+	)
+	return row, err
+}
+
 func (r *Repository) Enqueue(ctx context.Context, j *job.Job) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -31,11 +45,12 @@ func (r *Repository) Enqueue(ctx context.Context, j *job.Job) error {
 
 	row := fromJob(j)
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO jobs (id, issue_id, status, phase, priority, created_at, started_at, completed_at, error, tokens_used, retry_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		row.ID, row.IssueID, row.Status, row.Phase, row.Priority,
-		row.CreatedAt, row.StartedAt, row.CompletedAt, row.Error,
-		row.TokensUsed, row.RetryCount,
+		INSERT INTO jobs (id, issue_id, project_id, status, phase, priority, created_at, updated_at, started_at, completed_at, error, tokens_used, retry_count, complexity_tier, escalation_count, failure_count, return_reason, repository_ids, parent_job_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.ID, row.IssueID, row.ProjectID, row.Status, row.Phase, row.Priority,
+		row.CreatedAt, row.UpdatedAt, row.StartedAt, row.CompletedAt, row.Error,
+		row.TokensUsed, row.RetryCount, row.ComplexityTier, row.EscalationCount,
+		row.FailureCount, row.ReturnReason, row.RepositoryIDs, row.ParentJobID,
 	)
 	if err != nil {
 		return fmt.Errorf("enqueue job: %w", err)
@@ -56,20 +71,14 @@ func (r *Repository) Dequeue(ctx context.Context) (*job.Job, error) {
 	}
 	defer tx.Rollback()
 
-	var row jobRow
-	err = tx.QueryRowContext(ctx, `
-		UPDATE jobs SET status = 'running', started_at = datetime('now'), locked_at = datetime('now')
+	row, err := scanJobRow(tx.QueryRowContext(ctx, `
+		UPDATE jobs SET status = 'running', started_at = datetime('now'), locked_at = datetime('now'), updated_at = datetime('now')
 		WHERE id = (
 			SELECT id FROM jobs WHERE status = 'pending'
 			ORDER BY priority DESC, created_at ASC
 			LIMIT 1
 		)
-		RETURNING id, issue_id, status, phase, priority, created_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at`,
-	).Scan(
-		&row.ID, &row.IssueID, &row.Status, &row.Phase, &row.Priority,
-		&row.CreatedAt, &row.StartedAt, &row.CompletedAt, &row.Error,
-		&row.TokensUsed, &row.RetryCount, &row.LockedBy, &row.LockedAt,
-	)
+		RETURNING `+jobColumns))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -105,13 +114,19 @@ func (r *Repository) Update(ctx context.Context, j *job.Job) error {
 	row := fromJob(j)
 	_, err = tx.ExecContext(ctx, `
 		UPDATE jobs SET
-			status = ?, phase = ?, priority = ?,
+			project_id = ?, status = ?, phase = ?, priority = ?,
 			started_at = ?, completed_at = ?, error = ?,
-			tokens_used = ?, retry_count = ?
+			tokens_used = ?, retry_count = ?,
+			complexity_tier = ?, escalation_count = ?, failure_count = ?,
+			return_reason = ?, repository_ids = ?, parent_job_id = ?,
+			updated_at = ?
 		WHERE id = ?`,
-		row.Status, row.Phase, row.Priority,
+		row.ProjectID, row.Status, row.Phase, row.Priority,
 		row.StartedAt, row.CompletedAt, row.Error,
-		row.TokensUsed, row.RetryCount, row.ID,
+		row.TokensUsed, row.RetryCount,
+		row.ComplexityTier, row.EscalationCount, row.FailureCount,
+		row.ReturnReason, row.RepositoryIDs, row.ParentJobID,
+		row.UpdatedAt, row.ID,
 	)
 	if err != nil {
 		return fmt.Errorf("update job: %w", err)
@@ -126,15 +141,8 @@ func (r *Repository) Update(ctx context.Context, j *job.Job) error {
 }
 
 func (r *Repository) GetByID(ctx context.Context, id string) (*job.Job, error) {
-	var row jobRow
-	err := r.db.QueryRowContext(ctx, `
-		SELECT id, issue_id, status, phase, priority, created_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at
-		FROM jobs WHERE id = ?`, id,
-	).Scan(
-		&row.ID, &row.IssueID, &row.Status, &row.Phase, &row.Priority,
-		&row.CreatedAt, &row.StartedAt, &row.CompletedAt, &row.Error,
-		&row.TokensUsed, &row.RetryCount, &row.LockedBy, &row.LockedAt,
-	)
+	row, err := scanJobRow(r.db.QueryRowContext(ctx, `
+		SELECT `+jobColumns+` FROM jobs WHERE id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -154,16 +162,10 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*job.Job, error) {
 }
 
 func (r *Repository) GetByIssueID(ctx context.Context, issueID string) (*job.Job, error) {
-	var row jobRow
-	err := r.db.QueryRowContext(ctx, `
-		SELECT id, issue_id, status, phase, priority, created_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at
+	row, err := scanJobRow(r.db.QueryRowContext(ctx, `
+		SELECT `+jobColumns+`
 		FROM jobs WHERE issue_id = ? AND status IN ('pending', 'running')
-		LIMIT 1`, issueID,
-	).Scan(
-		&row.ID, &row.IssueID, &row.Status, &row.Phase, &row.Priority,
-		&row.CreatedAt, &row.StartedAt, &row.CompletedAt, &row.Error,
-		&row.TokensUsed, &row.RetryCount, &row.LockedBy, &row.LockedAt,
-	)
+		LIMIT 1`, issueID))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -182,9 +184,54 @@ func (r *Repository) GetByIssueID(ctx context.Context, issueID string) (*job.Job
 	return j, nil
 }
 
+func (r *Repository) GetByIssueIDAndProject(ctx context.Context, issueID, projectID string) (*job.Job, error) {
+	row, err := scanJobRow(r.db.QueryRowContext(ctx, `
+		SELECT `+jobColumns+`
+		FROM jobs WHERE issue_id = ? AND project_id = ? AND status IN ('pending', 'running')
+		LIMIT 1`, issueID, projectID))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get job by issue id and project: %w", err)
+	}
+
+	j := toJob(row)
+	cp, err := r.LoadLatestCheckpoint(ctx, j.ID)
+	if err != nil {
+		return nil, fmt.Errorf("load checkpoint: %w", err)
+	}
+	if cp != nil {
+		j.Checkpoint = cp
+	}
+	return j, nil
+}
+
+func (r *Repository) ListByIssueID(ctx context.Context, issueID string) ([]*job.Job, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+jobColumns+`
+		FROM jobs WHERE issue_id = ?
+		ORDER BY created_at DESC`, issueID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs by issue: %w", err)
+	}
+	defer rows.Close()
+
+	var jobs []*job.Job
+	for rows.Next() {
+		row, err := scanJobRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan job by issue: %w", err)
+		}
+		jobs = append(jobs, toJob(row))
+	}
+	return jobs, rows.Err()
+}
+
 func (r *Repository) ListActive(ctx context.Context) ([]*job.Job, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, issue_id, status, phase, priority, created_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at
+		SELECT `+jobColumns+`
 		FROM jobs WHERE status IN ('pending', 'running')
 		ORDER BY priority DESC, created_at ASC`,
 	)
@@ -195,13 +242,53 @@ func (r *Repository) ListActive(ctx context.Context) ([]*job.Job, error) {
 
 	var jobs []*job.Job
 	for rows.Next() {
-		var row jobRow
-		if err := rows.Scan(
-			&row.ID, &row.IssueID, &row.Status, &row.Phase, &row.Priority,
-			&row.CreatedAt, &row.StartedAt, &row.CompletedAt, &row.Error,
-			&row.TokensUsed, &row.RetryCount, &row.LockedBy, &row.LockedAt,
-		); err != nil {
+		row, err := scanJobRow(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan active job: %w", err)
+		}
+		jobs = append(jobs, toJob(row))
+	}
+	return jobs, rows.Err()
+}
+
+func (r *Repository) ListSubJobs(ctx context.Context, parentJobID string) ([]*job.Job, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+jobColumns+`
+		FROM jobs WHERE parent_job_id = ?
+		ORDER BY created_at ASC`, parentJobID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list sub-jobs: %w", err)
+	}
+	defer rows.Close()
+
+	var jobs []*job.Job
+	for rows.Next() {
+		row, err := scanJobRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan sub-job: %w", err)
+		}
+		jobs = append(jobs, toJob(row))
+	}
+	return jobs, rows.Err()
+}
+
+func (r *Repository) ListByProject(ctx context.Context, projectID string) ([]*job.Job, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+jobColumns+`
+		FROM jobs WHERE project_id = ?
+		ORDER BY priority DESC, created_at ASC`, projectID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs by project: %w", err)
+	}
+	defer rows.Close()
+
+	var jobs []*job.Job
+	for rows.Next() {
+		row, err := scanJobRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan job by project: %w", err)
 		}
 		jobs = append(jobs, toJob(row))
 	}

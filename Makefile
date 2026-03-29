@@ -1,10 +1,10 @@
 .PHONY: build run test lint clean
 
-BINARY := naoki-worker
-WORKER_DIR := src/presentation/worker
+BINARY := naoki
+NAOKI_DIR := src/presentation/naoki
 
 build:
-	cd $(WORKER_DIR) && go build -o ../../../$(BINARY) .
+	cd $(NAOKI_DIR) && go build -o ../../../$(BINARY) .
 
 run: build
 	./$(BINARY)

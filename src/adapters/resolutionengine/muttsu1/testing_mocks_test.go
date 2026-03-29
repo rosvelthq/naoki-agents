@@ -87,6 +87,42 @@ func (m *mockToolProvider) ExecCount() int {
 	return len(m.execs)
 }
 
+// sequencingToolProvider returns different results for shell_exec based on call count.
+// Used to simulate failing tests on first verification, passing on retry.
+type sequencingToolProvider struct {
+	mu               sync.Mutex
+	shellExecCount   int
+	shellExecResults []ports.ToolResult
+	defaultResult    ports.ToolResult
+}
+
+func newSequencingToolProvider(shellResults []ports.ToolResult) *sequencingToolProvider {
+	return &sequencingToolProvider{
+		shellExecResults: shellResults,
+		defaultResult:    ports.ToolResult{Success: true, Output: "ok"},
+	}
+}
+
+func (p *sequencingToolProvider) Execute(_ context.Context, toolName string, _ json.RawMessage) (ports.ToolResult, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if toolName == "shell_exec" {
+		idx := p.shellExecCount
+		p.shellExecCount++
+		if idx < len(p.shellExecResults) {
+			return p.shellExecResults[idx], nil
+		}
+		// Default to passing tests if we run out of results.
+		return ports.ToolResult{Success: true, Output: "ok\n--- PASS: Test (0.00s)\nPASS"}, nil
+	}
+	return p.defaultResult, nil
+}
+
+func (p *sequencingToolProvider) ListTools() []tool.Tool {
+	return nil
+}
+
 // --- Mock Logger ---
 
 type mockLogger struct {
@@ -121,7 +157,7 @@ func (l *mockLogger) Error(msg string, _ ...ports.Field) {
 }
 
 func (l *mockLogger) WithJob(_ string) ports.Logger      { return l }
-func (l *mockLogger) WithPhase(_ job.Phase) ports.Logger  { return l }
+func (l *mockLogger) WithPhase(_ job.Phase) ports.Logger { return l }
 
 // --- Mock Job Queue ---
 
@@ -178,6 +214,29 @@ func (q *mockJobQueue) GetByIssueID(_ context.Context, issueID string) (*job.Job
 	return nil, nil
 }
 
+func (q *mockJobQueue) GetByIssueIDAndProject(_ context.Context, issueID, projectID string) (*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.jobs {
+		if j.IssueID == issueID && j.ProjectID == projectID {
+			return j, nil
+		}
+	}
+	return nil, nil
+}
+
+func (q *mockJobQueue) ListByIssueID(_ context.Context, issueID string) ([]*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var result []*job.Job
+	for _, j := range q.jobs {
+		if j.IssueID == issueID {
+			result = append(result, j)
+		}
+	}
+	return result, nil
+}
+
 func (q *mockJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -190,9 +249,15 @@ func (q *mockJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	return active, nil
 }
 
-func (q *mockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int, error) {
-	return 0, nil
+func (q *mockJobQueue) ListSubJobs(_ context.Context, _ string) ([]*job.Job, error) {
+	return nil, nil
 }
+
+func (q *mockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) ([]string, error) {
+	return nil, nil
+}
+
+func (q *mockJobQueue) Heartbeat(_ context.Context, _ string) error { return nil }
 
 // --- Mock Workspace Manager ---
 
@@ -211,7 +276,7 @@ func newMockWorkspaceManager() *mockWorkspaceManager {
 	}
 }
 
-func (w *mockWorkspaceManager) CreateWorktree(_ context.Context, issueID string, _ string) (string, error) {
+func (w *mockWorkspaceManager) CreateWorktree(_ context.Context, issueID string, _ string, _ string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	path := "/tmp/worktrees/" + issueID
@@ -226,7 +291,7 @@ func (w *mockWorkspaceManager) CleanupWorktree(_ context.Context, issueID string
 	return nil
 }
 
-func (w *mockWorkspaceManager) CreatePR(_ context.Context, _ string, _ string, _ string) (string, error) {
+func (w *mockWorkspaceManager) CreatePR(_ context.Context, _ string, _ string, _ string, _ string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.prs = append(w.prs, "pr")

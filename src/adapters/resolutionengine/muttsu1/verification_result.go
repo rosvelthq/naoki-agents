@@ -33,6 +33,8 @@ type CheckEvidence struct {
 	CommandOutput string
 	FileExists    bool
 	GatherError   string
+	GitModified   bool   // True if file appears in git diff (verifiable change)
+	GitStatus     string // Raw git status output for observable side effects
 }
 
 // CheckResult is the evaluation outcome of a single check.

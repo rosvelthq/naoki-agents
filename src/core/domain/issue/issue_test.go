@@ -62,6 +62,54 @@ func TestIsProcessable(t *testing.T) {
 	}
 }
 
+func TestMissingFields(t *testing.T) {
+	tests := []struct {
+		name  string
+		issue issue.Issue
+		want  []string
+	}{
+		{
+			name:  "complete issue has no missing fields",
+			issue: issue.Issue{Assignee: "naoki", Title: "Fix bug", Description: "Details"},
+			want:  nil,
+		},
+		{
+			name:  "missing assignee",
+			issue: issue.Issue{Title: "Fix bug", Description: "Details"},
+			want:  []string{"assignee"},
+		},
+		{
+			name:  "missing title",
+			issue: issue.Issue{Assignee: "naoki", Description: "Details"},
+			want:  []string{"title"},
+		},
+		{
+			name:  "missing description",
+			issue: issue.Issue{Assignee: "naoki", Title: "Fix bug"},
+			want:  []string{"description"},
+		},
+		{
+			name:  "missing all",
+			issue: issue.Issue{},
+			want:  []string{"title", "description", "assignee"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.issue.MissingFields()
+			if len(got) != len(tt.want) {
+				t.Fatalf("MissingFields() = %v, want %v", got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("MissingFields()[%d] = %q, want %q", i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
 func TestCalculateUrgency(t *testing.T) {
 	now := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
 

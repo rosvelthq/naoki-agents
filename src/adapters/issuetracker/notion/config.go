@@ -7,15 +7,17 @@ type Config struct {
 	DatabaseID           string
 	AssigneeProperty     string
 	StatusProperty       string
+	StatusPropertyType   string // "status" or "select"; defaults to "status"
 	PriorityProperty     string
 	TitleProperty        string
 	DescriptionProperty  string
 	DueDateProperty      string
-	ProcessableStatuses []string
-	AgentAssigneeValue  string
-	StatusMap           map[string]issue.Status
-	ReverseStatusMap    map[issue.Status]string
-	PriorityMap         map[string]issue.Priority
+	LabelsProperty       string
+	ProcessableStatuses  []string
+	AgentAssigneeValue   string
+	StatusMap            map[string]issue.Status
+	ReverseStatusMap     map[issue.Status]string
+	PriorityMap          map[string]issue.Priority
 }
 
 // DefaultConfig returns a Config with sensible defaults.
@@ -23,10 +25,12 @@ func DefaultConfig() Config {
 	return Config{
 		AssigneeProperty:    "Assignee",
 		StatusProperty:      "Status",
+		StatusPropertyType:  "status",
 		PriorityProperty:    "Priority",
 		TitleProperty:       "Name",
 		DescriptionProperty: "Description",
 		DueDateProperty:     "Due Date",
+		LabelsProperty:      "Labels",
 		ProcessableStatuses: []string{"To Do"},
 		StatusMap: map[string]issue.Status{
 			"To Do":       issue.StatusTodo,

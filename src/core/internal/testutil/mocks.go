@@ -128,7 +128,7 @@ func (l *MockLogger) Error(msg string, _ ...ports.Field) {
 }
 
 func (l *MockLogger) WithJob(_ string) ports.Logger      { return l }
-func (l *MockLogger) WithPhase(_ job.Phase) ports.Logger  { return l }
+func (l *MockLogger) WithPhase(_ job.Phase) ports.Logger { return l }
 
 // --- Mock Job Queue ---
 
@@ -186,6 +186,17 @@ func (q *MockJobQueue) GetByIssueID(_ context.Context, issueID string) (*job.Job
 	return nil, nil
 }
 
+func (q *MockJobQueue) GetByIssueIDAndProject(_ context.Context, issueID, projectID string) (*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.Jobs {
+		if j.IssueID == issueID && j.ProjectID == projectID {
+			return j, nil
+		}
+	}
+	return nil, nil
+}
+
 func (q *MockJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -198,30 +209,59 @@ func (q *MockJobQueue) ListActive(_ context.Context) ([]*job.Job, error) {
 	return active, nil
 }
 
-func (q *MockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) (int, error) {
-	return 0, nil
+func (q *MockJobQueue) ListByIssueID(_ context.Context, issueID string) ([]*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var jobs []*job.Job
+	for _, j := range q.Jobs {
+		if j.IssueID == issueID {
+			jobs = append(jobs, j)
+		}
+	}
+	return jobs, nil
 }
+
+func (q *MockJobQueue) ListSubJobs(_ context.Context, _ string) ([]*job.Job, error) {
+	return nil, nil
+}
+
+func (q *MockJobQueue) ReclaimStale(_ context.Context, _ time.Duration) ([]string, error) {
+	return nil, nil
+}
+
+func (q *MockJobQueue) Heartbeat(_ context.Context, _ string) error { return nil }
 
 // --- Mock Issue Tracker ---
 
 // MockIssueTracker implements ports.IssueTracker for tests.
 type MockIssueTracker struct {
-	Issues   map[string]issue.Issue
-	Comments map[string][]string
-	Changed  map[string]bool
-	Statuses map[string]issue.Status
+	mu                  sync.Mutex
+	Issues              map[string]issue.Issue
+	Comments            map[string][]string
+	Changed             map[string]bool
+	Statuses            map[string]issue.Status
+	Labels              map[string][]string
+	ClarificationStates map[string]issue.ClarificationState
 }
 
 func NewMockIssueTracker() *MockIssueTracker {
 	return &MockIssueTracker{
-		Issues:   make(map[string]issue.Issue),
-		Comments: make(map[string][]string),
-		Changed:  make(map[string]bool),
-		Statuses: make(map[string]issue.Status),
+		Issues:              make(map[string]issue.Issue),
+		Comments:            make(map[string][]string),
+		Changed:             make(map[string]bool),
+		Statuses:            make(map[string]issue.Status),
+		Labels:              make(map[string][]string),
+		ClarificationStates: make(map[string]issue.ClarificationState),
 	}
 }
 
+func (t *MockIssueTracker) GetSchema(_ context.Context, _ string) (json.RawMessage, error) {
+	return nil, nil
+}
+
 func (t *MockIssueTracker) FetchAssignedIssues(_ context.Context, _ string) ([]issue.Issue, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	var all []issue.Issue
 	for _, iss := range t.Issues {
 		all = append(all, iss)
@@ -230,6 +270,8 @@ func (t *MockIssueTracker) FetchAssignedIssues(_ context.Context, _ string) ([]i
 }
 
 func (t *MockIssueTracker) GetIssue(_ context.Context, externalID string) (issue.Issue, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	iss, ok := t.Issues[externalID]
 	if !ok {
 		return issue.Issue{}, nil
@@ -238,17 +280,82 @@ func (t *MockIssueTracker) GetIssue(_ context.Context, externalID string) (issue
 }
 
 func (t *MockIssueTracker) UpdateStatus(_ context.Context, externalID string, status issue.Status) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.Statuses[externalID] = status
 	return nil
 }
 
 func (t *MockIssueTracker) AddComment(_ context.Context, externalID string, comment string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.Comments[externalID] = append(t.Comments[externalID], comment)
 	return nil
 }
 
 func (t *MockIssueTracker) HasChanged(_ context.Context, externalID string, _ time.Time) (bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return t.Changed[externalID], nil
+}
+
+func (t *MockIssueTracker) GetLabels(_ context.Context, externalID string) ([]string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.Labels[externalID], nil
+}
+
+func (t *MockIssueTracker) SetLabels(_ context.Context, externalID string, labels []string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Labels[externalID] = labels
+	return nil
+}
+
+func (t *MockIssueTracker) AddLabel(_ context.Context, externalID string, label string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Labels[externalID] = append(t.Labels[externalID], label)
+	return nil
+}
+
+func (t *MockIssueTracker) RemoveLabel(_ context.Context, externalID string, label string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var filtered []string
+	for _, l := range t.Labels[externalID] {
+		if l != label {
+			filtered = append(filtered, l)
+		}
+	}
+	t.Labels[externalID] = filtered
+	return nil
+}
+
+func (t *MockIssueTracker) CheckRelevance(_ context.Context, externalID string, _ time.Time) (issue.ChangeRelevance, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.Changed[externalID] {
+		return issue.RelevanceSubstance, nil
+	}
+	return issue.RelevanceNone, nil
+}
+
+func (t *MockIssueTracker) GetClarificationState(_ context.Context, externalID string) (issue.ClarificationState, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	state, ok := t.ClarificationStates[externalID]
+	if !ok {
+		return issue.ClarificationNone, nil
+	}
+	return state, nil
+}
+
+func (t *MockIssueTracker) RequestClarification(_ context.Context, externalID string, questions []string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ClarificationStates[externalID] = issue.ClarificationPending
+	return nil
 }
 
 // --- Mock Workspace Manager ---
@@ -269,7 +376,7 @@ func NewMockWorkspaceManager() *MockWorkspaceManager {
 	}
 }
 
-func (w *MockWorkspaceManager) CreateWorktree(_ context.Context, issueID string, _ string) (string, error) {
+func (w *MockWorkspaceManager) CreateWorktree(_ context.Context, issueID string, _, _ string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	path := "/tmp/worktrees/" + issueID
@@ -284,7 +391,7 @@ func (w *MockWorkspaceManager) CleanupWorktree(_ context.Context, issueID string
 	return nil
 }
 
-func (w *MockWorkspaceManager) CreatePR(_ context.Context, _ string, _ string, _ string) (string, error) {
+func (w *MockWorkspaceManager) CreatePR(_ context.Context, _, _, _, _ string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.PRs = append(w.PRs, "pr")

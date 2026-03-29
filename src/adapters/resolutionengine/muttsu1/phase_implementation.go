@@ -7,6 +7,13 @@ import (
 	"naokiagents/core/ports"
 )
 
+// ImplementationResult contains the outcome of the implementation phase.
+type ImplementationResult struct {
+	Summary  string
+	IsDone   bool // Agent explicitly called "done" tool
+	Returned bool // Agent explicitly called "return_to_author" tool
+}
+
 type ImplementationRunner struct {
 	agentPhaseRunner
 }
@@ -15,7 +22,7 @@ func NewImplementationRunner(agent *AgentRunner, tools ports.ToolProvider, logge
 	return &ImplementationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 
-func (r *ImplementationRunner) Run(ctx context.Context, plan SolutionPlan) (string, error) {
+func (r *ImplementationRunner) Run(ctx context.Context, plan SolutionPlan) (ImplementationResult, error) {
 	r.logger.Info("starting implementation phase", ports.F("steps", len(plan.Steps)))
 
 	systemPrompt := ImplementationSystemPrompt()
@@ -28,12 +35,18 @@ func (r *ImplementationRunner) Run(ctx context.Context, plan SolutionPlan) (stri
 		userPrompt += "\nTest strategy: " + plan.TestStrategy + "\n"
 	}
 
+	// Combine regular tools with virtual tools for explicit completion signaling.
 	tools := r.config.FilterTools(r.tools.ListTools())
+	tools = append(tools, VirtualTools()...)
 
 	result, err := r.agent.Run(ctx, systemPrompt, userPrompt, tools, r.llmOpts)
 	if err != nil {
-		return "", fmt.Errorf("implementation phase: %w", err)
+		return ImplementationResult{}, fmt.Errorf("implementation phase: %w", err)
 	}
 
-	return result.Content, nil
+	return ImplementationResult{
+		Summary:  result.Content,
+		IsDone:   result.Status == AgentStatusDone,
+		Returned: result.Status == AgentStatusReturned,
+	}, nil
 }

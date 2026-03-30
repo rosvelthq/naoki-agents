@@ -356,3 +356,88 @@ func (r *Registry) existingIDs(ctx context.Context, tx *sql.Tx, table, projectID
 	}
 	return ids, rows.Err()
 }
+
+func (r *Registry) UpsertDirectives(ctx context.Context, projectID string, directives []project.Directive) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin upsert directives tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	for _, d := range directives {
+		dr := fromDirective(d, projectID)
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO directives (id, project_id, kind, name, description, apply_rules, content, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (project_id, kind, name) DO UPDATE SET
+				description = excluded.description,
+				apply_rules = excluded.apply_rules,
+				content = excluded.content,
+				updated_at = excluded.updated_at`,
+			dr.ID, dr.ProjectID, dr.Kind, dr.Name, dr.Description, dr.ApplyRules, dr.Content, dr.CreatedAt, dr.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("upsert directive %s:%s: %w", d.Kind, d.Name, err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (r *Registry) ListDirectives(ctx context.Context, projectID string) ([]project.Directive, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, project_id, kind, name, description, apply_rules, content
+		FROM directives WHERE project_id = ? ORDER BY kind, name`, projectID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list directives: %w", err)
+	}
+	defer rows.Close()
+
+	var directives []project.Directive
+	for rows.Next() {
+		var dr directiveRow
+		if err := rows.Scan(&dr.ID, &dr.ProjectID, &dr.Kind, &dr.Name, &dr.Description, &dr.ApplyRules, &dr.Content); err != nil {
+			return nil, fmt.Errorf("scan directive: %w", err)
+		}
+		directives = append(directives, toDirective(dr))
+	}
+	return directives, rows.Err()
+}
+
+func (r *Registry) DeleteDirectives(ctx context.Context, projectID string, refs map[string]bool) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin delete directives tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	for ref := range refs {
+		// ref is in format "KIND:name"
+		parts := splitOnce(ref, ":")
+		if len(parts) != 2 {
+			continue
+		}
+		kind, name := parts[0], parts[1]
+		_, err = tx.ExecContext(ctx, `
+			DELETE FROM directives WHERE project_id = ? AND kind = ? AND name = ?`,
+			projectID, kind, name,
+		)
+		if err != nil {
+			return fmt.Errorf("delete directive %s: %w", ref, err)
+		}
+	}
+
+	return tx.Commit()
+}
+
+func splitOnce(s, sep string) []string {
+	i := 0
+	for i < len(s) && s[i:i+len(sep)] != sep {
+		i++
+	}
+	if i >= len(s) {
+		return []string{s}
+	}
+	return []string{s[:i], s[i+len(sep):]}
+}

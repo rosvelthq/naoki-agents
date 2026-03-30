@@ -144,3 +144,42 @@ func unmarshalStrings(s string) ([]string, error) {
 func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }
+
+type directiveRow struct {
+	ID          string
+	ProjectID   string
+	Kind        string
+	Name        string
+	Description string
+	ApplyRules  string
+	Content     string
+	CreatedAt   string
+	UpdatedAt   string
+}
+
+func fromDirective(d project.Directive, projectID string) directiveRow {
+	now := formatTime(time.Now())
+	return directiveRow{
+		ID:          d.ID,
+		ProjectID:   projectID,
+		Kind:        string(d.Kind),
+		Name:        d.Name,
+		Description: d.Description,
+		ApplyRules:  d.ApplyRules,
+		Content:     d.Content,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+}
+
+func toDirective(dr directiveRow) project.Directive {
+	return project.Directive{
+		ID:          dr.ID,
+		ProjectID:   dr.ProjectID,
+		Kind:        project.DirectiveKind(dr.Kind),
+		Name:        dr.Name,
+		Description: dr.Description,
+		ApplyRules:  dr.ApplyRules,
+		Content:     dr.Content,
+	}
+}

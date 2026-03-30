@@ -16,4 +16,9 @@ type ProjectRegistry interface {
 	Upsert(ctx context.Context, p *project.Project) error
 
 	FindByIssueTracker(ctx context.Context, trackerType, dashboardID string) (*project.Project, error)
+
+	// Directives
+	UpsertDirectives(ctx context.Context, projectID string, directives []project.Directive) error
+	ListDirectives(ctx context.Context, projectID string) ([]project.Directive, error)
+	DeleteDirectives(ctx context.Context, projectID string, refs map[string]bool) error
 }

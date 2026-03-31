@@ -11,8 +11,9 @@ import (
 type Env struct {
 	NaokiPath      string // root directory (~/.naoki)
 	DBPath         string // $NAOKI_PATH/naoki.db
-	DeepSeekAPIKey string
-	NotionToken    string
+	DeepSeekAPIKey    string
+	NotionToken       string
+	BraveSearchAPIKey string
 
 	DefaultRepoPath    string // where repos get cloned
 	DefaultWorktreeDir string // where worktrees are created
@@ -36,8 +37,9 @@ func LoadEnv() Env {
 	env := Env{
 		NaokiPath:      naokiPath,
 		DBPath:         filepath.Join(naokiPath, "naoki.db"),
-		DeepSeekAPIKey: os.Getenv("NAOKI_ENVS__DEEPSEEK_API_KEY"),
-		NotionToken:    os.Getenv("NAOKI_ENVS__NOTION_TOKEN"),
+		DeepSeekAPIKey:    os.Getenv("NAOKI_ENVS__DEEPSEEK_API_KEY"),
+		NotionToken:       os.Getenv("NAOKI_ENVS__NOTION_TOKEN"),
+		BraveSearchAPIKey: os.Getenv("NAOKI_ENVS__BRAVE_SEARCH_API_KEY"),
 	}
 
 	// Load .naoki.json for path configuration

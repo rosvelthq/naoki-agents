@@ -4,6 +4,7 @@ import (
 	"naokiagents/adapters/toolprovider/platform/fs"
 	"naokiagents/adapters/toolprovider/platform/git"
 	"naokiagents/adapters/toolprovider/platform/shell"
+	"naokiagents/adapters/toolprovider/platform/web"
 )
 
 // RegisterAllTools registers all platform tools (filesystem, git, shell).
@@ -56,5 +57,17 @@ func RegisterAllTools(p *Provider) error {
 		return err
 	}
 
+	return nil
+}
+
+// RegisterWebTools registers local web tools (web_fetch, http_request).
+// web_search is provided by a separate adapter (ddg or brave).
+func RegisterWebTools(p *Provider) error {
+	if err := p.Register(web.FetchDefinition(), web.NewFetchHandler()); err != nil {
+		return err
+	}
+	if err := p.Register(web.HTTPRequestDefinition(), web.NewHTTPRequestHandler()); err != nil {
+		return err
+	}
 	return nil
 }

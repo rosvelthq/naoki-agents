@@ -23,7 +23,9 @@ import (
 	sqliteregistry "naokiagents/adapters/projectregistry/sqlite"
 	muttsu1 "naokiagents/adapters/resolutionengine/muttsu1"
 	sqliteschemastore "naokiagents/adapters/schemastore/sqlite"
+	"naokiagents/adapters/toolprovider/brave"
 	"naokiagents/adapters/toolprovider/composite"
+	"naokiagents/adapters/toolprovider/duckduckgo"
 	"naokiagents/adapters/toolprovider/mcpbeta"
 	"naokiagents/adapters/toolprovider/multirepo"
 	"naokiagents/adapters/toolprovider/platform"
@@ -145,16 +147,28 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 	var mcpProvider *mcpbeta.Provider
 	// MCP servers can be added here in the future
 
-	// 7. Tool factories
+	// 7. Search provider: DDG (free) by default, Brave (paid) when key is set.
+	var searchProvider ports.ToolProvider
+	if env.BraveSearchAPIKey != "" {
+		searchProvider = brave.New(env.BraveSearchAPIKey)
+	} else {
+		searchProvider = duckduckgo.New()
+	}
+
+	// 8. Tool factories
 	newTools := func(root string) (ports.ToolProvider, error) {
 		pp := platform.New(root, platform.OSCommandRunner{})
 		if err := platform.RegisterAllTools(pp); err != nil {
 			return nil, fmt.Errorf("register platform tools: %w", err)
 		}
-		if mcpProvider != nil {
-			return composite.New(pp, mcpProvider), nil
+		if err := platform.RegisterWebTools(pp); err != nil {
+			return nil, fmt.Errorf("register web tools: %w", err)
 		}
-		return composite.New(pp), nil
+		providers := []ports.ToolProvider{pp, searchProvider}
+		if mcpProvider != nil {
+			providers = append(providers, mcpProvider)
+		}
+		return composite.New(providers...), nil
 	}
 
 	// Multi-repo tool factory: creates a provider that wraps per-repo tool providers
@@ -170,10 +184,14 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 			if err := platform.RegisterAllTools(pp); err != nil {
 				return nil, fmt.Errorf("register tools for repo %s: %w", repoID, err)
 			}
-			var provider ports.ToolProvider = pp
-			if mcpProvider != nil {
-				provider = composite.New(pp, mcpProvider)
+			if err := platform.RegisterWebTools(pp); err != nil {
+				return nil, fmt.Errorf("register web tools for repo %s: %w", repoID, err)
 			}
+			providers := []ports.ToolProvider{pp, searchProvider}
+			if mcpProvider != nil {
+				providers = append(providers, mcpProvider)
+			}
+			provider := composite.New(providers...)
 			entries[repoID] = multirepo.RepoEntry{
 				Provider: provider,
 				Label:    rw.Label,

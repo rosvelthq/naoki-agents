@@ -8,8 +8,8 @@ import (
 )
 
 type Env struct {
-	NaokiPath      string
-	DBPath         string
+	NaokiPath         string
+	DBPath            string
 	DeepSeekAPIKey    string
 	NotionToken       string
 	BraveSearchAPIKey string
@@ -17,7 +17,8 @@ type Env struct {
 	DefaultRepoPath    string
 	DefaultWorktreeDir string
 
-	APIAddr string
+	ResolutionEngine string // "muttsu1" (default), "hatsu1", "hatsu2"
+	APIAddr          string
 }
 
 type naokiJSON struct {
@@ -34,12 +35,13 @@ func LoadEnv() Env {
 	naokiPath = expandTilde(naokiPath)
 
 	env := Env{
-		NaokiPath:      naokiPath,
-		DBPath:         filepath.Join(naokiPath, "naoki.db"),
+		NaokiPath:         naokiPath,
+		DBPath:            filepath.Join(naokiPath, "naoki.db"),
 		DeepSeekAPIKey:    os.Getenv("NAOKI_ENVS__DEEPSEEK_API_KEY"),
 		NotionToken:       os.Getenv("NAOKI_ENVS__NOTION_TOKEN"),
 		BraveSearchAPIKey: os.Getenv("NAOKI_ENVS__BRAVE_SEARCH_API_KEY"),
-		APIAddr:        os.Getenv("NAOKI_API_ADDR"),
+		ResolutionEngine:  os.Getenv("NAOKI_ENVS__RESOLUTION_ENGINE"),
+		APIAddr:           os.Getenv("NAOKI_API_ADDR"),
 	}
 
 	if cfg, err := loadNaokiJSON(naokiPath); err == nil {

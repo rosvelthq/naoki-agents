@@ -29,6 +29,7 @@ func ReadFileDefinition() tool.Tool {
 			},
 			"required": ["path"]
 		}`)),
+		ReadOnly: true,
 	}
 }
 
@@ -49,6 +50,11 @@ func NewReadFileHandler(root string) func(ctx context.Context, raw json.RawMessa
 			return "", fmt.Errorf("reading file: %w", err)
 		}
 
+		// Byte-size cap
+		if len(data) > tool.MaxFileReadBytes {
+			data = data[:tool.MaxFileReadBytes]
+		}
+
 		lines := strings.Split(string(data), "\n")
 
 		start := 0
@@ -64,9 +70,18 @@ func NewReadFileHandler(root string) func(ctx context.Context, raw json.RawMessa
 			end = start + args.Limit
 		}
 
+		// Line-count cap
+		if end-start > tool.MaxFileReadLines {
+			end = start + tool.MaxFileReadLines
+		}
+
 		var b strings.Builder
 		for i := start; i < end; i++ {
-			fmt.Fprintf(&b, "%4d│%s\n", i+1, lines[i])
+			line := lines[i]
+			if len(line) > tool.MaxFileReadLineLen {
+				line = line[:tool.MaxFileReadLineLen] + "..."
+			}
+			fmt.Fprintf(&b, "%4d│%s\n", i+1, line)
 		}
 		return b.String(), nil
 	}

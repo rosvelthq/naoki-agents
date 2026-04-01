@@ -9,14 +9,16 @@ import (
 
 // Env holds all environment-derived configuration.
 type Env struct {
-	NaokiPath      string // root directory (~/.naoki)
-	DBPath         string // $NAOKI_PATH/naoki.db
+	NaokiPath         string // root directory (~/.naoki)
+	DBPath            string // $NAOKI_PATH/naoki.db
 	DeepSeekAPIKey    string
 	NotionToken       string
 	BraveSearchAPIKey string
 
 	DefaultRepoPath    string // where repos get cloned
 	DefaultWorktreeDir string // where worktrees are created
+
+	ResolutionEngine string // "muttsu1" (default), "hatsu1", "hatsu2"
 }
 
 // naokiJSON matches the structure of .naoki.json
@@ -35,11 +37,12 @@ func LoadEnv() Env {
 	naokiPath = expandTilde(naokiPath)
 
 	env := Env{
-		NaokiPath:      naokiPath,
-		DBPath:         filepath.Join(naokiPath, "naoki.db"),
+		NaokiPath:         naokiPath,
+		DBPath:            filepath.Join(naokiPath, "naoki.db"),
 		DeepSeekAPIKey:    os.Getenv("NAOKI_ENVS__DEEPSEEK_API_KEY"),
 		NotionToken:       os.Getenv("NAOKI_ENVS__NOTION_TOKEN"),
 		BraveSearchAPIKey: os.Getenv("NAOKI_ENVS__BRAVE_SEARCH_API_KEY"),
+		ResolutionEngine:  os.Getenv("NAOKI_ENVS__RESOLUTION_ENGINE"),
 	}
 
 	// Load .naoki.json for path configuration

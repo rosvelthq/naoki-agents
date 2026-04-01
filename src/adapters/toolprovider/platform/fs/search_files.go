@@ -20,8 +20,6 @@ type searchFilesArgs struct {
 	Exclude string `json:"exclude,omitempty"`
 }
 
-const maxSearchResults = 100
-
 func SearchFilesDefinition() tool.Tool {
 	return tool.Tool{
 		Name:        "search_files",
@@ -36,6 +34,7 @@ func SearchFilesDefinition() tool.Tool {
 			},
 			"required": ["pattern"]
 		}`)),
+		ReadOnly: true,
 	}
 }
 
@@ -66,7 +65,7 @@ func NewSearchFilesHandler(root string) func(ctx context.Context, raw json.RawMe
 
 		walkErr := walkWithFilter(root, absPath, parseExcludes(args.Exclude), ctx,
 			func(path, relPath string, d os.DirEntry) error {
-				if count >= maxSearchResults {
+				if count >= tool.MaxGrepResults {
 					return filepath.SkipAll
 				}
 
@@ -85,7 +84,7 @@ func NewSearchFilesHandler(root string) func(ctx context.Context, raw json.RawMe
 
 				scanner := bufio.NewScanner(f)
 				lineNum := 0
-				for scanner.Scan() && count < maxSearchResults {
+				for scanner.Scan() && count < tool.MaxGrepResults {
 					lineNum++
 					line := scanner.Text()
 					if re.MatchString(line) {
@@ -101,6 +100,9 @@ func NewSearchFilesHandler(root string) func(ctx context.Context, raw json.RawMe
 
 		if count == 0 {
 			return "No matches found.", nil
+		}
+		if count >= tool.MaxGrepResults {
+			fmt.Fprintf(&b, "[%d more results omitted]\n", count-tool.MaxGrepResults)
 		}
 		return b.String(), nil
 	}

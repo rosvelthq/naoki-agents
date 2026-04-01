@@ -31,6 +31,7 @@ func FetchDefinition() tool.Tool {
 	return tool.Tool{
 		Name:        "web_fetch",
 		Description: "Fetch a URL via HTTP GET and return readable text extracted from the HTML. Output is truncated to avoid blowing the context window.",
+		ReadOnly:    true,
 		Parameters: tool.NewParameterSchema(json.RawMessage(`{
 			"type": "object",
 			"properties": {

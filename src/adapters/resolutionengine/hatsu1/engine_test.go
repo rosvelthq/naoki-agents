@@ -47,6 +47,10 @@ func (m *mockLLM) SendMessage(_ context.Context, messages []ports.LLMMessage, to
 	return resp, nil
 }
 
+func (m *mockLLM) ModelLimits(_ string) ports.ModelLimits {
+	return ports.ModelLimits{ContextWindow: 128_000, MaxOutput: 8_192}
+}
+
 // --- Mock Tool Provider ---
 
 type mockToolProvider struct {

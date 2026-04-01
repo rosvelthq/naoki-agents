@@ -19,6 +19,8 @@ func testConfig(baseURL string) Config {
 	cfg.BaseURL = baseURL
 	cfg.Timeout = 5 * time.Second
 	cfg.MaxRetries = 2
+	cfg.RetryBaseDelay = 1 * time.Millisecond
+	cfg.RetryMaxDelay = 10 * time.Millisecond
 	return cfg
 }
 
@@ -87,6 +89,9 @@ func TestSendMessage_BasicCompletion(t *testing.T) {
 	}
 	if result.Usage.TotalTokens != 18 {
 		t.Errorf("unexpected total tokens: %d", result.Usage.TotalTokens)
+	}
+	if result.Usage.CostUSD == 0 {
+		t.Error("expected non-zero CostUSD")
 	}
 	if len(result.ToolCalls) != 0 {
 		t.Errorf("expected no tool calls, got %d", len(result.ToolCalls))
@@ -282,6 +287,85 @@ func TestSendMessage_RetryOn429(t *testing.T) {
 	}
 }
 
+func TestSendMessage_RetryOn500(t *testing.T) {
+	var attempts atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if n == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(`{"error":{"message":"server error"}}`))
+			return
+		}
+
+		resp := chatResponse{
+			ID:    "chatcmpl-500",
+			Model: "deepseek-chat",
+			Choices: []chatChoice{
+				{Message: chatMessage{Role: "assistant", Content: "recovered"}, FinishReason: "stop"},
+			},
+			Usage: chatUsage{TotalTokens: 10},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer srv.Close()
+
+	client := New(testConfig(srv.URL))
+	result, err := client.SendMessage(context.Background(), []ports.LLMMessage{
+		{Role: ports.RoleUser, Content: "Hello"},
+	}, nil, ports.LLMOptions{})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Content != "recovered" {
+		t.Errorf("unexpected: %s", result.Content)
+	}
+}
+
+func TestSendMessage_RetryAfterHeader(t *testing.T) {
+	var attempts atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if n == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			w.Write([]byte(`{"error":{"message":"rate limited"}}`))
+			return
+		}
+
+		resp := chatResponse{
+			ID:    "chatcmpl-ra",
+			Model: "deepseek-chat",
+			Choices: []chatChoice{
+				{Message: chatMessage{Role: "assistant", Content: "ok"}, FinishReason: "stop"},
+			},
+			Usage: chatUsage{TotalTokens: 5},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer srv.Close()
+
+	client := New(testConfig(srv.URL))
+	start := time.Now()
+	result, err := client.SendMessage(context.Background(), []ports.LLMMessage{
+		{Role: ports.RoleUser, Content: "Hello"},
+	}, nil, ports.LLMOptions{})
+	elapsed := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.Content != "ok" {
+		t.Errorf("unexpected: %s", result.Content)
+	}
+	// Retry-After: 1 second — should take at least ~1s.
+	if elapsed < 800*time.Millisecond {
+		t.Errorf("expected ~1s delay from Retry-After, got %v", elapsed)
+	}
+}
+
 func TestSendMessage_ErrorResponse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
@@ -332,5 +416,69 @@ func TestSendMessage_ContextTimeout(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected error from context timeout")
+	}
+}
+
+func TestSendMessage_PromptTooLong_NoRetry(t *testing.T) {
+	var attempts atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(apiError{
+			Error: struct {
+				Message string `json:"message"`
+				Type    string `json:"type"`
+				Code    string `json:"code"`
+			}{
+				Message: "This model's maximum context length is 128000 tokens",
+				Type:    "invalid_request_error",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client := New(testConfig(srv.URL))
+	_, err := client.SendMessage(context.Background(), []ports.LLMMessage{
+		{Role: ports.RoleUser, Content: "Hello"},
+	}, nil, ports.LLMOptions{})
+
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if attempts.Load() != 1 {
+		t.Errorf("prompt-too-long should not retry, got %d attempts", attempts.Load())
+	}
+}
+
+func TestSendMessage_CostPopulated(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := chatResponse{
+			ID:    "chatcmpl-cost",
+			Model: "deepseek-chat",
+			Choices: []chatChoice{
+				{Message: chatMessage{Role: "assistant", Content: "hi"}, FinishReason: "stop"},
+			},
+			Usage: chatUsage{
+				PromptTokens:     1000,
+				CompletionTokens: 500,
+				TotalTokens:      1500,
+			},
+		}
+		json.NewEncoder(w).Encode(resp)
+	}))
+	defer srv.Close()
+
+	client := New(testConfig(srv.URL))
+	result, err := client.SendMessage(context.Background(), []ports.LLMMessage{
+		{Role: ports.RoleUser, Content: "Hello"},
+	}, nil, ports.LLMOptions{})
+
+	if err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+	// (1000/1M * 0.14) + (500/1M * 0.28) = 0.00028
+	if result.Usage.CostUSD < 0.0001 || result.Usage.CostUSD > 0.001 {
+		t.Errorf("unexpected cost: %f", result.Usage.CostUSD)
 	}
 }

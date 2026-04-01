@@ -26,6 +26,7 @@ func DiffDefinition() tool.Tool {
 				"file_path": {"type": "string", "description": "Limit diff to a specific file"}
 			}
 		}`)),
+		ReadOnly: true,
 	}
 }
 

@@ -252,6 +252,18 @@ ALTER TABLE jobs ADD COLUMN parent_job_id TEXT REFERENCES jobs(id);
 CREATE INDEX idx_jobs_parent ON jobs(parent_job_id);
 `,
 	},
+	{
+		version: 6,
+		sql: `
+-- Recreate unique index to allow multiple active sub-jobs for the same issue.
+-- Sub-jobs (parent_job_id IS NOT NULL) share the parent's issue_id, so they
+-- must be excluded from the one-active-job-per-issue constraint.
+DROP INDEX idx_jobs_active_issue;
+CREATE UNIQUE INDEX idx_jobs_active_issue
+ON jobs(issue_id)
+WHERE status IN ('pending', 'running') AND parent_job_id IS NULL;
+`,
+	},
 }
 
 // Migrate runs all pending migrations on the database.

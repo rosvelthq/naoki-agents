@@ -4,20 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/retry"
 )
 
 var _ ports.LLMClient = (*Client)(nil)
 
 type Client struct {
-	cfg  Config
-	http *http.Client
+	cfg      Config
+	http     *http.Client
+	retryCfg retry.Config
 }
 
 func New(cfg Config) *Client {
@@ -25,6 +27,11 @@ func New(cfg Config) *Client {
 		cfg: cfg,
 		http: &http.Client{
 			Timeout: cfg.Timeout,
+		},
+		retryCfg: retry.Config{
+			MaxRetries: cfg.MaxRetries,
+			BaseDelay:  cfg.RetryBaseDelay,
+			MaxDelay:   cfg.RetryMaxDelay,
 		},
 	}
 }
@@ -50,12 +57,24 @@ func (c *Client) SendMessage(ctx context.Context, messages []ports.LLMMessage, t
 		req.MaxTokens = &m
 	}
 
-	resp, err := c.doRequest(ctx, req)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return ports.LLMResponse{}, fmt.Errorf("deepseek: marshal request: %w", err)
+	}
+
+	apiResp, err := retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
+		return c.doHTTPCall(ctx, body)
+	})
 	if err != nil {
 		return ports.LLMResponse{}, err
 	}
 
-	return fromAPIResponse(resp)
+	result, err := fromAPIResponse(apiResp)
+	if err != nil {
+		return ports.LLMResponse{}, err
+	}
+	result.Usage.CostUSD = computeCost(model, result.Usage)
+	return result, nil
 }
 
 func (c *Client) resolveModel(override string) string {
@@ -65,65 +84,94 @@ func (c *Client) resolveModel(override string) string {
 	return c.cfg.DefaultModel
 }
 
-func (c *Client) doRequest(ctx context.Context, req chatRequest) (chatResponse, error) {
-	body, err := json.Marshal(req)
-	if err != nil {
-		return chatResponse{}, fmt.Errorf("deepseek: marshal request: %w", err)
-	}
+// deepSeekModelLimits maps known DeepSeek models to their token limits.
+// https://api-docs.deepseek.com/quick_start/pricing — 128k context as of 2025.
+var deepSeekModelLimits = map[string]ports.ModelLimits{
+	"deepseek-chat":     {ContextWindow: 128_000, MaxOutput: 8_192},
+	"deepseek-reasoner": {ContextWindow: 128_000, MaxOutput: 8_192},
+}
 
+var defaultModelLimits = ports.ModelLimits{ContextWindow: 128_000, MaxOutput: 8_192}
+
+// ModelLimits returns the context window and output limit for the given model.
+func (c *Client) ModelLimits(model string) ports.ModelLimits {
+	if model == "" {
+		model = c.cfg.DefaultModel
+	}
+	if l, ok := deepSeekModelLimits[model]; ok {
+		return l
+	}
+	return defaultModelLimits
+}
+
+// doHTTPCall executes a single HTTP request against the DeepSeek API.
+// It returns retry.Error for classified failures so the retry wrapper can
+// make informed decisions.
+func (c *Client) doHTTPCall(ctx context.Context, body []byte) (chatResponse, error) {
 	url := c.cfg.BaseURL + "/chat/completions"
 
-	var lastErr error
-	for attempt := 0; attempt <= c.cfg.MaxRetries; attempt++ {
-		if attempt > 0 {
-			backoff := time.Duration(1<<uint(attempt-1)) * time.Second
-			select {
-			case <-ctx.Done():
-				return chatResponse{}, ctx.Err()
-			case <-time.After(backoff):
-			}
-		}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return chatResponse{}, fmt.Errorf("deepseek: create request: %w", err)
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	httpReq.Header.Set("Content-Type", "application/json")
 
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-		if err != nil {
-			return chatResponse{}, fmt.Errorf("deepseek: create request: %w", err)
+	httpResp, err := c.http.Do(httpReq)
+	if err != nil {
+		return chatResponse{}, &retry.Error{
+			Class:   retry.ClassifyConnError(err),
+			Message: fmt.Sprintf("deepseek: http request: %v", err),
+			Err:     err,
 		}
-		httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
-		httpReq.Header.Set("Content-Type", "application/json")
-
-		httpResp, err := c.http.Do(httpReq)
-		if err != nil {
-			lastErr = fmt.Errorf("deepseek: http request: %w", err)
-			continue
-		}
-
-		respBody, err := io.ReadAll(httpResp.Body)
-		httpResp.Body.Close()
-		if err != nil {
-			lastErr = fmt.Errorf("deepseek: read response: %w", err)
-			continue
-		}
-
-		if httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode >= 500 {
-			lastErr = fmt.Errorf("deepseek: server error %d: %s", httpResp.StatusCode, string(respBody))
-			continue
-		}
-
-		if httpResp.StatusCode != http.StatusOK {
-			var apiErr apiError
-			if json.Unmarshal(respBody, &apiErr) == nil && apiErr.Error.Message != "" {
-				return chatResponse{}, fmt.Errorf("deepseek: API error %d: %s (%s)", httpResp.StatusCode, apiErr.Error.Message, apiErr.Error.Type)
-			}
-			return chatResponse{}, fmt.Errorf("deepseek: unexpected status %d: %s", httpResp.StatusCode, string(respBody))
-		}
-
-		var result chatResponse
-		if err := json.Unmarshal(respBody, &result); err != nil {
-			return chatResponse{}, fmt.Errorf("deepseek: unmarshal response: %w", err)
-		}
-
-		return result, nil
 	}
 
-	return chatResponse{}, fmt.Errorf("deepseek: request failed after %d retries: %w", c.cfg.MaxRetries, lastErr)
+	respBody, err := io.ReadAll(httpResp.Body)
+	httpResp.Body.Close()
+	if err != nil {
+		return chatResponse{}, &retry.Error{
+			Class:   retry.ClassTransient,
+			Message: fmt.Sprintf("deepseek: read response: %v", err),
+			Err:     err,
+		}
+	}
+
+	if httpResp.StatusCode != http.StatusOK {
+		class := retry.ClassifyHTTPStatus(httpResp.StatusCode)
+
+		// Check for prompt-too-long in the error body.
+		var apiErr apiError
+		msg := string(respBody)
+		if json.Unmarshal(respBody, &apiErr) == nil && apiErr.Error.Message != "" {
+			msg = fmt.Sprintf("deepseek: API error %d: %s (%s)", httpResp.StatusCode, apiErr.Error.Message, apiErr.Error.Type)
+			if retry.IsPromptTooLong(apiErr.Error.Message) {
+				class = retry.ClassContextTooLong
+			}
+		} else {
+			msg = fmt.Sprintf("deepseek: unexpected status %d: %s", httpResp.StatusCode, msg)
+		}
+
+		return chatResponse{}, &retry.Error{
+			Class:      class,
+			StatusCode: httpResp.StatusCode,
+			Message:    msg,
+			RetryAfter: retry.ParseRetryAfter(httpResp.Header.Get("Retry-After")),
+		}
+	}
+
+	var result chatResponse
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return chatResponse{}, fmt.Errorf("deepseek: unmarshal response: %w", err)
+	}
+
+	return result, nil
+}
+
+// classifyErr inspects an error and returns its ErrorClass.
+func classifyErr(err error) retry.ErrorClass {
+	var re *retry.Error
+	if errors.As(err, &re) {
+		return re.Class
+	}
+	return retry.ClassifyConnError(err)
 }

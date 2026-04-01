@@ -16,11 +16,14 @@ import (
 	"naokiagents/core/ports"
 
 	staticauth "naokiagents/adapters/auth/static"
+	"naokiagents/adapters/contextmanager"
 	sqliteissuestore "naokiagents/adapters/issuestore/sqlite"
 	notiontracker "naokiagents/adapters/issuetracker/notion"
 	sqlitejobqueue "naokiagents/adapters/jobqueue/sqlite"
 	"naokiagents/adapters/llmclient/deepseek"
 	sqliteregistry "naokiagents/adapters/projectregistry/sqlite"
+	hatsu1 "naokiagents/adapters/resolutionengine/hatsu1"
+	hatsu2 "naokiagents/adapters/resolutionengine/hatsu2"
 	muttsu1 "naokiagents/adapters/resolutionengine/muttsu1"
 	sqliteschemastore "naokiagents/adapters/schemastore/sqlite"
 	"naokiagents/adapters/toolprovider/brave"
@@ -294,17 +297,12 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 		break
 	}
 
-	engine := muttsu1.New(
-		llmClient,
-		primaryWorkspace,
-		jobQueue,
-		primaryTracker,
-		logger,
-		muttsu1.DefaultPhaseConfigs(),
-		muttsu1.DefaultPipelineConfig(),
-		agentModels,
-		defaultMaxRetries,
-	)
+	engine, err := wireEngine(env.ResolutionEngine, llmClient, primaryWorkspace, jobQueue, primaryTracker, logger, agentModels)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("wire engine: %w", err)
+	}
+	logger.Info("resolution engine selected", ports.F("engine", env.ResolutionEngine))
 
 	// 11. Use cases
 	processIssue := usecases.NewProcessIssueMultiProject(engine, jobQueue, workspaces, projectRepos, trackers, registry, issueStore, llmClient, logger, newTools, newMultiRepoTools, usecases.EscalationConfig{})
@@ -433,4 +431,39 @@ func reverseStatusMap(m map[string]issue.Status) map[issue.Status]string {
 		result[v] = k
 	}
 	return result
+}
+
+// wireEngine creates the resolution engine selected by name.
+// An empty name defaults to "muttsu1".
+func wireEngine(
+	name string,
+	llm ports.LLMClient,
+	workspace ports.WorkspaceManager,
+	jobQueue ports.JobQueue,
+	tracker ports.IssueTracker,
+	logger ports.Logger,
+	agentModels map[agent.ModelTier]string,
+) (ports.ResolutionEngine, error) {
+	if name == "" {
+		name = "muttsu1"
+	}
+	switch name {
+	case "muttsu1":
+		return muttsu1.New(
+			llm, workspace, jobQueue, tracker, logger,
+			muttsu1.DefaultPhaseConfigs(),
+			muttsu1.DefaultPipelineConfig(),
+			agentModels,
+			defaultMaxRetries,
+		), nil
+	case "hatsu1":
+		return hatsu1.New(llm, workspace, jobQueue, logger, hatsu1.DefaultConfig()), nil
+	case "hatsu2":
+		newCM := func(tokenBudget int64, opts ports.LLMOptions) ports.ContextManager {
+			return contextmanager.NewManager(llm, contextmanager.DefaultConfig(tokenBudget), opts)
+		}
+		return hatsu2.New(llm, workspace, jobQueue, logger, hatsu2.DefaultConfig(), newCM), nil
+	default:
+		return nil, fmt.Errorf("unknown resolution engine: %s", name)
+	}
 }

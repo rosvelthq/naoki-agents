@@ -30,6 +30,7 @@ func FindFilesDefinition() tool.Tool {
 			},
 			"required": ["pattern"]
 		}`)),
+		ReadOnly: true,
 	}
 }
 
@@ -53,6 +54,9 @@ func NewFindFilesHandler(root string) func(ctx context.Context, raw json.RawMess
 		var matches []string
 		walkErr := walkWithFilter(root, absPath, parseExcludes(args.Exclude), ctx,
 			func(path, relPath string, d os.DirEntry) error {
+				if len(matches) >= tool.MaxListDirEntries {
+					return filepath.SkipAll
+				}
 				matched, _ := filepath.Match(args.Pattern, filepath.Base(path))
 				if matched {
 					matches = append(matches, relPath)
@@ -66,6 +70,10 @@ func NewFindFilesHandler(root string) func(ctx context.Context, raw json.RawMess
 		if len(matches) == 0 {
 			return "No files found.", nil
 		}
-		return strings.Join(matches, "\n"), nil
+		result := strings.Join(matches, "\n")
+		if len(matches) >= tool.MaxListDirEntries {
+			result += fmt.Sprintf("\n[%d entries shown, more omitted]", tool.MaxListDirEntries)
+		}
+		return result, nil
 	}
 }

@@ -55,6 +55,10 @@ func (m *MockLLMClient) CallCount() int {
 	return len(m.Calls)
 }
 
+func (m *MockLLMClient) ModelLimits(_ string) ports.ModelLimits {
+	return ports.ModelLimits{ContextWindow: 128_000, MaxOutput: 8_192}
+}
+
 // --- Mock Tool Provider ---
 
 // ToolExecFunc is a callback for tool execution in tests.

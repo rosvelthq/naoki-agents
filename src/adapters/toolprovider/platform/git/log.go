@@ -29,6 +29,7 @@ func LogDefinition() tool.Tool {
 				"file_path": {"type": "string", "description": "Limit to specific file"}
 			}
 		}`)),
+		ReadOnly: true,
 	}
 }
 

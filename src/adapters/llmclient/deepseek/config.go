@@ -3,12 +3,14 @@ package deepseek
 import "time"
 
 type Config struct {
-	APIKey       string
-	BaseURL      string
-	DefaultModel string
-	Models       map[string]string // model tier → model name
-	Timeout      time.Duration
-	MaxRetries   int
+	APIKey         string
+	BaseURL        string
+	DefaultModel   string
+	Models         map[string]string // model tier → model name
+	Timeout        time.Duration
+	MaxRetries     int
+	RetryBaseDelay time.Duration
+	RetryMaxDelay  time.Duration
 }
 
 func DefaultConfig() Config {
@@ -20,7 +22,9 @@ func DefaultConfig() Config {
 			"medium": "deepseek-chat",
 			"heavy":  "deepseek-reasoner",
 		},
-		Timeout:    2 * time.Minute,
-		MaxRetries: 3,
+		Timeout:        2 * time.Minute,
+		MaxRetries:     10,
+		RetryBaseDelay: 500 * time.Millisecond,
+		RetryMaxDelay:  32 * time.Second,
 	}
 }

@@ -9,7 +9,9 @@ replace (
 	naokiagents/adapters/jobqueue/sqlite => ../../adapters/jobqueue/sqlite
 	naokiagents/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
 	naokiagents/adapters/projectregistry/sqlite => ../../adapters/projectregistry/sqlite
+	naokiagents/adapters/contextmanager => ../../adapters/contextmanager
 	naokiagents/adapters/resolutionengine/hatsu1 => ../../adapters/resolutionengine/hatsu1
+	naokiagents/adapters/resolutionengine/hatsu2 => ../../adapters/resolutionengine/hatsu2
 	naokiagents/adapters/resolutionengine/muttsu1 => ../../adapters/resolutionengine/muttsu1
 	naokiagents/adapters/schemastore/sqlite => ../../adapters/schemastore/sqlite
 	naokiagents/adapters/toolprovider/brave => ../../adapters/toolprovider/brave
@@ -31,6 +33,9 @@ require (
 	naokiagents/adapters/jobqueue/sqlite v0.0.0
 	naokiagents/adapters/llmclient/deepseek v0.0.0
 	naokiagents/adapters/projectregistry/sqlite v0.0.0
+	naokiagents/adapters/contextmanager v0.0.0
+	naokiagents/adapters/resolutionengine/hatsu1 v0.0.0
+	naokiagents/adapters/resolutionengine/hatsu2 v0.0.0
 	naokiagents/adapters/resolutionengine/muttsu1 v0.0.0
 	naokiagents/adapters/schemastore/sqlite v0.0.0
 	naokiagents/adapters/toolprovider/brave v0.0.0

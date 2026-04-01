@@ -22,6 +22,7 @@ func BranchDefinition() tool.Tool {
 				"all": {"type": "boolean", "description": "Include remote branches"}
 			}
 		}`)),
+		ReadOnly: true,
 	}
 }
 

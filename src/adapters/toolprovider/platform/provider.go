@@ -52,12 +52,12 @@ func (p *Provider) Execute(ctx context.Context, toolName string, args json.RawMe
 	if err != nil {
 		return ports.ToolResult{
 			Success: false,
-			Error:   err.Error(),
+			Error:   tool.FormatError(toolName, err),
 		}, nil
 	}
 	return ports.ToolResult{
 		Success: true,
-		Output:  output,
+		Output:  tool.TruncateOutput(output, tool.MaxToolOutputLen),
 	}, nil
 }
 

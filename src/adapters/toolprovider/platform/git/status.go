@@ -17,6 +17,7 @@ func StatusDefinition() tool.Tool {
 			"type": "object",
 			"properties": {}
 		}`)),
+		ReadOnly: true,
 	}
 }
 

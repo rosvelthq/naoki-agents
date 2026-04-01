@@ -9,7 +9,9 @@ replace (
 	naokiagents/adapters/jobqueue/sqlite => ../../adapters/jobqueue/sqlite
 	naokiagents/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
 	naokiagents/adapters/projectregistry/sqlite => ../../adapters/projectregistry/sqlite
+	naokiagents/adapters/contextmanager => ../../adapters/contextmanager
 	naokiagents/adapters/resolutionengine/hatsu1 => ../../adapters/resolutionengine/hatsu1
+	naokiagents/adapters/resolutionengine/hatsu2 => ../../adapters/resolutionengine/hatsu2
 	naokiagents/adapters/resolutionengine/muttsu1 => ../../adapters/resolutionengine/muttsu1
 	naokiagents/adapters/schemastore/sqlite => ../../adapters/schemastore/sqlite
 	naokiagents/adapters/toolprovider/composite => ../../adapters/toolprovider/composite

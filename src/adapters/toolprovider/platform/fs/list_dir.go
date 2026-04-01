@@ -24,6 +24,7 @@ func ListDirDefinition() tool.Tool {
 				"path": {"type": "string", "description": "Relative directory path (default: \".\")"}
 			}
 		}`)),
+		ReadOnly: true,
 	}
 }
 
@@ -50,15 +51,21 @@ func NewListDirHandler(root string) func(ctx context.Context, raw json.RawMessag
 		}
 
 		var b strings.Builder
+		count := 0
 		for _, e := range entries {
 			if defaultSkipDirs[e.Name()] {
 				continue
+			}
+			if count >= tool.MaxListDirEntries {
+				fmt.Fprintf(&b, "[%d more entries omitted]\n", len(entries)-count)
+				break
 			}
 			if e.IsDir() {
 				fmt.Fprintf(&b, "%s/\n", e.Name())
 			} else {
 				fmt.Fprintf(&b, "%s\n", e.Name())
 			}
+			count++
 		}
 		return b.String(), nil
 	}

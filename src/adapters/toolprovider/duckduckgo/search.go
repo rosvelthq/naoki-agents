@@ -42,6 +42,7 @@ func SearchDefinition() tool.Tool {
 			},
 			"required": ["query"]
 		}`)),
+		ReadOnly: true,
 	}
 }
 

@@ -416,6 +416,14 @@ func (uc *ProcessIssueMultiProject) Execute(ctx context.Context, j *job.Job) err
 		RawIssue:  &iss,
 	}
 
+	// Fetch project directives — non-fatal on error.
+	directives, dirErr := uc.registry.ListDirectives(ctx, j.ProjectID)
+	if dirErr != nil {
+		logger.Warn("failed to fetch directives; proceeding without them", ports.F("error", dirErr.Error()))
+	} else {
+		issCtx.Directives = directives
+	}
+
 	result, err := uc.engine.Run(ctx, j, issCtx, tools)
 	if err != nil {
 		if errors.Is(err, ports.ErrIssueReturned) {

@@ -53,6 +53,10 @@ func (m *mockLLMClient) CallCount() int {
 	return len(m.calls)
 }
 
+func (m *mockLLMClient) ModelLimits(_ string) ports.ModelLimits {
+	return ports.ModelLimits{ContextWindow: 128_000, MaxOutput: 8_192}
+}
+
 // --- Mock Tool Provider ---
 
 type mockToolProvider struct {

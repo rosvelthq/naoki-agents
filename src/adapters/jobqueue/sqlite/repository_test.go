@@ -241,6 +241,44 @@ func TestDuplicateActiveIssueConstraint(t *testing.T) {
 	}
 }
 
+func TestSubJobsShareIssueID(t *testing.T) {
+	repo := setupTestDB(t)
+	ctx := context.Background()
+	seedParentRows(t, repo.db, "issue-1")
+
+	parent := newTestJob("parent-1", "issue-1", 5)
+	if err := repo.Enqueue(ctx, parent); err != nil {
+		t.Fatalf("enqueue parent: %v", err)
+	}
+
+	// Complete parent so it no longer holds the active-issue slot.
+	parent.Status = job.StatusRunning
+	now := time.Now()
+	parent.StartedAt = &now
+	repo.Update(ctx, parent)
+	parent.Status = job.StatusCompleted
+	parent.CompletedAt = &now
+	repo.Update(ctx, parent)
+
+	// Enqueue two sub-jobs for the same issue — should not violate the unique constraint.
+	sub1 := job.NewSubJob("sub-1", "issue-1", "proj-1", "parent-1", "repo-a", 5)
+	if err := repo.Enqueue(ctx, sub1); err != nil {
+		t.Fatalf("enqueue sub-1: %v", err)
+	}
+	sub2 := job.NewSubJob("sub-2", "issue-1", "proj-1", "parent-1", "repo-b", 5)
+	if err := repo.Enqueue(ctx, sub2); err != nil {
+		t.Fatalf("enqueue sub-2: %v", err)
+	}
+
+	subs, err := repo.ListSubJobs(ctx, "parent-1")
+	if err != nil {
+		t.Fatalf("list sub-jobs: %v", err)
+	}
+	if len(subs) != 2 {
+		t.Fatalf("expected 2 sub-jobs, got %d", len(subs))
+	}
+}
+
 func TestListByIssueID(t *testing.T) {
 	repo := setupTestDB(t)
 	ctx := context.Background()

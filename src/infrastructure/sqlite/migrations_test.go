@@ -55,7 +55,7 @@ func TestMigrateIdempotent(t *testing.T) {
 	if err := db.QueryRow("SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("query version: %v", err)
 	}
-	if version != 5 {
-		t.Errorf("expected version 5, got %d", version)
+	if version != 6 {
+		t.Errorf("expected version 6, got %d", version)
 	}
 }

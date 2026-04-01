@@ -55,6 +55,10 @@ func (m *testLLMClient) SendMessage(_ context.Context, _ []ports.LLMMessage, _ [
 	return r, nil
 }
 
+func (m *testLLMClient) ModelLimits(_ string) ports.ModelLimits {
+	return ports.ModelLimits{ContextWindow: 128_000, MaxOutput: 8_192}
+}
+
 func TestContextManager_Summarize(t *testing.T) {
 	cm := NewContextManager(2, 5, 100_000)
 

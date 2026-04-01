@@ -67,6 +67,18 @@ func (r *mockProjectRegistry) Upsert(ctx context.Context, p *project.Project) er
 	return r.Create(ctx, p)
 }
 
+func (r *mockProjectRegistry) UpsertDirectives(_ context.Context, _ string, _ []project.Directive) error {
+	return nil
+}
+
+func (r *mockProjectRegistry) ListDirectives(_ context.Context, _ string) ([]project.Directive, error) {
+	return nil, nil
+}
+
+func (r *mockProjectRegistry) DeleteDirectives(_ context.Context, _ string, _ map[string]bool) error {
+	return nil
+}
+
 func (r *mockProjectRegistry) FindByIssueTracker(ctx context.Context, trackerType, databaseID string) (*project.Project, error) {
 	key := trackerType + ":" + databaseID
 	if name, ok := r.trackers[key]; ok {

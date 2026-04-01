@@ -6,6 +6,7 @@ type Tool struct {
 	Name        string
 	Description string
 	Parameters  ParameterSchema
+	ReadOnly    bool // true = safe for read-only phases
 }
 
 // ParameterSchema wraps a JSON Schema definition for tool parameters.

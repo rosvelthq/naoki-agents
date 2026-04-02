@@ -29,9 +29,10 @@ func DefaultConfig(tokenBudget int64) Config {
 	}
 }
 
-// Manager implements ports.ContextManager. It tracks conversation history,
-// estimates token usage, and compacts older messages via LLM summarisation
-// when the soft budget is exceeded.
+// Manager implements ports.ContextManager. It tracks conversation history
+// and compacts older messages via LLM summarisation when the soft budget
+// is exceeded. Token usage comes from the API (RecordUsage); only after
+// compaction is a local estimate used until the next API call recalibrates.
 type Manager struct {
 	llm  ports.LLMClient
 	cfg  Config
@@ -41,7 +42,6 @@ type Manager struct {
 	messages      []ports.LLMMessage // non-system messages
 
 	tokensUsed      int64 // current estimate
-	apiTokensSet    bool  // true once RecordUsage has been called
 	compactionCount int
 }
 
@@ -70,15 +70,9 @@ func NewManager(llm ports.LLMClient, cfg Config, opts ports.LLMOptions) *Manager
 func (m *Manager) AddMessage(msg ports.LLMMessage) {
 	if msg.Role == ports.RoleSystem {
 		m.systemMessage = &msg
-		if !m.apiTokensSet {
-			m.tokensUsed += EstimateTokens(msg.Content)
-		}
 		return
 	}
 	m.messages = append(m.messages, msg)
-	if !m.apiTokensSet {
-		m.tokensUsed += EstimateTokens(msg.Content)
-	}
 }
 
 // AddToolResult appends a tool-result message, tagged as an artifact
@@ -86,16 +80,12 @@ func (m *Manager) AddMessage(msg ports.LLMMessage) {
 func (m *Manager) AddToolResult(msg ports.LLMMessage) {
 	msg.IsArtifact = true
 	m.messages = append(m.messages, msg)
-	if !m.apiTokensSet {
-		m.tokensUsed += EstimateTokens(msg.Content)
-	}
 }
 
-// RecordUsage updates the token counter with actual API-reported usage.
-// This replaces the fallback estimate with authoritative numbers.
+// RecordUsage sets the token counter from the API-reported usage.
+// This is the single source of truth for context window size.
 func (m *Manager) RecordUsage(usage ports.TokenUsage) {
 	m.tokensUsed = int64(usage.TotalTokens)
-	m.apiTokensSet = true
 }
 
 // Messages returns the current conversation including the system message.
@@ -171,8 +161,6 @@ func (m *Manager) Compact(ctx context.Context) error {
 	for _, msg := range m.messages {
 		m.tokensUsed += EstimateTokens(msg.Content)
 	}
-	m.apiTokensSet = false // reset so next API call re-calibrates
-
 	m.compactionCount++
 	return nil
 }

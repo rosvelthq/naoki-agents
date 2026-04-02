@@ -31,7 +31,11 @@ func main() {
 
 func runStart(args []string) {
 	env := LoadEnv()
-	logger := NewLogger("info", "text")
+	logLevel := env.LogLevel
+	if logLevel == "" {
+		logLevel = "info"
+	}
+	logger := NewLogger(logLevel, "text")
 
 	app, err := WireStart(env, logger)
 	if err != nil {
@@ -47,7 +51,11 @@ func runStart(args []string) {
 
 func runProject(args []string) {
 	env := LoadEnv()
-	logger := NewLogger("info", "text")
+	logLevel := env.LogLevel
+	if logLevel == "" {
+		logLevel = "info"
+	}
+	logger := NewLogger(logLevel, "text")
 	accountID, account, sqlDB, registry, schemaStore, llm, cleanup, err := WireProject(env)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)

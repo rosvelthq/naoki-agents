@@ -12,6 +12,9 @@ type Env struct {
 	NaokiPath         string // root directory (~/.naoki)
 	DBPath            string // $NAOKI_PATH/naoki.db
 	DeepSeekAPIKey    string
+	AnthropicAPIKey   string
+	OpenAIAPIKey      string
+	LLMProvider       string // "deepseek", "anthropic", "openai" (auto-detected if empty)
 	NotionToken       string
 	BraveSearchAPIKey string
 
@@ -19,6 +22,8 @@ type Env struct {
 	DefaultWorktreeDir string // where worktrees are created
 
 	ResolutionEngine string // "muttsu1" (default), "hatsu1", "hatsu2"
+
+	LogLevel string // "debug", "info" (default), "warn", "error"
 }
 
 // naokiJSON matches the structure of .naoki.json
@@ -40,9 +45,13 @@ func LoadEnv() Env {
 		NaokiPath:         naokiPath,
 		DBPath:            filepath.Join(naokiPath, "naoki.db"),
 		DeepSeekAPIKey:    os.Getenv("NAOKI_ENVS__DEEPSEEK_API_KEY"),
+		AnthropicAPIKey:   os.Getenv("NAOKI_ENVS__ANTHROPIC_API_KEY"),
+		OpenAIAPIKey:      os.Getenv("NAOKI_ENVS__OPENAI_API_KEY"),
+		LLMProvider:       os.Getenv("NAOKI_ENVS__LLM_PROVIDER"),
 		NotionToken:       os.Getenv("NAOKI_ENVS__NOTION_TOKEN"),
 		BraveSearchAPIKey: os.Getenv("NAOKI_ENVS__BRAVE_SEARCH_API_KEY"),
 		ResolutionEngine:  os.Getenv("NAOKI_ENVS__RESOLUTION_ENGINE"),
+		LogLevel:          os.Getenv("NAOKI_ENVS__LOG_LEVEL"),
 	}
 
 	// Load .naoki.json for path configuration

@@ -11,6 +11,9 @@ type Env struct {
 	NaokiPath         string
 	DBPath            string
 	DeepSeekAPIKey    string
+	AnthropicAPIKey   string
+	OpenAIAPIKey      string
+	LLMProvider       string // "deepseek", "anthropic", "openai" (auto-detected if empty)
 	NotionToken       string
 	BraveSearchAPIKey string
 
@@ -38,6 +41,9 @@ func LoadEnv() Env {
 		NaokiPath:         naokiPath,
 		DBPath:            filepath.Join(naokiPath, "naoki.db"),
 		DeepSeekAPIKey:    os.Getenv("NAOKI_ENVS__DEEPSEEK_API_KEY"),
+		AnthropicAPIKey:   os.Getenv("NAOKI_ENVS__ANTHROPIC_API_KEY"),
+		OpenAIAPIKey:      os.Getenv("NAOKI_ENVS__OPENAI_API_KEY"),
+		LLMProvider:       os.Getenv("NAOKI_ENVS__LLM_PROVIDER"),
 		NotionToken:       os.Getenv("NAOKI_ENVS__NOTION_TOKEN"),
 		BraveSearchAPIKey: os.Getenv("NAOKI_ENVS__BRAVE_SEARCH_API_KEY"),
 		ResolutionEngine:  os.Getenv("NAOKI_ENVS__RESOLUTION_ENGINE"),

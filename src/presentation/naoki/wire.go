@@ -20,7 +20,9 @@ import (
 	sqliteissuestore "naokiagents/adapters/issuestore/sqlite"
 	notiontracker "naokiagents/adapters/issuetracker/notion"
 	sqlitejobqueue "naokiagents/adapters/jobqueue/sqlite"
+	"naokiagents/adapters/llmclient/anthropic"
 	"naokiagents/adapters/llmclient/deepseek"
+	"naokiagents/adapters/llmclient/openai"
 	sqliteregistry "naokiagents/adapters/projectregistry/sqlite"
 	hatsu1 "naokiagents/adapters/resolutionengine/hatsu1"
 	hatsu2 "naokiagents/adapters/resolutionengine/hatsu2"
@@ -40,9 +42,6 @@ import (
 
 // Hardwired defaults — no YAML config.
 const (
-	defaultLLMBaseURL   = "https://api.deepseek.com"
-	defaultModel        = "deepseek-chat"
-	defaultHeavyModel   = "deepseek-reasoner"
 	defaultConcurrency  = 5
 	defaultSyncInterval = 5 * time.Minute
 	defaultLLMTimeout   = 5 * time.Minute
@@ -76,29 +75,15 @@ func WireProject(env Env) (accountID string, account *ports.Account, sqlDB *sql.
 	ss := sqliteschemastore.New(db.DB())
 
 	// LLM is optional for project commands — schema discovery degrades gracefully
-	var llmClient ports.LLMClient
-	if env.DeepSeekAPIKey != "" {
-		llmClient = deepseek.New(deepseek.Config{
-			APIKey:       env.DeepSeekAPIKey,
-			BaseURL:      defaultLLMBaseURL,
-			DefaultModel: defaultModel,
-			Models: map[string]string{
-				"light":  defaultModel,
-				"medium": defaultModel,
-				"heavy":  defaultHeavyModel,
-			},
-			Timeout:    defaultLLMTimeout,
-			MaxRetries: defaultMaxRetries,
-		})
-	}
+	llmClient, _ := newLLMClient(env)
 
 	return acct.ID, acct, db.DB(), reg, ss, llmClient, func() { db.Close() }, nil
 }
 
 // WireStart sets up the full worker with all adapters.
 func WireStart(env Env, logger ports.Logger) (*App, error) {
-	if env.DeepSeekAPIKey == "" {
-		return nil, fmt.Errorf("NAOKI_ENVS__DEEPSEEK_API_KEY is required")
+	if env.DeepSeekAPIKey == "" && env.AnthropicAPIKey == "" && env.OpenAIAPIKey == "" {
+		return nil, fmt.Errorf("an LLM API key is required (set NAOKI_ENVS__DEEPSEEK_API_KEY, NAOKI_ENVS__ANTHROPIC_API_KEY, or NAOKI_ENVS__OPENAI_API_KEY)")
 	}
 
 	if err := os.MkdirAll(env.NaokiPath, 0o755); err != nil {
@@ -125,25 +110,18 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 	// 3. Job queue
 	jobQueue := sqlitejobqueue.New(db.DB())
 
-	// 4. LLM client (DeepSeek hardwired)
-	llmClient := deepseek.New(deepseek.Config{
-		APIKey:       env.DeepSeekAPIKey,
-		BaseURL:      defaultLLMBaseURL,
-		DefaultModel: defaultModel,
-		Models: map[string]string{
-			"light":  defaultModel,
-			"medium": defaultModel,
-			"heavy":  defaultHeavyModel,
-		},
-		Timeout:    defaultLLMTimeout,
-		MaxRetries: defaultMaxRetries,
-	})
+	// 4. LLM client (provider selected by env)
+	llmClient, llmModels := newLLMClient(env)
+	if llmClient == nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to create LLM client — check API key configuration")
+	}
 
 	// 5. Agent model tiers
 	agentModels := map[agent.ModelTier]string{
-		agent.TierLight:  defaultModel,
-		agent.TierMedium: defaultModel,
-		agent.TierHeavy:  defaultHeavyModel,
+		agent.TierLight:  llmModels["light"],
+		agent.TierMedium: llmModels["medium"],
+		agent.TierHeavy:  llmModels["heavy"],
 	}
 
 	// 6. MCP tools (optional)
@@ -431,6 +409,52 @@ func reverseStatusMap(m map[string]issue.Status) map[issue.Status]string {
 		result[v] = k
 	}
 	return result
+}
+
+// newLLMClient creates the LLM client based on env configuration.
+// It returns the client and the model tier map. When NAOKI_ENVS__LLM_PROVIDER
+// is set it selects that provider; otherwise it auto-detects from whichever
+// API key is present (anthropic > openai > deepseek).
+func newLLMClient(env Env) (ports.LLMClient, map[string]string) {
+	provider := env.LLMProvider
+	if provider == "" {
+		switch {
+		case env.AnthropicAPIKey != "":
+			provider = "anthropic"
+		case env.OpenAIAPIKey != "":
+			provider = "openai"
+		case env.DeepSeekAPIKey != "":
+			provider = "deepseek"
+		default:
+			return nil, nil
+		}
+	}
+
+	switch provider {
+	case "anthropic":
+		cfg := anthropic.DefaultConfig()
+		cfg.APIKey = env.AnthropicAPIKey
+		cfg.Timeout = defaultLLMTimeout
+		cfg.MaxRetries = defaultMaxRetries
+		return anthropic.New(cfg), cfg.Models
+
+	case "openai":
+		cfg := openai.DefaultConfig()
+		cfg.APIKey = env.OpenAIAPIKey
+		cfg.Timeout = defaultLLMTimeout
+		cfg.MaxRetries = defaultMaxRetries
+		return openai.New(cfg), cfg.Models
+
+	case "deepseek":
+		cfg := deepseek.DefaultConfig()
+		cfg.APIKey = env.DeepSeekAPIKey
+		cfg.Timeout = defaultLLMTimeout
+		cfg.MaxRetries = defaultMaxRetries
+		return deepseek.New(cfg), cfg.Models
+
+	default:
+		return nil, nil
+	}
 }
 
 // wireEngine creates the resolution engine selected by name.

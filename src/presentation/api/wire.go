@@ -8,7 +8,9 @@ import (
 	"time"
 
 	staticauth "naokiagents/adapters/auth/static"
+	"naokiagents/adapters/llmclient/anthropic"
 	"naokiagents/adapters/llmclient/deepseek"
+	"naokiagents/adapters/llmclient/openai"
 	sqliteregistry "naokiagents/adapters/projectregistry/sqlite"
 	sqliteschemastore "naokiagents/adapters/schemastore/sqlite"
 	"naokiagents/core/ports"
@@ -16,9 +18,6 @@ import (
 )
 
 const (
-	defaultLLMBaseURL = "https://api.deepseek.com"
-	defaultModel      = "deepseek-chat"
-	defaultHeavyModel = "deepseek-reasoner"
 	defaultLLMTimeout = 5 * time.Minute
 	defaultMaxRetries = 3
 )
@@ -47,23 +46,52 @@ func WireProject(env Env) (accountID string, account *ports.Account, sqlDB *sql.
 	reg := sqliteregistry.New(db.DB())
 	ss := sqliteschemastore.New(db.DB())
 
-	var llmClient ports.LLMClient
-	if env.DeepSeekAPIKey != "" {
-		llmClient = deepseek.New(deepseek.Config{
-			APIKey:       env.DeepSeekAPIKey,
-			BaseURL:      defaultLLMBaseURL,
-			DefaultModel: defaultModel,
-			Models: map[string]string{
-				"light":  defaultModel,
-				"medium": defaultModel,
-				"heavy":  defaultHeavyModel,
-			},
-			Timeout:    defaultLLMTimeout,
-			MaxRetries: defaultMaxRetries,
-		})
-	}
+	llmClient, _ := newLLMClient(env)
 
 	return acct.ID, acct, db.DB(), reg, ss, llmClient, func() { db.Close() }, nil
+}
+
+// newLLMClient creates the LLM client based on env configuration.
+func newLLMClient(env Env) (ports.LLMClient, map[string]string) {
+	provider := env.LLMProvider
+	if provider == "" {
+		switch {
+		case env.AnthropicAPIKey != "":
+			provider = "anthropic"
+		case env.OpenAIAPIKey != "":
+			provider = "openai"
+		case env.DeepSeekAPIKey != "":
+			provider = "deepseek"
+		default:
+			return nil, nil
+		}
+	}
+
+	switch provider {
+	case "anthropic":
+		cfg := anthropic.DefaultConfig()
+		cfg.APIKey = env.AnthropicAPIKey
+		cfg.Timeout = defaultLLMTimeout
+		cfg.MaxRetries = defaultMaxRetries
+		return anthropic.New(cfg), cfg.Models
+
+	case "openai":
+		cfg := openai.DefaultConfig()
+		cfg.APIKey = env.OpenAIAPIKey
+		cfg.Timeout = defaultLLMTimeout
+		cfg.MaxRetries = defaultMaxRetries
+		return openai.New(cfg), cfg.Models
+
+	case "deepseek":
+		cfg := deepseek.DefaultConfig()
+		cfg.APIKey = env.DeepSeekAPIKey
+		cfg.Timeout = defaultLLMTimeout
+		cfg.MaxRetries = defaultMaxRetries
+		return deepseek.New(cfg), cfg.Models
+
+	default:
+		return nil, nil
+	}
 }
 
 func seedAccount(db *sqliteinfra.DB) (*ports.Account, error) {

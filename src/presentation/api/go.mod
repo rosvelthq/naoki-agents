@@ -7,7 +7,9 @@ replace (
 	naokiagents/adapters/issuestore/sqlite => ../../adapters/issuestore/sqlite
 	naokiagents/adapters/issuetracker/notion => ../../adapters/issuetracker/notion
 	naokiagents/adapters/jobqueue/sqlite => ../../adapters/jobqueue/sqlite
+	naokiagents/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
 	naokiagents/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
+	naokiagents/adapters/llmclient/openai => ../../adapters/llmclient/openai
 	naokiagents/adapters/projectregistry/sqlite => ../../adapters/projectregistry/sqlite
 	naokiagents/adapters/contextmanager => ../../adapters/contextmanager
 	naokiagents/adapters/resolutionengine/hatsu1 => ../../adapters/resolutionengine/hatsu1
@@ -27,7 +29,9 @@ replace (
 require (
 	naokiagents/adapters/auth/static v0.0.0
 	naokiagents/adapters/issuetracker/notion v0.0.0
+	naokiagents/adapters/llmclient/anthropic v0.0.0
 	naokiagents/adapters/llmclient/deepseek v0.0.0
+	naokiagents/adapters/llmclient/openai v0.0.0
 	naokiagents/adapters/projectregistry/sqlite v0.0.0
 	naokiagents/adapters/schemastore/sqlite v0.0.0
 	naokiagents/core v0.0.0

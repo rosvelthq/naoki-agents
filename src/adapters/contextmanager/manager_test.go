@@ -224,14 +224,9 @@ func TestMaxCompactions_StopsFurtherCompaction(t *testing.T) {
 	}
 }
 
-func TestRecordUsage_OverwritesEstimate(t *testing.T) {
+func TestRecordUsage_SetsTokenCount(t *testing.T) {
 	mgr := newTestManager(&mockLLM{}, 100_000, 6, 50, 3)
 	mgr.AddMessage(ports.LLMMessage{Role: ports.RoleUser, Content: "some text here"})
-
-	before := mgr.TokensUsed()
-	if before == 0 {
-		t.Error("fallback estimate should be > 0")
-	}
 
 	mgr.RecordUsage(ports.TokenUsage{TotalTokens: 42})
 	if mgr.TokensUsed() != 42 {
@@ -295,12 +290,12 @@ func TestCompact_AllRecent_NoOp(t *testing.T) {
 	}
 }
 
-func TestSystemMessage_TokensCounted(t *testing.T) {
+func TestSystemMessage_TokensZeroBeforeAPICall(t *testing.T) {
 	mgr := newTestManager(&mockLLM{}, 100_000, 6, 50, 3)
 	mgr.AddMessage(ports.LLMMessage{Role: ports.RoleSystem, Content: "You are a helpful assistant."})
 
-	if mgr.TokensUsed() == 0 {
-		t.Error("system message tokens should be counted in initial estimate")
+	if mgr.TokensUsed() != 0 {
+		t.Error("tokens should be 0 before first API call")
 	}
 }
 

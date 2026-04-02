@@ -90,8 +90,17 @@ func (e *Engine) runLoop(ctx context.Context, log ports.Logger, state *loopState
 			ports.F("iteration", iteration),
 			ports.F("finish_reason", string(resp.FinishReason)),
 			ports.F("tool_calls", len(resp.ToolCalls)),
-			ports.F("tokens_total", state.totalTokens),
+			ports.F("tokens_window", state.cm.TokensUsed()),
+			ports.F("tokens_cumulative", state.totalTokens),
 		)
+
+		for _, tc := range resp.ToolCalls {
+			log.Debug("tool call",
+				ports.F("iteration", iteration),
+				ports.F("tool", tc.Name),
+				ports.F("args", string(tc.Arguments)),
+			)
+		}
 
 		// A stop response without tool calls completes the job.
 		if len(resp.ToolCalls) == 0 {

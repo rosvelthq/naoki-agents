@@ -1,11 +1,14 @@
 package muttsu1
 
-import "naokiagents/core/ports"
+import (
+	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
+)
 
 // llmPhaseRunner holds common fields for phases that call the LLM directly.
 type llmPhaseRunner struct {
-	llm     ports.LLMClient
-	logger  ports.Logger
+	llm     output.LLMClient
+	logger  output.Logger
 	config  PhaseConfig
 	llmOpts ports.LLMOptions
 }
@@ -13,8 +16,8 @@ type llmPhaseRunner struct {
 // agentPhaseRunner holds common fields for phases that use the agent loop.
 type agentPhaseRunner struct {
 	agent   *AgentRunner
-	tools   ports.ToolProvider
-	logger  ports.Logger
+	tools   output.ToolProvider
+	logger  output.Logger
 	config  PhaseConfig
 	llmOpts ports.LLMOptions
 }

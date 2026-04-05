@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // mockLLM is a simple mock for tests.
@@ -35,7 +36,7 @@ func (m *mockLLM) ModelLimits(_ string) ports.ModelLimits {
 	return ports.ModelLimits{ContextWindow: 128_000, MaxOutput: 8_192}
 }
 
-func newTestManager(llm ports.LLMClient, budget int64, keepRecent, maxMsg, maxCompactions int) *Manager {
+func newTestManager(llm output.LLMClient, budget int64, keepRecent, maxMsg, maxCompactions int) *Manager {
 	return NewManager(llm, Config{
 		KeepRecentN:     keepRecent,
 		MaxMessages:     maxMsg,

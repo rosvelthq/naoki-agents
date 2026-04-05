@@ -22,9 +22,10 @@ type ReturnContext struct {
 }
 
 type Job struct {
-	ID          string
-	IssueID     string
-	ProjectID   string
+	ID              string
+	IssueID         string // external issue ID (tracker-specific, e.g. Notion page ID)
+	InternalIssueID string // internal tracker issue ID (hex ID from internal_issues table)
+	ProjectID       string
 	Status      Status
 	Phase       Phase
 	Priority    int
@@ -68,6 +69,23 @@ func NewWithProject(id, issueID, projectID string, priority int) *Job {
 		Priority:       priority,
 		CreatedAt:      time.Now(),
 		ComplexityTier: ComplexitySimple,
+	}
+}
+
+// NewFromInternalIssue creates a job that references an internal tracker issue.
+// The IssueID is set to the internal issue ID for backward compatibility with
+// code that uses j.IssueID. InternalIssueID is also set for explicit lookups.
+func NewFromInternalIssue(id, internalIssueID, projectID string, priority int) *Job {
+	return &Job{
+		ID:              id,
+		IssueID:         internalIssueID,
+		InternalIssueID: internalIssueID,
+		ProjectID:       projectID,
+		Status:          StatusPending,
+		Phase:           PhaseIngestion,
+		Priority:        priority,
+		CreatedAt:       time.Now(),
+		ComplexityTier:  ComplexitySimple,
 	}
 }
 

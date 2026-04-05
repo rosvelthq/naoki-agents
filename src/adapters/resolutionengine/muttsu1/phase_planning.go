@@ -5,13 +5,14 @@ import (
 	"fmt"
 
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 type PlanningRunner struct {
 	llmPhaseRunner
 }
 
-func NewPlanningRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *PlanningRunner {
+func NewPlanningRunner(llm output.LLMClient, logger output.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *PlanningRunner {
 	return &PlanningRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 

@@ -22,7 +22,7 @@ type issueRow struct {
 	Labels            string // JSON array
 	Comments          string // JSON array
 	ExternalUpdatedAt sql.NullString
-	SyncedAt          string
+	SyncedAt          sql.NullString
 	CreatedAt         string
 	UpdatedAt         string
 }
@@ -54,7 +54,6 @@ func toIssue(r issueRow) (*issue.Issue, error) {
 		Assignee:     r.Assignee,
 		Labels:       labels,
 		Comments:     comments,
-		SyncedAt:     parseTime(r.SyncedAt),
 	}
 	if r.DueDate.Valid {
 		t := parseTime(r.DueDate.String)
@@ -63,6 +62,10 @@ func toIssue(r issueRow) (*issue.Issue, error) {
 	if r.ExternalUpdatedAt.Valid {
 		t := parseTime(r.ExternalUpdatedAt.String)
 		iss.ExternalUpdatedAt = &t
+	}
+	if r.SyncedAt.Valid {
+		t := parseTime(r.SyncedAt.String)
+		iss.SyncedAt = &t
 	}
 	return iss, nil
 }
@@ -89,7 +92,6 @@ func fromIssue(iss *issue.Issue) (issueRow, error) {
 		Assignee:     iss.Assignee,
 		Labels:       labels,
 		Comments:     comments,
-		SyncedAt:     formatTime(iss.SyncedAt),
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
@@ -98,6 +100,9 @@ func fromIssue(iss *issue.Issue) (issueRow, error) {
 	}
 	if iss.ExternalUpdatedAt != nil {
 		r.ExternalUpdatedAt = sql.NullString{String: formatTime(*iss.ExternalUpdatedAt), Valid: true}
+	}
+	if iss.SyncedAt != nil {
+		r.SyncedAt = sql.NullString{String: formatTime(*iss.SyncedAt), Valid: true}
 	}
 	return r, nil
 }

@@ -8,14 +8,14 @@ import (
 	"time"
 
 	"naokiagents/core/application/usecases"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 
 	notion "naokiagents/infrastructure/notion"
 )
 
 // discoverSchema delegates schema discovery to the DiscoverSchema use case when
 // an LLM is available, or falls back to storing just the raw schema.
-func discoverSchema(ctx context.Context, db *sql.DB, client *notion.Client, schemaStore ports.SchemaStore, llm ports.LLMClient, logger ports.Logger, tracker ports.IssueTracker, trackerID, dashboardID string) error {
+func discoverSchema(ctx context.Context, db *sql.DB, client *notion.Client, schemaStore output.SchemaStore, llm output.LLMClient, logger output.Logger, tracker output.IssueTracker, trackerID, dashboardID string) error {
 	if llm != nil {
 		uc := usecases.NewDiscoverSchema(tracker, schemaStore, llm, logger)
 		return uc.Execute(ctx, trackerID, dashboardID)

@@ -10,6 +10,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // --- Mock LLM Client ---
@@ -20,7 +21,7 @@ type MockLLMResponse struct {
 	Err  error
 }
 
-// MockLLMClient implements ports.LLMClient for tests.
+// MockLLMClient implements output.LLMClient for tests.
 type MockLLMClient struct {
 	mu        sync.Mutex
 	responses []MockLLMResponse
@@ -64,7 +65,7 @@ func (m *MockLLMClient) ModelLimits(_ string) ports.ModelLimits {
 // ToolExecFunc is a callback for tool execution in tests.
 type ToolExecFunc func(ctx context.Context, name string, args json.RawMessage) (ports.ToolResult, error)
 
-// MockToolProvider implements ports.ToolProvider for tests.
+// MockToolProvider implements output.ToolProvider for tests.
 type MockToolProvider struct {
 	Tools  []tool.Tool
 	ExecFn ToolExecFunc
@@ -99,7 +100,7 @@ func (m *MockToolProvider) ExecCount() int {
 
 // --- Mock Logger ---
 
-// MockLogger implements ports.Logger for tests.
+// MockLogger implements output.Logger for tests.
 type MockLogger struct {
 	mu       sync.Mutex
 	Messages []string
@@ -131,12 +132,12 @@ func (l *MockLogger) Error(msg string, _ ...ports.Field) {
 	l.mu.Unlock()
 }
 
-func (l *MockLogger) WithJob(_ string) ports.Logger      { return l }
-func (l *MockLogger) WithPhase(_ job.Phase) ports.Logger { return l }
+func (l *MockLogger) WithJob(_ string) output.Logger      { return l }
+func (l *MockLogger) WithPhase(_ job.Phase) output.Logger { return l }
 
 // --- Mock Job Queue ---
 
-// MockJobQueue implements ports.JobQueue for tests.
+// MockJobQueue implements output.JobQueue for tests.
 type MockJobQueue struct {
 	mu    sync.Mutex
 	Jobs  map[string]*job.Job
@@ -237,7 +238,7 @@ func (q *MockJobQueue) Heartbeat(_ context.Context, _ string) error { return nil
 
 // --- Mock Issue Tracker ---
 
-// MockIssueTracker implements ports.IssueTracker for tests.
+// MockIssueTracker implements output.IssueTracker for tests.
 type MockIssueTracker struct {
 	mu                  sync.Mutex
 	Issues              map[string]issue.Issue
@@ -364,7 +365,7 @@ func (t *MockIssueTracker) RequestClarification(_ context.Context, externalID st
 
 // --- Mock Workspace Manager ---
 
-// MockWorkspaceManager implements ports.WorkspaceManager for tests.
+// MockWorkspaceManager implements output.WorkspaceManager for tests.
 type MockWorkspaceManager struct {
 	mu          sync.Mutex
 	Worktrees   map[string]string

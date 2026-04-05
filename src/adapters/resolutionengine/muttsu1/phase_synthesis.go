@@ -6,13 +6,14 @@ import (
 
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 type SynthesisRunner struct {
 	llmPhaseRunner
 }
 
-func NewSynthesisRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *SynthesisRunner {
+func NewSynthesisRunner(llm output.LLMClient, logger output.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *SynthesisRunner {
 	return &SynthesisRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 

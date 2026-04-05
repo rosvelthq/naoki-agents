@@ -4,14 +4,15 @@ go 1.25
 
 replace (
 	naokiagents/adapters/auth/static => ../../adapters/auth/static
+	naokiagents/adapters/contextmanager => ../../adapters/contextmanager
 	naokiagents/adapters/issuestore/sqlite => ../../adapters/issuestore/sqlite
+	naokiagents/adapters/issuetracker/builtin/sqlite => ../../adapters/issuetracker/builtin/sqlite
 	naokiagents/adapters/issuetracker/notion => ../../adapters/issuetracker/notion
 	naokiagents/adapters/jobqueue/sqlite => ../../adapters/jobqueue/sqlite
 	naokiagents/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
 	naokiagents/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
 	naokiagents/adapters/llmclient/openai => ../../adapters/llmclient/openai
 	naokiagents/adapters/projectregistry/sqlite => ../../adapters/projectregistry/sqlite
-	naokiagents/adapters/contextmanager => ../../adapters/contextmanager
 	naokiagents/adapters/resolutionengine/hatsu1 => ../../adapters/resolutionengine/hatsu1
 	naokiagents/adapters/resolutionengine/hatsu2 => ../../adapters/resolutionengine/hatsu2
 	naokiagents/adapters/resolutionengine/muttsu1 => ../../adapters/resolutionengine/muttsu1
@@ -30,14 +31,15 @@ replace (
 
 require (
 	naokiagents/adapters/auth/static v0.0.0
+	naokiagents/adapters/contextmanager v0.0.0
 	naokiagents/adapters/issuestore/sqlite v0.0.0
+	naokiagents/adapters/issuetracker/builtin/sqlite v0.0.0-00010101000000-000000000000
 	naokiagents/adapters/issuetracker/notion v0.0.0
 	naokiagents/adapters/jobqueue/sqlite v0.0.0
 	naokiagents/adapters/llmclient/anthropic v0.0.0
 	naokiagents/adapters/llmclient/deepseek v0.0.0
 	naokiagents/adapters/llmclient/openai v0.0.0
 	naokiagents/adapters/projectregistry/sqlite v0.0.0
-	naokiagents/adapters/contextmanager v0.0.0
 	naokiagents/adapters/resolutionengine/hatsu1 v0.0.0
 	naokiagents/adapters/resolutionengine/hatsu2 v0.0.0
 	naokiagents/adapters/resolutionengine/muttsu1 v0.0.0

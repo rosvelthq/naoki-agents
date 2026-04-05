@@ -14,6 +14,7 @@ import (
 	"naokiagents/core/domain/project"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // --- Mocks ---
@@ -34,7 +35,7 @@ func (m *mockContextManager) Compact(_ context.Context) error { return nil }
 func (m *mockContextManager) TokensUsed() int64               { return m.tokensUsed }
 func (m *mockContextManager) CompactionCount() int            { return 0 }
 
-func testCMFactory(_ int64, _ ports.LLMOptions) ports.ContextManager {
+func testCMFactory(_ int64, _ ports.LLMOptions) output.ContextManager {
 	return &mockContextManager{}
 }
 
@@ -44,8 +45,8 @@ func (m *mockLogger) Debug(string, ...ports.Field)     {}
 func (m *mockLogger) Info(string, ...ports.Field)      {}
 func (m *mockLogger) Warn(string, ...ports.Field)      {}
 func (m *mockLogger) Error(string, ...ports.Field)     {}
-func (m *mockLogger) WithJob(string) ports.Logger      { return m }
-func (m *mockLogger) WithPhase(job.Phase) ports.Logger { return m }
+func (m *mockLogger) WithJob(string) output.Logger      { return m }
+func (m *mockLogger) WithPhase(job.Phase) output.Logger { return m }
 
 type mockLLM struct {
 	responses []ports.LLMResponse
@@ -143,7 +144,7 @@ func (b *blockingToolProvider) Execute(ctx context.Context, _ string, _ json.Raw
 
 // --- Helpers ---
 
-func newTestEngine(llm ports.LLMClient) *Engine {
+func newTestEngine(llm output.LLMClient) *Engine {
 	cfg := DefaultConfig()
 	// Speed up retry tests.
 	cfg.LLMRetryBaseDelay = 1 * time.Millisecond

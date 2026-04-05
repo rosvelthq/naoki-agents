@@ -5,9 +5,10 @@ import (
 	"fmt"
 
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ContextManager = (*Manager)(nil)
+var _ output.ContextManager = (*Manager)(nil)
 
 // Config controls compaction behaviour.
 type Config struct {
@@ -29,12 +30,12 @@ func DefaultConfig(tokenBudget int64) Config {
 	}
 }
 
-// Manager implements ports.ContextManager. It tracks conversation history
+// Manager implements output.ContextManager. It tracks conversation history
 // and compacts older messages via LLM summarisation when the soft budget
 // is exceeded. Token usage comes from the API (RecordUsage); only after
 // compaction is a local estimate used until the next API call recalibrates.
 type Manager struct {
-	llm  ports.LLMClient
+	llm  output.LLMClient
 	cfg  Config
 	opts ports.LLMOptions // LLM options for summarisation calls
 
@@ -46,7 +47,7 @@ type Manager struct {
 }
 
 // NewManager creates a ContextManager backed by the given LLM client.
-func NewManager(llm ports.LLMClient, cfg Config, opts ports.LLMOptions) *Manager {
+func NewManager(llm output.LLMClient, cfg Config, opts ports.LLMOptions) *Manager {
 	if cfg.KeepRecentN <= 0 {
 		cfg.KeepRecentN = 10
 	}

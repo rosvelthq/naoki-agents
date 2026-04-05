@@ -8,19 +8,20 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ToolProvider = (*Provider)(nil)
+var _ output.ToolProvider = (*Provider)(nil)
 
 // Provider aggregates tools from multiple sub-providers.
 type Provider struct {
-	providers []ports.ToolProvider
-	index     map[string]ports.ToolProvider
+	providers []output.ToolProvider
+	index     map[string]output.ToolProvider
 }
 
 // New creates a composite provider from one or more sub-providers.
-func New(providers ...ports.ToolProvider) *Provider {
-	idx := make(map[string]ports.ToolProvider)
+func New(providers ...output.ToolProvider) *Provider {
+	idx := make(map[string]output.ToolProvider)
 	for _, p := range providers {
 		for _, t := range p.ListTools() {
 			idx[t.Name] = p

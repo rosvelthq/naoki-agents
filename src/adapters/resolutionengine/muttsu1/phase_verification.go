@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 const (
@@ -21,14 +22,14 @@ const (
 //  3. Evaluate each check with an isolated LLM call (no tools)
 //  4. Aggregate into VerificationResult
 type VerificationRunner struct {
-	llm     ports.LLMClient
-	tools   ports.ToolProvider
-	logger  ports.Logger
+	llm     output.LLMClient
+	tools   output.ToolProvider
+	logger  output.Logger
 	config  PhaseConfig
 	llmOpts ports.LLMOptions
 }
 
-func NewVerificationRunner(llm ports.LLMClient, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *VerificationRunner {
+func NewVerificationRunner(llm output.LLMClient, tools output.ToolProvider, logger output.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *VerificationRunner {
 	return &VerificationRunner{llm: llm, tools: tools, logger: logger, config: config, llmOpts: llmOpts}
 }
 

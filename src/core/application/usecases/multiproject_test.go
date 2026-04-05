@@ -10,9 +10,10 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/project"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-// mockProjectRegistry implements ports.ProjectRegistry for testing.
+// mockProjectRegistry implements output.ProjectRegistry for testing.
 type mockProjectRegistry struct {
 	projects map[string]*project.Project
 	trackers map[string]string // "type:dbID" -> projectName
@@ -87,7 +88,7 @@ func (r *mockProjectRegistry) FindByIssueTracker(ctx context.Context, trackerTyp
 	return nil, nil
 }
 
-// mockIssueTrackerMulti implements ports.IssueTracker for multi-project testing.
+// mockIssueTrackerMulti implements output.IssueTracker for multi-project testing.
 type mockIssueTrackerMulti struct {
 	issues []issue.Issue
 }
@@ -149,7 +150,7 @@ func (t *mockIssueTrackerMulti) RequestClarification(ctx context.Context, id str
 	return nil
 }
 
-// mockJobQueueMulti implements ports.JobQueue for multi-project testing.
+// mockJobQueueMulti implements output.JobQueue for multi-project testing.
 type mockJobQueueMulti struct {
 	jobs []*job.Job
 }
@@ -223,7 +224,7 @@ func (q *mockJobQueueMulti) ListSubJobs(_ context.Context, _ string) ([]*job.Job
 
 func (q *mockJobQueueMulti) Heartbeat(_ context.Context, _ string) error { return nil }
 
-// mockIssueStoreMulti implements ports.IssueStore for multi-project testing.
+// mockIssueStoreMulti implements output.IssueStore for multi-project testing.
 type mockIssueStoreMulti struct {
 	issues map[string]*issue.Issue
 }
@@ -259,15 +260,15 @@ func (s *mockIssueStoreMulti) Delete(_ context.Context, _ string) error {
 	return nil
 }
 
-// mockLoggerMulti implements ports.Logger for testing.
+// mockLoggerMulti implements output.Logger for testing.
 type mockLoggerMulti struct{}
 
 func (l *mockLoggerMulti) Info(msg string, fields ...ports.Field)  {}
 func (l *mockLoggerMulti) Warn(msg string, fields ...ports.Field)  {}
 func (l *mockLoggerMulti) Error(msg string, fields ...ports.Field) {}
 func (l *mockLoggerMulti) Debug(msg string, fields ...ports.Field) {}
-func (l *mockLoggerMulti) WithJob(jobID string) ports.Logger       { return l }
-func (l *mockLoggerMulti) WithPhase(phase job.Phase) ports.Logger  { return l }
+func (l *mockLoggerMulti) WithJob(jobID string) output.Logger       { return l }
+func (l *mockLoggerMulti) WithPhase(phase job.Phase) output.Logger  { return l }
 
 func TestSyncIssuesMultiProject_CreatesJobsWithProjectID(t *testing.T) {
 	ctx := context.Background()
@@ -307,7 +308,7 @@ func TestSyncIssuesMultiProject_CreatesJobsWithProjectID(t *testing.T) {
 		},
 	}
 
-	trackers := map[string]ports.IssueTracker{
+	trackers := map[string]output.IssueTracker{
 		"notion:db-alpha": trackerAlpha,
 		"notion:db-beta":  trackerBeta,
 	}

@@ -13,6 +13,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/internal/testutil"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // countingJobQueue wraps a job queue and counts dequeue calls.
@@ -120,13 +121,13 @@ func (q *countingJobQueue) ListSubJobs(_ context.Context, _ string) ([]*job.Job,
 
 func (q *countingJobQueue) Heartbeat(_ context.Context, _ string) error { return nil }
 
-// mockResolutionEngine implements ports.ResolutionEngine for worker tests.
+// mockResolutionEngine implements output.ResolutionEngine for worker tests.
 type mockResolutionEngine struct {
 	result ports.ExecutionResult
 	err    error
 }
 
-func (m *mockResolutionEngine) Run(_ context.Context, _ *job.Job, _ issue.IssueContext, _ ports.ToolProvider) (ports.ExecutionResult, error) {
+func (m *mockResolutionEngine) Run(_ context.Context, _ *job.Job, _ issue.IssueContext, _ output.ToolProvider) (ports.ExecutionResult, error) {
 	return m.result, m.err
 }
 
@@ -152,7 +153,7 @@ func TestIssueWorker_ProcessesJobs(t *testing.T) {
 	logger := testutil.NewMockLogger()
 
 	tools := testutil.NewMockToolProvider(nil, nil)
-	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
+	newTools := func(root string) (output.ToolProvider, error) { return tools, nil }
 	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools, usecases.EscalationConfig{}, "main")
 
 	worker := workers.NewIssueWorker(jq, processIssue, logger, 2)
@@ -201,7 +202,7 @@ func TestIssueWorker_RespectsConcurrencyLimit(t *testing.T) {
 	logger := testutil.NewMockLogger()
 
 	tools := testutil.NewMockToolProvider(nil, nil)
-	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
+	newTools := func(root string) (output.ToolProvider, error) { return tools, nil }
 	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools, usecases.EscalationConfig{}, "main")
 
 	concurrencyLimit := 2

@@ -8,19 +8,20 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ResolutionEngine = (*Engine)(nil)
+var _ output.ResolutionEngine = (*Engine)(nil)
 
 type Engine struct {
-	llm       ports.LLMClient
-	workspace ports.WorkspaceManager
-	jobQueue  ports.JobQueue
-	logger    ports.Logger
+	llm       output.LLMClient
+	workspace output.WorkspaceManager
+	jobQueue  output.JobQueue
+	logger    output.Logger
 	config    Config
 }
 
-func New(llm ports.LLMClient, workspace ports.WorkspaceManager, jobQueue ports.JobQueue, logger ports.Logger, config Config) *Engine {
+func New(llm output.LLMClient, workspace output.WorkspaceManager, jobQueue output.JobQueue, logger output.Logger, config Config) *Engine {
 	return &Engine{
 		llm:       llm,
 		workspace: workspace,
@@ -30,7 +31,7 @@ func New(llm ports.LLMClient, workspace ports.WorkspaceManager, jobQueue ports.J
 	}
 }
 
-func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools ports.ToolProvider) (ports.ExecutionResult, error) {
+func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools output.ToolProvider) (ports.ExecutionResult, error) {
 	log := e.logger.WithJob(j.ID)
 
 	systemPrompt := buildSystemPrompt(issCtx)

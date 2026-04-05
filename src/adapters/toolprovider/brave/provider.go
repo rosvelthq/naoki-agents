@@ -8,11 +8,12 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ToolProvider = (*Provider)(nil)
+var _ output.ToolProvider = (*Provider)(nil)
 
-// Provider implements ports.ToolProvider with a single web_search tool.
+// Provider implements output.ToolProvider with a single web_search tool.
 type Provider struct {
 	tool    tool.Tool
 	handler func(ctx context.Context, args json.RawMessage) (string, error)

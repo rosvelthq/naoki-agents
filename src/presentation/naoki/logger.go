@@ -7,11 +7,12 @@ import (
 
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.Logger = (*SlogLogger)(nil)
+var _ output.Logger = (*SlogLogger)(nil)
 
-// SlogLogger implements ports.Logger using the standard library slog package.
+// SlogLogger implements output.Logger using the standard library slog package.
 type SlogLogger struct {
 	logger *slog.Logger
 }
@@ -48,11 +49,11 @@ func (l *SlogLogger) Error(msg string, fields ...ports.Field) {
 	l.logger.Error(msg, fieldsToAttrs(fields)...)
 }
 
-func (l *SlogLogger) WithJob(jobID string) ports.Logger {
+func (l *SlogLogger) WithJob(jobID string) output.Logger {
 	return &SlogLogger{logger: l.logger.With("job_id", jobID)}
 }
 
-func (l *SlogLogger) WithPhase(phase job.Phase) ports.Logger {
+func (l *SlogLogger) WithPhase(phase job.Phase) output.Logger {
 	return &SlogLogger{logger: l.logger.With("phase", string(phase))}
 }
 

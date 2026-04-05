@@ -6,13 +6,14 @@ import (
 
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 type ExplorationRunner struct {
 	agentPhaseRunner
 }
 
-func NewExplorationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ExplorationRunner {
+func NewExplorationRunner(agent *AgentRunner, tools output.ToolProvider, logger output.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ExplorationRunner {
 	return &ExplorationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 

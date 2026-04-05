@@ -4,9 +4,10 @@ import (
 	"context"
 
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.AuthProvider = (*Provider)(nil)
+var _ output.AuthProvider = (*Provider)(nil)
 
 const (
 	defaultID    = "00000000-0000-0000-0000-000000000001"

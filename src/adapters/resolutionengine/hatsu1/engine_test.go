@@ -11,6 +11,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // --- Mock Logger ---
@@ -21,8 +22,8 @@ func (m *mockLogger) Debug(msg string, fields ...ports.Field) {}
 func (m *mockLogger) Info(msg string, fields ...ports.Field)  {}
 func (m *mockLogger) Warn(msg string, fields ...ports.Field)  {}
 func (m *mockLogger) Error(msg string, fields ...ports.Field) {}
-func (m *mockLogger) WithJob(jobID string) ports.Logger       { return m }
-func (m *mockLogger) WithPhase(phase job.Phase) ports.Logger  { return m }
+func (m *mockLogger) WithJob(jobID string) output.Logger       { return m }
+func (m *mockLogger) WithPhase(phase job.Phase) output.Logger  { return m }
 
 // --- Mock LLM Client ---
 
@@ -106,7 +107,7 @@ func (m *mockJobQueue) Heartbeat(_ context.Context, _ string) error { return nil
 
 // --- Helpers ---
 
-func newTestEngine(llm ports.LLMClient) *Engine {
+func newTestEngine(llm output.LLMClient) *Engine {
 	return New(llm, &mockWorkspace{}, &mockJobQueue{}, &mockLogger{}, DefaultConfig())
 }
 

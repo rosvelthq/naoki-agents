@@ -6,10 +6,10 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/project"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ProjectRegistry = (*Registry)(nil)
+var _ output.ProjectRegistry = (*Registry)(nil)
 
 type Registry struct {
 	db *sql.DB

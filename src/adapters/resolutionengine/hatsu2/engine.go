@@ -9,31 +9,32 @@ import (
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ResolutionEngine = (*Engine)(nil)
+var _ output.ResolutionEngine = (*Engine)(nil)
 
 // ContextManagerFactory creates a ContextManager for a given token budget and
 // LLM options. The composition root (presentation layer) closes over the
 // concrete adapter and its configuration.
-type ContextManagerFactory func(tokenBudget int64, opts ports.LLMOptions) ports.ContextManager
+type ContextManagerFactory func(tokenBudget int64, opts ports.LLMOptions) output.ContextManager
 
 // Engine is the hatsu2 single-loop resolution engine.
 type Engine struct {
-	llm       ports.LLMClient
-	workspace ports.WorkspaceManager
-	jobQueue  ports.JobQueue
-	logger    ports.Logger
+	llm       output.LLMClient
+	workspace output.WorkspaceManager
+	jobQueue  output.JobQueue
+	logger    output.Logger
 	config    Config
 	newCM     ContextManagerFactory
 }
 
 // New creates a hatsu2 engine with the given dependencies.
 func New(
-	llm ports.LLMClient,
-	workspace ports.WorkspaceManager,
-	jobQueue ports.JobQueue,
-	logger ports.Logger,
+	llm output.LLMClient,
+	workspace output.WorkspaceManager,
+	jobQueue output.JobQueue,
+	logger output.Logger,
 	config Config,
 	newCM ContextManagerFactory,
 ) *Engine {
@@ -47,8 +48,8 @@ func New(
 	}
 }
 
-// Run implements ports.ResolutionEngine.
-func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools ports.ToolProvider) (ports.ExecutionResult, error) {
+// Run implements output.ResolutionEngine.
+func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools output.ToolProvider) (ports.ExecutionResult, error) {
 	log := e.logger.WithJob(j.ID)
 
 	// Derive token budget from model limits.
@@ -116,7 +117,7 @@ func isRetryable(err error) bool {
 
 // callLLMWithRetry retries transient errors with exponential backoff.
 // The retry limit, base delay and maximum delay are configurable.
-func (e *Engine) callLLMWithRetry(ctx context.Context, log ports.Logger, state *loopState) (ports.LLMResponse, error) {
+func (e *Engine) callLLMWithRetry(ctx context.Context, log output.Logger, state *loopState) (ports.LLMResponse, error) {
 	maxRetries := e.config.MaxLLMRetries
 	if maxRetries <= 0 {
 		maxRetries = 10

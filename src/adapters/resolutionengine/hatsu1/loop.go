@@ -8,6 +8,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 const softBudgetRatio = 0.8
@@ -19,10 +20,10 @@ type failureKey struct {
 
 func (e *Engine) runLoop(
 	ctx context.Context,
-	log ports.Logger,
+	log output.Logger,
 	systemPrompt string,
 	allTools []tool.Tool,
-	toolProvider ports.ToolProvider,
+	toolProvider output.ToolProvider,
 ) (job.Status, int64, error) {
 	messages := []ports.LLMMessage{
 		{Role: ports.RoleSystem, Content: systemPrompt},
@@ -143,8 +144,8 @@ type toolExecResult struct {
 
 func (e *Engine) executeTool(
 	ctx context.Context,
-	log ports.Logger,
-	provider ports.ToolProvider,
+	log output.Logger,
+	provider output.ToolProvider,
 	tc ports.LLMToolCall,
 	failures map[failureKey]int,
 ) toolExecResult {

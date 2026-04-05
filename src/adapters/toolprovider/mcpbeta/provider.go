@@ -9,9 +9,10 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ToolProvider = (*Provider)(nil)
+var _ output.ToolProvider = (*Provider)(nil)
 
 // Provider exposes MCP servers as meta-tools for the agent to interact with.
 type Provider struct {

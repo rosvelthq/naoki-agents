@@ -6,13 +6,13 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/job"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // Compile-time interface check.
-var _ ports.JobQueue = (*Repository)(nil)
+var _ output.JobQueue = (*Repository)(nil)
 
-// Repository implements ports.JobQueue backed by SQLite.
+// Repository implements output.JobQueue backed by SQLite.
 type Repository struct {
 	db *sql.DB
 }
@@ -22,12 +22,12 @@ func New(db *sql.DB) *Repository {
 	return &Repository{db: db}
 }
 
-const jobColumns = `id, issue_id, project_id, status, phase, priority, created_at, updated_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at, complexity_tier, escalation_count, failure_count, return_reason, repository_ids, parent_job_id`
+const jobColumns = `id, issue_id, internal_issue_id, project_id, status, phase, priority, created_at, updated_at, started_at, completed_at, error, tokens_used, retry_count, locked_by, locked_at, complexity_tier, escalation_count, failure_count, return_reason, repository_ids, parent_job_id`
 
 func scanJobRow(sc interface{ Scan(...any) error }) (jobRow, error) {
 	var row jobRow
 	err := sc.Scan(
-		&row.ID, &row.IssueID, &row.ProjectID, &row.Status, &row.Phase, &row.Priority,
+		&row.ID, &row.IssueID, &row.InternalIssueID, &row.ProjectID, &row.Status, &row.Phase, &row.Priority,
 		&row.CreatedAt, &row.UpdatedAt, &row.StartedAt, &row.CompletedAt, &row.Error,
 		&row.TokensUsed, &row.RetryCount, &row.LockedBy, &row.LockedAt,
 		&row.ComplexityTier, &row.EscalationCount, &row.FailureCount, &row.ReturnReason,
@@ -45,9 +45,9 @@ func (r *Repository) Enqueue(ctx context.Context, j *job.Job) error {
 
 	row := fromJob(j)
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO jobs (id, issue_id, project_id, status, phase, priority, created_at, updated_at, started_at, completed_at, error, tokens_used, retry_count, complexity_tier, escalation_count, failure_count, return_reason, repository_ids, parent_job_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		row.ID, row.IssueID, row.ProjectID, row.Status, row.Phase, row.Priority,
+		INSERT INTO jobs (id, issue_id, internal_issue_id, project_id, status, phase, priority, created_at, updated_at, started_at, completed_at, error, tokens_used, retry_count, complexity_tier, escalation_count, failure_count, return_reason, repository_ids, parent_job_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.ID, row.IssueID, row.InternalIssueID, row.ProjectID, row.Status, row.Phase, row.Priority,
 		row.CreatedAt, row.UpdatedAt, row.StartedAt, row.CompletedAt, row.Error,
 		row.TokensUsed, row.RetryCount, row.ComplexityTier, row.EscalationCount,
 		row.FailureCount, row.ReturnReason, row.RepositoryIDs, row.ParentJobID,
@@ -114,14 +114,14 @@ func (r *Repository) Update(ctx context.Context, j *job.Job) error {
 	row := fromJob(j)
 	_, err = tx.ExecContext(ctx, `
 		UPDATE jobs SET
-			project_id = ?, status = ?, phase = ?, priority = ?,
+			project_id = ?, internal_issue_id = ?, status = ?, phase = ?, priority = ?,
 			started_at = ?, completed_at = ?, error = ?,
 			tokens_used = ?, retry_count = ?,
 			complexity_tier = ?, escalation_count = ?, failure_count = ?,
 			return_reason = ?, repository_ids = ?, parent_job_id = ?,
 			updated_at = ?
 		WHERE id = ?`,
-		row.ProjectID, row.Status, row.Phase, row.Priority,
+		row.ProjectID, row.InternalIssueID, row.Status, row.Phase, row.Priority,
 		row.StartedAt, row.CompletedAt, row.Error,
 		row.TokensUsed, row.RetryCount,
 		row.ComplexityTier, row.EscalationCount, row.FailureCount,

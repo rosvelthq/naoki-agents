@@ -264,6 +264,56 @@ ON jobs(issue_id)
 WHERE status IN ('pending', 'running') AND parent_job_id IS NULL;
 `,
 	},
+	{
+		version: 7,
+		sql: `
+CREATE TABLE internal_issues (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'backlog',
+    priority    TEXT NOT NULL DEFAULT 'medium',
+    labels      TEXT NOT NULL DEFAULT '[]',
+    due_date    TEXT,
+    assignee    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'manual',
+    external_id TEXT,
+    external_url TEXT,
+    synced_at   TEXT
+);
+
+CREATE INDEX idx_internal_issues_project_status ON internal_issues(project_id, status);
+CREATE INDEX idx_internal_issues_project_priority ON internal_issues(project_id, priority);
+CREATE UNIQUE INDEX idx_internal_issues_external ON internal_issues(project_id, source, external_id)
+    WHERE external_id IS NOT NULL;
+`,
+	},
+	{
+		version: 8,
+		sql: `
+ALTER TABLE jobs ADD COLUMN internal_issue_id TEXT REFERENCES internal_issues(id);
+CREATE INDEX idx_jobs_internal_issue ON jobs(internal_issue_id) WHERE internal_issue_id IS NOT NULL;
+`,
+	},
+	{
+		version: 9,
+		sql: `
+CREATE TABLE issue_events (
+    id         TEXT PRIMARY KEY,
+    issue_id   TEXT NOT NULL REFERENCES internal_issues(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    payload    TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_issue_events_project ON issue_events(project_id, created_at);
+CREATE INDEX idx_issue_events_issue ON issue_events(issue_id, created_at);
+`,
+	},
 }
 
 // Migrate runs all pending migrations on the database.

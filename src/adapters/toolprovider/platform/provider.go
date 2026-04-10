@@ -7,23 +7,24 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ToolProvider = (*Provider)(nil)
+var _ output.ToolProvider = (*Provider)(nil)
 
 // ToolHandler processes a tool invocation and returns output text.
 type ToolHandler func(ctx context.Context, args json.RawMessage) (string, error)
 
-// Provider implements ports.ToolProvider with platform tools.
+// Provider implements output.ToolProvider with platform tools.
 type Provider struct {
 	registry *tool.Registry
 	handlers map[string]ToolHandler
 	root     string
-	runner   ports.CommandRunner
+	runner   output.CommandRunner
 }
 
 // New creates a platform tool provider rooted at the given workspace path.
-func New(workspaceRoot string, runner ports.CommandRunner) *Provider {
+func New(workspaceRoot string, runner output.CommandRunner) *Provider {
 	return &Provider{
 		registry: tool.NewRegistry(),
 		handlers: make(map[string]ToolHandler),

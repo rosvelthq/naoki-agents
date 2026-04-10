@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // ImplementationResult contains the outcome of the implementation phase.
@@ -18,7 +19,7 @@ type ImplementationRunner struct {
 	agentPhaseRunner
 }
 
-func NewImplementationRunner(agent *AgentRunner, tools ports.ToolProvider, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ImplementationRunner {
+func NewImplementationRunner(agent *AgentRunner, tools output.ToolProvider, logger output.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *ImplementationRunner {
 	return &ImplementationRunner{agentPhaseRunner{agent: agent, tools: tools, logger: logger, config: config, llmOpts: llmOpts}}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/core/application/usecases"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // SyncWorker runs SyncIssues on a configurable polling interval.
@@ -14,13 +15,13 @@ type SyncWorker struct {
 	syncIssues *usecases.SyncIssues
 	agentID    string
 	interval   time.Duration
-	logger     ports.Logger
+	logger     output.Logger
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
 
-func NewSyncWorker(syncIssues *usecases.SyncIssues, agentID string, interval time.Duration, logger ports.Logger) *SyncWorker {
+func NewSyncWorker(syncIssues *usecases.SyncIssues, agentID string, interval time.Duration, logger output.Logger) *SyncWorker {
 	return &SyncWorker{
 		syncIssues: syncIssues,
 		agentID:    agentID,
@@ -71,13 +72,13 @@ type SyncWorkerMultiProject struct {
 	syncIssues *usecases.SyncIssuesMultiProject
 	agentID    string
 	interval   time.Duration
-	logger     ports.Logger
+	logger     output.Logger
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
 
-func NewSyncWorkerMultiProject(syncIssues *usecases.SyncIssuesMultiProject, agentID string, interval time.Duration, logger ports.Logger) *SyncWorkerMultiProject {
+func NewSyncWorkerMultiProject(syncIssues *usecases.SyncIssuesMultiProject, agentID string, interval time.Duration, logger output.Logger) *SyncWorkerMultiProject {
 	return &SyncWorkerMultiProject{
 		syncIssues: syncIssues,
 		agentID:    agentID,

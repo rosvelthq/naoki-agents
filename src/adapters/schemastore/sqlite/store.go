@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"naokiagents/core/domain/tracker"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // Compile-time interface check.
-var _ ports.SchemaStore = (*Store)(nil)
+var _ output.SchemaStore = (*Store)(nil)
 
-// Store implements ports.SchemaStore backed by SQLite.
+// Store implements output.SchemaStore backed by SQLite.
 type Store struct {
 	db *sql.DB
 }

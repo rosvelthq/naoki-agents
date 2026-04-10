@@ -10,6 +10,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // --- Mock LLM Client ---
@@ -160,8 +161,8 @@ func (l *mockLogger) Error(msg string, _ ...ports.Field) {
 	l.mu.Unlock()
 }
 
-func (l *mockLogger) WithJob(_ string) ports.Logger      { return l }
-func (l *mockLogger) WithPhase(_ job.Phase) ports.Logger { return l }
+func (l *mockLogger) WithJob(_ string) output.Logger      { return l }
+func (l *mockLogger) WithPhase(_ job.Phase) output.Logger { return l }
 
 // --- Mock Job Queue ---
 

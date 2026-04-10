@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"naokiagents/core/domain/project"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 
 	notiontracker "naokiagents/adapters/issuetracker/notion"
 	notioninfra "naokiagents/infrastructure/notion"
@@ -25,12 +25,12 @@ type projectContext struct {
 	accountID   string
 	userEmail   string
 	db          *sql.DB
-	schemaStore ports.SchemaStore
-	llm         ports.LLMClient
-	logger      ports.Logger
+	schemaStore output.SchemaStore
+	llm         output.LLMClient
+	logger      output.Logger
 }
 
-func runProjectCommand(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, args []string) error {
+func runProjectCommand(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, args []string) error {
 	if len(args) == 0 {
 		printProjectUsage()
 		return nil
@@ -83,7 +83,7 @@ func printProjectUsage() {
 	fmt.Println("  <name> isstracker <ref> sync:metamaps     Rediscover schema mappings")
 }
 
-func cmdProjectCreate(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, args []string) error {
+func cmdProjectCreate(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, args []string) error {
 	if len(args) == 0 {
 		return errors.New("project name required")
 	}
@@ -109,7 +109,7 @@ func cmdProjectCreate(ctx context.Context, registry ports.ProjectRegistry, pctx 
 	})
 }
 
-func cmdProjectList(ctx context.Context, registry ports.ProjectRegistry) error {
+func cmdProjectList(ctx context.Context, registry output.ProjectRegistry) error {
 	projects, err := registry.List(ctx)
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
@@ -127,7 +127,7 @@ func cmdProjectList(ctx context.Context, registry ports.ProjectRegistry) error {
 	return outputJSON(map[string]any{"projects": items})
 }
 
-func cmdProjectShow(ctx context.Context, registry ports.ProjectRegistry, name string) error {
+func cmdProjectShow(ctx context.Context, registry output.ProjectRegistry, name string) error {
 	p, err := registry.Get(ctx, name)
 	if err != nil {
 		return fmt.Errorf("get project: %w", err)
@@ -161,14 +161,14 @@ func cmdProjectShow(ctx context.Context, registry ports.ProjectRegistry, name st
 	})
 }
 
-func cmdProjectDelete(ctx context.Context, registry ports.ProjectRegistry, name string) error {
+func cmdProjectDelete(ctx context.Context, registry output.ProjectRegistry, name string) error {
 	if err := registry.Delete(ctx, name); err != nil {
 		return fmt.Errorf("delete project: %w", err)
 	}
 	return nil
 }
 
-func runRepositoryCommand(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, projectName string, args []string) error {
+func runRepositoryCommand(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, projectName string, args []string) error {
 	if len(args) == 0 {
 		return errors.New("repository subcommand required: add, list, remove")
 	}
@@ -185,7 +185,7 @@ func runRepositoryCommand(ctx context.Context, registry ports.ProjectRegistry, p
 	}
 }
 
-func cmdRepositoryAdd(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, projectName string, refs []string) error {
+func cmdRepositoryAdd(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, projectName string, refs []string) error {
 	if len(refs) == 0 {
 		return errors.New("at least one repository ref required")
 	}
@@ -274,7 +274,7 @@ func repoNameFromRemote(remote string) string {
 	return strings.TrimSuffix(remote, ".git")
 }
 
-func cmdRepositoryList(ctx context.Context, registry ports.ProjectRegistry, projectName string) error {
+func cmdRepositoryList(ctx context.Context, registry output.ProjectRegistry, projectName string) error {
 	p, err := registry.GetByName(ctx, projectName)
 	if err != nil {
 		return fmt.Errorf("get project: %w", err)
@@ -294,7 +294,7 @@ func cmdRepositoryList(ctx context.Context, registry ports.ProjectRegistry, proj
 	return outputJSON(map[string]any{"repositories": repos})
 }
 
-func cmdRepositoryRemove(ctx context.Context, registry ports.ProjectRegistry, projectName string, refs []string) error {
+func cmdRepositoryRemove(ctx context.Context, registry output.ProjectRegistry, projectName string, refs []string) error {
 	if len(refs) == 0 {
 		return errors.New("at least one repository ref required")
 	}
@@ -326,7 +326,7 @@ func cmdRepositoryRemove(ctx context.Context, registry ports.ProjectRegistry, pr
 	return nil
 }
 
-func runIsstrackerCommand(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, projectName string, args []string) error {
+func runIsstrackerCommand(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, projectName string, args []string) error {
 	if len(args) == 0 {
 		return errors.New("isstracker subcommand required: add, remove, or <ref> <action>")
 	}
@@ -356,7 +356,7 @@ func runIsstrackerCommand(ctx context.Context, registry ports.ProjectRegistry, p
 	}
 }
 
-func cmdIsstrackerAdd(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, projectName string, refs []string) error {
+func cmdIsstrackerAdd(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, projectName string, refs []string) error {
 	if len(refs) == 0 {
 		return errors.New("at least one isstracker ref required")
 	}
@@ -430,7 +430,7 @@ func discoverTrackerSchema(ctx context.Context, pctx projectContext, adapter, da
 	}
 }
 
-func cmdIsstrackerSetEnabled(ctx context.Context, registry ports.ProjectRegistry, projectName, ref string, enabled bool) error {
+func cmdIsstrackerSetEnabled(ctx context.Context, registry output.ProjectRegistry, projectName, ref string, enabled bool) error {
 	adapter, databaseID, err := parseIsstrackerRef(ref)
 	if err != nil {
 		return err
@@ -467,7 +467,7 @@ func cmdIsstrackerSetEnabled(ctx context.Context, registry ports.ProjectRegistry
 	})
 }
 
-func cmdIsstrackerSyncMetamaps(ctx context.Context, registry ports.ProjectRegistry, pctx projectContext, projectName, ref string) error {
+func cmdIsstrackerSyncMetamaps(ctx context.Context, registry output.ProjectRegistry, pctx projectContext, projectName, ref string) error {
 	adapter, databaseID, err := parseIsstrackerRef(ref)
 	if err != nil {
 		return err
@@ -492,7 +492,7 @@ func cmdIsstrackerSyncMetamaps(ctx context.Context, registry ports.ProjectRegist
 	})
 }
 
-func cmdIsstrackerRemove(ctx context.Context, registry ports.ProjectRegistry, projectName string, refs []string) error {
+func cmdIsstrackerRemove(ctx context.Context, registry output.ProjectRegistry, projectName string, refs []string) error {
 	if len(refs) == 0 {
 		return errors.New("at least one isstracker ref required")
 	}

@@ -9,6 +9,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/internal/testutil"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // --- Tests ---
@@ -141,13 +142,13 @@ func TestCancelJob(t *testing.T) {
 	}
 }
 
-// mockResolutionEngine implements ports.ResolutionEngine for tests.
+// mockResolutionEngine implements output.ResolutionEngine for tests.
 type mockResolutionEngine struct {
 	result ports.ExecutionResult
 	err    error
 }
 
-func (m *mockResolutionEngine) Run(_ context.Context, _ *job.Job, _ issue.IssueContext, _ ports.ToolProvider) (ports.ExecutionResult, error) {
+func (m *mockResolutionEngine) Run(_ context.Context, _ *job.Job, _ issue.IssueContext, _ output.ToolProvider) (ports.ExecutionResult, error) {
 	return m.result, m.err
 }
 
@@ -171,7 +172,7 @@ func TestProcessIssue_FullFlow(t *testing.T) {
 	}
 	logger := testutil.NewMockLogger()
 
-	newTools := func(root string) (ports.ToolProvider, error) { return tools, nil }
+	newTools := func(root string) (output.ToolProvider, error) { return tools, nil }
 	processIssue := usecases.NewProcessIssue(engine, jq, ws, tracker, logger, newTools, usecases.EscalationConfig{}, "main")
 
 	j := job.New("job-1", "ext-1", 100)

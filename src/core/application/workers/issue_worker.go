@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // heartbeatInterval is how often the worker refreshes a job's lock timestamp.
@@ -22,9 +23,9 @@ type IssueProcessor interface {
 // IssueWorker dequeues jobs and processes them with bounded concurrency.
 // It uses a buffered channel as a semaphore to limit goroutines.
 type IssueWorker struct {
-	jobQueue     ports.JobQueue
+	jobQueue     output.JobQueue
 	processIssue IssueProcessor
-	logger       ports.Logger
+	logger       output.Logger
 	concurrency  int
 
 	cancel context.CancelFunc
@@ -34,7 +35,7 @@ type IssueWorker struct {
 	jobCancels map[string]context.CancelFunc // jobID → cancel
 }
 
-func NewIssueWorker(jobQueue ports.JobQueue, processIssue IssueProcessor, logger ports.Logger, concurrency int) *IssueWorker {
+func NewIssueWorker(jobQueue output.JobQueue, processIssue IssueProcessor, logger output.Logger, concurrency int) *IssueWorker {
 	return &IssueWorker{
 		jobQueue:     jobQueue,
 		processIssue: processIssue,

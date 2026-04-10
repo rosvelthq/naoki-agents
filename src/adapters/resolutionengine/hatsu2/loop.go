@@ -8,6 +8,7 @@ import (
 	"naokiagents/core/domain/job"
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // failureKey tracks consecutive failures for a specific tool+args pair.
@@ -25,9 +26,9 @@ type toolExecResult struct {
 
 // loopState holds mutable state for a single runLoop invocation.
 type loopState struct {
-	cm          ports.ContextManager
+	cm          output.ContextManager
 	allTools    []tool.Tool
-	provider    ports.ToolProvider
+	provider    output.ToolProvider
 	failures    map[failureKey]int
 	stall       *stallDetector
 	tokenBudget int64
@@ -43,7 +44,7 @@ type loopState struct {
 //   - the stall detector aborts
 //
 // There is no iteration cap. The LLM decides when it's done.
-func (e *Engine) runLoop(ctx context.Context, log ports.Logger, state *loopState) (job.Status, int64, error) {
+func (e *Engine) runLoop(ctx context.Context, log output.Logger, state *loopState) (job.Status, int64, error) {
 	iteration := 0
 	for {
 		iteration++

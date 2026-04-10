@@ -8,11 +8,11 @@ import (
 	"strings"
 	"syscall"
 
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // Compile-time interface check.
-var _ ports.CommandRunner = OSCommandRunner{}
+var _ output.CommandRunner = OSCommandRunner{}
 
 // OSCommandRunner executes commands via os/exec.
 type OSCommandRunner struct{}

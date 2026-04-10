@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	sqliteinternalissue "naokiagents/adapters/issuetracker/builtin/sqlite"
 	"naokiagents/core/ports"
 )
 
@@ -22,6 +23,8 @@ func main() {
 		runStart(args)
 	case "project":
 		runProject(args)
+	case "issue":
+		runIssue(args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n", cmd)
 		printUsage()
@@ -45,6 +48,31 @@ func runStart(args []string) {
 
 	if err := app.Run(); err != nil {
 		logger.Error("fatal error", ports.F("error", err.Error()))
+		os.Exit(1)
+	}
+}
+
+func runIssue(args []string) {
+	env := LoadEnv()
+	logLevel := env.LogLevel
+	if logLevel == "" {
+		logLevel = "info"
+	}
+	logger := NewLogger(logLevel, "text")
+	_, _, sqlDB, _, _, _, cleanup, err := WireProject(env)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+
+	repo := sqliteinternalissue.New(sqlDB)
+	eventStore := sqliteinternalissue.NewEventStore(sqlDB)
+	ictx := issueContext{repo: repo, eventStore: eventStore, logger: logger}
+
+	ctx := context.Background()
+	if cmdErr := runIssueCommand(ctx, ictx, args); cmdErr != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", cmdErr)
 		os.Exit(1)
 	}
 }
@@ -86,4 +114,5 @@ func printUsage() {
 	fmt.Println("Commands:")
 	fmt.Println("  start      Start the worker (sync + issue processing)")
 	fmt.Println("  project    Manage projects")
+	fmt.Println("  issue      Manage issues")
 }

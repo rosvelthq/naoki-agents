@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // executeBatch dispatches tool calls concurrently when all are read-only,
@@ -15,7 +16,7 @@ func (e *Engine) executeBatch(
 	ctx context.Context,
 	calls []ports.LLMToolCall,
 	allTools []tool.Tool,
-	provider ports.ToolProvider,
+	provider output.ToolProvider,
 	failures map[failureKey]int,
 ) []toolExecResult {
 	if len(calls) == 0 {
@@ -31,7 +32,7 @@ func (e *Engine) executeBatch(
 func (e *Engine) executeSerial(
 	ctx context.Context,
 	calls []ports.LLMToolCall,
-	provider ports.ToolProvider,
+	provider output.ToolProvider,
 	failures map[failureKey]int,
 ) []toolExecResult {
 	results := make([]toolExecResult, len(calls))
@@ -46,7 +47,7 @@ func (e *Engine) executeSerial(
 func (e *Engine) executeConcurrent(
 	ctx context.Context,
 	calls []ports.LLMToolCall,
-	provider ports.ToolProvider,
+	provider output.ToolProvider,
 	failures map[failureKey]int,
 ) []toolExecResult {
 	sem := make(chan struct{}, e.config.MaxConcurrentTools)
@@ -88,7 +89,7 @@ func (e *Engine) executeConcurrent(
 
 func (e *Engine) executeSingleTool(
 	ctx context.Context,
-	provider ports.ToolProvider,
+	provider output.ToolProvider,
 	tc ports.LLMToolCall,
 	failures map[failureKey]int,
 ) toolExecResult {

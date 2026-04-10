@@ -12,10 +12,11 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 	"naokiagents/core/retry"
 )
 
-var _ ports.LLMClient = (*Client)(nil)
+var _ output.LLMClient = (*Client)(nil)
 
 type Client struct {
 	cfg      Config

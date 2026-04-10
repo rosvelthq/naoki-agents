@@ -9,6 +9,7 @@ import (
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // flexibleStringSlice can unmarshal from either a JSON string or array of strings.
@@ -56,7 +57,7 @@ type IngestionRunner struct {
 	llmPhaseRunner
 }
 
-func NewIngestionRunner(llm ports.LLMClient, logger ports.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *IngestionRunner {
+func NewIngestionRunner(llm output.LLMClient, logger output.Logger, config PhaseConfig, llmOpts ports.LLMOptions) *IngestionRunner {
 	return &IngestionRunner{llmPhaseRunner{llm: llm, logger: logger, config: config, llmOpts: llmOpts}}
 }
 

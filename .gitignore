@@ -11,6 +11,7 @@
 
 # Go binaries (no extension on Unix)
 src/presentation/naoki/naoki
+src/presentation/api/api
 
 # Test binary, built with `go test -c`
 *.test

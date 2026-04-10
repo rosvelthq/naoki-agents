@@ -12,6 +12,7 @@ import (
 type jobRow struct {
 	ID              string
 	IssueID         string
+	InternalIssueID sql.NullString
 	ProjectID       string
 	Status          string
 	Phase           string
@@ -71,6 +72,9 @@ func toJob(r jobRow) *job.Job {
 		s := r.Error.String
 		j.Error = &s
 	}
+	if r.InternalIssueID.Valid {
+		j.InternalIssueID = r.InternalIssueID.String
+	}
 	if r.RepositoryIDs != "" && r.RepositoryIDs != "[]" {
 		_ = json.Unmarshal([]byte(r.RepositoryIDs), &j.RepositoryIDs)
 	}
@@ -90,9 +94,9 @@ func fromJob(j *job.Job) jobRow {
 		}
 	}
 	r := jobRow{
-		ID:              j.ID,
-		IssueID:         j.IssueID,
-		ProjectID:       j.ProjectID,
+		ID:        j.ID,
+		IssueID:   j.IssueID,
+		ProjectID: j.ProjectID,
 		Status:          string(j.Status),
 		Phase:           string(j.Phase),
 		Priority:        j.Priority,
@@ -113,6 +117,9 @@ func fromJob(j *job.Job) jobRow {
 	}
 	if j.Error != nil {
 		r.Error = sql.NullString{String: *j.Error, Valid: true}
+	}
+	if j.InternalIssueID != "" {
+		r.InternalIssueID = sql.NullString{String: j.InternalIssueID, Valid: true}
 	}
 	if j.ParentJobID != nil {
 		r.ParentJobID = sql.NullString{String: *j.ParentJobID, Valid: true}

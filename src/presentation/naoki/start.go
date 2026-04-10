@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/core/application/workers"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 
 	"naokiagents/adapters/toolprovider/mcpbeta"
 	sqliteinfra "naokiagents/infrastructure/sqlite"
@@ -24,7 +25,7 @@ type App struct {
 	syncWorker  SyncWorkerInterface
 	db          *sqliteinfra.DB
 	mcpProvider *mcpbeta.Provider // may be nil
-	logger      ports.Logger
+	logger      output.Logger
 }
 
 // Run starts the application, blocks until a shutdown signal is received,

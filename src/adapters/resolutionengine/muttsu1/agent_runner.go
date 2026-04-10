@@ -9,6 +9,7 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 var (
@@ -27,13 +28,13 @@ var (
 const softBudgetRatio = 0.80
 
 type AgentRunner struct {
-	llm    ports.LLMClient
-	tools  ports.ToolProvider
-	logger ports.Logger
+	llm    output.LLMClient
+	tools  output.ToolProvider
+	logger output.Logger
 	config RunnerConfig
 }
 
-func NewAgentRunner(llm ports.LLMClient, tools ports.ToolProvider, logger ports.Logger, config RunnerConfig) *AgentRunner {
+func NewAgentRunner(llm output.LLMClient, tools output.ToolProvider, logger output.Logger, config RunnerConfig) *AgentRunner {
 	return &AgentRunner{
 		llm:    llm,
 		tools:  tools,

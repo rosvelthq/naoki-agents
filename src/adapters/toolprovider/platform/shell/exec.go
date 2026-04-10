@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/tool"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 type execArgs struct {
@@ -27,7 +27,7 @@ func ExecDefinition() tool.Tool {
 	}
 }
 
-func NewExecHandler(root string, runner ports.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
+func NewExecHandler(root string, runner output.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
 	return func(ctx context.Context, raw json.RawMessage) (string, error) {
 		var args execArgs
 		if err := json.Unmarshal(raw, &args); err != nil {

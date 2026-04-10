@@ -10,19 +10,20 @@ import (
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/job"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ResolutionEngine = (*Engine)(nil)
+var _ output.ResolutionEngine = (*Engine)(nil)
 
 // Engine orchestrates the 6-phase agentic pipeline that processes an issue
 // from ingestion through verification. It handles phase transitions, checkpointing,
 // and retry loops when verification fails.
 type Engine struct {
-	llm            ports.LLMClient
-	workspace      ports.WorkspaceManager
-	jobQueue       ports.JobQueue
-	tracker        ports.IssueTracker
-	logger         ports.Logger
+	llm            output.LLMClient
+	workspace      output.WorkspaceManager
+	jobQueue       output.JobQueue
+	tracker        output.IssueTracker
+	logger         output.Logger
 	configs        map[job.Phase]PhaseConfig
 	pipelineConfig PipelineConfig
 	agentModels    map[agent.ModelTier]string
@@ -30,11 +31,11 @@ type Engine struct {
 }
 
 func New(
-	llm ports.LLMClient,
-	workspace ports.WorkspaceManager,
-	jobQueue ports.JobQueue,
-	tracker ports.IssueTracker,
-	logger ports.Logger,
+	llm output.LLMClient,
+	workspace output.WorkspaceManager,
+	jobQueue output.JobQueue,
+	tracker output.IssueTracker,
+	logger output.Logger,
 	configs map[job.Phase]PhaseConfig,
 	pipelineConfig PipelineConfig,
 	agentModels map[agent.ModelTier]string,
@@ -53,7 +54,7 @@ func New(
 	}
 }
 
-func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools ports.ToolProvider) (ports.ExecutionResult, error) {
+func (e *Engine) Run(ctx context.Context, j *job.Job, issCtx issue.IssueContext, tools output.ToolProvider) (ports.ExecutionResult, error) {
 	logger := e.logger.WithJob(j.ID)
 
 	result := ports.ExecutionResult{}
@@ -227,7 +228,7 @@ func escalateModelTier(baseTier agent.ModelTier, complexity job.ComplexityTier) 
 
 // applyConfidenceGate checks the confidence score from ingestion and decides
 // whether to continue, request clarification, or return the issue.
-func (e *Engine) applyConfidenceGate(ctx context.Context, j *job.Job, issCtx issue.IssueContext, logger ports.Logger) error {
+func (e *Engine) applyConfidenceGate(ctx context.Context, j *job.Job, issCtx issue.IssueContext, logger output.Logger) error {
 	score := issCtx.ConfidenceScore
 
 	logger.Info("confidence gate evaluation",
@@ -270,7 +271,7 @@ func (e *Engine) applyConfidenceGate(ctx context.Context, j *job.Job, issCtx iss
 		ports.ErrIssueReturned, score, e.pipelineConfig.ConfidenceHighThreshold)
 }
 
-func (e *Engine) runIngestion(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext) (issue.IssueContext, error) {
+func (e *Engine) runIngestion(ctx context.Context, logger output.Logger, issCtx issue.IssueContext) (issue.IssueContext, error) {
 	if issCtx.RawIssue == nil {
 		return issCtx, fmt.Errorf("ingestion: raw issue is nil")
 	}
@@ -279,7 +280,7 @@ func (e *Engine) runIngestion(ctx context.Context, logger ports.Logger, issCtx i
 	return runner.Run(ctx, *issCtx.RawIssue)
 }
 
-func (e *Engine) runExploration(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, complexity job.ComplexityTier, tools ports.ToolProvider) (ExplorationNotes, error) {
+func (e *Engine) runExploration(ctx context.Context, logger output.Logger, issCtx issue.IssueContext, complexity job.ComplexityTier, tools output.ToolProvider) (ExplorationNotes, error) {
 	cfg := e.configs[job.PhaseExploration]
 	runnerCfg := RunnerConfig{
 		MaxIterations:  cfg.MaxIterations,
@@ -294,19 +295,19 @@ func (e *Engine) runExploration(ctx context.Context, logger ports.Logger, issCtx
 	return runner.Run(ctx, issCtx)
 }
 
-func (e *Engine) runSynthesis(ctx context.Context, logger ports.Logger, issCtx issue.IssueContext, notes ExplorationNotes, complexity job.ComplexityTier) (ProblemSummary, error) {
+func (e *Engine) runSynthesis(ctx context.Context, logger output.Logger, issCtx issue.IssueContext, notes ExplorationNotes, complexity job.ComplexityTier) (ProblemSummary, error) {
 	cfg := e.configs[job.PhaseSynthesis]
 	runner := NewSynthesisRunner(e.llm, logger, cfg, e.resolveOptsForComplexity(job.PhaseSynthesis, complexity))
 	return runner.Run(ctx, issCtx, notes)
 }
 
-func (e *Engine) runPlanning(ctx context.Context, logger ports.Logger, summary ProblemSummary, notes ExplorationNotes, complexity job.ComplexityTier) (SolutionPlan, error) {
+func (e *Engine) runPlanning(ctx context.Context, logger output.Logger, summary ProblemSummary, notes ExplorationNotes, complexity job.ComplexityTier) (SolutionPlan, error) {
 	cfg := e.configs[job.PhasePlanning]
 	runner := NewPlanningRunner(e.llm, logger, cfg, e.resolveOptsForComplexity(job.PhasePlanning, complexity))
 	return runner.Run(ctx, summary, notes)
 }
 
-func (e *Engine) runImplementation(ctx context.Context, logger ports.Logger, plan SolutionPlan, complexity job.ComplexityTier, tools ports.ToolProvider) (ImplementationResult, error) {
+func (e *Engine) runImplementation(ctx context.Context, logger output.Logger, plan SolutionPlan, complexity job.ComplexityTier, tools output.ToolProvider) (ImplementationResult, error) {
 	cfg := e.configs[job.PhaseImplementation]
 	runnerCfg := RunnerConfig{
 		MaxIterations:  cfg.MaxIterations,
@@ -321,7 +322,7 @@ func (e *Engine) runImplementation(ctx context.Context, logger ports.Logger, pla
 	return runner.Run(ctx, plan)
 }
 
-func (e *Engine) runVerification(ctx context.Context, logger ports.Logger, plan SolutionPlan, implSummary string, complexity job.ComplexityTier, tools ports.ToolProvider) (VerificationResult, error) {
+func (e *Engine) runVerification(ctx context.Context, logger output.Logger, plan SolutionPlan, implSummary string, complexity job.ComplexityTier, tools output.ToolProvider) (VerificationResult, error) {
 	cfg := e.configs[job.PhaseVerification]
 	runner := NewVerificationRunner(e.llm, tools, logger, cfg, e.resolveOptsForComplexity(job.PhaseVerification, complexity))
 	return runner.Run(ctx, plan, implSummary)
@@ -345,7 +346,7 @@ func (e *Engine) checkpoint(j *job.Job, phase job.Phase, plan SolutionPlan, note
 	})
 }
 
-func (e *Engine) restoreFromCheckpoint(cp *job.Checkpoint, logger ports.Logger) (SolutionPlan, ExplorationNotes, ProblemSummary, string) {
+func (e *Engine) restoreFromCheckpoint(cp *job.Checkpoint, logger output.Logger) (SolutionPlan, ExplorationNotes, ProblemSummary, string) {
 	var plan SolutionPlan
 	var state intermediateState
 

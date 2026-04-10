@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // ContextManager manages the conversation history within a single agent loop run.
@@ -64,7 +65,7 @@ func (cm *ContextManager) ShouldSummarize() bool {
 
 // Summarize compresses older messages while keeping the last N intact
 // and preserving structured artifacts. Uses the LLM to create the summary.
-func (cm *ContextManager) Summarize(ctx context.Context, llm ports.LLMClient) error {
+func (cm *ContextManager) Summarize(ctx context.Context, llm output.LLMClient) error {
 	if len(cm.messages) <= cm.keepRecentN {
 		return nil
 	}

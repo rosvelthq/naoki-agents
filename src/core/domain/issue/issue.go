@@ -7,6 +7,7 @@ import (
 
 type Issue struct {
 	ID                string
+	ProjectID         string
 	IssTrackerID      string
 	ExternalID        string
 	Title             string
@@ -18,9 +19,11 @@ type Issue struct {
 	Labels            []string
 	Comments          []Comment
 	ExternalUpdatedAt *time.Time
-	SyncedAt          time.Time
+	SyncedAt          *time.Time
 	Source            string
 	SourceURL         string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 func (i *Issue) IsProcessable() bool {

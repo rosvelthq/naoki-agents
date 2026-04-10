@@ -29,6 +29,7 @@ func TestMigrate(t *testing.T) {
 		"directives", "issues", "isstracker_schemas",
 		"isstracker_field_mappings", "isstracker_value_mappings",
 		"jobs", "checkpoints", "schema_migrations", "worktrees",
+		"internal_issues", "issue_events",
 	}
 	for _, table := range tables {
 		var name string
@@ -55,7 +56,7 @@ func TestMigrateIdempotent(t *testing.T) {
 	if err := db.QueryRow("SELECT MAX(version) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("query version: %v", err)
 	}
-	if version != 6 {
-		t.Errorf("expected version 6, got %d", version)
+	if version != len(migrations) {
+		t.Errorf("expected version %d, got %d", len(migrations), version)
 	}
 }

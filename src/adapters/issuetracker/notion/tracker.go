@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"naokiagents/core/domain/issue"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 	notion "naokiagents/infrastructure/notion"
 )
 
-var _ ports.IssueTracker = (*Tracker)(nil)
+var _ output.IssueTracker = (*Tracker)(nil)
 
-// Tracker implements ports.IssueTracker using a Notion database.
+// Tracker implements output.IssueTracker using a Notion database.
 type Tracker struct {
 	client *notion.Client
 	cfg    Config

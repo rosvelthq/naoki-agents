@@ -11,13 +11,14 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
-var _ ports.ToolProvider = (*Provider)(nil)
+var _ output.ToolProvider = (*Provider)(nil)
 
 // RepoEntry holds a per-repository tool provider and its metadata.
 type RepoEntry struct {
-	Provider ports.ToolProvider
+	Provider output.ToolProvider
 	Label    string // human-readable, e.g. "naoki-test-1 (github.com/org/frontend)"
 	Path     string // worktree path
 }

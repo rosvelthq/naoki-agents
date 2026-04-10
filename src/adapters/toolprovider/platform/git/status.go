@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/tool"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 func StatusDefinition() tool.Tool {
@@ -21,7 +21,7 @@ func StatusDefinition() tool.Tool {
 	}
 }
 
-func NewStatusHandler(root string, runner ports.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
+func NewStatusHandler(root string, runner output.CommandRunner) func(ctx context.Context, raw json.RawMessage) (string, error) {
 	return func(ctx context.Context, raw json.RawMessage) (string, error) {
 		out, err := RunGit(ctx, runner, root, "status", "--short", "--branch")
 		if err != nil {

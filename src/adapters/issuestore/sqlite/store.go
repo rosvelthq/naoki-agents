@@ -6,13 +6,13 @@ import (
 	"fmt"
 
 	"naokiagents/core/domain/issue"
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // Compile-time interface check.
-var _ ports.IssueStore = (*Store)(nil)
+var _ output.IssueStore = (*Store)(nil)
 
-// Store implements ports.IssueStore backed by SQLite.
+// Store implements output.IssueStore backed by SQLite.
 type Store struct {
 	db *sql.DB
 }

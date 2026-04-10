@@ -7,22 +7,22 @@ import (
 	"path/filepath"
 	"strings"
 
-	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 )
 
 // Compile-time interface check.
-var _ ports.WorkspaceManager = (*Manager)(nil)
+var _ output.WorkspaceManager = (*Manager)(nil)
 
-// Manager implements ports.WorkspaceManager using git worktrees.
+// Manager implements output.WorkspaceManager using git worktrees.
 type Manager struct {
 	repoPath     string
 	worktreeBase string
-	runner       ports.CommandRunner
+	runner       output.CommandRunner
 }
 
 // New creates a new workspace Manager. worktreeDir can be an absolute path
 // or relative to repoPath.
-func New(repoPath string, worktreeDir string, runner ports.CommandRunner) *Manager {
+func New(repoPath string, worktreeDir string, runner output.CommandRunner) *Manager {
 	base := worktreeDir
 	if !filepath.IsAbs(base) {
 		base = filepath.Join(repoPath, base)

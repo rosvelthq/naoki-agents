@@ -11,13 +11,14 @@ import (
 
 	"naokiagents/core/domain/tool"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 	"naokiagents/core/retry"
 )
 
 // anthropicVersion is the API version header required by Anthropic.
 const anthropicVersion = "2023-06-01"
 
-var _ ports.LLMClient = (*Client)(nil)
+var _ output.LLMClient = (*Client)(nil)
 
 type Client struct {
 	cfg      Config

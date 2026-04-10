@@ -14,10 +14,12 @@ import (
 	"naokiagents/core/domain/issue"
 	"naokiagents/core/domain/project"
 	"naokiagents/core/ports"
+	"naokiagents/core/ports/output"
 
 	staticauth "naokiagents/adapters/auth/static"
 	"naokiagents/adapters/contextmanager"
 	sqliteissuestore "naokiagents/adapters/issuestore/sqlite"
+	sqlitebuiltinissue "naokiagents/adapters/issuetracker/builtin/sqlite"
 	notiontracker "naokiagents/adapters/issuetracker/notion"
 	sqlitejobqueue "naokiagents/adapters/jobqueue/sqlite"
 	"naokiagents/adapters/llmclient/anthropic"
@@ -50,7 +52,7 @@ const (
 )
 
 // WireProject sets up only what project CRUD commands need.
-func WireProject(env Env) (accountID string, account *ports.Account, sqlDB *sql.DB, registry ports.ProjectRegistry, schemaStore ports.SchemaStore, llm ports.LLMClient, cleanup func(), err error) {
+func WireProject(env Env) (accountID string, account *ports.Account, sqlDB *sql.DB, registry output.ProjectRegistry, schemaStore output.SchemaStore, llm output.LLMClient, cleanup func(), err error) {
 	if err := os.MkdirAll(env.NaokiPath, 0o755); err != nil {
 		return "", nil, nil, nil, nil, nil, nil, fmt.Errorf("create naoki path: %w", err)
 	}
@@ -81,7 +83,7 @@ func WireProject(env Env) (accountID string, account *ports.Account, sqlDB *sql.
 }
 
 // WireStart sets up the full worker with all adapters.
-func WireStart(env Env, logger ports.Logger) (*App, error) {
+func WireStart(env Env, logger output.Logger) (*App, error) {
 	if env.DeepSeekAPIKey == "" && env.AnthropicAPIKey == "" && env.OpenAIAPIKey == "" {
 		return nil, fmt.Errorf("an LLM API key is required (set NAOKI_ENVS__DEEPSEEK_API_KEY, NAOKI_ENVS__ANTHROPIC_API_KEY, or NAOKI_ENVS__OPENAI_API_KEY)")
 	}
@@ -129,7 +131,7 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 	// MCP servers can be added here in the future
 
 	// 7. Search provider: DDG (free) by default, Brave (paid) when key is set.
-	var searchProvider ports.ToolProvider
+	var searchProvider output.ToolProvider
 	if env.BraveSearchAPIKey != "" {
 		searchProvider = brave.New(env.BraveSearchAPIKey)
 	} else {
@@ -137,7 +139,7 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 	}
 
 	// 8. Tool factories
-	newTools := func(root string) (ports.ToolProvider, error) {
+	newTools := func(root string) (output.ToolProvider, error) {
 		pp := platform.New(root, platform.OSCommandRunner{})
 		if err := platform.RegisterAllTools(pp); err != nil {
 			return nil, fmt.Errorf("register platform tools: %w", err)
@@ -145,7 +147,7 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 		if err := platform.RegisterWebTools(pp); err != nil {
 			return nil, fmt.Errorf("register web tools: %w", err)
 		}
-		providers := []ports.ToolProvider{pp, searchProvider}
+		providers := []output.ToolProvider{pp, searchProvider}
 		if mcpProvider != nil {
 			providers = append(providers, mcpProvider)
 		}
@@ -154,7 +156,7 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 
 	// Multi-repo tool factory: creates a provider that wraps per-repo tool providers
 	// with switch_repository / list_repositories virtual tools.
-	newMultiRepoTools := func(repoWorktrees map[string]usecases.RepoWorktree) (ports.ToolProvider, error) {
+	newMultiRepoTools := func(repoWorktrees map[string]usecases.RepoWorktree) (output.ToolProvider, error) {
 		entries := make(map[string]multirepo.RepoEntry, len(repoWorktrees))
 		var firstID string
 		for repoID, rw := range repoWorktrees {
@@ -168,7 +170,7 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 			if err := platform.RegisterWebTools(pp); err != nil {
 				return nil, fmt.Errorf("register web tools for repo %s: %w", repoID, err)
 			}
-			providers := []ports.ToolProvider{pp, searchProvider}
+			providers := []output.ToolProvider{pp, searchProvider}
 			if mcpProvider != nil {
 				providers = append(providers, mcpProvider)
 			}
@@ -196,8 +198,7 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 	}
 
 	if len(projects) == 0 {
-		db.Close()
-		return nil, fmt.Errorf("no projects registered — run 'naoki project create' first")
+		logger.Warn("no projects registered — create one via the UI or 'naoki project create'")
 	}
 
 	// Resolve worktree base directory from config
@@ -206,9 +207,9 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 		worktreeBase = env.ResolveTemplatePath(worktreeBase, acct.Email)
 	}
 
-	trackers := make(map[string]ports.IssueTracker)
+	trackers := make(map[string]output.IssueTracker)
 	trackerInternalIDs := make(map[string]string)         // compositeKey → isstrackers.id
-	workspaces := make(map[string]ports.WorkspaceManager) // repoID → workspace
+	workspaces := make(map[string]output.WorkspaceManager) // repoID → workspace
 	projectRepos := make(map[string][]project.Repository) // projectID → repos
 
 	for _, p := range projects {
@@ -255,13 +256,12 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 	}
 
 	if len(trackers) == 0 {
-		db.Close()
-		return nil, fmt.Errorf("no enabled trackers — enable with 'naoki project <name> isstracker <ref> enable'")
+		logger.Warn("no enabled trackers — internal issues only mode")
 	}
 
 	// 10. Resolution engine (uses primary workspace/tracker)
-	var primaryWorkspace ports.WorkspaceManager
-	var primaryTracker ports.IssueTracker
+	var primaryWorkspace output.WorkspaceManager
+	var primaryTracker output.IssueTracker
 	for _, p := range projects {
 		if repo, ok := p.PrimaryRepository(); ok {
 			if ws, found := workspaces[repo.ID]; found {
@@ -275,16 +275,27 @@ func WireStart(env Env, logger ports.Logger) (*App, error) {
 		break
 	}
 
-	engine, err := wireEngine(env.ResolutionEngine, llmClient, primaryWorkspace, jobQueue, primaryTracker, logger, agentModels)
-	if err != nil {
-		db.Close()
-		return nil, fmt.Errorf("wire engine: %w", err)
+	var engine output.ResolutionEngine
+	if llmClient != nil {
+		var engineErr error
+		engine, engineErr = wireEngine(env.ResolutionEngine, llmClient, primaryWorkspace, jobQueue, primaryTracker, logger, agentModels)
+		if engineErr != nil {
+			logger.Warn("failed to wire engine, agent processing disabled", ports.F("error", engineErr.Error()))
+		} else {
+			logger.Info("resolution engine selected", ports.F("engine", env.ResolutionEngine))
+		}
+	} else {
+		logger.Warn("no LLM client configured, agent processing disabled")
 	}
-	logger.Info("resolution engine selected", ports.F("engine", env.ResolutionEngine))
 
 	// 11. Use cases
+	internalIssueRepo := sqlitebuiltinissue.New(db.DB())
+	commentRepo := sqlitebuiltinissue.NewCommentRepository(db.DB())
 	processIssue := usecases.NewProcessIssueMultiProject(engine, jobQueue, workspaces, projectRepos, trackers, registry, issueStore, llmClient, logger, newTools, newMultiRepoTools, usecases.EscalationConfig{})
+	processIssue.SetInternalRepo(internalIssueRepo)
+	processIssue.SetCommentRepo(commentRepo)
 	syncIssues := usecases.NewSyncIssuesMultiProject(trackers, trackerInternalIDs, registry, issueStore, jobQueue, logger)
+	syncIssues.SetInternalRepo(internalIssueRepo)
 
 	// 12. Workers
 	issueWorker := workers.NewIssueWorker(jobQueue, processIssue, logger, defaultConcurrency)
@@ -326,7 +337,7 @@ func seedAccount(db *sqliteinfra.DB) (*ports.Account, error) {
 	return acct, nil
 }
 
-func createTracker(t project.IssueTrackerRef, env Env, logger ports.Logger, mappings []tracker.FieldMapping) (ports.IssueTracker, error) {
+func createTracker(t project.IssueTrackerRef, env Env, logger output.Logger, mappings []tracker.FieldMapping) (output.IssueTracker, error) {
 	switch t.Type {
 	case "notion", "":
 		if env.NotionToken == "" {
@@ -415,7 +426,7 @@ func reverseStatusMap(m map[string]issue.Status) map[issue.Status]string {
 // It returns the client and the model tier map. When NAOKI_ENVS__LLM_PROVIDER
 // is set it selects that provider; otherwise it auto-detects from whichever
 // API key is present (anthropic > openai > deepseek).
-func newLLMClient(env Env) (ports.LLMClient, map[string]string) {
+func newLLMClient(env Env) (output.LLMClient, map[string]string) {
 	provider := env.LLMProvider
 	if provider == "" {
 		switch {
@@ -461,13 +472,13 @@ func newLLMClient(env Env) (ports.LLMClient, map[string]string) {
 // An empty name defaults to "muttsu1".
 func wireEngine(
 	name string,
-	llm ports.LLMClient,
-	workspace ports.WorkspaceManager,
-	jobQueue ports.JobQueue,
-	tracker ports.IssueTracker,
-	logger ports.Logger,
+	llm output.LLMClient,
+	workspace output.WorkspaceManager,
+	jobQueue output.JobQueue,
+	tracker output.IssueTracker,
+	logger output.Logger,
 	agentModels map[agent.ModelTier]string,
-) (ports.ResolutionEngine, error) {
+) (output.ResolutionEngine, error) {
 	if name == "" {
 		name = "muttsu1"
 	}
@@ -483,7 +494,7 @@ func wireEngine(
 	case "hatsu1":
 		return hatsu1.New(llm, workspace, jobQueue, logger, hatsu1.DefaultConfig()), nil
 	case "hatsu2":
-		newCM := func(tokenBudget int64, opts ports.LLMOptions) ports.ContextManager {
+		newCM := func(tokenBudget int64, opts ports.LLMOptions) output.ContextManager {
 			return contextmanager.NewManager(llm, contextmanager.DefaultConfig(tokenBudget), opts)
 		}
 		return hatsu2.New(llm, workspace, jobQueue, logger, hatsu2.DefaultConfig(), newCM), nil

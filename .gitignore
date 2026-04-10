@@ -10,6 +10,7 @@
 *.dylib
 
 # Go binaries (no extension on Unix)
+externals
 src/presentation/naoki/naoki
 source/service/presentation/api/api
 src/presentation/api/api

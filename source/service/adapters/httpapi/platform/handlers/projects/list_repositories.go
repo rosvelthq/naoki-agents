@@ -8,15 +8,28 @@ import (
 )
 
 func (h *Handler) ListRepositories(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	projectID := r.PathValue("projectId")
+	offset, limit := httputil.PaginationFromRequest(r)
+
 	resp, err := h.listRepos.Execute(r.Context(), listrepositories.Command{
-		AccountID:   h.accountID(r),
-		ProjectName: name,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
+		Offset:         offset,
+		Limit:          limit,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toListReposResponse(resp))
+	items := make([]RepoDTOOut, len(resp.Repositories))
+	for i, rr := range resp.Repositories {
+		items[i] = RepoDTOOut{LocalPath: rr.LocalPath, Remote: rr.Remote}
+	}
+	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[RepoDTOOut]{
+		Offset: offset,
+		Limit:  limit,
+		Total:  resp.Total,
+		Items:  items,
+	})
 }

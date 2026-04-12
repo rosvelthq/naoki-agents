@@ -1,7 +1,7 @@
 package create
 
 type Command struct {
-	AccountID  string
-	Name       string
-	BaseBranch string
+	OrganizationID string
+	Name           string
+	BaseBranch     string
 }

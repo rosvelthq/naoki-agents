@@ -1,0 +1,117 @@
+package tickets
+
+import (
+	"time"
+
+	"naokiagents/service/core/domain/ticket"
+)
+
+// ComplexityString serializes tier for JSON responses (read-only fields).
+func ComplexityString(ct *ticket.ComplexityTier) *string {
+	if ct == nil {
+		return nil
+	}
+	s := string(*ct)
+	return &s
+}
+
+// --- Request DTOs ---
+
+type CreateTicketRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Priority    *int   `json:"priority,omitempty"`
+}
+
+type UpdateTicketRequest struct {
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Priority    *int    `json:"priority,omitempty"`
+}
+
+type TransitionRequest struct {
+	Status string `json:"status"`
+}
+
+type AddLabelRequest struct {
+	Label string `json:"label"`
+}
+
+type RemoveLabelRequest struct {
+	Label string `json:"label"`
+}
+
+type AddRelationRequest struct {
+	ToTicketID string `json:"toTicketId"`
+	Type       string `json:"type"`
+}
+
+type RemoveRelationRequest struct {
+	RelationID string `json:"relationId"`
+}
+
+type CreateThreadRequest struct {
+	Type string `json:"type"`
+}
+
+type CreateMessageRequest struct {
+	Message string `json:"message"`
+}
+
+// --- Response DTOs ---
+
+type TrackerDTO struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Alias       string `json:"alias"`
+	Integration string `json:"integration"`
+}
+
+type TicketDTO struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Status      string     `json:"status"`
+	Priority    int        `json:"priority"`
+	Confidence  *int       `json:"confidence,omitempty"`
+	Complexity  *string    `json:"complexity,omitempty"`
+	DueDate     *time.Time `json:"dueDate,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+}
+
+type TicketSummaryDTO struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Status      string  `json:"status"`
+	Priority    int     `json:"priority"`
+	Confidence  *int    `json:"confidence,omitempty"`
+	Complexity  *string `json:"complexity,omitempty"`
+}
+
+type LabelDTO struct {
+	Label string `json:"label"`
+}
+
+type RelationDTO struct {
+	ID           string `json:"id"`
+	FromTicketID string `json:"fromTicketId"`
+	ToTicketID   string `json:"toTicketId"`
+	Type         string `json:"type"`
+}
+
+type ThreadDTO struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+}
+
+type MessageDTO struct {
+	ID        string    `json:"id"`
+	Author    string    `json:"author"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type IDResponse struct {
+	ID string `json:"id"`
+}

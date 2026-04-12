@@ -1,0 +1,111 @@
+package postgresql
+
+import (
+	"context"
+	"fmt"
+
+	"naokiagents/service/core/domain/ticket"
+)
+
+func (r *Repository) AddRelation(ctx context.Context, rel ticket.Relation) (string, error) {
+	var id string
+	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`INSERT INTO ticket_relations (from_ticket_id, to_ticket_id, type, created_at)
+		 VALUES ($1, $2, $3, now())
+		 RETURNING id`,
+		rel.FromTicketID, rel.ToTicketID, string(rel.Type),
+	).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("insert relation: %w", err)
+	}
+	return id, nil
+}
+
+func (r *Repository) RemoveRelation(ctx context.Context, id string) error {
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `DELETE FROM ticket_relations WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete relation: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("relation not found: %s", id)
+	}
+	return nil
+}
+
+func (r *Repository) ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error) {
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
+		`SELECT id, from_ticket_id, to_ticket_id, type, created_at, count(*) OVER() AS total
+		 FROM ticket_relations
+		 WHERE from_ticket_id = $1 OR to_ticket_id = $1
+		 ORDER BY created_at ASC, id
+		 OFFSET $2 LIMIT NULLIF($3, 0)`,
+		ticketID, offset, limit,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query relations: %w", err)
+	}
+	defer rows.Close()
+
+	var items []ticket.Relation
+	var total int
+	for rows.Next() {
+		var rel ticket.Relation
+		if err := rows.Scan(&rel.ID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt, &total); err != nil {
+			return nil, 0, fmt.Errorf("scan relation: %w", err)
+		}
+		items = append(items, rel)
+	}
+	return items, total, rows.Err()
+}
+
+func (r *Repository) ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error) {
+	return r.listRelationsByQuery(ctx,
+		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		 FROM ticket_relations
+		 WHERE type = 'CHILD_OF' AND to_ticket_id = $1
+		 ORDER BY created_at ASC`,
+		parentID,
+	)
+}
+
+func (r *Repository) ListBlockers(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
+	return r.listRelationsByQuery(ctx,
+		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		 FROM ticket_relations
+		 WHERE type = 'BLOCKED_BY' AND from_ticket_id = $1
+		 ORDER BY created_at ASC`,
+		ticketID,
+	)
+}
+
+func (r *Repository) ListBlockedBy(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
+	return r.listRelationsByQuery(ctx,
+		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		 FROM ticket_relations
+		 WHERE type = 'BLOCKED_BY' AND to_ticket_id = $1
+		 ORDER BY created_at ASC`,
+		ticketID,
+	)
+}
+
+func (r *Repository) listRelationsByQuery(ctx context.Context, query string, arg string) ([]ticket.Relation, error) {
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx, query, arg)
+	if err != nil {
+		return nil, fmt.Errorf("query relations: %w", err)
+	}
+	defer rows.Close()
+
+	var items []ticket.Relation
+	for rows.Next() {
+		var rel ticket.Relation
+		if err := rows.Scan(&rel.ID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan relation: %w", err)
+		}
+		items = append(items, rel)
+	}
+	return items, rows.Err()
+}

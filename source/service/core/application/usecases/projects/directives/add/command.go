@@ -9,7 +9,7 @@ type DirectiveRef struct {
 }
 
 type Command struct {
-	AccountID   string
-	ProjectName string
-	Directives  []DirectiveRef
+	OrganizationID string
+	ProjectID      string
+	Directives     []DirectiveRef
 }

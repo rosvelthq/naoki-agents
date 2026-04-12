@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	"naokiagents/service/core/domain/auth"
 )
 
 // ---------------------------------------------------------------------------
@@ -35,39 +34,6 @@ func TestParseRepositoryRef(t *testing.T) {
 			}
 			if remote != tt.wantRemote {
 				t.Errorf("remote = %q, want %q", remote, tt.wantRemote)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// parseIsstrackerRef
-// ---------------------------------------------------------------------------
-
-func TestParseIsstrackerRef(t *testing.T) {
-	tests := []struct {
-		name          string
-		ref           string
-		wantAdapter   string
-		wantDashboard string
-	}{
-		{"jira", "jira@PROJ-123", "jira", "PROJ-123"},
-		{"github", "github@org/repo", "github", "org/repo"},
-		{"linear", "linear@team-abc", "linear", "team-abc"},
-		{"no separator", "nodashboard", "nodashboard", ""},
-		{"empty adapter", "@empty-adapter", "", "empty-adapter"},
-		{"empty dashboard", "empty-dashboard@", "empty-dashboard", ""},
-		{"multiple @", "a@b@c", "a", "b@c"},
-		{"empty string", "", "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			adapter, dashboard := parseIsstrackerRef(tt.ref)
-			if adapter != tt.wantAdapter {
-				t.Errorf("adapter = %q, want %q", adapter, tt.wantAdapter)
-			}
-			if dashboard != tt.wantDashboard {
-				t.Errorf("dashboardID = %q, want %q", dashboard, tt.wantDashboard)
 			}
 		})
 	}
@@ -109,19 +75,18 @@ func TestParseDirectiveRef(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// accountID
+// organizationID
 // ---------------------------------------------------------------------------
 
-func TestAccountID_Present(t *testing.T) {
-	acct := &auth.Account{ID: "a-1", Name: "Alice", Email: "alice@example.com"}
-	ctx := authctx.WithAccount(context.Background(), acct)
+func TestOrganizationID_Present(t *testing.T) {
+	ctx := authctx.WithOrganizationID(context.Background(), "org-1")
 
 	req := httptest.NewRequest("GET", "/", nil)
 	req = req.WithContext(ctx)
 
 	h := &Handler{}
-	got := h.accountID(req)
-	if got != "a-1" {
-		t.Errorf("accountID = %q, want %q", got, "a-1")
+	got := h.organizationID(req)
+	if got != "org-1" {
+		t.Errorf("organizationID = %q, want %q", got, "org-1")
 	}
 }

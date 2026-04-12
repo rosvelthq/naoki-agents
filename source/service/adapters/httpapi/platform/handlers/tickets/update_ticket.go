@@ -1,0 +1,39 @@
+package tickets
+
+import (
+	"net/http"
+
+	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	updateticket "naokiagents/service/core/application/usecases/tickets/update"
+)
+
+func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("ticketId")
+
+	var req UpdateTicketRequest
+	if err := httputil.DecodeBody(r, &req); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	resp, err := h.updateTicket.Execute(r.Context(), updateticket.Command{
+		OrganizationID: h.organizationID(r),
+		TicketID:       id,
+		Name:           req.Name,
+		Description:    req.Description,
+		Priority:       req.Priority,
+	})
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, TicketSummaryDTO{
+		ID:         resp.ID,
+		Name:       resp.Name,
+		Status:     resp.Status,
+		Priority:   resp.Priority,
+		Confidence: resp.Confidence,
+		Complexity: ComplexityString(resp.Complexity),
+	})
+}

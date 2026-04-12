@@ -8,7 +8,7 @@ import (
 )
 
 func (h *Handler) AddRepositories(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	projectID := r.PathValue("projectId")
 	var req AddRepositoriesRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -22,9 +22,9 @@ func (h *Handler) AddRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.addRepos.Execute(r.Context(), addrepositories.Command{
-		AccountID:   h.accountID(r),
-		ProjectName: name,
-		Repos:       refs,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
+		Repos:          refs,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

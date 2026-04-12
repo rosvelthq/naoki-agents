@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	domainauth "naokiagents/service/core/domain/auth"
+	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 )
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
@@ -19,7 +19,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, err := h.auth.Login(r.Context(), domainauth.Credentials{
+	resp, err := h.login.Execute(r.Context(), loginaccount.Command{
 		Email:    req.Email,
 		Password: req.Password,
 	})
@@ -28,5 +28,5 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toSessionResponse(session))
+	httputil.WriteJSON(w, http.StatusOK, toLoginResponse(resp))
 }

@@ -11,6 +11,7 @@ import (
 
 	authhandler "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
@@ -57,16 +58,15 @@ func (fakeTxManager) Begin(ctx context.Context) (context.Context, output.Tx, err
 type fakeAccountRepo struct{}
 
 func (fakeAccountRepo) Create(_ context.Context, _ domainauth.Account) error { return nil }
+func (fakeAccountRepo) Exists(_ context.Context, _ string) (bool, error)     { return true, nil }
 
 type fakeOrgRepo struct{}
 
 func (fakeOrgRepo) Create(_ context.Context, _ organization.Organization) (string, error) {
 	return "org-1", nil
 }
-func (fakeOrgRepo) AddMember(_ context.Context, _, _ string) error { return nil }
-func (fakeOrgRepo) GetByAccountID(_ context.Context, _ string) (*organization.Organization, error) {
-	return &organization.Organization{ID: "org-1"}, nil
-}
+func (fakeOrgRepo) AddMember(_ context.Context, _, _ string) error        { return nil }
+func (fakeOrgRepo) IsMember(_ context.Context, _, _ string) (bool, error) { return true, nil }
 
 func testSession() *domainauth.Session {
 	return &domainauth.Session{
@@ -92,8 +92,9 @@ func happyAuthProvider() *fakeAuthProvider {
 }
 
 func newHandler(authP *fakeAuthProvider) *authhandler.Handler {
-	uc := registeraccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, fakeOrgRepo{})
-	return authhandler.NewHandler(authP, uc)
+	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, fakeOrgRepo{})
+	login := loginaccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, fakeOrgRepo{})
+	return authhandler.NewHandler(authP, reg, login)
 }
 
 // ---------------------------------------------------------------------------

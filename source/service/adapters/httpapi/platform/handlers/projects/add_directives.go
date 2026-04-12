@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) AddDirectives(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	projectID := r.PathValue("projectId")
 	var req AddDirectivesRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -28,9 +28,9 @@ func (h *Handler) AddDirectives(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.addDirectives.Execute(r.Context(), adddirectives.Command{
-		AccountID:   h.accountID(r),
-		ProjectName: name,
-		Directives:  refs,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
+		Directives:     refs,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

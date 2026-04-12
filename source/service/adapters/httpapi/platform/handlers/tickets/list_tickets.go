@@ -1,0 +1,42 @@
+package tickets
+
+import (
+	"net/http"
+
+	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	listtickets "naokiagents/service/core/application/usecases/tickets/list"
+)
+
+func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
+	trackerID := r.PathValue("ticketTrackerId")
+	offset, limit := httputil.PaginationFromRequest(r)
+
+	resp, err := h.listTickets.Execute(r.Context(), listtickets.Command{
+		OrganizationID: h.organizationID(r),
+		TrackerID:      trackerID,
+		Offset:         offset,
+		Limit:          limit,
+	})
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	items := make([]TicketSummaryDTO, len(resp.Items))
+	for i, t := range resp.Items {
+		items[i] = TicketSummaryDTO{
+			ID:         t.ID,
+			Name:       t.Name,
+			Status:     t.Status,
+			Priority:   t.Priority,
+			Confidence: t.Confidence,
+			Complexity: ComplexityString(t.Complexity),
+		}
+	}
+	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[TicketSummaryDTO]{
+		Offset: offset,
+		Limit:  limit,
+		Total:  resp.Total,
+		Items:  items,
+	})
+}

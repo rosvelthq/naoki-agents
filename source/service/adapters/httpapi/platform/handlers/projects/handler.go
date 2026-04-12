@@ -5,18 +5,15 @@ import (
 	"strings"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
-	addisstrackers "naokiagents/service/core/application/usecases/projects/trackers/add"
-	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	getproject "naokiagents/service/core/application/usecases/projects/get"
+	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
-	listisstrackers "naokiagents/service/core/application/usecases/projects/trackers/list"
-	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	listrepositories "naokiagents/service/core/application/usecases/projects/repositories/list"
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
-	removeisstrackers "naokiagents/service/core/application/usecases/projects/trackers/remove"
+	getproject "naokiagents/service/core/application/usecases/projects/get"
+	listprojects "naokiagents/service/core/application/usecases/projects/list"
+	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
+	listrepositories "naokiagents/service/core/application/usecases/projects/repositories/list"
 	removerepositories "naokiagents/service/core/application/usecases/projects/repositories/remove"
 )
 
@@ -28,9 +25,6 @@ type Handler struct {
 	addRepos         *addrepositories.UseCase
 	listRepos        *listrepositories.UseCase
 	removeRepos      *removerepositories.UseCase
-	addTrackers      *addisstrackers.UseCase
-	listTrackers     *listisstrackers.UseCase
-	removeTrackers   *removeisstrackers.UseCase
 	addDirectives    *adddirectives.UseCase
 	listDirectives   *listdirectives.UseCase
 	removeDirectives *removedirectives.UseCase
@@ -44,9 +38,6 @@ func NewHandler(
 	addRepos *addrepositories.UseCase,
 	listRepos *listrepositories.UseCase,
 	removeRepos *removerepositories.UseCase,
-	addTrackers *addisstrackers.UseCase,
-	listTrackers *listisstrackers.UseCase,
-	removeTrackers *removeisstrackers.UseCase,
 	addDirectives *adddirectives.UseCase,
 	listDirectives *listdirectives.UseCase,
 	removeDirectives *removedirectives.UseCase,
@@ -59,18 +50,15 @@ func NewHandler(
 		addRepos:         addRepos,
 		listRepos:        listRepos,
 		removeRepos:      removeRepos,
-		addTrackers:      addTrackers,
-		listTrackers:     listTrackers,
-		removeTrackers:   removeTrackers,
 		addDirectives:    addDirectives,
 		listDirectives:   listDirectives,
 		removeDirectives: removeDirectives,
 	}
 }
 
-func (h *Handler) accountID(r *http.Request) string {
-	acct, _ := authctx.AccountFromContext(r.Context())
-	return acct.ID
+func (h *Handler) organizationID(r *http.Request) string {
+	id, _ := authctx.OrganizationIDFromContext(r.Context())
+	return id
 }
 
 // parseRepositoryRef parses a repository reference.
@@ -78,15 +66,6 @@ func (h *Handler) accountID(r *http.Request) string {
 func parseRepositoryRef(ref string) (localPath, remote string) {
 	if strings.HasPrefix(ref, "git@") || strings.HasPrefix(ref, "https://") {
 		return "", ref
-	}
-	return ref, ""
-}
-
-// parseIsstrackerRef parses "adapter@dashboardId" format.
-func parseIsstrackerRef(ref string) (adapter, dashboardID string) {
-	parts := strings.SplitN(ref, "@", 2)
-	if len(parts) == 2 {
-		return parts[0], parts[1]
 	}
 	return ref, ""
 }

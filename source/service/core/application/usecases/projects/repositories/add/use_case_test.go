@@ -7,21 +7,12 @@ import (
 
 	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
 	"naokiagents/service/core/application/usecases/testutil"
-	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 )
 
-func orgFound() *testutil.MockOrganizationRepository {
-	return &testutil.MockOrganizationRepository{
-		GetByAccountIDFn: func(_ context.Context, _ string) (*organization.Organization, error) {
-			return &organization.Organization{ID: "org-1"}, nil
-		},
-	}
-}
-
 func projectFound() *testutil.MockProjectRepository {
 	return &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return &project.Project{ID: "p-1", Name: "my-project"}, nil
 		},
 		AddRepositoriesFn: func(_ context.Context, _ []project.Repository) error { return nil },
@@ -29,11 +20,11 @@ func projectFound() *testutil.MockProjectRepository {
 }
 
 func TestExecute_HappyPath(t *testing.T) {
-	uc := addrepositories.NewUseCase(projectFound(), orgFound())
+	uc := addrepositories.NewUseCase(projectFound())
 
 	resp, err := uc.Execute(context.Background(), addrepositories.Command{
-		AccountID:   "a-1",
-		ProjectName: "my-project",
+		OrganizationID: "org-1",
+		ProjectID:      "p-1",
 		Repos: []addrepositories.RepoRef{
 			{LocalPath: "/repo", Remote: ""},
 			{LocalPath: "", Remote: "https://github.com/org/repo.git"},
@@ -53,50 +44,16 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 }
 
-func TestExecute_OrgLookupError(t *testing.T) {
-	orgs := &testutil.MockOrganizationRepository{
-		GetByAccountIDFn: func(_ context.Context, _ string) (*organization.Organization, error) {
-			return nil, errors.New("db connection lost")
-		},
-	}
-	uc := addrepositories.NewUseCase(&testutil.MockProjectRepository{}, orgs)
-
-	_, err := uc.Execute(context.Background(), addrepositories.Command{
-		AccountID: "a-1", ProjectName: "my-project",
-		Repos: []addrepositories.RepoRef{{LocalPath: "/repo"}},
-	})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestExecute_OrgNotFound(t *testing.T) {
-	orgs := &testutil.MockOrganizationRepository{
-		GetByAccountIDFn: func(_ context.Context, _ string) (*organization.Organization, error) {
-			return nil, nil
-		},
-	}
-	uc := addrepositories.NewUseCase(&testutil.MockProjectRepository{}, orgs)
-
-	_, err := uc.Execute(context.Background(), addrepositories.Command{
-		AccountID: "a-1", ProjectName: "my-project",
-		Repos: []addrepositories.RepoRef{{LocalPath: "/repo"}},
-	})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestExecute_GetByNameError(t *testing.T) {
+func TestExecute_GetByIDError(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return nil, errors.New("db error")
 		},
 	}
-	uc := addrepositories.NewUseCase(projects, orgFound())
+	uc := addrepositories.NewUseCase(projects)
 
 	_, err := uc.Execute(context.Background(), addrepositories.Command{
-		AccountID: "a-1", ProjectName: "my-project",
+		OrganizationID: "org-1", ProjectID: "p-1",
 		Repos: []addrepositories.RepoRef{{LocalPath: "/repo"}},
 	})
 	if err == nil {
@@ -106,14 +63,14 @@ func TestExecute_GetByNameError(t *testing.T) {
 
 func TestExecute_ProjectNotFound(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return nil, nil
 		},
 	}
-	uc := addrepositories.NewUseCase(projects, orgFound())
+	uc := addrepositories.NewUseCase(projects)
 
 	_, err := uc.Execute(context.Background(), addrepositories.Command{
-		AccountID: "a-1", ProjectName: "missing",
+		OrganizationID: "org-1", ProjectID: "missing",
 		Repos: []addrepositories.RepoRef{{LocalPath: "/repo"}},
 	})
 	if err == nil {
@@ -126,10 +83,10 @@ func TestExecute_AddFails(t *testing.T) {
 	projects.AddRepositoriesFn = func(_ context.Context, _ []project.Repository) error {
 		return errors.New("duplicate")
 	}
-	uc := addrepositories.NewUseCase(projects, orgFound())
+	uc := addrepositories.NewUseCase(projects)
 
 	_, err := uc.Execute(context.Background(), addrepositories.Command{
-		AccountID: "a-1", ProjectName: "my-project",
+		OrganizationID: "org-1", ProjectID: "p-1",
 		Repos: []addrepositories.RepoRef{{LocalPath: "/repo"}},
 	})
 	if err == nil {

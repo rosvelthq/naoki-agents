@@ -1,6 +1,6 @@
 package get
 
 type Command struct {
-	AccountID string
-	Name      string
+	OrganizationID string
+	ProjectID      string
 }

@@ -5,42 +5,46 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/ports/output"
 )
 
 type UseCase struct {
-	orgs     output.OrganizationRepository
 	projects output.ProjectRepository
+	trackers output.TicketTrackerRepository
 }
 
 func NewUseCase(
-	orgs output.OrganizationRepository,
 	projects output.ProjectRepository,
+	trackers output.TicketTrackerRepository,
 ) *UseCase {
-	return &UseCase{orgs: orgs, projects: projects}
+	return &UseCase{projects: projects, trackers: trackers}
 }
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
-	org, err := h.orgs.GetByAccountID(ctx, cmd.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("get organization: %w", err)
-	}
-	if org == nil {
-		return nil, fmt.Errorf("organization not found")
-	}
-
 	p := project.Project{
 		Name:           cmd.Name,
 		BaseBranch:     cmd.BaseBranch,
-		OrganizationID: org.ID,
+		OrganizationID: cmd.OrganizationID,
 	}
 
 	if _, err := h.projects.Create(ctx, p); err != nil {
 		return nil, fmt.Errorf("create project: %w", err)
 	}
 
+	tracker := tickettracker.TicketTracker{
+		OrganizationID: cmd.OrganizationID,
+		Name:           cmd.Name + " Tickets",
+		Alias:          cmd.Name,
+		Integration:    tickettracker.IntegrationInternal,
+	}
+	if _, err := h.trackers.Create(ctx, tracker); err != nil {
+		return nil, fmt.Errorf("create ticket tracker: %w", err)
+	}
+
 	return &Response{
-		Name:       p.Name,
-		BaseBranch: p.BaseBranch,
+		Name:         p.Name,
+		BaseBranch:   p.BaseBranch,
+		TrackerAlias: tracker.Alias,
 	}, nil
 }

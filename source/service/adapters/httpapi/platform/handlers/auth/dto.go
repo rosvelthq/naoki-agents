@@ -1,6 +1,7 @@
 package auth
 
 import (
+	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
 	domainauth "naokiagents/service/core/domain/auth"
 )
@@ -48,6 +49,17 @@ func toSessionResponse(s *domainauth.Session) SessionResponse {
 }
 
 func toRegisterResponse(r *registeraccount.Response) SessionResponse {
+	return SessionResponse{
+		AccessToken:  r.AccessToken,
+		RefreshToken: r.RefreshToken,
+		ExpiresIn:    r.ExpiresIn,
+		User: UserDTO{
+			ID: r.AccountID,
+		},
+	}
+}
+
+func toLoginResponse(r *loginaccount.Response) SessionResponse {
 	return SessionResponse{
 		AccessToken:  r.AccessToken,
 		RefreshToken: r.RefreshToken,

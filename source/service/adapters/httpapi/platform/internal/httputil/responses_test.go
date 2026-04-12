@@ -149,3 +149,47 @@ func TestDecodeBody_UnknownFields(t *testing.T) {
 		t.Fatal("expected error for unknown fields, got nil")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// PaginationFromRequest
+// ---------------------------------------------------------------------------
+
+func TestPaginationFromRequest_Defaults(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	offset, limit := httputil.PaginationFromRequest(req)
+	if offset != 0 || limit != 20 {
+		t.Errorf("offset=%d limit=%d, want offset=0 limit=20", offset, limit)
+	}
+}
+
+func TestPaginationFromRequest_Custom(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/?offset=10&limit=5", nil)
+	offset, limit := httputil.PaginationFromRequest(req)
+	if offset != 10 || limit != 5 {
+		t.Errorf("offset=%d limit=%d, want offset=10 limit=5", offset, limit)
+	}
+}
+
+func TestPaginationFromRequest_LimitZeroUsesDefault(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/?limit=0", nil)
+	_, limit := httputil.PaginationFromRequest(req)
+	if limit != 20 {
+		t.Errorf("limit = %d, want 20 (default)", limit)
+	}
+}
+
+func TestPaginationFromRequest_LimitCappedAtMax(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/?limit=5000", nil)
+	_, limit := httputil.PaginationFromRequest(req)
+	if limit != 1000 {
+		t.Errorf("limit = %d, want 1000", limit)
+	}
+}
+
+func TestPaginationFromRequest_NegativeOffsetClamped(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/?offset=-5", nil)
+	offset, _ := httputil.PaginationFromRequest(req)
+	if offset != 0 {
+		t.Errorf("offset = %d, want 0", offset)
+	}
+}

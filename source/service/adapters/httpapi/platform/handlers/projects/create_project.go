@@ -22,9 +22,9 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.createProject.Execute(r.Context(), createproject.Command{
-		AccountID:  h.accountID(r),
-		Name:       req.Name,
-		BaseBranch: req.BaseBranch,
+		OrganizationID: h.organizationID(r),
+		Name:           req.Name,
+		BaseBranch:     req.BaseBranch,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -32,7 +32,8 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputil.WriteJSON(w, http.StatusCreated, CreateProjectResponse{
-		Name:       resp.Name,
-		BaseBranch: resp.BaseBranch,
+		Name:         resp.Name,
+		BaseBranch:   resp.BaseBranch,
+		TrackerAlias: resp.TrackerAlias,
 	})
 }

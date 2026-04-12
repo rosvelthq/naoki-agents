@@ -8,35 +8,25 @@ import (
 )
 
 type UseCase struct {
-	orgs     output.OrganizationRepository
 	projects output.ProjectRepository
 }
 
 func NewUseCase(
-	orgs output.OrganizationRepository,
 	projects output.ProjectRepository,
 ) *UseCase {
-	return &UseCase{orgs: orgs, projects: projects}
+	return &UseCase{projects: projects}
 }
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
-	org, err := h.orgs.GetByAccountID(ctx, cmd.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("get organization: %w", err)
-	}
-	if org == nil {
-		return nil, fmt.Errorf("organization not found")
-	}
-
-	p, err := h.projects.GetByName(ctx, org.ID, cmd.ProjectName)
+	p, err := h.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("project not found: %s", cmd.ProjectName)
+		return nil, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
-	directives, err := h.projects.ListDirectives(ctx, p.ID, cmd.Kind)
+	directives, total, err := h.projects.ListDirectives(ctx, p.ID, cmd.Kind, cmd.Offset, cmd.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list directives: %w", err)
 	}
@@ -50,5 +40,5 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		}
 	}
 
-	return &Response{Directives: items}, nil
+	return &Response{Directives: items, Total: total}, nil
 }

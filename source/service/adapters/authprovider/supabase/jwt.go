@@ -64,7 +64,13 @@ func (p *Provider) verifyAndDecode(token string) (*jwtClaims, error) {
 		return nil, fmt.Errorf("unsupported algorithm: %s", header.Alg)
 	}
 
+	if err := p.ensureKeys(); err != nil {
+		return nil, err
+	}
+
+	p.keysMu.RLock()
 	pubKey, ok := p.keys[header.Kid]
+	p.keysMu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("unknown key id: %s", header.Kid)
 	}

@@ -8,4 +8,5 @@ type DirectiveItem struct {
 
 type Response struct {
 	Directives []DirectiveItem
+	Total      int
 }

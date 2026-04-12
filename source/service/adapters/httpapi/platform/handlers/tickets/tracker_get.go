@@ -1,0 +1,28 @@
+package tickets
+
+import (
+	"net/http"
+
+	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	gettracker "naokiagents/service/core/application/usecases/trackers/get"
+)
+
+func (h *Handler) GetTracker(w http.ResponseWriter, r *http.Request) {
+	trackerID := r.PathValue("ticketTrackerId")
+
+	resp, err := h.getTracker.Execute(r.Context(), gettracker.Command{
+		OrganizationID: h.organizationID(r),
+		TrackerID:      trackerID,
+	})
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	httputil.WriteJSON(w, http.StatusOK, TrackerDTO{
+		ID:          resp.ID,
+		Name:        resp.Name,
+		Alias:       resp.Alias,
+		Integration: resp.Integration,
+	})
+}

@@ -1,0 +1,40 @@
+package delete
+
+import (
+	"context"
+	"fmt"
+
+	"naokiagents/service/core/ports/output"
+)
+
+type UseCase struct {
+	trackers output.TicketTrackerRepository
+	tickets  output.TicketRepository
+}
+
+func NewUseCase(trackers output.TicketTrackerRepository, tickets output.TicketRepository) *UseCase {
+	return &UseCase{trackers: trackers, tickets: tickets}
+}
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+	t, err := h.tickets.GetByID(ctx, cmd.TicketID)
+	if err != nil {
+		return nil, fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return nil, fmt.Errorf("ticket not found: %s", cmd.TicketID)
+	}
+
+	tracker, err := h.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return nil, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil || tracker.OrganizationID != cmd.OrganizationID {
+		return nil, fmt.Errorf("ticket not found: %s", cmd.TicketID)
+	}
+
+	if err := h.tickets.Delete(ctx, cmd.TicketID); err != nil {
+		return nil, fmt.Errorf("delete ticket: %w", err)
+	}
+	return &Response{}, nil
+}

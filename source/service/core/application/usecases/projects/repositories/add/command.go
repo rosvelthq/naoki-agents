@@ -6,7 +6,7 @@ type RepoRef struct {
 }
 
 type Command struct {
-	AccountID   string
-	ProjectName string
-	Repos       []RepoRef
+	OrganizationID string
+	ProjectID      string
+	Repos          []RepoRef
 }

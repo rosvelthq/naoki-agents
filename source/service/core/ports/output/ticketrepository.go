@@ -1,0 +1,36 @@
+package output
+
+import (
+	"context"
+
+	"naokiagents/service/core/domain/ticket"
+)
+
+type TicketRepository interface {
+	Create(ctx context.Context, t ticket.Ticket) (string, error)
+	GetByID(ctx context.Context, id string) (*ticket.Ticket, error)
+	Update(ctx context.Context, t ticket.Ticket) error
+	Delete(ctx context.Context, id string) error
+	ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
+
+	// Labels
+	AddLabel(ctx context.Context, ticketID, label string) error
+	RemoveLabel(ctx context.Context, ticketID, label string) error
+	ListLabels(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error)
+
+	// Relations
+	AddRelation(ctx context.Context, r ticket.Relation) (string, error)
+	RemoveRelation(ctx context.Context, id string) error
+	ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
+	ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error)
+	ListBlockers(ctx context.Context, ticketID string) ([]ticket.Relation, error)
+	ListBlockedBy(ctx context.Context, ticketID string) ([]ticket.Relation, error)
+
+	// Threads
+	CreateThread(ctx context.Context, t ticket.Thread) (string, error)
+	ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
+
+	// Messages
+	CreateMessage(ctx context.Context, m ticket.Message) (string, error)
+	ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
+}

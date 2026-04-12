@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"naokiagents/service/core/ports/output"
@@ -22,18 +23,17 @@ type Config struct {
 
 type Provider struct {
 	cfg    Config
+	keysMu sync.RWMutex
 	keys   map[string]*ecdsa.PublicKey
 	client *http.Client
 }
 
 func New(cfg Config) (*Provider, error) {
-	keys, err := fetchJWKS(cfg.BaseURL+"/auth/v1/.well-known/jwks.json", cfg.APIKey)
-	if err != nil {
-		return nil, fmt.Errorf("fetch JWKS: %w", err)
-	}
+	// JWKS is loaded lazily on first token validation (see ensureKeys). That avoids
+	// failing Bootstrap when Supabase Auth / Kong is briefly unavailable (e.g. 502
+	// right after `supabase db reset`) and allows health checks to run without JWKS.
 	return &Provider{
 		cfg:    cfg,
-		keys:   keys,
 		client: &http.Client{Timeout: 10 * time.Second},
 	}, nil
 }
@@ -51,6 +51,34 @@ func (p *Provider) authRequest(ctx context.Context, method, path string, body []
 	req.Header.Set("apikey", p.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	return req, nil
+}
+
+// ensureKeys loads JWKS once (with retries) for validating JWT access tokens.
+func (p *Provider) ensureKeys() error {
+	p.keysMu.Lock()
+	defer p.keysMu.Unlock()
+	if len(p.keys) > 0 {
+		return nil
+	}
+
+	jwksURL := p.cfg.BaseURL + "/auth/v1/.well-known/jwks.json"
+	const maxAttempts = 30
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(200 * time.Millisecond)
+		}
+		keys, err := fetchJWKS(jwksURL, p.cfg.APIKey)
+		if err == nil && len(keys) > 0 {
+			p.keys = keys
+			return nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no usable keys in JWKS")
+	}
+	return fmt.Errorf("%w", lastErr)
 }
 
 func (p *Provider) readError(resp *http.Response) error {

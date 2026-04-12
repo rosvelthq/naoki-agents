@@ -2,7 +2,6 @@ package postgresql_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
@@ -65,62 +64,6 @@ func TestCreate_DBError(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// GetByName
-// ---------------------------------------------------------------------------
-
-func TestGetByName_Found(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectQuery("SELECT id, name, base_branch, organization_id").
-		WithArgs("org-1", "my-project").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "base_branch", "organization_id"}).
-			AddRow("p-1", "my-project", "main", "org-1"))
-
-	p, err := r.GetByName(context.Background(), "org-1", "my-project")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if p == nil {
-		t.Fatal("expected project, got nil")
-	}
-	if p.ID != "p-1" {
-		t.Errorf("ID = %q, want %q", p.ID, "p-1")
-	}
-}
-
-func TestGetByName_NotFound(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectQuery("SELECT id, name, base_branch, organization_id").
-		WithArgs("org-1", "missing").
-		WillReturnError(sql.ErrNoRows)
-
-	p, err := r.GetByName(context.Background(), "org-1", "missing")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if p != nil {
-		t.Errorf("expected nil, got %v", p)
-	}
-}
-
-func TestGetByName_DBError(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectQuery("SELECT id, name, base_branch, organization_id").
-		WithArgs("org-1", "x").
-		WillReturnError(errors.New("db error"))
-
-	_, err := r.GetByName(context.Background(), "org-1", "x")
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-// ---------------------------------------------------------------------------
 // List
 // ---------------------------------------------------------------------------
 
@@ -129,19 +72,19 @@ func TestList_WithResults(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT p.name").
-		WithArgs("org-1").
-		WillReturnRows(sqlmock.NewRows([]string{"name", "repos", "trackers"}).
-			AddRow("proj-a", 2, 1).
-			AddRow("proj-b", 0, 0))
+		WithArgs("org-1", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"name", "repos", "total"}).
+			AddRow("proj-a", 2, 2).
+			AddRow("proj-b", 0, 2))
 
-	items, err := r.List(context.Background(), "org-1")
+	items, _, err := r.List(context.Background(), "org-1", 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(items) != 2 {
 		t.Fatalf("len = %d, want 2", len(items))
 	}
-	if items[0].Name != "proj-a" || items[0].Repositories != 2 || items[0].IssTrackers != 1 {
+	if items[0].Name != "proj-a" || items[0].Repositories != 2 {
 		t.Errorf("items[0] = %+v", items[0])
 	}
 	if items[1].Repositories != 0 {
@@ -154,10 +97,10 @@ func TestList_Empty(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT p.name").
-		WithArgs("org-1").
-		WillReturnRows(sqlmock.NewRows([]string{"name", "repos", "trackers"}))
+		WithArgs("org-1", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"name", "repos", "total"}))
 
-	items, err := r.List(context.Background(), "org-1")
+	items, _, err := r.List(context.Background(), "org-1", 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -171,10 +114,10 @@ func TestList_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT p.name").
-		WithArgs("org-1").
+		WithArgs("org-1", 0, 0).
 		WillReturnError(errors.New("db error"))
 
-	_, err := r.List(context.Background(), "org-1")
+	_, _, err := r.List(context.Background(), "org-1", 0, 0)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -282,11 +225,11 @@ func TestListRepositories_Success(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT id, project_id, local_path, remote").
-		WithArgs("p-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote"}).
-			AddRow("r-1", "p-1", "/repo", ""))
+		WithArgs("p-1", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote", "total"}).
+			AddRow("r-1", "p-1", "/repo", "", 1))
 
-	items, err := r.ListRepositories(context.Background(), "p-1")
+	items, _, err := r.ListRepositories(context.Background(), "p-1", 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -303,10 +246,10 @@ func TestListRepositories_Empty(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT id, project_id, local_path, remote").
-		WithArgs("p-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote"}))
+		WithArgs("p-1", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote", "total"}))
 
-	items, err := r.ListRepositories(context.Background(), "p-1")
+	items, _, err := r.ListRepositories(context.Background(), "p-1", 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -356,99 +299,6 @@ func TestRemoveRepositories_DBError(t *testing.T) {
 		WillReturnError(errors.New("db error"))
 
 	err := r.RemoveRepositories(context.Background(), "p-1", []string{"/repo"})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// AddIssTrackers
-// ---------------------------------------------------------------------------
-
-func TestAddIssTrackers_Success(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectExec("INSERT INTO isstrackers").
-		WithArgs("p-1", "jira", "J-1", false).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	err := r.AddIssTrackers(context.Background(), []project.IssTracker{
-		{ProjectID: "p-1", Adapter: "jira", DashboardID: "J-1", Enabled: false},
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestAddIssTrackers_Duplicate(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectExec("INSERT INTO isstrackers").
-		WithArgs("p-1", "jira", "J-1", false).
-		WillReturnError(errors.New("unique_violation"))
-
-	err := r.AddIssTrackers(context.Background(), []project.IssTracker{
-		{ProjectID: "p-1", Adapter: "jira", DashboardID: "J-1", Enabled: false},
-	})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// ListIssTrackers
-// ---------------------------------------------------------------------------
-
-func TestListIssTrackers_Success(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectQuery("SELECT id, project_id, adapter, dashboard_id, enabled").
-		WithArgs("p-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "adapter", "dashboard_id", "enabled"}).
-			AddRow("t-1", "p-1", "jira", "J-1", true))
-
-	items, err := r.ListIssTrackers(context.Background(), "p-1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(items) != 1 {
-		t.Fatalf("len = %d, want 1", len(items))
-	}
-	if !items[0].Enabled {
-		t.Error("Enabled should be true")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// RemoveIssTrackers
-// ---------------------------------------------------------------------------
-
-func TestRemoveIssTrackers_Success(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectExec("DELETE FROM isstrackers").
-		WithArgs("p-1", "jira", "J-1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	err := r.RemoveIssTrackers(context.Background(), "p-1", "jira", "J-1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-func TestRemoveIssTrackers_DBError(t *testing.T) {
-	r, mock, cleanup := setup(t)
-	defer cleanup()
-
-	mock.ExpectExec("DELETE FROM isstrackers").
-		WithArgs("p-1", "jira", "J-1").
-		WillReturnError(errors.New("db error"))
-
-	err := r.RemoveIssTrackers(context.Background(), "p-1", "jira", "J-1")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -516,12 +366,12 @@ func TestListDirectives_NoFilter(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT id, project_id, kind, name, content").
-		WithArgs("p-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "kind", "name", "content"}).
-			AddRow("d-1", "p-1", "COMMAND", "build", "make").
-			AddRow("d-2", "p-1", "RULE", "no-push", "no force push"))
+		WithArgs("p-1", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "kind", "name", "content", "total"}).
+			AddRow("d-1", "p-1", "COMMAND", "build", "make", 2).
+			AddRow("d-2", "p-1", "RULE", "no-push", "no force push", 2))
 
-	items, err := r.ListDirectives(context.Background(), "p-1", nil)
+	items, _, err := r.ListDirectives(context.Background(), "p-1", nil, 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -536,11 +386,11 @@ func TestListDirectives_WithKind(t *testing.T) {
 
 	kind := project.DirectiveCommand
 	mock.ExpectQuery("SELECT id, project_id, kind, name, content").
-		WithArgs("p-1", "COMMAND").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "kind", "name", "content"}).
-			AddRow("d-1", "p-1", "COMMAND", "build", "make"))
+		WithArgs("p-1", "COMMAND", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "kind", "name", "content", "total"}).
+			AddRow("d-1", "p-1", "COMMAND", "build", "make", 1))
 
-	items, err := r.ListDirectives(context.Background(), "p-1", &kind)
+	items, _, err := r.ListDirectives(context.Background(), "p-1", &kind, 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -557,10 +407,10 @@ func TestListDirectives_Empty(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT id, project_id, kind, name, content").
-		WithArgs("p-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "kind", "name", "content"}))
+		WithArgs("p-1", 0, 0).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "kind", "name", "content", "total"}))
 
-	items, err := r.ListDirectives(context.Background(), "p-1", nil)
+	items, _, err := r.ListDirectives(context.Background(), "p-1", nil, 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -574,42 +424,56 @@ func TestListDirectives_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT id, project_id, kind, name, content").
-		WithArgs("p-1").
+		WithArgs("p-1", 0, 0).
 		WillReturnError(errors.New("db error"))
 
-	_, err := r.ListDirectives(context.Background(), "p-1", nil)
+	_, _, err := r.ListDirectives(context.Background(), "p-1", nil, 0, 0)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
 }
 
 // ---------------------------------------------------------------------------
-// RemoveDirectives
+// RemoveDirective
 // ---------------------------------------------------------------------------
 
-func TestRemoveDirectives_Success(t *testing.T) {
+func TestRemoveDirective_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
 	mock.ExpectExec("DELETE FROM directives").
-		WithArgs("p-1", "COMMAND", "build").
+		WithArgs("p-1", "d-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := r.RemoveDirectives(context.Background(), "p-1", project.DirectiveCommand, "build")
+	err := r.RemoveDirective(context.Background(), "p-1", "d-1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
-func TestRemoveDirectives_DBError(t *testing.T) {
+func TestRemoveDirective_NotFound(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
 	mock.ExpectExec("DELETE FROM directives").
-		WithArgs("p-1", "COMMAND", "build").
+		WithArgs("p-1", "d-missing").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	err := r.RemoveDirective(context.Background(), "p-1", "d-missing")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestRemoveDirective_DBError(t *testing.T) {
+	r, mock, cleanup := setup(t)
+	defer cleanup()
+
+	mock.ExpectExec("DELETE FROM directives").
+		WithArgs("p-1", "d-1").
 		WillReturnError(errors.New("db error"))
 
-	err := r.RemoveDirectives(context.Background(), "p-1", project.DirectiveCommand, "build")
+	err := r.RemoveDirective(context.Background(), "p-1", "d-1")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

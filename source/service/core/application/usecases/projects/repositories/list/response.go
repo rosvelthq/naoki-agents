@@ -7,4 +7,5 @@ type RepoItem struct {
 
 type Response struct {
 	Repositories []RepoItem
+	Total        int
 }

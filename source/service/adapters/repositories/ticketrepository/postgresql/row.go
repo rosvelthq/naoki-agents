@@ -1,0 +1,47 @@
+package postgresql
+
+import (
+	"database/sql"
+	"time"
+
+	"naokiagents/service/core/domain/ticket"
+)
+
+func ticketFromScannable(
+	id, trackerID, status, substatus, name, description string,
+	priority int,
+	confidence sql.NullInt64,
+	complexity sql.NullString,
+	creator sql.NullString,
+	due sql.NullTime,
+	createdAt, updatedAt time.Time,
+) *ticket.Ticket {
+	tk := &ticket.Ticket{
+		ID:              id,
+		TicketTrackerID: trackerID,
+		Status:          ticket.Status(status),
+		Substatus:       substatus,
+		Name:            name,
+		Description:     description,
+		Priority:        priority,
+		CreatedAt:       createdAt,
+		UpdatedAt:       updatedAt,
+	}
+	if confidence.Valid {
+		c := int(confidence.Int64)
+		tk.Confidence = &c
+	}
+	if complexity.Valid {
+		ct := ticket.ComplexityTier(complexity.String)
+		tk.Complexity = &ct
+	}
+	if creator.Valid {
+		s := creator.String
+		tk.CreatorAccountID = &s
+	}
+	if due.Valid {
+		d := due.Time
+		tk.DueDate = &d
+	}
+	return tk
+}

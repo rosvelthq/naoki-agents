@@ -1,0 +1,41 @@
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"naokiagents/service/core/domain/ticket"
+)
+
+func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, error) {
+	var (
+		rowID, trackerID, status, substatus, name, description string
+		priority                                               int
+		confidence                                             sql.NullInt64
+		complexity                                             sql.NullString
+		creator                                                sql.NullString
+		due                                                    sql.NullTime
+		createdAt, updatedAt                                   time.Time
+	)
+	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT id, ticket_tracker_id, status, substatus, name, description, priority,
+			confidence, complexity,
+			creator_account_id, due_date, created_at, updated_at
+		 FROM tickets WHERE id = $1`,
+		id,
+	).Scan(
+		&rowID, &trackerID, &status, &substatus, &name, &description, &priority,
+		&confidence, &complexity,
+		&creator, &due, &createdAt, &updatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("query ticket: %w", err)
+	}
+	return ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, complexity, creator, due, createdAt, updatedAt), nil
+}

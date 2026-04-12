@@ -246,7 +246,7 @@ POST /v1/llm/chat → handlers/llm/chat.go
 
 ## 8. Bootstrap updates
 
-Wire into `presentation/api/bootstrap.go`:
+Wire into `presentation/service/internal/bootstrap/bootstrap.go`:
 - JobRepository
 - All job use cases
 - LLM client (DeepSeek)

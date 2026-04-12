@@ -9,34 +9,24 @@ import (
 
 type UseCase struct {
 	projects output.ProjectRepository
-	orgs     output.OrganizationRepository
 }
 
 func NewUseCase(
 	projects output.ProjectRepository,
-	orgs output.OrganizationRepository,
 ) *UseCase {
-	return &UseCase{projects: projects, orgs: orgs}
+	return &UseCase{projects: projects}
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
-	org, err := u.orgs.GetByAccountID(ctx, cmd.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("get organization: %w", err)
-	}
-	if org == nil {
-		return nil, fmt.Errorf("organization not found")
-	}
-
-	p, err := u.projects.GetByName(ctx, org.ID, cmd.ProjectName)
+	p, err := u.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("project not found: %s", cmd.ProjectName)
+		return nil, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
-	repos, err := u.projects.ListRepositories(ctx, p.ID)
+	repos, total, err := u.projects.ListRepositories(ctx, p.ID, cmd.Offset, cmd.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list repositories: %w", err)
 	}
@@ -49,5 +39,5 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		}
 	}
 
-	return &Response{Repositories: items}, nil
+	return &Response{Repositories: items, Total: total}, nil
 }

@@ -1,6 +1,8 @@
 package list
 
 type Command struct {
-	AccountID   string
-	ProjectName string
+	OrganizationID string
+	ProjectID      string
+	Offset         int
+	Limit          int
 }

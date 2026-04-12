@@ -10,17 +10,17 @@ import (
 )
 
 func (h *Handler) ListDirectives(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	var req ListDirectivesRequest
-	// Body is optional for list
-	_ = httputil.DecodeBody(r, &req)
+	projectID := r.PathValue("projectId")
+	offset, limit := httputil.PaginationFromRequest(r)
 
 	cmd := listdirectives.Command{
-		AccountID:   h.accountID(r),
-		ProjectName: name,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
+		Offset:         offset,
+		Limit:          limit,
 	}
-	if req.Kind != "" {
-		k := project.DirectiveKind(strings.ToUpper(req.Kind))
+	if kind := r.URL.Query().Get("kind"); kind != "" {
+		k := project.DirectiveKind(strings.ToUpper(kind))
 		cmd.Kind = &k
 	}
 
@@ -30,5 +30,14 @@ func (h *Handler) ListDirectives(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toListDirectivesResponse(resp))
+	items := make([]DirectiveDTOOut, len(resp.Directives))
+	for i, d := range resp.Directives {
+		items[i] = DirectiveDTOOut{Kind: d.Kind, Name: d.Name, Content: d.Content}
+	}
+	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[DirectiveDTOOut]{
+		Offset: offset,
+		Limit:  limit,
+		Total:  resp.Total,
+		Items:  items,
+	})
 }

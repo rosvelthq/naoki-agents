@@ -8,27 +8,17 @@ import (
 )
 
 type UseCase struct {
-	orgs     output.OrganizationRepository
 	projects output.ProjectRepository
 }
 
 func NewUseCase(
-	orgs output.OrganizationRepository,
 	projects output.ProjectRepository,
 ) *UseCase {
-	return &UseCase{orgs: orgs, projects: projects}
+	return &UseCase{projects: projects}
 }
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
-	org, err := h.orgs.GetByAccountID(ctx, cmd.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("get organization: %w", err)
-	}
-	if org == nil {
-		return nil, fmt.Errorf("organization not found")
-	}
-
-	summaries, err := h.projects.List(ctx, org.ID)
+	summaries, total, err := h.projects.List(ctx, cmd.OrganizationID, cmd.Offset, cmd.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
@@ -38,9 +28,8 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		items[i] = ProjectItem{
 			Name:         s.Name,
 			Repositories: s.Repositories,
-			IssTrackers:  s.IssTrackers,
 		}
 	}
 
-	return &Response{Items: items}, nil
+	return &Response{Items: items, Total: total}, nil
 }

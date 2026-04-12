@@ -67,22 +67,103 @@ CREATE TABLE repositories (
 ALTER TABLE repositories ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------
--- Issue trackers
+-- Ticket trackers (organization-scoped)
 -- ------------------------------------------------
-CREATE TABLE isstrackers (
+CREATE TABLE ticket_trackers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id UUID NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
-    adapter TEXT NOT NULL,
-    dashboard_id TEXT NOT NULL,
-    agent_assignee_value TEXT,
-    processable_statuses JSONB NOT NULL DEFAULT '[]',
-    enabled BOOLEAN NOT NULL DEFAULT false,
+    organization_id UUID NOT NULL REFERENCES organizations (id),
+    name TEXT NOT NULL,
+    alias TEXT NOT NULL,
+    integration TEXT NOT NULL CHECK (integration IN ('INTERNAL', 'JIRA', 'LINEAR', 'GITHUB')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (project_id, adapter, dashboard_id)
+    UNIQUE (organization_id, alias)
 );
 
-ALTER TABLE isstrackers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ticket_trackers ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------
+-- Tickets
+-- ------------------------------------------------
+CREATE TABLE tickets (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_tracker_id UUID NOT NULL REFERENCES ticket_trackers (id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'BACKLOG' CHECK (
+        status IN ('BACKLOG', 'TODO', 'DOING', 'REVIEWING', 'BLOCKED', 'DONE', 'CANCELLED')
+    ),
+    substatus TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 1,
+    creator_account_id UUID REFERENCES accounts (id),
+    due_date TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tickets_tracker ON tickets (ticket_tracker_id);
+CREATE INDEX idx_tickets_status ON tickets (ticket_tracker_id, status);
+
+ALTER TABLE tickets ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------
+-- Ticket labels
+-- ------------------------------------------------
+CREATE TABLE ticket_labels (
+    ticket_id UUID NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (ticket_id, label)
+);
+
+ALTER TABLE ticket_labels ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------
+-- Ticket relations
+-- ------------------------------------------------
+CREATE TABLE ticket_relations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    from_ticket_id UUID NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+    to_ticket_id UUID NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+    type TEXT NOT NULL CHECK (type IN ('CHILD_OF', 'BLOCKED_BY')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (from_ticket_id, to_ticket_id, type)
+);
+
+CREATE INDEX idx_ticket_relations_from ON ticket_relations (from_ticket_id);
+CREATE INDEX idx_ticket_relations_to ON ticket_relations (to_ticket_id);
+
+ALTER TABLE ticket_relations ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------
+-- Ticket threads
+-- ------------------------------------------------
+CREATE TABLE ticket_threads (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id UUID NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
+    type TEXT NOT NULL CHECK (type IN ('DISCUSSION', 'WORKLOG', 'REVIEW', 'SYSTEM', 'CHAT')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_ticket_threads_ticket ON ticket_threads (ticket_id);
+
+ALTER TABLE ticket_threads ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------
+-- Ticket thread messages
+-- ------------------------------------------------
+CREATE TABLE ticket_thread_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_thread_id UUID NOT NULL REFERENCES ticket_threads (id) ON DELETE CASCADE,
+    account_id UUID REFERENCES accounts (id),
+    author TEXT NOT NULL CHECK (author IN ('USER', 'AGENT', 'SYSTEM')),
+    message TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_ticket_thread_messages_thread ON ticket_thread_messages (ticket_thread_id);
+
+ALTER TABLE ticket_thread_messages ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------
 -- Directives
@@ -105,98 +186,11 @@ CREATE TABLE directives (
 ALTER TABLE directives ENABLE ROW LEVEL SECURITY;
 
 -- ------------------------------------------------
--- Issues (local mirror of external issues)
--- ------------------------------------------------
-CREATE TABLE issues (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    isstracker_id UUID NOT NULL REFERENCES isstrackers (id) ON DELETE CASCADE,
-    external_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL,
-    priority INTEGER NOT NULL DEFAULT 1,
-    assignee TEXT NOT NULL DEFAULT '',
-    due_date TIMESTAMPTZ,
-    labels JSONB NOT NULL DEFAULT '[]',
-    comments JSONB NOT NULL DEFAULT '[]',
-    external_updated_at TIMESTAMPTZ,
-    synced_at TIMESTAMPTZ NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (isstracker_id, external_id)
-);
-
-CREATE INDEX idx_issues_tracker ON issues (isstracker_id);
-CREATE INDEX idx_issues_status ON issues (isstracker_id, status);
-
-ALTER TABLE issues ENABLE ROW LEVEL SECURITY;
-
--- ------------------------------------------------
--- Issue tracker schemas
--- ------------------------------------------------
-CREATE TABLE isstracker_schemas (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    isstracker_id UUID NOT NULL REFERENCES isstrackers (id) ON DELETE CASCADE,
-    raw_schema JSONB NOT NULL,
-    discovered_at TIMESTAMPTZ NOT NULL,
-    UNIQUE (isstracker_id)
-);
-
-ALTER TABLE isstracker_schemas ENABLE ROW LEVEL SECURITY;
-
--- ------------------------------------------------
--- Issue tracker field mappings
--- ------------------------------------------------
-CREATE TABLE isstracker_field_mappings (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    isstracker_id UUID NOT NULL REFERENCES isstrackers (id) ON DELETE CASCADE,
-    internal_field TEXT NOT NULL CHECK (
-        internal_field IN (
-            'title', 'description', 'status', 'priority',
-            'due_date', 'assignee', 'comments', 'external_id'
-        )
-    ),
-    external_field_key TEXT NOT NULL,
-    external_field_path TEXT NOT NULL,
-    external_field_type TEXT NOT NULL CHECK (
-        external_field_type IN (
-            'string', 'number', 'date', 'datetime', 'boolean',
-            'enum', 'array', 'object', 'rich_text', 'people', 'url'
-        )
-    ),
-    transform JSONB,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (isstracker_id, internal_field)
-);
-
-CREATE INDEX idx_isstracker_field_mappings_tracker
-ON isstracker_field_mappings(isstracker_id);
-
-ALTER TABLE isstracker_field_mappings ENABLE ROW LEVEL SECURITY;
-
--- ------------------------------------------------
--- Issue tracker value mappings
--- ------------------------------------------------
-CREATE TABLE isstracker_value_mappings (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    field_mapping_id UUID NOT NULL REFERENCES isstracker_field_mappings (id) ON DELETE CASCADE,
-    external_value TEXT NOT NULL,
-    internal_value TEXT NOT NULL,
-    UNIQUE (field_mapping_id, external_value)
-);
-
-CREATE INDEX idx_isstracker_value_mappings_field
-ON isstracker_value_mappings (field_mapping_id);
-
-ALTER TABLE isstracker_value_mappings ENABLE ROW LEVEL SECURITY;
-
--- ------------------------------------------------
 -- Jobs
 -- ------------------------------------------------
 CREATE TABLE jobs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    issue_id UUID NOT NULL REFERENCES issues (id) ON DELETE CASCADE,
+    ticket_id UUID NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
     project_id UUID NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
     status TEXT NOT NULL DEFAULT 'pending',
     phase TEXT NOT NULL DEFAULT 'ingestion',
@@ -218,9 +212,9 @@ CREATE TABLE jobs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Only one active root job per issue (sub-jobs excluded).
-CREATE UNIQUE INDEX idx_jobs_active_issue
-ON jobs (issue_id)
+-- Only one active root job per ticket (sub-jobs excluded).
+CREATE UNIQUE INDEX idx_jobs_active_ticket
+ON jobs (ticket_id)
 WHERE status IN ('pending', 'running') AND parent_job_id IS NULL;
 
 CREATE INDEX idx_jobs_dequeue
@@ -228,7 +222,7 @@ ON jobs (status, priority DESC, created_at ASC)
 WHERE status = 'pending';
 
 CREATE INDEX idx_jobs_project ON jobs (project_id);
-CREATE INDEX idx_jobs_issue ON jobs (issue_id);
+CREATE INDEX idx_jobs_ticket ON jobs (ticket_id);
 CREATE INDEX idx_jobs_parent ON jobs (parent_job_id);
 
 ALTER TABLE jobs ENABLE ROW LEVEL SECURITY;
@@ -255,7 +249,7 @@ ALTER TABLE checkpoints ENABLE ROW LEVEL SECURITY;
 -- ------------------------------------------------
 CREATE TABLE worktrees (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    issue_id UUID NOT NULL,
+    ticket_id UUID NOT NULL,
     repository_id UUID NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
     path TEXT NOT NULL,
     branch_name TEXT NOT NULL,
@@ -263,10 +257,10 @@ CREATE TABLE worktrees (
     cleaned_up_at TIMESTAMPTZ
 );
 
-CREATE INDEX idx_worktrees_issue ON worktrees (issue_id);
+CREATE INDEX idx_worktrees_ticket ON worktrees (ticket_id);
 CREATE INDEX idx_worktrees_repository ON worktrees (repository_id);
 CREATE UNIQUE INDEX idx_worktrees_active
-ON worktrees (issue_id, repository_id)
+ON worktrees (ticket_id, repository_id)
 WHERE cleaned_up_at IS NULL;
 
 ALTER TABLE worktrees ENABLE ROW LEVEL SECURITY;

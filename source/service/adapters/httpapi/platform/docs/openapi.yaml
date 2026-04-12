@@ -1,12 +1,18 @@
 openapi: "3.1.0"
 info:
   title: Naoki Agents Platform API
-  version: 0.2.0
+  version: 0.3.1
+  license:
+    name: Proprietary
   description: |
     Authentication and project management API for Naoki Agents.
 
     All endpoints under `/v1/` (except auth signup, login, and refresh) require
     a Bearer token in the `Authorization` header.
+
+    Endpoints that operate on organization-scoped data (projects, ticket trackers,
+    tickets, threads, etc.) also require the `X-Organization-Id` header with the
+    target organization UUID.
 
     All request/response bodies are `application/json`.
     The maximum request body size is **1 MiB**.
@@ -24,10 +30,20 @@ tags:
     description: Project CRUD
   - name: Repositories
     description: Manage repositories within a project
-  - name: Issue Trackers
-    description: Manage issue trackers within a project
   - name: Directives
     description: Manage directives within a project
+  - name: Trackers
+    description: Ticket trackers for a project
+  - name: Tickets
+    description: Tickets and transitions
+  - name: Labels
+    description: Ticket labels
+  - name: Relations
+    description: Ticket relations
+  - name: Threads
+    description: Ticket discussion threads
+  - name: Messages
+    description: Messages within a thread
 
 paths:
   # ── Health ──────────────────────────────────────────────────────────
@@ -36,6 +52,7 @@ paths:
       operationId: healthCheck
       summary: Health check
       tags: [Health]
+      security: []
       responses:
         "200":
           description: Service is healthy.
@@ -54,6 +71,7 @@ paths:
       operationId: signup
       summary: Create a new account
       tags: [Auth]
+      security: []
       requestBody:
         required: true
         content:
@@ -75,6 +93,7 @@ paths:
       operationId: login
       summary: Authenticate with email and password
       tags: [Auth]
+      security: []
       requestBody:
         required: true
         content:
@@ -98,6 +117,7 @@ paths:
       operationId: refreshToken
       summary: Refresh an access token
       tags: [Auth]
+      security: []
       requestBody:
         required: true
         content:
@@ -139,6 +159,8 @@ paths:
       tags: [Projects]
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
       requestBody:
         required: true
         content:
@@ -156,35 +178,38 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-
-  /v1/projects/list:
-    post:
+    get:
       operationId: listProjects
-      summary: List all projects for the authenticated account
+      summary: List projects for the organization
       tags: [Projects]
       security:
         - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Project list.
+          description: Paginated project list.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ListProjectsResponse"
+                $ref: "#/components/schemas/ChunkProjectSummary"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /v1/projects/{name}:
-    post:
+  /v1/projects/{projectId}:
+    get:
       operationId: getProject
-      summary: Get a project by name
+      summary: Get a project by ID
       tags: [Projects]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
       responses:
         "200":
           description: Project details.
@@ -196,16 +221,15 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{name}/delete:
-    post:
+    delete:
       operationId: deleteProject
       summary: Delete a project
       tags: [Projects]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
       responses:
         "204":
           description: Project deleted.
@@ -215,7 +239,7 @@ paths:
           $ref: "#/components/responses/NotFound"
 
   # ── Repositories ────────────────────────────────────────────────────
-  /v1/projects/{name}/repositories:
+  /v1/projects/{projectId}/repositories:
     post:
       operationId: addRepositories
       summary: Add repositories to a project
@@ -225,7 +249,8 @@ paths:
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
       requestBody:
         required: true
         content:
@@ -243,37 +268,37 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-
-  /v1/projects/{name}/repositories/list:
-    post:
+    get:
       operationId: listRepositories
       summary: List repositories in a project
       tags: [Repositories]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Repository list.
+          description: Paginated repository list.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RepositoriesResponse"
+                $ref: "#/components/schemas/ChunkRepository"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{name}/repositories/remove:
-    post:
+    delete:
       operationId: removeRepositories
       summary: Remove repositories from a project
       tags: [Repositories]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
       requestBody:
         required: true
         content:
@@ -288,82 +313,8 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
-  # ── Issue Trackers ──────────────────────────────────────────────────
-  /v1/projects/{name}/isstrackers:
-    post:
-      operationId: addIssTrackers
-      summary: Add issue trackers to a project
-      description: |
-        Each `ref` uses the format `adapter@dashboardId` (e.g. `linear@PROJECT-123`).
-      tags: [Issue Trackers]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ProjectName"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AddIssTrackersRequest"
-      responses:
-        "200":
-          description: Issue trackers after the addition.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IssTrackersResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /v1/projects/{name}/isstrackers/list:
-    post:
-      operationId: listIssTrackers
-      summary: List issue trackers in a project
-      tags: [Issue Trackers]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ProjectName"
-      responses:
-        "200":
-          description: Issue tracker list.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IssTrackersResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{name}/isstrackers/remove:
-    post:
-      operationId: removeIssTrackers
-      summary: Remove issue trackers from a project
-      tags: [Issue Trackers]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/ProjectName"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RemoveIssTrackersRequest"
-      responses:
-        "204":
-          description: Issue trackers removed.
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
   # ── Directives ──────────────────────────────────────────────────────
-  /v1/projects/{name}/directives:
+  /v1/projects/{projectId}/directives:
     post:
       operationId: addDirectives
       summary: Add directives to a project
@@ -374,7 +325,8 @@ paths:
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
       requestBody:
         required: true
         content:
@@ -392,54 +344,500 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-
-  /v1/projects/{name}/directives/list:
-    post:
+    get:
       operationId: listDirectives
       summary: List directives in a project
       description: |
-        Optionally filter by `kind` (case-insensitive).
+        Optionally filter by `kind` query parameter (case-insensitive; stored upper-cased).
       tags: [Directives]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ListDirectivesRequest"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by directive kind.
+          example: STYLE
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Directive list.
+          description: Paginated directive list.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DirectivesResponse"
+                $ref: "#/components/schemas/ChunkDirective"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /v1/projects/{name}/directives/remove:
-    post:
-      operationId: removeDirectives
-      summary: Remove directives from a project
+  /v1/projects/{projectId}/directives/{directiveId}:
+    delete:
+      operationId: removeDirective
+      summary: Remove a directive by ID
       tags: [Directives]
       security:
         - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/ProjectName"
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/DirectiveId"
+      responses:
+        "204":
+          description: Directive removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Ticket trackers ─────────────────────────────────────────────────
+  /v1/projects/{projectId}/ticket-trackers:
+    get:
+      operationId: listTrackers
+      summary: List ticket trackers for a project
+      tags: [Trackers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated tracker list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkTracker"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/ticket-trackers/{ticketTrackerId}:
+    get:
+      operationId: getTracker
+      summary: Get a ticket tracker by ID
+      tags: [Trackers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketTrackerId"
+      responses:
+        "200":
+          description: Tracker details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tracker"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: deleteTracker
+      summary: Delete a ticket tracker
+      tags: [Trackers]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketTrackerId"
+      responses:
+        "204":
+          description: Tracker deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Tickets (under tracker) ─────────────────────────────────────────
+  /v1/ticket-trackers/{ticketTrackerId}/tickets:
+    post:
+      operationId: createTicket
+      summary: Create a ticket in a tracker
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketTrackerId"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/RemoveDirectivesRequest"
+              $ref: "#/components/schemas/CreateTicketRequest"
+      responses:
+        "201":
+          description: Ticket created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: listTickets
+      summary: List tickets in a tracker
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketTrackerId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated ticket list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkTicketSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Tickets (flat) ──────────────────────────────────────────────────
+  /v1/tickets/{ticketId}:
+    get:
+      operationId: getTicket
+      summary: Get a ticket by ID
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Ticket details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      operationId: updateTicket
+      summary: Update a ticket
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTicketRequest"
+      responses:
+        "200":
+          description: Updated ticket summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: deleteTicket
+      summary: Delete a ticket
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
       responses:
         "204":
-          description: Directives removed.
+          description: Ticket deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/tickets/{ticketId}/transition:
+    post:
+      operationId: transitionTicket
+      summary: Transition a ticket to a new status
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransitionRequest"
+      responses:
+        "200":
+          description: Ticket after transition.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Labels ──────────────────────────────────────────────────────────
+  /v1/tickets/{ticketId}/labels:
+    post:
+      operationId: addLabel
+      summary: Add a label to a ticket
+      tags: [Labels]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddLabelRequest"
+      responses:
+        "204":
+          description: Label added.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: listLabels
+      summary: List labels on a ticket
+      tags: [Labels]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated labels.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkLabel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: removeLabel
+      summary: Remove a label from a ticket
+      tags: [Labels]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemoveLabelRequest"
+      responses:
+        "204":
+          description: Label removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Relations ───────────────────────────────────────────────────────
+  /v1/tickets/{ticketId}/relations:
+    post:
+      operationId: addRelation
+      summary: Add a relation from this ticket to another
+      tags: [Relations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddRelationRequest"
+      responses:
+        "201":
+          description: Relation created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: listRelations
+      summary: List relations for a ticket
+      tags: [Relations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated relations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkRelation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/tickets/{ticketId}/relations/{relationId}:
+    delete:
+      operationId: removeRelation
+      summary: Remove a relation by ID
+      tags: [Relations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/RelationId"
+      responses:
+        "204":
+          description: Relation removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Threads ─────────────────────────────────────────────────────────
+  /v1/tickets/{ticketId}/threads:
+    post:
+      operationId: createThread
+      summary: Create a thread on a ticket
+      tags: [Threads]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateThreadRequest"
+      responses:
+        "201":
+          description: Thread created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: listThreads
+      summary: List threads on a ticket
+      tags: [Threads]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated threads.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkThread"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── Messages ────────────────────────────────────────────────────────
+  /v1/threads/{threadId}/messages:
+    post:
+      operationId: createMessage
+      summary: Post a message to a thread
+      tags: [Messages]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMessageRequest"
+      responses:
+        "201":
+          description: Message created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: listMessages
+      summary: List messages in a thread
+      tags: [Messages]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkMessage"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -453,14 +851,83 @@ components:
       bearerFormat: JWT
 
   parameters:
-    ProjectName:
-      name: name
+    XOrganizationId:
+      name: X-Organization-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Organization that scopes the request.
+
+    ProjectId:
+      name: projectId
       in: path
       required: true
       schema:
         type: string
-      description: Project name.
-      example: my-project
+      description: Project identifier.
+
+    TicketTrackerId:
+      name: ticketTrackerId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Ticket tracker identifier.
+
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Ticket identifier.
+
+    DirectiveId:
+      name: directiveId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Directive identifier.
+
+    RelationId:
+      name: relationId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Relation identifier.
+
+    ThreadId:
+      name: threadId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Thread identifier.
+
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+      description: Pagination offset (default 0).
+
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 20
+      description: Page size (default 20, max 1000).
 
   responses:
     BadRequest:
@@ -489,6 +956,120 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
 
   schemas:
+    # ── Pagination (Chunk) ────────────────────────────────────────────
+    ChunkMeta:
+      type: object
+      required: [offset, limit, total]
+      properties:
+        offset:
+          type: integer
+          minimum: 0
+        limit:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+
+    ChunkProjectSummary:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/ProjectSummary"
+
+    ChunkRepository:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Repository"
+
+    ChunkDirective:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Directive"
+
+    ChunkTracker:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Tracker"
+
+    ChunkTicketSummary:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/TicketSummary"
+
+    ChunkLabel:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Label"
+
+    ChunkRelation:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Relation"
+
+    ChunkThread:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Thread"
+
+    ChunkMessage:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Message"
+
     # ── Auth ────────────────────────────────────────────────────────
     SignupRequest:
       type: object
@@ -543,6 +1124,7 @@ components:
 
     User:
       type: object
+      required: [id]
       properties:
         id:
           type: string
@@ -550,7 +1132,7 @@ components:
           example: 550e8400-e29b-41d4-a716-446655440000
         email:
           type: string
-          format: email
+          description: Account email; currently always an empty string in session responses.
           example: user@example.com
 
     # ── Projects ────────────────────────────────────────────────────
@@ -568,6 +1150,7 @@ components:
 
     CreateProjectResponse:
       type: object
+      required: [name, baseBranch, trackerAlias]
       properties:
         name:
           type: string
@@ -575,9 +1158,13 @@ components:
         baseBranch:
           type: string
           example: main
+        trackerAlias:
+          type: string
+          description: Alias of the default ticket tracker created with the project.
 
     ProjectSummary:
       type: object
+      required: [name, repositories]
       properties:
         name:
           type: string
@@ -586,21 +1173,10 @@ components:
           type: integer
           description: Number of repositories.
           example: 2
-        isstrackers:
-          type: integer
-          description: Number of issue trackers.
-          example: 1
-
-    ListProjectsResponse:
-      type: object
-      properties:
-        projects:
-          type: array
-          items:
-            $ref: "#/components/schemas/ProjectSummary"
 
     GetProjectResponse:
       type: object
+      required: [name, baseBranch, repositories, directives]
       properties:
         name:
           type: string
@@ -612,10 +1188,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Repository"
-        isstrackers:
-          type: array
-          items:
-            $ref: "#/components/schemas/IssTracker"
         directives:
           type: array
           items:
@@ -651,6 +1223,7 @@ components:
 
     Repository:
       type: object
+      required: [localPath, remote]
       properties:
         localPath:
           type: string
@@ -661,60 +1234,12 @@ components:
 
     RepositoriesResponse:
       type: object
+      required: [repositories]
       properties:
         repositories:
           type: array
           items:
             $ref: "#/components/schemas/Repository"
-
-    # ── Issue Trackers ──────────────────────────────────────────────
-    TrackerRef:
-      type: object
-      required: [ref]
-      properties:
-        ref:
-          type: string
-          description: "Format: `adapter@dashboardId`."
-          example: linear@PROJECT-123
-
-    AddIssTrackersRequest:
-      type: object
-      required: [isstrackers]
-      properties:
-        isstrackers:
-          type: array
-          items:
-            $ref: "#/components/schemas/TrackerRef"
-
-    RemoveIssTrackersRequest:
-      type: object
-      required: [isstrackers]
-      properties:
-        isstrackers:
-          type: array
-          items:
-            $ref: "#/components/schemas/TrackerRef"
-
-    IssTracker:
-      type: object
-      properties:
-        adapter:
-          type: string
-          example: linear
-        dashboardId:
-          type: string
-          example: PROJECT-123
-        enabled:
-          type: boolean
-          example: true
-
-    IssTrackersResponse:
-      type: object
-      properties:
-        isstrackers:
-          type: array
-          items:
-            $ref: "#/components/schemas/IssTracker"
 
     # ── Directives ──────────────────────────────────────────────────
     DirectiveRef:
@@ -738,25 +1263,9 @@ components:
           items:
             $ref: "#/components/schemas/DirectiveRef"
 
-    RemoveDirectivesRequest:
-      type: object
-      required: [directives]
-      properties:
-        directives:
-          type: array
-          items:
-            $ref: "#/components/schemas/DirectiveRef"
-
-    ListDirectivesRequest:
-      type: object
-      properties:
-        kind:
-          type: string
-          description: Optional filter by directive kind.
-          example: STYLE
-
     Directive:
       type: object
+      required: [kind, name, content]
       properties:
         kind:
           type: string
@@ -770,15 +1279,232 @@ components:
 
     DirectivesResponse:
       type: object
+      required: [directives]
       properties:
         directives:
           type: array
           items:
             $ref: "#/components/schemas/Directive"
 
+    # ── Trackers & tickets ──────────────────────────────────────────
+    Tracker:
+      type: object
+      required: [id, name, alias, integration]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        alias:
+          type: string
+        integration:
+          type: string
+
+    ComplexityTier:
+      type: string
+      enum: [TRIVIAL, SMALL, MEDIUM, LARGE, XLARGE]
+      description: Coarse size estimate (AI / internal; read-only in API responses).
+
+    TicketSummary:
+      type: object
+      required: [id, name, status, priority]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [BACKLOG, TODO, DOING, REVIEWING, BLOCKED, DONE, CANCELLED]
+        priority:
+          type: integer
+        confidence:
+          readOnly: true
+          description: Set by AI / internal jobs; omitted when unset.
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: "null"
+        complexity:
+          readOnly: true
+          description: Set by AI / internal jobs; omitted when unset.
+          oneOf:
+            - $ref: "#/components/schemas/ComplexityTier"
+            - type: "null"
+
+    Ticket:
+      type: object
+      required: [id, name, description, status, priority, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [BACKLOG, TODO, DOING, REVIEWING, BLOCKED, DONE, CANCELLED]
+        priority:
+          type: integer
+        confidence:
+          readOnly: true
+          description: Set by AI / internal jobs; omitted when unset.
+          oneOf:
+            - type: integer
+              minimum: 0
+              maximum: 100
+            - type: "null"
+        complexity:
+          readOnly: true
+          description: Set by AI / internal jobs; omitted when unset.
+          oneOf:
+            - $ref: "#/components/schemas/ComplexityTier"
+            - type: "null"
+        dueDate:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateTicketRequest:
+      type: object
+      description: >
+        Does not accept confidence or complexity; those are set by AI / internal jobs and read
+        only on ticket responses.
+      required: [name, description]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        priority:
+          oneOf:
+            - type: integer
+            - type: "null"
+
+    UpdateTicketRequest:
+      type: object
+      description: >
+        Does not accept confidence or complexity; those are read-only in responses.
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        priority:
+          oneOf:
+            - type: integer
+            - type: "null"
+
+    TransitionRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [BACKLOG, TODO, DOING, REVIEWING, BLOCKED, DONE, CANCELLED]
+
+    # ── Labels & relations ────────────────────────────────────────
+    AddLabelRequest:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+
+    RemoveLabelRequest:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+
+    Label:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+
+    AddRelationRequest:
+      type: object
+      required: [toTicketId, type]
+      properties:
+        toTicketId:
+          type: string
+        type:
+          type: string
+
+    Relation:
+      type: object
+      required: [id, fromTicketId, toTicketId, type]
+      properties:
+        id:
+          type: string
+        fromTicketId:
+          type: string
+        toTicketId:
+          type: string
+        type:
+          type: string
+
+    # ── Threads & messages ────────────────────────────────────────
+    CreateThreadRequest:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+
+    Thread:
+      type: object
+      required: [id, type]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+
+    CreateMessageRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+
+    Message:
+      type: object
+      required: [id, author, message, createdAt]
+      properties:
+        id:
+          type: string
+        author:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    IDResponse:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+
     # ── Shared ──────────────────────────────────────────────────────
     ErrorResponse:
       type: object
+      required: [error]
       properties:
         error:
           type: string

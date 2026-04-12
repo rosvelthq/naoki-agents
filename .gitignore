@@ -12,7 +12,7 @@
 # Go binaries (no extension on Unix)
 externals
 src/presentation/naoki/naoki
-source/service/presentation/api/api
+source/service/presentation/service/service
 src/presentation/api/api
 
 # Test binary, built with `go test -c`

@@ -1,3 +1,0 @@
-package output
-
-// TODO: implement

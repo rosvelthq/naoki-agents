@@ -1,0 +1,52 @@
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"naokiagents/service/core/domain/ticket"
+)
+
+func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error) {
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
+		`SELECT id, ticket_tracker_id, status, substatus, name, description, priority,
+			confidence, complexity,
+			creator_account_id, due_date, created_at, updated_at,
+			count(*) OVER() AS total
+		 FROM tickets
+		 WHERE ticket_tracker_id = $1
+		 ORDER BY created_at DESC, id
+		 OFFSET $2 LIMIT NULLIF($3, 0)`,
+		ticketTrackerID, offset, limit,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query tickets: %w", err)
+	}
+	defer rows.Close()
+
+	var items []ticket.Ticket
+	var total int
+	for rows.Next() {
+		var (
+			rowID, trackerID, status, substatus, name, description string
+			priority                                               int
+			confidence                                             sql.NullInt64
+			complexity                                             sql.NullString
+			creator                                                sql.NullString
+			due                                                    sql.NullTime
+			createdAt, updatedAt                                   time.Time
+		)
+		if err := rows.Scan(
+			&rowID, &trackerID, &status, &substatus, &name, &description, &priority,
+			&confidence, &complexity,
+			&creator, &due, &createdAt, &updatedAt, &total,
+		); err != nil {
+			return nil, 0, fmt.Errorf("scan ticket: %w", err)
+		}
+		t := ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, complexity, creator, due, createdAt, updatedAt)
+		items = append(items, *t)
+	}
+	return items, total, rows.Err()
+}

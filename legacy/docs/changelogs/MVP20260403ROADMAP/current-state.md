@@ -22,7 +22,7 @@
 | `adapters/httpapi/platform/` | Routes, auth middleware, all handlers |
 | `adapters/repositories/*/postgresql/` | All SQL implementations (accounts, orgs, projects) |
 | `adapters/authprovider/supabase/` | Full Supabase auth + JWKS + JWT |
-| `presentation/api/` | main.go + bootstrap.go with full DI |
+| `presentation/service/` | main.go + internal/bootstrap with full DI |
 | `infrastructure/postgresql/` | pgclient with context-aware transactions |
 
 ### Stubbed (TODO only)

@@ -8,7 +8,7 @@ import (
 )
 
 func (h *Handler) RemoveRepositories(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	projectID := r.PathValue("projectId")
 	var req RemoveRepositoriesRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -21,9 +21,9 @@ func (h *Handler) RemoveRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err := h.removeRepos.Execute(r.Context(), removerepositories.Command{
-		AccountID:   h.accountID(r),
-		ProjectName: name,
-		Refs:        refs,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
+		Refs:           refs,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

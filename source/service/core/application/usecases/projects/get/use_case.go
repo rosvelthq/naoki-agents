@@ -8,45 +8,30 @@ import (
 )
 
 type UseCase struct {
-	orgs     output.OrganizationRepository
 	projects output.ProjectRepository
 }
 
 func NewUseCase(
-	orgs output.OrganizationRepository,
 	projects output.ProjectRepository,
 ) *UseCase {
-	return &UseCase{orgs: orgs, projects: projects}
+	return &UseCase{projects: projects}
 }
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
-	org, err := h.orgs.GetByAccountID(ctx, cmd.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("get organization: %w", err)
-	}
-	if org == nil {
-		return nil, fmt.Errorf("organization not found")
-	}
-
-	p, err := h.projects.GetByName(ctx, org.ID, cmd.Name)
+	p, err := h.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("project not found: %s", cmd.Name)
+		return nil, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
-	repos, err := h.projects.ListRepositories(ctx, p.ID)
+	repos, _, err := h.projects.ListRepositories(ctx, p.ID, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("list repositories: %w", err)
 	}
 
-	trackers, err := h.projects.ListIssTrackers(ctx, p.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list issue trackers: %w", err)
-	}
-
-	directives, err := h.projects.ListDirectives(ctx, p.ID, nil)
+	directives, _, err := h.projects.ListDirectives(ctx, p.ID, nil, 0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("list directives: %w", err)
 	}
@@ -56,15 +41,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		repoItems[i] = RepoItem{
 			LocalPath: r.LocalPath,
 			Remote:    r.Remote,
-		}
-	}
-
-	trackerItems := make([]TrackerItem, len(trackers))
-	for i, t := range trackers {
-		trackerItems[i] = TrackerItem{
-			Adapter:     t.Adapter,
-			DashboardID: t.DashboardID,
-			Enabled:     t.Enabled,
 		}
 	}
 
@@ -81,7 +57,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		Name:         p.Name,
 		BaseBranch:   p.BaseBranch,
 		Repositories: repoItems,
-		IssTrackers:  trackerItems,
 		Directives:   directiveItems,
 	}, nil
 }

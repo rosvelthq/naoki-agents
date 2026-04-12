@@ -1,85 +1,23 @@
 # Platform API
 
-HTTP API for authentication and project management.
+HTTP API for authentication, projects, trackers, tickets, and related resources.
 
-**Base URL:** `http://localhost:8080` (default)
+**Human-readable documentation** (integration tests, route coverage) lives under **[`docs/source/service/presentation/service/`](../../../../../../docs/source/service/presentation/service/README.md)** in the repository root — not only this folder.
 
-## Authentication
+| In-repo artifact | Purpose |
+|------------------|---------|
+| [`routes.go`](../routes.go) | **Source of truth** for registered method + path |
+| [`openapi.yaml`](./openapi.yaml) | OpenAPI 3.1 schema (colocated with handlers) |
+| [`source/service/presentation/service/e2e/`](../../../../presentation/service/e2e/README.md) | Integration tests (`//go:build integration`) |
 
-All `/v1/` endpoints except signup, login, and refresh require a Bearer token:
+## Conventions
 
-```
-Authorization: Bearer <access-token>
-```
-
-Tokens are returned by signup, login, and refresh. Use the refresh endpoint to
-obtain a new access token before the current one expires.
-
-## Endpoints
-
-### Health
-
-| Method | Path       | Auth | Description   |
-|--------|------------|------|---------------|
-| GET    | `/healthz` | No   | Health check  |
-
-### Auth
-
-| Method | Path               | Auth | Description              |
-|--------|--------------------|------|--------------------------|
-| POST   | `/v1/auth/signup`  | No   | Create a new account     |
-| POST   | `/v1/auth/login`   | No   | Log in with credentials  |
-| POST   | `/v1/auth/refresh` | No   | Refresh an access token  |
-| POST   | `/v1/auth/logout`  | Yes  | Revoke current token     |
-
-### Projects
-
-| Method | Path                          | Auth | Description       |
-|--------|-------------------------------|------|-------------------|
-| POST   | `/v1/projects`                | Yes  | Create a project  |
-| POST   | `/v1/projects/list`           | Yes  | List all projects |
-| POST   | `/v1/projects/{name}`         | Yes  | Get a project     |
-| POST   | `/v1/projects/{name}/delete`  | Yes  | Delete a project  |
-
-### Repositories
-
-| Method | Path                                        | Auth | Description          |
-|--------|---------------------------------------------|------|----------------------|
-| POST   | `/v1/projects/{name}/repositories`          | Yes  | Add repositories     |
-| POST   | `/v1/projects/{name}/repositories/list`     | Yes  | List repositories    |
-| POST   | `/v1/projects/{name}/repositories/remove`   | Yes  | Remove repositories  |
-
-### Issue Trackers
-
-| Method | Path                                       | Auth | Description           |
-|--------|---------------------------------------------|------|-----------------------|
-| POST   | `/v1/projects/{name}/isstrackers`           | Yes  | Add issue trackers    |
-| POST   | `/v1/projects/{name}/isstrackers/list`      | Yes  | List issue trackers   |
-| POST   | `/v1/projects/{name}/isstrackers/remove`    | Yes  | Remove issue trackers |
-
-### Directives
-
-| Method | Path                                      | Auth | Description         |
-|--------|-------------------------------------------|------|---------------------|
-| POST   | `/v1/projects/{name}/directives`          | Yes  | Add directives      |
-| POST   | `/v1/projects/{name}/directives/list`     | Yes  | List directives     |
-| POST   | `/v1/projects/{name}/directives/remove`   | Yes  | Remove directives   |
-
-## Request/response conventions
-
-- All bodies are `application/json`.
-- Max request body: **1 MiB**.
-- Unknown JSON fields are rejected (400).
-- Errors return `{ "error": "message" }`.
-
-## Reference formats
-
-| Resource       | Format                | Example                            |
-|----------------|-----------------------|------------------------------------|
-| Repository ref | local path or URL     | `/home/user/repo`, `git@github.com:org/repo.git` |
-| Tracker ref    | `adapter@dashboardId` | `linear@PROJECT-123`               |
-| Directive ref  | `kind:name`           | `STYLE:go-conventions`             |
+- Org-scoped routes require `X-Organization-Id` (see `routes.go` and middleware).
+- Protected routes require `Authorization: Bearer <access-token>` (except public auth endpoints).
+- Request bodies are `application/json`; max body size **1 MiB** (see `httputil`).
+- Unknown JSON fields are rejected (**400**).
+- Errors use `{ "error": "message" }`.
 
 ## Full specification
 
-See [openapi.yaml](./openapi.yaml) for the complete OpenAPI 3.1 schema.
+See [`openapi.yaml`](./openapi.yaml). A historical copy also exists at `legacy/src/presentation/api/docs/openapi.yaml`; prefer this tree’s `openapi.yaml` when working on `source/service`.

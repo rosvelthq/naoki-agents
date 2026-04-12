@@ -7,28 +7,30 @@ import (
 	"naokiagents/service/core/domain/project"
 )
 
-func (r *Repository) List(ctx context.Context, organizationID string) ([]project.Summary, error) {
+func (r *Repository) List(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT p.name,
 		        (SELECT count(*) FROM repositories WHERE project_id = p.id),
-		        (SELECT count(*) FROM isstrackers WHERE project_id = p.id)
+		        count(*) OVER() AS total
 		 FROM projects p
 		 WHERE p.organization_id = $1
-		 ORDER BY p.name`,
-		organizationID,
+		 ORDER BY p.name
+		 OFFSET $2 LIMIT NULLIF($3, 0)`,
+		organizationID, offset, limit,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("query projects: %w", err)
+		return nil, 0, fmt.Errorf("query projects: %w", err)
 	}
 	defer rows.Close()
 
 	var items []project.Summary
+	var total int
 	for rows.Next() {
 		var s project.Summary
-		if err := rows.Scan(&s.Name, &s.Repositories, &s.IssTrackers); err != nil {
-			return nil, fmt.Errorf("scan project: %w", err)
+		if err := rows.Scan(&s.Name, &s.Repositories, &total); err != nil {
+			return nil, 0, fmt.Errorf("scan project: %w", err)
 		}
 		items = append(items, s)
 	}
-	return items, rows.Err()
+	return items, total, rows.Err()
 }

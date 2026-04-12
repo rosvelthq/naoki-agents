@@ -1,0 +1,55 @@
+package create
+
+import (
+	"context"
+	"fmt"
+
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
+)
+
+type UseCase struct {
+	trackers output.TicketTrackerRepository
+	tickets  output.TicketRepository
+}
+
+func NewUseCase(
+	trackers output.TicketTrackerRepository,
+	tickets output.TicketRepository,
+) *UseCase {
+	return &UseCase{trackers: trackers, tickets: tickets}
+}
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+	tracker, err := h.trackers.GetByID(ctx, cmd.TrackerID)
+	if err != nil {
+		return nil, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil || tracker.OrganizationID != cmd.OrganizationID {
+		return nil, fmt.Errorf("tracker not found: %s", cmd.TrackerID)
+	}
+
+	t, err := ticket.NewTicket(tracker.ID, cmd.Name, cmd.Description)
+	if err != nil {
+		return nil, fmt.Errorf("new ticket: %w", err)
+	}
+	t.CreatorAccountID = &cmd.AccountID
+	if cmd.Priority != nil {
+		t.Priority = *cmd.Priority
+	}
+
+	id, err := h.tickets.Create(ctx, *t)
+	if err != nil {
+		return nil, fmt.Errorf("create ticket: %w", err)
+	}
+
+	return &Response{
+		ID:          id,
+		Name:        t.Name,
+		Description: t.Description,
+		Status:      string(t.Status),
+		Priority:    t.Priority,
+		Confidence:  t.Confidence,
+		Complexity:  t.Complexity,
+	}, nil
+}

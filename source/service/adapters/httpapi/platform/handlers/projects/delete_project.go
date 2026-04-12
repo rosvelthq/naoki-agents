@@ -8,10 +8,10 @@ import (
 )
 
 func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	projectID := r.PathValue("projectId")
 	_, err := h.deleteProject.Execute(r.Context(), deleteproject.Command{
-		AccountID: h.accountID(r),
-		Name:      name,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())

@@ -1,0 +1,63 @@
+//go:build integration
+
+package integration
+
+import (
+	"fmt"
+	"net/http"
+	"sync"
+	"testing"
+
+	"naokiagents/service/adapters/httpapi/platform"
+	"naokiagents/service/presentation/service/internal/bootstrap"
+)
+
+var (
+	deps     *bootstrap.Dependencies
+	depsErr  error
+	depsOnce sync.Once
+)
+
+// Dependencies returns the shared bootstrapped app (one per test process).
+func Dependencies(t *testing.T) *bootstrap.Dependencies {
+	t.Helper()
+	depsOnce.Do(func() {
+		cfg := bootstrap.LoadConfig()
+		if cfg.PublishableKey == "" {
+			depsErr = fmt.Errorf("SUPABASE_PUBLISHABLE_KEY is required for integration tests")
+			return
+		}
+		deps, depsErr = bootstrap.Bootstrap(cfg)
+	})
+	if depsErr != nil {
+		t.Fatalf("bootstrap: %v", depsErr)
+	}
+	return deps
+}
+
+// Mux builds the same HTTP mux as production (platform.RegisterRoutes).
+func Mux(t *testing.T) http.Handler {
+	t.Helper()
+	d := Dependencies(t)
+	mux := http.NewServeMux()
+
+	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Register, d.Login)
+	projectsHandler := platform.NewProjectsHandler(
+		d.CreateProject, d.ListProjects, d.GetProject, d.DeleteProject,
+		d.AddRepos, d.ListRepos, d.RemoveRepos,
+		d.AddDirectives, d.ListDirectives, d.RemoveDirective,
+	)
+	ticketsHandler := platform.NewTicketsHandler(
+		d.ListTrackers, d.GetTracker, d.DeleteTracker,
+		d.CreateTicket, d.GetTicket, d.ListTickets, d.UpdateTicket, d.DeleteTicket, d.TransitionTicket,
+		d.AddLabel, d.RemoveLabel, d.ListLabels,
+		d.AddRelation, d.RemoveRelation, d.ListRelations,
+		d.CreateThread, d.ListThreads,
+		d.CreateMessage, d.ListMessages,
+	)
+	authMw := platform.AuthMiddleware(d.AuthProvider)
+	orgMw := platform.OrganizationMiddleware(d.Organizations)
+
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, authMw, orgMw)
+	return mux
+}

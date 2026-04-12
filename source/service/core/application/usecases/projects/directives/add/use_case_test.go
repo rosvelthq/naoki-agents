@@ -7,30 +7,21 @@ import (
 
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	"naokiagents/service/core/application/usecases/testutil"
-	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 )
 
-func orgFound() *testutil.MockOrganizationRepository {
-	return &testutil.MockOrganizationRepository{
-		GetByAccountIDFn: func(_ context.Context, _ string) (*organization.Organization, error) {
-			return &organization.Organization{ID: "org-1"}, nil
-		},
-	}
-}
-
 func TestExecute_HappyPath(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return &project.Project{ID: "p-1"}, nil
 		},
 		UpsertDirectivesFn: func(_ context.Context, _ []project.Directive) error { return nil },
 	}
-	uc := adddirectives.NewUseCase(orgFound(), projects)
+	uc := adddirectives.NewUseCase(projects)
 
 	resp, err := uc.Execute(context.Background(), adddirectives.Command{
-		AccountID:   "a-1",
-		ProjectName: "my-project",
+		OrganizationID: "org-1",
+		ProjectID:      "p-1",
 		Directives: []adddirectives.DirectiveRef{
 			{Kind: project.DirectiveCommand, Name: "build", Content: "make build"},
 		},
@@ -49,50 +40,16 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 }
 
-func TestExecute_OrgLookupError(t *testing.T) {
-	orgs := &testutil.MockOrganizationRepository{
-		GetByAccountIDFn: func(_ context.Context, _ string) (*organization.Organization, error) {
-			return nil, errors.New("db connection lost")
-		},
-	}
-	uc := adddirectives.NewUseCase(orgs, &testutil.MockProjectRepository{})
-
-	_, err := uc.Execute(context.Background(), adddirectives.Command{
-		AccountID: "a-1", ProjectName: "my-project",
-		Directives: []adddirectives.DirectiveRef{{Kind: project.DirectiveCommand, Name: "build", Content: "x"}},
-	})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestExecute_OrgNotFound(t *testing.T) {
-	orgs := &testutil.MockOrganizationRepository{
-		GetByAccountIDFn: func(_ context.Context, _ string) (*organization.Organization, error) {
-			return nil, nil
-		},
-	}
-	uc := adddirectives.NewUseCase(orgs, &testutil.MockProjectRepository{})
-
-	_, err := uc.Execute(context.Background(), adddirectives.Command{
-		AccountID: "a-1", ProjectName: "my-project",
-		Directives: []adddirectives.DirectiveRef{{Kind: project.DirectiveCommand, Name: "build", Content: "x"}},
-	})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestExecute_GetByNameError(t *testing.T) {
+func TestExecute_GetByIDError(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return nil, errors.New("db error")
 		},
 	}
-	uc := adddirectives.NewUseCase(orgFound(), projects)
+	uc := adddirectives.NewUseCase(projects)
 
 	_, err := uc.Execute(context.Background(), adddirectives.Command{
-		AccountID: "a-1", ProjectName: "my-project",
+		OrganizationID: "org-1", ProjectID: "p-1",
 		Directives: []adddirectives.DirectiveRef{{Kind: project.DirectiveCommand, Name: "build", Content: "x"}},
 	})
 	if err == nil {
@@ -102,14 +59,14 @@ func TestExecute_GetByNameError(t *testing.T) {
 
 func TestExecute_ProjectNotFound(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return nil, nil
 		},
 	}
-	uc := adddirectives.NewUseCase(orgFound(), projects)
+	uc := adddirectives.NewUseCase(projects)
 
 	_, err := uc.Execute(context.Background(), adddirectives.Command{
-		AccountID: "a-1", ProjectName: "missing",
+		OrganizationID: "org-1", ProjectID: "missing",
 		Directives: []adddirectives.DirectiveRef{{Kind: project.DirectiveCommand, Name: "build", Content: "x"}},
 	})
 	if err == nil {
@@ -119,17 +76,17 @@ func TestExecute_ProjectNotFound(t *testing.T) {
 
 func TestExecute_UpsertFails(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByNameFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return &project.Project{ID: "p-1"}, nil
 		},
 		UpsertDirectivesFn: func(_ context.Context, _ []project.Directive) error {
 			return errors.New("upsert failed")
 		},
 	}
-	uc := adddirectives.NewUseCase(orgFound(), projects)
+	uc := adddirectives.NewUseCase(projects)
 
 	_, err := uc.Execute(context.Background(), adddirectives.Command{
-		AccountID: "a-1", ProjectName: "my-project",
+		OrganizationID: "org-1", ProjectID: "p-1",
 		Directives: []adddirectives.DirectiveRef{{Kind: project.DirectiveCommand, Name: "build", Content: "x"}},
 	})
 	if err == nil {

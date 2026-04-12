@@ -7,26 +7,29 @@ import (
 	"naokiagents/service/core/domain/project"
 )
 
-func (r *Repository) ListRepositories(ctx context.Context, projectID string) ([]project.Repository, error) {
+func (r *Repository) ListRepositories(ctx context.Context, projectID string, offset, limit int) ([]project.Repository, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, project_id, local_path, remote
+		`SELECT id, project_id, local_path, remote,
+		        count(*) OVER() AS total
 		 FROM repositories
 		 WHERE project_id = $1
-		 ORDER BY created_at`,
-		projectID,
+		 ORDER BY created_at
+		 OFFSET $2 LIMIT NULLIF($3, 0)`,
+		projectID, offset, limit,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("query repositories: %w", err)
+		return nil, 0, fmt.Errorf("query repositories: %w", err)
 	}
 	defer rows.Close()
 
 	var items []project.Repository
+	var total int
 	for rows.Next() {
 		var repo project.Repository
-		if err := rows.Scan(&repo.ID, &repo.ProjectID, &repo.LocalPath, &repo.Remote); err != nil {
-			return nil, fmt.Errorf("scan repository: %w", err)
+		if err := rows.Scan(&repo.ID, &repo.ProjectID, &repo.LocalPath, &repo.Remote, &total); err != nil {
+			return nil, 0, fmt.Errorf("scan repository: %w", err)
 		}
 		items = append(items, repo)
 	}
-	return items, rows.Err()
+	return items, total, rows.Err()
 }

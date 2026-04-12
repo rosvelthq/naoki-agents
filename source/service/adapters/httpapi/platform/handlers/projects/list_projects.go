@@ -8,13 +8,29 @@ import (
 )
 
 func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
+	offset, limit := httputil.PaginationFromRequest(r)
+
 	resp, err := h.listProjects.Execute(r.Context(), listprojects.Command{
-		AccountID: h.accountID(r),
+		OrganizationID: h.organizationID(r),
+		Offset:         offset,
+		Limit:          limit,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toListProjectsResponse(resp))
+	items := make([]ProjectSummaryDTO, len(resp.Items))
+	for i, it := range resp.Items {
+		items[i] = ProjectSummaryDTO{
+			Name:         it.Name,
+			Repositories: it.Repositories,
+		}
+	}
+	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[ProjectSummaryDTO]{
+		Offset: offset,
+		Limit:  limit,
+		Total:  resp.Total,
+		Items:  items,
+	})
 }

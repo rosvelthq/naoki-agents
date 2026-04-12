@@ -59,7 +59,7 @@ Standard Go build. No obfuscation needed — runs on our infra.
 
 ```makefile
 build-service:
-	cd source/service && go build -o ../../bin/naoki-service ./presentation/api/
+	cd source/service && go build -o ../../bin/naoki-service ./presentation/service/
 ```
 
 ### Client

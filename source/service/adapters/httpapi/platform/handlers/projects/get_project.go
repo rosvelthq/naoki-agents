@@ -8,10 +8,10 @@ import (
 )
 
 func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	projectID := r.PathValue("projectId")
 	resp, err := h.getProject.Execute(r.Context(), getproject.Command{
-		AccountID: h.accountID(r),
-		Name:      name,
+		OrganizationID: h.organizationID(r),
+		ProjectID:      projectID,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())

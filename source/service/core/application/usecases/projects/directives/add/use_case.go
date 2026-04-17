@@ -3,6 +3,7 @@ package add
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/ports/output"
@@ -18,13 +19,15 @@ func NewUseCase(
 	return &UseCase{projects: projects}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	p, err := h.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("get project: %w", err)
+		return Response{}, fmt.Errorf("get project: %w", err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("project not found: %s", cmd.ProjectID)
+		return Response{}, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
 	directives := make([]project.Directive, len(cmd.Directives))
@@ -38,17 +41,18 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 	}
 
 	if err := h.projects.UpsertDirectives(ctx, directives); err != nil {
-		return nil, fmt.Errorf("upsert directives: %w", err)
+		return Response{}, fmt.Errorf("upsert directives: %w", err)
 	}
 
 	items := make([]DirectiveItem, len(directives))
 	for i, d := range directives {
 		items[i] = DirectiveItem{
+			ID:      d.ID,
 			Kind:    string(d.Kind),
 			Name:    d.Name,
 			Content: d.Content,
 		}
 	}
 
-	return &Response{Directives: items}, nil
+	return Response{Directives: items}, nil
 }

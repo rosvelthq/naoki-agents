@@ -1,0 +1,413 @@
+package platform_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"naokiagents/service/adapters/httpapi/platform"
+	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
+	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
+	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
+	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
+	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
+	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
+	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
+	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
+	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
+	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
+	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
+)
+
+const testOrgID = "550e8400-e29b-41d4-a716-446655440000"
+
+func TestRegisterRoutes_noInstallationListRoutes(t *testing.T) {
+	t.Parallel()
+	h := newTestMux(t)
+
+	methods := []string{
+		http.MethodGet,
+		http.MethodPost,
+		http.MethodPut,
+		http.MethodPatch,
+		http.MethodDelete,
+	}
+	paths := []string{
+		"/v1/projects/" + testOrgID + "/installations",
+		"/v1/projects/" + testOrgID + "/installations/extra",
+		"/v1/installations",
+	}
+
+	for _, path := range paths {
+		for _, method := range methods {
+			req := httptest.NewRequest(method, path, nil)
+			req.Header.Set("Authorization", "Bearer good-token")
+			req.Header.Set("X-Organization-Id", testOrgID)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("%s %s: status = %d, want %d", method, path, rec.Code, http.StatusNotFound)
+			}
+		}
+	}
+}
+
+// TestRegisterRoutes_oauthRouting covers the plan-07 endpoints. The start
+// endpoint is tenant-scoped so it 400s without X-Organization-Id; the
+// complete endpoint is auth-only because the workbench POSTs to it
+// without a tenant header (org is recovered from the signed state). The
+// list endpoints live behind orgMw.
+func TestRegisterRoutes_oauthRouting(t *testing.T) {
+	t.Parallel()
+	h := newTestMux(t)
+
+	t.Run("oauth start requires org header", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/oauth/start", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("oauth start 200 with auth+org", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/oauth/start", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("X-Organization-Id", testOrgID)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("oauth complete works without org header", func(t *testing.T) {
+		t.Parallel()
+		body := strings.NewReader(`{"code":"c","state":"oauth-token:acc-1"}`)
+		req := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/oauth/complete", body)
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("oauth complete rejects missing bearer", func(t *testing.T) {
+		t.Parallel()
+		body := strings.NewReader(`{"code":"c","state":"oauth-token:acc-1"}`)
+		req := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/oauth/complete", body)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("list user installations requires org", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/v1/integrations/github/user/installations", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("list user installations 200 with auth+org", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/v1/integrations/github/user/installations", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("X-Organization-Id", testOrgID)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("list installation repositories works with org", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/v1/integrations/github/user/installations/42/repositories", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("X-Organization-Id", testOrgID)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("create repository link requires org", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repository-links", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d (missing org)", rec.Code, http.StatusBadRequest)
+		}
+	})
+}
+
+func TestRegisterRoutes_installRoutesRequireAuthNotOrg(t *testing.T) {
+	t.Parallel()
+	h := newTestMux(t)
+
+	t.Run("install start401 without auth", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/install/start", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("install callback 401 without auth", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/v1/integrations/github/install/callback?state=x&installation_id=1", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("org routes still require X-Organization-Id", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodGet, "/v1/projects", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d (missing org header)", rec.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("install start 200 with auth only", func(t *testing.T) {
+		t.Parallel()
+		req := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/install/start", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d; body=%q", rec.Code, http.StatusOK, rec.Body.String())
+		}
+	})
+
+	t.Run("install callback 200 with auth only and valid state", func(t *testing.T) {
+		t.Parallel()
+		m := newTestMux(t)
+		reqStart := httptest.NewRequest(http.MethodPost, "/v1/integrations/github/install/start", nil)
+		reqStart.Header.Set("Authorization", "Bearer good-token")
+		recStart := httptest.NewRecorder()
+		m.ServeHTTP(recStart, reqStart)
+		if recStart.Code != http.StatusOK {
+			t.Fatalf("prerequisite start: status = %d", recStart.Code)
+		}
+		reqCb := httptest.NewRequest(http.MethodGet, "/v1/integrations/github/install/callback?state=test-state-token&installation_id=42", nil)
+		reqCb.Header.Set("Authorization", "Bearer good-token")
+		recCb := httptest.NewRecorder()
+		m.ServeHTTP(recCb, reqCb)
+		if recCb.Code != http.StatusOK {
+			t.Fatalf("callback status = %d, want %d; body=%q", recCb.Code, http.StatusOK, recCb.Body.String())
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Test wiring
+// ---------------------------------------------------------------------------
+
+func newTestMux(t *testing.T) http.Handler {
+	t.Helper()
+	authProvider := &fakeAuthProvider{
+		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
+	}
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+
+	signer := &memSigner{}
+	startUC := startinstall.NewUseCase(startinstall.Config{AppSlug: "test-app"}, signer)
+	completeUC := completeinstall.NewUseCase(signer, fakeVCSAppClient{}, fakeVCSInstallRepo{})
+	integrationsH := integrationspkg.NewHandler(startUC, completeUC, "")
+	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
+
+	mux := http.NewServeMux()
+	platform.RegisterRoutes(mux, authH, projectsH, ticketsH, nil, integrationsH,
+		middleware.Auth(authProvider),
+		middleware.Organization(fakeOrgRepo{}),
+	)
+	return mux
+}
+
+// newTestUserOAuthDeps wires plan-07 use cases with in-memory mocks so the
+// route matrix covers start/callback/list/link without spinning up real
+// adapters. Each component returns deterministic values — this file's tests
+// only assert routing (200 vs 401/404), not business logic.
+func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
+	oauthSigner := &testutil.MockOAuthStateSigner{
+		SignFn: func(_ context.Context, p output.OAuthStatePayload) (string, error) {
+			return "oauth-token:" + p.UserID, nil
+		},
+		VerifyFn: func(_ context.Context, tok string) (*output.OAuthStatePayload, error) {
+			if tok == "" {
+				return nil, errors.New("empty")
+			}
+			return &output.OAuthStatePayload{UserID: "acc-1", OrganizationID: testOrgID, Nonce: "n", ExpiresAt: time.Now().Add(time.Minute)}, nil
+		},
+	}
+	userClient := &testutil.MockVCSUserOAuthClient{
+		AuthorizeURLFn: func(state string) string { return "https://github.example/authorize?state=" + state },
+		ExchangeCodeFn: func(context.Context, string) (*output.OAuthTokenResult, error) {
+			return &output.OAuthTokenResult{AccessToken: "u-tok", ProviderUserID: 1, Login: "octocat"}, nil
+		},
+		ListUserInstallationsFn: func(context.Context, string) ([]vcs.Installation, error) {
+			return []vcs.Installation{{Provider: vcs.ProviderGitHub, ExternalID: "42", AccountLogin: "octo", AccountType: vcs.AccountTypeUser, Status: vcs.InstallationStatusActive}}, nil
+		},
+		ListInstallationRepositoriesFn: func(context.Context, string, string) ([]vcs.InstallationRepo, error) {
+			return []vcs.InstallationRepo{{RepoID: 7, FullName: "octo/one", Admin: true}}, nil
+		},
+	}
+	idents := &testutil.MockVCSUserIdentityRepository{
+		UpsertFn: func(context.Context, vcs.UserIdentity) (string, error) { return "ident-1", nil },
+		GetByAccountFn: func(context.Context, string, vcs.ProviderKind) (*vcs.UserIdentity, error) {
+			return &vcs.UserIdentity{AccountID: "acc-1", AccessToken: "u-tok"}, nil
+		},
+	}
+	insts := &testutil.MockVCSInstallationRepository{
+		GetByExternalIDFn: func(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+			return &vcs.Installation{ID: "inst-row-1", Provider: vcs.ProviderGitHub, ExternalID: "42"}, nil
+		},
+	}
+	projs := &testutil.MockProjectRepository{
+		GetByIDFn: func(_ context.Context, orgID, projectID string) (*project.Project, error) {
+			if orgID == testOrgID {
+				return &project.Project{ID: projectID, OrganizationID: orgID}, nil
+			}
+			return nil, nil
+		},
+	}
+	links := &testutil.MockVCSRepositoryLinkRepository{
+		CreateFn:         func(context.Context, vcs.RepositoryLink) (string, error) { return "link-1", nil },
+		ListByProjectFn:  func(context.Context, string, string) ([]vcs.RepositoryLink, error) { return nil, nil },
+		ExistsByRepoIDFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
+	}
+
+	return integrationspkg.UserOAuthDeps{
+		Start:                        startuseroauth.NewUseCase(userClient, oauthSigner),
+		Complete:                     completeuseroauth.NewUseCase(oauthSigner, userClient, idents),
+		ListUserInstallations:        listuserinstallations.NewUseCase(idents, userClient),
+		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
+		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, links),
+		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links),
+	}
+}
+
+type fakeAuthProvider struct {
+	acct *auth.Account
+}
+
+func (f *fakeAuthProvider) Signup(context.Context, auth.Credentials) (*auth.Session, error) {
+	return nil, nil
+}
+func (f *fakeAuthProvider) Login(context.Context, auth.Credentials) (*auth.Session, error) {
+	return nil, nil
+}
+func (f *fakeAuthProvider) RefreshToken(context.Context, string) (*auth.Session, error) {
+	return nil, nil
+}
+func (f *fakeAuthProvider) Logout(context.Context, string) error { return nil }
+func (f *fakeAuthProvider) ValidateToken(_ context.Context, token string) (*auth.Account, error) {
+	if token == "good-token" {
+		return f.acct, nil
+	}
+	return nil, errors.New("invalid token")
+}
+
+type fakeOrgRepo struct{}
+
+func (fakeOrgRepo) Create(context.Context, organization.Organization) (string, error) {
+	return "", nil
+}
+func (fakeOrgRepo) AddMember(context.Context, string, string) error { return nil }
+func (fakeOrgRepo) IsMember(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+func (fakeOrgRepo) ListByAccount(context.Context, string) ([]organization.Organization, error) {
+	return nil, nil
+}
+
+type memSigner struct {
+	payload *output.InstallStatePayload
+}
+
+func (m *memSigner) Sign(_ context.Context, payload output.InstallStatePayload) (string, error) {
+	p := payload
+	m.payload = &p
+	return "test-state-token", nil
+}
+
+func (m *memSigner) Verify(_ context.Context, token string) (*output.InstallStatePayload, error) {
+	if token != "test-state-token" || m.payload == nil {
+		return nil, errors.New("invalid state")
+	}
+	return m.payload, nil
+}
+
+type fakeVCSAppClient struct{}
+
+func (fakeVCSAppClient) GetInstallation(_ context.Context, externalID string) (*vcs.Installation, error) {
+	return &vcs.Installation{
+		Provider:     vcs.ProviderGitHub,
+		ExternalID:   externalID,
+		AccountID:    1,
+		AccountLogin: "octocat",
+		AccountType:  vcs.AccountTypeUser,
+		Status:       vcs.InstallationStatusActive,
+		CreatedAt:    time.Unix(1, 0).UTC(),
+		UpdatedAt:    time.Unix(1, 0).UTC(),
+	}, nil
+}
+
+type fakeVCSInstallRepo struct{}
+
+func (fakeVCSInstallRepo) Upsert(context.Context, vcs.Installation) (string, error) {
+	return "inst-row-1", nil
+}
+func (fakeVCSInstallRepo) GetByExternalID(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+	return nil, nil
+}
+func (fakeVCSInstallRepo) GetByID(context.Context, string) (*vcs.Installation, error) {
+	return nil, nil
+}
+func (fakeVCSInstallRepo) Remove(context.Context, string) error { return nil }
+
+// Satisfy static checks if the interface grows.
+var (
+	_ output.AuthProvider              = (*fakeAuthProvider)(nil)
+	_ output.OrganizationRepository    = (*fakeOrgRepo)(nil)
+	_ output.InstallStateSigner        = (*memSigner)(nil)
+	_ output.VCSAppClient              = (*fakeVCSAppClient)(nil)
+	_ output.VCSInstallationRepository = (*fakeVCSInstallRepo)(nil)
+)

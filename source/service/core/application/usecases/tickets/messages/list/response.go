@@ -1,6 +1,9 @@
 package list
 
-import "time"
+import (
+	"naokiagents/service/core/application/interfaces"
+	"time"
+)
 
 type MessageItem struct {
 	ID        string
@@ -10,6 +13,7 @@ type MessageItem struct {
 }
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	Items []MessageItem
 	Total int
 }

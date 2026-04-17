@@ -1,0 +1,6 @@
+# https://github.com/evilmartians/lefthook
+# After clone: install the lefthook binary, then run `lefthook install` once at repo root.
+pre-commit:
+  commands:
+    "check secrets":
+      run: go run -C scripts/check-secrets .

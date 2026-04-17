@@ -30,11 +30,11 @@ func TestCreate_Success(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("INSERT INTO projects").
-		WithArgs("my-project", "main", "org-1").
+		WithArgs("my-project", "org-1").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("p-1"))
 
 	id, err := r.Create(context.Background(), project.Project{
-		Name: "my-project", BaseBranch: "main", OrganizationID: "org-1",
+		Name: "my-project", OrganizationID: "org-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -52,11 +52,11 @@ func TestCreate_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("INSERT INTO projects").
-		WithArgs("my-project", "main", "org-1").
+		WithArgs("my-project", "org-1").
 		WillReturnError(errors.New("db error"))
 
 	_, err := r.Create(context.Background(), project.Project{
-		Name: "my-project", BaseBranch: "main", OrganizationID: "org-1",
+		Name: "my-project", OrganizationID: "org-1",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -71,11 +71,11 @@ func TestList_WithResults(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("SELECT p.name").
+	mock.ExpectQuery("SELECT p.id").
 		WithArgs("org-1", 0, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"name", "repos", "total"}).
-			AddRow("proj-a", 2, 2).
-			AddRow("proj-b", 0, 2))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "repos", "total"}).
+			AddRow("id-a", "proj-a", 2, 2).
+			AddRow("id-b", "proj-b", 0, 2))
 
 	items, _, err := r.List(context.Background(), "org-1", 0, 0)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestList_WithResults(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("len = %d, want 2", len(items))
 	}
-	if items[0].Name != "proj-a" || items[0].Repositories != 2 {
+	if items[0].ID != "id-a" || items[0].Name != "proj-a" || items[0].Repositories != 2 {
 		t.Errorf("items[0] = %+v", items[0])
 	}
 	if items[1].Repositories != 0 {
@@ -96,9 +96,9 @@ func TestList_Empty(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("SELECT p.name").
+	mock.ExpectQuery("SELECT p.id").
 		WithArgs("org-1", 0, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"name", "repos", "total"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "repos", "total"}))
 
 	items, _, err := r.List(context.Background(), "org-1", 0, 0)
 	if err != nil {
@@ -113,7 +113,7 @@ func TestList_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("SELECT p.name").
+	mock.ExpectQuery("SELECT p.id").
 		WithArgs("org-1", 0, 0).
 		WillReturnError(errors.New("db error"))
 
@@ -177,16 +177,16 @@ func TestAddRepositories_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("INSERT INTO repositories").
-		WithArgs("p-1", "/repo", "").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO repositories").
-		WithArgs("p-1", "", "https://github.com/org/repo.git").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO repositories").
+		WithArgs("p-1", "/repo", "", "main").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("r-1"))
+	mock.ExpectQuery("INSERT INTO repositories").
+		WithArgs("p-1", "", "https://github.com/org/repo.git", "main").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("r-2"))
 
 	err := r.AddRepositories(context.Background(), []project.Repository{
-		{ProjectID: "p-1", LocalPath: "/repo"},
-		{ProjectID: "p-1", Remote: "https://github.com/org/repo.git"},
+		{ProjectID: "p-1", LocalPath: "/repo", BaseBranch: "main"},
+		{ProjectID: "p-1", Remote: "https://github.com/org/repo.git", BaseBranch: "main"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -200,16 +200,16 @@ func TestAddRepositories_PartialFailure(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("INSERT INTO repositories").
-		WithArgs("p-1", "/repo", "").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO repositories").
-		WithArgs("p-1", "/dup", "").
+	mock.ExpectQuery("INSERT INTO repositories").
+		WithArgs("p-1", "/repo", "", "main").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("r-1"))
+	mock.ExpectQuery("INSERT INTO repositories").
+		WithArgs("p-1", "/dup", "", "main").
 		WillReturnError(errors.New("unique_violation"))
 
 	err := r.AddRepositories(context.Background(), []project.Repository{
-		{ProjectID: "p-1", LocalPath: "/repo"},
-		{ProjectID: "p-1", LocalPath: "/dup"},
+		{ProjectID: "p-1", LocalPath: "/repo", BaseBranch: "main"},
+		{ProjectID: "p-1", LocalPath: "/dup", BaseBranch: "main"},
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -224,10 +224,10 @@ func TestListRepositories_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("SELECT id, project_id, local_path, remote").
+	mock.ExpectQuery("SELECT id, project_id, local_path, remote, base_branch").
 		WithArgs("p-1", 0, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote", "total"}).
-			AddRow("r-1", "p-1", "/repo", "", 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote", "base_branch", "total"}).
+			AddRow("r-1", "p-1", "/repo", "", "main", 1))
 
 	items, _, err := r.ListRepositories(context.Background(), "p-1", 0, 0)
 	if err != nil {
@@ -245,9 +245,9 @@ func TestListRepositories_Empty(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("SELECT id, project_id, local_path, remote").
+	mock.ExpectQuery("SELECT id, project_id, local_path, remote, base_branch").
 		WithArgs("p-1", 0, 0).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote", "total"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "project_id", "local_path", "remote", "base_branch", "total"}))
 
 	items, _, err := r.ListRepositories(context.Background(), "p-1", 0, 0)
 	if err != nil {
@@ -312,9 +312,9 @@ func TestUpsertDirectives_Insert(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("INSERT INTO directives").
+	mock.ExpectQuery("INSERT INTO directives").
 		WithArgs("p-1", "COMMAND", "build", "make build").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("d-1"))
 
 	err := r.UpsertDirectives(context.Background(), []project.Directive{
 		{ProjectID: "p-1", Kind: project.DirectiveCommand, Name: "build", Content: "make build"},
@@ -328,10 +328,9 @@ func TestUpsertDirectives_Conflict(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	// ON CONFLICT DO UPDATE still returns rows affected = 1
-	mock.ExpectExec("INSERT INTO directives").
+		mock.ExpectQuery("INSERT INTO directives").
 		WithArgs("p-1", "COMMAND", "build", "make build v2").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("d-1"))
 
 	err := r.UpsertDirectives(context.Background(), []project.Directive{
 		{ProjectID: "p-1", Kind: project.DirectiveCommand, Name: "build", Content: "make build v2"},
@@ -345,7 +344,7 @@ func TestUpsertDirectives_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("INSERT INTO directives").
+	mock.ExpectQuery("INSERT INTO directives").
 		WithArgs("p-1", "COMMAND", "build", "x").
 		WillReturnError(errors.New("db error"))
 

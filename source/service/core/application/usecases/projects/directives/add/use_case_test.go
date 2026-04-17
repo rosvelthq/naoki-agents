@@ -15,7 +15,15 @@ func TestExecute_HappyPath(t *testing.T) {
 		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return &project.Project{ID: "p-1"}, nil
 		},
-		UpsertDirectivesFn: func(_ context.Context, _ []project.Directive) error { return nil },
+		UpsertDirectivesFn: func(_ context.Context, dirs []project.Directive) error {
+			for i := range dirs {
+				dirs[i].ID = "d-new"
+				if i > 0 {
+					dirs[i].ID = "d-new-2"
+				}
+			}
+			return nil
+		},
 	}
 	uc := adddirectives.NewUseCase(projects)
 
@@ -37,6 +45,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if resp.Directives[0].Name != "build" {
 		t.Errorf("Name = %q, want %q", resp.Directives[0].Name, "build")
+	}
+	if resp.Directives[0].ID != "d-new" {
+		t.Errorf("ID = %q, want %q", resp.Directives[0].ID, "d-new")
 	}
 }
 

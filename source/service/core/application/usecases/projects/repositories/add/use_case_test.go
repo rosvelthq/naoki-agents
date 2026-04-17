@@ -15,7 +15,15 @@ func projectFound() *testutil.MockProjectRepository {
 		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
 			return &project.Project{ID: "p-1", Name: "my-project"}, nil
 		},
-		AddRepositoriesFn: func(_ context.Context, _ []project.Repository) error { return nil },
+		AddRepositoriesFn: func(_ context.Context, rr []project.Repository) error {
+			for i := range rr {
+				rr[i].ID = "r-new"
+				if i > 0 {
+					rr[i].ID = "r-new-2"
+				}
+			}
+			return nil
+		},
 	}
 }
 
@@ -26,7 +34,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		OrganizationID: "org-1",
 		ProjectID:      "p-1",
 		Repos: []addrepositories.RepoRef{
-			{LocalPath: "/repo", Remote: ""},
+			{LocalPath: "/repo", Remote: "", BaseBranch: "develop"},
 			{LocalPath: "", Remote: "https://github.com/org/repo.git"},
 		},
 	})
@@ -41,6 +49,15 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if resp.Repositories[1].Remote != "https://github.com/org/repo.git" {
 		t.Errorf("Repositories[1].Remote = %q, want %q", resp.Repositories[1].Remote, "https://github.com/org/repo.git")
+	}
+	if resp.Repositories[0].BaseBranch != "develop" {
+		t.Errorf("Repositories[0].BaseBranch = %q, want %q", resp.Repositories[0].BaseBranch, "develop")
+	}
+	if resp.Repositories[1].BaseBranch != "main" {
+		t.Errorf("Repositories[1].BaseBranch = %q, want %q", resp.Repositories[1].BaseBranch, "main")
+	}
+	if resp.Repositories[0].ID != "r-new" || resp.Repositories[1].ID != "r-new-2" {
+		t.Errorf("IDs = %q, %q, want r-new, r-new-2", resp.Repositories[0].ID, resp.Repositories[1].ID)
 	}
 }
 

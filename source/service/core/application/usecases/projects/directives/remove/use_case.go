@@ -3,6 +3,7 @@ package remove
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/ports/output"
 )
@@ -17,18 +18,20 @@ func NewUseCase(
 	return &UseCase{projects: projects}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	p, err := h.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("get project: %w", err)
+		return Response{}, fmt.Errorf("get project: %w", err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("project not found: %s", cmd.ProjectID)
+		return Response{}, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
 	if err := h.projects.RemoveDirective(ctx, p.ID, cmd.DirectiveID); err != nil {
-		return nil, fmt.Errorf("remove directive: %w", err)
+		return Response{}, fmt.Errorf("remove directive: %w", err)
 	}
 
-	return &Response{}, nil
+	return Response{}, nil
 }

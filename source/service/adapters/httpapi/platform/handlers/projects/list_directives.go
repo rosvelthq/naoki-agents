@@ -32,7 +32,7 @@ func (h *Handler) ListDirectives(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]DirectiveDTOOut, len(resp.Directives))
 	for i, d := range resp.Directives {
-		items[i] = DirectiveDTOOut{Kind: d.Kind, Name: d.Name, Content: d.Content}
+		items[i] = DirectiveDTOOut{ID: d.ID, Kind: d.Kind, Name: d.Name, Content: d.Content}
 	}
 	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[DirectiveDTOOut]{
 		Offset: offset,

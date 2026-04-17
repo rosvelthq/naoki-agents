@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+
+  /* Mint scale — #E1F0D9 is mint-300 */
+  --color-mint-50: #f7faf6;
+  --color-mint-100: #eff5ec;
+  --color-mint-200: #e6f0e2;
+  --color-mint-300: #e1f0d9;
+  --color-mint-400: #c2ddb8;
+  --color-mint-500: #86c199;
+  --color-mint-600: #3d8f66;
+  --color-mint-700: #2f7354;
+  --color-mint-800: #255945;
+  --color-mint-900: #163a2e;
+
+  /* Surfaces */
+  --color-surface: var(--color-mint-50);
+  --color-surface-secondary: var(--color-mint-100);
+  --color-panel: #ffffff;
+  --color-border: #d4e4cf;
+  --color-border-strong: #b5cbae;
+  --color-code-bg: #0b1220;
+
+  /* Typography */
+  --color-ink: #0f1f1a;
+  --color-ink-secondary: #3d5248;
+  --color-ink-muted: #5f7369;
+  --color-ink-subtle: #8fa396;
+
+  /* Primary (interactive) */
+  --color-primary: var(--color-mint-600);
+  --color-primary-hover: var(--color-mint-700);
+  --color-primary-active: var(--color-mint-800);
+
+  /* Agent / system — focus rings, automation affordances */
+  --color-accent: #0f766e;
+  --color-accent-hover: #115e59;
+
+  /* Status */
+  --color-success: #2e7d4a;
+  --color-warning: #b45309;
+  --color-error: #b91c1c;
+  --color-info: #0369a1;
+
+  /* Back-compat name used in older markup */
+  --color-muted: var(--color-ink-muted);
+}
+
+/* Shared workbench surfaces (Guided app, settings, playground) */
+.wb-main {
+  min-height: 100%;
+  background: linear-gradient(
+    165deg,
+    var(--color-mint-50) 0%,
+    color-mix(in srgb, var(--color-surface) 88%, white) 42%,
+    color-mix(in srgb, var(--color-mint-100) 55%, var(--color-surface)) 100%
+  );
+}
+
+.wb-card {
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--color-border) 75%, var(--color-ink) 5%);
+  background: var(--color-panel);
+  box-shadow:
+    0 1px 2px rgb(15 31 26 / 0.04),
+    0 8px 24px -12px rgb(15 31 26 / 0.12);
+}
+
+.wb-card-pad {
+  padding: 1.25rem 1.5rem;
+}
+
+@media (min-width: 640px) {
+  .wb-card-pad {
+    padding: 1.5rem 2rem;
+  }
+}
+
+.wb-callout {
+  border-radius: 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--color-mint-200) 85%, var(--color-border));
+  background: color-mix(in srgb, var(--color-mint-50) 55%, var(--color-panel));
+}
+
+.wb-callout-pad {
+  padding: 0.875rem 1.125rem;
+}
+
+.wb-details > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+}
+
+.wb-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wb-details > summary::before {
+  content: "";
+  display: inline-block;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-right: 2px solid var(--color-ink-muted);
+  border-bottom: 2px solid var(--color-ink-muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+  margin-top: -0.1rem;
+}
+
+.wb-details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.wb-input {
+  border-radius: 0.625rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-panel);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--color-ink);
+  box-shadow: 0 1px 2px rgb(15 31 26 / 0.03);
+}
+
+.wb-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.wb-input:disabled {
+  background: var(--color-surface-secondary);
+  opacity: 0.85;
+}
+
+.wb-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--color-mint-200) 85%, var(--color-border));
+  background: var(--color-panel);
+  padding: 0.45rem 0.95rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(15 31 26 / 0.04);
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.wb-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-mint-50) 70%, var(--color-panel));
+  border-color: color-mix(in srgb, var(--color-mint-300) 80%, var(--color-border));
+}
+
+.wb-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.wb-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+/* Sanitized markdown preview (ticket description) */
+.ticket-md-preview {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-ink-secondary);
+}
+
+.ticket-md-preview h1,
+.ticket-md-preview h2,
+.ticket-md-preview h3 {
+  color: var(--color-ink);
+  font-weight: 600;
+  margin: 0.75rem 0 0.5rem;
+}
+
+.ticket-md-preview h1 {
+  font-size: 1.25rem;
+}
+
+.ticket-md-preview h2 {
+  font-size: 1.1rem;
+}
+
+.ticket-md-preview h3 {
+  font-size: 1rem;
+}
+
+.ticket-md-preview p {
+  margin: 0.5rem 0;
+}
+
+.ticket-md-preview p:first-child {
+  margin-top: 0;
+}
+
+.ticket-md-preview p:last-child {
+  margin-bottom: 0;
+}
+
+.ticket-md-preview ul,
+.ticket-md-preview ol {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.ticket-md-preview ul {
+  list-style: disc;
+}
+
+.ticket-md-preview ol {
+  list-style: decimal;
+}
+
+.ticket-md-preview a {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+.ticket-md-preview code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  background: var(--color-mint-100);
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+}
+
+.ticket-md-preview pre {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.375rem;
+  background: var(--color-code-bg);
+  color: #e6edf3;
+  overflow-x: auto;
+}
+
+.ticket-md-preview pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 0.8125rem;
+}
+
+.ticket-md-preview blockquote {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--color-border-strong);
+  color: var(--color-ink-muted);
+}

@@ -3,6 +3,7 @@ package add
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 	"time"
 
 	"naokiagents/service/core/domain/ticket"
@@ -18,21 +19,23 @@ func NewUseCase(trackers output.TicketTrackerRepository, tickets output.TicketRe
 	return &UseCase{trackers: trackers, tickets: tickets}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	t, err := h.tickets.GetByID(ctx, cmd.FromTicketID)
 	if err != nil {
-		return nil, fmt.Errorf("get ticket: %w", err)
+		return Response{}, fmt.Errorf("get ticket: %w", err)
 	}
 	if t == nil {
-		return nil, fmt.Errorf("ticket not found: %s", cmd.FromTicketID)
+		return Response{}, fmt.Errorf("ticket not found: %s", cmd.FromTicketID)
 	}
 
 	trk, err := h.trackers.GetByID(ctx, t.TicketTrackerID)
 	if err != nil {
-		return nil, fmt.Errorf("get tracker: %w", err)
+		return Response{}, fmt.Errorf("get tracker: %w", err)
 	}
 	if trk == nil || trk.OrganizationID != cmd.OrganizationID {
-		return nil, fmt.Errorf("ticket not found: %s", cmd.FromTicketID)
+		return Response{}, fmt.Errorf("ticket not found: %s", cmd.FromTicketID)
 	}
 
 	rel := ticket.Relation{
@@ -42,7 +45,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 	}
 	id, err := h.tickets.AddRelation(ctx, rel)
 	if err != nil {
-		return nil, fmt.Errorf("add relation: %w", err)
+		return Response{}, fmt.Errorf("add relation: %w", err)
 	}
 
 	resp := &Response{ID: id}
@@ -50,7 +53,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 	if rel.Type == ticket.RelationChildOf {
 		children, err := h.tickets.ListChildren(ctx, rel.ToTicketID)
 		if err != nil {
-			return nil, fmt.Errorf("list children: %w", err)
+			return Response{}, fmt.Errorf("list children: %w", err)
 		}
 		childIDs := make([]string, len(children))
 		for i, c := range children {
@@ -63,5 +66,5 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		}
 	}
 
-	return resp, nil
+	return *resp, nil
 }

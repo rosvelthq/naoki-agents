@@ -20,7 +20,7 @@ func createProjectAndTrackerID(t *testing.T, baseURL, token, orgID string) (proj
 	t.Helper()
 	deps := integration.Dependencies(t)
 	projectName := fmt.Sprintf("pg-proj-%d", time.Now().UnixNano())
-	body := fmt.Sprintf(`{"name":%q,"baseBranch":"main"}`, projectName)
+	body := fmt.Sprintf(`{"name":%q}`, projectName)
 	res := httpclient.JSONRequest(t, http.MethodPost, baseURL+"/v1/projects", strings.NewReader(body), token, orgID)
 	b := httpclient.ReadBody(t, res)
 	if res.StatusCode != http.StatusCreated {

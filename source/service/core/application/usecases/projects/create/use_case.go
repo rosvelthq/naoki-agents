@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/tickettracker"
@@ -21,15 +22,17 @@ func NewUseCase(
 	return &UseCase{projects: projects, trackers: trackers}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	p := project.Project{
 		Name:           cmd.Name,
-		BaseBranch:     cmd.BaseBranch,
 		OrganizationID: cmd.OrganizationID,
 	}
 
-	if _, err := h.projects.Create(ctx, p); err != nil {
-		return nil, fmt.Errorf("create project: %w", err)
+	projectID, err := h.projects.Create(ctx, p)
+	if err != nil {
+		return Response{}, fmt.Errorf("create project: %w", err)
 	}
 
 	tracker := tickettracker.TicketTracker{
@@ -39,12 +42,12 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 		Integration:    tickettracker.IntegrationInternal,
 	}
 	if _, err := h.trackers.Create(ctx, tracker); err != nil {
-		return nil, fmt.Errorf("create ticket tracker: %w", err)
+		return Response{}, fmt.Errorf("create ticket tracker: %w", err)
 	}
 
-	return &Response{
+	return Response{
+		ID:           projectID,
 		Name:         p.Name,
-		BaseBranch:   p.BaseBranch,
 		TrackerAlias: tracker.Alias,
 	}, nil
 }

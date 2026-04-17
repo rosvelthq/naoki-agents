@@ -28,5 +28,5 @@ func (h *Handler) Signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, toRegisterResponse(resp))
+	httputil.WriteJSON(w, http.StatusCreated, toRegisterResponse(&resp))
 }

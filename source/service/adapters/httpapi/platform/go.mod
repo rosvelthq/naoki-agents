@@ -3,10 +3,13 @@ module naokiagents/service/adapters/httpapi/platform
 go 1.23
 
 require (
+	github.com/google/go-github/v68 v68.0.0
 	naokiagents/service/core/application v0.0.0
 	naokiagents/service/core/domain v0.0.0
 	naokiagents/service/core/ports v0.0.0
 )
+
+require github.com/google/go-querystring v1.1.0 // indirect
 
 replace (
 	naokiagents/service/core/application => ../../../core/application

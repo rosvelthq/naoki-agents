@@ -1,5 +1,7 @@
 package list
 
+import "naokiagents/service/core/application/interfaces"
+
 type TrackerSummary struct {
 	ID          string
 	Name        string
@@ -8,6 +10,7 @@ type TrackerSummary struct {
 }
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	Items []TrackerSummary
 	Total int
 }

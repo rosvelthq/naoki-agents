@@ -1,6 +1,9 @@
 package register
 
+import "naokiagents/service/core/application/interfaces"
+
 type Response struct {
+	interfaces.UseCaseBaseResult
 	AccessToken  string
 	RefreshToken string
 	ExpiresIn    int

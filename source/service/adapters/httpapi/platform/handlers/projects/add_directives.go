@@ -37,5 +37,5 @@ func (h *Handler) AddDirectives(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toDirectivesResponse(resp))
+	httputil.WriteJSON(w, http.StatusOK, toDirectivesResponse(&resp))
 }

@@ -8,6 +8,7 @@ import (
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -83,9 +84,10 @@ func (m *MockAccountRepository) Exists(ctx context.Context, id string) (bool, er
 // ---------------------------------------------------------------------------
 
 type MockOrganizationRepository struct {
-	CreateFn    func(ctx context.Context, org organization.Organization) (string, error)
-	AddMemberFn func(ctx context.Context, accountID, organizationID string) error
-	IsMemberFn  func(ctx context.Context, accountID, organizationID string) (bool, error)
+	CreateFn        func(ctx context.Context, org organization.Organization) (string, error)
+	AddMemberFn     func(ctx context.Context, accountID, organizationID string) error
+	IsMemberFn      func(ctx context.Context, accountID, organizationID string) (bool, error)
+	ListByAccountFn func(ctx context.Context, accountID string) ([]organization.Organization, error)
 }
 
 func (m *MockOrganizationRepository) Create(ctx context.Context, org organization.Organization) (string, error) {
@@ -99,6 +101,12 @@ func (m *MockOrganizationRepository) IsMember(ctx context.Context, accountID, or
 		return m.IsMemberFn(ctx, accountID, organizationID)
 	}
 	return true, nil
+}
+func (m *MockOrganizationRepository) ListByAccount(ctx context.Context, accountID string) ([]organization.Organization, error) {
+	if m.ListByAccountFn != nil {
+		return m.ListByAccountFn(ctx, accountID)
+	}
+	return nil, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -254,4 +262,284 @@ func (m *MockTicketRepository) CreateMessage(ctx context.Context, msg ticket.Mes
 }
 func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	return m.ListMessagesFn(ctx, threadID, offset, limit)
+}
+
+// ---------------------------------------------------------------------------
+// VCSInstallationRepository
+// ---------------------------------------------------------------------------
+
+type MockVCSInstallationRepository struct {
+	UpsertFn          func(ctx context.Context, inst vcs.Installation) (string, error)
+	GetByIDFn         func(ctx context.Context, id string) (*vcs.Installation, error)
+	GetByExternalIDFn func(ctx context.Context, provider vcs.ProviderKind, externalID string) (*vcs.Installation, error)
+	RemoveFn          func(ctx context.Context, id string) error
+}
+
+func (m *MockVCSInstallationRepository) Upsert(ctx context.Context, inst vcs.Installation) (string, error) {
+	return m.UpsertFn(ctx, inst)
+}
+func (m *MockVCSInstallationRepository) GetByID(ctx context.Context, id string) (*vcs.Installation, error) {
+	return m.GetByIDFn(ctx, id)
+}
+func (m *MockVCSInstallationRepository) GetByExternalID(ctx context.Context, provider vcs.ProviderKind, externalID string) (*vcs.Installation, error) {
+	return m.GetByExternalIDFn(ctx, provider, externalID)
+}
+func (m *MockVCSInstallationRepository) Remove(ctx context.Context, id string) error {
+	return m.RemoveFn(ctx, id)
+}
+
+// ---------------------------------------------------------------------------
+// VCSAppClient
+// ---------------------------------------------------------------------------
+
+type MockVCSAppClient struct {
+	GetInstallationFn func(ctx context.Context, externalID string) (*vcs.Installation, error)
+}
+
+func (m *MockVCSAppClient) GetInstallation(ctx context.Context, externalID string) (*vcs.Installation, error) {
+	return m.GetInstallationFn(ctx, externalID)
+}
+
+// ---------------------------------------------------------------------------
+// InstallStateSigner
+// ---------------------------------------------------------------------------
+
+type MockInstallStateSigner struct {
+	SignFn   func(ctx context.Context, payload output.InstallStatePayload) (string, error)
+	VerifyFn func(ctx context.Context, token string) (*output.InstallStatePayload, error)
+}
+
+func (m *MockInstallStateSigner) Sign(ctx context.Context, payload output.InstallStatePayload) (string, error) {
+	return m.SignFn(ctx, payload)
+}
+func (m *MockInstallStateSigner) Verify(ctx context.Context, token string) (*output.InstallStatePayload, error) {
+	return m.VerifyFn(ctx, token)
+}
+
+// ---------------------------------------------------------------------------
+// OAuthStateSigner (plan 07)
+// ---------------------------------------------------------------------------
+
+type MockOAuthStateSigner struct {
+	SignFn   func(ctx context.Context, payload output.OAuthStatePayload) (string, error)
+	VerifyFn func(ctx context.Context, token string) (*output.OAuthStatePayload, error)
+}
+
+func (m *MockOAuthStateSigner) Sign(ctx context.Context, payload output.OAuthStatePayload) (string, error) {
+	return m.SignFn(ctx, payload)
+}
+func (m *MockOAuthStateSigner) Verify(ctx context.Context, token string) (*output.OAuthStatePayload, error) {
+	return m.VerifyFn(ctx, token)
+}
+
+// ---------------------------------------------------------------------------
+// VCSUserOAuthClient (plan 07)
+// ---------------------------------------------------------------------------
+
+type MockVCSUserOAuthClient struct {
+	AuthorizeURLFn                 func(state string) string
+	ExchangeCodeFn                 func(ctx context.Context, code string) (*output.OAuthTokenResult, error)
+	ListUserInstallationsFn        func(ctx context.Context, accessToken string) ([]vcs.Installation, error)
+	ListInstallationRepositoriesFn func(ctx context.Context, accessToken, externalInstallationID string) ([]vcs.InstallationRepo, error)
+}
+
+func (m *MockVCSUserOAuthClient) AuthorizeURL(state string) string {
+	if m.AuthorizeURLFn != nil {
+		return m.AuthorizeURLFn(state)
+	}
+	return "https://example.test/authorize?state=" + state
+}
+func (m *MockVCSUserOAuthClient) ExchangeCode(ctx context.Context, code string) (*output.OAuthTokenResult, error) {
+	return m.ExchangeCodeFn(ctx, code)
+}
+func (m *MockVCSUserOAuthClient) ListUserInstallations(ctx context.Context, accessToken string) ([]vcs.Installation, error) {
+	return m.ListUserInstallationsFn(ctx, accessToken)
+}
+func (m *MockVCSUserOAuthClient) ListInstallationRepositories(ctx context.Context, accessToken, externalInstallationID string) ([]vcs.InstallationRepo, error) {
+	return m.ListInstallationRepositoriesFn(ctx, accessToken, externalInstallationID)
+}
+
+// ---------------------------------------------------------------------------
+// VCSUserIdentityRepository (plan 07)
+// ---------------------------------------------------------------------------
+
+type MockVCSUserIdentityRepository struct {
+	UpsertFn       func(ctx context.Context, ident vcs.UserIdentity) (string, error)
+	GetByAccountFn func(ctx context.Context, accountID string, provider vcs.ProviderKind) (*vcs.UserIdentity, error)
+	DeleteFn       func(ctx context.Context, id string) error
+}
+
+func (m *MockVCSUserIdentityRepository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string, error) {
+	return m.UpsertFn(ctx, ident)
+}
+func (m *MockVCSUserIdentityRepository) GetByAccount(ctx context.Context, accountID string, provider vcs.ProviderKind) (*vcs.UserIdentity, error) {
+	return m.GetByAccountFn(ctx, accountID, provider)
+}
+func (m *MockVCSUserIdentityRepository) Delete(ctx context.Context, id string) error {
+	if m.DeleteFn == nil {
+		return nil
+	}
+	return m.DeleteFn(ctx, id)
+}
+
+// ---------------------------------------------------------------------------
+// VCSRepositoryLinkRepository (plan 07)
+// ---------------------------------------------------------------------------
+
+type MockVCSRepositoryLinkRepository struct {
+	CreateFn         func(ctx context.Context, link vcs.RepositoryLink) (string, error)
+	ListByProjectFn  func(ctx context.Context, organizationID, projectID string) ([]vcs.RepositoryLink, error)
+	RemoveFn         func(ctx context.Context, organizationID, id string) error
+	ExistsByRepoIDFn func(ctx context.Context, projectID, installationID string, repoID int64) (bool, error)
+}
+
+func (m *MockVCSRepositoryLinkRepository) Create(ctx context.Context, link vcs.RepositoryLink) (string, error) {
+	return m.CreateFn(ctx, link)
+}
+func (m *MockVCSRepositoryLinkRepository) ListByProject(ctx context.Context, organizationID, projectID string) ([]vcs.RepositoryLink, error) {
+	return m.ListByProjectFn(ctx, organizationID, projectID)
+}
+func (m *MockVCSRepositoryLinkRepository) Remove(ctx context.Context, organizationID, id string) error {
+	return m.RemoveFn(ctx, organizationID, id)
+}
+func (m *MockVCSRepositoryLinkRepository) ExistsByRepoID(ctx context.Context, projectID, installationID string, repoID int64) (bool, error) {
+	return m.ExistsByRepoIDFn(ctx, projectID, installationID, repoID)
+}
+
+// ---------------------------------------------------------------------------
+// VCSProvider
+// ---------------------------------------------------------------------------
+
+// MockVCSProvider implements output.VCSProvider. Only the Fn fields tests
+// actually set are exercised — leave the rest nil and calling them will nil-
+// panic, which is intentional: it surfaces unexpected interactions quickly.
+type MockVCSProvider struct {
+	InstallationCloneURLFn func(ctx context.Context, owner, repo string) (string, error)
+
+	GetDefaultBranchFn     func(ctx context.Context, owner, repo string) (string, error)
+	CreateBranchFn         func(ctx context.Context, owner, repo, branchName, fromSHA string) error
+	DeleteBranchFn         func(ctx context.Context, owner, repo, branchName string) error
+	GetLatestCommitFn      func(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error)
+	CreatePRFn             func(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error)
+	UpdatePRFn             func(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error
+	MergePRFn              func(ctx context.Context, owner, repo string, prNumber int, method vcs.MergeMethod) error
+	ClosePRFn              func(ctx context.Context, owner, repo string, prNumber int) error
+	ListPRFilesFn          func(ctx context.Context, owner, repo string, prNumber int) ([]vcs.PRFile, error)
+	CreateReviewFn         func(ctx context.Context, owner, repo string, prNumber int, input vcs.CreateReviewInput) error
+	ListReviewsFn          func(ctx context.Context, owner, repo string, prNumber int) ([]vcs.Review, error)
+	ReplyToReviewCommentFn func(ctx context.Context, owner, repo string, prNumber int, commentID int64, body string) error
+
+	GetIssueFn           func(ctx context.Context, owner, repo string, number int) (*vcs.Issue, error)
+	ListIssueCommentsFn  func(ctx context.Context, owner, repo string, number int) ([]vcs.IssueComment, error)
+	CreateIssueCommentFn func(ctx context.Context, owner, repo string, number int, body string) (*vcs.IssueComment, error)
+}
+
+func (m *MockVCSProvider) InstallationCloneURL(ctx context.Context, owner, repo string) (string, error) {
+	return m.InstallationCloneURLFn(ctx, owner, repo)
+}
+func (m *MockVCSProvider) GetDefaultBranch(ctx context.Context, owner, repo string) (string, error) {
+	return m.GetDefaultBranchFn(ctx, owner, repo)
+}
+func (m *MockVCSProvider) CreateBranch(ctx context.Context, owner, repo, branchName, fromSHA string) error {
+	return m.CreateBranchFn(ctx, owner, repo, branchName, fromSHA)
+}
+func (m *MockVCSProvider) DeleteBranch(ctx context.Context, owner, repo, branchName string) error {
+	return m.DeleteBranchFn(ctx, owner, repo, branchName)
+}
+func (m *MockVCSProvider) GetLatestCommit(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error) {
+	return m.GetLatestCommitFn(ctx, owner, repo, branch)
+}
+func (m *MockVCSProvider) CreatePR(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error) {
+	return m.CreatePRFn(ctx, owner, repo, input)
+}
+func (m *MockVCSProvider) UpdatePR(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error {
+	return m.UpdatePRFn(ctx, owner, repo, prNumber, input)
+}
+func (m *MockVCSProvider) MergePR(ctx context.Context, owner, repo string, prNumber int, method vcs.MergeMethod) error {
+	return m.MergePRFn(ctx, owner, repo, prNumber, method)
+}
+func (m *MockVCSProvider) ClosePR(ctx context.Context, owner, repo string, prNumber int) error {
+	return m.ClosePRFn(ctx, owner, repo, prNumber)
+}
+func (m *MockVCSProvider) ListPRFiles(ctx context.Context, owner, repo string, prNumber int) ([]vcs.PRFile, error) {
+	return m.ListPRFilesFn(ctx, owner, repo, prNumber)
+}
+func (m *MockVCSProvider) CreateReview(ctx context.Context, owner, repo string, prNumber int, input vcs.CreateReviewInput) error {
+	return m.CreateReviewFn(ctx, owner, repo, prNumber, input)
+}
+func (m *MockVCSProvider) ListReviews(ctx context.Context, owner, repo string, prNumber int) ([]vcs.Review, error) {
+	return m.ListReviewsFn(ctx, owner, repo, prNumber)
+}
+func (m *MockVCSProvider) ReplyToReviewComment(ctx context.Context, owner, repo string, prNumber int, commentID int64, body string) error {
+	return m.ReplyToReviewCommentFn(ctx, owner, repo, prNumber, commentID, body)
+}
+func (m *MockVCSProvider) GetIssue(ctx context.Context, owner, repo string, number int) (*vcs.Issue, error) {
+	return m.GetIssueFn(ctx, owner, repo, number)
+}
+func (m *MockVCSProvider) ListIssueComments(ctx context.Context, owner, repo string, number int) ([]vcs.IssueComment, error) {
+	return m.ListIssueCommentsFn(ctx, owner, repo, number)
+}
+func (m *MockVCSProvider) CreateIssueComment(ctx context.Context, owner, repo string, number int, body string) (*vcs.IssueComment, error) {
+	return m.CreateIssueCommentFn(ctx, owner, repo, number, body)
+}
+
+// ---------------------------------------------------------------------------
+// VCSProviderRegistry
+// ---------------------------------------------------------------------------
+
+type MockVCSProviderRegistry struct {
+	ForInstallationFn func(ctx context.Context, installationID string) (output.VCSProvider, error)
+}
+
+func (m *MockVCSProviderRegistry) ForInstallation(ctx context.Context, installationID string) (output.VCSProvider, error) {
+	return m.ForInstallationFn(ctx, installationID)
+}
+
+// ---------------------------------------------------------------------------
+// GitWorkspace
+// ---------------------------------------------------------------------------
+
+type MockGitWorkspace struct {
+	CloneFn        func(ctx context.Context, cloneURL, branch, destPath string) error
+	CheckoutFn     func(ctx context.Context, repoPath, newBranch string) error
+	StageAllFn     func(ctx context.Context, repoPath string) error
+	CommitFn       func(ctx context.Context, repoPath, message string) (string, error)
+	PushFn         func(ctx context.Context, repoPath, branch string) error
+	SetRemoteURLFn func(ctx context.Context, repoPath, newURL string) error
+	HasChangesFn   func(ctx context.Context, repoPath string) (bool, error)
+
+	// Calls records each method name in the order it was invoked, so tests
+	// can assert on sequencing without wiring extra spies.
+	Calls []string
+}
+
+func (m *MockGitWorkspace) record(op string) { m.Calls = append(m.Calls, op) }
+
+func (m *MockGitWorkspace) Clone(ctx context.Context, cloneURL, branch, destPath string) error {
+	m.record("clone")
+	return m.CloneFn(ctx, cloneURL, branch, destPath)
+}
+func (m *MockGitWorkspace) Checkout(ctx context.Context, repoPath, newBranch string) error {
+	m.record("checkout")
+	return m.CheckoutFn(ctx, repoPath, newBranch)
+}
+func (m *MockGitWorkspace) StageAll(ctx context.Context, repoPath string) error {
+	m.record("stage")
+	return m.StageAllFn(ctx, repoPath)
+}
+func (m *MockGitWorkspace) Commit(ctx context.Context, repoPath, message string) (string, error) {
+	m.record("commit")
+	return m.CommitFn(ctx, repoPath, message)
+}
+func (m *MockGitWorkspace) Push(ctx context.Context, repoPath, branch string) error {
+	m.record("push")
+	return m.PushFn(ctx, repoPath, branch)
+}
+func (m *MockGitWorkspace) SetRemoteURL(ctx context.Context, repoPath, newURL string) error {
+	m.record("set-remote-url")
+	return m.SetRemoteURLFn(ctx, repoPath, newURL)
+}
+func (m *MockGitWorkspace) HasChanges(ctx context.Context, repoPath string) (bool, error) {
+	m.record("has-changes")
+	return m.HasChangesFn(ctx, repoPath)
 }

@@ -18,7 +18,11 @@ func (h *Handler) AddRepositories(w http.ResponseWriter, r *http.Request) {
 	refs := make([]addrepositories.RepoRef, len(req.Repositories))
 	for i, rr := range req.Repositories {
 		localPath, remote := parseRepositoryRef(rr.Ref)
-		refs[i] = addrepositories.RepoRef{LocalPath: localPath, Remote: remote}
+		bb := rr.BaseBranch
+		if bb == "" {
+			bb = "main"
+		}
+		refs[i] = addrepositories.RepoRef{LocalPath: localPath, Remote: remote, BaseBranch: bb}
 	}
 
 	resp, err := h.addRepos.Execute(r.Context(), addrepositories.Command{
@@ -31,5 +35,5 @@ func (h *Handler) AddRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toReposResponse(resp))
+	httputil.WriteJSON(w, http.StatusOK, toReposResponse(&resp))
 }

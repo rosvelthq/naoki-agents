@@ -13,6 +13,7 @@ Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../
 | 3 | `POST` | `/v1/auth/login` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_LoginAfterSignup` | L2/L4 in same file |
 | 4 | `POST` | `/v1/auth/refresh` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_RefreshAfterSignup` | L4 invalid/missing token |
 | 5 | `POST` | `/v1/auth/logout` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_LogoutWithBearer` | L2 missing/malformed `Authorization` |
+| 5b | `GET` | `/v1/me/organizations` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_ListMyOrganizationsAfterSignup` | — |
 | 6 | `POST` | `/v1/projects` | `projects/projects_repos_directives_test.go` `TestHTTPAPI_Projects_L1_CreateListGetDelete`; helpers elsewhere | L4 `TestHTTPAPI_Projects_L4_CreateMissingName` |
 | 7 | `GET` | `/v1/projects` | List in L1; `TestHTTPAPI_Projects_L5_ListPagination`; `security/middleware_test.go`; `security/pagination_test.go` | L3 org; L5 pagination |
 | 8 | `GET` | `/v1/projects/{projectId}` | `TestHTTPAPI_Projects_L1_CreateListGetDelete` | L4 `TestHTTPAPI_Projects_L4_GetUnknownProjectID` |

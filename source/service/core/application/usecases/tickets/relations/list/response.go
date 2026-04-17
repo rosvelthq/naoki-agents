@@ -1,5 +1,7 @@
 package list
 
+import "naokiagents/service/core/application/interfaces"
+
 type RelationItem struct {
 	ID           string
 	FromTicketID string
@@ -8,6 +10,7 @@ type RelationItem struct {
 }
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	Items []RelationItem
 	Total int
 }

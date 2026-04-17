@@ -1,0 +1,27 @@
+{
+  "name": "Naoki",
+  "description": "Naoki autonomous engineering agent — reads and writes code, manages PRs, responds to reviews.",
+  "url": "https://REPLACE_WITH_SERVICE_URL",
+  "hook_attributes": {
+    "url": "https://REPLACE_WITH_SERVICE_URL/v1/webhooks/github",
+    "active": true
+  },
+  "redirect_url": "https://REPLACE_WITH_SERVICE_URL/v1/integrations/github/install/callback",
+  "public": false,
+  "default_permissions": {
+    "contents": "write",
+    "pull_requests": "write",
+    "issues": "write",
+    "checks": "write",
+    "metadata": "read"
+  },
+  "default_events": [
+    "installation",
+    "installation_repositories",
+    "pull_request",
+    "pull_request_review",
+    "pull_request_review_comment",
+    "issue_comment",
+    "push"
+  ]
+}

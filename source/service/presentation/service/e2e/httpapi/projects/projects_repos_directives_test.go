@@ -26,22 +26,25 @@ func TestHTTPAPI_Projects_L1_CreateListGetDelete(t *testing.T) {
 	suffix := time.Now().UnixNano()
 	projectName := fmt.Sprintf("proj-%d", suffix)
 
-	createBody := fmt.Sprintf(`{"name":%q,"baseBranch":"main"}`, projectName)
+	createBody := fmt.Sprintf(`{"name":%q}`, projectName)
 	resCreate := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects", strings.NewReader(createBody), sess.AccessToken, orgID)
 	bodyCreate := httpclient.ReadBody(t, resCreate)
 	if resCreate.StatusCode != http.StatusCreated {
 		t.Fatalf("POST /v1/projects status = %d, body = %s", resCreate.StatusCode, bodyCreate)
 	}
 	created := httpclient.DecodeJSON[struct {
+		ID           string `json:"id"`
 		Name         string `json:"name"`
-		BaseBranch   string `json:"baseBranch"`
 		TrackerAlias string `json:"trackerAlias"`
 	}](t, bodyCreate)
-	if created.Name != projectName || created.BaseBranch != "main" || created.TrackerAlias != projectName {
-		t.Fatalf("create response = %+v, want name/baseBranch %q, trackerAlias == name", created, projectName)
+	if created.Name != projectName || created.TrackerAlias != projectName {
+		t.Fatalf("create response = %+v, want name and trackerAlias %q", created, projectName)
 	}
 
 	projectID := integration.ProjectIDByOrganizationAndName(t, deps.DB, orgID, projectName)
+	if created.ID != projectID {
+		t.Fatalf("create response id = %q, want %q (from DB)", created.ID, projectID)
+	}
 
 	resList := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects?offset=0&limit=50", nil, sess.AccessToken, orgID)
 	bodyList := httpclient.ReadBody(t, resList)
@@ -53,12 +56,16 @@ func TestHTTPAPI_Projects_L1_CreateListGetDelete(t *testing.T) {
 		Limit  int `json:"limit"`
 		Total  int `json:"total"`
 		Items  []struct {
+			ID   string `json:"id"`
 			Name string `json:"name"`
 		} `json:"items"`
 	}](t, bodyList)
 	found := false
 	for _, it := range list.Items {
 		if it.Name == projectName {
+			if it.ID != projectID {
+				t.Fatalf("list item id = %q, want %q", it.ID, projectID)
+			}
 			found = true
 			break
 		}
@@ -73,12 +80,15 @@ func TestHTTPAPI_Projects_L1_CreateListGetDelete(t *testing.T) {
 		t.Fatalf("GET /v1/projects/{id} status = %d, body = %s", resGet.StatusCode, bodyGet)
 	}
 	got := httpclient.DecodeJSON[struct {
+		ID           string `json:"id"`
 		Name         string `json:"name"`
-		BaseBranch   string `json:"baseBranch"`
-		Repositories []any `json:"repositories"`
-		Directives   []any `json:"directives"`
+		Repositories []any  `json:"repositories"`
+		Directives   []any  `json:"directives"`
 	}](t, bodyGet)
-	if got.Name != projectName || got.BaseBranch != "main" {
+	if got.ID != projectID {
+		t.Fatalf("get project id = %q, want %q", got.ID, projectID)
+	}
+	if got.Name != projectName {
 		t.Fatalf("get project = %+v", got)
 	}
 
@@ -101,14 +111,14 @@ func TestHTTPAPI_Projects_L1_Repositories(t *testing.T) {
 
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("repo-%d", time.Now().UnixNano()))
 	projectName := fmt.Sprintf("proj-repo-%d", time.Now().UnixNano())
-	createBody := fmt.Sprintf(`{"name":%q,"baseBranch":"develop"}`, projectName)
+	createBody := fmt.Sprintf(`{"name":%q}`, projectName)
 	resCreate := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects", strings.NewReader(createBody), sess.AccessToken, orgID)
 	if resCreate.StatusCode != http.StatusCreated {
 		t.Fatalf("create project: %d %s", resCreate.StatusCode, httpclient.ReadBody(t, resCreate))
 	}
 	projectID := integration.ProjectIDByOrganizationAndName(t, deps.DB, orgID, projectName)
 
-	addBody := `{"repositories":[{"ref":"git@github.com:org/e2e-repo.git"},{"ref":"/tmp/e2e-local-repo"}]}`
+	addBody := `{"repositories":[{"ref":"git@github.com:org/e2e-repo.git","baseBranch":"develop"},{"ref":"/tmp/e2e-local-repo"}]}`
 	resAdd := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects/"+projectID+"/repositories", strings.NewReader(addBody), sess.AccessToken, orgID)
 	bodyAdd := httpclient.ReadBody(t, resAdd)
 	if resAdd.StatusCode != http.StatusOK {
@@ -116,12 +126,16 @@ func TestHTTPAPI_Projects_L1_Repositories(t *testing.T) {
 	}
 	added := httpclient.DecodeJSON[struct {
 		Repositories []struct {
-			LocalPath string `json:"localPath"`
-			Remote    string `json:"remote"`
+			LocalPath  string `json:"localPath"`
+			Remote     string `json:"remote"`
+			BaseBranch string `json:"baseBranch"`
 		} `json:"repositories"`
 	}](t, bodyAdd)
 	if len(added.Repositories) != 2 {
 		t.Fatalf("repositories len = %d, want 2: %+v", len(added.Repositories), added)
+	}
+	if added.Repositories[0].BaseBranch != "develop" || added.Repositories[1].BaseBranch != "main" {
+		t.Fatalf("add repos baseBranch = %+v, want develop + main", added.Repositories)
 	}
 
 	resList := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID+"/repositories", nil, sess.AccessToken, orgID)
@@ -134,12 +148,24 @@ func TestHTTPAPI_Projects_L1_Repositories(t *testing.T) {
 		Limit  int `json:"limit"`
 		Total  int `json:"total"`
 		Items  []struct {
-			LocalPath string `json:"localPath"`
-			Remote    string `json:"remote"`
+			LocalPath  string `json:"localPath"`
+			Remote     string `json:"remote"`
+			BaseBranch string `json:"baseBranch"`
 		} `json:"items"`
 	}](t, bodyList)
 	if list.Total < 2 || len(list.Items) < 2 {
 		t.Fatalf("list repositories: total=%d items=%d", list.Total, len(list.Items))
+	}
+	branches := map[string]string{}
+	for _, it := range list.Items {
+		key := it.Remote
+		if key == "" {
+			key = it.LocalPath
+		}
+		branches[key] = it.BaseBranch
+	}
+	if branches["git@github.com:org/e2e-repo.git"] != "develop" || branches["/tmp/e2e-local-repo"] != "main" {
+		t.Fatalf("list repos baseBranch map = %v", branches)
 	}
 
 	rmBody := `{"repositories":[{"ref":"git@github.com:org/e2e-repo.git"}]}`
@@ -244,7 +270,7 @@ func TestHTTPAPI_Projects_L4_CreateMissingName(t *testing.T) {
 	defer srv.Close()
 
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("l4-%d", time.Now().UnixNano()))
-	body := `{"baseBranch":"main"}`
+	body := `{}`
 	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects", strings.NewReader(body), sess.AccessToken, orgID)
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("create without name: status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
@@ -307,8 +333,8 @@ func TestHTTPAPI_Projects_L5_ListPagination(t *testing.T) {
 		t.Fatalf("GET window: %d, body = %s", resWin.StatusCode, bodyWin)
 	}
 	chunkWin := httpclient.DecodeJSON[struct {
-		Limit int `json:"limit"`
-		Total int `json:"total"`
+		Limit int   `json:"limit"`
+		Total int   `json:"total"`
 		Items []any `json:"items"`
 	}](t, bodyWin)
 	if chunkWin.Limit != 1 || len(chunkWin.Items) > 1 || chunkWin.Total < 1 {
@@ -335,8 +361,8 @@ func TestHTTPAPI_Projects_L5_RepositoriesListPagination(t *testing.T) {
 
 	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID+"/repositories?offset=0&limit=1", nil, sess.AccessToken, orgID)
 	chunk := httpclient.DecodeJSON[struct {
-		Limit int `json:"limit"`
-		Total int `json:"total"`
+		Limit int   `json:"limit"`
+		Total int   `json:"total"`
 		Items []any `json:"items"`
 	}](t, httpclient.ReadBody(t, res))
 	if res.StatusCode != http.StatusOK {

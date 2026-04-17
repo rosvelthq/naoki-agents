@@ -30,16 +30,15 @@ func TestExecute_HappyPath(t *testing.T) {
 	resp, err := uc.Execute(context.Background(), createproject.Command{
 		OrganizationID: "org-1",
 		Name:           "my-project",
-		BaseBranch:     "main",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+	if resp.ID != "proj-1" {
+		t.Errorf("ID = %q, want %q", resp.ID, "proj-1")
+	}
 	if resp.Name != "my-project" {
 		t.Errorf("Name = %q, want %q", resp.Name, "my-project")
-	}
-	if resp.BaseBranch != "main" {
-		t.Errorf("BaseBranch = %q, want %q", resp.BaseBranch, "main")
 	}
 	if resp.TrackerAlias != "my-project" {
 		t.Errorf("TrackerAlias = %q, want %q", resp.TrackerAlias, "my-project")
@@ -55,7 +54,7 @@ func TestExecute_CreateProjectFails(t *testing.T) {
 	uc := createproject.NewUseCase(projects, &testutil.MockTicketTrackerRepository{})
 
 	_, err := uc.Execute(context.Background(), createproject.Command{
-		OrganizationID: "org-1", Name: "my-project", BaseBranch: "main",
+		OrganizationID: "org-1", Name: "my-project",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -76,7 +75,7 @@ func TestExecute_CreateTrackerFails(t *testing.T) {
 	uc := createproject.NewUseCase(projects, trackers)
 
 	_, err := uc.Execute(context.Background(), createproject.Command{
-		OrganizationID: "org-1", Name: "my-project", BaseBranch: "main",
+		OrganizationID: "org-1", Name: "my-project",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")

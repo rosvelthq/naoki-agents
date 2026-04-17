@@ -24,7 +24,7 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login)
+	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login, deps.ListMyOrganizations)
 	projectsHandler := platform.NewProjectsHandler(
 		deps.CreateProject, deps.ListProjects, deps.GetProject, deps.DeleteProject,
 		deps.AddRepos, deps.ListRepos, deps.RemoveRepos,
@@ -41,7 +41,35 @@ func main() {
 	authMw := platform.AuthMiddleware(deps.AuthProvider)
 	orgMw := platform.OrganizationMiddleware(deps.Organizations)
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, authMw, orgMw)
+	var webhooksHandler *platform.WebhooksHandler
+	if deps.GitHubWebhookSecret != "" {
+		webhooksHandler = platform.NewWebhooksHandler(
+			deps.GitHubWebhookSecret,
+			deps.InstallationEvent,
+			deps.PullRequestEvent,
+			deps.PullRequestReviewEvent,
+			deps.PullRequestReviewCommentEvent,
+			deps.IssueCommentEvent,
+			deps.PushEvent,
+		)
+	}
+
+	var integrationsHandler *platform.IntegrationsHandler
+	if deps.StartGitHubInstall != nil && deps.CompleteGitHubInstall != nil {
+		integrationsHandler = platform.NewIntegrationsHandler(
+			deps.StartGitHubInstall, deps.CompleteGitHubInstall,
+			deps.GitHubInstallSuccessRedirectURL,
+		)
+		if deps.StartGitHubUserOAuth != nil && deps.CompleteGitHubUserOAuth != nil {
+			integrationsHandler.WithUserOAuth(platform.NewUserOAuthDeps(
+				deps.StartGitHubUserOAuth, deps.CompleteGitHubUserOAuth,
+				deps.ListUserInstallations, deps.ListInstallationRepositories,
+				deps.LinkRepository, deps.ListRepositoryLinks,
+			))
+		}
+	}
+
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, webhooksHandler, integrationsHandler, authMw, orgMw)
 
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Addr,

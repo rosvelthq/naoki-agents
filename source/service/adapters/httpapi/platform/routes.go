@@ -7,16 +7,40 @@ import (
 )
 
 // RegisterRoutes sets up all routes on the given mux.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, ticketsH *TicketsHandler, authMw, orgMw func(http.Handler) http.Handler) {
+func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, authMw, orgMw func(http.Handler) http.Handler) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
 	mux.HandleFunc("POST /v1/auth/login", authH.Login)
 	mux.HandleFunc("POST /v1/auth/refresh", authH.Refresh)
 
+	// Webhook routes (public — providers authenticate via signature)
+	if webhooksH != nil {
+		mux.HandleFunc("POST /v1/webhooks/github", webhooksH.GitHub)
+	}
+
 	// Protected routes
 	protected := http.NewServeMux()
 	protected.HandleFunc("POST /v1/auth/logout", authH.Logout)
+	protected.HandleFunc("GET /v1/me/organizations", authH.ListMyOrganizations)
+
+	// GitHub App install start/callback stay on the auth-only mux, not orgMw.
+	// Installations are global and hidden (plan-04); org membership must not gate this flow.
+	// Registering these under orgProtected would require X-Organization-Id and break installs.
+	if integrationsH != nil {
+		protected.HandleFunc("POST /v1/integrations/github/install/start", integrationsH.StartGitHubInstall)
+		protected.HandleFunc("GET /v1/integrations/github/install/callback", integrationsH.CompleteGitHubInstall)
+
+		// The GitHub OAuth (user) completion endpoint is auth-only, not
+		// org-scoped: the workbench's callback page POSTs `code`+`state`
+		// here with the caller's bearer, and the organization is recovered
+		// from the signed state. GitHub itself redirects the browser to the
+		// workbench page — never to this API path — so no raw browser
+		// redirect ever reaches this route.
+		if integrationsH.UserOAuthEnabled() {
+			protected.HandleFunc("POST /v1/integrations/github/oauth/complete", integrationsH.CompleteGitHubUserOAuth)
+		}
+	}
 
 	// Org-scoped routes (projects, trackers, tickets, threads)
 	orgProtected := http.NewServeMux()
@@ -31,6 +55,18 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	orgProtected.HandleFunc("POST /v1/projects/{projectId}/repositories", projectsH.AddRepositories)
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}/repositories", projectsH.ListRepositories)
 	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/repositories", projectsH.RemoveRepositories)
+
+	// GitHub integration (OAuth-user, repo selection, repo→project links).
+	// These sit on the org-protected mux because they are tenant-scoped:
+	// the OAuth *callback* stays on the auth-only mux (no X-Organization-Id
+	// header on browser redirects) but everything else requires a tenant.
+	if integrationsH != nil && integrationsH.UserOAuthEnabled() {
+		orgProtected.HandleFunc("POST /v1/integrations/github/oauth/start", integrationsH.StartGitHubUserOAuth)
+		orgProtected.HandleFunc("GET /v1/integrations/github/user/installations", integrationsH.ListUserInstallations)
+		orgProtected.HandleFunc("GET /v1/integrations/github/user/installations/{installationId}/repositories", integrationsH.ListInstallationRepositories)
+		orgProtected.HandleFunc("POST /v1/projects/{projectId}/repository-links", integrationsH.LinkRepository)
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links", integrationsH.ListRepositoryLinks)
+	}
 
 	// Directives
 	orgProtected.HandleFunc("POST /v1/projects/{projectId}/directives", projectsH.AddDirectives)
@@ -75,6 +111,15 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
+
+	// Org-scoped integration routes. The auth-only install/oauth callback
+	// routes above use more specific method+path patterns, which Go 1.22's
+	// ServeMux precedes over this prefix handler — that keeps the install
+	// flow from being gated by X-Organization-Id.
+	if integrationsH != nil && integrationsH.UserOAuthEnabled() {
+		protected.Handle("/v1/integrations/github/user/", orgMw(orgProtected))
+		protected.Handle("POST /v1/integrations/github/oauth/start", orgMw(orgProtected))
+	}
 
 	mux.Handle("/v1/", authMw(protected))
 }

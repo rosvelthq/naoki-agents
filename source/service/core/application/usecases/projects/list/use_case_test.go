@@ -14,8 +14,8 @@ func TestExecute_HappyPath(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
 		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
 			return []project.Summary{
-				{Name: "proj-a", Repositories: 2},
-				{Name: "proj-b", Repositories: 0},
+				{ID: "pa", Name: "proj-a", Repositories: 2},
+				{ID: "pb", Name: "proj-b", Repositories: 0},
 			}, 2, nil
 		},
 	}
@@ -27,6 +27,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if len(resp.Items) != 2 {
 		t.Fatalf("len(Items) = %d, want 2", len(resp.Items))
+	}
+	if resp.Items[0].ID != "pa" {
+		t.Errorf("Items[0].ID = %q, want %q", resp.Items[0].ID, "pa")
 	}
 	if resp.Items[0].Name != "proj-a" {
 		t.Errorf("Items[0].Name = %q, want %q", resp.Items[0].Name, "proj-a")

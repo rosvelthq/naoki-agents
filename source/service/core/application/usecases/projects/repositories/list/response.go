@@ -1,11 +1,16 @@
 package list
 
+import "naokiagents/service/core/application/interfaces"
+
 type RepoItem struct {
-	LocalPath string
-	Remote    string
+	ID         string
+	LocalPath  string
+	Remote     string
+	BaseBranch string
 }
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	Repositories []RepoItem
 	Total        int
 }

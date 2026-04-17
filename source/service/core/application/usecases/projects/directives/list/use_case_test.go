@@ -20,8 +20,8 @@ func TestExecute_NoFilter(t *testing.T) {
 				t.Errorf("expected nil kind filter, got %v", *kind)
 			}
 			return []project.Directive{
-				{Kind: project.DirectiveCommand, Name: "build", Content: "make"},
-				{Kind: project.DirectiveRule, Name: "no-push", Content: "no force push"},
+				{ID: "d-1", Kind: project.DirectiveCommand, Name: "build", Content: "make"},
+				{ID: "d-2", Kind: project.DirectiveRule, Name: "no-push", Content: "no force push"},
 			}, 2, nil
 		},
 	}
@@ -49,7 +49,7 @@ func TestExecute_WithKindFilter(t *testing.T) {
 				t.Errorf("expected COMMAND kind filter")
 			}
 			return []project.Directive{
-				{Kind: project.DirectiveCommand, Name: "build", Content: "make"},
+				{ID: "d-1", Kind: project.DirectiveCommand, Name: "build", Content: "make"},
 			}, 1, nil
 		},
 	}

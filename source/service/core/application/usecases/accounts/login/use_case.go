@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
@@ -25,27 +26,29 @@ func NewUseCase(
 	return &UseCase{auth: auth, tx: tx, accts: accts, orgs: orgs}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	session, err := h.auth.Login(ctx, auth.Credentials{
 		Email:    cmd.Email,
 		Password: cmd.Password,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("login: %w", err)
+		return Response{}, fmt.Errorf("login: %w", err)
 	}
 
 	exists, err := h.accts.Exists(ctx, session.User.ID)
 	if err != nil {
-		return nil, fmt.Errorf("check account: %w", err)
+		return Response{}, fmt.Errorf("check account: %w", err)
 	}
 
 	if !exists {
 		if err := h.provisionAccount(ctx, session.User); err != nil {
-			return nil, err
+			return Response{}, err
 		}
 	}
 
-	return &Response{
+	return Response{
 		AccessToken:  session.AccessToken,
 		RefreshToken: session.RefreshToken,
 		ExpiresIn:    session.ExpiresIn,

@@ -3,6 +3,7 @@ package list
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/ports/output"
 )
@@ -16,30 +17,32 @@ func NewUseCase(trackers output.TicketTrackerRepository, tickets output.TicketRe
 	return &UseCase{trackers: trackers, tickets: tickets}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	t, err := h.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
-		return nil, fmt.Errorf("get ticket: %w", err)
+		return Response{}, fmt.Errorf("get ticket: %w", err)
 	}
 	if t == nil {
-		return nil, fmt.Errorf("ticket not found: %s", cmd.TicketID)
+		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketID)
 	}
 
 	tracker, err := h.trackers.GetByID(ctx, t.TicketTrackerID)
 	if err != nil {
-		return nil, fmt.Errorf("get tracker: %w", err)
+		return Response{}, fmt.Errorf("get tracker: %w", err)
 	}
 	if tracker == nil || tracker.OrganizationID != cmd.OrganizationID {
-		return nil, fmt.Errorf("ticket not found: %s", cmd.TicketID)
+		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketID)
 	}
 
 	labels, total, err := h.tickets.ListLabels(ctx, cmd.TicketID, cmd.Offset, cmd.Limit)
 	if err != nil {
-		return nil, fmt.Errorf("list labels: %w", err)
+		return Response{}, fmt.Errorf("list labels: %w", err)
 	}
 	out := make([]LabelItem, len(labels))
 	for i, l := range labels {
 		out[i] = LabelItem{Label: l.Label}
 	}
-	return &Response{Items: out, Total: total}, nil
+	return Response{Items: out, Total: total}, nil
 }

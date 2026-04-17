@@ -106,6 +106,48 @@ func TestHTTPAPI_Auth_L1_RefreshAfterSignup(t *testing.T) {
 	}
 }
 
+func TestHTTPAPI_Auth_L1_ListMyOrganizationsAfterSignup(t *testing.T) {
+	h := integration.Mux(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	sess, wantOrgID := integration.SignupNewUser(t, srv.URL, "auth-l1-me-orgs")
+	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/me/organizations", nil, sess.AccessToken, "")
+	raw := httpclient.ReadBody(t, res)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("list me organizations status = %d, body = %s", res.StatusCode, raw)
+	}
+	var out struct {
+		Organizations []struct {
+			ID              string `json:"id"`
+			Name            string `json:"name"`
+			IsAdministrator bool   `json:"isAdministrator"`
+		} `json:"organizations"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Organizations) < 1 {
+		t.Fatalf("expected at least one organization, got %#v", out.Organizations)
+	}
+	var found bool
+	for _, o := range out.Organizations {
+		if o.ID == wantOrgID {
+			found = true
+			if o.Name != "Personal" {
+				t.Fatalf("org name = %q, want Personal", o.Name)
+			}
+			if !o.IsAdministrator {
+				t.Fatal("expected IsAdministrator true for signup org")
+			}
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("org id %q not in %#v", wantOrgID, out.Organizations)
+	}
+}
+
 func TestHTTPAPI_Auth_L1_LogoutWithBearer(t *testing.T) {
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)

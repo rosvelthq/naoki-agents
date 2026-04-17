@@ -15,6 +15,10 @@ src/presentation/naoki/naoki
 source/service/presentation/service/service
 src/presentation/api/api
 
+# Private Key files
+*.pem
+*.key
+
 # Test binary, built with `go test -c`
 *.test
 
@@ -37,5 +41,8 @@ go.work.sum
 # Editor/IDE
 .vscode/
 .cursor/
+
+# Lefthook per-developer overrides (optional)
+lefthook-local.yml
 
 __ignore*

@@ -1,8 +1,12 @@
 package update
 
-import "naokiagents/service/core/domain/ticket"
+import (
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/ticket"
+)
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	ID          string
 	Name        string
 	Description string

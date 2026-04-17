@@ -17,8 +17,8 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 		ListRepositoriesFn: func(_ context.Context, _ string, _, _ int) ([]project.Repository, int, error) {
 			return []project.Repository{
-				{LocalPath: "/repo", Remote: ""},
-				{LocalPath: "", Remote: "https://github.com/org/repo.git"},
+				{ID: "r-1", LocalPath: "/repo", Remote: "", BaseBranch: "main"},
+				{ID: "r-2", LocalPath: "", Remote: "https://github.com/org/repo.git", BaseBranch: "develop"},
 			}, 2, nil
 		},
 	}

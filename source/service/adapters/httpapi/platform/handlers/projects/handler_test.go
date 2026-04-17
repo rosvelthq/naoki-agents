@@ -43,10 +43,10 @@ func projOK() *testutil.MockProjectRepository {
 	return &testutil.MockProjectRepository{
 		CreateFn: func(_ context.Context, _ project.Project) (string, error) { return "p-1", nil },
 		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
-			return &project.Project{ID: "p-1", Name: "my-project", BaseBranch: "main"}, nil
+			return &project.Project{ID: "p-1", Name: "my-project"}, nil
 		},
 		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
-			return []project.Summary{{Name: "proj-a", Repositories: 2}}, 1, nil
+			return []project.Summary{{ID: "proj-a-id", Name: "proj-a", Repositories: 2}}, 1, nil
 		},
 		DeleteFn:             func(_ context.Context, _, _ string) error { return nil },
 		AddRepositoriesFn:    func(_ context.Context, _ []project.Repository) error { return nil },
@@ -95,26 +95,6 @@ func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 
 func TestCreateProject_Valid(t *testing.T) {
 	h := newHandler(projOK())
-	body := `{"name":"my-project","baseBranch":"develop"}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body)))
-	rec := httptest.NewRecorder()
-
-	h.CreateProject(rec, req)
-
-	if rec.Code != http.StatusCreated {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusCreated)
-	}
-	resp := decodeJSON(t, rec)
-	if resp["name"] != "my-project" {
-		t.Errorf("name = %v, want %q", resp["name"], "my-project")
-	}
-	if resp["baseBranch"] != "develop" {
-		t.Errorf("baseBranch = %v, want %q", resp["baseBranch"], "develop")
-	}
-}
-
-func TestCreateProject_DefaultBaseBranch(t *testing.T) {
-	h := newHandler(projOK())
 	body := `{"name":"my-project"}`
 	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body)))
 	rec := httptest.NewRecorder()
@@ -125,14 +105,23 @@ func TestCreateProject_DefaultBaseBranch(t *testing.T) {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusCreated)
 	}
 	resp := decodeJSON(t, rec)
-	if resp["baseBranch"] != "main" {
-		t.Errorf("baseBranch = %v, want %q", resp["baseBranch"], "main")
+	if resp["id"] != "p-1" {
+		t.Errorf("id = %v, want %q", resp["id"], "p-1")
+	}
+	if resp["name"] != "my-project" {
+		t.Errorf("name = %v, want %q", resp["name"], "my-project")
+	}
+	if resp["trackerAlias"] != "my-project" {
+		t.Errorf("trackerAlias = %v, want %q", resp["trackerAlias"], "my-project")
+	}
+	if _, ok := resp["baseBranch"]; ok {
+		t.Errorf("unexpected baseBranch in create response")
 	}
 }
 
 func TestCreateProject_MissingName(t *testing.T) {
 	h := newHandler(projOK())
-	body := `{"baseBranch":"main"}`
+	body := `{}`
 	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body)))
 	rec := httptest.NewRecorder()
 
@@ -179,6 +168,10 @@ func TestListProjects_Success(t *testing.T) {
 	if !ok || len(ps) != 1 {
 		t.Fatalf("items count = %v, want 1", resp["items"])
 	}
+	first, ok := ps[0].(map[string]any)
+	if !ok || first["id"] != "proj-a-id" {
+		t.Fatalf("items[0] = %v, want id proj-a-id", ps[0])
+	}
 }
 
 func TestListProjects_Empty(t *testing.T) {
@@ -220,7 +213,7 @@ func TestListProjects_Error(t *testing.T) {
 func TestGetProject_Success(t *testing.T) {
 	projs := projOK()
 	projs.ListRepositoriesFn = func(_ context.Context, _ string, _, _ int) ([]project.Repository, int, error) {
-		return []project.Repository{{LocalPath: "/repo"}}, 1, nil
+		return []project.Repository{{ID: "r-1", LocalPath: "/repo", BaseBranch: "main"}}, 1, nil
 	}
 	projs.ListDirectivesFn = func(_ context.Context, _ string, _ *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
 		return []project.Directive{}, 0, nil
@@ -236,6 +229,9 @@ func TestGetProject_Success(t *testing.T) {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 	resp := decodeJSON(t, rec)
+	if resp["id"] != "p-1" {
+		t.Errorf("id = %v, want %q", resp["id"], "p-1")
+	}
 	if resp["name"] != "my-project" {
 		t.Errorf("name = %v, want %q", resp["name"], "my-project")
 	}
@@ -333,7 +329,7 @@ func TestAddRepositories_UseCaseError(t *testing.T) {
 func TestListRepositories_Success(t *testing.T) {
 	projs := projOK()
 	projs.ListRepositoriesFn = func(_ context.Context, _ string, _, _ int) ([]project.Repository, int, error) {
-		return []project.Repository{{LocalPath: "/repo"}}, 1, nil
+		return []project.Repository{{ID: "r-1", LocalPath: "/repo", BaseBranch: "main"}}, 1, nil
 	}
 	h := newHandler(projs)
 	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1/repositories", nil))

@@ -1,8 +1,12 @@
 package add
 
-import "naokiagents/service/core/domain/ticket"
+import (
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/ticket"
+)
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	ID              string
 	DecomposedEvent *ticket.TicketDecomposed // nil unless a CHILD_OF relation was added
 }

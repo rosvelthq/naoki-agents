@@ -79,7 +79,7 @@ SKIP_SUPABASE_AUTH_WAIT=1 go test -tags=integration -v ./e2e/...
 - Prefer a **separate job** or gate with secrets; do not run them in the default `go test ./...` without tags and without services.
 - If the full stack is unavailable in CI, skip that job or use `t.Skip` with a tracked issue — do not silently omit `-tags=integration`.
 
-**GitHub Actions:** the workflow [`.github/workflows/service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml) runs `supabase start` at the repo root (Docker), loads `supabase status -o env`, sets `SUPABASE_PUBLISHABLE_KEY` from **`PUBLISHABLE_KEY`** with fallback to **`ANON_KEY`**, and runs `go test -tags=integration -count=1 ./e2e/...` from `source/service/presentation/service`. No hosted-project secrets are required for that path.
+**GitHub Actions:** the workflow [`.github/workflows/service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml) runs `go run -C scripts/service/e2e .`, which runs `supabase start` at the repo root (Docker), loads `supabase status -o env`, sets `SUPABASE_PUBLISHABLE_KEY` from **`PUBLISHABLE_KEY`** with fallback to **`ANON_KEY`**, and runs `go test -tags=integration -count=1 ./e2e/...` from `source/service/presentation/service`. Use the same command locally. No hosted-project secrets are required for that path.
 
 ## Behavior
 

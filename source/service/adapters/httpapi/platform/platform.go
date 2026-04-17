@@ -4,11 +4,28 @@ import (
 	"net/http"
 
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
+	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
+	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
+	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
+	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
+	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
+	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
+	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
+	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
+	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
+	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
+	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
+	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
@@ -44,9 +61,16 @@ import (
 type AuthHandler = authpkg.Handler
 type ProjectsHandler = projectspkg.Handler
 type TicketsHandler = ticketspkg.Handler
+type WebhooksHandler = webhookspkg.Handler
+type IntegrationsHandler = integrationspkg.Handler
 
-func NewAuthHandler(auth output.AuthProvider, register *registeraccount.UseCase, login *loginaccount.UseCase) *AuthHandler {
-	return authpkg.NewHandler(auth, register, login)
+func NewAuthHandler(
+	auth output.AuthProvider,
+	register *registeraccount.UseCase,
+	login *loginaccount.UseCase,
+	listOrganizations *listorganizations.UseCase,
+) *AuthHandler {
+	return authpkg.NewHandler(auth, register, login, listOrganizations)
 }
 
 func NewProjectsHandler(
@@ -94,4 +118,58 @@ func AuthMiddleware(provider output.AuthProvider) func(http.Handler) http.Handle
 
 func OrganizationMiddleware(orgs output.OrganizationRepository) func(http.Handler) http.Handler {
 	return middleware.Organization(orgs)
+}
+
+func NewWebhooksHandler(
+	githubWebhookSecret string,
+	installEvent *installationevent.UseCase,
+	prEvent *pullrequestevent.UseCase,
+	prReviewEvent *pullrequestreviewevent.UseCase,
+	prReviewCommentEvent *pullrequestreviewcommentevent.UseCase,
+	issueCommentEvt *issuecommentevent.UseCase,
+	pushEvt *pushevent.UseCase,
+) *WebhooksHandler {
+	return webhookspkg.NewHandler(
+		githubWebhookSecret,
+		installEvent,
+		prEvent,
+		prReviewEvent,
+		prReviewCommentEvent,
+		issueCommentEvt,
+		pushEvt,
+	)
+}
+
+func NewIntegrationsHandler(
+	start *startinstall.UseCase,
+	complete *completeinstall.UseCase,
+	successRedirectURL string,
+) *IntegrationsHandler {
+	return integrationspkg.NewHandler(start, complete, successRedirectURL)
+}
+
+// UserOAuthDeps is a thin alias so callers outside this package can
+// construct the plan-07 dependency group without importing the handler
+// package directly.
+type UserOAuthDeps = integrationspkg.UserOAuthDeps
+
+// NewUserOAuthDeps bundles the plan-07 use cases. Pass the zero value for
+// any unused component; WithUserOAuth will skip registering the matching
+// route if the dependency is nil.
+func NewUserOAuthDeps(
+	start *startuseroauth.UseCase,
+	complete *completeuseroauth.UseCase,
+	listInsts *listuserinstallations.UseCase,
+	listRepos *listinstallationrepositories.UseCase,
+	linkRepo *linkrepository.UseCase,
+	listLinks *listrepositorylinks.UseCase,
+) UserOAuthDeps {
+	return UserOAuthDeps{
+		Start:                        start,
+		Complete:                     complete,
+		ListUserInstallations:        listInsts,
+		ListInstallationRepositories: listRepos,
+		LinkRepository:               linkRepo,
+		ListRepositoryLinks:          listLinks,
+	}
 }

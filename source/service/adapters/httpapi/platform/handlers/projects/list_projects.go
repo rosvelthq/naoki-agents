@@ -23,6 +23,7 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	items := make([]ProjectSummaryDTO, len(resp.Items))
 	for i, it := range resp.Items {
 		items[i] = ProjectSummaryDTO{
+			ID:           it.ID,
 			Name:         it.Name,
 			Repositories: it.Repositories,
 		}

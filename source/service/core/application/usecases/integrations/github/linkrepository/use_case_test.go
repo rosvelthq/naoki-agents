@@ -1,0 +1,186 @@
+package linkrepository_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"naokiagents/service/core/application/usecases/integrations/github/linkrepository"
+	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/vcs"
+)
+
+type fixture struct {
+	projects      *testutil.MockProjectRepository
+	installations *testutil.MockVCSInstallationRepository
+	identities    *testutil.MockVCSUserIdentityRepository
+	client        *testutil.MockVCSUserOAuthClient
+	links         *testutil.MockVCSRepositoryLinkRepository
+	useCase       *linkrepository.UseCase
+}
+
+func newFixture() *fixture {
+	f := &fixture{
+		projects: &testutil.MockProjectRepository{
+			GetByIDFn: func(_ context.Context, orgID, projectID string) (*project.Project, error) {
+				if orgID == "org-1" && projectID == "proj-1" {
+					return &project.Project{ID: "proj-1", OrganizationID: "org-1"}, nil
+				}
+				return nil, nil
+			},
+		},
+		installations: &testutil.MockVCSInstallationRepository{
+			GetByExternalIDFn: func(_ context.Context, _ vcs.ProviderKind, ext string) (*vcs.Installation, error) {
+				if ext == "99" {
+					return &vcs.Installation{ID: "inst-row-1", Provider: vcs.ProviderGitHub, ExternalID: "99"}, nil
+				}
+				return nil, nil
+			},
+		},
+		identities: &testutil.MockVCSUserIdentityRepository{
+			GetByAccountFn: func(_ context.Context, accountID string, _ vcs.ProviderKind) (*vcs.UserIdentity, error) {
+				if accountID == "user-1" {
+					return &vcs.UserIdentity{ID: "ident-1", AccountID: "user-1", AccessToken: "tok"}, nil
+				}
+				return nil, nil
+			},
+		},
+		client: &testutil.MockVCSUserOAuthClient{
+			ListUserInstallationsFn: func(_ context.Context, _ string) ([]vcs.Installation, error) {
+				return []vcs.Installation{
+					{ExternalID: "99", AccountID: 42, AccountLogin: "acme", AccountType: vcs.AccountTypeOrganization, Status: vcs.InstallationStatusActive},
+				}, nil
+			},
+			ListInstallationRepositoriesFn: func(_ context.Context, _, extID string) ([]vcs.InstallationRepo, error) {
+				if extID != "99" {
+					return nil, errors.New("unexpected installation id")
+				}
+				return []vcs.InstallationRepo{
+					{RepoID: 10, FullName: "acme/one", Admin: true},
+					{RepoID: 11, FullName: "acme/two", Admin: false},
+				}, nil
+			},
+		},
+		links: &testutil.MockVCSRepositoryLinkRepository{
+			ExistsByRepoIDFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
+			CreateFn: func(_ context.Context, link vcs.RepositoryLink) (string, error) {
+				return "link-" + link.RepoFullName, nil
+			},
+		},
+	}
+	f.useCase = linkrepository.NewUseCase(f.identities, f.client, f.installations, f.projects, f.links)
+	return f
+}
+
+func baseCmd() linkrepository.Command {
+	return linkrepository.Command{
+		UserID:                 "user-1",
+		OrganizationID:         "org-1",
+		ProjectID:              "proj-1",
+		ExternalInstallationID: "99",
+		RepoID:                 10,
+	}
+}
+
+func TestExecute_HappyPath(t *testing.T) {
+	f := newFixture()
+	resp, err := f.useCase.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if resp.RepoFullName != "acme/one" || resp.InstallationID != "inst-row-1" || resp.LinkID != "link-acme/one" {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+}
+
+func TestExecute_ProjectOutsideOrganizationFails(t *testing.T) {
+	f := newFixture()
+	cmd := baseCmd()
+	cmd.OrganizationID = "other-org"
+	if _, err := f.useCase.Execute(context.Background(), cmd); !errors.Is(err, linkrepository.ErrProjectNotFound) {
+		t.Fatalf("want ErrProjectNotFound, got %v", err)
+	}
+}
+
+func TestExecute_UnknownInstallation(t *testing.T) {
+	f := newFixture()
+	cmd := baseCmd()
+	cmd.ExternalInstallationID = "999"
+	if _, err := f.useCase.Execute(context.Background(), cmd); !errors.Is(err, linkrepository.ErrInstallationUnknown) {
+		t.Fatalf("want ErrInstallationUnknown, got %v", err)
+	}
+}
+
+func TestExecute_UserMissingIdentity(t *testing.T) {
+	f := newFixture()
+	cmd := baseCmd()
+	cmd.UserID = "user-without-oauth"
+	if _, err := f.useCase.Execute(context.Background(), cmd); !errors.Is(err, linkrepository.ErrNoIdentity) {
+		t.Fatalf("want ErrNoIdentity, got %v", err)
+	}
+}
+
+func TestExecute_RepoNotVisibleToUser(t *testing.T) {
+	f := newFixture()
+	cmd := baseCmd()
+	cmd.RepoID = 999 // not returned by the mocked installation list
+	if _, err := f.useCase.Execute(context.Background(), cmd); !errors.Is(err, linkrepository.ErrRepoNotLinkable) {
+		t.Fatalf("want ErrRepoNotLinkable, got %v", err)
+	}
+}
+
+func TestExecute_PermissionTooLowWhenRequireAdmin(t *testing.T) {
+	f := newFixture()
+	cmd := baseCmd()
+	cmd.RepoID = 11 // admin=false
+	cmd.RequireAdmin = true
+	if _, err := f.useCase.Execute(context.Background(), cmd); !errors.Is(err, linkrepository.ErrPermissionTooLow) {
+		t.Fatalf("want ErrPermissionTooLow, got %v", err)
+	}
+}
+
+func TestExecute_AlreadyLinked(t *testing.T) {
+	f := newFixture()
+	f.links.ExistsByRepoIDFn = func(context.Context, string, string, int64) (bool, error) { return true, nil }
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); !errors.Is(err, linkrepository.ErrAlreadyLinked) {
+		t.Fatalf("want ErrAlreadyLinked, got %v", err)
+	}
+}
+
+func TestExecute_BackfillsMissingInstallationFromOAuth(t *testing.T) {
+	f := newFixture()
+	// Empty catalog — simulates a DB reset where the install webhook row is gone
+	// but the App is still installed on GitHub.
+	f.installations.GetByExternalIDFn = func(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+		return nil, nil
+	}
+	var upsertCalled bool
+	f.installations.UpsertFn = func(_ context.Context, inst vcs.Installation) (string, error) {
+		upsertCalled = true
+		if inst.ExternalID != "99" || inst.Provider != vcs.ProviderGitHub {
+			t.Errorf("unexpected upsert payload: %+v", inst)
+		}
+		return "inst-row-1", nil
+	}
+	resp, err := f.useCase.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !upsertCalled {
+		t.Error("expected Upsert to be called on cache miss")
+	}
+	if resp.InstallationID != "inst-row-1" {
+		t.Errorf("unexpected installation id: %s", resp.InstallationID)
+	}
+}
+
+func TestExecute_RequireAdminAllowsAdmin(t *testing.T) {
+	f := newFixture()
+	cmd := baseCmd()
+	cmd.RequireAdmin = true
+	// RepoID 10 is admin=true in the fixture, so this should still succeed.
+	if _, err := f.useCase.Execute(context.Background(), cmd); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+}

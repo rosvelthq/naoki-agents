@@ -11,6 +11,7 @@ import (
 
 	authhandler "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
 	domainauth "naokiagents/service/core/domain/auth"
@@ -65,8 +66,15 @@ type fakeOrgRepo struct{}
 func (fakeOrgRepo) Create(_ context.Context, _ organization.Organization) (string, error) {
 	return "org-1", nil
 }
-func (fakeOrgRepo) AddMember(_ context.Context, _, _ string) error        { return nil }
-func (fakeOrgRepo) IsMember(_ context.Context, _, _ string) (bool, error) { return true, nil }
+func (fakeOrgRepo) AddMember(_ context.Context, _, _ string) error { return nil }
+func (fakeOrgRepo) IsMember(_ context.Context, _, _ string) (bool, error) {
+	return true, nil
+}
+func (fakeOrgRepo) ListByAccount(_ context.Context, accountID string) ([]organization.Organization, error) {
+	return []organization.Organization{
+		{ID: "org-1", Name: "Personal", AdministratorAccount: accountID},
+	}, nil
+}
 
 func testSession() *domainauth.Session {
 	return &domainauth.Session{
@@ -92,9 +100,11 @@ func happyAuthProvider() *fakeAuthProvider {
 }
 
 func newHandler(authP *fakeAuthProvider) *authhandler.Handler {
-	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, fakeOrgRepo{})
-	login := loginaccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, fakeOrgRepo{})
-	return authhandler.NewHandler(authP, reg, login)
+	orgs := fakeOrgRepo{}
+	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
+	login := loginaccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
+	listOrgs := listorganizations.NewUseCase(orgs)
+	return authhandler.NewHandler(authP, reg, login, listOrgs)
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +299,49 @@ func TestLogout_NotAuthenticated(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestListMyOrganizations_OK(t *testing.T) {
+	h := newHandler(happyAuthProvider())
+	acct := &domainauth.Account{ID: "a-1", Email: "alice@example.com"}
+	req := httptest.NewRequest(http.MethodGet, "/v1/me/organizations", nil)
+	req = req.WithContext(authctx.WithAccount(req.Context(), acct))
+	req.Header.Set("Authorization", "Bearer access-tok")
+	rec := httptest.NewRecorder()
+
+	h.ListMyOrganizations(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want200", rec.Code)
+	}
+	var out struct {
+		Organizations []struct {
+			ID              string `json:"id"`
+			Name            string `json:"name"`
+			IsAdministrator bool   `json:"isAdministrator"`
+		} `json:"organizations"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Organizations) != 1 || out.Organizations[0].ID != "org-1" {
+		t.Fatalf("organizations = %#v", out.Organizations)
+	}
+	if !out.Organizations[0].IsAdministrator {
+		t.Fatal("want administrator true for personal org")
+	}
+}
+
+func TestListMyOrganizations_Unauthorized(t *testing.T) {
+	h := newHandler(happyAuthProvider())
+	req := httptest.NewRequest(http.MethodGet, "/v1/me/organizations", nil)
+	rec := httptest.NewRecorder()
+
+	h.ListMyOrganizations(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
 	}
 }
 

@@ -8,8 +8,12 @@ import (
 
 func TestSummary_Struct(t *testing.T) {
 	s := project.Summary{
+		ID:           "p-1",
 		Name:         "my-project",
 		Repositories: 3,
+	}
+	if s.ID != "p-1" {
+		t.Errorf("ID = %q, want %q", s.ID, "p-1")
 	}
 	if s.Name != "my-project" {
 		t.Errorf("Name = %q, want %q", s.Name, "my-project")

@@ -41,7 +41,7 @@ func Mux(t *testing.T) http.Handler {
 	d := Dependencies(t)
 	mux := http.NewServeMux()
 
-	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Register, d.Login)
+	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Register, d.Login, d.ListMyOrganizations)
 	projectsHandler := platform.NewProjectsHandler(
 		d.CreateProject, d.ListProjects, d.GetProject, d.DeleteProject,
 		d.AddRepos, d.ListRepos, d.RemoveRepos,
@@ -58,6 +58,27 @@ func Mux(t *testing.T) http.Handler {
 	authMw := platform.AuthMiddleware(d.AuthProvider)
 	orgMw := platform.OrganizationMiddleware(d.Organizations)
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, authMw, orgMw)
+	var webhooksHandler *platform.WebhooksHandler
+	if d.GitHubWebhookSecret != "" {
+		webhooksHandler = platform.NewWebhooksHandler(
+			d.GitHubWebhookSecret,
+			d.InstallationEvent,
+			d.PullRequestEvent,
+			d.PullRequestReviewEvent,
+			d.PullRequestReviewCommentEvent,
+			d.IssueCommentEvent,
+			d.PushEvent,
+		)
+	}
+
+	var integrationsHandler *platform.IntegrationsHandler
+	if d.StartGitHubInstall != nil && d.CompleteGitHubInstall != nil {
+		integrationsHandler = platform.NewIntegrationsHandler(
+			d.StartGitHubInstall, d.CompleteGitHubInstall,
+			d.GitHubInstallSuccessRedirectURL,
+		)
+	}
+
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, webhooksHandler, integrationsHandler, authMw, orgMw)
 	return mux
 }

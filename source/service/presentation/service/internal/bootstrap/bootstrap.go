@@ -4,16 +4,43 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"naokiagents/service/adapters/authprovider/supabase"
+	shellworkspace "naokiagents/service/adapters/gitworkspace/shell"
+	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
+	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
+	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
+	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
+	ghvcs "naokiagents/service/adapters/vcsprovider/github"
+	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	cleanupworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/cleanup"
+	commitworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/commit"
+	prepareworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/prepare"
+	pushworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/push"
+	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
+	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
+	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
+	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
+	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
+	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
+	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
+	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
+	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
+	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
+	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
@@ -55,15 +82,35 @@ type Config struct {
 	PublishableKey string
 	SecretKey      string
 	DatabaseURL    string
+
+	// GitHub App (optional — required for install/webhook flows)
+	GitHubAppID                     int64
+	GitHubAppSlug                   string
+	GitHubPrivateKeyPath            string
+	GitHubWebhookSecret             string
+	GitHubInstallStateSecret        string
+	GitHubInstallSuccessRedirectURL string
+
+	// GitHub OAuth (user) — optional, required for plan-07 endpoints.
+	GitHubOAuthClientID     string
+	GitHubOAuthClientSecret string
+	GitHubOAuthRedirectURL  string
+	GitHubOAuthScope        string
+	GitHubOAuthStateSecret  string
+
+	// Root directory for per-task git workspaces. Optional — when empty the
+	// agent workspace use cases are not constructed.
+	WorkspaceRoot string
 }
 
 type Dependencies struct {
-	Config        Config
-	DB            *sql.DB
-	AuthProvider  output.AuthProvider
-	Organizations output.OrganizationRepository
-	Register      *registeraccount.UseCase
-	Login         *loginaccount.UseCase
+	Config              Config
+	DB                  *sql.DB
+	AuthProvider        output.AuthProvider
+	Organizations       output.OrganizationRepository
+	Register            *registeraccount.UseCase
+	Login               *loginaccount.UseCase
+	ListMyOrganizations *listorganizations.UseCase
 
 	// Project use cases
 	CreateProject   *createproject.UseCase
@@ -101,15 +148,65 @@ type Dependencies struct {
 	ListThreads    *listthreads.UseCase
 	CreateMessage  *createmessage.UseCase
 	ListMessages   *listmessages.UseCase
+
+	// Integrations (optional — only when GitHub App is configured)
+	StartGitHubInstall              *startinstall.UseCase
+	CompleteGitHubInstall           *completeinstall.UseCase
+	GitHubInstallSuccessRedirectURL string
+
+	// Plan 07 — user OAuth + repo linking (optional; depends on OAuth env vars).
+	StartGitHubUserOAuth         *startuseroauth.UseCase
+	CompleteGitHubUserOAuth      *completeuseroauth.UseCase
+	ListUserInstallations        *listuserinstallations.UseCase
+	ListInstallationRepositories *listinstallationrepositories.UseCase
+	LinkRepository               *linkrepository.UseCase
+	ListRepositoryLinks          *listrepositorylinks.UseCase
+
+	// Webhook dispatch (optional — only when webhook secret is configured).
+	// The non-installation use cases are no-ops today; business logic is
+	// added by IP-195/196/198/190/187 without touching the dispatch layer.
+	InstallationEvent             *installationevent.UseCase
+	PullRequestEvent              *pullrequestevent.UseCase
+	PullRequestReviewEvent        *pullrequestreviewevent.UseCase
+	PullRequestReviewCommentEvent *pullrequestreviewcommentevent.UseCase
+	IssueCommentEvent             *issuecommentevent.UseCase
+	PushEvent                     *pushevent.UseCase
+
+	// Agent git workspace primitives (optional — require both a VCS registry
+	// and NAOKI_WORKSPACE_ROOT). All four are nil together or set together.
+	PrepareWorkspace *prepareworkspace.UseCase
+	CommitWorkspace  *commitworkspace.UseCase
+	PushWorkspace    *pushworkspace.UseCase
+	CleanupWorkspace *cleanupworkspace.UseCase
+
+	// VCS (optional)
+	VCSRegistry         output.VCSProviderRegistry
+	GitHubWebhookSecret string
 }
 
 func LoadConfig() Config {
+	appID, _ := strconv.ParseInt(os.Getenv("GITHUB_APP_ID"), 10, 64)
 	return Config{
-		Addr:           envOr("SERVICE_ADDR", ":8080"),
+		Addr:           normalizeTCPListenAddr(envOr("PRESENTATION_PORT", ":8080")),
 		SupabaseURL:    envOr("SUPABASE_URL", "http://127.0.0.1:54321"),
 		PublishableKey: os.Getenv("SUPABASE_PUBLISHABLE_KEY"),
 		SecretKey:      os.Getenv("SUPABASE_SECRET_KEY"),
 		DatabaseURL:    envOr("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
+
+		GitHubAppID:                     appID,
+		GitHubAppSlug:                   os.Getenv("GITHUB_APP_SLUG"),
+		GitHubPrivateKeyPath:            os.Getenv("GITHUB_PRIVATE_KEY_PATH"),
+		GitHubWebhookSecret:             os.Getenv("GITHUB_WEBHOOK_SECRET"),
+		GitHubInstallStateSecret:        os.Getenv("GITHUB_INSTALL_STATE_SECRET"),
+		GitHubInstallSuccessRedirectURL: os.Getenv("GITHUB_INSTALL_SUCCESS_REDIRECT_URL"),
+
+		GitHubOAuthClientID:     os.Getenv("GITHUB_OAUTH_CLIENT_ID"),
+		GitHubOAuthClientSecret: os.Getenv("GITHUB_OAUTH_CLIENT_SECRET"),
+		GitHubOAuthRedirectURL:  os.Getenv("GITHUB_OAUTH_REDIRECT_URL"),
+		GitHubOAuthScope:        envOr("GITHUB_OAUTH_SCOPE", "read:user"),
+		GitHubOAuthStateSecret:  os.Getenv("GITHUB_OAUTH_STATE_SECRET"),
+
+		WorkspaceRoot: os.Getenv("NAOKI_WORKSPACE_ROOT"),
 	}
 }
 
@@ -144,10 +241,14 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	projects := projectrepo.NewRepository(pg)
 	trackers := trackerrepo.NewRepository(pg)
 	tickets := ticketrepo.NewRepository(pg)
+	installations := installrepo.NewRepository(pg)
+	identities := identityrepo.NewRepository(pg)
+	repoLinks := linkrepo.NewRepository(pg)
 
 	// Auth use cases
 	register := registeraccount.NewUseCase(auth, txMgr, accounts, organizations)
 	login := loginaccount.NewUseCase(auth, txMgr, accounts, organizations)
+	listMyOrgs := listorganizations.NewUseCase(organizations)
 
 	// Project use cases
 	cp := createproject.NewUseCase(projects, trackers)
@@ -186,42 +287,172 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	cm := createmessage.NewUseCase(tickets)
 	lm := listmessages.NewUseCase(tickets)
 
+	// VCS provider (optional — only if GitHub App is configured).
+	// The same registry implements both VCSProviderRegistry (installation tokens
+	// for product features) and VCSAppClient (App-level GET /app/installations
+	// used by the install callback).
+	var vcsRegistry output.VCSProviderRegistry
+	var vcsAppClient output.VCSAppClient
+	if cfg.GitHubAppID != 0 && cfg.GitHubPrivateKeyPath != "" {
+		keyPEM, err := os.ReadFile(cfg.GitHubPrivateKeyPath)
+		if err != nil {
+			return nil, fmt.Errorf("read GitHub private key: %w", err)
+		}
+		reg, err := ghvcs.NewRegistry(ghvcs.Config{
+			AppID:         cfg.GitHubAppID,
+			PrivateKeyPEM: keyPEM,
+			WebhookSecret: cfg.GitHubWebhookSecret,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init GitHub VCS registry: %w", err)
+		}
+		vcsRegistry = reg
+		vcsAppClient = reg
+	}
+
+	// Integrations: GitHub App install flow. Requires App credentials (for
+	// GetInstallation), an HMAC secret (for state), and a slug (for the
+	// install URL). All three must be present to enable.
+	var startGH *startinstall.UseCase
+	var completeGH *completeinstall.UseCase
+	if vcsAppClient != nil && cfg.GitHubAppSlug != "" && cfg.GitHubInstallStateSecret != "" {
+		signer, err := statesigner.New([]byte(cfg.GitHubInstallStateSecret))
+		if err != nil {
+			return nil, fmt.Errorf("init install state signer: %w", err)
+		}
+		startGH = startinstall.NewUseCase(startinstall.Config{AppSlug: cfg.GitHubAppSlug}, signer)
+		completeGH = completeinstall.NewUseCase(signer, vcsAppClient, installations)
+	}
+
+	// Agent git workspace (plan 02). Needs both a live VCS registry (for
+	// installation clone URLs) and a configured workspace root. Shell adapter
+	// has no state of its own.
+	var (
+		prepareWS *prepareworkspace.UseCase
+		commitWS  *commitworkspace.UseCase
+		pushWS    *pushworkspace.UseCase
+		cleanupWS *cleanupworkspace.UseCase
+	)
+	if vcsRegistry != nil && cfg.WorkspaceRoot != "" {
+		gitShell := shellworkspace.New()
+		prepareWS = prepareworkspace.NewUseCase(vcsRegistry, gitShell, cfg.WorkspaceRoot)
+		commitWS = commitworkspace.NewUseCase(gitShell, cfg.WorkspaceRoot)
+		pushWS = pushworkspace.NewUseCase(vcsRegistry, gitShell, cfg.WorkspaceRoot)
+		cleanupWS = cleanupworkspace.NewUseCase(cfg.WorkspaceRoot)
+	}
+
+	// Webhook dispatch (plan 03). Wired whenever the webhook secret is set —
+	// the signature check itself happens in the handler. installation_repositories
+	// is acked in the handler with no DB writes (no cache to maintain).
+	var (
+		installEv         *installationevent.UseCase
+		prEv              *pullrequestevent.UseCase
+		prReviewEv        *pullrequestreviewevent.UseCase
+		prReviewCommentEv *pullrequestreviewcommentevent.UseCase
+		issueCommentEv    *issuecommentevent.UseCase
+		pushEv            *pushevent.UseCase
+	)
+	if cfg.GitHubWebhookSecret != "" {
+		installEv = installationevent.NewUseCase(installations)
+		prEv = pullrequestevent.NewUseCase()
+		prReviewEv = pullrequestreviewevent.NewUseCase()
+		prReviewCommentEv = pullrequestreviewcommentevent.NewUseCase()
+		issueCommentEv = issuecommentevent.NewUseCase()
+		pushEv = pushevent.NewUseCase()
+	}
+
+	// Plan 07 — GitHub OAuth (user). Separate secrets and client creds from
+	// the App install flow; if any required env var is missing the whole
+	// plan-07 surface stays disabled.
+	var (
+		startUserOAuth    *startuseroauth.UseCase
+		completeUserOAuth *completeuseroauth.UseCase
+		listUserInsts     *listuserinstallations.UseCase
+		listInstRepos     *listinstallationrepositories.UseCase
+		linkRepoUC        *linkrepository.UseCase
+		listLinksUC       *listrepositorylinks.UseCase
+	)
+	if cfg.GitHubOAuthClientID != "" && cfg.GitHubOAuthClientSecret != "" &&
+		cfg.GitHubOAuthRedirectURL != "" && cfg.GitHubOAuthStateSecret != "" {
+		oauthSigner, err := statesigner.NewOAuth([]byte(cfg.GitHubOAuthStateSecret))
+		if err != nil {
+			return nil, fmt.Errorf("init oauth state signer: %w", err)
+		}
+		userClient, err := ghvcs.NewUserOAuthClient(ghvcs.UserOAuthConfig{
+			ClientID:     cfg.GitHubOAuthClientID,
+			ClientSecret: cfg.GitHubOAuthClientSecret,
+			RedirectURL:  cfg.GitHubOAuthRedirectURL,
+			Scope:        cfg.GitHubOAuthScope,
+		}, nil)
+		if err != nil {
+			return nil, fmt.Errorf("init github user oauth client: %w", err)
+		}
+		startUserOAuth = startuseroauth.NewUseCase(userClient, oauthSigner)
+		completeUserOAuth = completeuseroauth.NewUseCase(oauthSigner, userClient, identities)
+		listUserInsts = listuserinstallations.NewUseCase(identities, userClient)
+		listInstRepos = listinstallationrepositories.NewUseCase(identities, userClient)
+		linkRepoUC = linkrepository.NewUseCase(identities, userClient, installations, projects, repoLinks)
+		listLinksUC = listrepositorylinks.NewUseCase(projects, repoLinks)
+	}
+
 	return &Dependencies{
-		Config:           cfg,
-		DB:               db,
-		AuthProvider:     auth,
-		Organizations:    organizations,
-		Register:         register,
-		Login:            login,
-		CreateProject:    cp,
-		ListProjects:     lp,
-		GetProject:       gp,
-		DeleteProject:    dp,
-		AddRepos:         ar,
-		ListRepos:        lr,
-		RemoveRepos:      rr,
-		AddDirectives:    ad,
-		ListDirectives:   ld,
-		RemoveDirective:  rd,
-		ListTrackers:     lt,
-		GetTracker:       gt,
-		DeleteTracker:    dtr,
-		CreateTicket:     ct,
-		GetTicket:        getT,
-		ListTickets:      listT,
-		UpdateTicket:     updT,
-		DeleteTicket:     delT,
-		TransitionTicket: transT,
-		AddLabel:         al,
-		RemoveLabel:      rlb,
-		ListLabels:       ll,
-		AddRelation:      arl,
-		RemoveRelation:   rrl,
-		ListRelations:    lrl,
-		CreateThread:     cth,
-		ListThreads:      lth,
-		CreateMessage:    cm,
-		ListMessages:     lm,
+		Config:                          cfg,
+		DB:                              db,
+		AuthProvider:                    auth,
+		Organizations:                   organizations,
+		Register:                        register,
+		Login:                           login,
+		ListMyOrganizations:             listMyOrgs,
+		CreateProject:                   cp,
+		ListProjects:                    lp,
+		GetProject:                      gp,
+		DeleteProject:                   dp,
+		AddRepos:                        ar,
+		ListRepos:                       lr,
+		RemoveRepos:                     rr,
+		AddDirectives:                   ad,
+		ListDirectives:                  ld,
+		RemoveDirective:                 rd,
+		ListTrackers:                    lt,
+		GetTracker:                      gt,
+		DeleteTracker:                   dtr,
+		CreateTicket:                    ct,
+		GetTicket:                       getT,
+		ListTickets:                     listT,
+		UpdateTicket:                    updT,
+		DeleteTicket:                    delT,
+		TransitionTicket:                transT,
+		AddLabel:                        al,
+		RemoveLabel:                     rlb,
+		ListLabels:                      ll,
+		AddRelation:                     arl,
+		RemoveRelation:                  rrl,
+		ListRelations:                   lrl,
+		CreateThread:                    cth,
+		ListThreads:                     lth,
+		CreateMessage:                   cm,
+		ListMessages:                    lm,
+		StartGitHubInstall:              startGH,
+		CompleteGitHubInstall:           completeGH,
+		GitHubInstallSuccessRedirectURL: cfg.GitHubInstallSuccessRedirectURL,
+		StartGitHubUserOAuth:            startUserOAuth,
+		CompleteGitHubUserOAuth:         completeUserOAuth,
+		ListUserInstallations:           listUserInsts,
+		ListInstallationRepositories:    listInstRepos,
+		LinkRepository:                  linkRepoUC,
+		ListRepositoryLinks:             listLinksUC,
+		InstallationEvent:               installEv,
+		PullRequestEvent:                prEv,
+		PullRequestReviewEvent:          prReviewEv,
+		PullRequestReviewCommentEvent:   prReviewCommentEv,
+		IssueCommentEvent:               issueCommentEv,
+		PushEvent:                       pushEv,
+		PrepareWorkspace:                prepareWS,
+		CommitWorkspace:                 commitWS,
+		PushWorkspace:                   pushWS,
+		CleanupWorkspace:                cleanupWS,
+		VCSRegistry:                     vcsRegistry,
+		GitHubWebhookSecret:             cfg.GitHubWebhookSecret,
 	}, nil
 }
 
@@ -230,4 +461,20 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// normalizeTCPListenAddr ensures net.Listen("tcp", addr) receives a host:port.
+// Env files often set PRESENTATION_PORT=8080; Go requires ":8080" (or "127.0.0.1:8080").
+func normalizeTCPListenAddr(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return ":8080"
+	}
+	if strings.Contains(addr, ":") {
+		return addr
+	}
+	if _, err := strconv.Atoi(addr); err == nil {
+		return ":" + addr
+	}
+	return addr
 }

@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -16,7 +17,9 @@ func NewUseCase(tickets output.TicketRepository) *UseCase {
 	return &UseCase{tickets: tickets}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	msg := ticket.Message{
 		ThreadID:  cmd.ThreadID,
 		AccountID: &cmd.AccountID,
@@ -25,7 +28,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 	}
 	id, err := h.tickets.CreateMessage(ctx, msg)
 	if err != nil {
-		return nil, fmt.Errorf("create message: %w", err)
+		return Response{}, fmt.Errorf("create message: %w", err)
 	}
-	return &Response{ID: id}, nil
+	return Response{ID: id}, nil
 }

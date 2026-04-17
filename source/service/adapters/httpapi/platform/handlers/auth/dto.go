@@ -36,6 +36,18 @@ type UserDTO struct {
 	Email string `json:"email"`
 }
 
+// OrganizationMembershipDTO is one organization the authenticated account belongs to.
+type OrganizationMembershipDTO struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	IsAdministrator bool   `json:"isAdministrator"`
+}
+
+// ListMyOrganizationsResponse is returned by GET /v1/me/organizations.
+type ListMyOrganizationsResponse struct {
+	Organizations []OrganizationMembershipDTO `json:"organizations"`
+}
+
 func toSessionResponse(s *domainauth.Session) SessionResponse {
 	return SessionResponse{
 		AccessToken:  s.AccessToken,

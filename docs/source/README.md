@@ -4,4 +4,8 @@ Human-oriented documentation for code under [`source/`](../../source/). Implemen
 
 | Topic | Location |
 |-------|----------|
-| Presentation HTTP API (integration E2E, route coverage) | [`service/presentation/service/`](./service/presentation/service/README.md) |
+| **Architecture** — layers, rules, how to add features | [`service/architecture.md`](./service/architecture.md) |
+| **Domain model** — entities, state machine, cascade rules | [`service/domain.md`](./service/domain.md) |
+| **HTTP API reference** — all routes, auth, scoping | [`service/api.md`](./service/api.md) |
+| Presentation HTTP API (E2E tests, route coverage matrix) | [`service/presentation/service/`](./service/presentation/service/README.md) |
+| Dev / staging / prod (GitHub App, secrets, DB isolation) | [`service/environments.md`](./service/environments.md) |

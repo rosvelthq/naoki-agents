@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -20,18 +21,20 @@ func NewUseCase(
 	return &UseCase{trackers: trackers, tickets: tickets}
 }
 
-func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	tracker, err := h.trackers.GetByID(ctx, cmd.TrackerID)
 	if err != nil {
-		return nil, fmt.Errorf("get tracker: %w", err)
+		return Response{}, fmt.Errorf("get tracker: %w", err)
 	}
 	if tracker == nil || tracker.OrganizationID != cmd.OrganizationID {
-		return nil, fmt.Errorf("tracker not found: %s", cmd.TrackerID)
+		return Response{}, fmt.Errorf("tracker not found: %s", cmd.TrackerID)
 	}
 
 	t, err := ticket.NewTicket(tracker.ID, cmd.Name, cmd.Description)
 	if err != nil {
-		return nil, fmt.Errorf("new ticket: %w", err)
+		return Response{}, fmt.Errorf("new ticket: %w", err)
 	}
 	t.CreatorAccountID = &cmd.AccountID
 	if cmd.Priority != nil {
@@ -40,10 +43,10 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (*Response, error) {
 
 	id, err := h.tickets.Create(ctx, *t)
 	if err != nil {
-		return nil, fmt.Errorf("create ticket: %w", err)
+		return Response{}, fmt.Errorf("create ticket: %w", err)
 	}
 
-	return &Response{
+	return Response{
 		ID:          id,
 		Name:        t.Name,
 		Description: t.Description,

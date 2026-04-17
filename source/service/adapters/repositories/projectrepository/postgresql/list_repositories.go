@@ -9,7 +9,7 @@ import (
 
 func (r *Repository) ListRepositories(ctx context.Context, projectID string, offset, limit int) ([]project.Repository, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, project_id, local_path, remote,
+		`SELECT id, project_id, local_path, remote, base_branch,
 		        count(*) OVER() AS total
 		 FROM repositories
 		 WHERE project_id = $1
@@ -26,7 +26,7 @@ func (r *Repository) ListRepositories(ctx context.Context, projectID string, off
 	var total int
 	for rows.Next() {
 		var repo project.Repository
-		if err := rows.Scan(&repo.ID, &repo.ProjectID, &repo.LocalPath, &repo.Remote, &total); err != nil {
+		if err := rows.Scan(&repo.ID, &repo.ProjectID, &repo.LocalPath, &repo.Remote, &repo.BaseBranch, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan repository: %w", err)
 		}
 		items = append(items, repo)

@@ -18,5 +18,5 @@ func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toGetProjectResponse(resp))
+	httputil.WriteJSON(w, http.StatusOK, toGetProjectResponse(&resp))
 }

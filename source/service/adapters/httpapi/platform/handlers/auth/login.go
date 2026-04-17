@@ -28,5 +28,5 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toLoginResponse(resp))
+	httputil.WriteJSON(w, http.StatusOK, toLoginResponse(&resp))
 }

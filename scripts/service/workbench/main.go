@@ -1,0 +1,294 @@
+// Command service-workbench runs the Vite dev UI (HMR) with the same env as the presentation API.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	fs := flag.NewFlagSet("service-workbench", flag.ExitOnError)
+	dotenv := fs.String("dotenv", "", "path to .env (default: presentation service .env under git top-level)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: service-workbench [-dotenv path] [--] [command args...]")
+		fmt.Fprintln(os.Stderr, "  default command: npm run dev")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(os.Args[1:]); err != nil {
+		os.Exit(2)
+	}
+	if err := run(fs.Args(), *dotenv); err != nil {
+		exitFromCmd(err)
+	}
+}
+
+func run(cmdArgv []string, dotenvFlag string) error {
+	root, err := gitTopLevel()
+	if err != nil {
+		return fmt.Errorf("git top-level: %w", err)
+	}
+	path := dotenvFlag
+	if path == "" {
+		path = presentationDotenvPath(root)
+	}
+	path = filepath.Clean(path)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	env, err := presentationRunEnv(root, path)
+	if err != nil {
+		return err
+	}
+	dir := workbenchDir(root)
+	if err := npmInstallIfStale(dir); err != nil {
+		return err
+	}
+	if len(cmdArgv) == 0 {
+		cmdArgv = []string{"npm", "run", "dev"}
+	}
+	cmd := exec.Command(cmdArgv[0], cmdArgv[1:]...)
+	cmd.Dir = dir
+	cmd.Env = environSlice(env)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+func presentationRunEnv(repoRoot, dotenvPath string) (map[string]string, error) {
+	raw := supabaseStatusEnvQuiet(repoRoot)
+	m := parseEnvLines(raw)
+	env := fromEnviron()
+	if err := mergeFileIfAbsent(env, dotenvPath); err != nil {
+		return nil, err
+	}
+	pub := m["PUBLISHABLE_KEY"]
+	if pub == "" {
+		pub = m["ANON_KEY"]
+	}
+	if pub != "" {
+		env["SUPABASE_PUBLISHABLE_KEY"] = pub
+	}
+	if sr := m["SERVICE_ROLE_KEY"]; sr != "" {
+		env["SUPABASE_SECRET_KEY"] = sr
+	}
+	if env["SUPABASE_URL"] == "" {
+		env["SUPABASE_URL"] = firstNonEmpty(m["API_URL"], "http://127.0.0.1:54321")
+	}
+	if env["DATABASE_URL"] == "" {
+		env["DATABASE_URL"] = firstNonEmpty(m["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+	}
+	if env["VITE_PROXY_TARGET"] == "" {
+		if origin := serviceHTTPOrigin(env["PRESENTATION_PORT"]); origin != "" {
+			env["VITE_PROXY_TARGET"] = origin
+		}
+	}
+	return env, nil
+}
+
+func supabaseStatusEnvQuiet(root string) string {
+	cmd := exec.Command("supabase", "status", "-o", "env")
+	cmd.Dir = root
+	cmd.Stderr = io.Discard
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+func serviceHTTPOrigin(serviceAddr string) string {
+	addr := strings.TrimSpace(serviceAddr)
+	if addr == "" {
+		addr = ":8080"
+	}
+	if strings.HasPrefix(addr, "http://") || strings.HasPrefix(addr, "https://") {
+		return addr
+	}
+	if strings.HasPrefix(addr, ":") {
+		return "http://127.0.0.1" + addr
+	}
+	return "http://" + addr
+}
+
+func fromEnviron() map[string]string {
+	m := make(map[string]string)
+	for _, e := range os.Environ() {
+		k, v, ok := strings.Cut(e, "=")
+		if !ok {
+			continue
+		}
+		m[k] = v
+	}
+	return m
+}
+
+func mergeFileIfAbsent(dest map[string]string, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for k, v := range parseEnvLines(string(data)) {
+		if _, exists := dest[k]; !exists {
+			dest[k] = v
+		}
+	}
+	return nil
+}
+
+func parseEnvLines(raw string) map[string]string {
+	m := make(map[string]string)
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		line = strings.TrimSpace(line)
+		k, vpart, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		m[k] = parseValue(vpart)
+	}
+	return m
+}
+
+func parseValue(vpart string) string {
+	s := strings.TrimSpace(vpart)
+	if s == "" {
+		return ""
+	}
+	switch s[0] {
+	case '"':
+		val, _ := parseDoubleQuoted(s)
+		return val
+	case '\'':
+		val, _ := parseSingleQuoted(s)
+		return val
+	default:
+		if i := strings.Index(s, " #"); i >= 0 {
+			s = strings.TrimSpace(s[:i])
+		}
+		return s
+	}
+}
+
+func parseDoubleQuoted(s string) (value string, end int) {
+	var b strings.Builder
+	i := 1
+	for i < len(s) {
+		switch s[i] {
+		case '\\':
+			if i+1 >= len(s) {
+				i++
+				continue
+			}
+			switch s[i+1] {
+			case '"', '\\':
+				b.WriteByte(s[i+1])
+				i += 2
+			default:
+				b.WriteByte(s[i])
+				i++
+			}
+		case '"':
+			return b.String(), i + 1
+		default:
+			b.WriteByte(s[i])
+			i++
+		}
+	}
+	return b.String(), len(s)
+}
+
+func parseSingleQuoted(s string) (value string, end int) {
+	i := 1
+	for i < len(s) {
+		if s[i] == '\'' {
+			return s[1:i], i + 1
+		}
+		i++
+	}
+	return s[1:], len(s)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, s := range vals {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func presentationDotenvPath(repoRoot string) string {
+	return filepath.Join(repoRoot, "source", "service", "presentation", "service", ".env")
+}
+
+func gitTopLevel() (string, error) {
+	out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(strings.TrimSpace(string(out))), nil
+}
+
+func npmInstallIfStale(dir string) error {
+	pkgStat, err := os.Stat(filepath.Join(dir, "package.json"))
+	if err != nil {
+		return nil // no package.json, nothing to do
+	}
+	// node_modules/.package-lock.json is rewritten by npm on every install (npm v7+)
+	sentinel := filepath.Join(dir, "node_modules", ".package-lock.json")
+	modStat, err := os.Stat(sentinel)
+	if err != nil || modStat.ModTime().Before(pkgStat.ModTime()) {
+		fmt.Fprintln(os.Stderr, "node_modules outdated or missing — running npm ci")
+		cmd := exec.Command("npm", "ci")
+		cmd.Dir = dir
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+	return nil
+}
+
+func workbenchDir(repoRoot string) string {
+	return filepath.Join(repoRoot, "source", "service", "presentation", "service", "workbench")
+}
+
+func environSlice(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func exitFromCmd(err error) {
+	if err == nil {
+		os.Exit(0)
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if code := ee.ExitCode(); code >= 0 {
+			os.Exit(code)
+		}
+	}
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(1)
+}

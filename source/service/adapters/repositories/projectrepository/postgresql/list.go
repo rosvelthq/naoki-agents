@@ -9,7 +9,8 @@ import (
 
 func (r *Repository) List(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT p.name,
+		`SELECT p.id,
+		        p.name,
 		        (SELECT count(*) FROM repositories WHERE project_id = p.id),
 		        count(*) OVER() AS total
 		 FROM projects p
@@ -27,7 +28,7 @@ func (r *Repository) List(ctx context.Context, organizationID string, offset, li
 	var total int
 	for rows.Next() {
 		var s project.Summary
-		if err := rows.Scan(&s.Name, &s.Repositories, &total); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Repositories, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan project: %w", err)
 		}
 		items = append(items, s)

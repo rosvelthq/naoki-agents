@@ -1,12 +1,14 @@
 package get
 
 import (
+	"naokiagents/service/core/application/interfaces"
 	"time"
 
 	"naokiagents/service/core/domain/ticket"
 )
 
 type Response struct {
+	interfaces.UseCaseBaseResult
 	ID          string
 	Name        string
 	Description string

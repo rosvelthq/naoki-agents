@@ -14,26 +14,38 @@ naoki-agents watches an issue tracker for tasks assigned to the agent, processes
 
 ## Architecture
 
-Hexagonal architecture (ports & adapters) in **Go**. The core logic is isolated from infrastructure, making LLM providers, issue trackers, job queues, and tools swappable without touching the business logic.
+Hexagonal architecture (ports & adapters) in **Go**. The core logic is isolated from infrastructure, making LLM providers, VCS providers, job queues, and repositories swappable without touching the business logic.
 
 ```
-src/
-  core/
-    domain/         # Entities, value objects, business rules
-    ports/          # Interfaces to external systems
-    application/
-      usecases/     # Entry points: process_issue, sync_issues, retry/cancel
-      services/     # Agent runner, context builder, planner
-      workers/      # Background job consumers
-      dto/          # Data transfer objects between layers
-  adapters/
-    llmclient/      # LLM provider implementations
-    issuetracker/   # Issue tracker integrations
-    jobqueue/       # Queue backends
-    toolprovider/   # Platform tools & MCP tools
-  infrastructure/   # Shared infra (SQLite, Notion clients)
-  presentation/
-    worker/         # Main entry point — background worker process
+source/
+  service/
+    core/
+      domain/       # Entities, value objects, business rules
+      ports/        # Interfaces to external systems
+      application/  # Use cases and services
+    adapters/
+      httpapi/      # HTTP handler and OpenAPI platform
+      llmclient/    # LLM provider implementations (DeepSeek, Anthropic, OpenAI, mock)
+      vcsprovider/  # VCS integrations (GitHub App)
+      jobqueue/     # Queue backends (SQLite, mock)
+      repositories/ # PostgreSQL repository implementations
+      eventchannel/ # Event bus (Supabase Realtime)
+      authprovider/ # Auth integrations
+      txmanager/    # Transaction managers
+    infrastructure/ # Shared infra utilities
+    presentation/
+      service/      # HTTP API entrypoint + E2E tests
+        workbench/  # React/Vite frontend (dev UI)
+  client/           # Client-side core, adapters, presentation
+  shared/           # Contracts, DTOs, events, errors
+scripts/
+  check-secrets/    # Pre-commit secret scanner (Go)
+  service/
+    dotenv/         # .env loader → shell exports or JSON
+    run/            # Run the API server with env loaded
+    test/           # Run all service module tests (excludes E2E)
+    workbench/      # Run Vite dev server with env loaded
+    e2e/            # Start Supabase + run integration tests
 ```
 
 ### Dependency Flow
@@ -74,22 +86,25 @@ Each phase can run its own agentic loop (ReAct + JSON tool calling) with configu
 4. **Autonomy with limits** — The agent operates independently but has token budgets, phase timeouts, iteration caps, and bounded retries.
 5. **Resumability** — Interrupted work resumes from checkpoints, never restarts from zero.
 
-## MVP Stack
+## Stack
 
 | Component | Technology |
 |-----------|------------|
 | Language | Go |
-| LLM Provider | DeepSeek |
-| Issue Tracker | Notion |
+| LLM Providers | DeepSeek, Anthropic, OpenAI (swappable) |
+| VCS Provider | GitHub App |
+| Database | PostgreSQL (Supabase) |
+| Auth | Supabase Auth |
 | Job Queue | SQLite |
 | Workspace | Git worktrees (one per issue) |
 | PR Creation | GitHub CLI (`gh`) |
+| Frontend | React + Vite (workbench) |
 | Deployment | Local binary |
 
 ## Main Flow
 
 ```
-Issue Tracker (Notion)
+Issue Tracker
        │
        ▼
   sync_issues ──→ Job Queue (SQLite)
@@ -105,7 +120,7 @@ Issue Tracker (Notion)
                ┌──────┼──────┐
                ▼      ▼      ▼
           LLM Client  Tools  Workspace
-         (DeepSeek) (fs,git) (worktree)
+                    (fs,git) (worktree)
                        │
                        ▼
                  PR on GitHub
@@ -123,15 +138,30 @@ The agent has access to platform tools and MCP-connected external tools.
 
 | Type | Mechanism |
 |------|-----------|
-| Secrets | Environment variables (`DEEPSEEK_API_KEY`, Notion tokens, etc.) |
+| Secrets | Environment variables (LLM API keys, GitHub App credentials, Supabase keys) |
 | System config | JSON/YAML (model tiers, loop limits, concurrency) |
 | Workspace config | JSON/YAML (repo path, remote, tracker, project conventions) |
 
 All configuration is read exclusively by the presentation layer and injected into other layers via constructors.
 
+## Development
+
+All helper scripts are Go programs under `scripts/`. Run them with `go run -C scripts/<path> .`.
+
+| Script | Purpose |
+|--------|---------|
+| `scripts/service/run` | Start the API server with `.env` loaded |
+| `scripts/service/workbench` | Start the Vite dev UI with `.env` + Supabase env merged |
+| `scripts/service/test` | Run all service module tests (E2E excluded) |
+| `scripts/service/e2e` | Start local Supabase, then run integration tests |
+| `scripts/service/dotenv` | Print `.env` as `export` lines or JSON |
+| `scripts/check-secrets` | Scan the Git index for leaked secrets (runs as pre-commit hook) |
+
+`.env` lives at `source/service/presentation/service/.env`. See [environments](./docs/source/service/environments.md) for per-environment variables.
+
 ## Project Status
 
-This project is in the **MVP design phase**. The architecture and domain model are documented; implementation has not started yet.
+Implementation is in progress. The core domain, ports, and adapters are established; active work is on the HTTP API, GitHub App integration, and the Vite workbench UI.
 
 Design and port documentation live under [`docs/`](./docs/).
 

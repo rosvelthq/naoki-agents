@@ -1,14 +1,15 @@
 openapi: "3.1.0"
 info:
   title: Naoki Agents Platform API
-  version: 0.3.1
+  version: 0.5.0
   license:
     name: Proprietary
   description: |
     Authentication and project management API for Naoki Agents.
 
-    All endpoints under `/v1/` (except auth signup, login, and refresh) require
-    a Bearer token in the `Authorization` header.
+    Most endpoints under `/v1/` require a Bearer token in the `Authorization` header.
+    Exceptions: `POST /v1/auth/signup`, `POST /v1/auth/login`, `POST /v1/auth/refresh`,
+    and `POST /v1/webhooks/github` (which uses GitHub’s `X-Hub-Signature-256` instead).
 
     Endpoints that operate on organization-scoped data (projects, ticket trackers,
     tickets, threads, etc.) also require the `X-Organization-Id` header with the
@@ -44,6 +45,10 @@ tags:
     description: Ticket discussion threads
   - name: Messages
     description: Messages within a thread
+  - name: Integrations
+    description: Provider integration flows (GitHub App install, etc.)
+  - name: Webhooks
+    description: Inbound provider webhooks (signature-based, not Bearer auth)
 
 paths:
   # ── Health ──────────────────────────────────────────────────────────
@@ -64,6 +69,82 @@ paths:
                   status:
                     type: string
                     example: ok
+
+  /v1/webhooks/github:
+    post:
+      operationId: githubWebhook
+      summary: GitHub App webhook receiver
+      description: |
+        Verifies `X-Hub-Signature-256` (HMAC SHA-256 of the **raw** request body using the
+        server-configured webhook secret). Does not use Bearer authentication.
+
+        Dispatched events:
+          - `installation` (`created`, `deleted`, `suspend`, `unsuspend`,
+            `new_permissions_accepted`) — upserts the global `vcs_installations`
+            row keyed by `(provider, external_id)` with the status derived from
+            the action. Installations are an executional concern (which token
+            to mint); no repository list is persisted.
+          - `installation_repositories` (`added`, `removed`) — acknowledged with
+            `200` but **not persisted**. Naoki does not maintain a repos cache;
+            "what repos can a user link" is answered per-request via per-user
+            OAuth (plan 07), and execution calls the GitHub API on demand.
+
+        Other event types are accepted with `200` and ignored.
+
+        Idempotency: the installation upsert is convergent on
+        `(provider, external_id)`, so GitHub re-deliveries with the same
+        `X-GitHub-Delivery` yield the same DB state.
+
+        Payloads are intentionally not logged; only event metadata is.
+      tags: [Webhooks]
+      security: []
+      parameters:
+        - name: X-GitHub-Event
+          in: header
+          required: false
+          schema:
+            type: string
+          description: GitHub event type (e.g. `installation`, `ping`).
+        - name: X-GitHub-Delivery
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Unique delivery identifier from GitHub.
+        - name: X-Hub-Signature-256
+          in: header
+          required: true
+          schema:
+            type: string
+          description: |
+            Payload signature in the form `sha256=<hex>`. Required; mismatches or a missing
+            secret configuration yield `401`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+            description: Raw GitHub webhook JSON body (event-specific shape).
+      responses:
+        "200":
+          description: Signature verified; payload accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: accepted
+        "400":
+          description: Payload could not be parsed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          description: Dispatch failed (DB unreachable, etc.).
 
   # ── Auth ────────────────────────────────────────────────────────────
   /v1/auth/signup:
@@ -146,6 +227,28 @@ paths:
       responses:
         "204":
           description: Logged out.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/me/organizations:
+    get:
+      operationId: listMyOrganizations
+      summary: List organizations the current account belongs to
+      description: >
+        Returns every organization linked to the authenticated user via membership.
+        Typically one "Personal" org exists after signup or first-time login provisioning.
+      tags: [Auth]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Organizations for the current account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListMyOrganizationsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -394,6 +497,323 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  # ── GitHub App install flow ─────────────────────────────────────────
+  /v1/integrations/github/install/start:
+    post:
+      operationId: startGitHubInstall
+      summary: Start the GitHub App install flow
+      description: |
+        Generates a signed `state` token and returns the URL the browser must
+        follow to install the Naoki GitHub App. The caller must be authenticated;
+        no organization membership is required because installations are global
+        and not scoped to a tenant. The optional `initiating_organization_id`
+        is captured for telemetry only.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartGitHubInstallRequest"
+      responses:
+        "200":
+          description: Redirect URL to send the browser to.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartGitHubInstallResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          description: Internal error (e.g. signer/config missing).
+
+  /v1/integrations/github/install/callback:
+    get:
+      operationId: completeGitHubInstall
+      summary: GitHub App install callback
+      description: |
+        Endpoint GitHub redirects the browser to after the user authorizes the
+        App. Validates the signed `state`, fetches verified account metadata
+        from `GET /app/installations/{id}` (App JWT — never trusts client input),
+        and upserts the global installation record. On success the browser is
+        redirected to a neutral status page; failures redirect with
+        `?status=error` and details land in server logs.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: state
+          required: true
+          schema:
+            type: string
+          description: HMAC-signed token issued by `/install/start`.
+        - in: query
+          name: installation_id
+          required: true
+          schema:
+            type: string
+          description: GitHub-native installation id.
+      responses:
+        "303":
+          description: Redirect to the configured status page (success or error).
+        "200":
+          description: Fallback JSON response when no redirect URL is configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, error]
+                  account:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  # ── GitHub OAuth (user) flow — plan 07 ──────────────────────────────
+  /v1/integrations/github/oauth/start:
+    post:
+      operationId: startGitHubUserOAuth
+      summary: Start the GitHub OAuth (user) flow
+      description: |
+        Returns the GitHub OAuth authorize URL the browser must follow. Unlike
+        the install flow above, this one is **tenant-scoped** — the signed
+        `state` carries the `X-Organization-Id` so the subsequent repo→project
+        link action is bound to a specific tenant (plan 07).
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                organization_id:
+                  type: string
+                  description: Optional sanity check; must match `X-Organization-Id` when present.
+      responses:
+        "200":
+          description: Redirect URL to send the browser to.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  redirect_url:
+                    type: string
+        "400":
+          description: Missing organization context, or `organization_id` mismatch.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "501":
+          description: GitHub user OAuth is not configured on the server.
+
+  /v1/integrations/github/oauth/complete:
+    post:
+      operationId: completeGitHubUserOAuth
+      summary: Complete the GitHub OAuth (user) exchange
+      description: |
+        Called by the workbench's `/integrations/github/oauth/callback` page
+        after GitHub redirects the browser there. The page POSTs `code` and
+        `state` with the caller's bearer token; the server validates the
+        signed `state` (must match the authenticated caller), exchanges
+        `code` for a user access token, and persists the GitHub identity
+        bound to the Naoki account. The access token is never returned.
+        Not org-scoped: the target organization is recovered from the state.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, state]
+              properties:
+                code:
+                  type: string
+                state:
+                  type: string
+      responses:
+        "200":
+          description: OAuth exchange succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  login:
+                    type: string
+                  organization_id:
+                    type: string
+        "400":
+          description: Missing code/state, or exchange failed (expired state, bad code, mismatched user).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "501":
+          description: GitHub user OAuth is not configured on the server.
+
+  /v1/integrations/github/user/installations:
+    get:
+      operationId: listUserInstallations
+      summary: List installations visible to the user on GitHub
+      description: |
+        Proxies `GET /user/installations` on GitHub using the caller's stored
+        OAuth token. Not a listing of Naoki's global catalog — those are
+        hidden by design.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Installations visible to the user.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  installations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        external_id: { type: string }
+                        account_id: { type: integer, format: int64 }
+                        account_login: { type: string }
+                        account_type: { type: string, enum: [User, Organization] }
+                        status: { type: string, enum: [active, suspended, deleted] }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: User has not connected GitHub yet.
+        "502":
+          description: Upstream GitHub API error.
+
+  /v1/integrations/github/user/installations/{installationId}/repositories:
+    get:
+      operationId: listInstallationRepositories
+      summary: List repositories visible to the user under an installation
+      description: |
+        Proxies `GET /user/installations/{id}/repositories` on GitHub using the
+        caller's OAuth token. Each call re-queries GitHub; Naoki never caches
+        the result for authorisation (plan 07).
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - in: path
+          name: installationId
+          required: true
+          schema:
+            type: string
+          description: The **provider-native** installation id (not Naoki's row id).
+      responses:
+        "200":
+          description: Repositories the user can see under the installation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repositories:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        repo_id: { type: integer, format: int64 }
+                        full_name: { type: string }
+                        private: { type: boolean }
+                        admin: { type: boolean }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: User has not connected GitHub yet.
+
+  /v1/projects/{projectId}/repository-links:
+    post:
+      operationId: createRepositoryLink
+      summary: Link a GitHub repository to a project
+      description: |
+        Creates a tenant-scoped repo→project link after **live** re-validation
+        with GitHub using the caller's OAuth token. The server looks up the
+        installation row id from the provided external id; clients cannot
+        reference Naoki's row id directly.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [external_installation_id, repo_id]
+              properties:
+                external_installation_id:
+                  type: string
+                  description: Provider-native installation id.
+                repo_id:
+                  type: integer
+                  format: int64
+                  description: Provider-native repository id.
+                require_admin:
+                  type: boolean
+                  default: false
+                  description: Require `permissions.admin` for the caller on the repo.
+      responses:
+        "201":
+          description: Link created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryLink"
+        "400": { description: Missing fields or invalid body. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: User cannot link this repository or does not have the required permission. }
+        "404": { description: Project or installation not found. }
+        "409": { description: Repository is already linked to this project. }
+    get:
+      operationId: listRepositoryLinks
+      summary: List repo→project links for a project
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Existing links for this project.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  links:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RepositoryLink"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Project not found in this organization. }
 
   # ── Ticket trackers ─────────────────────────────────────────────────
   /v1/projects/{projectId}/ticket-trackers:
@@ -1135,6 +1555,29 @@ components:
           description: Account email; currently always an empty string in session responses.
           example: user@example.com
 
+    ListMyOrganizationsResponse:
+      type: object
+      required: [organizations]
+      properties:
+        organizations:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationMembership"
+
+    OrganizationMembership:
+      type: object
+      required: [id, name, isAdministrator]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Personal
+        isAdministrator:
+          type: boolean
+          description: True when this account is the organization's administrator.
+
     # ── Projects ────────────────────────────────────────────────────
     CreateProjectRequest:
       type: object
@@ -1143,29 +1586,30 @@ components:
         name:
           type: string
           example: my-project
-        baseBranch:
-          type: string
-          default: main
-          example: main
 
     CreateProjectResponse:
       type: object
-      required: [name, baseBranch, trackerAlias]
+      required: [id, name, trackerAlias]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Newly created project identifier.
         name:
           type: string
           example: my-project
-        baseBranch:
-          type: string
-          example: main
         trackerAlias:
           type: string
           description: Alias of the default ticket tracker created with the project.
 
     ProjectSummary:
       type: object
-      required: [name, repositories]
+      required: [id, name, repositories]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Project identifier.
         name:
           type: string
           example: my-project
@@ -1176,14 +1620,15 @@ components:
 
     GetProjectResponse:
       type: object
-      required: [name, baseBranch, repositories, directives]
+      required: [id, name, repositories, directives]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Project identifier (same as path `projectId`).
         name:
           type: string
           example: my-project
-        baseBranch:
-          type: string
-          example: main
         repositories:
           type: array
           items:
@@ -1202,6 +1647,11 @@ components:
           type: string
           description: Local path or remote URL (`git@…` / `https://…`).
           example: git@github.com:org/repo.git
+        baseBranch:
+          type: string
+          description: Default branch for this repository (VCS operations).
+          default: main
+          example: main
 
     AddRepositoriesRequest:
       type: object
@@ -1223,14 +1673,20 @@ components:
 
     Repository:
       type: object
-      required: [localPath, remote]
+      required: [id, localPath, remote, baseBranch]
       properties:
+        id:
+          type: string
+          format: uuid
         localPath:
           type: string
           example: /home/user/repos/my-repo
         remote:
           type: string
           example: git@github.com:org/repo.git
+        baseBranch:
+          type: string
+          example: main
 
     RepositoriesResponse:
       type: object
@@ -1265,8 +1721,11 @@ components:
 
     Directive:
       type: object
-      required: [kind, name, content]
+      required: [id, kind, name, content]
       properties:
+        id:
+          type: string
+          format: uuid
         kind:
           type: string
           example: STYLE
@@ -1286,7 +1745,64 @@ components:
           items:
             $ref: "#/components/schemas/Directive"
 
+    # ── Integrations ────────────────────────────────────────────────
+    StartGitHubInstallRequest:
+      type: object
+      properties:
+        initiating_organization_id:
+          type: string
+          description: |
+            Optional Naoki organization id from which the user clicked "install".
+            Captured for telemetry only — installations are global and never
+            scoped to a tenant.
+
+    StartGitHubInstallResponse:
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url:
+          type: string
+          format: uri
+          description: URL the browser must follow to install the App on GitHub.
+
+    RepositoryLink:
+      type: object
+      required: [id, project_id, installation_id, provider, repo_id, repo_full_name, created_by_user_id, created_at]
+      description: |
+        A tenant-scoped binding between a VCS repository (under a global
+        installation) and a Naoki project. See plan-07 for the authorisation
+        model — the server re-validates every create against GitHub using the
+        caller's OAuth token.
+      properties:
+        id:
+          type: string
+          description: Naoki-internal link id.
+        project_id:
+          type: string
+        installation_id:
+          type: string
+          description: Naoki row id of the installation (opaque to callers).
+        provider:
+          type: string
+          enum: [GITHUB, GITLAB, BITBUCKET]
+        repo_id:
+          type: integer
+          format: int64
+          description: Provider-native repo id.
+        repo_full_name:
+          type: string
+          description: '"owner/name" at link time; informational.'
+        created_by_user_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
     # ── Trackers & tickets ──────────────────────────────────────────
+    TrackerIntegration:
+      type: string
+      enum: [INTERNAL, JIRA, LINEAR, GITHUB]
+
     Tracker:
       type: object
       required: [id, name, alias, integration]
@@ -1298,7 +1814,7 @@ components:
         alias:
           type: string
         integration:
-          type: string
+          $ref: "#/components/schemas/TrackerIntegration"
 
     ComplexityTier:
       type: string
@@ -1434,6 +1950,13 @@ components:
         label:
           type: string
 
+    RelationType:
+      type: string
+      enum: [CHILD_OF, BLOCKED_BY]
+      description: |
+        `CHILD_OF` — this ticket is a sub-task of another.
+        `BLOCKED_BY` — this ticket cannot progress until another is DONE.
+
     AddRelationRequest:
       type: object
       required: [toTicketId, type]
@@ -1441,7 +1964,7 @@ components:
         toTicketId:
           type: string
         type:
-          type: string
+          $ref: "#/components/schemas/RelationType"
 
     Relation:
       type: object
@@ -1454,15 +1977,29 @@ components:
         toTicketId:
           type: string
         type:
-          type: string
+          $ref: "#/components/schemas/RelationType"
 
     # ── Threads & messages ────────────────────────────────────────
+    ThreadType:
+      type: string
+      enum: [DISCUSSION, WORKLOG, REVIEW, SYSTEM, CHAT]
+      description: |
+        `DISCUSSION` — general conversation.
+        `WORKLOG` — agent progress entries.
+        `REVIEW` — code review comments.
+        `SYSTEM` — automated system notes.
+        `CHAT` — direct user ↔ agent chat.
+
+    MessageAuthor:
+      type: string
+      enum: [USER, AGENT, SYSTEM]
+
     CreateThreadRequest:
       type: object
       required: [type]
       properties:
         type:
-          type: string
+          $ref: "#/components/schemas/ThreadType"
 
     Thread:
       type: object
@@ -1471,7 +2008,7 @@ components:
         id:
           type: string
         type:
-          type: string
+          $ref: "#/components/schemas/ThreadType"
 
     CreateMessageRequest:
       type: object
@@ -1487,7 +2024,7 @@ components:
         id:
           type: string
         author:
-          type: string
+          $ref: "#/components/schemas/MessageAuthor"
         message:
           type: string
         createdAt:

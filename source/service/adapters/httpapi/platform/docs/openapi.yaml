@@ -29,8 +29,6 @@ tags:
     description: Authentication (signup, login, token refresh, logout)
   - name: Projects
     description: Project CRUD
-  - name: Repositories
-    description: Manage repositories within a project
   - name: Directives
     description: Manage directives within a project
   - name: Trackers
@@ -340,81 +338,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  # ── Repositories ────────────────────────────────────────────────────
-  /v1/projects/{projectId}/repositories:
-    post:
-      operationId: addRepositories
-      summary: Add repositories to a project
-      description: |
-        Each `ref` is either a local path or a remote URL (`git@…` / `https://…`).
-      tags: [Repositories]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AddRepositoriesRequest"
-      responses:
-        "200":
-          description: Repositories after the addition.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepositoriesResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-    get:
-      operationId: listRepositories
-      summary: List repositories in a project
-      tags: [Repositories]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
-      responses:
-        "200":
-          description: Paginated repository list.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ChunkRepository"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-    delete:
-      operationId: removeRepositories
-      summary: Remove repositories from a project
-      tags: [Repositories]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RemoveRepositoriesRequest"
-      responses:
-        "204":
-          description: Repositories removed.
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
 
   # ── Directives ──────────────────────────────────────────────────────
   /v1/projects/{projectId}/directives:
@@ -1402,17 +1325,6 @@ components:
               items:
                 $ref: "#/components/schemas/ProjectSummary"
 
-    ChunkRepository:
-      allOf:
-        - $ref: "#/components/schemas/ChunkMeta"
-        - type: object
-          required: [items]
-          properties:
-            items:
-              type: array
-              items:
-                $ref: "#/components/schemas/Repository"
-
     ChunkDirective:
       allOf:
         - $ref: "#/components/schemas/ChunkMeta"
@@ -1620,7 +1532,7 @@ components:
 
     GetProjectResponse:
       type: object
-      required: [id, name, repositories, directives]
+      required: [id, name, directives]
       properties:
         id:
           type: string
@@ -1629,73 +1541,10 @@ components:
         name:
           type: string
           example: my-project
-        repositories:
-          type: array
-          items:
-            $ref: "#/components/schemas/Repository"
         directives:
           type: array
           items:
             $ref: "#/components/schemas/Directive"
-
-    # ── Repositories ────────────────────────────────────────────────
-    RepoRef:
-      type: object
-      required: [ref]
-      properties:
-        ref:
-          type: string
-          description: Local path or remote URL (`git@…` / `https://…`).
-          example: git@github.com:org/repo.git
-        baseBranch:
-          type: string
-          description: Default branch for this repository (VCS operations).
-          default: main
-          example: main
-
-    AddRepositoriesRequest:
-      type: object
-      required: [repositories]
-      properties:
-        repositories:
-          type: array
-          items:
-            $ref: "#/components/schemas/RepoRef"
-
-    RemoveRepositoriesRequest:
-      type: object
-      required: [repositories]
-      properties:
-        repositories:
-          type: array
-          items:
-            $ref: "#/components/schemas/RepoRef"
-
-    Repository:
-      type: object
-      required: [id, localPath, remote, baseBranch]
-      properties:
-        id:
-          type: string
-          format: uuid
-        localPath:
-          type: string
-          example: /home/user/repos/my-repo
-        remote:
-          type: string
-          example: git@github.com:org/repo.git
-        baseBranch:
-          type: string
-          example: main
-
-    RepositoriesResponse:
-      type: object
-      required: [repositories]
-      properties:
-        repositories:
-          type: array
-          items:
-            $ref: "#/components/schemas/Repository"
 
     # ── Directives ──────────────────────────────────────────────────
     DirectiveRef:
@@ -1818,7 +1667,7 @@ components:
 
     ComplexityTier:
       type: string
-      enum: [TRIVIAL, SMALL, MEDIUM, LARGE, XLARGE]
+      enum: [SIMPLE, STANDARD, COMPLEX]
       description: Coarse size estimate (AI / internal; read-only in API responses).
 
     TicketSummary:

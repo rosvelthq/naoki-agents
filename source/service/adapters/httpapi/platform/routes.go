@@ -6,8 +6,9 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 )
 
-// RegisterRoutes sets up all routes on the given mux.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, authMw, orgMw func(http.Handler) http.Handler) {
+// RegisterRoutes sets up all routes on the given mux. jobsH may be nil
+// when the evaluation worker is disabled — the route is simply skipped.
+func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, authMw, orgMw func(http.Handler) http.Handler) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
@@ -50,11 +51,6 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	orgProtected.HandleFunc("GET /v1/projects", projectsH.ListProjects)
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}", projectsH.GetProject)
 	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}", projectsH.DeleteProject)
-
-	// Repositories
-	orgProtected.HandleFunc("POST /v1/projects/{projectId}/repositories", projectsH.AddRepositories)
-	orgProtected.HandleFunc("GET /v1/projects/{projectId}/repositories", projectsH.ListRepositories)
-	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/repositories", projectsH.RemoveRepositories)
 
 	// GitHub integration (OAuth-user, repo selection, repo→project links).
 	// These sit on the org-protected mux because they are tenant-scoped:
@@ -106,11 +102,19 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
 
+	// Jobs read-only view (plan 04 § Step 5).
+	if jobsH != nil {
+		orgProtected.HandleFunc("GET /v1/jobs", jobsH.ListByTicket)
+	}
+
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
 	protected.Handle("/v1/projects", orgMw(orgProtected))
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
+	if jobsH != nil {
+		protected.Handle("GET /v1/jobs", orgMw(orgProtected))
+	}
 
 	// Org-scoped integration routes. The auth-only install/oauth callback
 	// routes above use more specific method+path patterns, which Go 1.22's

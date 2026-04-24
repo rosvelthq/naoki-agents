@@ -1,0 +1,129 @@
+# Business rules and constraints
+
+Rules that live in the code but are not obvious from reading a single file. Read this alongside [domain.md](./domain.md) (which describes the shape of the domain) and [flows/](./flows/README.md) (which shows them in action).
+
+## Tenancy
+
+- Every **project** belongs to exactly one **organization**.
+- Every **ticket tracker** belongs to exactly one **project**.
+- Every **ticket** belongs to exactly one **tracker**.
+- Every **repository link** is scoped to `(organization_id, project_id)`.
+- An **account** can belong to many organizations (`account_organizations` join table with a role).
+
+**Enforced by:**
+- Foreign keys in Postgres.
+- `orgMw` HTTP middleware: every org-scoped route requires a valid `X-Organization-Id` header and checks membership before the handler runs.
+
+## Who can work a ticket
+
+Naoki only picks up a ticket when **both** are true:
+
+1. The ticket's `assigned_agent_id` equals the Naoki agent UUID (there is one row in `agents` with `type = 'naoki'`).
+2. The ticket's project has at least one row in `vcs_repository_links`.
+
+If either is false, the ticket is still a valid ticket — users can transition it, comment on it, label it — but no evaluation job is enqueued.
+
+This is checked in `core/application/usecases/jobs/enqueue/use_case.go`. If the ticket is not workable, the use case returns `Response{Enqueued: false}` and does **not** fail. The caller (typically the transition use case) treats that as normal.
+
+## Ticket status machine
+
+Allowed transitions (enforced in `core/domain/ticket/status.go`):
+
+```
+BACKLOG     → TODO, CANCELLED
+TODO        → DOING, BLOCKED, CANCELLED
+DOING       → REVIEWING, BLOCKED, CANCELLED, TODO
+REVIEWING   → DOING, DONE, BLOCKED, CANCELLED
+BLOCKED     → TODO
+DONE        → (terminal)
+CANCELLED   → TODO       (a cancelled ticket can be resurrected)
+```
+
+Any transition not in this list returns an error. The use case layer never bypasses `Status.CanTransitionTo` — status changes always go through `TransitionService`.
+
+## Cascade rules on status change
+
+Triggered automatically by `TransitionService.TransitionWithCascade`:
+
+| Trigger | Cascade |
+|---|---|
+| Ticket becomes `DONE` | For each ticket that is `BLOCKED_BY` this one: if **all** of its blockers are now `DONE`, auto-transition it to `TODO`. Then walk up to the parent (`CHILD_OF`): if **all** children are `DONE`, transition the parent to `DONE` too, recursively. |
+| Ticket becomes `BLOCKED` | Transitively propagate `BLOCKED` to every ticket that is `BLOCKED_BY` this one. |
+| Ticket leaves `BLOCKED` | Only allowed if no active blockers remain. |
+
+**Depth cap:** 10. If the parent chain or dependent chain exceeds 10 levels, the cascade stops and returns an error. This is a guard against cycles in malformed relations.
+
+**Atomicity:** all cascade writes happen in the same database transaction as the triggering transition. A failed cascade rolls back the whole thing.
+
+**Events:** each transition emits the appropriate domain event (`TicketStatusChanged`, `TicketBlocked`, `TicketUnblocked`) for later dispatch.
+
+## Evaluation is append-only
+
+`ticket_evaluations` rows are never updated or deleted. Each evaluation run writes a new row with:
+
+- `source` — `evaluation` (from the AI pipeline) or `human` (manual override).
+- `source_ref` — the job ID for AI runs.
+- `verdict`, `complexity`, `confidence`, `summary`, `reasoning`.
+
+"The current evaluation" is not a stored thing — it is the latest row by `created_at` for a given ticket. The columns on `tickets` (`confidence`, `complexity`) mirror the latest evaluation for fast reads; they are written by the `apply` use case.
+
+## Job retries and crash classification
+
+- `max_attempts` defaults to `3`. The enqueue use case may override it per-kind.
+- The worker pool classifies errors into **crash** vs. **non-crash** via `shared/retry/classify.go`.
+- Crash errors inside `process` re-enqueue the job with `attempt + 1` until `max_attempts` is exhausted, then the job lands in `FAILED`.
+- Errors inside `apply` or `publish` are **not retried**: re-running them would either duplicate ticket writes (apply) or duplicate external comments (publish). The policy is encoded in `adapters/workers/evaluation/handler.go`.
+- `publish` failures land the job in `SUCCEEDED` with a `note` of `"publish: <err>"`: the apply already succeeded, so the job's main work is done. Publish is its own idempotent operation.
+
+## Idempotency and lock keys
+
+Two different mechanisms, often confused:
+
+- **Idempotency key** — prevents enqueuing a duplicate trigger. Unique across **non-terminal** jobs. Once the job reaches a terminal status, the key is released and the same trigger can be re-enqueued. Owned by the enqueuing use case (for evaluation: `"ticket:<id>:<attempt>"`).
+- **Lock key** — prevents two jobs from **running** at the same time. Unique across **running** jobs when not null. Different queued jobs with the same lock key are fine; only one can be `RUNNING` at once. Used to serialize work per project (`"project:<id>"`) or per ticket (`"ticket:<id>"`).
+
+Details of the SQL guarantees are in [flows/job-queue.md](./flows/job-queue.md).
+
+## Enqueue-on-transition contract
+
+When a ticket transitions **into** `TODO`, the transition use case calls the enqueue use case **inside the same transaction**. This means:
+
+- If the enqueue fails, the transition is rolled back. The ticket does not silently end up in `TODO` with no job.
+- If the ticket is not workable by Naoki, the enqueue use case returns `{Enqueued: false}` without error. The transition still commits.
+- The worker only ever sees committed jobs; there is no race where a worker claims a job whose parent transition later rolled back.
+
+## Container isolation rules
+
+- One Kata VM per evaluation attempt.
+- Workspace mounted at `/workspace` **read-only**.
+- No outbound network (except the configured bridge for the LLM call, which currently runs on the host, not in the container).
+- Cleanup is unconditional: the handler always tears down the container and removes the workspace directory, whether the evaluation succeeded, failed, or was cancelled.
+- A reaper goroutine sweeps containers and workspace dirs older than a threshold as a backstop.
+
+See [flows/job-isolation-kata.md](./flows/job-isolation-kata.md) for detail.
+
+## GitHub install and OAuth state
+
+- The `state` parameter on both install and user-OAuth flows is HMAC-signed with a short TTL (`installstatesigner/hmac`).
+- Install secret (`GITHUB_INSTALL_STATE_SECRET`) and OAuth secret (`GITHUB_OAUTH_STATE_SECRET`) are **separate**. Rotating one must not invalidate the other.
+- Webhook secret (`GITHUB_WEBHOOK_SECRET`) is separate again — one per environment.
+
+## Directive rules
+
+- Per project; one row per `(project_id, kind, name)`. Uniqueness is enforced by the DB.
+- Five kinds: `COMMAND`, `CONVENTION`, `RULE`, `WORKFLOW`, `GUIDE`. Each means something different to the AI prompt builder.
+- The `apply_rules` JSONB column is present but currently unused. It is reserved for conditional application of directives (by ticket label, repository, etc.).
+
+## Hard invariants checked at construction
+
+These blow up with an error if violated when building a domain value. They exist because the domain refuses to hold a nonsensical state:
+
+- `Ticket` requires non-empty `ticket_tracker_id`, `name`, `description`.
+- `Status` transitions go through `CanTransitionTo`.
+- `Confidence` is `0..100` inclusive or unset.
+- `Complexity` is one of `SIMPLE`, `STANDARD`, `COMPLEX` or unset.
+- `Job.max_attempts >= 1`, `attempt >= 0`.
+- `Account` requires non-empty `email` and `supabase_id`.
+- `TicketRelation` types are `CHILD_OF` or `BLOCKED_BY`; DB uniqueness on `(from_ticket_id, to_ticket_id, type)`.
+- `Directive` uniqueness on `(project_id, kind, name)`.
+- `VCSRepositoryLink` uniqueness on `(project_id, installation_id, repo_id)`.

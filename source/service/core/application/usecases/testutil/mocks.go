@@ -118,9 +118,6 @@ type MockProjectRepository struct {
 	GetByIDFn            func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
 	ListFn               func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
 	DeleteFn             func(ctx context.Context, organizationID, projectID string) error
-	AddRepositoriesFn    func(ctx context.Context, repos []project.Repository) error
-	ListRepositoriesFn   func(ctx context.Context, projectID string, offset, limit int) ([]project.Repository, int, error)
-	RemoveRepositoriesFn func(ctx context.Context, projectID string, refs []string) error
 	UpsertDirectivesFn   func(ctx context.Context, directives []project.Directive) error
 	ListDirectivesFn     func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
 	RemoveDirectiveFn    func(ctx context.Context, projectID, directiveID string) error
@@ -137,15 +134,6 @@ func (m *MockProjectRepository) List(ctx context.Context, organizationID string,
 }
 func (m *MockProjectRepository) Delete(ctx context.Context, organizationID, projectID string) error {
 	return m.DeleteFn(ctx, organizationID, projectID)
-}
-func (m *MockProjectRepository) AddRepositories(ctx context.Context, repos []project.Repository) error {
-	return m.AddRepositoriesFn(ctx, repos)
-}
-func (m *MockProjectRepository) ListRepositories(ctx context.Context, projectID string, offset, limit int) ([]project.Repository, int, error) {
-	return m.ListRepositoriesFn(ctx, projectID, offset, limit)
-}
-func (m *MockProjectRepository) RemoveRepositories(ctx context.Context, projectID string, refs []string) error {
-	return m.RemoveRepositoriesFn(ctx, projectID, refs)
 }
 func (m *MockProjectRepository) UpsertDirectives(ctx context.Context, directives []project.Directive) error {
 	return m.UpsertDirectivesFn(ctx, directives)

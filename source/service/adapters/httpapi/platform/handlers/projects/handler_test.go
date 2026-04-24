@@ -18,9 +18,6 @@ import (
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
-	listrepositories "naokiagents/service/core/application/usecases/projects/repositories/list"
-	removerepositories "naokiagents/service/core/application/usecases/projects/repositories/remove"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/project"
@@ -48,11 +45,8 @@ func projOK() *testutil.MockProjectRepository {
 		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
 			return []project.Summary{{ID: "proj-a-id", Name: "proj-a", Repositories: 2}}, 1, nil
 		},
-		DeleteFn:             func(_ context.Context, _, _ string) error { return nil },
-		AddRepositoriesFn:    func(_ context.Context, _ []project.Repository) error { return nil },
-		ListRepositoriesFn:   func(_ context.Context, _ string, _, _ int) ([]project.Repository, int, error) { return nil, 0, nil },
-		RemoveRepositoriesFn: func(_ context.Context, _ string, _ []string) error { return nil },
-		UpsertDirectivesFn:   func(_ context.Context, _ []project.Directive) error { return nil },
+		DeleteFn:           func(_ context.Context, _, _ string) error { return nil },
+		UpsertDirectivesFn: func(_ context.Context, _ []project.Directive) error { return nil },
 		ListDirectivesFn: func(_ context.Context, _ string, _ *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
 			return nil, 0, nil
 		},
@@ -71,9 +65,6 @@ func newHandler(projs *testutil.MockProjectRepository) *projects.Handler {
 		listprojects.NewUseCase(projs),
 		getproject.NewUseCase(projs),
 		deleteproject.NewUseCase(projs),
-		addrepositories.NewUseCase(projs),
-		listrepositories.NewUseCase(projs),
-		removerepositories.NewUseCase(projs),
 		adddirectives.NewUseCase(projs),
 		listdirectives.NewUseCase(projs),
 		removedirectives.NewUseCase(projs),
@@ -113,9 +104,6 @@ func TestCreateProject_Valid(t *testing.T) {
 	}
 	if resp["trackerAlias"] != "my-project" {
 		t.Errorf("trackerAlias = %v, want %q", resp["trackerAlias"], "my-project")
-	}
-	if _, ok := resp["baseBranch"]; ok {
-		t.Errorf("unexpected baseBranch in create response")
 	}
 }
 
@@ -212,9 +200,6 @@ func TestListProjects_Error(t *testing.T) {
 
 func TestGetProject_Success(t *testing.T) {
 	projs := projOK()
-	projs.ListRepositoriesFn = func(_ context.Context, _ string, _, _ int) ([]project.Repository, int, error) {
-		return []project.Repository{{ID: "r-1", LocalPath: "/repo", BaseBranch: "main"}}, 1, nil
-	}
 	projs.ListDirectivesFn = func(_ context.Context, _ string, _ *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
 		return []project.Directive{}, 0, nil
 	}
@@ -283,116 +268,6 @@ func TestDeleteProject_NotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// AddRepositories
-// ---------------------------------------------------------------------------
-
-func TestAddRepositories_Valid(t *testing.T) {
-	h := newHandler(projOK())
-	body := `{"repositories":[{"ref":"git@github.com:org/repo.git"},{"ref":"/local/path"}]}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/p-1/repositories", strings.NewReader(body)))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.AddRepositories(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-}
-
-func TestAddRepositories_UseCaseError(t *testing.T) {
-	projs := projOK()
-	projs.AddRepositoriesFn = func(_ context.Context, _ []project.Repository) error {
-		return errors.New("duplicate")
-	}
-	h := newHandler(projs)
-	body := `{"repositories":[{"ref":"/repo"}]}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/p-1/repositories", strings.NewReader(body)))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.AddRepositories(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// ListRepositories
-// ---------------------------------------------------------------------------
-
-func TestListRepositories_Success(t *testing.T) {
-	projs := projOK()
-	projs.ListRepositoriesFn = func(_ context.Context, _ string, _, _ int) ([]project.Repository, int, error) {
-		return []project.Repository{{ID: "r-1", LocalPath: "/repo", BaseBranch: "main"}}, 1, nil
-	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1/repositories", nil))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.ListRepositories(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-}
-
-func TestListRepositories_Error(t *testing.T) {
-	projs := projOK()
-	projs.GetByIDFn = func(_ context.Context, _, _ string) (*project.Project, error) {
-		return nil, errors.New("db error")
-	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1/repositories", nil))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.ListRepositories(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// RemoveRepositories
-// ---------------------------------------------------------------------------
-
-func TestRemoveRepositories_Valid(t *testing.T) {
-	h := newHandler(projOK())
-	body := `{"repositories":[{"ref":"/repo"}]}`
-	req := withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/p-1/repositories", strings.NewReader(body)))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.RemoveRepositories(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusNoContent)
-	}
-}
-
-func TestRemoveRepositories_Error(t *testing.T) {
-	projs := projOK()
-	projs.RemoveRepositoriesFn = func(_ context.Context, _ string, _ []string) error {
-		return errors.New("not found")
-	}
-	h := newHandler(projs)
-	body := `{"repositories":[{"ref":"/repo"}]}`
-	req := withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/p-1/repositories", strings.NewReader(body)))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.RemoveRepositories(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
 }
 

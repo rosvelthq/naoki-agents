@@ -5,6 +5,7 @@ import (
 
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
+	jobspkg "naokiagents/service/adapters/httpapi/platform/handlers/jobs"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
@@ -26,6 +27,7 @@ import (
 	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
 	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
 	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
+	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
@@ -33,9 +35,6 @@ import (
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
-	listrepositories "naokiagents/service/core/application/usecases/projects/repositories/list"
-	removerepositories "naokiagents/service/core/application/usecases/projects/repositories/remove"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
@@ -63,6 +62,12 @@ type ProjectsHandler = projectspkg.Handler
 type TicketsHandler = ticketspkg.Handler
 type WebhooksHandler = webhookspkg.Handler
 type IntegrationsHandler = integrationspkg.Handler
+type JobsHandler = jobspkg.Handler
+
+// NewJobsHandler wires the read-only jobs handler (plan 04 § Step 5).
+func NewJobsHandler(listByTicket *listbyticket.UseCase) *JobsHandler {
+	return jobspkg.NewHandler(listByTicket)
+}
 
 func NewAuthHandler(
 	auth output.AuthProvider,
@@ -78,14 +83,11 @@ func NewProjectsHandler(
 	lp *listprojects.UseCase,
 	gp *getproject.UseCase,
 	dp *deleteproject.UseCase,
-	ar *addrepositories.UseCase,
-	lr *listrepositories.UseCase,
-	rr *removerepositories.UseCase,
 	ad *adddirectives.UseCase,
 	ld *listdirectives.UseCase,
 	rd *removedirectives.UseCase,
 ) *ProjectsHandler {
-	return projectspkg.NewHandler(cp, lp, gp, dp, ar, lr, rr, ad, ld, rd)
+	return projectspkg.NewHandler(cp, lp, gp, dp, ad, ld, rd)
 }
 
 func NewTicketsHandler(

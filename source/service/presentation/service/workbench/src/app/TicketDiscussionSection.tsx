@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { Chunk, TicketMessage, TicketThread } from "@/app/types";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { markdownToSafeHtml } from "@/lib/markdownSafe";
 
 /** Mirrors `source/service/core/domain/ticket/thread.go` — send these exact strings to the API. */
 export const TICKET_THREAD_TYPES = [
@@ -471,7 +472,12 @@ export function TicketDiscussionSection({
                     {formatWhen(m.createdAt)}
                   </time>
                 </div>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{m.message}</p>
+                <div
+                  className="ticket-md-preview mt-1 break-words text-sm"
+                  dangerouslySetInnerHTML={{
+                    __html: markdownToSafeHtml(m.message),
+                  }}
+                />
                 <button
                   type="button"
                   className="mt-1 text-[10px] font-medium text-primary hover:underline"
@@ -496,7 +502,7 @@ export function TicketDiscussionSection({
           onChange={(e) => setComposer(e.target.value)}
           placeholder={
             selectedThreadId
-              ? "Message body (JSON field `message`)…"
+              ? "Markdown (stored in JSON field `message`)…"
               : "Select a thread above before posting…"
           }
           spellCheck

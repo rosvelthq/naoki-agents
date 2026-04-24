@@ -12,6 +12,10 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 	if t.CreatorAccountID != nil {
 		creator = *t.CreatorAccountID
 	}
+	var assignedAgent any
+	if t.AssignedAgentID != nil {
+		assignedAgent = *t.AssignedAgentID
+	}
 	var due any
 	if t.DueDate != nil {
 		due = *t.DueDate
@@ -30,8 +34,8 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 		`INSERT INTO tickets (
 			ticket_tracker_id, status, substatus, name, description, priority,
 			confidence, complexity,
-			creator_account_id, due_date, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			creator_account_id, assigned_agent_id, due_date, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		RETURNING id`,
 		t.TicketTrackerID,
 		string(t.Status),
@@ -42,6 +46,7 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 		confidence,
 		complexity,
 		creator,
+		assignedAgent,
 		due,
 		t.CreatedAt,
 		t.UpdatedAt,

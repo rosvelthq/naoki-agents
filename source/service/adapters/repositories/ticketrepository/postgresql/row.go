@@ -13,6 +13,7 @@ func ticketFromScannable(
 	confidence sql.NullInt64,
 	complexity sql.NullString,
 	creator sql.NullString,
+	assignedAgent sql.NullString,
 	due sql.NullTime,
 	createdAt, updatedAt time.Time,
 ) *ticket.Ticket {
@@ -38,6 +39,10 @@ func ticketFromScannable(
 	if creator.Valid {
 		s := creator.String
 		tk.CreatorAccountID = &s
+	}
+	if assignedAgent.Valid {
+		s := assignedAgent.String
+		tk.AssignedAgentID = &s
 	}
 	if due.Valid {
 		d := due.Time

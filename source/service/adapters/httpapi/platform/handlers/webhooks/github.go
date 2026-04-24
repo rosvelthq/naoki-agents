@@ -31,9 +31,10 @@ import (
 //     no cache to invalidate; if execution code ever needs the current repo
 //     list it queries GitHub on demand.
 //   - pull_request, pull_request_review, pull_request_review_comment,
-//     issue_comment, push: forwarded to the corresponding use case. Today
-//     those use cases are no-ops; business logic lands with the owning
-//     tickets (IP-195/196/198/190/187). Unknown sub-actions still return 200
+//     issue_comment: forwarded to the corresponding use case (no-ops today).
+//   - push: enqueued for a background worker (stub logging today); IP-187 adds
+//     agent behavior. Other webhook use cases remain no-ops; see IP-195/196/198/190.
+//     Unknown sub-actions still return 200
 //     so GitHub stops retrying.
 //
 // Idempotency: vcs_installations.Upsert is convergent on (provider, external_id),

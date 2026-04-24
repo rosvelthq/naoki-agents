@@ -12,6 +12,10 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 	if t.CreatorAccountID != nil {
 		creator = *t.CreatorAccountID
 	}
+	var assignedAgent any
+	if t.AssignedAgentID != nil {
+		assignedAgent = *t.AssignedAgentID
+	}
 	var due any
 	if t.DueDate != nil {
 		due = *t.DueDate
@@ -35,9 +39,10 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 			confidence = $6,
 			complexity = $7,
 			creator_account_id = $8,
-			due_date = $9,
-			updated_at = $10
-		 WHERE id = $11`,
+			assigned_agent_id = $9,
+			due_date = $10,
+			updated_at = $11
+		 WHERE id = $12`,
 		string(t.Status),
 		t.Substatus,
 		t.Name,
@@ -46,6 +51,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		confidence,
 		complexity,
 		creator,
+		assignedAgent,
 		due,
 		t.UpdatedAt,
 		t.ID,

@@ -31,6 +31,7 @@ export type TicketDetail = {
   confidence?: number;
   complexity?: string;
   dueDate?: string;
+  assignedAgentId?: string | null;
 };
 
 /** Ticket thread (e.g. DISCUSSION, WORKLOG). */
@@ -55,12 +56,10 @@ export type TicketRelation = {
   type: string;
 };
 
-export type RepoRow = { id: string; localPath: string; remote: string; baseBranch: string };
 export type DirectiveRow = { id?: string; kind: string; name: string; content: string };
 
 export type GetProjectPayload = {
   id: string;
   name: string;
-  repositories: RepoRow[];
   directives: DirectiveRow[];
 };

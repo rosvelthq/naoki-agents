@@ -1,0 +1,103 @@
+# Lima VM for Naoki Kata Containers local dev.
+#
+# Brings up an Ubuntu 24.04 guest with containerd + the Kata runtime handler,
+# then forwards the guest's containerd socket to the host at
+# /tmp/naoki-containerd.sock so the Go adapter (IP-183 C3+) can dial it.
+#
+# See docs/dev/kata-local.md for usage, troubleshooting, and the
+# "weaker-than-prod isolation" caveat (nested QEMU under Apple Virtualization).
+
+vmType: vz
+nestedVirtualization: true
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: x86_64
+
+cpus: 4
+memory: "8GiB"
+disk: "40GiB"
+
+mounts:
+  - location: "~/src/rosvelt/naoki-agents"
+    writable: false
+  # Per-job clone workspaces. The evaluation worker clones on the host
+  # (credentials never enter the sandbox) and bind-mounts the tree into
+  # the Kata container; that bind-mount requires the host path to be
+  # visible inside the Lima guest, so the workspace root must be mounted.
+  # See NAOKI_WORKSPACE_ROOT in source/service/presentation/service/.env.example.
+  - location: "~/.naoki"
+    writable: true
+
+portForwards:
+  - guestSocket: "/run/containerd/containerd.sock"
+    hostSocket: "/tmp/naoki-containerd.sock"
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux
+
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y containerd curl jq ca-certificates xz-utils containernetworking-plugins
+
+      # Kata Containers static release (pinned).
+      # To bump: change KATA_VERSION and re-run `go run -C scripts/kata/start .` on a
+      # fresh VM (or `limactl delete naoki-kata` first).
+      KATA_VERSION=3.8.0
+      ARCH="$(uname -m)"
+      case "$ARCH" in
+        x86_64) ARCH=amd64 ;;
+        aarch64) ARCH=arm64 ;;
+      esac
+      curl -sSLf "https://github.com/kata-containers/kata-containers/releases/download/${KATA_VERSION}/kata-static-${KATA_VERSION}-${ARCH}.tar.xz" \
+        | tar -xJf - -C /
+      ln -sf /opt/kata/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+
+      # Nested QEMU under Apple Virtualization doesn't expose CPU hotplug
+      # on the aarch64 'virt' machine. Kata's default tries to hotplug
+      # vCPUs per-container, which fails with
+      #     "QMP command failed: machine does not support hot-plugging CPUs".
+      # Flipping to static sizes the sandbox vCPUs once at boot instead.
+      sed -i 's/^static_sandbox_resource_mgmt=false/static_sandbox_resource_mgmt=true/' \
+        /opt/kata/share/defaults/kata-containers/configuration-qemu.toml
+
+      # Ubuntu's containernetworking-plugins installs to /usr/lib/cni, but
+      # containerd's default cni bin_dir (and our config above) assume
+      # /opt/cni/bin. Without this, starting any bridged container fails
+      # with: cni setup: plugin type="bridge" failed (add): failed to find
+      # plugin "bridge" in path [/opt/cni/bin].
+      # go-cni scans the bin dir via readdir, so a directory-level
+      # symlink doesn't show up — per-file symlinks do.
+      mkdir -p /opt/cni/bin
+      for f in /usr/lib/cni/*; do ln -sf "$f" /opt/cni/bin/; done
+
+      # Default CNI bridge for adapter NetworkBridge mode (go-cni WithDefaultConf).
+      install -d /etc/cni/net.d
+      printf '%s\n' '{"cniVersion":"1.0.0","name":"naoki-bridge","plugins":[{"type":"bridge","bridge":"cni0","isGateway":true,"ipMasq":true,"ipam":{"type":"host-local","subnet":"10.88.0.0/16"}},{"type":"portmap","capabilities":{"portMappings":true}}]}' > /etc/cni/net.d/10-naoki-bridge.conflist
+
+      # Register the kata runtime handler with containerd (CRI plugin v2).
+      install -d /etc/containerd
+      cat >/etc/containerd/config.toml <<'EOF'
+      version = 2
+      [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.kata]
+        runtime_type = "io.containerd.kata.v2"
+      EOF
+
+      systemctl restart containerd
+
+      # Port-forwarded Unix sockets are exposed via a user-space forwarder on
+      # the host; the guest socket must be readable by the forwarding user.
+      chmod 666 /run/containerd/containerd.sock
+
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux
+      # Sanity: kata runtime binary is on PATH and containerd is up.
+      command -v containerd-shim-kata-v2
+      systemctl is-active containerd

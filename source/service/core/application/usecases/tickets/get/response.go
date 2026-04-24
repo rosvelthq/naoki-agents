@@ -9,14 +9,15 @@ import (
 
 type Response struct {
 	interfaces.UseCaseBaseResult
-	ID          string
-	Name        string
-	Description string
-	Status      string
-	Priority    int
-	Confidence  *int
-	Complexity  *ticket.ComplexityTier
-	DueDate     *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID              string
+	Name            string
+	Description     string
+	Status          string
+	Priority        int
+	Confidence      *int
+	Complexity      *ticket.ComplexityTier
+	AssignedAgentID *string
+	DueDate         *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }

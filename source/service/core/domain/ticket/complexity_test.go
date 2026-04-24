@@ -8,15 +8,17 @@ import (
 
 func TestParseComplexityTier(t *testing.T) {
 	t.Parallel()
-	got, err := ticket.ParseComplexityTier("MEDIUM")
+	got, err := ticket.ParseComplexityTier("STANDARD")
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if got != ticket.ComplexityMedium {
+	if got != ticket.ComplexityStandard {
 		t.Fatalf("got %q", got)
 	}
-	_, err = ticket.ParseComplexityTier("nope")
-	if err == nil {
+	if _, err := ticket.ParseComplexityTier("MEDIUM"); err == nil {
+		t.Fatal("legacy MEDIUM tier must no longer parse")
+	}
+	if _, err := ticket.ParseComplexityTier("nope"); err == nil {
 		t.Fatal("expected error")
 	}
 }

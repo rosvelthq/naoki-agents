@@ -36,11 +36,3 @@ func TestProject_ZeroValue(t *testing.T) {
 	}
 }
 
-func TestRepository_BaseBranch(t *testing.T) {
-	r := project.Repository{
-		ID: "r-1", ProjectID: "p-1", LocalPath: "/x", Remote: "", BaseBranch: "develop",
-	}
-	if r.BaseBranch != "develop" {
-		t.Errorf("BaseBranch = %q, want %q", r.BaseBranch, "develop")
-	}
-}

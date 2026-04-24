@@ -2,6 +2,7 @@ package pushevent_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
@@ -22,7 +23,7 @@ func baseCmd() pushevent.Command {
 }
 
 func TestExecute_Success(t *testing.T) {
-	uc := pushevent.NewUseCase()
+	uc := pushevent.NewUseCase(nil)
 	_, err := uc.Execute(context.Background(), baseCmd())
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -30,7 +31,7 @@ func TestExecute_Success(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingRepo(t *testing.T) {
-	uc := pushevent.NewUseCase()
+	uc := pushevent.NewUseCase(nil)
 	cmd := baseCmd()
 	cmd.RepoFullName = ""
 	if _, err := uc.Execute(context.Background(), cmd); err == nil {
@@ -39,10 +40,43 @@ func TestExecute_RejectsMissingRepo(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingRef(t *testing.T) {
-	uc := pushevent.NewUseCase()
+	uc := pushevent.NewUseCase(nil)
 	cmd := baseCmd()
 	cmd.Ref = ""
 	if _, err := uc.Execute(context.Background(), cmd); err == nil {
 		t.Fatal("expected error for missing ref")
+	}
+}
+
+type stubDispatcher struct {
+	calls int
+	err   error
+}
+
+func (s *stubDispatcher) Dispatch(ctx context.Context, cmd pushevent.Command) error {
+	_ = ctx
+	_ = cmd
+	s.calls++
+	return s.err
+}
+
+func TestExecute_UsesDispatcherWhenSet(t *testing.T) {
+	d := &stubDispatcher{}
+	uc := pushevent.NewUseCase(d)
+	if _, err := uc.Execute(context.Background(), baseCmd()); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if d.calls != 1 {
+		t.Fatalf("dispatcher calls: want1 got %d", d.calls)
+	}
+}
+
+func TestExecute_PropagatesDispatcherError(t *testing.T) {
+	want := errors.New("boom")
+	d := &stubDispatcher{err: want}
+	uc := pushevent.NewUseCase(d)
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, want) {
+		t.Fatalf("want %v, got %v", want, err)
 	}
 }

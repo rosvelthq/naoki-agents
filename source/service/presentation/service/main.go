@@ -11,15 +11,31 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/httpapi/platform"
+	"naokiagents/service/core/application/workers"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 )
 
 func main() {
 	cfg := bootstrap.LoadConfig()
 
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+	defer workerCancel()
+
 	deps, err := bootstrap.Bootstrap(cfg)
 	if err != nil {
 		log.Fatalf("bootstrap: %v", err)
+	}
+
+	if deps.GitHubPushInbox != nil {
+		go func() {
+			workers.StartPushWorker(workerCtx, deps.ContainerRuntime, deps.GitHubPushInbox)
+		}()
+	}
+	if deps.WorkerPool != nil {
+		go deps.WorkerPool.Run(workerCtx)
+	}
+	if deps.Reaper != nil {
+		go deps.Reaper.Run(workerCtx)
 	}
 
 	mux := http.NewServeMux()
@@ -27,7 +43,6 @@ func main() {
 	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login, deps.ListMyOrganizations)
 	projectsHandler := platform.NewProjectsHandler(
 		deps.CreateProject, deps.ListProjects, deps.GetProject, deps.DeleteProject,
-		deps.AddRepos, deps.ListRepos, deps.RemoveRepos,
 		deps.AddDirectives, deps.ListDirectives, deps.RemoveDirective,
 	)
 	ticketsHandler := platform.NewTicketsHandler(
@@ -69,7 +84,12 @@ func main() {
 		}
 	}
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, webhooksHandler, integrationsHandler, authMw, orgMw)
+	var jobsHandler *platform.JobsHandler
+	if deps.ListJobsByTicket != nil {
+		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket)
+	}
+
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
 
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Addr,
@@ -90,10 +110,15 @@ func main() {
 	<-quit
 
 	fmt.Println("Shutting down server...")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
+	workerCancel()
+
+	shCtx, shCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shCancel()
+	if err := srv.Shutdown(shCtx); err != nil {
 		log.Fatalf("shutdown: %v", err)
+	}
+	if err := deps.Close(); err != nil {
+		log.Printf("dependencies close: %v", err)
 	}
 	fmt.Println("Server stopped")
 }

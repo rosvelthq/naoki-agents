@@ -183,10 +183,11 @@ func (c *UserOAuthClient) ListInstallationRepositories(ctx context.Context, acce
 	}
 	var resp struct {
 		Repositories []struct {
-			ID          int64  `json:"id"`
-			FullName    string `json:"full_name"`
-			Private     bool   `json:"private"`
-			Permissions struct {
+			ID            int64  `json:"id"`
+			FullName      string `json:"full_name"`
+			DefaultBranch string `json:"default_branch"`
+			Private       bool   `json:"private"`
+			Permissions   struct {
 				Admin bool `json:"admin"`
 			} `json:"permissions"`
 		} `json:"repositories"`
@@ -197,10 +198,11 @@ func (c *UserOAuthClient) ListInstallationRepositories(ctx context.Context, acce
 	out := make([]vcs.InstallationRepo, 0, len(resp.Repositories))
 	for _, r := range resp.Repositories {
 		out = append(out, vcs.InstallationRepo{
-			RepoID:   r.ID,
-			FullName: r.FullName,
-			Private:  r.Private,
-			Admin:    r.Permissions.Admin,
+			RepoID:        r.ID,
+			FullName:      r.FullName,
+			DefaultBranch: r.DefaultBranch,
+			Private:       r.Private,
+			Admin:         r.Permissions.Admin,
 		})
 	}
 	return out, nil

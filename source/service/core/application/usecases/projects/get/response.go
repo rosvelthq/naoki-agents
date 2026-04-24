@@ -7,17 +7,9 @@ import (
 
 type Response struct {
 	interfaces.UseCaseBaseResult
-	ID           string
-	Name         string
-	Repositories []RepoItem
-	Directives   []DirectiveItem
-}
-
-type RepoItem struct {
 	ID         string
-	LocalPath  string
-	Remote     string
-	BaseBranch string
+	Name       string
+	Directives []DirectiveItem
 }
 
 type DirectiveItem struct {

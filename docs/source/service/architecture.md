@@ -49,7 +49,7 @@ Adding a new external dependency means adding an output port here first, then im
 
 ### `core/application/`
 
-Use cases and services. Each use case lives in its own package under `usecases/<domain>/<verb>/` and exposes exactly four files: `command.go` (input DTO), `response.go` (output DTO), `use_case.go` (the `UseCase` struct and its `Execute` method), and `use_case_test.go`.
+Use cases and services. Each use case lives in its own package under `usecases/<domain>/<verb>/` — grouped by **domain concept**, not by delivery channel. Evaluation lives under `usecases/tickets/evaluation/` because the concept is "evaluating a ticket"; the fact that it runs as a queued job is an adapter-level detail. and exposes exactly four files: `command.go` (input DTO), `response.go` (output DTO), `use_case.go` (the `UseCase` struct and its `Execute` method), and `use_case_test.go`.
 
 The `Execute` signature is **always** `Execute(ctx context.Context, cmd Command) (*Response, error)` — even for verbs that produce no payload (e.g. delete, cleanup, push). In that case `Response` is the empty struct `type Response struct{}`. Returning a struct (instead of just `error`) keeps the shape uniform across the codebase, leaves room to add fields without breaking callers, and makes the HTTP layer's `nil`-check the same everywhere.
 
@@ -66,7 +66,10 @@ One directory per integration concern. Each adapter implements one or more outpu
 - No business logic — translate between domain and external representation only
 - Adapters do **not** call each other; use cases orchestrate via ports
 
-**`adapters/httpapi/platform/`** is the inbound adapter. Handlers parse HTTP requests, call use cases, and serialize responses. Route registration is centralized in `routes.go`.
+The service has **two** driving adapters, not one:
+
+- **`adapters/httpapi/platform/`** — inbound HTTP. Handlers parse HTTP requests, call use cases, serialize responses. Route registration is centralized in `routes.go`.
+- **`adapters/workers/`** — inbound job-queue poller. The pool claims jobs, dispatches to per-kind handlers, and those handlers translate a claimed job into a use-case call. Workers are **adapters**, not use cases: they contain no business logic, they only bridge "a job arrived" to "run this use case".
 
 ### `presentation/service/`
 

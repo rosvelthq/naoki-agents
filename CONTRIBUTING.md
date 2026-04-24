@@ -25,13 +25,25 @@ Requirements: **Git**, **Go**, and **lefthook** on `PATH` for local pre-commit.
 All helper scripts live under `scripts/service/` and are Go programs. Run them from the repo root:
 
 ```bash
-go run -C scripts/service/run .          # start the API server
+go run -C scripts/service/start .          # start the API server
 go run -C scripts/service/workbench .    # start the Vite dev UI
 go run -C scripts/service/test .         # run all unit tests
 go run -C scripts/service/e2e .          # run integration tests (starts Supabase)
 ```
 
 Each script loads environment from `source/service/presentation/service/.env` automatically. See [`docs/source/service/environments.md`](./docs/source/service/environments.md) for required variables per environment.
+
+### Jobs feature flag (containers)
+
+Setting `NAOKI_JOBS_ENABLED=true` in `.env` turns on the container-backed job flows (agentic / I/O). When this flag is on, `service-start` ensures the Kata Lima VM is up on **macOS, Linux, and Windows** (picking the right template for your host) before starting the server. See [`docs/dev/kata-local.md`](./docs/dev/kata-local.md) for per-OS prereqs (brew/winget/package-manager installs, nested-virt toggles).
+
+Pass `--nolima` to `service-start` to skip the VM check — useful on hosts where containerd is already reachable natively, or in CI:
+
+```bash
+go run -C scripts/service/start . --nolima
+```
+
+When `NAOKI_JOBS_ENABLED` is unset or false, `service-start` behaves exactly as before — no VM, no containerd needed.
 
 The workbench UI under `source/service/presentation/service/workbench/` uses its own `package.json` — run `npm install` there only when working on that frontend.
 

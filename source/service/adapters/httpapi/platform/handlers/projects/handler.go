@@ -12,9 +12,6 @@ import (
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
-	listrepositories "naokiagents/service/core/application/usecases/projects/repositories/list"
-	removerepositories "naokiagents/service/core/application/usecases/projects/repositories/remove"
 )
 
 type Handler struct {
@@ -22,9 +19,6 @@ type Handler struct {
 	listProjects     *listprojects.UseCase
 	getProject       *getproject.UseCase
 	deleteProject    *deleteproject.UseCase
-	addRepos         *addrepositories.UseCase
-	listRepos        *listrepositories.UseCase
-	removeRepos      *removerepositories.UseCase
 	addDirectives    *adddirectives.UseCase
 	listDirectives   *listdirectives.UseCase
 	removeDirectives *removedirectives.UseCase
@@ -35,9 +29,6 @@ func NewHandler(
 	listProjects *listprojects.UseCase,
 	getProject *getproject.UseCase,
 	deleteProject *deleteproject.UseCase,
-	addRepos *addrepositories.UseCase,
-	listRepos *listrepositories.UseCase,
-	removeRepos *removerepositories.UseCase,
 	addDirectives *adddirectives.UseCase,
 	listDirectives *listdirectives.UseCase,
 	removeDirectives *removedirectives.UseCase,
@@ -47,9 +38,6 @@ func NewHandler(
 		listProjects:     listProjects,
 		getProject:       getProject,
 		deleteProject:    deleteProject,
-		addRepos:         addRepos,
-		listRepos:        listRepos,
-		removeRepos:      removeRepos,
 		addDirectives:    addDirectives,
 		listDirectives:   listDirectives,
 		removeDirectives: removeDirectives,
@@ -59,15 +47,6 @@ func NewHandler(
 func (h *Handler) organizationID(r *http.Request) string {
 	id, _ := authctx.OrganizationIDFromContext(r.Context())
 	return id
-}
-
-// parseRepositoryRef parses a repository reference.
-// SSH/HTTPS URLs are treated as remote, everything else as local path.
-func parseRepositoryRef(ref string) (localPath, remote string) {
-	if strings.HasPrefix(ref, "git@") || strings.HasPrefix(ref, "https://") {
-		return "", ref
-	}
-	return ref, ""
 }
 
 // parseDirectiveRef parses "kind:name" format.

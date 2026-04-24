@@ -131,6 +131,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		InstallationID:  inst.ID,
 		RepoID:          match.RepoID,
 		RepoFullName:    match.FullName,
+		DefaultBranch:   match.DefaultBranch,
 		CreatedByUserID: cmd.UserID,
 	})
 	if err != nil {

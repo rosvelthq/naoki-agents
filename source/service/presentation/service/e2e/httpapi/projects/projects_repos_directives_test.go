@@ -14,7 +14,9 @@ import (
 	"naokiagents/service/presentation/service/e2e/internal/integration"
 )
 
-// L1 routes 6–15: projects CRUD, repositories, directives.
+// L1 routes: projects CRUD, directives. Repository links are plan-07
+// (GitHub OAuth + POST/GET /v1/projects/{id}/repository-links) and are
+// covered in unit / manual flows — not the removed /repositories API.
 
 func TestHTTPAPI_Projects_L1_CreateListGetDelete(t *testing.T) {
 	h := integration.Mux(t)
@@ -100,95 +102,6 @@ func TestHTTPAPI_Projects_L1_CreateListGetDelete(t *testing.T) {
 	resGone := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID, nil, sess.AccessToken, orgID)
 	if resGone.StatusCode != http.StatusNotFound {
 		t.Fatalf("GET deleted project status = %d, want 404, body = %s", resGone.StatusCode, string(httpclient.ReadBody(t, resGone)))
-	}
-}
-
-func TestHTTPAPI_Projects_L1_Repositories(t *testing.T) {
-	h := integration.Mux(t)
-	srv := httptest.NewServer(h)
-	defer srv.Close()
-	deps := integration.Dependencies(t)
-
-	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("repo-%d", time.Now().UnixNano()))
-	projectName := fmt.Sprintf("proj-repo-%d", time.Now().UnixNano())
-	createBody := fmt.Sprintf(`{"name":%q}`, projectName)
-	resCreate := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects", strings.NewReader(createBody), sess.AccessToken, orgID)
-	if resCreate.StatusCode != http.StatusCreated {
-		t.Fatalf("create project: %d %s", resCreate.StatusCode, httpclient.ReadBody(t, resCreate))
-	}
-	projectID := integration.ProjectIDByOrganizationAndName(t, deps.DB, orgID, projectName)
-
-	addBody := `{"repositories":[{"ref":"git@github.com:org/e2e-repo.git","baseBranch":"develop"},{"ref":"/tmp/e2e-local-repo"}]}`
-	resAdd := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects/"+projectID+"/repositories", strings.NewReader(addBody), sess.AccessToken, orgID)
-	bodyAdd := httpclient.ReadBody(t, resAdd)
-	if resAdd.StatusCode != http.StatusOK {
-		t.Fatalf("POST repositories status = %d, body = %s", resAdd.StatusCode, bodyAdd)
-	}
-	added := httpclient.DecodeJSON[struct {
-		Repositories []struct {
-			LocalPath  string `json:"localPath"`
-			Remote     string `json:"remote"`
-			BaseBranch string `json:"baseBranch"`
-		} `json:"repositories"`
-	}](t, bodyAdd)
-	if len(added.Repositories) != 2 {
-		t.Fatalf("repositories len = %d, want 2: %+v", len(added.Repositories), added)
-	}
-	if added.Repositories[0].BaseBranch != "develop" || added.Repositories[1].BaseBranch != "main" {
-		t.Fatalf("add repos baseBranch = %+v, want develop + main", added.Repositories)
-	}
-
-	resList := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID+"/repositories", nil, sess.AccessToken, orgID)
-	bodyList := httpclient.ReadBody(t, resList)
-	if resList.StatusCode != http.StatusOK {
-		t.Fatalf("GET repositories status = %d, body = %s", resList.StatusCode, bodyList)
-	}
-	list := httpclient.DecodeJSON[struct {
-		Offset int `json:"offset"`
-		Limit  int `json:"limit"`
-		Total  int `json:"total"`
-		Items  []struct {
-			LocalPath  string `json:"localPath"`
-			Remote     string `json:"remote"`
-			BaseBranch string `json:"baseBranch"`
-		} `json:"items"`
-	}](t, bodyList)
-	if list.Total < 2 || len(list.Items) < 2 {
-		t.Fatalf("list repositories: total=%d items=%d", list.Total, len(list.Items))
-	}
-	branches := map[string]string{}
-	for _, it := range list.Items {
-		key := it.Remote
-		if key == "" {
-			key = it.LocalPath
-		}
-		branches[key] = it.BaseBranch
-	}
-	if branches["git@github.com:org/e2e-repo.git"] != "develop" || branches["/tmp/e2e-local-repo"] != "main" {
-		t.Fatalf("list repos baseBranch map = %v", branches)
-	}
-
-	rmBody := `{"repositories":[{"ref":"git@github.com:org/e2e-repo.git"}]}`
-	resRm := httpclient.JSONRequest(t, http.MethodDelete, srv.URL+"/v1/projects/"+projectID+"/repositories", strings.NewReader(rmBody), sess.AccessToken, orgID)
-	if resRm.StatusCode != http.StatusNoContent {
-		t.Fatalf("DELETE repositories status = %d, body = %s", resRm.StatusCode, string(httpclient.ReadBody(t, resRm)))
-	}
-
-	resList2 := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID+"/repositories", nil, sess.AccessToken, orgID)
-	bodyList2 := httpclient.ReadBody(t, resList2)
-	if resList2.StatusCode != http.StatusOK {
-		t.Fatalf("GET repositories after delete: %d, body = %s", resList2.StatusCode, bodyList2)
-	}
-	list2 := httpclient.DecodeJSON[struct {
-		Total int `json:"total"`
-		Items []struct {
-			Remote string `json:"remote"`
-		} `json:"items"`
-	}](t, bodyList2)
-	for _, it := range list2.Items {
-		if it.Remote == "git@github.com:org/e2e-repo.git" {
-			t.Fatalf("removed repo still listed: %+v", list2)
-		}
 	}
 }
 
@@ -290,7 +203,7 @@ func TestHTTPAPI_Projects_L4_GetUnknownProjectID(t *testing.T) {
 	}
 }
 
-// L5: pagination (projects list + one Chunk list for repositories).
+// L5: pagination (projects list).
 
 func TestHTTPAPI_Projects_L5_ListPagination(t *testing.T) {
 	h := integration.Mux(t)
@@ -339,36 +252,5 @@ func TestHTTPAPI_Projects_L5_ListPagination(t *testing.T) {
 	}](t, bodyWin)
 	if chunkWin.Limit != 1 || len(chunkWin.Items) > 1 || chunkWin.Total < 1 {
 		t.Fatalf("window chunk = %+v", chunkWin)
-	}
-}
-
-func TestHTTPAPI_Projects_L5_RepositoriesListPagination(t *testing.T) {
-	h := integration.Mux(t)
-	srv := httptest.NewServer(h)
-	defer srv.Close()
-	deps := integration.Dependencies(t)
-
-	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("l5r-%d", time.Now().UnixNano()))
-	projectName := fmt.Sprintf("proj-l5r-%d", time.Now().UnixNano())
-	httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects", strings.NewReader(fmt.Sprintf(`{"name":%q}`, projectName)), sess.AccessToken, orgID)
-	projectID := integration.ProjectIDByOrganizationAndName(t, deps.DB, orgID, projectName)
-
-	addBody := `{"repositories":[{"ref":"git@github.com:org/r1.git"},{"ref":"git@github.com:org/r2.git"}]}`
-	resAdd := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects/"+projectID+"/repositories", strings.NewReader(addBody), sess.AccessToken, orgID)
-	if resAdd.StatusCode != http.StatusOK {
-		t.Fatalf("add repos: %d %s", resAdd.StatusCode, httpclient.ReadBody(t, resAdd))
-	}
-
-	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID+"/repositories?offset=0&limit=1", nil, sess.AccessToken, orgID)
-	chunk := httpclient.DecodeJSON[struct {
-		Limit int   `json:"limit"`
-		Total int   `json:"total"`
-		Items []any `json:"items"`
-	}](t, httpclient.ReadBody(t, res))
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("GET repos: %d", res.StatusCode)
-	}
-	if chunk.Limit != 1 || len(chunk.Items) > 1 || chunk.Total < 2 {
-		t.Fatalf("repos chunk = %+v", chunk)
 	}
 }

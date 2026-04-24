@@ -1,0 +1,222 @@
+package apply
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/ticket"
+)
+
+// --- fakes ----------------------------------------------------------------
+
+type fakeTickets struct {
+	t       *ticket.Ticket
+	updated *ticket.Ticket
+	err     error
+}
+
+func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.t == nil || f.t.ID != id {
+		return nil, nil
+	}
+	cp := *f.t
+	return &cp, nil
+}
+func (f *fakeTickets) Update(_ context.Context, t ticket.Ticket) error {
+	cp := t
+	f.updated = &cp
+	return nil
+}
+
+// Unused methods.
+func (*fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { panic("unused") }
+func (*fakeTickets) Delete(context.Context, string) error                  { panic("unused") }
+func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused")
+}
+func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
+	panic("unused")
+}
+func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
+	panic("unused")
+}
+func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error) { panic("unused") }
+func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
+	panic("unused")
+}
+func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, error) {
+	panic("unused")
+}
+func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
+	panic("unused")
+}
+
+type fakeEvaluations struct {
+	mu       sync.Mutex
+	rows     []ticket.Evaluation
+	createID string
+}
+
+func (f *fakeEvaluations) Create(_ context.Context, e ticket.Evaluation) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := f.createID
+	if id == "" {
+		id = "eval-1"
+	}
+	e.ID = id
+	f.rows = append(f.rows, e)
+	return id, nil
+}
+func (*fakeEvaluations) GetByID(context.Context, string) (*ticket.Evaluation, error) {
+	panic("unused")
+}
+
+type fakeQueue struct {
+	mu       sync.Mutex
+	enqueues []job.Job
+}
+
+func (q *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j.ID = "queued-1"
+	q.enqueues = append(q.enqueues, j)
+	return j, nil
+}
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error) { panic("unused") }
+func (*fakeQueue) Complete(context.Context, string, job.Status, string) error {
+	panic("unused")
+}
+func (*fakeQueue) Fail(context.Context, string, string) error { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error       { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
+
+// --- helpers --------------------------------------------------------------
+
+func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *UseCase) {
+	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
+	fe := &fakeEvaluations{}
+	fq := &fakeQueue{}
+	uc := NewUseCase(ft, fe, fq, Config{})
+	return ft, fe, fq, uc
+}
+
+func cmd(complexity ticket.ComplexityTier, confidence int) Command {
+	return Command{
+		JobID: "job-X",
+		Result: processevaluation.Result{
+			JobID: "job-X",
+			Tickets: []processevaluation.TicketEvaluation{{
+				TicketID: "t-1", Complexity: complexity, Confidence: confidence,
+				Summary: "do the thing", Reasoning: "because",
+			}},
+		},
+	}
+}
+
+// --- tests ----------------------------------------------------------------
+
+func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
+	ft, fe, fq, uc := seed(ticket.StatusTodo)
+	resp, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 85))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if ft.updated == nil || ft.updated.Complexity == nil || *ft.updated.Complexity != ticket.ComplexityStandard {
+		t.Fatalf("ticket complexity not updated: %+v", ft.updated)
+	}
+	if ft.updated.Confidence == nil || *ft.updated.Confidence != 85 {
+		t.Fatalf("ticket confidence not updated")
+	}
+	if ft.updated.Status != ticket.StatusTodo {
+		t.Errorf("status changed unexpectedly: %s", ft.updated.Status)
+	}
+	if len(fe.rows) != 1 || fe.rows[0].Verdict != ticket.VerdictMediumOrLower {
+		t.Fatalf("evaluation row wrong: %+v", fe.rows)
+	}
+	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindExecution {
+		t.Fatalf("expected one EXECUTION enqueue, got %+v", fq.enqueues)
+	}
+	if len(resp.EnqueuedJobIDs) != 1 || resp.EnqueuedJobIDs[0] != "queued-1" {
+		t.Errorf("response missing enqueued id: %+v", resp)
+	}
+}
+
+func TestExecute_Complex_BlocksAndEnqueuesDecomposition(t *testing.T) {
+	ft, fe, fq, uc := seed(ticket.StatusTodo)
+	if _, err := uc.Execute(context.Background(), cmd(ticket.ComplexityComplex, 90)); err != nil {
+		t.Fatal(err)
+	}
+	if ft.updated.Status != ticket.StatusBlocked {
+		t.Errorf("expected Blocked, got %s", ft.updated.Status)
+	}
+	if fe.rows[0].Verdict != ticket.VerdictComplex {
+		t.Errorf("verdict wrong: %s", fe.rows[0].Verdict)
+	}
+	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindDecomposition {
+		t.Errorf("expected DECOMPOSITION enqueue, got %+v", fq.enqueues)
+	}
+}
+
+func TestExecute_LowConfidence_AmbiguousBlocksNoEnqueue(t *testing.T) {
+	ft, fe, fq, uc := seed(ticket.StatusTodo)
+	if _, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if ft.updated.Status != ticket.StatusBlocked {
+		t.Errorf("low confidence must block, got %s", ft.updated.Status)
+	}
+	if fe.rows[0].Verdict != ticket.VerdictAmbiguous {
+		t.Errorf("verdict wrong: %s", fe.rows[0].Verdict)
+	}
+	if len(fq.enqueues) != 0 {
+		t.Errorf("ambiguous must not enqueue follow-up: %+v", fq.enqueues)
+	}
+}
+
+func TestExecute_TicketNotFound(t *testing.T) {
+	ft, _, _, uc := seed(ticket.StatusTodo)
+	ft.t = nil
+	_, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 80))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestExecute_NoTicketsInResult(t *testing.T) {
+	_, _, _, uc := seed(ticket.StatusTodo)
+	_, err := uc.Execute(context.Background(), Command{JobID: "j", Result: processevaluation.Result{JobID: "j"}})
+	if err == nil {
+		t.Fatal("expected error on empty result")
+	}
+}
+
+func TestExecute_PropagatesGetError(t *testing.T) {
+	ft, _, _, uc := seed(ticket.StatusTodo)
+	ft.err = errors.New("db down")
+	_, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 80))
+	if err == nil {
+		t.Fatal("expected propagated error")
+	}
+}

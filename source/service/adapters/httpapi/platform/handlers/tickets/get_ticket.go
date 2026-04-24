@@ -20,15 +20,16 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, TicketDTO{
-		ID:          resp.ID,
-		Name:        resp.Name,
-		Description: resp.Description,
-		Status:      resp.Status,
-		Priority:    resp.Priority,
-		Confidence:  resp.Confidence,
-		Complexity:  ComplexityString(resp.Complexity),
-		DueDate:     resp.DueDate,
-		CreatedAt:   resp.CreatedAt,
-		UpdatedAt:   resp.UpdatedAt,
+		ID:              resp.ID,
+		Name:            resp.Name,
+		Description:     resp.Description,
+		Status:          resp.Status,
+		Priority:        resp.Priority,
+		Confidence:      resp.Confidence,
+		Complexity:      ComplexityString(resp.Complexity),
+		AssignedAgentID: resp.AssignedAgentID,
+		DueDate:         resp.DueDate,
+		CreatedAt:       resp.CreatedAt,
+		UpdatedAt:       resp.UpdatedAt,
 	})
 }

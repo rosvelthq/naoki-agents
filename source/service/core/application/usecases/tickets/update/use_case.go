@@ -50,6 +50,18 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		t.Priority = *cmd.Priority
 		changed = true
 	}
+	if cmd.AssignedAgentID != nil {
+		next := *cmd.AssignedAgentID
+		switch {
+		case next == "" && t.AssignedAgentID != nil:
+			t.AssignedAgentID = nil
+			changed = true
+		case next != "" && (t.AssignedAgentID == nil || *t.AssignedAgentID != next):
+			v := next
+			t.AssignedAgentID = &v
+			changed = true
+		}
+	}
 
 	if changed {
 		t.UpdatedAt = time.Now()
@@ -59,12 +71,13 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{
-		ID:          t.ID,
-		Name:        t.Name,
-		Description: t.Description,
-		Status:      string(t.Status),
-		Priority:    t.Priority,
-		Confidence:  t.Confidence,
-		Complexity:  t.Complexity,
+		ID:              t.ID,
+		Name:            t.Name,
+		Description:     t.Description,
+		Status:          string(t.Status),
+		Priority:        t.Priority,
+		Confidence:      t.Confidence,
+		Complexity:      t.Complexity,
+		AssignedAgentID: t.AssignedAgentID,
 	}, nil
 }

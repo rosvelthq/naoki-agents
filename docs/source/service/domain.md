@@ -13,9 +13,10 @@ The central entity. Lives inside a `TicketTracker`, which belongs to a `Project`
 | `ID` | UUID | |
 | `Status` | `Status` | State machine — see below |
 | `Priority` | `int` | |
-| `Complexity` | `ComplexityTier` | Set by AI; `TRIVIAL \| SMALL \| MEDIUM \| LARGE \| XLARGE` |
-| `Confidence` | `int` (0–100) | AI confidence score |
-| `CreatorID` | UUID | Account that created the ticket |
+| `Complexity` | `ComplexityTier` | Set by AI; `SIMPLE \| STANDARD \| COMPLEX` |
+| `Confidence` | `int` (0–100) | AI confidence score — mirror of the latest evaluation row |
+| `CreatorAccountID` | UUID | Account that created the ticket (nullable) |
+| `AssignedAgentID` | UUID | Agent this ticket belongs to (nullable). Only tickets whose value equals the **Naoki** agent id enter the evaluation pipeline. |
 | `DueDate` | `*time.Time` | Optional |
 
 **Relations:** a ticket can be a child of another ticket (`CHILD_OF`) or blocked by another (`BLOCKED_BY`). These are explicit relation entities, not embedded fields.
@@ -62,6 +63,27 @@ The `TransitionService` (domain service, `core/domain/ticket/transition_service.
 1. Check remaining blockers. If none are `BLOCKED` or active, allow the transition.
 
 This means you **never** manually manage cascades — call `TransitionTicket` use case and the domain handles the rest.
+
+**Depth cap.** Parent and dependent chains are walked up to **depth 10** to guard against cycles in malformed relations. Exceeding the cap returns an error and rolls back the whole transition transaction.
+
+### TicketEvaluation (append-only)
+
+A separate aggregate in `core/domain/ticket/evaluation.go`. Every evaluation run writes a new row; rows are never updated or deleted.
+
+| Field | Notes |
+|-------|-------|
+| `Verdict` | `AMBIGUOUS \| COMPLEX \| MEDIUM_OR_LOWER` |
+| `Complexity` | `SIMPLE \| STANDARD \| COMPLEX` or nil |
+| `Confidence` | int 0–100 |
+| `Summary`, `Reasoning` | AI-produced text |
+| `Source` | `evaluation` (from the pipeline) or `human` (manual) |
+| `SourceRef` | Opaque — for pipeline evaluations this is the job id |
+
+The `Confidence` and `Complexity` columns on `tickets` mirror the **latest** evaluation row for that ticket. That write happens in the `apply` use case of the evaluation pipeline.
+
+### Agent
+
+Small aggregate in `core/domain/agent/agent.go`. Rows live in `agents` and almost never change. The row with `type = 'naoki'` is the special one: its id is what gates the evaluation pipeline. A ticket with any other `assigned_agent_id` (or null) is still a valid ticket; it just will not be picked up.
 
 ### Project
 

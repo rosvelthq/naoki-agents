@@ -1,14 +1,23 @@
 package bootstrap
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"naokiagents/service/adapters/authprovider/supabase"
+	kata "naokiagents/service/adapters/container/kata"
+	containermock "naokiagents/service/adapters/container/mock"
 	shellworkspace "naokiagents/service/adapters/gitworkspace/shell"
+	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
+	tevalrepo "naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql"
+	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
+	llmmock "naokiagents/service/adapters/llmclient/mock"
 	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
@@ -35,6 +44,11 @@ import (
 	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
 	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
 	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
+	"naokiagents/service/core/application/usecases/jobs/enqueue"
+	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
 	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
 	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
 	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
@@ -48,9 +62,6 @@ import (
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	addrepositories "naokiagents/service/core/application/usecases/projects/repositories/add"
-	listrepositories "naokiagents/service/core/application/usecases/projects/repositories/list"
-	removerepositories "naokiagents/service/core/application/usecases/projects/repositories/remove"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
@@ -70,8 +81,11 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/trackers/list"
+	"naokiagents/service/core/application/workers"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
+	pkgworkers "naokiagents/service/adapters/workers"
+	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -101,6 +115,27 @@ type Config struct {
 	// Root directory for per-task git workspaces. Optional — when empty the
 	// agent workspace use cases are not constructed.
 	WorkspaceRoot string
+
+	// ContainerRuntimeMode selects [output.ContainerRuntime] construction:
+	// "kata", "mock", or empty (nil runtime).
+	ContainerRuntimeMode string
+	// GitHubPushQueueSize is the buffer for async push webhook dispatch (when webhooks are enabled).
+	GitHubPushQueueSize int
+
+	// JobsEnabled turns on the EVALUATION worker (plan 03). Requires a
+	// configured ContainerRuntime, VCSRegistry, WorkspaceRoot, and DB —
+	// any missing prerequisite disables the worker with a warning.
+	JobsEnabled bool
+	// EvalModel is the LLM model passed to the evaluation use case.
+	EvalModel string
+	// EvalImage overrides the evaluation container image. Default is a
+	// small alpine release baked into [processevaluation.Config].
+	EvalImage string
+	// EvalWorkers is the number of goroutines dedicated to the
+	// EVALUATION kind. Per-project mutual exclusion is enforced at the
+	// queue (lock_key), so >1 is safe and useful across projects.
+	// Default 1.
+	EvalWorkers int
 }
 
 type Dependencies struct {
@@ -117,9 +152,6 @@ type Dependencies struct {
 	ListProjects    *listprojects.UseCase
 	GetProject      *getproject.UseCase
 	DeleteProject   *deleteproject.UseCase
-	AddRepos        *addrepositories.UseCase
-	ListRepos       *listrepositories.UseCase
-	RemoveRepos     *removerepositories.UseCase
 	AddDirectives   *adddirectives.UseCase
 	ListDirectives  *listdirectives.UseCase
 	RemoveDirective *removedirectives.UseCase
@@ -182,6 +214,30 @@ type Dependencies struct {
 	// VCS (optional)
 	VCSRegistry         output.VCSProviderRegistry
 	GitHubWebhookSecret string
+
+	// ContainerRuntime is optional — set when NAOKI_CONTAINER_RUNTIME is kata or mock.
+	ContainerRuntime output.ContainerRuntime
+	// GitHubPushInbox is the read side of the push queue; nil when webhooks are disabled.
+	GitHubPushInbox <-chan pushevent.Command
+	// DispatchGitHubPush enqueues a push for the background worker; nil when webhooks are disabled.
+	DispatchGitHubPush func(context.Context, pushevent.Command) error
+
+	// JobQueue is the queue adapter; non-nil whenever NAOKI_JOBS_ENABLED
+	// is set and the DB is reachable.
+	JobQueue output.JobQueue
+	// ListJobsByTicket backs the `GET /v1/jobs?ticket_id=...` read
+	// endpoint (plan 04 § Step 5). Nil when JobQueue is nil.
+	ListJobsByTicket *listbyticket.UseCase
+	// WorkerPool drains the job queue. Registered handlers determine
+	// which kinds it serves. Non-nil only when NAOKI_JOBS_ENABLED is set
+	// and every prerequisite is satisfied. main() is responsible for
+	// calling WorkerPool.Run in a goroutine with a cancellable context.
+	WorkerPool *pkgworkers.Pool
+
+	// Reaper sweeps leaked evaluation containers + workspace dirs
+	// (plan 04 § Step 4). Non-nil whenever the worker pool is running —
+	// same prerequisites.
+	Reaper *evaluationworker.Reaper
 }
 
 func LoadConfig() Config {
@@ -206,8 +262,29 @@ func LoadConfig() Config {
 		GitHubOAuthScope:        envOr("GITHUB_OAUTH_SCOPE", "read:user"),
 		GitHubOAuthStateSecret:  os.Getenv("GITHUB_OAUTH_STATE_SECRET"),
 
-		WorkspaceRoot: os.Getenv("NAOKI_WORKSPACE_ROOT"),
+		// os.ExpandEnv lets the operator write ${HOME}/.naoki/workspaces in
+		// .env without needing a shell-sourced loader to expand it.
+		WorkspaceRoot: os.ExpandEnv(os.Getenv("NAOKI_WORKSPACE_ROOT")),
+
+		ContainerRuntimeMode: strings.TrimSpace(strings.ToLower(os.Getenv("NAOKI_CONTAINER_RUNTIME"))),
+		GitHubPushQueueSize:  githubPushQueueSizeFromEnv(),
+
+		JobsEnabled: envBool("NAOKI_JOBS_ENABLED"),
+		EvalModel:   envOr("NAOKI_EVAL_MODEL", "claude-sonnet-4-6"),
+		EvalImage:   os.Getenv("NAOKI_EVAL_IMAGE"),
+		EvalWorkers: envInt("NAOKI_EVAL_WORKERS", 1),
 	}
+}
+
+// envBool reports whether key is set to a truthy value ("1", "true", "yes",
+// "on"). Any other value — including "0", "false", empty, whitespace — is
+// false.
+func envBool(key string) bool {
+	switch strings.TrimSpace(strings.ToLower(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func Bootstrap(cfg Config) (*Dependencies, error) {
@@ -221,6 +298,12 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	}
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("ping database: %w", err)
+	}
+
+	containerRuntime, err := buildContainerRuntime(cfg)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
 	}
 
 	auth, err := supabase.New(supabase.Config{
@@ -255,9 +338,6 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	lp := listprojects.NewUseCase(projects)
 	gp := getproject.NewUseCase(projects)
 	dp := deleteproject.NewUseCase(projects)
-	ar := addrepositories.NewUseCase(projects)
-	lr := listrepositories.NewUseCase(projects)
-	rr := removerepositories.NewUseCase(projects)
 	ad := adddirectives.NewUseCase(projects)
 	ld := listdirectives.NewUseCase(projects)
 	rd := removedirectives.NewUseCase(projects)
@@ -273,7 +353,9 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	listT := listtickets.NewUseCase(trackers, tickets)
 	updT := updateticket.NewUseCase(trackers, tickets)
 	delT := deleteticket.NewUseCase(trackers, tickets)
-	transT := transitionticket.NewUseCase(trackers, tickets)
+	// transT is constructed below, after the jobs block, so it can capture
+	// the enqueue use case when NAOKI_JOBS_ENABLED is on.
+	var transT *transitionticket.UseCase
 
 	// Ticket sub-resource use cases
 	al := addlabel.NewUseCase(trackers, tickets)
@@ -345,21 +427,93 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// the signature check itself happens in the handler. installation_repositories
 	// is acked in the handler with no DB writes (no cache to maintain).
 	var (
-		installEv         *installationevent.UseCase
-		prEv              *pullrequestevent.UseCase
-		prReviewEv        *pullrequestreviewevent.UseCase
-		prReviewCommentEv *pullrequestreviewcommentevent.UseCase
-		issueCommentEv    *issuecommentevent.UseCase
-		pushEv            *pushevent.UseCase
+		installEv          *installationevent.UseCase
+		prEv               *pullrequestevent.UseCase
+		prReviewEv         *pullrequestreviewevent.UseCase
+		prReviewCommentEv  *pullrequestreviewcommentevent.UseCase
+		issueCommentEv     *issuecommentevent.UseCase
+		pushEv             *pushevent.UseCase
+		gitHubPushInbox    <-chan pushevent.Command
+		dispatchGitHubPush func(context.Context, pushevent.Command) error
 	)
 	if cfg.GitHubWebhookSecret != "" {
+		pushQ, inbox := workers.NewGitHubPushQueue(cfg.GitHubPushQueueSize)
+		gitHubPushInbox = inbox
+		dispatchGitHubPush = pushQ.Dispatch
 		installEv = installationevent.NewUseCase(installations)
 		prEv = pullrequestevent.NewUseCase()
 		prReviewEv = pullrequestreviewevent.NewUseCase()
 		prReviewCommentEv = pullrequestreviewcommentevent.NewUseCase()
 		issueCommentEv = issuecommentevent.NewUseCase()
-		pushEv = pushevent.NewUseCase()
+		pushEv = pushevent.NewUseCase(pushQ)
 	}
+
+	// Plan 03 — EVALUATION worker. All prerequisites must be present; any
+	// missing input disables the worker with a warning and leaves the rest
+	// of the service running (so the API + UI still work on machines
+	// without containerd).
+	var (
+		jobQueue         output.JobQueue
+		listJobsByTicket *listbyticket.UseCase
+		enqueueEvalUC    *enqueue.UseCase
+		pool             *pkgworkers.Pool
+		reaperW          *evaluationworker.Reaper
+	)
+	if cfg.JobsEnabled {
+		reasons := missingJobPrereqs(cfg, containerRuntime, vcsRegistry)
+		if len(reasons) > 0 {
+			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
+		} else {
+			jobQueue = jobqueuepg.NewRepository(pg)
+			listJobsByTicket = listbyticket.NewUseCase(jobQueue)
+			enqueueEvalUC = enqueue.NewUseCase(tickets, trackers, projects, repoLinks, jobQueue, enqueue.Config{})
+			// Prefer DeepSeek when NAOKI_DEEPSEEK_API_KEY is set; fall
+			// back to the mock so the service still boots for dev loops
+			// without a real LLM account.
+			var llm output.LLMClient
+			if dsCfg, ok := deepseekllm.ConfigFromEnv(); ok {
+				ds, err := deepseekllm.New(dsCfg)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "deepseek init failed, falling back to mock: %v\n", err)
+					llm = llmmock.New()
+				} else {
+					llm = ds
+				}
+			} else {
+				fmt.Fprintln(os.Stderr, "NAOKI_DEEPSEEK_API_KEY unset — using mock LLM")
+				llm = llmmock.New()
+			}
+			evalUC := processevaluation.NewUseCase(
+				containerRuntime,
+				shellworkspace.New(),
+				vcsRegistry,
+				llm,
+				tickets,
+				trackers,
+				projects,
+				repoLinks,
+				installations,
+				processevaluation.Config{
+					WorkspaceRoot: cfg.WorkspaceRoot,
+					EvalImage:     cfg.EvalImage,
+					EvalModel:     cfg.EvalModel,
+				},
+			)
+			publishUC := publishevaluation.NewUseCase(tickets)
+			ticketEvals := tevalrepo.NewRepository(pg)
+			applyUC := applyevaluation.NewUseCase(tickets, ticketEvals, jobQueue, applyevaluation.Config{})
+
+			pool = pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, nil)
+			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC), cfg.EvalWorkers)
+			reaperW = evaluationworker.NewReaper(containerRuntime, evaluationworker.ReaperConfig{WorkspaceRoot: cfg.WorkspaceRoot}, nil)
+		}
+	}
+
+	// Transition use case — built after the jobs block so it can capture
+	// the enqueue use case + TxManager when jobs are enabled. When jobs
+	// are disabled, enqueueEvalUC is nil and the transition runs
+	// non-transactionally with no enqueue hook (the original behavior).
+	transT = transitionticket.NewUseCase(trackers, tickets, txMgr, enqueueEvalUC)
 
 	// Plan 07 — GitHub OAuth (user). Separate secrets and client creds from
 	// the App install flow; if any required env var is missing the whole
@@ -407,9 +561,6 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		ListProjects:                    lp,
 		GetProject:                      gp,
 		DeleteProject:                   dp,
-		AddRepos:                        ar,
-		ListRepos:                       lr,
-		RemoveRepos:                     rr,
 		AddDirectives:                   ad,
 		ListDirectives:                  ld,
 		RemoveDirective:                 rd,
@@ -453,7 +604,92 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		CleanupWorkspace:                cleanupWS,
 		VCSRegistry:                     vcsRegistry,
 		GitHubWebhookSecret:             cfg.GitHubWebhookSecret,
+		ContainerRuntime:                containerRuntime,
+		GitHubPushInbox:                 gitHubPushInbox,
+		DispatchGitHubPush:              dispatchGitHubPush,
+		JobQueue:                        jobQueue,
+		ListJobsByTicket:                listJobsByTicket,
+		WorkerPool:                      pool,
+		Reaper:                          reaperW,
 	}, nil
+}
+
+// missingJobPrereqs lists the configuration gaps that prevent the
+// evaluation worker from running. Empty slice means "go".
+func missingJobPrereqs(cfg Config, rt output.ContainerRuntime, reg output.VCSProviderRegistry) []string {
+	var missing []string
+	if rt == nil {
+		missing = append(missing, "NAOKI_CONTAINER_RUNTIME is not set")
+	}
+	if reg == nil {
+		missing = append(missing, "GitHub App credentials are not configured")
+	}
+	if cfg.WorkspaceRoot == "" {
+		missing = append(missing, "NAOKI_WORKSPACE_ROOT is not set")
+	}
+	return missing
+}
+
+// Close releases database and container runtime resources.
+func (d *Dependencies) Close() error {
+	var errs []error
+	if d.ContainerRuntime != nil {
+		if c, ok := d.ContainerRuntime.(interface{ Close() error }); ok {
+			if err := c.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	if d.DB != nil {
+		if err := d.DB.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func buildContainerRuntime(cfg Config) (output.ContainerRuntime, error) {
+	switch cfg.ContainerRuntimeMode {
+	case "":
+		return nil, nil
+	case "kata":
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		rt, err := kata.New(ctx, kata.Config{})
+		if err != nil {
+			return nil, fmt.Errorf("kata container runtime: %w", err)
+		}
+		return rt, nil
+	case "mock":
+		return &containermock.Runtime{}, nil
+	default:
+		return nil, fmt.Errorf("unsupported NAOKI_CONTAINER_RUNTIME %q (want kata, mock, or empty)", cfg.ContainerRuntimeMode)
+	}
+}
+
+func githubPushQueueSizeFromEnv() int {
+	v := strings.TrimSpace(os.Getenv("NAOKI_GITHUB_PUSH_QUEUE_SIZE"))
+	if v == "" {
+		return 64
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 64
+	}
+	return n
+}
+
+// envInt reads key as an integer. Empty or invalid → fallback.
+func envInt(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return fallback
+	}
+	return n
 }
 
 func envOr(key, fallback string) string {

@@ -5,6 +5,7 @@ import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { nameField } from "@/lib/resourceName";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import { canonicalTicketStatus, statusSelectOptions } from "@/lib/ticketWorkflow";
+import { AGENTS } from "@/lib/agents";
 import type { TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
 import { TicketRelationsSection } from "@/app/TicketRelationsSection";
@@ -31,9 +32,11 @@ export function AppTicketDetailPage() {
 
   const [newName, setNewName] = useState("");
   const [transitionStatus, setTransitionStatus] = useState("");
+  const [assigneeDraft, setAssigneeDraft] = useState("");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [patchBusy, setPatchBusy] = useState(false);
   const [transBusy, setTransBusy] = useState(false);
+  const [assigneeBusy, setAssigneeBusy] = useState(false);
 
   const [descEditing, setDescEditing] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -81,6 +84,7 @@ export function AppTicketDetailPage() {
       setTicket(res.json);
       setNewName(res.json.name);
       setTransitionStatus(canonicalTicketStatus(res.json.status));
+      setAssigneeDraft(res.json.assignedAgentId ?? "");
       setLoading(false);
     })();
     return () => {
@@ -162,6 +166,7 @@ export function AppTicketDetailPage() {
       setTicket(refresh.json);
       setNewName(refresh.json.name);
       setTransitionStatus(canonicalTicketStatus(refresh.json.status));
+      setAssigneeDraft(refresh.json.assignedAgentId ?? "");
     }
     setActionMsg("Title saved.");
   }
@@ -204,8 +209,53 @@ export function AppTicketDetailPage() {
       setTicket(refresh.json);
       setNewName(refresh.json.name);
       setTransitionStatus(canonicalTicketStatus(refresh.json.status));
+      setAssigneeDraft(refresh.json.assignedAgentId ?? "");
     }
     setActionMsg("Transition applied.");
+  }
+
+  async function applyAssignee() {
+    if (!ticket) {
+      return;
+    }
+    const next = assigneeDraft.trim();
+    const current = ticket.assignedAgentId ?? "";
+    if (next === current) {
+      return;
+    }
+    setAssigneeBusy(true);
+    setActionMsg(null);
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "PATCH",
+      path: `/v1/tickets/${encodeURIComponent(ticketId)}`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+      body: { assignedAgentId: next },
+    });
+    setAssigneeBusy(false);
+    if (!res.ok) {
+      setActionMsg(apiErrorMessage(res));
+      return;
+    }
+    const refresh = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "GET",
+      path: `/v1/tickets/${encodeURIComponent(ticketId)}`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+    });
+    if (refresh.ok && isTicketDetail(refresh.json)) {
+      setTicket(refresh.json);
+      setNewName(refresh.json.name);
+      setTransitionStatus(canonicalTicketStatus(refresh.json.status));
+      setAssigneeDraft(refresh.json.assignedAgentId ?? "");
+    }
+    setActionMsg(next ? "Assignee updated." : "Assignee cleared.");
   }
 
   const descriptionDirty =
@@ -266,6 +316,7 @@ export function AppTicketDetailPage() {
       setTicket(refresh.json);
       setNewName(refresh.json.name);
       setTransitionStatus(canonicalTicketStatus(refresh.json.status));
+      setAssigneeDraft(refresh.json.assignedAgentId ?? "");
     }
     setDescEditing(false);
     setDescriptionDraft("");
@@ -292,6 +343,7 @@ export function AppTicketDetailPage() {
   const transitionDirty =
     transitionStatus.trim() !== "" &&
     canonicalTicketStatus(ticket.status) !== transitionStatus.trim();
+  const assigneeDirty = assigneeDraft.trim() !== (ticket.assignedAgentId ?? "");
 
   return (
     <div className="w-full space-y-8">
@@ -455,6 +507,49 @@ export function AppTicketDetailPage() {
                 >
                   {transBusy ? "…" : "Apply"}
                 </button>
+              </div>
+
+              <div className="mt-3 border-t border-border/40 pt-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Assignee
+                  </span>
+                  <span
+                    className="rounded bg-mint-200/90 px-1.5 py-0.5 text-[11px] font-semibold text-mint-900"
+                    title={ticket.assignedAgentId ?? undefined}
+                  >
+                    {ticket.assignedAgentId
+                      ? AGENTS.find((a) => a.id === ticket.assignedAgentId)?.name ?? "Unknown agent"
+                      : "Unassigned"}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-stretch gap-2">
+                  <label htmlFor="ticket-assignee" className="sr-only">
+                    Assign ticket to agent
+                  </label>
+                  <select
+                    id="ticket-assignee"
+                    className="wb-input min-w-[6.5rem] flex-1 py-1.5 text-xs sm:min-w-[7.5rem] sm:flex-none"
+                    value={assigneeDraft}
+                    onChange={(e) => setAssigneeDraft(e.target.value)}
+                    aria-label="Target assignee"
+                  >
+                    <option value="">Unassigned</option>
+                    {AGENTS.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={assigneeBusy || !assigneeDirty}
+                    onClick={() => void applyAssignee()}
+                    className="shrink-0 rounded bg-mint-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-mint-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {assigneeBusy ? "…" : "Apply"}
+                  </button>
+                </div>
               </div>
             </aside>
           </div>

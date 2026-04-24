@@ -20,6 +20,7 @@ type RepositoryLink struct {
 	InstallationID string // FK to vcs_installations.id
 	RepoID         int64  // provider-native repo id (stable across renames)
 	RepoFullName   string // "owner/name" at link time — UI only; renames update this
+	DefaultBranch  string // resolved from the provider at link time; seed default 'main'
 	CreatedByUserID string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -30,8 +31,9 @@ type RepositoryLink struct {
 // result of GET /user/installations/{id}/repositories filtered by permission
 // level. Admin flag mirrors GitHub's `permissions.admin` for the user.
 type InstallationRepo struct {
-	RepoID   int64
-	FullName string
-	Private  bool
-	Admin    bool
+	RepoID        int64
+	FullName      string
+	DefaultBranch string
+	Private       bool
+	Admin         bool
 }

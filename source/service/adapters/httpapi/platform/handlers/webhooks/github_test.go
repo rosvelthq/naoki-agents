@@ -36,7 +36,7 @@ func newHandler(installRepo *testutil.MockVCSInstallationRepository) *webhooks.H
 		pullrequestreviewevent.NewUseCase(),
 		pullrequestreviewcommentevent.NewUseCase(),
 		issuecommentevent.NewUseCase(),
-		pushevent.NewUseCase(),
+		pushevent.NewUseCase(nil),
 	)
 }
 

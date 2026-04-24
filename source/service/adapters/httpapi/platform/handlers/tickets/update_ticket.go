@@ -17,11 +17,12 @@ func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.updateTicket.Execute(r.Context(), updateticket.Command{
-		OrganizationID: h.organizationID(r),
-		TicketID:       id,
-		Name:           req.Name,
-		Description:    req.Description,
-		Priority:       req.Priority,
+		OrganizationID:  h.organizationID(r),
+		TicketID:        id,
+		Name:            req.Name,
+		Description:     req.Description,
+		Priority:        req.Priority,
+		AssignedAgentID: req.AssignedAgentID,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

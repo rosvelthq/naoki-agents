@@ -27,14 +27,18 @@ func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (strin
 	if link.RepoFullName == "" || link.RepoID == 0 {
 		return "", errors.New("repo_id and repo_full_name are required")
 	}
+	defaultBranch := link.DefaultBranch
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO vcs_repository_links
-		    (organization_id, project_id, provider, installation_id, repo_id, repo_full_name, created_by_user_id, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
+		    (organization_id, project_id, provider, installation_id, repo_id, repo_full_name, default_branch, created_by_user_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
 		 RETURNING id`,
 		link.OrganizationID, link.ProjectID, string(link.Provider),
-		link.InstallationID, link.RepoID, link.RepoFullName, link.CreatedByUserID,
+		link.InstallationID, link.RepoID, link.RepoFullName, defaultBranch, link.CreatedByUserID,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("create repository link: %w", err)
@@ -44,7 +48,7 @@ func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (strin
 
 func (r *Repository) ListByProject(ctx context.Context, organizationID, projectID string) ([]vcs.RepositoryLink, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, organization_id, project_id, provider, installation_id, repo_id, repo_full_name, created_by_user_id, created_at, updated_at
+		`SELECT id, organization_id, project_id, provider, installation_id, repo_id, repo_full_name, default_branch, created_by_user_id, created_at, updated_at
 		 FROM vcs_repository_links
 		 WHERE organization_id = $1 AND project_id = $2
 		 ORDER BY created_at`,
@@ -63,8 +67,8 @@ func (r *Repository) ListByProject(ctx context.Context, organizationID, projectI
 		)
 		if err := rows.Scan(
 			&link.ID, &link.OrganizationID, &link.ProjectID, &prov,
-			&link.InstallationID, &link.RepoID, &link.RepoFullName, &link.CreatedByUserID,
-			&link.CreatedAt, &link.UpdatedAt,
+			&link.InstallationID, &link.RepoID, &link.RepoFullName, &link.DefaultBranch,
+			&link.CreatedByUserID, &link.CreatedAt, &link.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan repository link: %w", err)
 		}

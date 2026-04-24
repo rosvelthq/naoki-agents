@@ -13,7 +13,7 @@ function isGetProjectPayload(json: unknown): json is GetProjectPayload {
   return (
     typeof o.id === "string" &&
     typeof o.name === "string" &&
-    Array.isArray(o.repositories)
+    Array.isArray(o.directives)
   );
 }
 
@@ -158,22 +158,6 @@ export function AppProjectDetailPage() {
         <h1 className="text-xl font-semibold tracking-tight text-ink">{project.name}</h1>
         <p className="mt-1 font-mono text-xs text-ink-muted">{project.id}</p>
       </div>
-
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Repositories</h4>
-        {project.repositories.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-secondary">None</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-mint-200">
-            {project.repositories.map((r, i) => (
-              <li key={r.id || `${r.remote}-${r.localPath}-${i}`} className="py-2 text-sm">
-                <span className="font-mono text-ink-secondary">{r.remote || r.localPath}</span>
-                <span className="ml-2 text-ink-muted">({r.baseBranch})</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <section className="wb-card wb-card-pad">
         <h4 className="text-sm font-semibold text-ink-secondary">Directives</h4>

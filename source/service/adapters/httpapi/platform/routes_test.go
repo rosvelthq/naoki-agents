@@ -244,7 +244,7 @@ func newTestMux(t *testing.T) http.Handler {
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
 	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	signer := &memSigner{}
@@ -254,7 +254,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, authH, projectsH, ticketsH, nil, integrationsH,
+	platform.RegisterRoutes(mux, authH, projectsH, ticketsH, nil, integrationsH, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 	)

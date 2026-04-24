@@ -206,14 +206,14 @@ func TestHTTPAPI_Tickets_ReadOnlyMetadataReturned(t *testing.T) {
 		t.Fatal("empty ticket id")
 	}
 
-	integration.SetTicketAIMetadata(t, deps.DB, ticketID, 88, "LARGE")
+	integration.SetTicketAIMetadata(t, deps.DB, ticketID, 88, "COMPLEX")
 
 	resGet := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/tickets/"+ticketID, nil, sess.AccessToken, orgID)
 	if resGet.StatusCode != http.StatusOK {
 		t.Fatalf("GET: %d %s", resGet.StatusCode, httpclient.ReadBody(t, resGet))
 	}
 	got := httpclient.DecodeJSON[ticketDTO](t, httpclient.ReadBody(t, resGet))
-	if got.Confidence == nil || *got.Confidence != 88 || got.Complexity == nil || *got.Complexity != "LARGE" {
+	if got.Confidence == nil || *got.Confidence != 88 || got.Complexity == nil || *got.Complexity != "COMPLEX" {
 		t.Fatalf("GET ticket metadata = conf=%v comp=%v", got.Confidence, got.Complexity)
 	}
 
@@ -231,7 +231,7 @@ func TestHTTPAPI_Tickets_ReadOnlyMetadataReturned(t *testing.T) {
 			break
 		}
 	}
-	if found == nil || found.Confidence == nil || *found.Confidence != 88 || found.Complexity == nil || *found.Complexity != "LARGE" {
+	if found == nil || found.Confidence == nil || *found.Confidence != 88 || found.Complexity == nil || *found.Complexity != "COMPLEX" {
 		t.Fatalf("list item metadata = %+v", found)
 	}
 

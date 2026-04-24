@@ -78,30 +78,6 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     scope: "org",
   },
   {
-    id: "repos-add",
-    label: "Repositories — add",
-    method: "POST",
-    path: "/v1/projects/{projectId}/repositories",
-    scope: "org",
-    defaultBody:
-      '{\n  "repositories": [\n    { "ref": "org/repo", "baseBranch": "main" }\n  ]\n}',
-  },
-  {
-    id: "repos-list",
-    label: "Repositories — list",
-    method: "GET",
-    path: "/v1/projects/{projectId}/repositories",
-    scope: "org",
-  },
-  {
-    id: "repos-remove",
-    label: "Repositories — remove",
-    method: "DELETE",
-    path: "/v1/projects/{projectId}/repositories",
-    scope: "org",
-    defaultBody: '{\n  "repositories": [\n    { "ref": "org/repo" }\n  ]\n}',
-  },
-  {
     id: "installations-add",
     label: "Installations — add",
     method: "POST",

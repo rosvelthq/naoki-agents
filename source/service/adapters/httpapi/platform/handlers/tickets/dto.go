@@ -24,9 +24,10 @@ type CreateTicketRequest struct {
 }
 
 type UpdateTicketRequest struct {
-	Name        *string `json:"name,omitempty"`
-	Description *string `json:"description,omitempty"`
-	Priority    *int    `json:"priority,omitempty"`
+	Name            *string `json:"name,omitempty"`
+	Description     *string `json:"description,omitempty"`
+	Priority        *int    `json:"priority,omitempty"`
+	AssignedAgentID *string `json:"assignedAgentId,omitempty"`
 }
 
 type TransitionRequest struct {
@@ -68,16 +69,17 @@ type TrackerDTO struct {
 }
 
 type TicketDTO struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Status      string     `json:"status"`
-	Priority    int        `json:"priority"`
-	Confidence  *int       `json:"confidence,omitempty"`
-	Complexity  *string    `json:"complexity,omitempty"`
-	DueDate     *time.Time `json:"dueDate,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	Description     string     `json:"description"`
+	Status          string     `json:"status"`
+	Priority        int        `json:"priority"`
+	Confidence      *int       `json:"confidence,omitempty"`
+	Complexity      *string    `json:"complexity,omitempty"`
+	AssignedAgentID *string    `json:"assignedAgentId,omitempty"`
+	DueDate         *time.Time `json:"dueDate,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	UpdatedAt       time.Time  `json:"updatedAt"`
 }
 
 type TicketSummaryDTO struct {

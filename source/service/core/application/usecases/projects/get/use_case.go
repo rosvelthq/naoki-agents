@@ -29,24 +29,9 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
-	repos, _, err := h.projects.ListRepositories(ctx, p.ID, 0, 0)
-	if err != nil {
-		return Response{}, fmt.Errorf("list repositories: %w", err)
-	}
-
 	directives, _, err := h.projects.ListDirectives(ctx, p.ID, nil, 0, 0)
 	if err != nil {
 		return Response{}, fmt.Errorf("list directives: %w", err)
-	}
-
-	repoItems := make([]RepoItem, len(repos))
-	for i, r := range repos {
-		repoItems[i] = RepoItem{
-			ID:         r.ID,
-			LocalPath:  r.LocalPath,
-			Remote:     r.Remote,
-			BaseBranch: r.BaseBranch,
-		}
 	}
 
 	directiveItems := make([]DirectiveItem, len(directives))
@@ -60,9 +45,8 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{
-		ID:           p.ID,
-		Name:         p.Name,
-		Repositories: repoItems,
-		Directives:   directiveItems,
+		ID:         p.ID,
+		Name:       p.Name,
+		Directives: directiveItems,
 	}, nil
 }

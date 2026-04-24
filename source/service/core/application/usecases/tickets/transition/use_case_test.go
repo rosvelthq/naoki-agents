@@ -33,7 +33,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := transitionticket.NewUseCase(trackers, tickets)
+	uc := transitionticket.NewUseCase(trackers, tickets, nil, nil)
 	resp, err := uc.Execute(context.Background(), transitionticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "t-1",
@@ -75,7 +75,7 @@ func TestExecute_TransitionToBlocked(t *testing.T) {
 		},
 	}
 
-	uc := transitionticket.NewUseCase(trackers, tickets)
+	uc := transitionticket.NewUseCase(trackers, tickets, nil, nil)
 	resp, err := uc.Execute(context.Background(), transitionticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "t-1",
@@ -123,7 +123,7 @@ func TestExecute_TransitionFromBlocked(t *testing.T) {
 		},
 	}
 
-	uc := transitionticket.NewUseCase(trackers, tickets)
+	uc := transitionticket.NewUseCase(trackers, tickets, nil, nil)
 	resp, err := uc.Execute(context.Background(), transitionticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "t-1",
@@ -163,7 +163,7 @@ func TestExecute_NoBlockingEvents(t *testing.T) {
 		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
 	}
 
-	uc := transitionticket.NewUseCase(trackers, tickets)
+	uc := transitionticket.NewUseCase(trackers, tickets, nil, nil)
 	resp, err := uc.Execute(context.Background(), transitionticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "t-1",
@@ -196,7 +196,7 @@ func TestExecute_InvalidTransition(t *testing.T) {
 		},
 	}
 
-	uc := transitionticket.NewUseCase(trackers, tickets)
+	uc := transitionticket.NewUseCase(trackers, tickets, nil, nil)
 	_, err := uc.Execute(context.Background(), transitionticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "t-1",
@@ -219,7 +219,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	uc := transitionticket.NewUseCase(trackers, tickets)
+	uc := transitionticket.NewUseCase(trackers, tickets, nil, nil)
 	_, err := uc.Execute(context.Background(), transitionticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "t-1",

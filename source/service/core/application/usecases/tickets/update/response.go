@@ -7,11 +7,12 @@ import (
 
 type Response struct {
 	interfaces.UseCaseBaseResult
-	ID          string
-	Name        string
-	Description string
-	Status      string
-	Priority    int
-	Confidence  *int
-	Complexity  *ticket.ComplexityTier
+	ID              string
+	Name            string
+	Description     string
+	Status          string
+	Priority        int
+	Confidence      *int
+	Complexity      *ticket.ComplexityTier
+	AssignedAgentID *string
 }

@@ -37,15 +37,16 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{
-		ID:          t.ID,
-		Name:        t.Name,
-		Description: t.Description,
-		Status:      string(t.Status),
-		Priority:    t.Priority,
-		Confidence:  t.Confidence,
-		Complexity:  t.Complexity,
-		DueDate:     t.DueDate,
-		CreatedAt:   t.CreatedAt,
-		UpdatedAt:   t.UpdatedAt,
+		ID:              t.ID,
+		Name:            t.Name,
+		Description:     t.Description,
+		Status:          string(t.Status),
+		Priority:        t.Priority,
+		Confidence:      t.Confidence,
+		Complexity:      t.Complexity,
+		AssignedAgentID: t.AssignedAgentID,
+		DueDate:         t.DueDate,
+		CreatedAt:       t.CreatedAt,
+		UpdatedAt:       t.UpdatedAt,
 	}, nil
 }

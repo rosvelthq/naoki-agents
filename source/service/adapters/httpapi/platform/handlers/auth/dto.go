@@ -3,6 +3,7 @@ package auth
 import (
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
 	domainauth "naokiagents/service/core/domain/auth"
 )
 
@@ -20,6 +21,15 @@ type LoginRequest struct {
 
 type RefreshRequest struct {
 	RefreshToken string `json:"refreshToken"`
+}
+
+type SendOTPRequest struct {
+	Email string `json:"email"`
+}
+
+type VerifyOTPRequest struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
 }
 
 // --- Response DTOs ---
@@ -61,6 +71,17 @@ func toSessionResponse(s *domainauth.Session) SessionResponse {
 }
 
 func toRegisterResponse(r *registeraccount.Response) SessionResponse {
+	return SessionResponse{
+		AccessToken:  r.AccessToken,
+		RefreshToken: r.RefreshToken,
+		ExpiresIn:    r.ExpiresIn,
+		User: UserDTO{
+			ID: r.AccountID,
+		},
+	}
+}
+
+func toVerifyOTPResponse(r *verifyotp.Response) SessionResponse {
 	return SessionResponse{
 		AccessToken:  r.AccessToken,
 		RefreshToken: r.RefreshToken,

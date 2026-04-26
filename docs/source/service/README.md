@@ -51,6 +51,7 @@ Two things drive the service from the outside: the **HTTP API** (users, the work
 | Learn the domain: tickets, projects, status machine | [domain.md](./domain.md) |
 | Learn the hard business rules that are not obvious from the code | [business-rules.md](./business-rules.md) |
 | See the database tables and how they relate | [data-model.md](./data-model.md) |
+| Understand fixture seeding and where sets live | [seeders.md](./seeders.md) |
 | Trace a request or job end to end | [flows/](./flows/README.md) |
 | Call the HTTP API | [api.md](./api.md) (points at the OpenAPI spec) |
 | Run dev / staging / prod correctly | [environments.md](./environments.md) |

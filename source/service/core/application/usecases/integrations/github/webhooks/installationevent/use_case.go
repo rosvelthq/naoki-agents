@@ -51,12 +51,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	inst := vcs.Installation{
-		Provider:     cmd.Provider,
-		ExternalID:   cmd.ExternalID,
-		AccountID:    cmd.AccountID,
-		AccountLogin: cmd.AccountLogin,
-		AccountType:  cmd.AccountType,
-		Status:       status,
+		Provider:        cmd.Provider,
+		InstallationRID: cmd.ExternalID,
+		AccountRID:      cmd.AccountID,
+		AccountLogin:    cmd.AccountLogin,
+		AccountType:     cmd.AccountType,
+		Status:          status,
 		// InstalledByUserID intentionally left nil — Upsert preserves any
 		// previously-stored value via COALESCE.
 	}

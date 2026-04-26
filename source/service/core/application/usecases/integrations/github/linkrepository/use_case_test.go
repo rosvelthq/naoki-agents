@@ -31,9 +31,9 @@ func newFixture() *fixture {
 			},
 		},
 		installations: &testutil.MockVCSInstallationRepository{
-			GetByExternalIDFn: func(_ context.Context, _ vcs.ProviderKind, ext string) (*vcs.Installation, error) {
+			GetByInstallationRIDFn: func(_ context.Context, _ vcs.ProviderKind, ext string) (*vcs.Installation, error) {
 				if ext == "99" {
-					return &vcs.Installation{ID: "inst-row-1", Provider: vcs.ProviderGitHub, ExternalID: "99"}, nil
+					return &vcs.Installation{ID: "inst-row-1", Provider: vcs.ProviderGitHub, InstallationRID: "99"}, nil
 				}
 				return nil, nil
 			},
@@ -49,7 +49,7 @@ func newFixture() *fixture {
 		client: &testutil.MockVCSUserOAuthClient{
 			ListUserInstallationsFn: func(_ context.Context, _ string) ([]vcs.Installation, error) {
 				return []vcs.Installation{
-					{ExternalID: "99", AccountID: 42, AccountLogin: "acme", AccountType: vcs.AccountTypeOrganization, Status: vcs.InstallationStatusActive},
+					{InstallationRID: "99", AccountRID: 42, AccountLogin: "acme", AccountType: vcs.AccountTypeOrganization, Status: vcs.InstallationStatusActive},
 				}, nil
 			},
 			ListInstallationRepositoriesFn: func(_ context.Context, _, extID string) ([]vcs.InstallationRepo, error) {
@@ -57,15 +57,15 @@ func newFixture() *fixture {
 					return nil, errors.New("unexpected installation id")
 				}
 				return []vcs.InstallationRepo{
-					{RepoID: 10, FullName: "acme/one", Admin: true},
-					{RepoID: 11, FullName: "acme/two", Admin: false},
+					{RepoID: 10, FullName: "acme/one", DefaultBranch: "main", Admin: true},
+					{RepoID: 11, FullName: "acme/two", DefaultBranch: "main", Admin: false},
 				}, nil
 			},
 		},
 		links: &testutil.MockVCSRepositoryLinkRepository{
-			ExistsByRepoIDFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
+			ExistsByRepositoryFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
 			CreateFn: func(_ context.Context, link vcs.RepositoryLink) (string, error) {
-				return "link-" + link.RepoFullName, nil
+				return "link-" + link.FullName, nil
 			},
 		},
 	}
@@ -142,7 +142,7 @@ func TestExecute_PermissionTooLowWhenRequireAdmin(t *testing.T) {
 
 func TestExecute_AlreadyLinked(t *testing.T) {
 	f := newFixture()
-	f.links.ExistsByRepoIDFn = func(context.Context, string, string, int64) (bool, error) { return true, nil }
+	f.links.ExistsByRepositoryFn = func(context.Context, string, string, int64) (bool, error) { return true, nil }
 	if _, err := f.useCase.Execute(context.Background(), baseCmd()); !errors.Is(err, linkrepository.ErrAlreadyLinked) {
 		t.Fatalf("want ErrAlreadyLinked, got %v", err)
 	}
@@ -152,13 +152,13 @@ func TestExecute_BackfillsMissingInstallationFromOAuth(t *testing.T) {
 	f := newFixture()
 	// Empty catalog — simulates a DB reset where the install webhook row is gone
 	// but the App is still installed on GitHub.
-	f.installations.GetByExternalIDFn = func(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+	f.installations.GetByInstallationRIDFn = func(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
 		return nil, nil
 	}
 	var upsertCalled bool
 	f.installations.UpsertFn = func(_ context.Context, inst vcs.Installation) (string, error) {
 		upsertCalled = true
-		if inst.ExternalID != "99" || inst.Provider != vcs.ProviderGitHub {
+		if inst.InstallationRID != "99" || inst.Provider != vcs.ProviderGitHub {
 			t.Errorf("unexpected upsert payload: %+v", inst)
 		}
 		return "inst-row-1", nil

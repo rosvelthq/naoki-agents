@@ -13,6 +13,8 @@ import (
 	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
 	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
 	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
 	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
@@ -74,8 +76,10 @@ func NewAuthHandler(
 	register *registeraccount.UseCase,
 	login *loginaccount.UseCase,
 	listOrganizations *listorganizations.UseCase,
+	sendOTP *sendotp.UseCase,
+	verifyOTP *verifyotp.UseCase,
 ) *AuthHandler {
-	return authpkg.NewHandler(auth, register, login, listOrganizations)
+	return authpkg.NewHandler(auth, register, login, listOrganizations, sendOTP, verifyOTP)
 }
 
 func NewProjectsHandler(

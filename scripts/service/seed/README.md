@@ -12,6 +12,44 @@ package — seeding is explicit and out-of-band.
   tracker (`UOne Tracker`), the built-in `Naoki Fullstack` agent, and one
   ticket in `TODO` assigned to that agent. Linking a real GitHub
   repository is done from the workbench, not the seed.
+- `workbench` — five distinct tenants used to drive end-to-end flows from
+  the workbench against the IP-205 intelligence features
+  ([IP-191](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-191%20Blocker%20and%20Dependency%20Detection),
+  [IP-192](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-192%20Autonomous%20Issue%20Sub-division),
+  [IP-193](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-193%20Agent%20Decision%20Framework),
+  [IP-194](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-194%20Proactive%20Blocker%20Inference)):
+    Each tenant owns N projects; together the projects exhaust the 16
+    sandbox repos in a disjoint partition (no two projects share a repo).
+    All tickets land in `BACKLOG` — repos are empty so no work has happened
+    yet. Status spread, full agent assignment, and most relations are added
+    by a later planning pass.
+    - `osaka@example.com` / `Osaka` — workable demo tenant. Projects
+      "Hours Logger" (the `nsb-hourslogger-frontend` + `-backend` pair, 9
+      tickets) and "Personal Wiki" (`nsb-personal-wiki`, 2 tickets). Every
+      ticket is assigned to the Naoki Fullstack agent so the workable rule
+      picks them up; a few BLOCKED_BY relations are seeded so the
+      dependency view has something to render.
+    - `vancouver@example.com` / `Vancouver` — IP-192 auto sub-division.
+      Projects "Microservices Cluster" (the full mcrs bundle:
+      `nsb-mcrs-frontend|backend|auth-service|billing-service|
+      notifications-service`, 4 epics) and "Chat App" (`nsb-chatapp-frontend`
+      + `-backend`, 2 cross-cutting epics). Tickets are unlinked (no agent,
+      no relations) — analyzer must propose the sub-division.
+    - `alajuela@example.com` / `Alajuela` — IP-191 blocker / dependency
+      detection. Projects "Kanban Board" (the `nsb-kanban-frontend` +
+      `-backend` pair, 7 tickets covering file overlap, concurrent
+      migrations, textual `#refs`, circular pair) and "Todo List"
+      (`nsb-todolist-app`, 2 tickets with implicit ordering). Tickets are
+      unlinked.
+    - `shanghai@example.com` / `Shanghai` — IP-193 decision framework.
+      Projects "Personal Notes" (`nsb-notes-app`, 6 tickets across L0..L3
+      plus a precedent-lookup ticket; carries the `use-testify` and
+      `no-new-deps-without-approval` directives) and "Expense Tracker"
+      (`nsb-expense-tracker`, 2 build-vs-buy / sync-model decisions).
+      Tickets are unlinked.
+    - `sydney@example.com` / `Sydney` — IP-194 proactive blocker inference.
+      Project "Bookmark Manager" (`nsb-bookmark-manager`, 7 tickets with
+      hidden / inferred dependencies). Tickets are unlinked.
 
 Run `go run -C scripts/service/seed . --list` to enumerate registered sets.
 

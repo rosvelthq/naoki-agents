@@ -6,18 +6,24 @@ import (
 	"fmt"
 	"naokiagents/service/core/application/interfaces"
 
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
 
 var ErrProjectNotFound = errors.New("project not found in this organization")
 
 type UseCase struct {
-	projects output.ProjectRepository
-	links    output.VCSRepositoryLinkRepository
+	projects      output.ProjectRepository
+	links         output.VCSRepositoryLinkRepository
+	installations output.VCSInstallationRepository
 }
 
-func NewUseCase(projects output.ProjectRepository, links output.VCSRepositoryLinkRepository) *UseCase {
-	return &UseCase{projects: projects, links: links}
+func NewUseCase(
+	projects output.ProjectRepository,
+	links output.VCSRepositoryLinkRepository,
+	installations output.VCSInstallationRepository,
+) *UseCase {
+	return &UseCase{projects: projects, links: links, installations: installations}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -33,19 +39,35 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if proj == nil {
 		return Response{}, ErrProjectNotFound
 	}
-	raw, err := u.links.ListByProject(ctx, cmd.OrganizationID, cmd.ProjectID)
+	raw, err := u.links.ListByProject(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("list repository links: %w", err)
 	}
 	out := make([]Link, 0, len(raw))
+	// providerByInstallation caches one Installation lookup per unique
+	// installation_id seen in the link list, so listing N links over M
+	// installations costs M extra queries — not N.
+	providerByInstallation := make(map[string]vcs.ProviderKind, 2)
 	for _, l := range raw {
+		provider, ok := providerByInstallation[l.InstallationID]
+		if !ok {
+			inst, err := u.installations.GetByID(ctx, l.InstallationID)
+			if err != nil {
+				return Response{}, fmt.Errorf("get installation %s: %w", l.InstallationID, err)
+			}
+			if inst == nil {
+				return Response{}, fmt.Errorf("installation %s not found for link %s", l.InstallationID, l.ID)
+			}
+			provider = inst.Provider
+			providerByInstallation[l.InstallationID] = provider
+		}
 		out = append(out, Link{
 			ID:              l.ID,
 			ProjectID:       l.ProjectID,
 			InstallationID:  l.InstallationID,
-			Provider:        string(l.Provider),
-			RepoID:          l.RepoID,
-			RepoFullName:    l.RepoFullName,
+			Provider:        string(provider),
+			RepoID:          l.RepositoryRID,
+			RepoFullName:    l.FullName,
 			CreatedByUserID: l.CreatedByUserID,
 			CreatedAt:       l.CreatedAt,
 		})

@@ -36,6 +36,10 @@ func (f *fakeAuthProvider) Logout(_ context.Context, _ string) error { return ni
 func (f *fakeAuthProvider) ValidateToken(_ context.Context, _ string) (*auth.Account, error) {
 	return f.account, f.err
 }
+func (f *fakeAuthProvider) SendEmailOTP(_ context.Context, _ string) error { return nil }
+func (f *fakeAuthProvider) VerifyEmailOTP(_ context.Context, _, _ string) (*auth.Session, error) {
+	return nil, nil
+}
 
 // ---------------------------------------------------------------------------
 // Tests

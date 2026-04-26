@@ -1,11 +1,21 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
+import { WorkbenchHeader } from "@/components/WorkbenchHeader";
+
 const navClass = ({ isActive }: { isActive: boolean }) =>
   [
     "block rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
     isActive
       ? "bg-mint-100 text-mint-900 shadow-sm"
       : "text-ink-secondary hover:bg-mint-50 hover:text-ink",
+  ].join(" ");
+
+const submenuClass = ({ isActive }: { isActive: boolean }) =>
+  [
+    "block rounded-md px-2.5 py-2 text-sm transition-colors",
+    isActive
+      ? "bg-mint-100/80 text-mint-900"
+      : "text-ink-muted hover:bg-mint-50 hover:text-ink-secondary",
   ].join(" ");
 
 export function Layout() {
@@ -31,17 +41,31 @@ export function Layout() {
           <NavLink to="/integrations/github/oauth" className={navClass}>
             GitHub OAuth
           </NavLink>
-          <NavLink to="/app" className={() => navClass({ isActive: guidedActive })}>
-            Guided app
-          </NavLink>
-          <NavLink to="/settings" className={navClass}>
-            Settings
-          </NavLink>
+          <div className="space-y-1">
+            <NavLink to="/app" className={() => navClass({ isActive: guidedActive })}>
+              Guided app
+            </NavLink>
+            {guidedActive ? (
+              <div className="ml-3 space-y-0.5 border-l border-border/60 pl-2">
+                <NavLink to="/app" end className={submenuClass}>
+                  Home
+                </NavLink>
+                <NavLink to="/app/projects" className={submenuClass}>
+                  Projects
+                </NavLink>
+              </div>
+            ) : null}
+          </div>
         </nav>
       </aside>
       <main className="wb-main min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
-          <Outlet />
+        <div className="grid min-h-screen grid-rows-[auto_1fr]">
+          <div className="border-b border-border/60 bg-panel px-5 py-3 sm:px-8">
+            <WorkbenchHeader />
+          </div>
+          <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
+            <Outlet />
+          </div>
         </div>
       </main>
     </div>

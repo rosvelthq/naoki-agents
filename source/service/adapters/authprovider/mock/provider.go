@@ -70,3 +70,16 @@ func (p *Provider) ValidateToken(_ context.Context, token string) (*auth.Account
 	}
 	return p.account, nil
 }
+
+func (p *Provider) SendEmailOTP(_ context.Context, _ string) error {
+	return nil
+}
+
+func (p *Provider) VerifyEmailOTP(_ context.Context, _, _ string) (*auth.Session, error) {
+	return &auth.Session{
+		AccessToken:  p.token,
+		RefreshToken: "static-refresh",
+		ExpiresIn:    3600,
+		User:         *p.account,
+	}, nil
+}

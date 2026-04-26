@@ -40,8 +40,8 @@ func newHandler(successRedirect string) *integrations.Handler {
 	app := &testutil.MockVCSAppClient{
 		GetInstallationFn: func(_ context.Context, externalID string) (*vcs.Installation, error) {
 			return &vcs.Installation{
-				Provider: vcs.ProviderGitHub, ExternalID: externalID,
-				AccountID: 1, AccountLogin: "octo", AccountType: vcs.AccountTypeOrganization,
+				Provider: vcs.ProviderGitHub, InstallationRID: externalID,
+				AccountRID: 1, AccountLogin: "octo", AccountType: vcs.AccountTypeOrganization,
 				Status: vcs.InstallationStatusActive,
 			}, nil
 		},

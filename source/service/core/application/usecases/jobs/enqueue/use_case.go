@@ -145,7 +145,7 @@ func (u *UseCase) resolveProjectWithRepoLinks(ctx context.Context, t *ticket.Tic
 	if len(ps) == 0 {
 		return "", nil
 	}
-	repoLinks, err := u.links.ListByProject(ctx, tracker.OrganizationID, ps[0].ID)
+	repoLinks, err := u.links.ListByProject(ctx, ps[0].ID)
 	if err != nil {
 		return "", fmt.Errorf("list repo links: %w", err)
 	}

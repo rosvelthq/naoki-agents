@@ -15,3 +15,12 @@ port = 54324
 [auth]
 site_url = "http://127.0.0.1:3000"
 additional_redirect_urls = ["https://127.0.0.1:3000"]
+
+# Email OTP login (workbench primary auth path).
+# Locally, the Magic Link email is delivered to Inbucket (port 54324) and the
+# 6-digit `{{ .Token }}` is shown in the message body regardless of template —
+# you can paste it straight into the workbench OTP panel.
+# In hosted Supabase, edit the Magic Link template via the dashboard
+# (Authentication → Email Templates → Magic Link) and ensure it includes
+# `{{ .Token }}` so users receive the 6-digit code.
+# A reference HTML body lives at supabase/templates/magic_link.html.

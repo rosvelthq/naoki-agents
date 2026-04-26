@@ -81,7 +81,16 @@ func (p *Provider) ensureKeys() error {
 	return fmt.Errorf("%w", lastErr)
 }
 
-func (p *Provider) readError(resp *http.Response) error {
+type errKind int
+
+const (
+	errKindGeneric errKind = iota
+	errKindLogin
+	errKindOTPVerify
+	errKindOTPSend
+)
+
+func (p *Provider) readError(resp *http.Response, kind errKind) error {
 	raw, _ := io.ReadAll(resp.Body)
 
 	var errBody struct {
@@ -89,16 +98,41 @@ func (p *Provider) readError(resp *http.Response) error {
 		ErrorDescription string `json:"error_description"`
 		Msg              string `json:"msg"`
 	}
+	msg := ""
 	if json.Unmarshal(raw, &errBody) == nil {
-		if errBody.ErrorDescription != "" {
-			return fmt.Errorf("%s", errBody.ErrorDescription)
-		}
-		if errBody.Msg != "" {
-			return fmt.Errorf("%s", errBody.Msg)
-		}
-		if errBody.Error != "" {
-			return fmt.Errorf("%s", errBody.Error)
+		switch {
+		case errBody.ErrorDescription != "":
+			msg = errBody.ErrorDescription
+		case errBody.Msg != "":
+			msg = errBody.Msg
+		case errBody.Error != "":
+			msg = errBody.Error
 		}
 	}
-	return fmt.Errorf("auth %d: %s", resp.StatusCode, string(raw))
+	if msg == "" {
+		msg = fmt.Sprintf("auth %d: %s", resp.StatusCode, string(raw))
+	}
+
+	sentinel := sentinelFor(resp.StatusCode, kind)
+	if sentinel != nil {
+		return fmt.Errorf("%w: %s", sentinel, msg)
+	}
+	return fmt.Errorf("%s", msg)
+}
+
+func sentinelFor(status int, kind errKind) error {
+	if status == http.StatusTooManyRequests {
+		return output.ErrOTPRateLimited
+	}
+	switch kind {
+	case errKindLogin:
+		if status == http.StatusBadRequest || status == http.StatusUnauthorized || status == http.StatusUnprocessableEntity {
+			return output.ErrInvalidCredentials
+		}
+	case errKindOTPVerify:
+		if status == http.StatusBadRequest || status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusUnprocessableEntity {
+			return output.ErrOTPInvalid
+		}
+	}
+	return nil
 }

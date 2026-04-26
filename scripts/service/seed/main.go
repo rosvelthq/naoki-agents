@@ -25,6 +25,7 @@ import (
 
 	"naokiagents/scripts/service-seed/internal/registry"
 	_ "naokiagents/scripts/service-seed/internal/sets/demo"
+	_ "naokiagents/scripts/service-seed/internal/sets/workbench"
 	"naokiagents/scripts/service-seed/internal/wiring"
 )
 

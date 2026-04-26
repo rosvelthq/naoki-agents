@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import type { RoutePreset } from "@/data/routePresets";
-import { requestUrl } from "@/lib/api";
+import { parseRawHeaders, requestUrl } from "@/lib/api";
 
 export type LastResponse = {
   at: string;
@@ -15,6 +15,8 @@ export type LastResponse = {
 };
 
 type WorkbenchState = {
+  savedAccounts: WorkbenchAccount[];
+  activeAccountId: string;
   useProxy: boolean;
   apiBaseUrl: string;
   bearerToken: string;
@@ -22,19 +24,24 @@ type WorkbenchState = {
   organizationId: string;
   userId: string;
   userEmail: string;
+  rawHeaders: string;
   method: string;
   path: string;
   body: string;
   lastResponse: LastResponse | null;
   lastError: string | null;
   sending: boolean;
+  orgNameById: Record<string, string>;
   setUseProxy: (useProxy: boolean) => void;
   setApiBaseUrl: (apiBaseUrl: string) => void;
   setBearerToken: (bearerToken: string) => void;
   setRefreshToken: (refreshToken: string) => void;
-  setOrganizationId: (organizationId: string) => void;
+  setOrganizationId: (organizationId: string, organizationName?: string) => void;
+  /** Merges org id→name from /v1/me/organizations (used to label other saved accounts' org rows). */
+  recordOrgNames: (rows: { id: string; name: string }[]) => void;
   setUserId: (userId: string) => void;
   setUserEmail: (userEmail: string) => void;
+  setRawHeaders: (rawHeaders: string) => void;
   setSessionFromAuth: (session: {
     accessToken: string;
     refreshToken: string;
@@ -42,6 +49,16 @@ type WorkbenchState = {
     userEmail: string;
   }) => void;
   clearAuthSession: () => void;
+  switchToAccount: (accountId: string) => void;
+  removeSavedAccount: (accountId: string) => void;
+  addManualAccount: (account: {
+    userId?: string;
+    userEmail?: string;
+    bearerToken: string;
+    refreshToken?: string;
+    organizationId?: string;
+    organizationName?: string;
+  }) => void;
   setMethod: (method: string) => void;
   setPath: (path: string) => void;
   setBody: (body: string) => void;
@@ -49,9 +66,38 @@ type WorkbenchState = {
   sendRequest: () => Promise<void>;
 };
 
+export type WorkbenchAccount = {
+  id: string;
+  userId: string;
+  userEmail: string;
+  bearerToken: string;
+  refreshToken: string;
+  organizationId: string;
+  /** Display label for the last selected org, persisted for inactive accounts (API name not refetched). */
+  organizationName: string;
+  lastUsedAt: string;
+};
+
+function accountIdFrom(userId: string, userEmail: string): string {
+  const uid = userId.trim();
+  const email = userEmail.trim().toLowerCase();
+  if (uid && email) {
+    return `${uid}:${email}`;
+  }
+  if (uid) {
+    return uid;
+  }
+  if (email) {
+    return email;
+  }
+  return `account:${Date.now()}`;
+}
+
 export const useWorkbenchStore = create<WorkbenchState>()(
   persist(
     (set, get) => ({
+      savedAccounts: [],
+      activeAccountId: "guest",
       useProxy: true,
       apiBaseUrl: "http://127.0.0.1:8080",
       bearerToken: "",
@@ -59,33 +105,178 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       organizationId: "",
       userId: "",
       userEmail: "",
+      rawHeaders: "",
       method: "GET",
       path: "/healthz",
       body: "",
       lastResponse: null,
       lastError: null,
       sending: false,
+      orgNameById: {},
 
       setUseProxy: (useProxy) => set({ useProxy }),
       setApiBaseUrl: (apiBaseUrl) => set({ apiBaseUrl }),
       setBearerToken: (bearerToken) => set({ bearerToken }),
       setRefreshToken: (refreshToken) => set({ refreshToken }),
-      setOrganizationId: (organizationId) => set({ organizationId }),
+      setOrganizationId: (organizationId, organizationName) =>
+        set((state) => {
+          const id = organizationId.trim();
+          if (!state.bearerToken.trim() || state.activeAccountId === "guest") {
+            return { organizationId: id };
+          }
+          return {
+            organizationId: id,
+            savedAccounts: state.savedAccounts.map((account) => {
+              if (account.id !== state.activeAccountId) {
+                return account;
+              }
+              const prevId = account.organizationId?.trim() ?? "";
+              if (!id) {
+                return { ...account, organizationId: "", organizationName: "" };
+              }
+              if (organizationName !== undefined) {
+                return { ...account, organizationId: id, organizationName };
+              }
+              if (id === prevId) {
+                return { ...account, organizationId: id, organizationName: account.organizationName ?? "" };
+              }
+              return { ...account, organizationId: id, organizationName: "" };
+            }),
+          };
+        }),
+      recordOrgNames: (rows) =>
+        set((state) => {
+          if (rows.length === 0) {
+            return {};
+          }
+          const prev = state.orgNameById ?? {};
+          const orgNameById = { ...prev };
+          for (const r of rows) {
+            if (r.id && r.name) {
+              orgNameById[r.id] = r.name;
+            }
+          }
+          return { orgNameById };
+        }),
       setUserId: (userId) => set({ userId }),
       setUserEmail: (userEmail) => set({ userEmail }),
+      setRawHeaders: (rawHeaders) => set({ rawHeaders }),
       setSessionFromAuth: (session) =>
-        set({
-          bearerToken: session.accessToken,
-          refreshToken: session.refreshToken,
-          userId: session.userId,
-          userEmail: session.userEmail,
+        set((state) => {
+          const accountId = accountIdFrom(session.userId, session.userEmail);
+          const existing = state.savedAccounts.find((a) => a.id === accountId);
+          const newOrgId =
+            state.activeAccountId !== "guest" && state.activeAccountId === accountId
+              ? state.organizationId
+              : "";
+          const newOrgName =
+            newOrgId && existing && existing.organizationId?.trim() === newOrgId.trim()
+              ? (existing.organizationName ?? "")
+              : "";
+          const account: WorkbenchAccount = {
+            id: accountId,
+            userId: session.userId,
+            userEmail: session.userEmail,
+            bearerToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            organizationId: newOrgId,
+            organizationName: newOrgName,
+            lastUsedAt: new Date().toISOString(),
+          };
+          return {
+            bearerToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            userId: session.userId,
+            userEmail: session.userEmail,
+            organizationId: existing?.organizationId ?? "",
+            activeAccountId: accountId,
+            savedAccounts: existing
+              ? state.savedAccounts.map((a) => (a.id === accountId ? { ...a, ...account } : a))
+              : [account, ...state.savedAccounts],
+          };
         }),
       clearAuthSession: () =>
         set({
           bearerToken: "",
           refreshToken: "",
+          organizationId: "",
           userId: "",
           userEmail: "",
+          activeAccountId: "guest",
+        }),
+      switchToAccount: (accountId) =>
+        set((state) => {
+          if (accountId === "guest") {
+            return {
+              bearerToken: "",
+              refreshToken: "",
+              organizationId: "",
+              userId: "",
+              userEmail: "",
+              activeAccountId: "guest",
+            };
+          }
+          const account = state.savedAccounts.find((candidate) => candidate.id === accountId);
+          if (!account) {
+            return {};
+          }
+          return {
+            bearerToken: account.bearerToken,
+            refreshToken: account.refreshToken,
+            organizationId: account.organizationId,
+            userId: account.userId,
+            userEmail: account.userEmail,
+            activeAccountId: account.id,
+            savedAccounts: state.savedAccounts.map((candidate) =>
+              candidate.id === account.id
+                ? { ...candidate, lastUsedAt: new Date().toISOString() }
+                : candidate,
+            ),
+          };
+        }),
+      removeSavedAccount: (accountId) =>
+        set((state) => {
+          const nextAccounts = state.savedAccounts.filter((account) => account.id !== accountId);
+          if (state.activeAccountId !== accountId) {
+            return { savedAccounts: nextAccounts };
+          }
+          return {
+            savedAccounts: nextAccounts,
+            bearerToken: "",
+            refreshToken: "",
+            organizationId: "",
+            userId: "",
+            userEmail: "",
+            activeAccountId: "guest",
+          };
+        }),
+      addManualAccount: (account) =>
+        set((state) => {
+          const nextId = accountIdFrom(account.userId ?? "", account.userEmail ?? "");
+          const nextAccount: WorkbenchAccount = {
+            id: nextId,
+            userId: account.userId?.trim() ?? "",
+            userEmail: account.userEmail?.trim() ?? "",
+            bearerToken: account.bearerToken.trim(),
+            refreshToken: account.refreshToken?.trim() ?? "",
+            organizationId: account.organizationId?.trim() ?? "",
+            organizationName: account.organizationName?.trim() ?? "",
+            lastUsedAt: new Date().toISOString(),
+          };
+          const existing = state.savedAccounts.find((candidate) => candidate.id === nextId);
+          return {
+            savedAccounts: existing
+              ? state.savedAccounts.map((candidate) =>
+                  candidate.id === nextId ? { ...candidate, ...nextAccount } : candidate,
+                )
+              : [nextAccount, ...state.savedAccounts],
+            activeAccountId: nextId,
+            bearerToken: nextAccount.bearerToken,
+            refreshToken: nextAccount.refreshToken,
+            organizationId: nextAccount.organizationId,
+            userId: nextAccount.userId,
+            userEmail: nextAccount.userEmail,
+          };
         }),
       setMethod: (method) => set({ method }),
       setPath: (path) => set({ path }),
@@ -108,6 +299,7 @@ export const useWorkbenchStore = create<WorkbenchState>()(
           body,
           bearerToken,
           organizationId,
+          rawHeaders,
         } = get();
         const m = method.toUpperCase();
         const url = requestUrl(useProxy, apiBaseUrl, path);
@@ -138,6 +330,9 @@ export const useWorkbenchStore = create<WorkbenchState>()(
         }
         if (organizationId.trim()) {
           headers.set("X-Organization-Id", organizationId.trim());
+        }
+        for (const header of parseRawHeaders(rawHeaders)) {
+          headers.set(header.name, header.value);
         }
 
         const started = performance.now();
@@ -182,6 +377,10 @@ export const useWorkbenchStore = create<WorkbenchState>()(
         organizationId: s.organizationId,
         userId: s.userId,
         userEmail: s.userEmail,
+        rawHeaders: s.rawHeaders,
+        savedAccounts: s.savedAccounts,
+        activeAccountId: s.activeAccountId,
+        orgNameById: s.orgNameById,
         method: s.method,
         path: s.path,
         body: s.body,

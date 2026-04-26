@@ -40,7 +40,7 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login, deps.ListMyOrganizations)
+	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login, deps.ListMyOrganizations, deps.SendOTP, deps.VerifyOTP)
 	projectsHandler := platform.NewProjectsHandler(
 		deps.CreateProject, deps.ListProjects, deps.GetProject, deps.DeleteProject,
 		deps.AddDirectives, deps.ListDirectives, deps.RemoveDirective,

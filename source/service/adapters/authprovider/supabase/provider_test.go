@@ -8,14 +8,17 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"naokiagents/service/adapters/authprovider/supabase"
 	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/ports/output"
 )
 
 // ---------------------------------------------------------------------------
@@ -411,8 +414,8 @@ func TestReadError_ErrorDescription(t *testing.T) {
 	defer srv.Close()
 
 	_, err := p.Login(context.Background(), auth.Credentials{Email: "a", Password: "b"})
-	if err == nil || err.Error() != "description text" {
-		t.Errorf("err = %v, want 'description text'", err)
+	if err == nil || !strings.Contains(err.Error(), "description text") {
+		t.Errorf("err = %v, want to contain 'description text'", err)
 	}
 }
 
@@ -424,8 +427,8 @@ func TestReadError_MsgField(t *testing.T) {
 	defer srv.Close()
 
 	_, err := p.Login(context.Background(), auth.Credentials{Email: "a", Password: "b"})
-	if err == nil || err.Error() != "msg text" {
-		t.Errorf("err = %v, want 'msg text'", err)
+	if err == nil || !strings.Contains(err.Error(), "msg text") {
+		t.Errorf("err = %v, want to contain 'msg text'", err)
 	}
 }
 
@@ -437,8 +440,8 @@ func TestReadError_ErrorField(t *testing.T) {
 	defer srv.Close()
 
 	_, err := p.Login(context.Background(), auth.Credentials{Email: "a", Password: "b"})
-	if err == nil || err.Error() != "error text" {
-		t.Errorf("err = %v, want 'error text'", err)
+	if err == nil || !strings.Contains(err.Error(), "error text") {
+		t.Errorf("err = %v, want to contain 'error text'", err)
 	}
 }
 
@@ -451,6 +454,118 @@ func TestReadError_EmptyBody(t *testing.T) {
 	_, err := p.Login(context.Background(), auth.Credentials{Email: "a", Password: "b"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestLogin_WrongPassword_MapsSentinel(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		json.NewEncoder(w).Encode(map[string]string{"error_description": "Invalid login credentials"})
+	})
+	defer srv.Close()
+
+	_, err := p.Login(context.Background(), auth.Credentials{Email: "a", Password: "b"})
+	if !errors.Is(err, output.ErrInvalidCredentials) {
+		t.Errorf("err = %v, want errors.Is(ErrInvalidCredentials)", err)
+	}
+}
+
+func TestLogin_RateLimited_MapsSentinel(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(429)
+		json.NewEncoder(w).Encode(map[string]string{"error": "rate limited"})
+	})
+	defer srv.Close()
+
+	_, err := p.Login(context.Background(), auth.Credentials{Email: "a", Password: "b"})
+	if !errors.Is(err, output.ErrOTPRateLimited) {
+		t.Errorf("err = %v, want errors.Is(ErrOTPRateLimited)", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// SendEmailOTP / VerifyEmailOTP
+// ---------------------------------------------------------------------------
+
+func TestSendEmailOTP_Success(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/v1/otp" || r.Method != http.MethodPost {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["create_user"] != true {
+			t.Errorf("create_user = %v, want true", body["create_user"])
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	defer srv.Close()
+
+	if err := p.SendEmailOTP(context.Background(), "a@example.com"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestSendEmailOTP_RateLimited(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(429)
+		json.NewEncoder(w).Encode(map[string]string{"error": "rate limited"})
+	})
+	defer srv.Close()
+
+	err := p.SendEmailOTP(context.Background(), "a@example.com")
+	if !errors.Is(err, output.ErrOTPRateLimited) {
+		t.Errorf("err = %v, want errors.Is(ErrOTPRateLimited)", err)
+	}
+}
+
+func TestVerifyEmailOTP_Success(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/v1/verify" || r.Method != http.MethodPost {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["type"] != "email" {
+			t.Errorf("type = %q, want email", body["type"])
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Write(sessionJSON())
+	})
+	defer srv.Close()
+
+	session, err := p.VerifyEmailOTP(context.Background(), "a@example.com", "123456")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if session.AccessToken != "fake-access" {
+		t.Errorf("AccessToken = %q", session.AccessToken)
+	}
+}
+
+func TestVerifyEmailOTP_InvalidCode(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error_description": "Token has expired or is invalid"})
+	})
+	defer srv.Close()
+
+	_, err := p.VerifyEmailOTP(context.Background(), "a@example.com", "wrong")
+	if !errors.Is(err, output.ErrOTPInvalid) {
+		t.Errorf("err = %v, want errors.Is(ErrOTPInvalid)", err)
+	}
+}
+
+func TestVerifyEmailOTP_RateLimited(t *testing.T) {
+	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(429)
+		json.NewEncoder(w).Encode(map[string]string{"error": "rate limited"})
+	})
+	defer srv.Close()
+
+	_, err := p.VerifyEmailOTP(context.Background(), "a@example.com", "123456")
+	if !errors.Is(err, output.ErrOTPRateLimited) {
+		t.Errorf("err = %v, want errors.Is(ErrOTPRateLimited)", err)
 	}
 }
 

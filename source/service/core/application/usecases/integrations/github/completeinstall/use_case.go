@@ -63,7 +63,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{
 		InstallationID: id,
 		Provider:       string(info.Provider),
-		ExternalID:     info.ExternalID,
+		ExternalID:     info.InstallationRID,
 		AccountLogin:   info.AccountLogin,
 		AccountType:    info.AccountType,
 		Status:         info.Status,

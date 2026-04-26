@@ -39,12 +39,12 @@ func (r *Registry) GetInstallation(ctx context.Context, externalID string) (*vcs
 	}
 
 	return &vcs.Installation{
-		Provider:     vcs.ProviderGitHub,
-		ExternalID:   externalID,
-		AccountID:    inst.Account.GetID(),
-		AccountLogin: inst.Account.GetLogin(),
-		AccountType:  parseAccountType(inst.Account.GetType()),
-		Status:       installationStatus(inst.GetSuspendedAt()),
+		Provider:        vcs.ProviderGitHub,
+		InstallationRID: externalID,
+		AccountRID:      inst.Account.GetID(),
+		AccountLogin:    inst.Account.GetLogin(),
+		AccountType:     parseAccountType(inst.Account.GetType()),
+		Status:          installationStatus(inst.GetSuspendedAt()),
 	}, nil
 }
 

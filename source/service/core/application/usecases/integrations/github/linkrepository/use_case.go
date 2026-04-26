@@ -77,7 +77,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ErrNoIdentity
 	}
 
-	inst, err := u.installations.GetByExternalID(ctx, vcs.ProviderGitHub, cmd.ExternalInstallationID)
+	inst, err := u.installations.GetByInstallationRID(ctx, vcs.ProviderGitHub, cmd.ExternalInstallationID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get installation: %w", err)
 	}
@@ -116,7 +116,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ErrPermissionTooLow
 	}
 
-	exists, err := u.links.ExistsByRepoID(ctx, cmd.ProjectID, inst.ID, cmd.RepoID)
+	exists, err := u.links.ExistsByRepository(ctx, cmd.ProjectID, inst.ID, match.RepoID)
 	if err != nil {
 		return Response{}, fmt.Errorf("check existing link: %w", err)
 	}
@@ -125,12 +125,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	id, err := u.links.Create(ctx, vcs.RepositoryLink{
-		OrganizationID:  cmd.OrganizationID,
 		ProjectID:       cmd.ProjectID,
-		Provider:        vcs.ProviderGitHub,
 		InstallationID:  inst.ID,
-		RepoID:          match.RepoID,
-		RepoFullName:    match.FullName,
+		RepositoryRID:   match.RepoID,
+		FullName:        match.FullName,
 		DefaultBranch:   match.DefaultBranch,
 		CreatedByUserID: cmd.UserID,
 	})
@@ -151,14 +149,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 // backfillInstallation reconstructs a catalog row from the user's GitHub OAuth
 // view. Returns nil (no error) when the user cannot see the installation —
 // the caller turns that into ErrInstallationUnknown.
-func (u *UseCase) backfillInstallation(ctx context.Context, accessToken, externalID string) (*vcs.Installation, error) {
+func (u *UseCase) backfillInstallation(ctx context.Context, accessToken, installationRID string) (*vcs.Installation, error) {
 	insts, err := u.client.ListUserInstallations(ctx, accessToken)
 	if err != nil {
 		return nil, fmt.Errorf("list user installations: %w", err)
 	}
 	var found *vcs.Installation
 	for i := range insts {
-		if insts[i].ExternalID == externalID {
+		if insts[i].InstallationRID == installationRID {
 			found = &insts[i]
 			break
 		}

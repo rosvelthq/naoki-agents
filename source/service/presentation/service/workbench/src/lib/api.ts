@@ -25,6 +25,8 @@ export type ApiFetchInput = {
   organizationId?: string;
   /** When true, sends `X-Organization-Id` if `organizationId` is non-empty. */
   withOrgHeader: boolean;
+  /** Optional raw headers block: `Name: value` per line. */
+  rawHeaders?: string;
   /** Serialized as JSON when defined (except GET/HEAD). */
   body?: unknown;
 };
@@ -32,6 +34,27 @@ export type ApiFetchInput = {
 export type ApiFetchOk = { ok: true; status: number; json: unknown };
 export type ApiFetchErr = { ok: false; status: number; text: string; json: unknown | undefined };
 export type ApiFetchResult = ApiFetchOk | ApiFetchErr;
+
+export function parseRawHeaders(raw: string): Array<{ name: string; value: string }> {
+  const entries: Array<{ name: string; value: string }> = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+    const idx = trimmed.indexOf(":");
+    if (idx <= 0) {
+      continue;
+    }
+    const name = trimmed.slice(0, idx).trim();
+    const value = trimmed.slice(idx + 1).trim();
+    if (!name) {
+      continue;
+    }
+    entries.push({ name, value });
+  }
+  return entries;
+}
 
 export async function apiFetch(input: ApiFetchInput): Promise<ApiFetchResult> {
   const m = input.method.toUpperCase();
@@ -49,6 +72,11 @@ export async function apiFetch(input: ApiFetchInput): Promise<ApiFetchResult> {
   }
   if (input.withOrgHeader && input.organizationId?.trim()) {
     headers.set("X-Organization-Id", input.organizationId.trim());
+  }
+  if (input.rawHeaders?.trim()) {
+    for (const header of parseRawHeaders(input.rawHeaders)) {
+      headers.set(header.name, header.value);
+    }
   }
 
   const res = await fetch(url, {
@@ -73,6 +101,40 @@ export async function apiFetch(input: ApiFetchInput): Promise<ApiFetchResult> {
     return { ok: false, status: res.status, text, json };
   }
   return { ok: true, status: res.status, json };
+}
+
+export type OtpFetchInput = {
+  useProxy: boolean;
+  apiBaseUrl: string;
+  rawHeaders?: string;
+};
+
+export function requestOtp(
+  input: OtpFetchInput & { email: string },
+): Promise<ApiFetchResult> {
+  return apiFetch({
+    useProxy: input.useProxy,
+    apiBaseUrl: input.apiBaseUrl,
+    method: "POST",
+    path: "/v1/auth/otp",
+    withOrgHeader: false,
+    body: { email: input.email },
+    rawHeaders: input.rawHeaders,
+  });
+}
+
+export function verifyOtp(
+  input: OtpFetchInput & { email: string; code: string },
+): Promise<ApiFetchResult> {
+  return apiFetch({
+    useProxy: input.useProxy,
+    apiBaseUrl: input.apiBaseUrl,
+    method: "POST",
+    path: "/v1/auth/otp/verify",
+    withOrgHeader: false,
+    body: { email: input.email, code: input.code },
+    rawHeaders: input.rawHeaders,
+  });
 }
 
 export function apiErrorMessage(result: ApiFetchErr): string {

@@ -13,13 +13,13 @@ import (
 // There is no "list by tenant" query — the only authorized access path is via
 // per-user OAuth (see plan 07).
 type VCSInstallationRepository interface {
-	// Upsert inserts or updates an installation keyed by (Provider, ExternalID),
+	// Upsert inserts or updates an installation keyed by (Provider, InstallationRID),
 	// returning the row id. Used by both the install callback and webhook handler.
 	Upsert(ctx context.Context, inst vcs.Installation) (string, error)
 
-	// GetByExternalID returns the installation for (provider, externalID), or
-	// nil if not found.
-	GetByExternalID(ctx context.Context, provider vcs.ProviderKind, externalID string) (*vcs.Installation, error)
+	// GetByInstallationRID returns the installation for (provider, installationRID),
+	// or nil if not found.
+	GetByInstallationRID(ctx context.Context, provider vcs.ProviderKind, installationRID string) (*vcs.Installation, error)
 
 	// GetByID looks up an installation by row id.
 	GetByID(ctx context.Context, id string) (*vcs.Installation, error)

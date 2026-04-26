@@ -41,7 +41,7 @@ func Mux(t *testing.T) http.Handler {
 	d := Dependencies(t)
 	mux := http.NewServeMux()
 
-	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Register, d.Login, d.ListMyOrganizations)
+	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Register, d.Login, d.ListMyOrganizations, d.SendOTP, d.VerifyOTP)
 	projectsHandler := platform.NewProjectsHandler(
 		d.CreateProject, d.ListProjects, d.GetProject, d.DeleteProject,
 		d.AddDirectives, d.ListDirectives, d.RemoveDirective,

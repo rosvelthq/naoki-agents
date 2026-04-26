@@ -32,6 +32,8 @@ import (
 	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
 	cleanupworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/cleanup"
 	commitworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/commit"
 	prepareworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/prepare"
@@ -146,6 +148,8 @@ type Dependencies struct {
 	Register            *registeraccount.UseCase
 	Login               *loginaccount.UseCase
 	ListMyOrganizations *listorganizations.UseCase
+	SendOTP             *sendotp.UseCase
+	VerifyOTP           *verifyotp.UseCase
 
 	// Project use cases
 	CreateProject   *createproject.UseCase
@@ -331,6 +335,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// Auth use cases
 	register := registeraccount.NewUseCase(auth, txMgr, accounts, organizations)
 	login := loginaccount.NewUseCase(auth, txMgr, accounts, organizations)
+	sendOTP := sendotp.NewUseCase(auth)
+	verifyOTP := verifyotp.NewUseCase(auth, txMgr, accounts, organizations)
 	listMyOrgs := listorganizations.NewUseCase(organizations)
 
 	// Project use cases
@@ -546,7 +552,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		listUserInsts = listuserinstallations.NewUseCase(identities, userClient)
 		listInstRepos = listinstallationrepositories.NewUseCase(identities, userClient)
 		linkRepoUC = linkrepository.NewUseCase(identities, userClient, installations, projects, repoLinks)
-		listLinksUC = listrepositorylinks.NewUseCase(projects, repoLinks)
+		listLinksUC = listrepositorylinks.NewUseCase(projects, repoLinks, installations)
 	}
 
 	return &Dependencies{
@@ -555,6 +561,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		AuthProvider:                    auth,
 		Organizations:                   organizations,
 		Register:                        register,
+		SendOTP:                         sendOTP,
+		VerifyOTP:                       verifyOTP,
 		Login:                           login,
 		ListMyOrganizations:             listMyOrgs,
 		CreateProject:                   cp,

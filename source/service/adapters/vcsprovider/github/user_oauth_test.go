@@ -117,7 +117,7 @@ func TestListUserInstallations_Maps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListUserInstallations: %v", err)
 	}
-	if len(got) != 1 || got[0].ExternalID != "99" || got[0].AccountLogin != "acme" {
+	if len(got) != 1 || got[0].InstallationRID != "99" || got[0].AccountLogin != "acme" {
 		t.Errorf("unexpected: %+v", got)
 	}
 }

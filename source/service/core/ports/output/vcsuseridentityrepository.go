@@ -7,9 +7,10 @@ import (
 )
 
 // VCSUserIdentityRepository persists per-account VCS user identities
-// (plan 07). One row per (account_id, provider). Tokens are stored so the
-// server can re-query the provider per request when validating link actions;
-// no endpoint ever returns the access token.
+// (plan 07). One row per (account_id, provider). The provider-native user id
+// is stored in vcs.UserIdentity.AccountRID. Tokens are stored so the server
+// can re-query the provider per request when validating link actions; no
+// endpoint ever returns the access token.
 type VCSUserIdentityRepository interface {
 	// Upsert inserts or refreshes the identity keyed by (account_id, provider).
 	// Returns the row id.

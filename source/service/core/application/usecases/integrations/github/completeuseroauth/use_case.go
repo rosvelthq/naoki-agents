@@ -60,7 +60,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	id, err := u.identities.Upsert(ctx, vcs.UserIdentity{
 		AccountID:      payload.UserID,
 		Provider:       vcs.ProviderGitHub,
-		ProviderUserID: tok.ProviderUserID,
+		AccountRID:     tok.ProviderUserID,
 		Login:          tok.Login,
 		AccessToken:    tok.AccessToken,
 		Scopes:         tok.Scopes,

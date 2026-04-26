@@ -14,6 +14,8 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
 	mux.HandleFunc("POST /v1/auth/login", authH.Login)
 	mux.HandleFunc("POST /v1/auth/refresh", authH.Refresh)
+	mux.HandleFunc("POST /v1/auth/otp", authH.SendOTP)
+	mux.HandleFunc("POST /v1/auth/otp/verify", authH.VerifyOTP)
 
 	// Webhook routes (public — providers authenticate via signature)
 	if webhooksH != nil {

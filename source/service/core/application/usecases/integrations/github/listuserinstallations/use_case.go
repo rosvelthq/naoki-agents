@@ -45,8 +45,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	out := make([]Installation, 0, len(insts))
 	for _, i := range insts {
 		out = append(out, Installation{
-			ExternalID:   i.ExternalID,
-			AccountID:    i.AccountID,
+			ExternalID:   i.InstallationRID,
+			AccountID:    i.AccountRID,
 			AccountLogin: i.AccountLogin,
 			AccountType:  i.AccountType,
 			Status:       i.Status,

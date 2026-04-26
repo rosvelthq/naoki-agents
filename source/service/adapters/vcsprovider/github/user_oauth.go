@@ -160,12 +160,12 @@ func (c *UserOAuthClient) ListUserInstallations(ctx context.Context, accessToken
 			accountType = vcs.AccountTypeOrganization
 		}
 		out = append(out, vcs.Installation{
-			Provider:     vcs.ProviderGitHub,
-			ExternalID:   strconv.FormatInt(inst.ID, 10),
-			AccountID:    inst.Account.ID,
-			AccountLogin: inst.Account.Login,
-			AccountType:  accountType,
-			Status:       status,
+			Provider:        vcs.ProviderGitHub,
+			InstallationRID: strconv.FormatInt(inst.ID, 10),
+			AccountRID:      inst.Account.ID,
+			AccountLogin:    inst.Account.Login,
+			AccountType:     accountType,
+			Status:          status,
 		})
 	}
 	return out, nil

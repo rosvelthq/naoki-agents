@@ -277,12 +277,12 @@ func (*fakeProjects) RemoveDirective(context.Context, string, string) error { pa
 
 type fakeLinks struct{ items []vcs.RepositoryLink }
 
-func (f *fakeLinks) ListByProject(context.Context, string, string) ([]vcs.RepositoryLink, error) {
+func (f *fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
 	return f.items, nil
 }
 func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
-func (*fakeLinks) Remove(context.Context, string, string) error               { panic("unused") }
-func (*fakeLinks) ExistsByRepoID(context.Context, string, string, int64) (bool, error) {
+func (*fakeLinks) Remove(context.Context, string) error                       { panic("unused") }
+func (*fakeLinks) ExistsByRepository(context.Context, string, string, int64) (bool, error) {
 	panic("unused")
 }
 
@@ -294,7 +294,7 @@ func (f *fakeInstallations) GetByID(_ context.Context, id string) (*vcs.Installa
 func (*fakeInstallations) Upsert(context.Context, vcs.Installation) (string, error) {
 	panic("unused")
 }
-func (*fakeInstallations) GetByExternalID(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+func (*fakeInstallations) GetByInstallationRID(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
 	panic("unused")
 }
 func (*fakeInstallations) Remove(context.Context, string) error { panic("unused") }
@@ -341,11 +341,11 @@ func newFixture(t *testing.T) fixture {
 	tr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", OrganizationID: "o-1"}}
 	pr := &fakeProjects{summaries: []project.Summary{{ID: "p-1", Name: "P"}}}
 	ln := &fakeLinks{items: []vcs.RepositoryLink{{
-		ID: "l-1", OrganizationID: "o-1", ProjectID: "p-1",
-		InstallationID: "inst-1", RepoFullName: "octocat/hello", DefaultBranch: "main",
+		ID: "l-1", ProjectID: "p-1", InstallationID: "inst-1",
+		RepositoryRID: 100, FullName: "octocat/hello", DefaultBranch: "main",
 	}}}
 	in := &fakeInstallations{byID: map[string]*vcs.Installation{
-		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, ExternalID: "4242"},
+		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
 	uc := NewUseCase(rt, git, reg, llm, tk, tr, pr, ln, in, Config{WorkspaceRoot: dir})
@@ -469,8 +469,8 @@ func TestExecute_CancelBetweenRepos(t *testing.T) {
 	f := newFixture(t)
 	// Two repos so we can cancel after the first.
 	f.links.items = append(f.links.items, vcs.RepositoryLink{
-		ID: "l-2", OrganizationID: "o-1", ProjectID: "p-1",
-		InstallationID: "inst-1", RepoFullName: "octocat/world", DefaultBranch: "main",
+		ID: "l-2", ProjectID: "p-1", InstallationID: "inst-1",
+		RepositoryRID: 101, FullName: "octocat/world", DefaultBranch: "main",
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

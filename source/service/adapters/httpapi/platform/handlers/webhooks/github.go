@@ -37,7 +37,7 @@ import (
 //     Unknown sub-actions still return 200
 //     so GitHub stops retrying.
 //
-// Idempotency: vcs_installations.Upsert is convergent on (provider, external_id),
+// Idempotency: vcs_installations.Upsert is convergent on (provider, installation_rid),
 // so GitHub re-deliveries with the same X-GitHub-Delivery yield the same DB
 // state. We do not dedupe by delivery id.
 //

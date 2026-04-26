@@ -54,8 +54,8 @@ const (
 type Installation struct {
 	ID                string
 	Provider          ProviderKind
-	ExternalID        string // provider-native install id (numeric for GitHub)
-	AccountID         int64  // provider-native account id (verified server-side)
+	InstallationRID   string // provider-native install id (numeric for GitHub) — the remote id
+	AccountRID        int64  // provider-native account id (verified server-side) — the remote id
 	AccountLogin      string
 	AccountType       AccountType
 	Status            InstallationStatus

@@ -68,7 +68,7 @@ func resolveTopology(
 	}
 	res.ProjectID = ps[0].ID
 
-	repoLinks, err := links.ListByProject(ctx, res.OrganizationID, res.ProjectID)
+	repoLinks, err := links.ListByProject(ctx, res.ProjectID)
 	if err != nil {
 		return res, fmt.Errorf("list repo links: %w", err)
 	}
@@ -78,7 +78,7 @@ func resolveTopology(
 
 	externalByInternal := make(map[string]string, 2)
 	for _, l := range repoLinks {
-		owner, name, err := splitFullName(l.RepoFullName)
+		owner, name, err := splitFullName(l.FullName)
 		if err != nil {
 			return res, fmt.Errorf("link %s: %w", l.ID, err)
 		}
@@ -95,7 +95,7 @@ func resolveTopology(
 			if inst == nil {
 				return res, fmt.Errorf("link %s: installation %s not found", l.ID, l.InstallationID)
 			}
-			external = inst.ExternalID
+			external = inst.InstallationRID
 			externalByInternal[l.InstallationID] = external
 		}
 		res.Repos = append(res.Repos, ResolvedRepo{

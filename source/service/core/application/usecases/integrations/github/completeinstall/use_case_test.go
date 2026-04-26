@@ -28,12 +28,12 @@ func validAppClient() *testutil.MockVCSAppClient {
 	return &testutil.MockVCSAppClient{
 		GetInstallationFn: func(_ context.Context, externalID string) (*vcs.Installation, error) {
 			return &vcs.Installation{
-				Provider:     vcs.ProviderGitHub,
-				ExternalID:   externalID,
-				AccountID:    777,
-				AccountLogin: "octo-org",
-				AccountType:  vcs.AccountTypeOrganization,
-				Status:       vcs.InstallationStatusActive,
+				Provider:        vcs.ProviderGitHub,
+				InstallationRID: externalID,
+				AccountRID:      777,
+				AccountLogin:    "octo-org",
+				AccountType:     vcs.AccountTypeOrganization,
+				Status:          vcs.InstallationStatusActive,
 			}, nil
 		},
 	}

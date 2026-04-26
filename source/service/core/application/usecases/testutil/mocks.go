@@ -17,11 +17,13 @@ import (
 // ---------------------------------------------------------------------------
 
 type MockAuthProvider struct {
-	SignupFn        func(ctx context.Context, creds auth.Credentials) (*auth.Session, error)
-	LoginFn         func(ctx context.Context, creds auth.Credentials) (*auth.Session, error)
-	RefreshTokenFn  func(ctx context.Context, refreshToken string) (*auth.Session, error)
-	LogoutFn        func(ctx context.Context, accessToken string) error
-	ValidateTokenFn func(ctx context.Context, token string) (*auth.Account, error)
+	SignupFn         func(ctx context.Context, creds auth.Credentials) (*auth.Session, error)
+	LoginFn          func(ctx context.Context, creds auth.Credentials) (*auth.Session, error)
+	RefreshTokenFn   func(ctx context.Context, refreshToken string) (*auth.Session, error)
+	LogoutFn         func(ctx context.Context, accessToken string) error
+	ValidateTokenFn  func(ctx context.Context, token string) (*auth.Account, error)
+	SendEmailOTPFn   func(ctx context.Context, email string) error
+	VerifyEmailOTPFn func(ctx context.Context, email, code string) (*auth.Session, error)
 }
 
 func (m *MockAuthProvider) Signup(ctx context.Context, creds auth.Credentials) (*auth.Session, error) {
@@ -38,6 +40,12 @@ func (m *MockAuthProvider) Logout(ctx context.Context, accessToken string) error
 }
 func (m *MockAuthProvider) ValidateToken(ctx context.Context, token string) (*auth.Account, error) {
 	return m.ValidateTokenFn(ctx, token)
+}
+func (m *MockAuthProvider) SendEmailOTP(ctx context.Context, email string) error {
+	return m.SendEmailOTPFn(ctx, email)
+}
+func (m *MockAuthProvider) VerifyEmailOTP(ctx context.Context, email, code string) (*auth.Session, error) {
+	return m.VerifyEmailOTPFn(ctx, email, code)
 }
 
 // ---------------------------------------------------------------------------
@@ -257,10 +265,10 @@ func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string
 // ---------------------------------------------------------------------------
 
 type MockVCSInstallationRepository struct {
-	UpsertFn          func(ctx context.Context, inst vcs.Installation) (string, error)
-	GetByIDFn         func(ctx context.Context, id string) (*vcs.Installation, error)
-	GetByExternalIDFn func(ctx context.Context, provider vcs.ProviderKind, externalID string) (*vcs.Installation, error)
-	RemoveFn          func(ctx context.Context, id string) error
+	UpsertFn                 func(ctx context.Context, inst vcs.Installation) (string, error)
+	GetByIDFn                func(ctx context.Context, id string) (*vcs.Installation, error)
+	GetByInstallationRIDFn   func(ctx context.Context, provider vcs.ProviderKind, installationRID string) (*vcs.Installation, error)
+	RemoveFn                 func(ctx context.Context, id string) error
 }
 
 func (m *MockVCSInstallationRepository) Upsert(ctx context.Context, inst vcs.Installation) (string, error) {
@@ -269,8 +277,8 @@ func (m *MockVCSInstallationRepository) Upsert(ctx context.Context, inst vcs.Ins
 func (m *MockVCSInstallationRepository) GetByID(ctx context.Context, id string) (*vcs.Installation, error) {
 	return m.GetByIDFn(ctx, id)
 }
-func (m *MockVCSInstallationRepository) GetByExternalID(ctx context.Context, provider vcs.ProviderKind, externalID string) (*vcs.Installation, error) {
-	return m.GetByExternalIDFn(ctx, provider, externalID)
+func (m *MockVCSInstallationRepository) GetByInstallationRID(ctx context.Context, provider vcs.ProviderKind, installationRID string) (*vcs.Installation, error) {
+	return m.GetByInstallationRIDFn(ctx, provider, installationRID)
 }
 func (m *MockVCSInstallationRepository) Remove(ctx context.Context, id string) error {
 	return m.RemoveFn(ctx, id)
@@ -375,23 +383,23 @@ func (m *MockVCSUserIdentityRepository) Delete(ctx context.Context, id string) e
 // ---------------------------------------------------------------------------
 
 type MockVCSRepositoryLinkRepository struct {
-	CreateFn         func(ctx context.Context, link vcs.RepositoryLink) (string, error)
-	ListByProjectFn  func(ctx context.Context, organizationID, projectID string) ([]vcs.RepositoryLink, error)
-	RemoveFn         func(ctx context.Context, organizationID, id string) error
-	ExistsByRepoIDFn func(ctx context.Context, projectID, installationID string, repoID int64) (bool, error)
+	CreateFn             func(ctx context.Context, link vcs.RepositoryLink) (string, error)
+	ListByProjectFn      func(ctx context.Context, projectID string) ([]vcs.RepositoryLink, error)
+	RemoveFn             func(ctx context.Context, id string) error
+	ExistsByRepositoryFn func(ctx context.Context, projectID, installationID string, repositoryRID int64) (bool, error)
 }
 
 func (m *MockVCSRepositoryLinkRepository) Create(ctx context.Context, link vcs.RepositoryLink) (string, error) {
 	return m.CreateFn(ctx, link)
 }
-func (m *MockVCSRepositoryLinkRepository) ListByProject(ctx context.Context, organizationID, projectID string) ([]vcs.RepositoryLink, error) {
-	return m.ListByProjectFn(ctx, organizationID, projectID)
+func (m *MockVCSRepositoryLinkRepository) ListByProject(ctx context.Context, projectID string) ([]vcs.RepositoryLink, error) {
+	return m.ListByProjectFn(ctx, projectID)
 }
-func (m *MockVCSRepositoryLinkRepository) Remove(ctx context.Context, organizationID, id string) error {
-	return m.RemoveFn(ctx, organizationID, id)
+func (m *MockVCSRepositoryLinkRepository) Remove(ctx context.Context, id string) error {
+	return m.RemoveFn(ctx, id)
 }
-func (m *MockVCSRepositoryLinkRepository) ExistsByRepoID(ctx context.Context, projectID, installationID string, repoID int64) (bool, error) {
-	return m.ExistsByRepoIDFn(ctx, projectID, installationID, repoID)
+func (m *MockVCSRepositoryLinkRepository) ExistsByRepository(ctx context.Context, projectID, installationID string, repositoryRID int64) (bool, error) {
+	return m.ExistsByRepositoryFn(ctx, projectID, installationID, repositoryRID)
 }
 
 // ---------------------------------------------------------------------------

@@ -121,7 +121,7 @@ func TestGitHub_InstallationCreated_DispatchesUpsert(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if upserted.ExternalID != "12345" || upserted.Status != vcs.InstallationStatusActive ||
+	if upserted.InstallationRID != "12345" || upserted.Status != vcs.InstallationStatusActive ||
 		upserted.AccountLogin != "octo" || upserted.AccountType != vcs.AccountTypeOrganization {
 		t.Errorf("upsert = %+v", upserted)
 	}

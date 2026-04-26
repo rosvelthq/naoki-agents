@@ -97,12 +97,12 @@ func (*fakeProjects) RemoveDirective(context.Context, string, string) error { pa
 
 type fakeLinks struct{ items []vcs.RepositoryLink }
 
-func (f *fakeLinks) ListByProject(context.Context, string, string) ([]vcs.RepositoryLink, error) {
+func (f *fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
 	return f.items, nil
 }
 func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
-func (*fakeLinks) Remove(context.Context, string, string) error               { panic("unused") }
-func (*fakeLinks) ExistsByRepoID(context.Context, string, string, int64) (bool, error) {
+func (*fakeLinks) Remove(context.Context, string) error                       { panic("unused") }
+func (*fakeLinks) ExistsByRepository(context.Context, string, string, int64) (bool, error) {
 	panic("unused")
 }
 
@@ -147,9 +147,8 @@ func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue,
 	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", OrganizationID: "o-1"}}
 	fp := &fakeProjects{summaries: []project.Summary{{ID: "p-1", Name: "P"}}}
 	fl := &fakeLinks{items: []vcs.RepositoryLink{{
-		ID: "l-1", OrganizationID: "o-1", ProjectID: "p-1",
-		InstallationID: "inst-1", RepoFullName: "octocat/hello",
-		DefaultBranch: "main",
+		ID: "l-1", ProjectID: "p-1", InstallationID: "inst-1",
+		RepositoryRID: 100, FullName: "octo/hello", DefaultBranch: "main",
 	}}}
 	fq := &fakeQueue{}
 	uc := NewUseCase(ft, ftr, fp, fl, fq, Config{})

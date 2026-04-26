@@ -14,6 +14,8 @@ import (
 	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
@@ -24,11 +26,13 @@ import (
 // ---------------------------------------------------------------------------
 
 type fakeAuthProvider struct {
-	signupFn        func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
-	loginFn         func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
-	refreshTokenFn  func(ctx context.Context, token string) (*domainauth.Session, error)
-	logoutFn        func(ctx context.Context, token string) error
-	validateTokenFn func(ctx context.Context, token string) (*domainauth.Account, error)
+	signupFn         func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
+	loginFn          func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
+	refreshTokenFn   func(ctx context.Context, token string) (*domainauth.Session, error)
+	logoutFn         func(ctx context.Context, token string) error
+	validateTokenFn  func(ctx context.Context, token string) (*domainauth.Account, error)
+	sendOTPFn        func(ctx context.Context, email string) error
+	verifyOTPFn      func(ctx context.Context, email, code string) (*domainauth.Session, error)
 }
 
 func (f *fakeAuthProvider) Signup(ctx context.Context, c domainauth.Credentials) (*domainauth.Session, error) {
@@ -43,6 +47,18 @@ func (f *fakeAuthProvider) RefreshToken(ctx context.Context, t string) (*domaina
 func (f *fakeAuthProvider) Logout(ctx context.Context, t string) error { return f.logoutFn(ctx, t) }
 func (f *fakeAuthProvider) ValidateToken(ctx context.Context, t string) (*domainauth.Account, error) {
 	return f.validateTokenFn(ctx, t)
+}
+func (f *fakeAuthProvider) SendEmailOTP(ctx context.Context, email string) error {
+	if f.sendOTPFn == nil {
+		return nil
+	}
+	return f.sendOTPFn(ctx, email)
+}
+func (f *fakeAuthProvider) VerifyEmailOTP(ctx context.Context, email, code string) (*domainauth.Session, error) {
+	if f.verifyOTPFn == nil {
+		return testSession(), nil
+	}
+	return f.verifyOTPFn(ctx, email, code)
 }
 
 type fakeTx struct{}
@@ -104,7 +120,9 @@ func newHandler(authP *fakeAuthProvider) *authhandler.Handler {
 	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
 	login := loginaccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
 	listOrgs := listorganizations.NewUseCase(orgs)
-	return authhandler.NewHandler(authP, reg, login, listOrgs)
+	sendOTP := sendotp.NewUseCase(authP)
+	verifyOTP := verifyotp.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
+	return authhandler.NewHandler(authP, reg, login, listOrgs, sendOTP, verifyOTP)
 }
 
 // ---------------------------------------------------------------------------
@@ -360,4 +378,148 @@ func TestLogout_ProviderError(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// SendOTP / VerifyOTP
+// ---------------------------------------------------------------------------
+
+func TestSendOTP_Valid(t *testing.T) {
+	authP := happyAuthProvider()
+	called := false
+	authP.sendOTPFn = func(_ context.Context, email string) error {
+		called = true
+		if email != "alice@example.com" {
+			t.Errorf("email = %q", email)
+		}
+		return nil
+	}
+	h := newHandler(authP)
+	body := `{"email":"alice@example.com"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+
+	h.SendOTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+	if !called {
+		t.Error("SendEmailOTP not called")
+	}
+}
+
+func TestSendOTP_MissingEmail(t *testing.T) {
+	h := newHandler(happyAuthProvider())
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+
+	h.SendOTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestSendOTP_RateLimited(t *testing.T) {
+	authP := happyAuthProvider()
+	authP.sendOTPFn = func(_ context.Context, _ string) error {
+		return output.ErrOTPRateLimited
+	}
+	h := newHandler(authP)
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp", strings.NewReader(`{"email":"a@b.com"}`))
+	rec := httptest.NewRecorder()
+
+	h.SendOTP(rec, req)
+
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusTooManyRequests)
+	}
+}
+
+func TestVerifyOTP_Valid(t *testing.T) {
+	h := newHandler(happyAuthProvider())
+	body := `{"email":"alice@example.com","code":"123456"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+
+	h.VerifyOTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	var resp map[string]any
+	json.NewDecoder(rec.Body).Decode(&resp)
+	if resp["accessToken"] != "access" {
+		t.Errorf("accessToken = %v, want %q", resp["accessToken"], "access")
+	}
+}
+
+func TestVerifyOTP_InvalidCode(t *testing.T) {
+	authP := happyAuthProvider()
+	authP.verifyOTPFn = func(_ context.Context, _, _ string) (*domainauth.Session, error) {
+		return nil, output.ErrOTPInvalid
+	}
+	h := newHandler(authP)
+	body := `{"email":"alice@example.com","code":"wrong"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+
+	h.VerifyOTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestVerifyOTP_MissingFields(t *testing.T) {
+	h := newHandler(happyAuthProvider())
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", strings.NewReader(`{"email":"a@b.com"}`))
+	rec := httptest.NewRecorder()
+
+	h.VerifyOTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestVerifyOTP_ProvisionsNewAccount(t *testing.T) {
+	// fakeAccountRepo always returns Exists=true; this test exercises Finalize
+	// path via a custom repo where Exists returns false.
+	authP := happyAuthProvider()
+	orgs := fakeOrgRepo{}
+	created := false
+	accts := &provisioningAccountRepo{createCalled: &created}
+	verifyOTP := verifyotp.NewUseCase(authP, fakeTxManager{}, accts, orgs)
+	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, accts, orgs)
+	login := loginaccount.NewUseCase(authP, fakeTxManager{}, accts, orgs)
+	listOrgs := listorganizations.NewUseCase(orgs)
+	sendOTP := sendotp.NewUseCase(authP)
+	h := authhandler.NewHandler(authP, reg, login, listOrgs, sendOTP, verifyOTP)
+
+	body := `{"email":"alice@example.com","code":"123456"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+
+	h.VerifyOTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body=%s)", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if !created {
+		t.Error("expected account to be provisioned for first-time OTP user")
+	}
+}
+
+type provisioningAccountRepo struct {
+	createCalled *bool
+}
+
+func (p *provisioningAccountRepo) Create(_ context.Context, _ domainauth.Account) error {
+	*p.createCalled = true
+	return nil
+}
+func (p *provisioningAccountRepo) Exists(_ context.Context, _ string) (bool, error) {
+	return false, nil
 }

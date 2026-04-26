@@ -243,7 +243,7 @@ func newTestMux(t *testing.T) http.Handler {
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
-	authH := authpkg.NewHandler(authProvider, nil, nil, nil)
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
 	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
 	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
@@ -283,7 +283,7 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 			return &output.OAuthTokenResult{AccessToken: "u-tok", ProviderUserID: 1, Login: "octocat"}, nil
 		},
 		ListUserInstallationsFn: func(context.Context, string) ([]vcs.Installation, error) {
-			return []vcs.Installation{{Provider: vcs.ProviderGitHub, ExternalID: "42", AccountLogin: "octo", AccountType: vcs.AccountTypeUser, Status: vcs.InstallationStatusActive}}, nil
+			return []vcs.Installation{{Provider: vcs.ProviderGitHub, InstallationRID: "42", AccountLogin: "octo", AccountType: vcs.AccountTypeUser, Status: vcs.InstallationStatusActive}}, nil
 		},
 		ListInstallationRepositoriesFn: func(context.Context, string, string) ([]vcs.InstallationRepo, error) {
 			return []vcs.InstallationRepo{{RepoID: 7, FullName: "octo/one", Admin: true}}, nil
@@ -296,8 +296,8 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		},
 	}
 	insts := &testutil.MockVCSInstallationRepository{
-		GetByExternalIDFn: func(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
-			return &vcs.Installation{ID: "inst-row-1", Provider: vcs.ProviderGitHub, ExternalID: "42"}, nil
+		GetByInstallationRIDFn: func(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+			return &vcs.Installation{ID: "inst-row-1", Provider: vcs.ProviderGitHub, InstallationRID: "42"}, nil
 		},
 	}
 	projs := &testutil.MockProjectRepository{
@@ -309,9 +309,9 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		},
 	}
 	links := &testutil.MockVCSRepositoryLinkRepository{
-		CreateFn:         func(context.Context, vcs.RepositoryLink) (string, error) { return "link-1", nil },
-		ListByProjectFn:  func(context.Context, string, string) ([]vcs.RepositoryLink, error) { return nil, nil },
-		ExistsByRepoIDFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
+		CreateFn:             func(context.Context, vcs.RepositoryLink) (string, error) { return "link-1", nil },
+		ListByProjectFn:      func(context.Context, string) ([]vcs.RepositoryLink, error) { return nil, nil },
+		ExistsByRepositoryFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
 	}
 
 	return integrationspkg.UserOAuthDeps{
@@ -320,7 +320,7 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		ListUserInstallations:        listuserinstallations.NewUseCase(idents, userClient),
 		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
 		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, links),
-		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links),
+		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links, insts),
 	}
 }
 
@@ -343,6 +343,10 @@ func (f *fakeAuthProvider) ValidateToken(_ context.Context, token string) (*auth
 		return f.acct, nil
 	}
 	return nil, errors.New("invalid token")
+}
+func (f *fakeAuthProvider) SendEmailOTP(context.Context, string) error { return nil }
+func (f *fakeAuthProvider) VerifyEmailOTP(context.Context, string, string) (*auth.Session, error) {
+	return nil, nil
 }
 
 type fakeOrgRepo struct{}
@@ -379,14 +383,14 @@ type fakeVCSAppClient struct{}
 
 func (fakeVCSAppClient) GetInstallation(_ context.Context, externalID string) (*vcs.Installation, error) {
 	return &vcs.Installation{
-		Provider:     vcs.ProviderGitHub,
-		ExternalID:   externalID,
-		AccountID:    1,
-		AccountLogin: "octocat",
-		AccountType:  vcs.AccountTypeUser,
-		Status:       vcs.InstallationStatusActive,
-		CreatedAt:    time.Unix(1, 0).UTC(),
-		UpdatedAt:    time.Unix(1, 0).UTC(),
+		Provider:        vcs.ProviderGitHub,
+		InstallationRID: externalID,
+		AccountRID:      1,
+		AccountLogin:    "octocat",
+		AccountType:     vcs.AccountTypeUser,
+		Status:          vcs.InstallationStatusActive,
+		CreatedAt:       time.Unix(1, 0).UTC(),
+		UpdatedAt:       time.Unix(1, 0).UTC(),
 	}, nil
 }
 
@@ -395,7 +399,7 @@ type fakeVCSInstallRepo struct{}
 func (fakeVCSInstallRepo) Upsert(context.Context, vcs.Installation) (string, error) {
 	return "inst-row-1", nil
 }
-func (fakeVCSInstallRepo) GetByExternalID(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
+func (fakeVCSInstallRepo) GetByInstallationRID(context.Context, vcs.ProviderKind, string) (*vcs.Installation, error) {
 	return nil, nil
 }
 func (fakeVCSInstallRepo) GetByID(context.Context, string) (*vcs.Installation, error) {

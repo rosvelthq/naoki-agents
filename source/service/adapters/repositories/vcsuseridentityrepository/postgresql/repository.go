@@ -39,17 +39,17 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO vcs_user_identities
-		    (account_id, provider, provider_user_id, login, access_token, scopes, token_expires_at, created_at, updated_at)
+		    (account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
 		 ON CONFLICT (account_id, provider) DO UPDATE SET
-		    provider_user_id = EXCLUDED.provider_user_id,
+		    account_rid      = EXCLUDED.account_rid,
 		    login            = EXCLUDED.login,
 		    access_token     = EXCLUDED.access_token,
 		    scopes           = EXCLUDED.scopes,
 		    token_expires_at = EXCLUDED.token_expires_at,
 		    updated_at       = now()
 		 RETURNING id`,
-		ident.AccountID, string(ident.Provider), ident.ProviderUserID, ident.Login,
+		ident.AccountID, string(ident.Provider), ident.AccountRID, ident.Login,
 		ident.AccessToken, scopes, expires,
 	).Scan(&id)
 	if err != nil {
@@ -68,11 +68,11 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 		updatedAt  time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, account_id, provider, provider_user_id, login, access_token, scopes, token_expires_at, created_at, updated_at
+		`SELECT id, account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at
 		 FROM vcs_user_identities WHERE account_id = $1 AND provider = $2`,
 		accountID, string(provider),
 	).Scan(
-		&ident.ID, &ident.AccountID, &prov, &ident.ProviderUserID, &ident.Login,
+		&ident.ID, &ident.AccountID, &prov, &ident.AccountRID, &ident.Login,
 		&ident.AccessToken, &scopes, &expires, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

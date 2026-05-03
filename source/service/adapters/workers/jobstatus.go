@@ -1,0 +1,85 @@
+package workers
+
+import (
+	"fmt"
+
+	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/ports/output"
+)
+
+// FromExecutionAttempt maps a completed execution attempt onto a job
+// terminal status using the strict rules from the P1 plan:
+//
+//   - SUCCEEDED  ⇔ Attempt.Status==Succeeded AND StoppedReason==Done
+//     AND (any outcome has diff/PR OR ticket is INVESTIGATION)
+//   - UNWORKABLE ⇔ agent gave up, OR publish returned a provider error
+//   - FAILED     ⇔ everything else (apply err, non-provider publish err,
+//     wrong attempt status, empty-diff on IMPLEMENTATION ticket)
+func FromExecutionAttempt(
+	att ticketexecution.Attempt,
+	outcomes []ticketexecution.WorkspaceOutcome,
+	purpose ticket.Purpose,
+	applyErr, pubErr error,
+) (job.Status, string) {
+	if applyErr != nil {
+		return job.StatusFailed, fmt.Sprintf("apply: %v", applyErr)
+	}
+
+	// Agent gave up — external / non-controllable; do not auto-retry.
+	if att.Status == ticketexecution.StatusGaveUp ||
+		att.StoppedReason == ticketexecution.StoppedReasonGaveUp {
+		note := fmt.Sprintf("agent gave up: %s", att.StoppedReason)
+		if pubErr != nil {
+			note += fmt.Sprintf("; publish: %v", pubErr)
+		}
+		return job.StatusUnworkable, note
+	}
+
+	if pubErr != nil {
+		if output.IsProviderError(pubErr) {
+			return job.StatusUnworkable, fmt.Sprintf("publish: provider: %v", pubErr)
+		}
+		return job.StatusFailed, fmt.Sprintf("publish: %v", pubErr)
+	}
+
+	if att.Status != ticketexecution.StatusSucceeded ||
+		att.StoppedReason != ticketexecution.StoppedReasonDone {
+		reason := string(att.StoppedReason)
+		if att.StoppedReason == "" {
+			reason = string(att.Status)
+		}
+		return job.StatusFailed, fmt.Sprintf("attempt %s: %s", reason, att.Status)
+	}
+
+	// Succeeded+Done: require an artifact unless this is an investigation.
+	hasArtifact := false
+	for _, o := range outcomes {
+		if o.Diff != "" || o.PRNumber != nil {
+			hasArtifact = true
+			break
+		}
+	}
+	if !hasArtifact && purpose != ticket.PurposeInvestigation {
+		return job.StatusFailed, "succeeded but produced no artifact"
+	}
+
+	return job.StatusSucceeded, ""
+}
+
+// FromEvaluationErrors maps evaluation apply/publish errors onto a job
+// terminal status. The evaluation process step does not produce a
+// per-ticket attempt status; a Go-error-free process run is a success.
+func FromEvaluationErrors(applyErr, pubErr error) (job.Status, string) {
+	if applyErr != nil {
+		return job.StatusFailed, fmt.Sprintf("apply: %v", applyErr)
+	}
+	if pubErr != nil {
+		if output.IsProviderError(pubErr) {
+			return job.StatusUnworkable, fmt.Sprintf("publish: provider: %v", pubErr)
+		}
+		return job.StatusFailed, fmt.Sprintf("publish: %v", pubErr)
+	}
+	return job.StatusSucceeded, ""
+}

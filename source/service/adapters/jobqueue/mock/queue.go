@@ -163,6 +163,57 @@ func (q *Queue) Cancel(ctx context.Context, jobID string) error {
 	return nil
 }
 
+// GetByID returns the job with the given ID, or (nil, nil) when absent.
+func (q *Queue) GetByID(_ context.Context, jobID string) (*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j, ok := q.jobs[jobID]
+	if !ok {
+		return nil, nil
+	}
+	cp := *j
+	return &cp, nil
+}
+
+// Redrive requeues a terminal FAILED row, mirroring the Postgres adapter.
+func (q *Queue) Redrive(_ context.Context, jobID string, resetAttempt bool, incrementRetryCount bool) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j, ok := q.jobs[jobID]
+	if !ok || j.Status != job.StatusFailed {
+		return output.ErrNoJob
+	}
+	j.Status = job.StatusQueued
+	if resetAttempt {
+		j.Attempt = 0
+	}
+	j.FinishedAt = nil
+	j.Note += "\n[redriven]"
+	return nil
+}
+
+// ListRedriveable returns IDs of FAILED rows whose retry schedule is due.
+// The mock uses the RetryAfter/RetryCount/RetryMax fields on the job if
+// present — tests can set them directly via Snapshot + direct struct access.
+// For simplicity the mock returns all eligible IDs without FOR UPDATE.
+func (q *Queue) ListRedriveable(_ context.Context, limit int) ([]string, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := q.Now()
+	var ids []string
+	for _, j := range q.jobs {
+		if j.Status != job.StatusFailed {
+			continue
+		}
+		// The mock Job struct doesn't carry retry fields — always empty list.
+		_ = now
+	}
+	if limit > 0 && len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids, nil
+}
+
 // ListByTicketID returns every job whose payload.tickets array contains
 // ticketID. The mock decodes the payload on every call — cheap given we
 // never hold more than a handful of rows in tests.

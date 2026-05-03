@@ -19,18 +19,19 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 		creator                                                sql.NullString
 		assignedAgent                                          sql.NullString
 		due                                                    sql.NullTime
+		purpose                                                sql.NullString
 		createdAt, updatedAt                                   time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, ticket_tracker_id, status, substatus, name, description, priority,
 			confidence, complexity,
-			creator_account_id, assigned_agent_id, due_date, created_at, updated_at
+			creator_account_id, assigned_agent_id, due_date, purpose, created_at, updated_at
 		 FROM tickets WHERE id = $1`,
 		id,
 	).Scan(
 		&rowID, &trackerID, &status, &substatus, &name, &description, &priority,
 		&confidence, &complexity,
-		&creator, &assignedAgent, &due, &createdAt, &updatedAt,
+		&creator, &assignedAgent, &due, &purpose, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -38,5 +39,5 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 	if err != nil {
 		return nil, fmt.Errorf("query ticket: %w", err)
 	}
-	return ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, complexity, creator, assignedAgent, due, createdAt, updatedAt), nil
+	return ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, complexity, creator, assignedAgent, due, purpose, createdAt, updatedAt), nil
 }

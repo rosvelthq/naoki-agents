@@ -14,9 +14,7 @@ import (
 	"naokiagents/service/core/domain/auth"
 )
 
-// ---------------------------------------------------------------------------
 // Fake AuthProvider
-// ---------------------------------------------------------------------------
 
 type fakeAuthProvider struct {
 	account *auth.Account
@@ -41,9 +39,7 @@ func (f *fakeAuthProvider) VerifyEmailOTP(_ context.Context, _, _ string) (*auth
 	return nil, nil
 }
 
-// ---------------------------------------------------------------------------
 // Tests
-// ---------------------------------------------------------------------------
 
 func TestAuth_ValidToken(t *testing.T) {
 	acct := &auth.Account{ID: "a-1", Name: "Alice", Email: "alice@example.com"}
@@ -148,9 +144,7 @@ func TestAuth_MalformedBearerPrefix(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 func assertErrorBody(t *testing.T, rec *httptest.ResponseRecorder, wantMsg string) {
 	t.Helper()

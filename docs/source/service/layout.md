@@ -24,7 +24,7 @@ source/service/
 │   ├── vcsprovider/github/  outbound GitHub client
 │   ├── llmclient/           outbound LLM clients (deepseek, openai, mock)
 │   ├── authprovider/        outbound auth (supabase, mock)
-│   ├── container/           outbound container runtime (kata, mock)
+│   ├── container/           outbound container runtime (docker, mock)
 │   ├── gitworkspace/shell/  outbound git CLI wrapper
 │   ├── txmanager/postgresql/outbound transaction manager
 │   ├── installstatesigner/  outbound HMAC signer for OAuth state
@@ -107,8 +107,8 @@ The only production implementation of the `JobQueue` port. The claim query uses 
 
 ### `adapters/container/`
 
-- `kata/` — the real container runtime. Kata Containers (lightweight VMs via containerd) give a hardware boundary around evaluation work. See [flows/job-isolation-kata.md](./flows/job-isolation-kata.md).
-- `mock/` — no-op runtime for local dev without Kata installed.
+- `docker/` — local container runtime backed by the Docker daemon (Docker Desktop / colima on macOS, Docker on Linux). The plan target for production is ECS, wired as a sibling adapter against the same port.
+- `mock/` — no-op runtime for local dev / CI without a real container daemon.
 
 ### `adapters/vcsprovider/github/`
 

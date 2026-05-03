@@ -12,8 +12,6 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// --- queue fake ------------------------------------------------------------
-
 type recordedTerminal struct {
 	ID     string
 	Status job.Status
@@ -71,10 +69,11 @@ func (q *fakeQueue) Fail(_ context.Context, id, note string) error {
 	q.fails = append(q.fails, recordedTerminal{ID: id, Note: note})
 	return nil
 }
-func (q *fakeQueue) Cancel(context.Context, string) error                     { return nil }
-func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-
-// --- tests -----------------------------------------------------------------
+func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
+func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error)  { return nil, nil }
+func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error)           { panic("unused") }
+func (q *fakeQueue) Redrive(context.Context, string, bool, bool) error           { panic("unused") }
+func (q *fakeQueue) ListRedriveable(context.Context, int) ([]string, error)      { panic("unused") }
 
 // stubHandler records calls and lets tests control the return.
 type stubHandler struct {

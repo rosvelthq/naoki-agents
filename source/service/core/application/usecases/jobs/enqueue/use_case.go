@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
@@ -32,7 +33,6 @@ type Config struct {
 type UseCase struct {
 	tickets  output.TicketRepository
 	trackers output.TicketTrackerRepository
-	projects output.ProjectRepository
 	links    output.VCSRepositoryLinkRepository
 	queue    output.JobQueue
 	cfg      Config
@@ -44,7 +44,6 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
-	projects output.ProjectRepository,
 	links output.VCSRepositoryLinkRepository,
 	queue output.JobQueue,
 	cfg Config,
@@ -55,7 +54,6 @@ func NewUseCase(
 	return &UseCase{
 		tickets:  tickets,
 		trackers: trackers,
-		projects: projects,
 		links:    links,
 		queue:    queue,
 		cfg:      cfg,
@@ -121,12 +119,10 @@ func (u *UseCase) isWorkable(t *ticket.Ticket) bool {
 	return true
 }
 
-// resolveProjectWithRepoLinks resolves the ticket's tracker → first project
+// resolveProjectWithRepoLinks resolves the ticket's tracker → project
 // → links and returns the project ID when at least one link exists. An
 // empty return (with nil error) means the ticket is not enqueueable —
-// either no project or no linked repos. Same v1 limitation as the
-// worker: trackers are organization-scoped so we pick the org's first
-// project until the schema gains a direct ticket→project link.
+// the project has no linked repos.
 //
 // The project ID is the input to the job's lock_key, so serializing
 // evaluations "per project" only makes sense once we have it resolved.
@@ -138,24 +134,17 @@ func (u *UseCase) resolveProjectWithRepoLinks(ctx context.Context, t *ticket.Tic
 	if tracker == nil {
 		return "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
-	ps, _, err := u.projects.List(ctx, tracker.OrganizationID, 0, 1)
-	if err != nil {
-		return "", fmt.Errorf("list projects: %w", err)
-	}
-	if len(ps) == 0 {
-		return "", nil
-	}
-	repoLinks, err := u.links.ListByProject(ctx, ps[0].ID)
+	repoLinks, err := u.links.ListByProject(ctx, tracker.ProjectID)
 	if err != nil {
 		return "", fmt.Errorf("list repo links: %w", err)
 	}
 	if len(repoLinks) == 0 {
 		return "", nil
 	}
-	return ps[0].ID, nil
+	return tracker.ProjectID, nil
 }
 
 // idempotencyKey is the plan-02 convention: ticket UUID keyed on kind.
 func idempotencyKey(ticketID string) string {
-	return "ticket:" + ticketID + ":evaluation"
+	return "ticket:" + ticketID + ":" + strings.ToLower(string(job.KindEvaluation))
 }

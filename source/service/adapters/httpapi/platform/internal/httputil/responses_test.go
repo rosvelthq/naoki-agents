@@ -10,9 +10,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 )
 
-// ---------------------------------------------------------------------------
 // WriteJSON
-// ---------------------------------------------------------------------------
 
 func TestWriteJSON_Success(t *testing.T) {
 	rec := httptest.NewRecorder()
@@ -56,9 +54,7 @@ func TestWriteJSON_MarshalError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // WriteError
-// ---------------------------------------------------------------------------
 
 func TestWriteError(t *testing.T) {
 	rec := httptest.NewRecorder()
@@ -86,9 +82,7 @@ func TestWriteError_InternalServerError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // DecodeBody
-// ---------------------------------------------------------------------------
 
 func TestDecodeBody_Valid(t *testing.T) {
 	body := strings.NewReader(`{"name":"alice","age":30}`)
@@ -150,9 +144,7 @@ func TestDecodeBody_UnknownFields(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // PaginationFromRequest
-// ---------------------------------------------------------------------------
 
 func TestPaginationFromRequest_Defaults(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

@@ -29,7 +29,7 @@ var (
 	repoKanbanBackend  = Repo{RepositoryRID: 1221104835, FullName: "rosvelthq/nsb-kanban-backend"}
 	repoMcrsFrontend   = Repo{RepositoryRID: 1221105586, FullName: "rosvelthq/nsb-mcrs-frontend"}
 	repoMcrsBackend    = Repo{RepositoryRID: 1221105663, FullName: "rosvelthq/nsb-mcrs-backend"}
-	repoMcrsAuth       = Repo{RepositoryRID: 1221105739, FullName: "rosvelthq/nsb-mcrs-auth-service"}
+	// repoMcrsAuth = Repo{RepositoryRID: 1221105739, FullName: "rosvelthq/nsb-mcrs-auth-service"} // disabled: container build hangs
 	repoMcrsBilling    = Repo{RepositoryRID: 1221105798, FullName: "rosvelthq/nsb-mcrs-billing-service"}
 	repoMcrsNotifs     = Repo{RepositoryRID: 1221105963, FullName: "rosvelthq/nsb-mcrs-notifications-service"}
 )

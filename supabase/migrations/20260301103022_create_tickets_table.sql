@@ -18,6 +18,8 @@ CREATE TABLE tickets (
             OR complexity IN ('SIMPLE', 'STANDARD', 'COMPLEX')
         ),
     assigned_agent_id  UUID    NULL REFERENCES agents (id),
+    purpose            TEXT    NULL
+        CHECK (purpose IN ('IMPLEMENTATION', 'INVESTIGATION')),
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );

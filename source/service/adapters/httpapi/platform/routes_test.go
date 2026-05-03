@@ -18,6 +18,7 @@ import (
 	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
 	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
 	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
+	enqueueeval "naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
 	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
 	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
@@ -234,9 +235,7 @@ func TestRegisterRoutes_installRoutesRequireAuthNotOrg(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
 // Test wiring
-// ---------------------------------------------------------------------------
 
 func newTestMux(t *testing.T) http.Handler {
 	t.Helper()
@@ -254,7 +253,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, authH, projectsH, ticketsH, nil, integrationsH, nil,
+	platform.RegisterRoutes(mux, authH, projectsH, nil, ticketsH, nil, integrationsH, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 	)
@@ -308,10 +307,18 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 			return nil, nil
 		},
 	}
+	repos := &testutil.MockVCSRepositoryRepository{
+		UpsertFn: func(_ context.Context, r vcs.Repository) (*vcs.Repository, error) {
+			out := r
+			out.ID = "repo-1"
+			return &out, nil
+		},
+	}
 	links := &testutil.MockVCSRepositoryLinkRepository{
-		CreateFn:             func(context.Context, vcs.RepositoryLink) (string, error) { return "link-1", nil },
-		ListByProjectFn:      func(context.Context, string) ([]vcs.RepositoryLink, error) { return nil, nil },
-		ExistsByRepositoryFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
+		CreateFn:                       func(context.Context, vcs.RepositoryLink) (string, error) { return "link-1", nil },
+		ListByProjectFn:                func(context.Context, string) ([]vcs.RepositoryLink, error) { return nil, nil },
+		ListByProjectWithRepoFn:        func(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) { return nil, nil },
+		ExistsByProjectAndRepositoryFn: func(context.Context, string, string) (bool, error) { return false, nil },
 	}
 
 	return integrationspkg.UserOAuthDeps{
@@ -319,7 +326,7 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		Complete:                     completeuseroauth.NewUseCase(oauthSigner, userClient, idents),
 		ListUserInstallations:        listuserinstallations.NewUseCase(idents, userClient),
 		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
-		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, links),
+		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopEnqueueNaokifile{}),
 		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links, insts),
 	}
 }
@@ -415,3 +422,22 @@ var (
 	_ output.VCSAppClient              = (*fakeVCSAppClient)(nil)
 	_ output.VCSInstallationRepository = (*fakeVCSInstallRepo)(nil)
 )
+
+type noopTx struct{}
+
+func (noopTx) Commit() error   { return nil }
+func (noopTx) Rollback() error { return nil }
+
+type noopTxManager struct{}
+
+func (noopTxManager) Begin(ctx context.Context) (context.Context, output.Tx, error) {
+	return ctx, noopTx{}, nil
+}
+
+func newNoopTxManager() output.TxManager { return noopTxManager{} }
+
+type noopEnqueueNaokifile struct{}
+
+func (noopEnqueueNaokifile) Execute(_ context.Context, _ enqueueeval.Command) (enqueueeval.Response, error) {
+	return enqueueeval.Response{JobID: "noop-job"}, nil
+}

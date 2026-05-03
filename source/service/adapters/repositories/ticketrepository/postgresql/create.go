@@ -29,13 +29,18 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 		complexity = string(*t.Complexity)
 	}
 
+	var purpose any
+	if t.Purpose != "" && t.Purpose != ticket.PurposeImplementation {
+		purpose = string(t.Purpose)
+	}
+
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO tickets (
 			ticket_tracker_id, status, substatus, name, description, priority,
 			confidence, complexity,
-			creator_account_id, assigned_agent_id, due_date, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			creator_account_id, assigned_agent_id, due_date, purpose, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id`,
 		t.TicketTrackerID,
 		string(t.Status),
@@ -48,6 +53,7 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 		creator,
 		assignedAgent,
 		due,
+		purpose,
 		t.CreatedAt,
 		t.UpdatedAt,
 	).Scan(&id)

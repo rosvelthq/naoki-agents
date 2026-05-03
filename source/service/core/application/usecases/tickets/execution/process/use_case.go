@@ -1,0 +1,874 @@
+package process
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"maps"
+	"sync"
+
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/tracing"
+	domainlog "naokiagents/service/core/domain/log"
+	resolvenaokifile "naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
+	resolveenv "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
+	"naokiagents/service/core/application/usecases/tickets/execution/tools"
+	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	"naokiagents/service/core/domain/naokifile"
+	"naokiagents/service/core/domain/repoimagebuild"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
+)
+
+// Config tunes the process step.
+type Config struct {
+	// ImageRefHost + ImageRefRepo, when both set, prefix the digest
+	// from `repo_image_builds` to form a fully-qualified ImageRef
+	// (`host/repo@sha256:...`). Required for the local-registry /
+	// docker builder; the ECS builder writes ImageRef-shaped digests
+	// directly and may leave both empty.
+	ImageRefHost string
+	ImageRefRepo string
+
+	// CPU, Memory, Disk caps for the execution container.
+	CPUCores      float64
+	MemoryBytes   uint64
+	DiskSizeBytes uint64
+
+	// SetupTimeout caps the NAOKIFILE SETUP script.
+	SetupTimeout time.Duration
+}
+
+// Default* are the plan-08 baseline; bootstrap may override.
+const (
+	DefaultCPUCores      = 2.0
+	DefaultMemoryBytes   = 4 << 30  // 4 GiB
+	DefaultDiskSizeBytes = 10 << 30 // 10 GiB
+	DefaultSetupTimeout  = 10 * time.Minute
+)
+
+func (c Config) withDefaults() Config {
+	if c.CPUCores == 0 {
+		c.CPUCores = DefaultCPUCores
+	}
+	if c.MemoryBytes == 0 {
+		c.MemoryBytes = DefaultMemoryBytes
+	}
+	if c.DiskSizeBytes == 0 {
+		c.DiskSizeBytes = DefaultDiskSizeBytes
+	}
+	if c.SetupTimeout == 0 {
+		c.SetupTimeout = DefaultSetupTimeout
+	}
+	return c
+}
+
+// UseCase orchestrates the EXECUTION pre-loop phase: pre-flight,
+// container, SETUP, loop, diff capture. The agentic loop is
+// injected — this package has no LLM dependency.
+type UseCase struct {
+	runtime       output.ContainerRuntime
+	vcs           output.VCSProviderRegistry
+	tickets       output.TicketRepository
+	trackers      output.TicketTrackerRepository
+	links         output.VCSRepositoryLinkRepository
+	installations output.VCSInstallationRepository
+	imageBuilds   output.RepoImageBuildRepository
+	naokifileRes  *resolvenaokifile.UseCase
+	naokifilePars output.NaokifileParser
+	envResolver   *resolveenv.UseCase
+	projectEnvs   output.ProjectEnvRepository
+	executions    output.TicketExecutionRepository
+	loop          Loop
+	bootUC        *bootstrap.UseCase
+	shellUC       *posix_shell_steps.UseCase
+	log           output.Logger
+	cfg           Config
+	now           func() time.Time
+}
+
+var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
+
+// NewUseCase wires every collaborator. All ports are required.
+// log may be nil (falls back to slog.Default).
+func NewUseCase(
+	runtime output.ContainerRuntime,
+	vcs output.VCSProviderRegistry,
+	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
+	links output.VCSRepositoryLinkRepository,
+	installations output.VCSInstallationRepository,
+	imageBuilds output.RepoImageBuildRepository,
+	naokifileRes *resolvenaokifile.UseCase,
+	naokifilePars output.NaokifileParser,
+	envResolver *resolveenv.UseCase,
+	projectEnvs output.ProjectEnvRepository,
+	executions output.TicketExecutionRepository,
+	loop Loop,
+	cfg Config,
+) *UseCase {
+	return &UseCase{
+		runtime:       runtime,
+		vcs:           vcs,
+		tickets:       tickets,
+		trackers:      trackers,
+		links:         links,
+		installations: installations,
+		imageBuilds:   imageBuilds,
+		naokifileRes:  naokifileRes,
+		naokifilePars: naokifilePars,
+		envResolver:   envResolver,
+		projectEnvs:   projectEnvs,
+		executions:    executions,
+		loop:          loop,
+		bootUC:        bootstrap.NewUseCase(runtime),
+		shellUC:       posix_shell_steps.NewUseCase(runtime),
+		log:           output.Discard,
+		cfg:           cfg.withDefaults(),
+		now:           time.Now,
+	}
+}
+
+// WithLogger sets the logger used for structured output. Returns the receiver for chaining.
+func (u *UseCase) WithLogger(l output.Logger) *UseCase {
+	if l != nil {
+		u.log = l
+	}
+	return u
+}
+
+// resolved is the in-memory bundle the execute loop carries between
+// helpers; keeps the main Execute body readable.
+type resolved struct {
+	ticket     *ticket.Ticket
+	projectID  string
+	workspaces []workspaceEnv
+}
+
+// workspaceEnv is the per-repo bundle preflight produces — one entry
+// per project repo. The runtime brings up one container per workspace
+// and the agent acts on any of them via the `workspace` tool argument.
+type workspaceEnv struct {
+	repo            vcs.Repository
+	owner           string
+	name            string
+	shortName       string // owner-less repo name, used as the workspace key
+	branch          string
+	provider        output.VCSProvider
+	installationRID string
+	build           *repoimagebuild.Build
+	naoki           naokifile.Naokifile
+	env             resolveenv.Response
+}
+
+// Execute drives the pre-loop phase end-to-end.
+//
+// Errors after pre-flight return a Result with a terminal-status
+// Attempt and a nil error so the worker handler hands the row to apply
+// for persistence; only infra failures during pre-flight (DB lookups,
+// NAOKIFILE parse) propagate as Go errors and let the pool decide
+// retry vs Failed.
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
+	if cmd.JobID == "" {
+		return Result{}, errors.New("processexecution: JobID is required")
+	}
+	if cmd.TicketID == "" {
+		return Result{}, errors.New("processexecution: TicketID is required")
+	}
+
+	r, gateErr, err := u.preflight(ctx, cmd)
+	if err != nil {
+		return Result{}, err
+	}
+	if gateErr != nil {
+		tracing.LoggerFromContext(ctx, u.log).Log(domainlog.NewWarn("execution preflight gate failed",
+			domainlog.Fields("job_id", cmd.JobID, "ticket_id", cmd.TicketID, "reason", gateErr.Reason, "note", gateErr.Note)))
+		return u.terminalGate(ctx, cmd, r, gateErr)
+	}
+
+	// Insert RUNNING row before any side effects so a crash is
+	// recoverable by the reaper.
+	att, err := u.openAttempt(ctx, cmd)
+	if err != nil {
+		return Result{}, err
+	}
+
+	finished, err := u.runWithContainers(ctx, cmd, r, att)
+	if err != nil {
+		return Result{}, err
+	}
+	return finished, nil
+}
+
+// preflight resolves topology + naokifile + envs and runs the gates
+// described in plan-08 step 2. Returns:
+//   - (r, nil, nil) on success;
+//   - (r, gateErr, nil) when a gate failed (terminal Failed run);
+//   - (r, nil, err) for infra failures.
+func (u *UseCase) preflight(ctx context.Context, cmd Command) (*resolved, *gateFailure, error) {
+	tk, err := u.tickets.GetByID(ctx, cmd.TicketID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("get ticket: %w", err)
+	}
+	if tk == nil {
+		return nil, nil, fmt.Errorf("ticket not found: %s", cmd.TicketID)
+	}
+	r := &resolved{ticket: tk}
+
+	tracker, err := u.trackers.GetByID(ctx, tk.TicketTrackerID)
+	if err != nil {
+		return r, nil, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return r, nil, fmt.Errorf("tracker not found: %s", tk.TicketTrackerID)
+	}
+	r.projectID = tracker.ProjectID
+
+	repoLinks, err := u.links.ListByProjectWithRepo(ctx, r.projectID)
+	if err != nil {
+		return r, nil, fmt.Errorf("list repo links: %w", err)
+	}
+	if len(repoLinks) == 0 {
+		return r, nil, errors.New("project has no linked repositories")
+	}
+
+	envOverrides, err := u.collectProjectEnvs(ctx, r.projectID)
+	if err != nil {
+		return r, nil, fmt.Errorf("project envs: %w", err)
+	}
+
+	r.workspaces = make([]workspaceEnv, 0, len(repoLinks))
+	for _, row := range repoLinks {
+		link, repo := row.Link, row.Repository
+		owner, name, err := splitFullName(repo.FullName)
+		if err != nil {
+			return r, nil, fmt.Errorf("link %s: %w", link.ID, err)
+		}
+		ws := workspaceEnv{
+			repo:      repo,
+			owner:     owner,
+			name:      name,
+			shortName: name,
+		}
+		ws.branch = link.DefaultBranch
+		if ws.branch == "" {
+			ws.branch = "main"
+		}
+
+		inst, err := u.installations.GetByID(ctx, repo.InstallationID)
+		if err != nil {
+			return r, nil, fmt.Errorf("get installation %s: %w", repo.InstallationID, err)
+		}
+		if inst == nil {
+			return r, nil, fmt.Errorf("installation %s not found", repo.InstallationID)
+		}
+		provider, err := u.vcs.ForInstallation(ctx, inst.InstallationRID)
+		if err != nil {
+			return r, nil, fmt.Errorf("vcs provider: %w", err)
+		}
+		ws.provider = provider
+		ws.installationRID = inst.InstallationRID
+
+		// Gate 1 (per-repo): SUCCEEDED repo image.
+		build, err := u.imageBuilds.GetLatest(ctx, repo.ID)
+		if err != nil {
+			return r, nil, fmt.Errorf("repo image lookup %s: %w", repo.FullName, err)
+		}
+		if build == nil || build.Status != repoimagebuild.StatusSucceeded || build.Digest == "" {
+			return r, &gateFailure{
+				Reason: ticketexecution.StoppedReasonNoRepoImage,
+				Note:   fmt.Sprintf("no succeeded repo image build for %s", repo.FullName),
+			}, nil
+		}
+		ws.build = build
+
+		// Resolve NAOKIFILE (committed > virtual) per repo.
+		nfBytes, err := u.naokifileRes.Execute(ctx, resolvenaokifile.Command{RepoID: repo.ID})
+		if err != nil {
+			return r, &gateFailure{
+				Reason: ticketexecution.StoppedReasonSetupFailed,
+				Note:   fmt.Sprintf("resolve naokifile for %s: %v", repo.FullName, err),
+			}, nil
+		}
+		parsed, err := u.naokifilePars.Parse(ctx, nfBytes.Content)
+		if err != nil {
+			return r, &gateFailure{
+				Reason: ticketexecution.StoppedReasonSetupFailed,
+				Note:   fmt.Sprintf("parse naokifile for %s: %v", repo.FullName, err),
+			}, nil
+		}
+		ws.naoki = parsed.Naokifile
+
+		// Gate 2 (per-repo): envs + secrets resolve.
+		envRes, err := u.envResolver.Execute(ctx, resolveenv.Command{
+			ProjectID:       r.projectID,
+			Image:           ws.naoki.Image,
+			Runtime:         ws.naoki.Workflows.Runtime,
+			PerJobOverrides: envOverrides,
+		})
+		if err != nil {
+			return r, nil, fmt.Errorf("resolve runtime env for %s: %w", repo.FullName, err)
+		}
+		if len(envRes.UnresolvedRefs) > 0 || len(envRes.UnboundEnvVars) > 0 {
+			return r, &gateFailure{
+				Reason: ticketexecution.StoppedReasonSetupFailed,
+				Note: fmt.Sprintf("awaiting_configuration for %s: missing_secrets=%v unbound_envs=%v",
+					repo.FullName, envRes.UnresolvedRefs, envRes.UnboundEnvVars),
+			}, nil
+		}
+		ws.env = envRes
+
+		r.workspaces = append(r.workspaces, ws)
+	}
+
+	return r, nil, nil
+}
+
+// collectProjectEnvs flattens the project_envs table into the per-job
+// overrides scope. The vault is consumed by the env resolver itself —
+// here we only need cleartext non-secret envs.
+func (u *UseCase) collectProjectEnvs(ctx context.Context, projectID string) (map[string]string, error) {
+	envs, err := u.projectEnvs.ListByProject(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(envs))
+	for _, e := range envs {
+		out[e.Name] = e.Value
+	}
+	return out, nil
+}
+
+// gateFailure carries a pre-flight gate verdict for terminal-fail handling.
+type gateFailure struct {
+	Reason ticketexecution.StoppedReason
+	Note   string
+}
+
+// terminalGate writes a terminal Failed row + returns the Result that
+// apply will persist. Used for pre-flight gate failures only.
+func (u *UseCase) terminalGate(ctx context.Context, cmd Command, r *resolved, g *gateFailure) (Result, error) {
+	startedAt := u.now()
+	completedAt := startedAt
+	att := ticketexecution.Attempt{
+		TicketID:  cmd.TicketID,
+		JobID:     cmd.JobID,
+		Status:    ticketexecution.StatusRunning,
+		StartedAt: startedAt,
+	}
+	id, err := u.executions.Create(ctx, att)
+	if err != nil {
+		return Result{}, fmt.Errorf("create execution row: %w", err)
+	}
+	att.ID = id
+	att.Status = ticketexecution.StatusFailed
+	att.StoppedReason = g.Reason
+	att.CompletedAt = &completedAt
+
+	var purpose ticket.Purpose = ticket.PurposeImplementation
+	if r != nil && r.ticket != nil {
+		purpose = r.ticket.Purpose
+	}
+	return Result{
+		JobID:         cmd.JobID,
+		Attempt:       att,
+		FinalMessage:  g.Note,
+		TicketPurpose: purpose,
+	}, nil
+}
+
+// openAttempt inserts the RUNNING row.
+func (u *UseCase) openAttempt(ctx context.Context, cmd Command) (ticketexecution.Attempt, error) {
+	att := ticketexecution.Attempt{
+		TicketID:  cmd.TicketID,
+		JobID:     cmd.JobID,
+		Status:    ticketexecution.StatusRunning,
+		StartedAt: u.now(),
+	}
+	id, err := u.executions.Create(ctx, att)
+	if err != nil {
+		return att, fmt.Errorf("create execution row: %w", err)
+	}
+	att.ID = id
+	return att, nil
+}
+
+func (u *UseCase) branchName(ticketID string) string {
+	// v1 has no count API; the branch name is human-aiding only and the
+	// JobID suffix guarantees uniqueness under retries.
+	return fmt.Sprintf("naoki/exec/%s/1", ticketID)
+}
+
+// workspaceSession bundles a bootstrapped container with the
+// workspaceEnv it was started for. The session must be Close()'d.
+type workspaceSession struct {
+	env         workspaceEnv
+	session     *bootstrap.Session
+	containerID string
+	branchName  string
+	baseSHA     string
+}
+
+// runWithContainers brings up one container per workspace, runs the
+// agentic loop across all of them, then captures + pushes per workspace.
+// Bootstrap or setup failure on any workspace fails the whole attempt;
+// per-workspace push failures only downgrade that workspace's outcome.
+func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolved,
+	att ticketexecution.Attempt,
+) (Result, error) {
+	purpose := r.ticket.Purpose
+	branchName := u.branchName(cmd.TicketID)
+
+	sessions, err := u.bootstrapWorkspaces(ctx, cmd, r, att, branchName)
+	if err != nil {
+		return u.failAttempt(att, ticketexecution.StoppedReasonSetupFailed,
+			err.Error(), purpose, nil)
+	}
+	defer func() {
+		for _, s := range sessions {
+			_ = s.session.Close()
+		}
+	}()
+
+	bindings := make([]tools.WorkspaceBinding, 0, len(sessions))
+	descriptors := make([]WorkspaceDescriptor, 0, len(sessions))
+	for _, s := range sessions {
+		bindings = append(bindings, tools.WorkspaceBinding{
+			Name:        s.env.shortName,
+			ContainerID: s.containerID,
+		})
+		descriptors = append(descriptors, WorkspaceDescriptor{
+			Name:          s.env.shortName,
+			FullName:      s.env.repo.FullName,
+			DefaultBranch: s.env.branch,
+			Workflows:     workflowNames(s.env.naoki),
+		})
+	}
+
+	disp := tools.NewDispatcher(u.runtime, bindings)
+	loopRes, err := u.loop.Run(ctx, LoopInput{
+		Dispatcher: disp,
+		Workspaces: descriptors,
+		Ticket:     r.ticket,
+	})
+	if err != nil {
+		outcomes := outcomesAtBase(att.ID, sessions, branchName)
+		return u.failAttempt(att, ticketexecution.StoppedReasonProviderError,
+			fmt.Sprintf("loop: %v", err), purpose, outcomes)
+	}
+
+	completedAt := u.now()
+	att.Status = statusForReason(loopRes.StoppedReason)
+	att.IterationCount = loopRes.IterationCount
+	att.TokensUsed = loopRes.TokensUsed
+	att.CostUSD = loopRes.CostUSD
+	att.StoppedReason = loopRes.StoppedReason
+	att.CompletedAt = &completedAt
+
+	outcomes := make([]ticketexecution.WorkspaceOutcome, 0, len(sessions))
+	finalMessage := loopRes.FinalMessage
+	for _, s := range sessions {
+		diff, headSHA := u.captureDiff(ctx, s.containerID, s.baseSHA)
+		o := ticketexecution.WorkspaceOutcome{
+			AttemptID:    att.ID,
+			RepositoryID: s.env.repo.ID,
+			BranchName:   s.branchName,
+			BaseSHA:      s.baseSHA,
+			HeadSHA:      headSHA,
+			Diff:         diff,
+		}
+		if o.HeadSHA == "" {
+			o.HeadSHA = s.baseSHA
+		}
+
+		// Per-workspace dirty-tree warning on a SUCCEEDED IMPLEMENTATION
+		// attempt: changes left uncommitted will not ship.
+		if att.Status == ticketexecution.StatusSucceeded &&
+			purpose != ticket.PurposeInvestigation {
+			if dirty, sample := u.workspaceDirtySample(ctx, s.containerID); dirty {
+				u.log.Log(domainlog.NewWarn("execution succeeded with uncommitted workspace changes",
+					domainlog.Fields("job_id", att.JobID, "ticket_id", att.TicketID,
+						"workspace", s.env.shortName, "head_sha", o.HeadSHA, "base_sha", o.BaseSHA, "sample", sample)))
+				warning := fmt.Sprintf("WARNING [%s]: agent called done with uncommitted changes; these will not ship.\n%s",
+					s.env.shortName, sample)
+				if strings.TrimSpace(finalMessage) == "" {
+					finalMessage = warning
+				} else {
+					finalMessage = finalMessage + "\n\n" + warning
+				}
+			}
+		}
+
+		// Push per workspace. A push failure on one workspace doesn't
+		// stop the others — record the failure in the FinalMessage and
+		// leave that outcome's pr_number unset (publish will skip it).
+		if att.Status == ticketexecution.StatusSucceeded && o.HasDelta() {
+			if perr := u.pushBranch(ctx, s.containerID, s.branchName); perr != nil {
+				u.log.Log(domainlog.NewWarn("execution push failed",
+					domainlog.Fields("workspace", s.env.shortName, "branch", s.branchName, "err", perr)))
+				note := fmt.Sprintf("push failed for %s: %v", s.env.shortName, perr)
+				if strings.TrimSpace(finalMessage) == "" {
+					finalMessage = note
+				} else {
+					finalMessage = finalMessage + "\n\n" + note
+				}
+				// Drop the head SHA so publish does not open a PR for
+				// a branch that does not exist on the remote.
+				o.HeadSHA = o.BaseSHA
+			}
+		}
+
+		outcomes = append(outcomes, o)
+	}
+
+	routes := make([]WorkspacePublishRoute, 0, len(sessions))
+	for _, s := range sessions {
+		routes = append(routes, WorkspacePublishRoute{
+			RepoKey:        s.env.owner + "/" + s.env.name,
+			BaseBranch:     s.env.branch,
+			InstallationID: s.env.installationRID,
+		})
+	}
+	return Result{
+		JobID:         cmd.JobID,
+		Attempt:       att,
+		Outcomes:      outcomes,
+		PublishRoutes: routes,
+		FinalMessage:  finalMessage,
+		TicketPurpose: purpose,
+	}, nil
+}
+
+// bootstrapWorkspaces brings up one container per workspaceEnv in parallel.
+// On any failure all successfully-opened sessions are closed and the first
+// error is returned with a workspace-prefixed message.
+func (u *UseCase) bootstrapWorkspaces(ctx context.Context, cmd Command, r *resolved,
+	att ticketexecution.Attempt, branchName string,
+) ([]*workspaceSession, error) {
+	type result struct {
+		sess *workspaceSession
+		err  error
+	}
+
+	results := make([]result, len(r.workspaces))
+	var wg sync.WaitGroup
+	for i, env := range r.workspaces {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sess, err := u.bootstrapOne(ctx, cmd, env, branchName)
+			results[i] = result{sess: sess, err: err}
+		}()
+	}
+	wg.Wait()
+
+	var firstErr error
+	opened := make([]*workspaceSession, 0, len(r.workspaces))
+	for _, res := range results {
+		if res.sess != nil {
+			opened = append(opened, res.sess)
+		}
+		if res.err != nil && firstErr == nil {
+			firstErr = res.err
+		}
+	}
+	if firstErr != nil {
+		for _, s := range opened {
+			_ = s.session.Close()
+		}
+		return nil, firstErr
+	}
+	_ = att
+	return opened, nil
+}
+
+// bootstrapOne starts the container for a single workspace, clones the repo,
+// creates (or checks out from remote) the feature branch, reads the base SHA,
+// and runs SETUP if the naokifile declares one. On any failure the session is
+// closed before the error is returned.
+func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEnv, branchName string) (*workspaceSession, error) {
+	repoKey := env.owner + "/" + env.name
+
+	cloneURL, err := env.provider.InstallationCloneURL(ctx, env.owner, env.name)
+	if err != nil {
+		return nil, fmt.Errorf("%s: mint clone url: %w", repoKey, err)
+	}
+
+	containerEnv := make(map[string]string, len(env.env.EnvValues)+len(env.env.SecretValues))
+	maps.Copy(containerEnv, env.env.EnvValues)
+	maps.Copy(containerEnv, env.env.SecretValues)
+
+	bootOut, err := u.bootUC.Execute(ctx, bootstrap.Command{
+		Image:    u.imageRef(env.build.Digest),
+		ReadOnly: false,
+		Env:      containerEnv,
+		ResourceLimits: output.ResourceLimits{
+			CPUCores:      u.cfg.CPUCores,
+			MemoryBytes:   u.cfg.MemoryBytes,
+			DiskSizeBytes: u.cfg.DiskSizeBytes,
+		},
+		NetworkMode: output.NetworkBridge,
+		JobID:       cmd.JobID,
+		Labels: map[string]string{
+			"naoki.job_id":    cmd.JobID,
+			"naoki.repo_key":  repoKey,
+			"naoki.workspace": env.shortName,
+			"naoki.phase":     "execution",
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: workspace bootstrap: %w", repoKey, err)
+	}
+	sess := bootOut.Session
+	containerID := sess.ContainerID()
+
+	cloneRes, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "clone", "--depth=1", "--branch", env.branch, cloneURL, "/workspace"},
+		"/")
+	if err != nil {
+		_ = sess.Close()
+		return nil, fmt.Errorf("%s: clone: %w", repoKey, err)
+	}
+	if cloneRes.ExitCode != 0 {
+		_ = sess.Close()
+		return nil, fmt.Errorf("%s: clone exit %d: %s", repoKey, cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
+	}
+
+	if err := u.checkoutBranch(ctx, containerID, repoKey, branchName); err != nil {
+		_ = sess.Close()
+		return nil, err
+	}
+
+	baseSHA, err := u.headSHA(ctx, containerID)
+	if err != nil {
+		_ = sess.Close()
+		return nil, fmt.Errorf("%s: read base sha: %w", repoKey, err)
+	}
+
+	if setup, ok := env.naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
+		setupCtx, cancel := context.WithTimeout(ctx, u.cfg.SetupTimeout)
+		stepOut, setupErr := u.shellUC.Execute(setupCtx, posix_shell_steps.Command{
+			ContainerID:  containerID,
+			WorkingDir:   sess.ExecWorkingDir(),
+			Steps:        setup.Steps,
+			Logger:       tracing.LoggerFromContext(ctx, u.log),
+			SecretValues: env.env.SecretValues,
+			EnvValues:    env.env.EnvValues,
+		})
+		cancel()
+		if setupErr != nil {
+			_ = sess.Close()
+			return nil, fmt.Errorf("%s: setup: %w", repoKey, setupErr)
+		}
+		if stepOut.ExitCode != 0 {
+			_ = sess.Close()
+			return nil, fmt.Errorf("%s: setup exit %d: %s", repoKey, stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
+		}
+	}
+
+	return &workspaceSession{
+		env:         env,
+		session:     sess,
+		containerID: containerID,
+		branchName:  branchName,
+		baseSHA:     baseSHA,
+	}, nil
+}
+
+// checkoutBranch tries `git checkout -b branchName`. If that fails (non-zero
+// exit), the branch likely exists on the remote from a prior aborted attempt;
+// we fetch it with --depth=1 and check out from FETCH_HEAD.
+func (u *UseCase) checkoutBranch(ctx context.Context, containerID, repoKey, branchName string) error {
+	coRes, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "checkout", "-b", branchName},
+		tools.WorkspacePath)
+	if err != nil {
+		return fmt.Errorf("%s: checkout %s: %w", repoKey, branchName, err)
+	}
+	if coRes.ExitCode == 0 {
+		return nil
+	}
+
+	// Branch exists on the remote; fetch the tip and check out from FETCH_HEAD.
+	fetchRes, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "fetch", "--depth=1", "origin", branchName},
+		tools.WorkspacePath)
+	if err != nil {
+		return fmt.Errorf("%s: fetch %s: %w", repoKey, branchName, err)
+	}
+	if fetchRes.ExitCode != 0 {
+		// Fetch also failed: surface the original checkout error.
+		return fmt.Errorf("%s: checkout %s exit %d: %s",
+			repoKey, branchName, coRes.ExitCode, strings.TrimSpace(coRes.Stderr))
+	}
+
+	co2, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "checkout", "-b", branchName, "FETCH_HEAD"},
+		tools.WorkspacePath)
+	if err != nil {
+		return fmt.Errorf("%s: checkout from FETCH_HEAD: %w", repoKey, err)
+	}
+	if co2.ExitCode != 0 {
+		return fmt.Errorf("%s: checkout from FETCH_HEAD exit %d: %s",
+			repoKey, co2.ExitCode, strings.TrimSpace(co2.Stderr))
+	}
+	return nil
+}
+
+// outcomesAtBase produces a no-delta WorkspaceOutcome per session — used
+// when the loop fails before capture so the apply step still records
+// rows pinning the base SHA per workspace.
+func outcomesAtBase(attemptID string, sessions []*workspaceSession, branchName string) []ticketexecution.WorkspaceOutcome {
+	out := make([]ticketexecution.WorkspaceOutcome, 0, len(sessions))
+	for _, s := range sessions {
+		out = append(out, ticketexecution.WorkspaceOutcome{
+			AttemptID:    attemptID,
+			RepositoryID: s.env.repo.ID,
+			BranchName:   branchName,
+			BaseSHA:      s.baseSHA,
+			HeadSHA:      s.baseSHA,
+		})
+	}
+	return out
+}
+
+// workflowNames returns the keys of the naokifile's Workflows.Scripts
+// in declaration order, used by the prompt builder's catalog.
+func workflowNames(nf naokifile.Naokifile) []string {
+	names := make([]string, 0, len(nf.Workflows.Scripts))
+	for name := range nf.Workflows.Scripts {
+		names = append(names, name)
+	}
+	return names
+}
+
+// workspaceDirtySample reports whether `git status --porcelain` produces
+// any output and returns the (possibly trimmed) output for inclusion in
+// logs / worklog notes. Errors are swallowed: this is a smell-detector,
+// not a precondition.
+func (u *UseCase) workspaceDirtySample(ctx context.Context, containerID string) (bool, string) {
+	res, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "status", "--porcelain"}, tools.WorkspacePath)
+	if err != nil || res.ExitCode != 0 {
+		return false, ""
+	}
+	out := strings.TrimSpace(res.Stdout)
+	if out == "" {
+		return false, ""
+	}
+	const cap = 2048
+	if len(out) > cap {
+		out = out[:cap] + "\n... (truncated)"
+	}
+	return true, out
+}
+
+// pushBranch pushes the working branch to origin from inside the
+// container. The container's mounted workspace was cloned with an
+// installation-token credential URL; reuse that config rather than
+// minting a fresh token here.
+func (u *UseCase) pushBranch(ctx context.Context, containerID, branch string) error {
+	res, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "push", "--set-upstream", "origin", branch},
+		tools.WorkspacePath)
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("git push exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
+}
+
+// failAttempt is the terminal-state helper for post-RUNNING failures.
+func (u *UseCase) failAttempt(att ticketexecution.Attempt,
+	reason ticketexecution.StoppedReason, note string, purpose ticket.Purpose,
+	outcomes []ticketexecution.WorkspaceOutcome,
+) (Result, error) {
+	completedAt := u.now()
+	att.Status = ticketexecution.StatusFailed
+	att.StoppedReason = reason
+	att.CompletedAt = &completedAt
+	u.log.Log(domainlog.NewWarn("execution attempt failed post-RUNNING",
+		domainlog.Fields("job_id", att.JobID, "ticket_id", att.TicketID, "reason", reason, "note", note)))
+	return Result{
+		JobID:         att.JobID,
+		Attempt:       att,
+		Outcomes:      outcomes,
+		FinalMessage:  note,
+		TicketPurpose: purpose,
+	}, nil
+}
+
+// captureDiff stages everything and emits a unified diff against
+// baseSHA, plus the resulting HEAD SHA. Errors here are swallowed:
+// missing diff bytes are not worth failing an otherwise-completed run.
+func (u *UseCase) captureDiff(ctx context.Context, containerID, baseSHA string) (diff, headSHA string) {
+	_, _ = u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "add", "-A"}, tools.WorkspacePath)
+	res, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "diff", "--staged", baseSHA}, tools.WorkspacePath)
+	if err == nil && res.ExitCode == 0 {
+		diff = res.Stdout
+	}
+	headRes, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "rev-parse", "HEAD"}, tools.WorkspacePath)
+	if err == nil && headRes.ExitCode == 0 {
+		headSHA = strings.TrimSpace(headRes.Stdout)
+	}
+	return diff, headSHA
+}
+
+// headSHA reads the current HEAD SHA inside the running container.
+func (u *UseCase) headSHA(ctx context.Context, containerID string) (string, error) {
+	res, err := u.runtime.Exec(ctx, containerID,
+		[]string{"git", "-C", tools.WorkspacePath, "rev-parse", "HEAD"}, tools.WorkspacePath)
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		return "", fmt.Errorf("rev-parse exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return strings.TrimSpace(res.Stdout), nil
+}
+
+// statusForReason maps loop stop reasons to the terminal Status field.
+func statusForReason(r ticketexecution.StoppedReason) ticketexecution.Status {
+	switch r {
+	case ticketexecution.StoppedReasonDone:
+		return ticketexecution.StatusSucceeded
+	case ticketexecution.StoppedReasonGaveUp:
+		return ticketexecution.StatusGaveUp
+	case ticketexecution.StoppedReasonCancelled:
+		return ticketexecution.StatusAborted
+	default:
+		return ticketexecution.StatusFailed
+	}
+}
+
+func splitFullName(full string) (owner, name string, err error) {
+	parts := strings.SplitN(full, "/", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", fmt.Errorf("invalid full name %q (want owner/name)", full)
+	}
+	return parts[0], parts[1], nil
+}
+
+func sanitizeRepoKey(k string) string { return strings.ReplaceAll(k, "/", "__") }
+
+// imageRef qualifies a raw digest with the configured registry host +
+// repo path so the docker daemon can pull it. Falls through to the raw
+// value when the host/repo are unset (ECS builder, where the digest
+// already names a registry).
+func (u *UseCase) imageRef(digest string) string {
+	if u.cfg.ImageRefHost == "" || u.cfg.ImageRefRepo == "" {
+		return digest
+	}
+	return u.cfg.ImageRefHost + "/" + u.cfg.ImageRefRepo + "@" + digest
+}

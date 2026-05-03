@@ -6,9 +6,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// ---------------------------------------------------------------------------
 // Constructor
-// ---------------------------------------------------------------------------
 
 func TestNewTicket(t *testing.T) {
 	t.Run("valid", func(t *testing.T) {
@@ -52,9 +50,7 @@ func TestNewTicket(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
 // TransitionTo
-// ---------------------------------------------------------------------------
 
 func TestTicket_TransitionTo(t *testing.T) {
 	t.Run("valid transition", func(t *testing.T) {

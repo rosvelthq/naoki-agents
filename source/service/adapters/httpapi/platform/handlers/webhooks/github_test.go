@@ -36,7 +36,7 @@ func newHandler(installRepo *testutil.MockVCSInstallationRepository) *webhooks.H
 		pullrequestreviewevent.NewUseCase(),
 		pullrequestreviewcommentevent.NewUseCase(),
 		issuecommentevent.NewUseCase(),
-		pushevent.NewUseCase(nil),
+		pushevent.NewUseCase(nil, nil, nil, nil),
 	)
 }
 
@@ -62,9 +62,7 @@ func sendEvent(t *testing.T, h *webhooks.Handler, eventType string, payload any)
 	return rec
 }
 
-// ---------------------------------------------------------------------------
 // Signature gating
-// ---------------------------------------------------------------------------
 
 func TestGitHub_InvalidSignature(t *testing.T) {
 	h := newHandler(defaultRepo())
@@ -91,9 +89,7 @@ func TestGitHub_MissingSignature(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // installation event
-// ---------------------------------------------------------------------------
 
 func installationPayload(action string) map[string]any {
 	return map[string]any{
@@ -161,9 +157,7 @@ func TestGitHub_InstallationSuspend(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // installation_repositories: acked, no DB writes
-// ---------------------------------------------------------------------------
 
 func TestGitHub_InstallationRepositories_AckedNoUpsert(t *testing.T) {
 	repo := defaultRepo()
@@ -189,9 +183,7 @@ func TestGitHub_InstallationRepositories_AckedNoUpsert(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Unknown / nil
-// ---------------------------------------------------------------------------
 
 func TestGitHub_UnknownEventReturns200(t *testing.T) {
 	h := newHandler(defaultRepo())
@@ -209,13 +201,11 @@ func TestGitHub_NilUseCase_NoOp(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Additional event types (plan 03)
 //
 // The use cases are no-ops today (owning tickets fill in the business logic),
 // so these tests verify the dispatch layer itself: valid payloads parse,
 // signature gating still applies, and missing-signature payloads are rejected.
-// ---------------------------------------------------------------------------
 
 func pullRequestPayload(action string) map[string]any {
 	return map[string]any{
@@ -324,9 +314,7 @@ func TestGitHub_PullRequest_InvalidSignatureStill401(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Idempotency: re-delivery converges
-// ---------------------------------------------------------------------------
 
 func TestGitHub_RedeliveryIsIdempotent(t *testing.T) {
 	repo := defaultRepo()

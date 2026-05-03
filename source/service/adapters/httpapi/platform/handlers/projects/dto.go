@@ -5,8 +5,6 @@ import (
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 )
 
-// --- Request DTOs ---
-
 type CreateProjectRequest struct {
 	Name string `json:"name"`
 }
@@ -19,8 +17,6 @@ type DirectiveRefDTO struct {
 type AddDirectivesRequest struct {
 	Directives []DirectiveRefDTO `json:"directives"`
 }
-
-// --- Response DTOs ---
 
 type CreateProjectResponse struct {
 	ID           string `json:"id"`
@@ -50,8 +46,6 @@ type GetProjectResponse struct {
 type DirectivesResponse struct {
 	Directives []DirectiveDTOOut `json:"directives"`
 }
-
-// --- Mappers ---
 
 func toGetProjectResponse(r *getproject.Response) GetProjectResponse {
 	directives := make([]DirectiveDTOOut, len(r.Directives))

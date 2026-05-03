@@ -21,9 +21,7 @@ func setup(t *testing.T) (*repo.Repository, sqlmock.Sqlmock, func()) {
 	return repo.NewRepository(pg.New(db)), mock, func() { db.Close() }
 }
 
-// ---------------------------------------------------------------------------
 // Create
-// ---------------------------------------------------------------------------
 
 func TestCreate_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
@@ -63,9 +61,7 @@ func TestCreate_DBError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // List
-// ---------------------------------------------------------------------------
 
 func TestList_WithResults(t *testing.T) {
 	r, mock, cleanup := setup(t)
@@ -123,9 +119,7 @@ func TestList_DBError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Delete
-// ---------------------------------------------------------------------------
 
 func TestDelete_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
@@ -169,9 +163,7 @@ func TestDelete_DBError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // UpsertDirectives
-// ---------------------------------------------------------------------------
 
 func TestUpsertDirectives_Insert(t *testing.T) {
 	r, mock, cleanup := setup(t)
@@ -221,9 +213,7 @@ func TestUpsertDirectives_DBError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // ListDirectives
-// ---------------------------------------------------------------------------
 
 func TestListDirectives_NoFilter(t *testing.T) {
 	r, mock, cleanup := setup(t)
@@ -297,9 +287,7 @@ func TestListDirectives_DBError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // RemoveDirective
-// ---------------------------------------------------------------------------
 
 func TestRemoveDirective_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)

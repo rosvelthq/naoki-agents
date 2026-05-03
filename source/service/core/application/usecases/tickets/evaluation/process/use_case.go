@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -17,10 +18,6 @@ import (
 // Config is the static configuration for [UseCase]. It is injected once
 // at bootstrap and shared across every Execute call.
 type Config struct {
-	// WorkspaceRoot is the host directory under which per-job, per-repo
-	// clones are created, e.g. "/var/tmp/naoki-workspaces".
-	WorkspaceRoot string
-
 	// EvalImage is the OCI reference for the evaluation container image.
 	EvalImage string
 
@@ -61,8 +58,8 @@ func (c Config) withDefaults() Config {
 // UseCase orchestrates the evaluation pipeline:
 //
 //  1. Resolve topology (project + linked repos) from the ticket.
-//  2. Spin up one sandbox per repo with the working tree mounted RO.
-//  3. Inventory each container.
+//  2. Spin up one container per repo with an ephemeral workspace.
+//  3. Ensure the VCS tool (git) is installed; clone the repo.
 //  4. Run ONE LLM call across all inventories — a single agent reasons
 //     over the whole project, not one per repo.
 //  5. Parse the structured response into per-ticket evaluations.
@@ -71,12 +68,10 @@ func (c Config) withDefaults() Config {
 // (Result{}, err) and the worker classifies it (crash → retry, tool → terminal).
 type UseCase struct {
 	runtime       output.ContainerRuntime
-	git           output.GitWorkspace
 	vcs           output.VCSProviderRegistry
 	llm           output.LLMClient
 	tickets       output.TicketRepository
 	trackers      output.TicketTrackerRepository
-	projects      output.ProjectRepository
 	links         output.VCSRepositoryLinkRepository
 	installations output.VCSInstallationRepository
 	cfg           Config
@@ -88,24 +83,20 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 // NewUseCase constructs a UseCase. All ports are required.
 func NewUseCase(
 	runtime output.ContainerRuntime,
-	git output.GitWorkspace,
 	vcs output.VCSProviderRegistry,
 	llm output.LLMClient,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
-	projects output.ProjectRepository,
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
 		runtime:       runtime,
-		git:           git,
 		vcs:           vcs,
 		llm:           llm,
 		tickets:       tickets,
 		trackers:      trackers,
-		projects:      projects,
 		links:         links,
 		installations: installations,
 		cfg:           cfg.withDefaults(),
@@ -115,9 +106,6 @@ func NewUseCase(
 
 // Execute is the entry point. See type doc for the pipeline.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
-	if u.cfg.WorkspaceRoot == "" {
-		return Result{}, errors.New("processevaluation: WorkspaceRoot is not configured")
-	}
 	if cmd.JobID == "" {
 		return Result{}, errors.New("processevaluation: JobID is required")
 	}
@@ -136,14 +124,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, fmt.Errorf("ticket not found: %s", cmd.TicketIDs[0])
 	}
 
-	topo, err := resolveTopology(ctx, primary, u.trackers, u.projects, u.links, u.installations)
+	topo, err := resolveTopology(ctx, primary, u.trackers, u.links, u.installations)
 	if err != nil {
 		return Result{}, err
 	}
-
-	// Per-job workspace dir: cleaned up unconditionally on return.
-	jobDir := filepath.Join(u.cfg.WorkspaceRoot, cmd.JobID)
-	defer func() { _ = os.RemoveAll(jobDir) }()
 
 	inventories, cleanup, err := u.prepareSandboxes(ctx, cmd.JobID, topo.Repos)
 	defer cleanup()
@@ -174,25 +158,22 @@ type repoInventory struct {
 	Inventory string
 }
 
-// prepareSandboxes clones every repo, opens a container per repo, runs
-// the inventory script inside, and returns the gathered inventories. The
-// returned cleanup func always wipes containers and workspaces — call it
-// via defer regardless of error.
+// prepareSandboxes starts one container per repo, ensures git is installed
+// (NAOKIFILE_EVALUATION pattern: Install Git → Clone the repository), clones
+// the repo, runs the inventory script, and returns the gathered inventories.
+// The returned cleanup func always stops and removes containers — call via defer.
 func (u *UseCase) prepareSandboxes(ctx context.Context, jobID string, repos []ResolvedRepo) (
 	[]repoInventory, func(), error,
 ) {
 	var (
-		invs        []repoInventory
-		containerIDs []string
-		dirs         []string
+		invs         []repoInventory
+		openSessions []*bootstrap.Session
 	)
+	wsBoot := bootstrap.NewUseCase(u.runtime)
+	wsRun := posix_shell_steps.NewUseCase(u.runtime)
 	cleanup := func() {
-		for _, id := range containerIDs {
-			_ = u.runtime.Stop(context.Background(), id, 5*time.Second)
-			_ = u.runtime.Remove(context.Background(), id)
-		}
-		for _, d := range dirs {
-			_ = os.RemoveAll(d)
+		for _, s := range openSessions {
+			_ = s.Close()
 		}
 	}
 
@@ -200,11 +181,7 @@ func (u *UseCase) prepareSandboxes(ctx context.Context, jobID string, repos []Re
 		if err := ctx.Err(); err != nil {
 			return nil, cleanup, err
 		}
-		workspaceDir := filepath.Join(u.cfg.WorkspaceRoot, jobID, sanitizeRepoKey(repo.Key()))
-		dirs = append(dirs, workspaceDir)
 
-		// Resolve provider + clone URL on the host. Token-bearing URL
-		// never enters the container.
 		provider, err := u.vcs.ForInstallation(ctx, repo.InstallationID)
 		if err != nil {
 			return nil, cleanup, fmt.Errorf("repo %s: resolve provider: %w", repo.Key(), err)
@@ -213,63 +190,97 @@ func (u *UseCase) prepareSandboxes(ctx context.Context, jobID string, repos []Re
 		if err != nil {
 			return nil, cleanup, fmt.Errorf("repo %s: mint clone url: %w", repo.Key(), err)
 		}
-		if err := os.MkdirAll(filepath.Dir(workspaceDir), 0o755); err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: create workspace parent: %w", repo.Key(), err)
-		}
-		if err := u.git.Clone(ctx, cloneURL, repo.DefaultBranch, workspaceDir); err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: clone: %w", repo.Key(), err)
-		}
 
-		// macOS: /var/tmp is a symlink to /private/var/tmp; Kata's bind
-		// mount refuses unresolved paths.
-		mountHostPath, err := filepath.EvalSymlinks(workspaceDir)
-		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: resolve workspace path: %w", repo.Key(), err)
-		}
-
-		cfg := output.ContainerConfig{
-			Image: u.cfg.EvalImage,
-			Mounts: []output.Mount{{
-				HostPath:      mountHostPath,
-				ContainerPath: "/workspace",
-				ReadOnly:      true,
-			}},
+		wsBootOut, err := wsBoot.Execute(ctx, bootstrap.Command{
+			Image:       u.cfg.EvalImage,
+			ReadOnly:    false,
 			Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
-			WorkingDir:  "/workspace",
-			NetworkMode: output.NetworkNone,
+			NetworkMode: output.NetworkBridge,
 			JobID:       jobID,
+			ResourceLimits: output.ResourceLimits{
+				CPUCores:      u.cfg.CPUCores,
+				MemoryBytes:   u.cfg.MemoryBytes,
+				DiskSizeBytes: u.cfg.DiskSizeBytes,
+			},
 			Labels: map[string]string{
 				"naoki.job_id":   jobID,
 				"naoki.repo_key": repo.Key(),
 				"naoki.phase":    "evaluation",
 			},
-			Resources: output.ResourceLimits{
-				CPUCores:      u.cfg.CPUCores,
-				MemoryBytes:   u.cfg.MemoryBytes,
-				DiskSizeBytes: u.cfg.DiskSizeBytes,
-			},
-		}
-		containerID, err := u.runtime.Create(ctx, cfg)
+			StopTimeout: 5 * time.Second,
+		})
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: create container: %w", repo.Key(), err)
+			return nil, cleanup, fmt.Errorf("repo %s: workspace bootstrap: %w", repo.Key(), err)
 		}
-		containerIDs = append(containerIDs, containerID)
-		if err := u.runtime.Start(ctx, containerID); err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: start container: %w", repo.Key(), err)
+		sess := wsBootOut.Session
+		openSessions = append(openSessions, sess)
+
+		// Ensure the VCS tool is present before cloning. Mirrors the
+		// NAOKIFILE_EVALUATION "Install Git" step: checks first, installs
+		// via the OS package manager only when missing.
+		if err := ensureVCSToolInstalled(ctx, u.runtime, sess.ContainerID()); err != nil {
+			return nil, cleanup, fmt.Errorf("repo %s: %w", repo.Key(), err)
 		}
 
-		out, err := u.runtime.Exec(ctx, containerID, []string{"/bin/sh", "-c", evalScript}, "/workspace")
+		// Clone inside the container. The token-bearing URL is passed only as
+		// an exec argument and is never stored in container config or labels.
+		cloneRes, err := u.runtime.Exec(ctx, sess.ContainerID(),
+			[]string{"git", "clone", "--depth=1", "--branch", repo.DefaultBranch, cloneURL, "/workspace"},
+			"/")
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: exec: %w", repo.Key(), err)
+			return nil, cleanup, fmt.Errorf("repo %s: clone exec: %w", repo.Key(), err)
 		}
-		if out.ExitCode != 0 {
+		if cloneRes.ExitCode != 0 {
+			return nil, cleanup, fmt.Errorf("repo %s: clone exit %d: %s",
+				repo.Key(), cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
+		}
+
+		stepOut, runErr := wsRun.Execute(ctx, posix_shell_steps.Command{
+			ContainerID: sess.ContainerID(),
+			WorkingDir:  sess.ExecWorkingDir(),
+			Steps:       []naokifile.Step{{Run: evalScript}},
+		})
+		if runErr != nil {
+			return nil, cleanup, fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
+		}
+		if stepOut.ExitCode != 0 {
 			return nil, cleanup, fmt.Errorf("repo %s: inventory exit %d: %s",
-				repo.Key(), out.ExitCode, strings.TrimSpace(out.Stderr))
+				repo.Key(), stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
 		}
-		invs = append(invs, repoInventory{Repo: repo, Inventory: out.Stdout})
+		invOut := stepOut.CombinedStdout
+		invs = append(invs, repoInventory{Repo: repo, Inventory: invOut})
 	}
 	return invs, cleanup, nil
 }
+
+// ensureVCSToolInstalled checks whether git is present inside the container
+// and installs it via the OS package manager when missing. Covers the major
+// Linux distributions (Alpine apk, Debian/Ubuntu apt-get, Fedora dnf, etc.).
+// Idempotent: exits immediately when git is already available.
+func ensureVCSToolInstalled(ctx context.Context, rt output.ContainerRuntime, containerID string) error {
+	res, err := rt.Exec(ctx, containerID, []string{"/bin/sh", "-c", vcsInstallScript}, "/")
+	if err != nil {
+		return fmt.Errorf("ensure vcs tool: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("ensure vcs tool exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
+}
+
+// vcsInstallScript checks for git and installs it when missing. The check
+// short-circuits immediately when git is already present so repeated calls
+// on an already-configured image are a no-op.
+const vcsInstallScript = `set -e
+if command -v git >/dev/null 2>&1; then exit 0; fi
+if command -v apk >/dev/null 2>&1; then apk add --no-cache git
+elif command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq && apt-get install -y -qq --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+elif command -v dnf >/dev/null 2>&1; then dnf install -y -q git
+elif command -v yum >/dev/null 2>&1; then yum install -y -q git
+elif command -v zypper >/dev/null 2>&1; then zypper -n install git
+elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm git
+else echo "naoki: no supported package manager (apk/apt-get/dnf/yum/zypper/pacman)" >&2; exit 1
+fi`
 
 // runAgent makes the SINGLE LLM call. The agent sees the ticket, all
 // repo inventories, and is asked for a structured per-ticket verdict.

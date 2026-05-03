@@ -21,9 +21,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// ---------------------------------------------------------------------------
 // Test key & JWT helpers
-// ---------------------------------------------------------------------------
 
 var testKey *ecdsa.PrivateKey
 
@@ -80,9 +78,7 @@ func sessionJSON() []byte {
 	return b
 }
 
-// ---------------------------------------------------------------------------
 // Server factory
-// ---------------------------------------------------------------------------
 
 func newTestServer(handler http.HandlerFunc) (*httptest.Server, *supabase.Provider) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +98,7 @@ func newTestServer(handler http.HandlerFunc) (*httptest.Server, *supabase.Provid
 	return srv, p
 }
 
-// ---------------------------------------------------------------------------
 // Signup
-// ---------------------------------------------------------------------------
 
 func TestSignup_Success(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
@@ -160,9 +154,7 @@ func TestSignup_MalformedResponse(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Login
-// ---------------------------------------------------------------------------
 
 func TestLogin_Success(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
@@ -218,9 +210,7 @@ func TestLogin_RateLimited(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // RefreshToken
-// ---------------------------------------------------------------------------
 
 func TestRefreshToken_Success(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
@@ -254,9 +244,7 @@ func TestRefreshToken_Expired(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Logout
-// ---------------------------------------------------------------------------
 
 func TestLogout_Success(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
@@ -289,9 +277,7 @@ func TestLogout_InvalidToken(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // ValidateToken
-// ---------------------------------------------------------------------------
 
 func TestValidateToken_Valid(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {})
@@ -398,9 +384,7 @@ func TestValidateToken_UnknownKid(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // readError (tested indirectly through auth methods)
-// ---------------------------------------------------------------------------
 
 func TestReadError_ErrorDescription(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {
@@ -483,9 +467,7 @@ func TestLogin_RateLimited_MapsSentinel(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // SendEmailOTP / VerifyEmailOTP
-// ---------------------------------------------------------------------------
 
 func TestSendEmailOTP_Success(t *testing.T) {
 	srv, p := newTestServer(func(w http.ResponseWriter, r *http.Request) {

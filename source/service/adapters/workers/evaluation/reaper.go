@@ -3,11 +3,9 @@ package evaluation
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"os"
-	"path/filepath"
 	"time"
 
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -21,9 +19,6 @@ const (
 
 // Config tunes the reaper loop.
 type ReaperConfig struct {
-	// WorkspaceRoot matches the [processevaluation.Config.WorkspaceRoot]
-	// the worker uses. Required; the reaper cannot guess host paths.
-	WorkspaceRoot string
 	// Interval between sweeps. Zero → DefaultInterval.
 	Interval time.Duration
 	// ReapAge is the minimum container age eligible for forced removal.
@@ -45,16 +40,15 @@ func (c ReaperConfig) withDefaults() ReaperConfig {
 type Reaper struct {
 	rt     output.ContainerRuntime
 	cfg    ReaperConfig
-	logger *slog.Logger
+	logger output.Logger
 	now    func() time.Time
 	tick   func(context.Context, time.Duration) bool
 }
 
-// NewReaper returns a Reaper. WorkspaceRoot on cfg is required; if
-// missing the reaper still runs but skips the on-disk cleanup step.
-func NewReaper(rt output.ContainerRuntime, cfg ReaperConfig, logger *slog.Logger) *Reaper {
+// NewReaper returns a Reaper backed by rt. A nil logger discards output.
+func NewReaper(rt output.ContainerRuntime, cfg ReaperConfig, logger output.Logger) *Reaper {
 	if logger == nil {
-		logger = slog.Default()
+		logger = output.Discard
 	}
 	return &Reaper{
 		rt:     rt,
@@ -68,19 +62,19 @@ func NewReaper(rt output.ContainerRuntime, cfg ReaperConfig, logger *slog.Logger
 // Run blocks until ctx is cancelled. A single goroutine is enough: sweeps
 // are idempotent and cheap, and the reaper has no per-job state.
 func (r *Reaper) Run(ctx context.Context) {
-	r.logger.Info("reaper starting", "interval", r.cfg.Interval, "reap_age", r.cfg.ReapAge)
+	r.logger.Log(domainlog.NewInfo("reaper starting",
+		domainlog.Fields("interval", r.cfg.Interval, "reap_age", r.cfg.ReapAge)))
 	for {
 		if !r.tick(ctx, r.cfg.Interval) {
 			return
 		}
 		if err := r.sweepOnce(ctx); err != nil {
-			r.logger.Error("reaper sweep failed", "err", err)
+			r.logger.Log(domainlog.NewError("reaper sweep failed", domainlog.Field("err", err)))
 		}
 	}
 }
 
-// sweepOnce does one pass of the reap cycle. Exported via the
-// lower-case name below for tests that want to drive sweeps explicitly.
+// sweepOnce does one pass of the reap cycle.
 func (r *Reaper) sweepOnce(ctx context.Context) error {
 	containers, err := r.rt.List(ctx, map[string]string{"naoki.phase": "evaluation"})
 	if err != nil {
@@ -91,21 +85,15 @@ func (r *Reaper) sweepOnce(ctx context.Context) error {
 		age := now.Sub(c.CreatedAt)
 		jobID := c.Labels["naoki.job_id"]
 		if age < r.cfg.ReapAge {
-			r.logger.Warn("evaluation container still alive after worker should have exited — watching",
-				"container_id", c.ID, "job_id", jobID, "age", age.Round(time.Second))
+			r.logger.Log(domainlog.NewWarn("evaluation container still alive after worker should have exited — watching",
+				domainlog.Fields("container_id", c.ID, "job_id", jobID, "age", age.Round(time.Second))))
 			continue
 		}
-		r.logger.Warn("reaping leaked evaluation container",
-			"container_id", c.ID, "job_id", jobID, "age", age.Round(time.Second))
+		r.logger.Log(domainlog.NewWarn("reaping leaked evaluation container",
+			domainlog.Fields("container_id", c.ID, "job_id", jobID, "age", age.Round(time.Second))))
 		if err := r.rt.Remove(ctx, c.ID); err != nil && !errors.Is(err, output.ErrContainerNotFound) {
-			r.logger.Error("remove failed", "container_id", c.ID, "err", err)
-			continue
-		}
-		if jobID != "" && r.cfg.WorkspaceRoot != "" {
-			dir := filepath.Join(r.cfg.WorkspaceRoot, jobID)
-			if err := os.RemoveAll(dir); err != nil {
-				r.logger.Error("workspace cleanup failed", "dir", dir, "err", err)
-			}
+			r.logger.Log(domainlog.NewError("remove failed",
+				domainlog.Fields("container_id", c.ID, "err", err)))
 		}
 	}
 	return nil

@@ -3,8 +3,6 @@ package evaluation
 import (
 	"context"
 	"io"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -58,13 +56,7 @@ func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadClose
 	panic("unused")
 }
 
-func TestReaper_RemovesOldContainersAndDirs(t *testing.T) {
-	dir := t.TempDir()
-	leakedDir := filepath.Join(dir, "job-old")
-	if err := os.MkdirAll(leakedDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
+func TestReaper_RemovesOldContainers(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	rt := &fakeRuntime{containers: []output.ContainerInfo{
 		{
@@ -79,7 +71,7 @@ func TestReaper_RemovesOldContainersAndDirs(t *testing.T) {
 		},
 	}}
 
-	r := NewReaper(rt, ReaperConfig{WorkspaceRoot: dir, ReapAge: 10 * time.Minute}, nil)
+	r := NewReaper(rt, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now }
 
 	if err := r.sweepOnce(context.Background()); err != nil {
@@ -88,9 +80,6 @@ func TestReaper_RemovesOldContainersAndDirs(t *testing.T) {
 	if len(rt.removed) != 1 || rt.removed[0] != "c-old" {
 		t.Errorf("expected c-old reaped, got removed=%v", rt.removed)
 	}
-	if _, err := os.Stat(leakedDir); !os.IsNotExist(err) {
-		t.Errorf("leaked workspace dir not cleaned: %v", err)
-	}
 }
 
 func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
@@ -98,7 +87,7 @@ func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
 	rt := &fakeRuntime{containers: []output.ContainerInfo{
 		{ID: "c-fresh", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: now},
 	}}
-	r := NewReaper(rt, ReaperConfig{WorkspaceRoot: t.TempDir(), ReapAge: 10 * time.Minute}, nil)
+	r := NewReaper(rt, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now.Add(time.Minute) }
 
 	if err := r.sweepOnce(context.Background()); err != nil {
@@ -115,7 +104,7 @@ func TestReaper_IgnoresNonEvaluationPhase(t *testing.T) {
 		// Some other workload using the runtime.
 		{ID: "c-other", Labels: map[string]string{"naoki.phase": "execution"}, CreatedAt: now.Add(-time.Hour)},
 	}}
-	r := NewReaper(rt, ReaperConfig{WorkspaceRoot: t.TempDir()}, nil)
+	r := NewReaper(rt, ReaperConfig{}, nil)
 	r.now = func() time.Time { return now }
 	if err := r.sweepOnce(context.Background()); err != nil {
 		t.Fatal(err)

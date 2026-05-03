@@ -2,8 +2,8 @@
 
 This runbook takes the seeded demo tenant from plan 01, plugs in a real
 GitHub repository, and walks the Evaluation flow (plans 02–05) end-to-end:
-ticket → TODO → queued job → per-repo Kata container → DeepSeek plan →
-comment on the ticket.
+ticket → TODO → queued job → per-repo container (Docker locally, ECS in
+prod) → DeepSeek plan → comment on the ticket.
 
 If anything diverges from these steps, the [plan documents](../.context/plans/)
 are the source of truth — this page is optimised for "demo today" not
@@ -13,9 +13,9 @@ are the source of truth — this page is optimised for "demo today" not
 
 ## 1. Prerequisites
 
-- **containerd + Kata** reachable on the host. On macOS dev machines this
-  means the Lima VM from `scripts/kata/` is started and `ctr -n naoki
-  version` works.
+- **Docker** reachable on the host (Docker Desktop on macOS / Windows,
+  Docker on Linux, or colima with `DOCKER_HOST` set). `docker version`
+  must succeed.
 - **Supabase stack** running locally (`supabase start`) — the service
   speaks directly to its Postgres at `127.0.0.1:54322`.
 - **A GitHub App** you control, installed on the repo you want to
@@ -54,7 +54,7 @@ GITHUB_OAUTH_REDIRECT_URL=http://localhost:5173/integrations/github/oauth-callba
 GITHUB_OAUTH_STATE_SECRET=<32-byte random>
 
 # --- Evaluation loop (required) ---
-NAOKI_CONTAINER_RUNTIME=kata
+NAOKI_CONTAINER_RUNTIME=docker
 NAOKI_WORKSPACE_ROOT=/var/tmp/naoki-workspaces
 NAOKI_JOBS_ENABLED=true
 
@@ -150,7 +150,7 @@ watch -n1 'curl -s "http://localhost:8080/v1/jobs?ticket_id=<ticketId>" \
   -H "Authorization: Bearer $TOKEN" -H "X-Organization-Id: <orgId>" | jq'
 
 # 2. The container lifecycle.
-watch -n1 'ctr -n naoki containers ls'
+watch -n1 'docker ps --filter label=naoki.job_id'
 
 # 3. The host workspace — appears then disappears after success.
 watch -n1 'ls -la /var/tmp/naoki-workspaces/ 2>/dev/null'
@@ -199,7 +199,7 @@ DELETE FROM jobs WHERE payload->'tickets' ? '<ticketId>';
 # Stop the service: Ctrl-C.
 # The worker's `defer` and the reaper clean up containers + workspaces.
 # If a previous crash left orphans:
-ctr -n naoki containers rm $(ctr -n naoki containers ls -q)
+docker ps -aq --filter label=naoki.job_id | xargs -r docker rm -f
 rm -rf /var/tmp/naoki-workspaces/*
 ```
 
@@ -235,9 +235,9 @@ yet — they are follow-up work, not bugs:
 
 | Symptom | Likely cause |
 |---|---|
-| `evaluation worker disabled: NAOKI_CONTAINER_RUNTIME is not set` | set it to `kata` or `mock`. |
+| `evaluation worker disabled: NAOKI_CONTAINER_RUNTIME is not set` | set it to `docker` or `mock`. |
 | `evaluation worker disabled: GitHub App credentials are not configured` | `GITHUB_APP_ID` or `GITHUB_PRIVATE_KEY_PATH` missing. |
 | Job stuck in `QUEUED` | No worker claiming — check the startup logs for `evaluation worker starting`. |
-| Job goes straight to `FAILED` | Check `last_error` on the jobs row — usual culprits: missing git binary in the VM, private repo without a valid installation token, DeepSeek key invalid. |
+| Job goes straight to `FAILED` | Check `last_error` on the jobs row — usual culprits: Docker daemon unreachable, private repo without a valid installation token, DeepSeek key invalid. |
 | Comment doesn't appear on the ticket | Ensure the ticket has a `SYSTEM` thread (created lazily on first publish). The raw comment is in `messages` table keyed on that thread. |
 | `deepseek: 401 ...` in logs | API key wrong or revoked. Restart the service after fixing the env. |

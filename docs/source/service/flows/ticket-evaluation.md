@@ -92,7 +92,7 @@ The handler orchestrates three use cases in order:
 - Decodes `payload.tickets`.
 - For each repository link on the project:
   - On the host, `GitWorkspace.Clone` clones the repo shallow, using a short-lived installation token.
-  - `ContainerRuntime.Run` starts a Kata VM with the cloned tree bind-mounted read-only at `/workspace` and the configured evaluation image.
+  - `ContainerRuntime.Run` starts a container with the cloned tree bind-mounted read-only at `/workspace` and the configured evaluation image.
   - The container runs an exploration script (list files, grep, etc.), stdout captured.
   - `LLMClient.Call` sends the ticket + exploration output; gets back a `{verdict, complexity, confidence, summary, reasoning}`.
   - The container and workspace are torn down unconditionally in `defer`.

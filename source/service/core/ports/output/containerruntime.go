@@ -129,11 +129,20 @@ type ContainerConfig struct {
 	JobID string
 }
 
-// Mount is a bind mount from a host path to a container path.
+// Mount describes a filesystem attachment to a container.
+//
+// When Ephemeral is false (default), the runtime creates a host bind mount
+// using HostPath as the source. When Ephemeral is true, the runtime
+// provisions container-managed ephemeral storage (anonymous volume for
+// read-write, tmpfs for read-only) and HostPath is ignored. Ephemeral
+// storage is destroyed with the container and never touches the host
+// filesystem, making it portable across Docker Desktop, bare Linux, and
+// ECS/Fargate task environments.
 type Mount struct {
 	HostPath      string
 	ContainerPath string
 	ReadOnly      bool
+	Ephemeral     bool
 }
 
 // PortMapping exposes a container port on the host. Only meaningful when
@@ -214,7 +223,7 @@ var (
 	ErrResourceExhausted = errors.New("host resources exhausted")
 
 	// ErrRuntimeUnavailable indicates the underlying runtime (containerd,
-	// Kata shim, etc.) is unreachable or unhealthy.
+	// Docker daemon, etc.) is unreachable or unhealthy.
 	ErrRuntimeUnavailable = errors.New("container runtime unavailable")
 
 	// ErrJobIDRequiredForBridge is returned by Create when [NetworkBridge]

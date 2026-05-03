@@ -67,4 +67,25 @@ type JobQueue interface {
 	// endpoint (plan 04 § Step 5) — not for work dispatch. A ticket with
 	// no matching jobs returns an empty slice, not an error.
 	ListByTicketID(ctx context.Context, ticketID string) ([]job.Job, error)
+
+	// GetByID returns the job with the given ID, or (nil, nil) when no
+	// row exists. Used by the redrive use case to validate state before
+	// requeuing.
+	GetByID(ctx context.Context, jobID string) (*job.Job, error)
+
+	// Redrive requeues a terminal FAILED row. It atomically transitions
+	// the row back to QUEUED, clears the lock columns, nulls retry_after,
+	// and appends a note. When resetAttempt is true the attempt counter
+	// is reset to 0 so the job gets a full fresh retry budget.
+	// When incrementRetryCount is true the retry_count column is
+	// incremented — the auto-redriver passes true; manual callers pass
+	// false. Returns [ErrNoJob] when no FAILED row with that ID exists.
+	Redrive(ctx context.Context, jobID string, resetAttempt bool, incrementRetryCount bool) error
+
+	// ListRedriveable returns up to limit job IDs that are eligible for
+	// auto-retry: status = FAILED, retry_after <= now(), retry_count <
+	// retry_max. Rows are claimed with FOR UPDATE SKIP LOCKED so multiple
+	// redriver instances never double-process. Returns an empty slice —
+	// not an error — when nothing is eligible.
+	ListRedriveable(ctx context.Context, limit int) ([]string, error)
 }

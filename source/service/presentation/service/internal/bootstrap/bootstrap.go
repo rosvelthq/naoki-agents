@@ -6,29 +6,52 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	hatsuloop "naokiagents/service/adapters/agenticloop/hatsu"
 	"naokiagents/service/adapters/authprovider/supabase"
-	kata "naokiagents/service/adapters/container/kata"
+	dockerruntime "naokiagents/service/adapters/container/docker"
 	containermock "naokiagents/service/adapters/container/mock"
 	shellworkspace "naokiagents/service/adapters/gitworkspace/shell"
+	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
+	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
+	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
+	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
-	tevalrepo "naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql"
+	deepseekagent "naokiagents/service/adapters/llmagent/deepseek"
 	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
 	llmmock "naokiagents/service/adapters/llmclient/mock"
-	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
+	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
+	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
+	naokifileattemptrepo "naokiagents/service/adapters/repositories/naokifileattemptrepository/postgresql"
+	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
+	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
+	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
+	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
+	tdecomprepo "naokiagents/service/adapters/repositories/ticketdecompositionrepository/postgresql"
+	tevalrepo "naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql"
+	texecrepo "naokiagents/service/adapters/repositories/ticketexecutionrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
+	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
+	pkgworkers "naokiagents/service/adapters/workers"
+	decompositionworker "naokiagents/service/adapters/workers/decomposition"
+	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	executionworker "naokiagents/service/adapters/workers/execution"
+	jobredriver "naokiagents/service/adapters/workers/jobredriver"
+	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
+	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
 	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
 	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
@@ -46,26 +69,46 @@ import (
 	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
 	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
 	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
-	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
-	"naokiagents/service/core/application/usecases/jobs/enqueue"
-	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
-	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
 	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
 	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
 	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
 	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
 	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
 	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
+	"naokiagents/service/core/application/usecases/jobs/enqueue"
+	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
+	redrivejob "naokiagents/service/core/application/usecases/jobs/redrive"
+	buildimage "naokiagents/service/core/application/usecases/naokifile/build_image"
+	resolverepofile "naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
+	smokerepoimage "naokiagents/service/core/application/usecases/naokifile/smoke_repo_image"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
+	declaredreqs "naokiagents/service/core/application/usecases/projects/declared_requirements"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
+	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
+	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
+	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
+	resolveruntime "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
+	secretsdelete "naokiagents/service/core/application/usecases/projects/secrets/delete"
+	secretslist "naokiagents/service/core/application/usecases/projects/secrets/list"
+	secretsupsert "naokiagents/service/core/application/usecases/projects/secrets/upsert"
+	enqueueeval "naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
+	evaluaterepouc "naokiagents/service/core/application/usecases/repos/evaluate"
+	proposenaokifile "naokiagents/service/core/application/usecases/repos/propose_naokifile"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
+	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
+	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
+	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
+	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	publishexecution "naokiagents/service/core/application/usecases/tickets/execution/publish"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
 	addlabel "naokiagents/service/core/application/usecases/tickets/labels/add"
 	listlabels "naokiagents/service/core/application/usecases/tickets/labels/list"
@@ -86,8 +129,6 @@ import (
 	"naokiagents/service/core/application/workers"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
-	pkgworkers "naokiagents/service/adapters/workers"
-	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -119,14 +160,14 @@ type Config struct {
 	WorkspaceRoot string
 
 	// ContainerRuntimeMode selects [output.ContainerRuntime] construction:
-	// "kata", "mock", or empty (nil runtime).
+	// "docker", "mock", or empty (nil runtime).
 	ContainerRuntimeMode string
 	// GitHubPushQueueSize is the buffer for async push webhook dispatch (when webhooks are enabled).
 	GitHubPushQueueSize int
 
 	// JobsEnabled turns on the EVALUATION worker (plan 03). Requires a
-	// configured ContainerRuntime, VCSRegistry, WorkspaceRoot, and DB —
-	// any missing prerequisite disables the worker with a warning.
+	// configured ContainerRuntime, VCSRegistry, and DB — any missing
+	// prerequisite disables the worker with a warning.
 	JobsEnabled bool
 	// EvalModel is the LLM model passed to the evaluation use case.
 	EvalModel string
@@ -138,6 +179,73 @@ type Config struct {
 	// queue (lock_key), so >1 is safe and useful across projects.
 	// Default 1.
 	EvalWorkers int
+
+	// DecompositionModel is the LLM model passed to the DECOMPOSITION
+	// use case. Empty falls back to EvalModel — same provider so
+	// pricing/quotas stay coherent across the two phases.
+	DecompositionModel string
+
+	// DecompositionWorkers is the number of goroutines dedicated to the
+	// DECOMPOSITION kind. Lock-key serialisation is per-project. Default 1.
+	DecompositionWorkers int
+
+	// ExecutionWorkers is the number of goroutines dedicated to the
+	// EXECUTION kind. Per-project lock-key serialisation applies; >1 is
+	// safe and useful across projects. Default 1.
+	ExecutionWorkers int
+
+	// ExecutionEnqueueCodeReview gates the follow-up CODE_REVIEW enqueue
+	// from execution apply. Off by default until the CODE_REVIEW worker
+	// lands. Sourced from EXECUTION_ENQUEUE_CODE_REVIEW.
+	ExecutionEnqueueCodeReview bool
+
+	// ExecutionMaxTokens caps cumulative summed Usage.TotalTokens across
+	// the agentic execution loop. Zero disables the cap
+	// (NAOKI_EXECUTION_MAX_TOKENS=0); empty env defaults to 10M tokens.
+	ExecutionMaxTokens int
+	// ExecutionMaxIterations caps LLM round-trips per attempt
+	// (NAOKI_EXECUTION_MAX_ITERATIONS, default 200).
+	ExecutionMaxIterations int
+
+	// JobRedriverEnabled turns on the scheduled auto-retry loop (P2 / option C).
+	// Default off in dev, on in prod (NAOKI_JOB_REDRIVER_ENABLED).
+	JobRedriverEnabled bool
+
+	// LogSink: comma-separated NAOKI_LOG_SINK — stdout|stderr (ANSI, JSON in msg), postgres|pg, cloudwatch (stub).
+	LogSink string
+	// LogPgTable is the Postgres log table name (NAOKI_LOGGING_PG_TABLE).
+	// Default "__logs".
+	LogPgTable string
+	// LogPgGroup analogues CloudWatch log group (NAOKI_LOGGING_PG_GROUP). Default naoki/service.
+	LogPgGroup string
+	// LogPgStream analogous log stream (NAOKI_LOGGING_PG_STREAM). Default dev.
+	LogPgStream string
+	// CloudWatchGroup is NAOKI_LOGGING_CW_GROUP. Reserved until LogSink=cloudwatch
+	// wires adapters/logging/cloudwatch in BuildLogger (today LogSink ignores these).
+	CloudWatchGroup string
+	// CloudWatchStream is NAOKI_LOGGING_CW_STREAM — same caveat as CloudWatchGroup.
+	CloudWatchStream string
+
+	// ProjectSecretsKey is the pgcrypto symmetric key used by the
+	// project_secrets vault (NAOKI_PROJECT_SECRETS_KEY). Empty disables
+	// the vault and the runtime-config endpoints that depend on it.
+	ProjectSecretsKey string
+	// ProjectSecretsKeyID identifies the current key version
+	// (NAOKI_PROJECT_SECRETS_KEY_ID, e.g. "v1"). Required when the key
+	// is set.
+	ProjectSecretsKeyID string
+
+	// OCI registry endpoint for NAOKIFILE publish/pull parity (development
+	// localhost registry or ECR). Same semantics in every environment.
+	OCIRegistry string
+	// OCIAdvertisedRegistry overrides the host embedded in ImageRef when using
+	// localregistry — see NAOKI_OCI_ADVERTISED_HOST (.env.example).
+	OCIAdvertisedRegistry string
+	// OCIRepositoryPrefix is an optional logical prefix / namespace segment.
+	OCIRepositoryPrefix string
+	// ImageBuildImpl selects the [output.ImageBuilder] wiring (ECS stub vs
+	// future localregistry). Empty defaults to ECS stub semantics.
+	ImageBuildImpl string
 }
 
 type Dependencies struct {
@@ -159,6 +267,16 @@ type Dependencies struct {
 	AddDirectives   *adddirectives.UseCase
 	ListDirectives  *listdirectives.UseCase
 	RemoveDirective *removedirectives.UseCase
+
+	// Project runtime configuration (envs + secrets backing
+	// WORKFLOWS.RUNTIME resolution at job start).
+	ListEnvs             *envslist.UseCase
+	UpsertEnv            *envsupsert.UseCase
+	DeleteEnv            *envsdelete.UseCase
+	ListSecrets          *secretslist.UseCase
+	UpsertSecret         *secretsupsert.UseCase
+	DeleteSecret         *secretsdelete.UseCase
+	DeclaredRequirements *declaredreqs.UseCase
 
 	// Tracker use cases
 	ListTrackers  *listtrackers.UseCase
@@ -219,7 +337,7 @@ type Dependencies struct {
 	VCSRegistry         output.VCSProviderRegistry
 	GitHubWebhookSecret string
 
-	// ContainerRuntime is optional — set when NAOKI_CONTAINER_RUNTIME is kata or mock.
+	// ContainerRuntime is optional — set when NAOKI_CONTAINER_RUNTIME is docker or mock.
 	ContainerRuntime output.ContainerRuntime
 	// GitHubPushInbox is the read side of the push queue; nil when webhooks are disabled.
 	GitHubPushInbox <-chan pushevent.Command
@@ -232,6 +350,9 @@ type Dependencies struct {
 	// ListJobsByTicket backs the `GET /v1/jobs?ticket_id=...` read
 	// endpoint (plan 04 § Step 5). Nil when JobQueue is nil.
 	ListJobsByTicket *listbyticket.UseCase
+	// RedriveJob is the use case for manual job redrive. Non-nil whenever
+	// the job queue is available (independent of NAOKI_JOBS_ENABLED).
+	RedriveJob *redrivejob.UseCase
 	// WorkerPool drains the job queue. Registered handlers determine
 	// which kinds it serves. Non-nil only when NAOKI_JOBS_ENABLED is set
 	// and every prerequisite is satisfied. main() is responsible for
@@ -242,6 +363,14 @@ type Dependencies struct {
 	// (plan 04 § Step 4). Non-nil whenever the worker pool is running —
 	// same prerequisites.
 	Reaper *evaluationworker.Reaper
+
+	// ExecutionReaper flips stale RUNNING ticket_executions rows to
+	// Aborted. Non-nil when the EXECUTION worker is wired.
+	ExecutionReaper *executionworker.Reaper
+
+	// JobRedriver is the auto-retry loop (P2 / option C). Non-nil when
+	// NAOKI_JOB_REDRIVER_ENABLED is set and the job queue is available.
+	JobRedriver *jobredriver.Redriver
 }
 
 func LoadConfig() Config {
@@ -268,16 +397,57 @@ func LoadConfig() Config {
 
 		// os.ExpandEnv lets the operator write ${HOME}/.naoki/workspaces in
 		// .env without needing a shell-sourced loader to expand it.
-		WorkspaceRoot: os.ExpandEnv(os.Getenv("NAOKI_WORKSPACE_ROOT")),
+		WorkspaceRoot: normalizeHostWorkspaceRoot(os.ExpandEnv(os.Getenv("NAOKI_WORKSPACE_ROOT"))),
 
 		ContainerRuntimeMode: strings.TrimSpace(strings.ToLower(os.Getenv("NAOKI_CONTAINER_RUNTIME"))),
 		GitHubPushQueueSize:  githubPushQueueSizeFromEnv(),
 
-		JobsEnabled: envBool("NAOKI_JOBS_ENABLED"),
-		EvalModel:   envOr("NAOKI_EVAL_MODEL", "claude-sonnet-4-6"),
+		JobsEnabled:        envBool("NAOKI_JOBS_ENABLED"),
+		JobRedriverEnabled: envBool("NAOKI_JOB_REDRIVER_ENABLED"),
+		EvalModel:   envOr("NAOKI_EVAL_MODEL", "deepseek-v4-pro"),
 		EvalImage:   os.Getenv("NAOKI_EVAL_IMAGE"),
-		EvalWorkers: envInt("NAOKI_EVAL_WORKERS", 1),
+		EvalWorkers: envInt("NAOKI_EVAL_WORKERS", 3),
+
+		DecompositionModel:   os.Getenv("NAOKI_DECOMPOSITION_MODEL"),
+		DecompositionWorkers: envInt("NAOKI_DECOMPOSITION_WORKERS", 1),
+
+		ExecutionWorkers:           envInt("NAOKI_EXECUTION_WORKERS", 1),
+		ExecutionEnqueueCodeReview: envBool("EXECUTION_ENQUEUE_CODE_REVIEW"),
+		ExecutionMaxTokens:         envExecutionMaxTokens(10_000_000),
+		ExecutionMaxIterations:     envInt("NAOKI_EXECUTION_MAX_ITERATIONS", 200),
+
+		LogSink:          os.Getenv("NAOKI_LOG_SINK"),
+		LogPgTable:       envOr("NAOKI_LOGGING_PG_TABLE", "__logs"),
+		LogPgGroup:       os.Getenv("NAOKI_LOGGING_PG_GROUP"),
+		LogPgStream:      os.Getenv("NAOKI_LOGGING_PG_STREAM"),
+		CloudWatchGroup:  os.Getenv("NAOKI_LOGGING_CW_GROUP"),
+		CloudWatchStream: os.Getenv("NAOKI_LOGGING_CW_STREAM"),
+
+		ProjectSecretsKey:   os.Getenv("NAOKI_PROJECT_SECRETS_KEY"),
+		ProjectSecretsKeyID: envOr("NAOKI_PROJECT_SECRETS_KEY_ID", "v1"),
+
+		OCIRegistry:           strings.TrimSpace(os.Getenv("NAOKI_OCI_REGISTRY")),
+		OCIAdvertisedRegistry: strings.TrimSpace(os.Getenv("NAOKI_OCI_ADVERTISED_HOST")),
+		OCIRepositoryPrefix:   strings.TrimSpace(os.Getenv("NAOKI_OCI_REPOSITORY_PREFIX")),
+		ImageBuildImpl:        strings.TrimSpace(strings.ToLower(os.Getenv("NAOKI_IMAGE_BUILD_IMPL"))),
 	}
+}
+
+// normalizeHostWorkspaceRoot returns an absolute, clean workspace root so
+// git clone destinations and Docker bind sources agree even when NAOKI_WORKSPACE_ROOT
+// is relative or the API process cwd differs from the invoking shell.
+func normalizeHostWorkspaceRoot(p string) string {
+	p = strings.TrimSpace(filepath.Clean(p))
+	if p == "" || p == "." {
+		return ""
+	}
+	if filepath.IsAbs(p) {
+		return p
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }
 
 // envBool reports whether key is set to a truthy value ("1", "true", "yes",
@@ -289,6 +459,68 @@ func envBool(key string) bool {
 		return true
 	}
 	return false
+}
+
+func newImageBuilder(cfg Config) (output.ImageBuilder, error) {
+	switch strings.TrimSpace(strings.ToLower(cfg.ImageBuildImpl)) {
+	case "localregistry", "docker":
+		host := normalizeOCIRegistryHost(cfg.OCIRegistry)
+		if host == "" {
+			return nil, fmt.Errorf("NAOKI_IMAGE_BUILD_IMPL=%q requires NAOKI_OCI_REGISTRY (host[:port])",
+				cfg.ImageBuildImpl)
+		}
+		advHost := normalizeOCIRegistryHost(cfg.OCIAdvertisedRegistry)
+		forcePlain := envBool("NAOKI_OCI_REGISTRY_PLAIN_HTTP")
+		plain := forcePlain || ociRegistryPlainHTTP(host, false) || ociRegistryPlainHTTP(advHost, false)
+		b, err := imagebuilderlocal.New(imagebuilderlocal.Config{
+			RegistryHost:     host,
+			AdvertisedHost:   advHost,
+			RepositoryPrefix: cfg.OCIRepositoryPrefix,
+			PlainHTTP:        plain,
+		})
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "bootstrap: image builder wired impl=%s registry_host=%s advertised_host=%s repo_prefix=%s plain_http=%v\n",
+			cfg.ImageBuildImpl, host, advHost, cfg.OCIRepositoryPrefix, plain)
+		return b, nil
+	default:
+		fmt.Fprintln(os.Stderr, "bootstrap: image builder wired impl=ecs_stub")
+		return imagebuilderecs.NewBuilder(), nil
+	}
+}
+
+func usingLocalRegistry(cfg Config) bool {
+	switch strings.TrimSpace(strings.ToLower(cfg.ImageBuildImpl)) {
+	case "localregistry", "docker":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeOCIRegistryHost(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimPrefix(s, "http://")
+	s = strings.TrimPrefix(s, "https://")
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSuffix(strings.TrimSpace(s), "/")
+}
+
+func ociRegistryPlainHTTP(host string, forcePlain bool) bool {
+	if forcePlain {
+		return true
+	}
+	h := strings.Split(strings.TrimSpace(host), ":")[0]
+	h = strings.ToLower(h)
+	switch h {
+	case "127.0.0.1", "localhost":
+		return true
+	default:
+		return false
+	}
 }
 
 func Bootstrap(cfg Config) (*Dependencies, error) {
@@ -303,6 +535,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
+
+	logger := BuildLogger(cfg, db)
 
 	containerRuntime, err := buildContainerRuntime(cfg)
 	if err != nil {
@@ -330,7 +564,34 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	tickets := ticketrepo.NewRepository(pg)
 	installations := installrepo.NewRepository(pg)
 	identities := identityrepo.NewRepository(pg)
+	repos := reporepo.NewRepository(pg)
 	repoLinks := linkrepo.NewRepository(pg)
+	repoImageBuilds := repoimgrepo.NewRepository(pg)
+	virtualsNaokifiles := naokifilevirtualsrepo.NewRepository(pg)
+	naokifileAttempts := naokifileattemptrepo.NewRepository(pg)
+	projectEnvs := projectenvrepo.NewRepository(pg)
+	var projectSecrets output.ProjectSecretVault
+	if cfg.ProjectSecretsKey != "" {
+		v, err := projectsecretvault.New(pg, cfg.ProjectSecretsKey, cfg.ProjectSecretsKeyID)
+		if err != nil {
+			return nil, fmt.Errorf("init project secret vault: %w", err)
+		}
+		projectSecrets = v
+	}
+	naokifileParser := yamlparser.New()
+	imageBuilder, err := newImageBuilder(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	// Job queue is just a DB table — construct unconditionally so producers
+	// (link → enqueue NAOKIFILE_EVALUATION, ticket transition → enqueue
+	// EVALUATION) work even when the worker pool is disabled. The pool
+	// itself remains gated on NAOKI_JOBS_ENABLED + runtime prereqs below.
+	jobQueueAll := jobqueuepg.NewRepository(pg)
+	listJobsByTicketAll := listbyticket.NewUseCase(jobQueueAll)
+	redriveJobUC := redrivejob.NewUseCase(jobQueueAll, logger)
+	enqueueNaokifileEvalUC := enqueueeval.NewUseCase(jobQueueAll)
 
 	// Auth use cases
 	register := registeraccount.NewUseCase(auth, txMgr, accounts, organizations)
@@ -347,6 +608,25 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	ad := adddirectives.NewUseCase(projects)
 	ld := listdirectives.NewUseCase(projects)
 	rd := removedirectives.NewUseCase(projects)
+
+	// Project runtime configuration use cases. The secrets trio is wired
+	// only when a vault key is configured; the envs trio is always wired
+	// (no encryption dependency).
+	envsLs := envslist.NewUseCase(projects, projectEnvs)
+	envsUp := envsupsert.NewUseCase(projects, projectEnvs)
+	envsDel := envsdelete.NewUseCase(projects, projectEnvs)
+	var (
+		secretsLs  *secretslist.UseCase
+		secretsUp  *secretsupsert.UseCase
+		secretsDel *secretsdelete.UseCase
+	)
+	var declaredReqsUC *declaredreqs.UseCase
+	if projectSecrets != nil {
+		secretsLs = secretslist.NewUseCase(projects, projectSecrets)
+		secretsUp = secretsupsert.NewUseCase(projects, projectSecrets)
+		secretsDel = secretsdelete.NewUseCase(projects, projectSecrets)
+		declaredReqsUC = declaredreqs.NewUseCase(projects, repoLinks, virtualsNaokifiles, naokifileParser, projectEnvs, projectSecrets)
+	}
 
 	// Tracker use cases
 	lt := listtrackers.NewUseCase(projects, trackers)
@@ -451,7 +731,120 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		prReviewEv = pullrequestreviewevent.NewUseCase()
 		prReviewCommentEv = pullrequestreviewcommentevent.NewUseCase()
 		issueCommentEv = issuecommentevent.NewUseCase()
-		pushEv = pushevent.NewUseCase(pushQ)
+		pushEv = pushevent.NewUseCase(pushQ, installations, repos, enqueueNaokifileEvalUC)
+	}
+
+	// Workers — the pool is constructed upfront so any worker whose
+	// prereqs are met can register itself below. NewPool with no
+	// handlers is a no-op at Run() time, so this is safe even when
+	// every worker turns out to be ungated.
+	jobQueue := output.JobQueue(jobQueueAll)
+	listJobsByTicket := listJobsByTicketAll
+	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger)
+
+	// Pick the LLM client once so the EVALUATION worker (when enabled)
+	// and the NAOKIFILE_EVALUATION worker share the same configured
+	// provider. DeepSeek when the key is present; mock otherwise.
+	var llm output.LLMClient
+	if dsCfg, ok := deepseekllm.ConfigFromEnv(); ok {
+		ds, err := deepseekllm.New(dsCfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "deepseek init failed, falling back to mock: %v\n", err)
+			llm = llmmock.New()
+		} else {
+			llm = ds
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "NAOKI_DEEPSEEK_API_KEY unset — using mock LLM")
+		llm = llmmock.New()
+	}
+
+	// Plan IP-184/09 — NAOKIFILE_EVALUATION worker. Runs whenever a
+	// VCS registry is configured: the agentic loop needs to read the
+	// repo via the provider. Independent of NAOKI_JOBS_ENABLED, since
+	// it has no container-runtime requirement.
+	if vcsRegistry != nil {
+		blobReader := ghblobreader.NewReader(vcsRegistry)
+		resolveUC := resolverepofile.NewUseCase(repos, blobReader, virtualsNaokifiles)
+		buildImageUC := buildimage.NewUseCase(imageBuilder, logger)
+		evaluateRepoUC := evaluaterepouc.NewUseCase(resolveUC, naokifileParser, buildImageUC, logger)
+		proposeUC := proposenaokifile.NewUseCase(repos, vcsRegistry, llm, naokifileParser, cfg.EvalModel, logger)
+		// Smoke orchestrator (plan 16). Active whenever a
+		// ContainerRuntime is wired — the smoker is a generic adapter
+		// on top of the runtime port, so it runs against whichever
+		// backend is in play (docker for local, ECS in prod). When the
+		// vault is missing, the resolver treats every declared secret
+		// as unresolved and the orchestrator records the build as
+		// "awaiting_configuration"; a NAOKIFILE with no declared
+		// secrets smokes normally.
+		var imageSmoker output.ImageSmoker
+		if containerRuntime != nil && !envBool("NAOKI_SMOKE_DISABLED") {
+			// os.TempDir() is the staging area for repo tarballs before
+			// injection into the container's ephemeral workspace volume.
+			netMode := output.NetworkMode(strings.ToLower(strings.TrimSpace(os.Getenv("NAOKI_SMOKE_NETWORK_MODE"))))
+			if netMode == "" {
+				netMode = output.NetworkBridge
+			}
+			imageSmoker = imagesmokerruntime.New(containerRuntime, os.TempDir(), netMode)
+		}
+		var smokeOrch naokifileevalworker.SmokeOrchestrator
+		if imageSmoker != nil {
+			if projectSecrets == nil {
+				fmt.Fprintln(os.Stderr,
+					"WARNING: smoke orchestrator wired without a project secret vault "+
+						"(NAOKI_PROJECT_SECRETS_KEY unset) — NAOKIFILEs that declare "+
+						"WORKFLOWS.RUNTIME.SECRETS will be recorded as awaiting_configuration "+
+						"and skipped; declarations without secrets smoke normally.")
+			}
+			resolveRuntimeUC := resolveruntime.NewUseCase(projectSecrets)
+			smokeImageUC := smokerepoimage.NewUseCase(imageSmoker, repoImageBuilds, nil)
+			smokeOrch = smokeorch.New(
+				repos, repoLinks, vcsRegistry,
+				projectEnvs, resolveRuntimeUC,
+				repoImageBuilds, smokeImageUC, logger, nil,
+			)
+			if cfg.ContainerRuntimeMode == "docker" && cfg.OCIRegistry == "" && !usingLocalRegistry(cfg) {
+				fmt.Fprintln(os.Stderr,
+					"WARNING: docker smoke is wired but NAOKI_OCI_REGISTRY is unset — builds still use "+
+						"the ECS stub (digest without registry); container pulls will fail until "+
+						"a real publisher backs ImageRef.")
+			}
+		}
+		var evalHandler *naokifileevalworker.Handler
+		if smokeOrch != nil {
+			evalHandler = naokifileevalworker.NewWithSmoke(
+				evaluateRepoUC, proposeUC, naokifileParser,
+				virtualsNaokifiles, repoImageBuilds,
+				smokeOrch, naokifileevalworker.Config{},
+			)
+		} else {
+			evalHandler = naokifileevalworker.New(
+				evaluateRepoUC, proposeUC, naokifileParser,
+				virtualsNaokifiles, repoImageBuilds,
+				naokifileevalworker.Config{},
+			)
+		}
+		evalHandler.WithAttempts(naokifileAttempts).WithLogger(logger)
+		// Wire the container-based agent loop when both a runtime and an LLM
+		// agent are available. The agent explores the cloned repo with tools
+		// (naokifile_write, naokifile_edit, done) instead of the single-shot
+		// propose_naokifile path.
+		if containerRuntime != nil {
+			var naokifileAgent output.LLMAgent
+			if dsCfg, ok := deepseekagent.ConfigFromEnv(); ok {
+				if ag, err := deepseekagent.New(dsCfg); err == nil {
+					naokifileAgent = ag
+				}
+			}
+			if naokifileAgent != nil {
+				evalHandler.WithAgentLoop(
+					containerRuntime, repos, vcsRegistry,
+					virtualsNaokifiles, naokifileAgent,
+					cfg.EvalModel, "",
+				)
+			}
+		}
+		pool.Register(evalHandler, 5)
 	}
 
 	// Plan 03 — EVALUATION worker. All prerequisites must be present; any
@@ -459,59 +852,134 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// of the service running (so the API + UI still work on machines
 	// without containerd).
 	var (
-		jobQueue         output.JobQueue
-		listJobsByTicket *listbyticket.UseCase
-		enqueueEvalUC    *enqueue.UseCase
-		pool             *pkgworkers.Pool
-		reaperW          *evaluationworker.Reaper
+		enqueueEvalUC *enqueue.UseCase
+		reaperW       *evaluationworker.Reaper
+		execReaper    *executionworker.Reaper
+		jobRedriver   *jobredriver.Redriver
 	)
+
+	if cfg.JobRedriverEnabled {
+		jobRedriver = jobredriver.New(jobQueueAll, redriveJobUC, jobredriver.Config{}, logger)
+	}
 	if cfg.JobsEnabled {
 		reasons := missingJobPrereqs(cfg, containerRuntime, vcsRegistry)
 		if len(reasons) > 0 {
 			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
 		} else {
-			jobQueue = jobqueuepg.NewRepository(pg)
-			listJobsByTicket = listbyticket.NewUseCase(jobQueue)
-			enqueueEvalUC = enqueue.NewUseCase(tickets, trackers, projects, repoLinks, jobQueue, enqueue.Config{})
-			// Prefer DeepSeek when NAOKI_DEEPSEEK_API_KEY is set; fall
-			// back to the mock so the service still boots for dev loops
-			// without a real LLM account.
-			var llm output.LLMClient
-			if dsCfg, ok := deepseekllm.ConfigFromEnv(); ok {
-				ds, err := deepseekllm.New(dsCfg)
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "deepseek init failed, falling back to mock: %v\n", err)
-					llm = llmmock.New()
-				} else {
-					llm = ds
-				}
-			} else {
-				fmt.Fprintln(os.Stderr, "NAOKI_DEEPSEEK_API_KEY unset — using mock LLM")
-				llm = llmmock.New()
-			}
+			enqueueEvalUC = enqueue.NewUseCase(tickets, trackers, repoLinks, jobQueue, enqueue.Config{})
 			evalUC := processevaluation.NewUseCase(
 				containerRuntime,
-				shellworkspace.New(),
 				vcsRegistry,
 				llm,
 				tickets,
 				trackers,
-				projects,
 				repoLinks,
 				installations,
 				processevaluation.Config{
-					WorkspaceRoot: cfg.WorkspaceRoot,
-					EvalImage:     cfg.EvalImage,
-					EvalModel:     cfg.EvalModel,
+					EvalImage: cfg.EvalImage,
+					EvalModel: cfg.EvalModel,
 				},
 			)
 			publishUC := publishevaluation.NewUseCase(tickets)
 			ticketEvals := tevalrepo.NewRepository(pg)
 			applyUC := applyevaluation.NewUseCase(tickets, ticketEvals, jobQueue, applyevaluation.Config{})
 
-			pool = pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, nil)
-			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC), cfg.EvalWorkers)
-			reaperW = evaluationworker.NewReaper(containerRuntime, evaluationworker.ReaperConfig{WorkspaceRoot: cfg.WorkspaceRoot}, nil)
+			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC).WithLogger(logger), cfg.EvalWorkers)
+			reaperW = evaluationworker.NewReaper(containerRuntime, evaluationworker.ReaperConfig{}, nil)
+
+			// DECOMPOSITION worker (Phase DD). Reuses the LLM client +
+			// ticket / evaluation repos already wired above. No
+			// container, no workspace — falls back to EvalModel when the
+			// dedicated knob is empty so single-model deployments don't
+			// have to set both.
+			decompModel := cfg.DecompositionModel
+			if decompModel == "" {
+				decompModel = cfg.EvalModel
+			}
+			decompProcUC := processdecomposition.NewUseCase(
+				llm, tickets, ticketEvals,
+				processdecomposition.Config{Model: decompModel},
+			)
+			decompApplyUC := applydecomposition.NewUseCase(
+				tickets, trackers, repoLinks,
+				tdecomprepo.NewRepository(pg), jobQueue,
+				applydecomposition.Config{},
+			)
+			pool.Register(
+				decompositionworker.New(decompProcUC, decompApplyUC),
+				cfg.DecompositionWorkers,
+			)
+
+			// EXECUTION worker (Phase EE/EG). Reuses the container
+			// runtime, VCS registry, NAOKIFILE resolver, and runtime-env
+			// resolver already wired above. Driven by the hatsu agentic
+			// loop on top of the LLMAgent port (separate from the
+			// single-turn LLMClient used by EVALUATION/DECOMPOSITION).
+			//
+			// The block is gated on a configured LLMAgent: without an
+			// API key we skip wiring entirely rather than ship a
+			// half-running worker that would tail-spin on every job.
+			var llmAgent output.LLMAgent
+			if dsCfg, ok := deepseekagent.ConfigFromEnv(); ok {
+				ag, err := deepseekagent.New(dsCfg)
+				if err != nil {
+					fmt.Fprintf(os.Stderr,
+						"deepseek llm agent init failed, EXECUTION worker disabled: %v\n", err)
+				} else {
+					llmAgent = ag
+				}
+			} else {
+				fmt.Fprintln(os.Stderr,
+					"NAOKI_DEEPSEEK_API_KEY unset — EXECUTION worker disabled (LLMAgent required)")
+			}
+			if llmAgent != nil {
+				ticketExecs := texecrepo.NewRepository(pg)
+				blobReader := ghblobreader.NewReader(vcsRegistry)
+				resolveNFUC := resolverepofile.NewUseCase(repos, blobReader, virtualsNaokifiles)
+				resolveRTUC := resolveruntime.NewUseCase(projectSecrets)
+
+				execModel := cfg.EvalModel
+				if v := strings.TrimSpace(os.Getenv("NAOKI_EXECUTION_MODEL")); v != "" {
+					execModel = v
+				}
+				loop := hatsuloop.New(llmAgent, hatsuloop.Config{
+					Model:         execModel,
+					MaxTokens:     cfg.ExecutionMaxTokens,
+					MaxIterations: cfg.ExecutionMaxIterations,
+				}, logger)
+
+				imgRefHost, imgRefRepo := executionImageRefBase(cfg)
+				procExecUC := processexecution.NewUseCase(
+					containerRuntime,
+					vcsRegistry,
+					tickets,
+					trackers,
+					repoLinks,
+					installations,
+					repoImageBuilds,
+					resolveNFUC,
+					naokifileParser,
+					resolveRTUC,
+					projectEnvs,
+					ticketExecs,
+					loop,
+					processexecution.Config{
+						ImageRefHost: imgRefHost,
+						ImageRefRepo: imgRefRepo,
+					},
+				)
+				applyExecUC := applyexecution.NewUseCase(
+					tickets, ticketExecs, jobQueue,
+					applyexecution.Config{EnqueueCodeReview: cfg.ExecutionEnqueueCodeReview},
+				)
+				publishExecUC := publishexecution.NewUseCase(tickets, ticketExecs, vcsRegistry)
+
+				pool.Register(
+					executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger),
+					cfg.ExecutionWorkers,
+				)
+				execReaper = executionworker.NewReaper(ticketExecs, executionworker.ReaperConfig{}, nil)
+			}
 		}
 	}
 
@@ -551,7 +1019,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		completeUserOAuth = completeuseroauth.NewUseCase(oauthSigner, userClient, identities)
 		listUserInsts = listuserinstallations.NewUseCase(identities, userClient)
 		listInstRepos = listinstallationrepositories.NewUseCase(identities, userClient)
-		linkRepoUC = linkrepository.NewUseCase(identities, userClient, installations, projects, repoLinks)
+		linkRepoUC = linkrepository.NewUseCase(identities, userClient, installations, projects, repos, repoLinks, txMgr, enqueueNaokifileEvalUC)
 		listLinksUC = listrepositorylinks.NewUseCase(projects, repoLinks, installations)
 	}
 
@@ -572,6 +1040,13 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		AddDirectives:                   ad,
 		ListDirectives:                  ld,
 		RemoveDirective:                 rd,
+		ListEnvs:                        envsLs,
+		UpsertEnv:                       envsUp,
+		DeleteEnv:                       envsDel,
+		ListSecrets:                     secretsLs,
+		UpsertSecret:                    secretsUp,
+		DeleteSecret:                    secretsDel,
+		DeclaredRequirements:            declaredReqsUC,
 		ListTrackers:                    lt,
 		GetTracker:                      gt,
 		DeleteTracker:                   dtr,
@@ -617,9 +1092,35 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		DispatchGitHubPush:              dispatchGitHubPush,
 		JobQueue:                        jobQueue,
 		ListJobsByTicket:                listJobsByTicket,
+		RedriveJob:                      redriveJobUC,
 		WorkerPool:                      pool,
 		Reaper:                          reaperW,
+		ExecutionReaper:                 execReaper,
+		JobRedriver:                     jobRedriver,
 	}, nil
+}
+
+// executionImageRefBase returns the host + repo path the local-registry
+// builder uses to publish repo images, so the EXECUTION worker can
+// reconstruct a fully-qualified ImageRef from the digest stored in
+// `repo_image_builds`. Returns ("", "") for ECS / unset, where the
+// digest already encodes a registry.
+func executionImageRefBase(cfg Config) (host, repo string) {
+	if !usingLocalRegistry(cfg) {
+		return "", ""
+	}
+	host = normalizeOCIRegistryHost(cfg.OCIAdvertisedRegistry)
+	if host == "" {
+		host = normalizeOCIRegistryHost(cfg.OCIRegistry)
+	}
+	if host == "" {
+		return "", ""
+	}
+	prefix := strings.Trim(strings.TrimSpace(cfg.OCIRepositoryPrefix), "/")
+	if prefix == "" {
+		prefix = "naoki"
+	}
+	return host, prefix + "/naoki-build"
 }
 
 // missingJobPrereqs lists the configuration gaps that prevent the
@@ -631,9 +1132,6 @@ func missingJobPrereqs(cfg Config, rt output.ContainerRuntime, reg output.VCSPro
 	}
 	if reg == nil {
 		missing = append(missing, "GitHub App credentials are not configured")
-	}
-	if cfg.WorkspaceRoot == "" {
-		missing = append(missing, "NAOKI_WORKSPACE_ROOT is not set")
 	}
 	return missing
 }
@@ -660,18 +1158,18 @@ func buildContainerRuntime(cfg Config) (output.ContainerRuntime, error) {
 	switch cfg.ContainerRuntimeMode {
 	case "":
 		return nil, nil
-	case "kata":
+	case "docker":
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		rt, err := kata.New(ctx, kata.Config{})
+		rt, err := dockerruntime.New(ctx, dockerruntime.Config{})
 		if err != nil {
-			return nil, fmt.Errorf("kata container runtime: %w", err)
+			return nil, fmt.Errorf("docker container runtime: %w", err)
 		}
 		return rt, nil
 	case "mock":
 		return &containermock.Runtime{}, nil
 	default:
-		return nil, fmt.Errorf("unsupported NAOKI_CONTAINER_RUNTIME %q (want kata, mock, or empty)", cfg.ContainerRuntimeMode)
+		return nil, fmt.Errorf("unsupported NAOKI_CONTAINER_RUNTIME %q (want docker, mock, or empty)", cfg.ContainerRuntimeMode)
 	}
 }
 
@@ -696,6 +1194,27 @@ func envInt(key string, fallback int) int {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
 		return fallback
+	}
+	return n
+}
+
+// envExecutionMaxTokens configures the execution loop cumulative token
+// budget. Empty → defaultVal. "0" disables the cap entirely. Invalid
+// negative values fall back to defaultVal.
+func envExecutionMaxTokens(defaultVal int) int {
+	v := strings.TrimSpace(os.Getenv("NAOKI_EXECUTION_MAX_TOKENS"))
+	if v == "" {
+		return defaultVal
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return defaultVal
+	}
+	if n == 0 {
+		return 0
+	}
+	if n < 0 {
+		return defaultVal
 	}
 	return n
 }

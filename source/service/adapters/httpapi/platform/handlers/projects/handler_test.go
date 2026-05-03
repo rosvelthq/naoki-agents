@@ -24,9 +24,7 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 )
 
-// ---------------------------------------------------------------------------
 // Helpers
-// ---------------------------------------------------------------------------
 
 var testAccount = &domainauth.Account{ID: "a-1", Email: "alice@example.com"}
 
@@ -80,9 +78,7 @@ func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	return m
 }
 
-// ---------------------------------------------------------------------------
 // CreateProject
-// ---------------------------------------------------------------------------
 
 func TestCreateProject_Valid(t *testing.T) {
 	h := newHandler(projOK())
@@ -137,9 +133,7 @@ func TestCreateProject_UseCaseError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // ListProjects
-// ---------------------------------------------------------------------------
 
 func TestListProjects_Success(t *testing.T) {
 	h := newHandler(projOK())
@@ -194,9 +188,7 @@ func TestListProjects_Error(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // GetProject
-// ---------------------------------------------------------------------------
 
 func TestGetProject_Success(t *testing.T) {
 	projs := projOK()
@@ -239,9 +231,7 @@ func TestGetProject_NotFound(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // DeleteProject
-// ---------------------------------------------------------------------------
 
 func TestDeleteProject_Success(t *testing.T) {
 	h := newHandler(projOK())
@@ -271,9 +261,7 @@ func TestDeleteProject_NotFound(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // AddDirectives
-// ---------------------------------------------------------------------------
 
 func TestAddDirectives_Valid(t *testing.T) {
 	h := newHandler(projOK())
@@ -307,9 +295,7 @@ func TestAddDirectives_Error(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // ListDirectives
-// ---------------------------------------------------------------------------
 
 func TestListDirectives_NoFilter(t *testing.T) {
 	projs := projOK()
@@ -368,9 +354,7 @@ func TestListDirectives_Error(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // RemoveDirective
-// ---------------------------------------------------------------------------
 
 func TestRemoveDirective_Valid(t *testing.T) {
 	h := newHandler(projOK())

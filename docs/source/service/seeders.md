@@ -35,6 +35,51 @@ go run -C scripts/service/seed . workbench
 The seeder reads `DATABASE_URL`, `SUPABASE_URL`, and
 `SUPABASE_PUBLISHABLE_KEY` from the shell environment.
 
+### After a reset: enqueue NAOKIFILE evaluation for every linked repo
+
+Workbench seeds **16** `vcs_repository_links`. If you iterate on the
+NAOKIFILE worker, you do **not** need to hand-create one queue row per repo.
+
+From the repository root (with local Supabase DB running):
+
+```bash
+supabase db reset
+go run -C scripts/service/seed . workbench
+./scripts/enqueue-all-linked-naokifile-evaluations.sh
+```
+
+The script inserts jobs with the same `idempotency_key`, `lock_key`, and
+`payload` shape as
+`source/service/core/application/usecases/repos/enqueue_evaluation/use_case.go`.
+Re-run the script safely: it skips repos that already have a **QUEUED** or
+**RUNNING** job for that key.
+
+For a **single** deterministic repo and virtual NAOKIFILE (no GitHub blob),
+use `scripts/run-local-naokifile-eval.sh` instead.
+
+### Smoke + registry local
+
+El plan `.cursor/plans/` pide un **registry OCI local** y push real: con el stub ECS
+no hay pull posible. Pon en tu `.env` (tras `docker compose up -d compose-registry` en
+la raíz del repo):
+
+- `NAOKI_OCI_REGISTRY=127.0.0.1:5051` — destino donde **Docker del host** hace `push`
+  (el `docker-compose.yml` en la raíz mapea **5051→5000**; en macOS el **5000** suele estar
+  ocupado por AirPlay).
+- `NAOKI_IMAGE_BUILD_IMPL=localregistry`
+- `NAOKI_OCI_REPOSITORY_PREFIX=naoki/dev` (opcional)
+
+Local runtime: Docker. Configura Docker Desktop con **insecure-registries**
+para `127.0.0.1:5051` (Settings → Docker Engine) — sin eso `docker pull`
+falla por mismatch HTTP/HTTPS. Push host == advertised host == el mismo
+`127.0.0.1:5051`; ya no hay un guest VM con vista DNS distinta.
+
+Mantén `docker` en el `PATH`; el adapter usa `docker build`, `docker push` y la
+API HTTP del registry para obtener el digest del manifiesto (`ImageRef`).
+
+Si **5051** también está ocupado: `REGISTRY_HOST_PORT=<puerto> docker compose up -d compose-registry`
+en la raíz del repo y usa ese mismo puerto en `NAOKI_OCI_REGISTRY`.
+
 ## Result data
 
 What changes in the database after each set runs.
@@ -66,7 +111,7 @@ Tenant/project inventory:
 
 | Org       | Project count | Ticket count | Role                                   |
 | --------- | ------------- | ------------ | -------------------------------------- |
-| Osaka     | 2             | 11           | Workable demo tenant                   |
+| Osaka     | 2             | 12           | Workable demo tenant                   |
 | Vancouver | 2             | 6            | Auto sub-division scenarios            |
 | Alajuela  | 2             | 9            | Blocker/dependency detection scenarios |
 | Shanghai  | 2             | 8            | Decision framework scenarios           |
@@ -77,7 +122,18 @@ Totals:
 
 - `9` projects
 - `16` repository links
-- `41` tickets (all start in `BACKLOG`)
+- `42` tickets — `29` start in `TODO`, `13` in `BACKLOG`
+
+Status distribution is intentional, not uniform: tickets immediately
+pickable by the `EVALUATION` job sit in `TODO`; tickets that are explicitly
+`BLOCKED_BY` another, target an implicit dependency, or represent further-out
+epics stay in `BACKLOG` so analyzer / inference flows can still see them but
+`EVALUATION` does not pull them prematurely.
+
+For the per-ticket expected evaluation outcome
+(`AMBIGUOUS` / `COMPLEX` / `MEDIUM_OR_LOWER`) and the executability evidence
+backing each row, see
+[`seeders-evaluation-matrix.md`](./seeders-evaluation-matrix.md).
 
 Data-shape notes:
 
@@ -88,6 +144,13 @@ tenant's projects.
 and includes a small seeded `BLOCKED_BY` graph.
 - Analyzer-focused tenants are intentionally sparse: no agent assignment and
 minimal pre-linked relations so intelligence flows can infer structure.
+- Ticket bodies are grounded in the actual state of the 16 sandbox repos
+under `.context/repositories`: 5 carry real code (bookmark-manager
+PHP/Laravel 13, chatapp-backend Kotlin/Spring Boot 4, mcrs-auth-service
+C#/.NET 4.7.2/Owin, mcrs-billing-service Python/Django,
+mcrs-notifications-service Java/Spring) and the other 11 are README-only
+stubs whose tickets describe the bootstrapping arc rather than fictional
+edits.
 
 ## Idempotency model
 

@@ -1,0 +1,322 @@
+package runtime
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	containermock "naokiagents/service/adapters/container/mock"
+	"naokiagents/service/core/domain/naokifile"
+	"naokiagents/service/core/ports/output"
+)
+
+// pullCapture records the pull reference supplied to container Create.
+type pullCapture struct {
+	*containermock.Runtime
+	lastPull string
+}
+
+func (p *pullCapture) Create(ctx context.Context, cfg output.ContainerConfig) (string, error) {
+	p.lastPull = cfg.Image
+	return p.Runtime.Create(ctx, cfg)
+}
+
+// makeRepoTar produces a GitHub-style tar with a leading
+// `owner-repo-sha/` directory wrapping the supplied files.
+func makeRepoTar(t *testing.T, prefix string, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{
+		Name:     prefix + "/",
+		Typeflag: tar.TypeDir,
+		Mode:     0o755,
+	}); err != nil {
+		t.Fatalf("tar dir hdr: %v", err)
+	}
+	for name, content := range files {
+		if err := tw.WriteHeader(&tar.Header{
+			Name:     prefix + "/" + name,
+			Typeflag: tar.TypeReg,
+			Mode:     0o644,
+			Size:     int64(len(content)),
+		}); err != nil {
+			t.Fatalf("tar hdr %s: %v", name, err)
+		}
+		if _, err := tw.Write([]byte(content)); err != nil {
+			t.Fatalf("tar write %s: %v", name, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("tar close: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func baseInput(t *testing.T) output.SmokeInput {
+	t.Helper()
+	return output.SmokeInput{
+		Digest:  "sha256:abcdef",
+		WorkDir: "/workspace",
+		RepoTar: bytes.NewReader(makeRepoTar(t, "owner-repo-deadbeef", map[string]string{
+			"README.md": "hello\n",
+		})),
+	}
+}
+
+func TestSmoke_SetupOnly_Success(t *testing.T) {
+	rt := &containermock.Runtime{
+		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+			return output.ExecResult{ExitCode: 0, Stdout: "ok " + strings.Join(cmd, " ")}, nil
+		},
+	}
+	in := baseInput(t)
+	in.Setup = []naokifile.Step{{Run: "true"}}
+
+	res, err := New(rt, "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if res.ExitCode != 0 || res.Failed != "" {
+		t.Fatalf("expected success, got %+v", res)
+	}
+	if !strings.Contains(res.LogTail, "ok /bin/sh") {
+		t.Fatalf("log tail missing exec output: %q", res.LogTail)
+	}
+}
+
+func TestSmoke_CheckOnly_Success(t *testing.T) {
+	rt := &containermock.Runtime{
+		ExecFunc: func(_ string, _ []string) (output.ExecResult, error) {
+			return output.ExecResult{ExitCode: 0}, nil
+		},
+	}
+	in := baseInput(t)
+	in.Smoke = []naokifile.Step{{Run: "echo hi"}}
+
+	res, err := New(rt, "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if res.ExitCode != 0 || res.Failed != "" {
+		t.Fatalf("expected success, got %+v", res)
+	}
+}
+
+func TestSmoke_SetupAndCheck_Success(t *testing.T) {
+	var seen []string
+	rt := &containermock.Runtime{
+		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+			seen = append(seen, cmd[len(cmd)-1])
+			return output.ExecResult{ExitCode: 0}, nil
+		},
+	}
+	in := baseInput(t)
+	in.Setup = []naokifile.Step{{Run: "setup-1"}, {Run: "setup-2"}}
+	in.Smoke = []naokifile.Step{{Run: "check-1"}}
+
+	if _, err := New(rt, "", "").Smoke(context.Background(), in); err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	want := []string{"setup-1", "setup-2", "check-1"}
+	if !equalSlice(seen, want) {
+		t.Fatalf("step order: got %v want %v", seen, want)
+	}
+}
+
+func TestSmoke_SetupFails_StopsBeforeCheck(t *testing.T) {
+	var checkRan bool
+	rt := &containermock.Runtime{
+		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+			run := cmd[len(cmd)-1]
+			if strings.HasPrefix(run, "check") {
+				checkRan = true
+			}
+			if run == "setup" {
+				return output.ExecResult{ExitCode: 7, Stderr: "boom\n"}, nil
+			}
+			return output.ExecResult{ExitCode: 0}, nil
+		},
+	}
+	in := baseInput(t)
+	in.Setup = []naokifile.Step{{Run: "setup"}}
+	in.Smoke = []naokifile.Step{{Run: "check"}}
+
+	res, err := New(rt, "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if res.ExitCode != 7 || res.Failed != failedSetup {
+		t.Fatalf("expected SETUP failure exit 7, got %+v", res)
+	}
+	if checkRan {
+		t.Fatal("smoke phase ran after SETUP failure")
+	}
+	if !strings.Contains(res.LogTail, "boom") {
+		t.Fatalf("log tail missing failure output: %q", res.LogTail)
+	}
+}
+
+func TestSmoke_CheckFails(t *testing.T) {
+	rt := &containermock.Runtime{
+		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+			if strings.HasSuffix(cmd[len(cmd)-1], "fail") {
+				return output.ExecResult{ExitCode: 2, Stderr: "nope"}, nil
+			}
+			return output.ExecResult{ExitCode: 0}, nil
+		},
+	}
+	in := baseInput(t)
+	in.Setup = []naokifile.Step{{Run: "ok"}}
+	in.Smoke = []naokifile.Step{{Run: "ok"}, {Run: "fail"}}
+
+	res, err := New(rt, "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if res.ExitCode != 2 || res.Failed != failedSmoke {
+		t.Fatalf("expected SMOKE failure exit 2, got %+v", res)
+	}
+}
+
+func TestSmoke_RejectsWorkDirDriftFromExec(t *testing.T) {
+	rt := &containermock.Runtime{}
+	in := baseInput(t)
+	in.WorkDir = "/app"
+	in.Setup = []naokifile.Step{{Run: "true"}}
+
+	_, err := New(rt, "", "").Smoke(context.Background(), in)
+	if err == nil {
+		t.Fatal("expected WorkDir drift error")
+	}
+	if !strings.Contains(err.Error(), "WorkDir") {
+		t.Fatalf("expected WorkDir in error, got %v", err)
+	}
+}
+
+func TestSmoke_EmptyScripts_Success(t *testing.T) {
+	rt := &containermock.Runtime{
+		ExecFunc: func(_ string, _ []string) (output.ExecResult, error) {
+			t.Fatal("Exec should not be called when both scripts are empty")
+			return output.ExecResult{}, nil
+		},
+	}
+	res, err := New(rt, "", "").Smoke(context.Background(), baseInput(t))
+	if err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if res.ExitCode != 0 || res.Failed != "" {
+		t.Fatalf("expected trivial success, got %+v", res)
+	}
+}
+
+func TestSmoke_PrefersImageRefForRuntimePull(t *testing.T) {
+	inner := &containermock.Runtime{
+		ExecFunc: func(string, []string) (output.ExecResult, error) {
+			return output.ExecResult{ExitCode: 0}, nil
+		},
+	}
+	cap := &pullCapture{Runtime: inner}
+
+	in := baseInput(t)
+	in.Digest = "sha256:digest-alone-would-pull-wrong"
+	in.ImageRef = "127.0.0.1:5000/naoki/repo@sha256:real-manifest"
+	in.Setup = []naokifile.Step{{Run: "true"}}
+
+	if _, err := New(cap, "", "").Smoke(context.Background(), in); err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if cap.lastPull != in.ImageRef {
+		t.Fatalf("runtime Image: got %q want %q", cap.lastPull, in.ImageRef)
+	}
+}
+
+func TestSmoke_RuntimeUnavailable_PropagatesAsCrashClass(t *testing.T) {
+	rt := &containermock.Runtime{
+		FailOn: map[string]error{"Create": output.ErrRuntimeUnavailable},
+	}
+	in := baseInput(t)
+	in.Setup = []naokifile.Step{{Run: "true"}}
+
+	_, err := New(rt, "", "").Smoke(context.Background(), in)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !errors.Is(err, output.ErrRuntimeUnavailable) {
+		t.Fatalf("expected ErrRuntimeUnavailable, got %v", err)
+	}
+}
+
+func TestUntarStripFirst_StripsLeadingDir(t *testing.T) {
+	dst := t.TempDir()
+	tarBytes := makeRepoTar(t, "owner-repo-sha", map[string]string{
+		"README.md":      "hello",
+		"src/main.go":    "package main",
+		"src/sub/file.x": "x",
+	})
+	if err := untarStripFirst(bytes.NewReader(tarBytes), dst); err != nil {
+		t.Fatalf("untar: %v", err)
+	}
+	for _, rel := range []string{"README.md", "src/main.go", "src/sub/file.x"} {
+		path := filepath.Join(dst, filepath.FromSlash(rel))
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("expected %q at %s: %v", rel, path, err)
+		}
+	}
+	// The leading `owner-repo-sha` directory must NOT survive at dst.
+	if _, err := os.Stat(filepath.Join(dst, "owner-repo-sha")); !os.IsNotExist(err) {
+		t.Errorf("leading dir was not stripped: err=%v", err)
+	}
+}
+
+func TestParseResources(t *testing.T) {
+	cases := []struct {
+		name      string
+		rt        naokifile.Runtime
+		wantCPU   float64
+		wantMem   uint64
+	}{
+		{"empty", naokifile.Runtime{}, 0, 0},
+		{"cores", naokifile.Runtime{CPU: "2", Memory: "1024"}, 2, 1024},
+		{"millicpu", naokifile.Runtime{CPU: "500m"}, 0.5, 0},
+		{"mebi", naokifile.Runtime{Memory: "512Mi"}, 0, 512 * 1024 * 1024},
+		{"gibi", naokifile.Runtime{Memory: "1Gi"}, 0, 1 << 30},
+		{"junk falls back", naokifile.Runtime{CPU: "fast", Memory: "lots"}, 0, 0},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			got := parseResources(tc.rt)
+			if got.CPUCores != tc.wantCPU {
+				t.Errorf("CPU: got %v want %v", got.CPUCores, tc.wantCPU)
+			}
+			if got.MemoryBytes != tc.wantMem {
+				t.Errorf("Mem: got %v want %v", got.MemoryBytes, tc.wantMem)
+			}
+		})
+	}
+}
+
+func TestMergeEnv_SecretsShadowEnvs(t *testing.T) {
+	got := mergeEnv(map[string]string{"A": "1", "B": "x"}, map[string]string{"B": "secret"})
+	if got["A"] != "1" || got["B"] != "secret" {
+		t.Fatalf("expected secrets to shadow envs, got %v", got)
+	}
+}
+
+func equalSlice(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

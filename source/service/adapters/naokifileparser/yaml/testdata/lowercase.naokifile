@@ -1,0 +1,52 @@
+compiler: "1.0"
+tag: v1
+
+image:
+  name: naoki/node-dotnet
+  base: alpine:3.20
+  workdir: /app
+  cmd: ["sh"]
+
+  args:
+    DOTNET_CHANNEL: "8.0"
+
+  envs:
+    DOTNET_ROOT: /usr/share/dotnet
+
+  build:
+    - run: apk add --no-cache bash curl icu-libs libgcc libstdc++
+    - run: apk add --no-cache nodejs npm
+    - run: |
+        wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh
+        chmod +x dotnet-install.sh
+        ./dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet
+        ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet
+        rm dotnet-install.sh
+
+  verify:
+    - run: dotnet --version
+    - run: node --version
+
+workflows:
+  runtime:
+    cpu: "1"
+    memory: "1024Mi"
+    timeout: "30m"
+
+    envs:
+      NODE_ENV: production
+
+    secrets:
+      GITHUB_TOKEN: secret://naoki/github-token
+
+  scripts:
+    setup:
+      - run: npm install
+      - run: npx prisma generate
+
+    run:
+      - run: npm start
+
+    archive:
+      - run: npm run build
+      - run: tar -czvf app.tar.gz . --exclude=node_modules --exclude=dist

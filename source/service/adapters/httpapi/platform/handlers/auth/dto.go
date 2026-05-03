@@ -7,8 +7,6 @@ import (
 	domainauth "naokiagents/service/core/domain/auth"
 )
 
-// --- Request DTOs ---
-
 type SignupRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
@@ -31,8 +29,6 @@ type VerifyOTPRequest struct {
 	Email string `json:"email"`
 	Code  string `json:"code"`
 }
-
-// --- Response DTOs ---
 
 type SessionResponse struct {
 	AccessToken  string  `json:"accessToken"`

@@ -8,6 +8,11 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+// ErrBlocked is returned by a handler when the job's prerequisites are
+// not yet satisfied (e.g. the repo image has not been built yet). The
+// pool re-enqueues the job without writing a terminal row.
+var ErrBlocked = errors.New("job blocked on unmet dependency")
+
 // HandlerResult is what a [Handler] returns on a successful (no-error)
 // run to tell the [Pool] how to mark the job's terminal row.
 //
@@ -54,6 +59,8 @@ func IsCrashClass(err error) bool {
 	case errors.Is(err, output.ErrRuntimeUnavailable):
 		return true
 	case errors.Is(err, output.ErrResourceExhausted):
+		return true
+	case errors.Is(err, ErrBlocked):
 		return true
 	}
 	return false

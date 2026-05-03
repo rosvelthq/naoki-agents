@@ -20,7 +20,7 @@ func jobRow(id string, status string) *sqlmock.Rows {
 		"id", "kind", "status", "payload", "idempotency_key", "lock_key",
 		"attempt", "max_attempts", "note", "created_at", "started_at", "completed_at",
 	}).AddRow(
-		id, "EVALUATION", status, []byte(`{"tickets":["t-1"]}`), "evaluation:t-1", nil,
+		id, "TICKETS_EVALUATION", status, []byte(`{"tickets":["t-1"]}`), "evaluation:t-1", nil,
 		0, 3, "", time.Now(), nil, nil,
 	)
 }
@@ -41,7 +41,7 @@ func TestEnqueue_InsertsFreshRow(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery(`INSERT INTO jobs`).
-		WithArgs("EVALUATION", sqlmock.AnyArg(), "evaluation:t-1", "", 3).
+		WithArgs("TICKETS_EVALUATION", sqlmock.AnyArg(), "evaluation:t-1", "", 3).
 		WillReturnRows(jobRow("j-1", "QUEUED"))
 
 	j := job.Job{
@@ -70,11 +70,11 @@ func TestEnqueue_PassesLockKeyAndReadsItBack(t *testing.T) {
 		"id", "kind", "status", "payload", "idempotency_key", "lock_key",
 		"attempt", "max_attempts", "note", "created_at", "started_at", "completed_at",
 	}).AddRow(
-		"j-proj", "EVALUATION", "QUEUED", []byte(`{"tickets":["t-1"]}`), "evaluation:t-1", "project:p-1",
+		"j-proj", "TICKETS_EVALUATION", "QUEUED", []byte(`{"tickets":["t-1"]}`), "evaluation:t-1", "project:p-1",
 		0, 3, "", time.Now(), nil, nil,
 	)
 	mock.ExpectQuery(`INSERT INTO jobs`).
-		WithArgs("EVALUATION", sqlmock.AnyArg(), "evaluation:t-1", "project:p-1", 3).
+		WithArgs("TICKETS_EVALUATION", sqlmock.AnyArg(), "evaluation:t-1", "project:p-1", 3).
 		WillReturnRows(rows)
 
 	j := job.Job{
@@ -120,7 +120,7 @@ func TestEnqueue_ReturnsExistingOnConflict(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery(`INSERT INTO jobs`).
-		WithArgs("EVALUATION", sqlmock.AnyArg(), "evaluation:t-1", "", 3).
+		WithArgs("TICKETS_EVALUATION", sqlmock.AnyArg(), "evaluation:t-1", "", 3).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(`SELECT[\s\S]+FROM jobs[\s\S]+WHERE idempotency_key`).
 		WithArgs("evaluation:t-1").
@@ -219,8 +219,12 @@ func TestFail_IssuesUpdate(t *testing.T) {
 	r, db, mock := newRepoRegex(t)
 	defer db.Close()
 
+	// Fail now does a SELECT kind first (policy lookup), then the UPDATE.
+	mock.ExpectQuery(`SELECT kind FROM jobs`).
+		WithArgs("j-1").
+		WillReturnRows(sqlmock.NewRows([]string{"kind"}).AddRow("TICKETS_EVALUATION"))
 	mock.ExpectExec(`UPDATE jobs`).
-		WithArgs("j-1", "sandbox crashed").
+		WithArgs("j-1", "sandbox crashed", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	if err := r.Fail(context.Background(), "j-1", "sandbox crashed"); err != nil {

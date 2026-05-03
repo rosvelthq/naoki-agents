@@ -31,11 +31,11 @@ go run -C scripts/service/test .         # run all unit tests
 go run -C scripts/service/e2e .          # run integration tests (starts Supabase)
 ```
 
-Each script loads environment from `source/service/presentation/service/.env` automatically. See [`docs/source/service/environments.md`](./docs/source/service/environments.md) for required variables per environment.
+Each script loads environment from `source/service/presentation/service/.env` automatically. See `[docs/source/service/environments.md](./docs/source/service/environments.md)` for required variables per environment.
 
 ### Jobs feature flag (containers)
 
-Setting `NAOKI_JOBS_ENABLED=true` in `.env` turns on the container-backed job flows (agentic / I/O). When this flag is on, `service-start` ensures the Kata Lima VM is up on **macOS, Linux, and Windows** (picking the right template for your host) before starting the server. See [`docs/dev/kata-local.md`](./docs/dev/kata-local.md) for per-OS prereqs (brew/winget/package-manager installs, nested-virt toggles).
+Setting `NAOKI_JOBS_ENABLED=true` in `.env` turns on the container-backed job flows (agentic / I/O). When this flag is on, `service-start` ensures the Kata Lima VM is up on **macOS, Linux, and Windows** (picking the right template for your host) before starting the server. See `[docs/dev/kata-local.md](./docs/dev/kata-local.md)` for per-OS prereqs (brew/winget/package-manager installs, nested-virt toggles).
 
 Pass `--nolima` to `service-start` to skip the VM check — useful on hosts where containerd is already reachable natively, or in CI:
 

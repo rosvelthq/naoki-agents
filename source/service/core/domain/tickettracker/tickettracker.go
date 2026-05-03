@@ -30,11 +30,17 @@ func ParseIntegration(s string) (Integration, error) {
 }
 
 type TicketTracker struct {
-	ID             string
+	ID          string
+	ProjectID   string
+	Name        string
+	Alias       string
+	Integration Integration
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+
+	// OrganizationID is derived via projects on read; not a column on
+	// ticket_trackers. Repository SELECTs JOIN through projects to
+	// populate it so authorization callers can keep their existing
+	// `tracker.OrganizationID == cmd.OrganizationID` checks.
 	OrganizationID string
-	Name           string
-	Alias          string
-	Integration    Integration
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
 }

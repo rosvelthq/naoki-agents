@@ -15,8 +15,6 @@ import (
 	"naokiagents/service/core/domain/vcs"
 )
 
-// --- fakes ----------------------------------------------------------------
-
 type fakeTickets struct{ t *ticket.Ticket }
 
 func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
@@ -40,7 +38,8 @@ func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Labe
 func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
+func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -73,7 +72,7 @@ func (*fakeTrackers) Create(context.Context, tickettracker.TicketTracker) (strin
 }
 func (*fakeTrackers) Update(context.Context, tickettracker.TicketTracker) error { panic("unused") }
 func (*fakeTrackers) Delete(context.Context, string) error                      { panic("unused") }
-func (*fakeTrackers) ListByOrganization(context.Context, string, int, int) ([]tickettracker.TicketTracker, int, error) {
+func (*fakeTrackers) ListByProject(context.Context, string, int, int) ([]tickettracker.TicketTracker, int, error) {
 	panic("unused")
 }
 
@@ -100,9 +99,15 @@ type fakeLinks struct{ items []vcs.RepositoryLink }
 func (f *fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
 	return f.items, nil
 }
+func (*fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
+	panic("unused")
+}
 func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
 func (*fakeLinks) Remove(context.Context, string) error                       { panic("unused") }
-func (*fakeLinks) ExistsByRepository(context.Context, string, string, int64) (bool, error) {
+func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
+	panic("unused")
+}
+func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	panic("unused")
 }
 
@@ -130,13 +135,12 @@ func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error) { 
 func (*fakeQueue) Complete(context.Context, string, job.Status, string) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string) error { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error       { panic("unused") }
-func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
-	return nil, nil
-}
-
-// --- tests ----------------------------------------------------------------
+func (*fakeQueue) Fail(context.Context, string, string) error                  { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                        { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error)   { return nil, nil }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)           { panic("unused") }
+func (*fakeQueue) Redrive(context.Context, string, bool, bool) error           { panic("unused") }
+func (*fakeQueue) ListRedriveable(context.Context, int) ([]string, error)      { panic("unused") }
 
 func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue, *UseCase) {
 	agentID := agent.FullstackAgentID
@@ -144,14 +148,13 @@ func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue,
 		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusTodo,
 		AssignedAgentID: &agentID,
 	}}
-	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", OrganizationID: "o-1"}}
+	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}
 	fp := &fakeProjects{summaries: []project.Summary{{ID: "p-1", Name: "P"}}}
 	fl := &fakeLinks{items: []vcs.RepositoryLink{{
-		ID: "l-1", ProjectID: "p-1", InstallationID: "inst-1",
-		RepositoryRID: 100, FullName: "octo/hello", DefaultBranch: "main",
+		ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1",
 	}}}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, ftr, fp, fl, fq, Config{})
+	uc := NewUseCase(ft, ftr, fl, fq, Config{})
 	return ft, ftr, fp, fl, fq, uc
 }
 
@@ -179,7 +182,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	if p.SummaryRef != nil {
 		t.Errorf("initial evaluation must not carry summary_ref, got %v", *p.SummaryRef)
 	}
-	if fq.enqueues[0].IdempotencyKey != "ticket:t-1:evaluation" {
+	if fq.enqueues[0].IdempotencyKey != "ticket:t-1:tickets_evaluation" {
 		t.Errorf("idempotency key = %q", fq.enqueues[0].IdempotencyKey)
 	}
 }

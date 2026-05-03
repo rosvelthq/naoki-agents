@@ -1,4 +1,4 @@
-// Package jobs exposes read endpoints over the unit-of-work queue. It
+// Package jobs exposes endpoints over the unit-of-work queue. It
 // lives here rather than in handlers/tickets because jobs are not inherently
 // ticket-scoped (see flows.en.md) — tickets are just one caller of this
 // endpoint today.
@@ -10,16 +10,19 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
+	redrivejob "naokiagents/service/core/application/usecases/jobs/redrive"
 )
 
-// Handler owns the job-read endpoints.
+// Handler owns the job endpoints.
 type Handler struct {
 	listByTicket *listbyticket.UseCase
+	redrive      *redrivejob.UseCase
 }
 
-// NewHandler wires a fresh Handler.
-func NewHandler(listByTicket *listbyticket.UseCase) *Handler {
-	return &Handler{listByTicket: listByTicket}
+// NewHandler wires a fresh Handler. redriveUC may be nil when the job
+// queue is not configured — the redrive route will respond 503.
+func NewHandler(listByTicket *listbyticket.UseCase, redriveUC *redrivejob.UseCase) *Handler {
+	return &Handler{listByTicket: listByTicket, redrive: redriveUC}
 }
 
 // Item is the per-row wire shape.

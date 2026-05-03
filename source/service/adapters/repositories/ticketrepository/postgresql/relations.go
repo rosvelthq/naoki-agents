@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/lib/pq"
+
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -19,6 +21,24 @@ func (r *Repository) AddRelation(ctx context.Context, rel ticket.Relation) (stri
 		return "", fmt.Errorf("insert relation: %w", err)
 	}
 	return id, nil
+}
+
+// LinkChildren creates one CHILD_OF row per child id atomically (a
+// single multi-row INSERT). No-op when childIDs is empty.
+func (r *Repository) LinkChildren(ctx context.Context, parentID string, childIDs []string) error {
+	if len(childIDs) == 0 {
+		return nil
+	}
+	_, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`INSERT INTO ticket_relations (from_ticket_id, to_ticket_id, type, created_at)
+		 SELECT child_id::uuid, $1::uuid, 'CHILD_OF', now()
+		 FROM unnest($2::uuid[]) AS child_id`,
+		parentID, pq.Array(childIDs),
+	)
+	if err != nil {
+		return fmt.Errorf("link children: %w", err)
+	}
+	return nil
 }
 
 func (r *Repository) RemoveRelation(ctx context.Context, id string) error {

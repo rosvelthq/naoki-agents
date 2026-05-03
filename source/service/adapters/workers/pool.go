@@ -4,13 +4,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"time"
+	"unicode/utf8"
 
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
 )
+
+// maxLoggedNoteRunes caps handler result notes (e.g. digests, error text) on
+// the job_completed line so log collectors are not flooded.
+const maxLoggedNoteRunes = 512
+
+func truncateLogNote(s string) string {
+	if s == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(s) <= maxLoggedNoteRunes {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:maxLoggedNoteRunes]) + "…"
+}
 
 // PoolConfig tunes the pool's loop. Zero values get sane defaults. The
 // number of goroutines is no longer a pool-wide knob — each registered
@@ -53,7 +69,7 @@ func (c PoolConfig) withDefaults() PoolConfig {
 type Pool struct {
 	queue    output.JobQueue
 	cfg      PoolConfig
-	logger   *slog.Logger
+	logger   output.Logger
 	handlers map[job.Kind]handlerEntry
 
 	// sleep is overrideable in tests so the loop can be exercised
@@ -66,11 +82,10 @@ type handlerEntry struct {
 	size int
 }
 
-// NewPool returns a pool with no handlers registered. A nil logger
-// defaults to [slog.Default].
-func NewPool(queue output.JobQueue, cfg PoolConfig, logger *slog.Logger) *Pool {
+// NewPool returns a pool with no handlers registered. A nil logger discards output.
+func NewPool(queue output.JobQueue, cfg PoolConfig, logger output.Logger) *Pool {
 	if logger == nil {
-		logger = slog.Default()
+		logger = output.Discard
 	}
 	return &Pool{
 		queue:    queue,
@@ -96,7 +111,7 @@ func (p *Pool) Register(h Handler, size int) {
 // Total goroutine count is the sum of Register sizes.
 func (p *Pool) Run(ctx context.Context) {
 	if len(p.handlers) == 0 {
-		p.logger.Warn("worker pool started with no registered handlers; nothing to claim")
+		p.logger.Log(domainlog.NewWarn("worker pool started with no registered handlers; nothing to claim"))
 		return
 	}
 
@@ -104,7 +119,8 @@ func (p *Pool) Run(ctx context.Context) {
 	for _, e := range p.handlers {
 		total += e.size
 	}
-	p.logger.Info("worker pool starting", "total_workers", total, "kinds", p.describeKinds())
+	p.logger.Log(domainlog.NewInfo("worker pool starting",
+		domainlog.Fields("total_workers", total, "kinds", p.describeKinds())))
 
 	var wg sync.WaitGroup
 	for kind, entry := range p.handlers {
@@ -120,7 +136,7 @@ func (p *Pool) Run(ctx context.Context) {
 		}
 	}
 	wg.Wait()
-	p.logger.Info("worker pool stopped")
+	p.logger.Log(domainlog.NewInfo("worker pool stopped"))
 }
 
 func (p *Pool) describeKinds() []string {
@@ -146,7 +162,8 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h Handl
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return
 			}
-			p.logger.Error("claim failed", "worker", workerID, "kind", string(kind), "err", err)
+			p.logger.Log(domainlog.NewError("claim failed",
+				domainlog.Fields("worker", workerID, "kind", string(kind), "err", err)))
 			p.sleep(ctx, p.cfg.ErrorBackoff)
 			continue
 		}
@@ -155,9 +172,10 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h Handl
 }
 
 func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handler) {
-	logger := p.logger.With("worker", workerID, "job_id", j.ID, "kind", string(j.Kind), "attempt", j.Attempt)
+	logger := p.logger.With(domainlog.Fields(
+		"worker", workerID, "job_id", j.ID, "kind", string(j.Kind), "attempt", j.Attempt))
 
-	logger.Info("job claimed")
+	logger.Log(domainlog.NewInfo("job claimed"))
 	result, runErr := h.Handle(ctx, j)
 
 	// Cancellation: if the handler *itself* reported cancellation we
@@ -167,19 +185,21 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handle
 	// should still get a best-effort terminal write (Complete may fail,
 	// which is logged and ignored).
 	if errors.Is(runErr, context.Canceled) {
-		logger.Info("job cancelled mid-run")
+		logger.Log(domainlog.NewInfo("job cancelled mid-run"))
 		return
 	}
 
 	if runErr != nil {
 		if IsCrashClass(runErr) {
-			logger.Warn("crash-class failure; job will be retried", "err", runErr)
+			logger.Log(domainlog.NewWarn("crash-class failure; job will be retried",
+				domainlog.Field("err", runErr)))
 			if err := p.queue.Fail(ctx, j.ID, runErr.Error()); err != nil {
 				logTerminalWriteErr(logger, "queue.Fail returned error", ctx, err)
 			}
 			return
 		}
-		logger.Warn("tool-class failure; marking job Failed", "err", runErr)
+		logger.Log(domainlog.NewWarn("tool-class failure; marking job Failed",
+			domainlog.Field("err", runErr)))
 		if err := p.queue.Complete(ctx, j.ID, job.StatusFailed, runErr.Error()); err != nil {
 			logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
 		}
@@ -192,10 +212,10 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handle
 	// get re-claimed.
 	status := result.Status
 	switch status {
-	case job.StatusSucceeded, job.StatusFailed:
+	case job.StatusSucceeded, job.StatusFailed, job.StatusUnworkable:
 	default:
-		logger.Error("handler returned invalid HandlerResult.Status; recording Failed",
-			"status", string(status))
+		logger.Log(domainlog.NewError("handler returned invalid HandlerResult.Status; recording Failed",
+			domainlog.Field("status", string(status))))
 		_ = p.queue.Complete(ctx, j.ID, job.StatusFailed,
 			fmt.Sprintf("invalid handler result status %q", status))
 		return
@@ -204,19 +224,24 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handle
 		logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
 		return
 	}
-	logger.Info("job completed", "status", string(status))
+	if note := truncateLogNote(result.Note); note != "" {
+		logger.Log(domainlog.NewInfo("job completed",
+			domainlog.Fields("status", string(status), "note", note)))
+	} else {
+		logger.Log(domainlog.NewInfo("job completed", domainlog.Field("status", string(status))))
+	}
 }
 
 // logTerminalWriteErr logs a failed terminal write at Error level during
 // normal operation, but at Debug when the context is already cancelled —
 // those errors are expected on shutdown (the DB conn is closing) and are
 // not actionable.
-func logTerminalWriteErr(logger *slog.Logger, msg string, ctx context.Context, err error) {
+func logTerminalWriteErr(logger output.Logger, msg string, ctx context.Context, err error) {
 	if ctx.Err() != nil {
-		logger.Debug(msg, "err", err, "ctx_err", ctx.Err())
+		logger.Log(domainlog.NewDebug(msg, domainlog.Fields("err", err, "ctx_err", ctx.Err())))
 		return
 	}
-	logger.Error(msg, "err", err)
+	logger.Log(domainlog.NewError(msg, domainlog.Field("err", err)))
 }
 
 func contextSleep(ctx context.Context, d time.Duration) {

@@ -40,8 +40,6 @@ func postJSON(t *testing.T, urlStr, body string) *http.Response {
 	return res
 }
 
-// --- L1 ---
-
 func TestHTTPAPI_Auth_L1_LoginAfterSignup(t *testing.T) {
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
@@ -164,8 +162,6 @@ func TestHTTPAPI_Auth_L1_LogoutWithBearer(t *testing.T) {
 	}
 }
 
-// --- L2 (logout) ---
-
 func TestHTTPAPI_Auth_L2_LogoutMissingAuthorization(t *testing.T) {
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
@@ -210,8 +206,6 @@ func TestHTTPAPI_Auth_L2_LogoutInvalidAuthorizationFormat(t *testing.T) {
 		t.Fatalf("error = %q, want invalid authorization format", msg)
 	}
 }
-
-// --- L4 ---
 
 func TestHTTPAPI_Auth_L4_LoginMissingEmailOrPassword(t *testing.T) {
 	h := integration.Mux(t)

@@ -11,8 +11,6 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// --- fakes ----------------------------------------------------------------
-
 type fakeTickets struct {
 	t       *ticket.Ticket
 	updated *ticket.Ticket
@@ -49,7 +47,8 @@ func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Labe
 func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
+func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -106,13 +105,12 @@ func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error) { 
 func (*fakeQueue) Complete(context.Context, string, job.Status, string) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string) error { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error       { panic("unused") }
-func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
-	return nil, nil
-}
-
-// --- helpers --------------------------------------------------------------
+func (*fakeQueue) Fail(context.Context, string, string) error               { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                     { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) Redrive(context.Context, string, bool, bool) error         { panic("unused") }
+func (*fakeQueue) ListRedriveable(context.Context, int) ([]string, error)    { panic("unused") }
 
 func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
@@ -134,8 +132,6 @@ func cmd(complexity ticket.ComplexityTier, confidence int) Command {
 		},
 	}
 }
-
-// --- tests ----------------------------------------------------------------
 
 func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
 	ft, fe, fq, uc := seed(ticket.StatusTodo)

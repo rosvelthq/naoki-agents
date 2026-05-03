@@ -36,6 +36,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	tracker := tickettracker.TicketTracker{
+		ProjectID:      projectID,
 		OrganizationID: cmd.OrganizationID,
 		Name:           cmd.Name + " Tickets",
 		Alias:          cmd.Name,

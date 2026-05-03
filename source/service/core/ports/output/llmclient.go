@@ -29,10 +29,30 @@ const (
 	LLMRoleAssistant LLMMessageRole = "assistant"
 )
 
-// LLMMessage is one turn in a conversation submitted to an [LLMClient].
+// LLMMessage is one turn in a conversation submitted to an [LLMClient]
+// or [LLMAgent]. The shape is shared so the loop in execution can carry
+// tool-use turns without forking a parallel message type.
+//
+// ToolCalls is non-empty only on assistant turns where the model paused
+// to invoke tools (FinishToolUse). The loop must re-send those original
+// tool_calls verbatim alongside the matching tool-result turns —
+// OpenAI-compatible providers reject tool messages without the
+// preceding assistant tool_calls.
+//
+// Tool-result turns are encoded by setting Role to ToolResultRole(callID)
+// (see the LLMAgent adapter). Single-turn LLMClient callers leave both
+// extension fields zero and the adapter ignores them.
 type LLMMessage struct {
-	Role    LLMMessageRole
-	Content string
+	Role      LLMMessageRole
+	Content   string
+	ToolCalls []LLMToolCall
+
+	// ReasoningContent carries the provider-emitted chain-of-thought
+	// trace for an assistant turn produced by a reasoning/thinking
+	// model. Some providers (e.g. DeepSeek thinking-mode) require it
+	// to be echoed verbatim on subsequent turns. Adapters that don't
+	// surface a thinking trace leave it empty.
+	ReasoningContent string
 }
 
 // LLMCompleteOptions tunes a single Complete call. Zero values mean

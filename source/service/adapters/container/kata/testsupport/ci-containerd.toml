@@ -1,7 +1,0 @@
-# Minimal containerd config for CI / manual installs: register the Kata v2 shim.
-version = 2
-root = "/var/lib/containerd"
-state = "/run/containerd"
-
-[plugins."io.containerd.grpc.v1.cri".containerd.runtimes.kata]
-  runtime_type = "io.containerd.kata.v2"

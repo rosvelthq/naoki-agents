@@ -39,7 +39,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if proj == nil {
 		return Response{}, ErrProjectNotFound
 	}
-	raw, err := u.links.ListByProject(ctx, cmd.ProjectID)
+	raw, err := u.links.ListByProjectWithRepo(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("list repository links: %w", err)
 	}
@@ -48,26 +48,27 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// installation_id seen in the link list, so listing N links over M
 	// installations costs M extra queries — not N.
 	providerByInstallation := make(map[string]vcs.ProviderKind, 2)
-	for _, l := range raw {
-		provider, ok := providerByInstallation[l.InstallationID]
+	for _, row := range raw {
+		l, repo := row.Link, row.Repository
+		provider, ok := providerByInstallation[repo.InstallationID]
 		if !ok {
-			inst, err := u.installations.GetByID(ctx, l.InstallationID)
+			inst, err := u.installations.GetByID(ctx, repo.InstallationID)
 			if err != nil {
-				return Response{}, fmt.Errorf("get installation %s: %w", l.InstallationID, err)
+				return Response{}, fmt.Errorf("get installation %s: %w", repo.InstallationID, err)
 			}
 			if inst == nil {
-				return Response{}, fmt.Errorf("installation %s not found for link %s", l.InstallationID, l.ID)
+				return Response{}, fmt.Errorf("installation %s not found for link %s", repo.InstallationID, l.ID)
 			}
 			provider = inst.Provider
-			providerByInstallation[l.InstallationID] = provider
+			providerByInstallation[repo.InstallationID] = provider
 		}
 		out = append(out, Link{
 			ID:              l.ID,
 			ProjectID:       l.ProjectID,
-			InstallationID:  l.InstallationID,
+			InstallationID:  repo.InstallationID,
 			Provider:        string(provider),
-			RepoID:          l.RepositoryRID,
-			RepoFullName:    l.FullName,
+			RepoID:          repo.RepositoryRID,
+			RepoFullName:    repo.FullName,
 			CreatedByUserID: l.CreatedByUserID,
 			CreatedAt:       l.CreatedAt,
 		})

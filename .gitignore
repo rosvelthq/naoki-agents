@@ -41,6 +41,7 @@ go.work.sum
 # Editor/IDE
 .vscode/
 .cursor/
+.claude/
 
 # Lefthook per-developer overrides (optional)
 lefthook-local.yml

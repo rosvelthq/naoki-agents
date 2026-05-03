@@ -20,6 +20,10 @@ type TicketRepository interface {
 
 	// Relations
 	AddRelation(ctx context.Context, r ticket.Relation) (string, error)
+	// LinkChildren creates one CHILD_OF relation per child id in a single
+	// transaction, used by the DECOMPOSITION worker to atomically link
+	// all children produced by one decomposition run.
+	LinkChildren(ctx context.Context, parentID string, childIDs []string) error
 	RemoveRelation(ctx context.Context, id string) error
 	ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
 	ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error)

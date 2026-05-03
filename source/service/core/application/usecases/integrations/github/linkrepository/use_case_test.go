@@ -6,17 +6,35 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/usecases/integrations/github/linkrepository"
+	enqueueeval "naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
 )
+
+type fakeEnqueue struct {
+	calls []enqueueeval.Command
+	err   error
+}
+
+func (f *fakeEnqueue) Execute(_ context.Context, cmd enqueueeval.Command) (enqueueeval.Response, error) {
+	f.calls = append(f.calls, cmd)
+	if f.err != nil {
+		return enqueueeval.Response{}, f.err
+	}
+	return enqueueeval.Response{JobID: "job-1"}, nil
+}
 
 type fixture struct {
 	projects      *testutil.MockProjectRepository
 	installations *testutil.MockVCSInstallationRepository
 	identities    *testutil.MockVCSUserIdentityRepository
 	client        *testutil.MockVCSUserOAuthClient
+	repos         *testutil.MockVCSRepositoryRepository
 	links         *testutil.MockVCSRepositoryLinkRepository
+	tx            *testutil.MockTx
+	txMgr         *testutil.MockTxManager
+	enqueue       *fakeEnqueue
 	useCase       *linkrepository.UseCase
 }
 
@@ -62,14 +80,31 @@ func newFixture() *fixture {
 				}, nil
 			},
 		},
+		repos: &testutil.MockVCSRepositoryRepository{
+			UpsertFn: func(_ context.Context, r vcs.Repository) (*vcs.Repository, error) {
+				out := r
+				out.ID = "repo-" + r.FullName
+				return &out, nil
+			},
+		},
 		links: &testutil.MockVCSRepositoryLinkRepository{
-			ExistsByRepositoryFn: func(context.Context, string, string, int64) (bool, error) { return false, nil },
+			ExistsByProjectAndRepositoryFn: func(context.Context, string, string) (bool, error) { return false, nil },
 			CreateFn: func(_ context.Context, link vcs.RepositoryLink) (string, error) {
-				return "link-" + link.FullName, nil
+				return "link-" + link.RepositoryID, nil
 			},
 		},
 	}
-	f.useCase = linkrepository.NewUseCase(f.identities, f.client, f.installations, f.projects, f.links)
+	f.tx = &testutil.MockTx{
+		CommitFn:   func() error { return nil },
+		RollbackFn: func() error { return nil },
+	}
+	f.txMgr = &testutil.MockTxManager{
+		BeginFn: func(ctx context.Context) (context.Context, *testutil.MockTx, error) {
+			return ctx, f.tx, nil
+		},
+	}
+	f.enqueue = &fakeEnqueue{}
+	f.useCase = linkrepository.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue)
 	return f
 }
 
@@ -89,8 +124,32 @@ func TestExecute_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if resp.RepoFullName != "acme/one" || resp.InstallationID != "inst-row-1" || resp.LinkID != "link-acme/one" {
+	if resp.RepoFullName != "acme/one" || resp.InstallationID != "inst-row-1" || resp.LinkID != "link-repo-acme/one" {
 		t.Errorf("unexpected response: %+v", resp)
+	}
+	if len(f.enqueue.calls) != 1 {
+		t.Fatalf("expected 1 enqueue, got %d", len(f.enqueue.calls))
+	}
+	if f.enqueue.calls[0].RepositoryID != "repo-acme/one" {
+		t.Errorf("enqueue repo id = %q", f.enqueue.calls[0].RepositoryID)
+	}
+}
+
+func TestExecute_EnqueueFailureRollsBack(t *testing.T) {
+	f := newFixture()
+	f.enqueue.err = errors.New("queue boom")
+	rolled := false
+	f.tx.RollbackFn = func() error { rolled = true; return nil }
+	committed := false
+	f.tx.CommitFn = func() error { committed = true; return nil }
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); err == nil {
+		t.Fatal("expected enqueue failure to surface")
+	}
+	if !rolled {
+		t.Error("expected rollback on enqueue failure")
+	}
+	if committed {
+		t.Error("expected no commit on enqueue failure")
 	}
 }
 
@@ -142,7 +201,7 @@ func TestExecute_PermissionTooLowWhenRequireAdmin(t *testing.T) {
 
 func TestExecute_AlreadyLinked(t *testing.T) {
 	f := newFixture()
-	f.links.ExistsByRepositoryFn = func(context.Context, string, string, int64) (bool, error) { return true, nil }
+	f.links.ExistsByProjectAndRepositoryFn = func(context.Context, string, string) (bool, error) { return true, nil }
 	if _, err := f.useCase.Execute(context.Background(), baseCmd()); !errors.Is(err, linkrepository.ErrAlreadyLinked) {
 		t.Fatalf("want ErrAlreadyLinked, got %v", err)
 	}

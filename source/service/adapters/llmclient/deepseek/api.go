@@ -10,7 +10,20 @@ type chatRequest struct {
 	Temperature *float64      `json:"temperature,omitempty"`
 	MaxTokens   *int          `json:"max_tokens,omitempty"`
 	Stream      bool          `json:"stream"`
+	// Thinking controls v4-series reasoning mode. v4-pro defaults to
+	// "enabled" which can take 60–120s+ per call; for our structured-
+	// YAML drafting workloads we always send "disabled" so the call
+	// returns in seconds.
+	Thinking *thinkingOpt `json:"thinking,omitempty"`
 }
+
+type thinkingOpt struct {
+	Type string `json:"type"`
+}
+
+// thinkingDisabled is the request fragment that switches v4-series
+// models off their default thinking mode.
+var thinkingDisabled = &thinkingOpt{Type: "disabled"}
 
 type chatMessage struct {
 	Role    string `json:"role"`

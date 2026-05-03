@@ -9,24 +9,26 @@ import "fmt"
 type Status string
 
 const (
-	StatusQueued    Status = "QUEUED"
-	StatusRunning   Status = "RUNNING"
-	StatusSucceeded Status = "SUCCEEDED"
-	StatusFailed    Status = "FAILED"
-	StatusCancelled Status = "CANCELLED"
+	StatusQueued     Status = "QUEUED"
+	StatusRunning    Status = "RUNNING"
+	StatusSucceeded  Status = "SUCCEEDED"
+	StatusFailed     Status = "FAILED"
+	StatusUnworkable Status = "UNWORKABLE"
+	StatusCancelled  Status = "CANCELLED"
 )
 
 var validTransitions = map[Status][]Status{
-	StatusQueued:    {StatusRunning, StatusCancelled},
-	StatusRunning:   {StatusSucceeded, StatusFailed, StatusCancelled, StatusQueued},
-	StatusSucceeded: {},
-	StatusFailed:    {},
-	StatusCancelled: {},
+	StatusQueued:     {StatusRunning, StatusCancelled},
+	StatusRunning:    {StatusSucceeded, StatusFailed, StatusUnworkable, StatusCancelled, StatusQueued},
+	StatusSucceeded:  {},
+	StatusFailed:     {},
+	StatusUnworkable: {},
+	StatusCancelled:  {},
 }
 
-// IsTerminal reports whether s is one of Succeeded / Failed / Cancelled.
+// IsTerminal reports whether s is one of Succeeded / Failed / Unworkable / Cancelled.
 func (s Status) IsTerminal() bool {
-	return s == StatusSucceeded || s == StatusFailed || s == StatusCancelled
+	return s == StatusSucceeded || s == StatusFailed || s == StatusUnworkable || s == StatusCancelled
 }
 
 // CanTransitionTo checks whether a direct transition from s to next is

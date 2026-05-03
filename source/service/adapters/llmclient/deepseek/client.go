@@ -10,7 +10,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/shared/retry"
+	"naokiagents/service/adapters/llmclient/retry"
 )
 
 // Client is the DeepSeek LLMClient adapter.
@@ -31,7 +31,7 @@ func New(cfg Config) (*Client, error) {
 		cfg.BaseURL = "https://api.deepseek.com"
 	}
 	if cfg.DefaultModel == "" {
-		cfg.DefaultModel = "deepseek-chat"
+		cfg.DefaultModel = "deepseek-v4-flash"
 	}
 	return &Client{
 		cfg:  cfg,
@@ -54,6 +54,10 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 		Model:    model,
 		Messages: toAPIMessages(messages),
 		Stream:   false,
+		// v4-series models default to thinking mode; we want fast
+		// structured output, not reasoning. Older models ignore this
+		// field, so it's safe to always send.
+		Thinking: thinkingDisabled,
 	}
 	if opts.Temperature != 0 {
 		t := opts.Temperature

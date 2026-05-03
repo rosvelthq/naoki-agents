@@ -1,0 +1,21 @@
+# Local dev — OCI registry (Docker Distribution v2) for NAOKIFILE image build/push parity.
+#
+# Start: docker compose up -d compose-registry
+# Host port defaults to 5051 (macOS AirPlay often binds :5000).
+# Override: REGISTRY_HOST_PORT=5500 docker compose up -d compose-registry
+# Probe:       curl -sS http://127.0.0.1:5051/v2/
+#
+# Pair with NAOKI_OCI_REGISTRY / .env.example in presentation/service.
+
+services:
+  compose-registry:
+    image: registry:2
+    # Bind all interfaces so Lima/containerd VMs can reach the host port.
+    # Host-only binding example: "127.0.0.1:5051:5000".
+    ports:
+      - "${REGISTRY_HOST_PORT:-5051}:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+
+volumes:
+  registry-data:

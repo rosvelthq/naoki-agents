@@ -42,25 +42,28 @@ func applyTenant(ctx context.Context, deps *wiring.Deps, t Tenant) error {
 	if err := ensureUserIdentity(ctx, deps, accountID); err != nil {
 		return fmt.Errorf("user identity: %w", err)
 	}
-	trackerID, err := ensureTracker(ctx, deps, t.TrackerName, t.TrackerAlias, orgID)
-	if err != nil {
-		return fmt.Errorf("tracker: %w", err)
-	}
 	for _, p := range t.Projects {
-		if err := applyProject(ctx, deps, accountID, orgID, trackerID, p); err != nil {
+		if err := applyProject(ctx, deps, accountID, orgID, t, p); err != nil {
 			return fmt.Errorf("project %s: %w", p.Name, err)
 		}
 	}
 	return nil
 }
 
-// applyProject is the per-project apply pass: project + tickets (with labels)
-// + relations + directives + repo links (with prune). The tracker is shared
-// across projects in the tenant — passed in by applyTenant.
-func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID, trackerID string, p Project) error {
+// applyProject is the per-project apply pass: project + per-project tracker
+// + tickets (with labels) + relations + directives + repo links (with
+// prune). Each project owns its own tracker, derived from the tenant's
+// prefix.
+func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID string, t Tenant, p Project) error {
 	projectID, err := ensureProject(ctx, deps, p.Name, orgID)
 	if err != nil {
 		return fmt.Errorf("project: %w", err)
+	}
+
+	trackerName, trackerAlias := projectTrackerNaming(t, p)
+	trackerID, err := ensureTracker(ctx, deps, trackerName, trackerAlias, projectID)
+	if err != nil {
+		return fmt.Errorf("tracker: %w", err)
 	}
 
 	// Resolve ticket UUIDs first so cross-ticket relations (declared by
@@ -180,27 +183,39 @@ func lookupGitHubInstallation(ctx context.Context, deps *wiring.Deps) (string, e
 	return id, nil
 }
 
-// ensureRepoLink upserts a vcs_repository_links row keyed by
-// (project_id, installation_id, repository_rid). Re-running refreshes
-// full_name and default_branch so a renamed default branch lands without
-// manual cleanup.
+// ensureRepoLink upserts the (vcs_repositories, vcs_repository_links) pair
+// for one fixture repo. Identity (full_name) lives on vcs_repositories;
+// default_branch is per-link.
 func ensureRepoLink(ctx context.Context, deps *wiring.Deps, projectID, installationID, createdByUserID string, r Repo) error {
 	branch := r.DefaultBranch
 	if branch == "" {
 		branch = "main"
 	}
-	_, err := deps.DB.ExecContext(ctx,
+	var repoID string
+	err := deps.DB.QueryRowContext(ctx,
+		`INSERT INTO vcs_repositories
+		    (installation_id, repository_rid, full_name, created_at, updated_at)
+		 VALUES ($1, $2, $3, now(), now())
+		 ON CONFLICT (installation_id, repository_rid) DO UPDATE SET
+		    full_name  = EXCLUDED.full_name,
+		    updated_at = now()
+		 RETURNING id`,
+		installationID, r.RepositoryRID, r.FullName,
+	).Scan(&repoID)
+	if err != nil {
+		return fmt.Errorf("upsert vcs_repositories: %w", err)
+	}
+	_, err = deps.DB.ExecContext(ctx,
 		`INSERT INTO vcs_repository_links
-		    (project_id, installation_id, repository_rid, full_name, default_branch, created_by_user_id, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, now(), now())
-		 ON CONFLICT (project_id, installation_id, repository_rid) DO UPDATE SET
-		    full_name = EXCLUDED.full_name,
+		    (project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, now(), now())
+		 ON CONFLICT (project_id, repository_id) DO UPDATE SET
 		    default_branch = EXCLUDED.default_branch,
-		    updated_at = now()`,
-		projectID, installationID, r.RepositoryRID, r.FullName, branch, createdByUserID,
+		    updated_at     = now()`,
+		projectID, repoID, branch, createdByUserID,
 	)
 	if err != nil {
-		return fmt.Errorf("upsert repo link: %w", err)
+		return fmt.Errorf("upsert vcs_repository_links: %w", err)
 	}
 	return nil
 }
@@ -276,13 +291,13 @@ func ensureProject(ctx context.Context, deps *wiring.Deps, name, orgID string) (
 	return id, nil
 }
 
-// ensureTracker uses (organization_id, alias) as the natural key (matches the
+// ensureTracker uses (project_id, alias) as the natural key (matches the
 // schema-level UNIQUE constraint).
-func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, orgID string) (string, error) {
+func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, projectID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM ticket_trackers WHERE organization_id = $1 AND alias = $2`,
-		orgID, alias,
+		`SELECT id FROM ticket_trackers WHERE project_id = $1 AND alias = $2`,
+		projectID, alias,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -291,14 +306,48 @@ func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, orgID st
 		return "", fmt.Errorf("select tracker: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO ticket_trackers (organization_id, name, alias, integration, created_at, updated_at)
+		`INSERT INTO ticket_trackers (project_id, name, alias, integration, created_at, updated_at)
 		 VALUES ($1, $2, $3, 'INTERNAL', now(), now())
-		 RETURNING id`, orgID, name, alias,
+		 RETURNING id`, projectID, name, alias,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert tracker: %w", err)
 	}
 	return id, nil
+}
+
+// projectTrackerNaming derives a per-project tracker (name, alias) from the
+// tenant's prefix. Name reads `<TenantTrackerName> — <ProjectName>`; alias
+// is `<TenantAlias>-<projectSlug>`.
+func projectTrackerNaming(t Tenant, p Project) (name, alias string) {
+	name = t.TrackerName + " — " + p.Name
+	alias = t.TrackerAlias + "-" + slugify(p.Name)
+	return name, alias
+}
+
+func slugify(s string) string {
+	out := make([]byte, 0, len(s))
+	prevDash := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'A' && c <= 'Z':
+			out = append(out, c+('a'-'A'))
+			prevDash = false
+		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'):
+			out = append(out, c)
+			prevDash = false
+		default:
+			if !prevDash && len(out) > 0 {
+				out = append(out, '-')
+				prevDash = true
+			}
+		}
+	}
+	for len(out) > 0 && out[len(out)-1] == '-' {
+		out = out[:len(out)-1]
+	}
+	return string(out)
 }
 
 // ensureTicket treats (tracker_id, name) as the natural key. Re-running
@@ -423,9 +472,12 @@ func pruneRepoLinks(ctx context.Context, deps *wiring.Deps, projectID, installat
 		rids = append(rids, r.RepositoryRID)
 	}
 	_, err := deps.DB.ExecContext(ctx,
-		`DELETE FROM vcs_repository_links
-		 WHERE project_id = $1 AND installation_id = $2
-		   AND NOT (repository_rid = ANY($3::bigint[]))`,
+		`DELETE FROM vcs_repository_links l
+		 USING vcs_repositories r
+		 WHERE l.repository_id = r.id
+		   AND l.project_id = $1
+		   AND r.installation_id = $2
+		   AND NOT (r.repository_rid = ANY($3::bigint[]))`,
 		projectID, installationID, rids,
 	)
 	if err != nil {

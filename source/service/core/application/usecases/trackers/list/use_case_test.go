@@ -18,7 +18,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
-		ListByOrganizationFn: func(_ context.Context, orgID string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+		ListByProjectFn: func(_ context.Context, projectID string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
 			return []tickettracker.TicketTracker{
 				{ID: "t-1", Name: "Backlog", Alias: "backlog", Integration: tickettracker.IntegrationInternal},
 			}, 1, nil
@@ -60,7 +60,7 @@ func TestExecute_ListError(t *testing.T) {
 		},
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
-		ListByOrganizationFn: func(_ context.Context, _ string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+		ListByProjectFn: func(_ context.Context, _ string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
 			return nil, 0, errors.New("db error")
 		},
 	}

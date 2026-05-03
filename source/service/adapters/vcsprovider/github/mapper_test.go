@@ -7,9 +7,7 @@ import (
 	"naokiagents/service/core/domain/vcs"
 )
 
-// ---------------------------------------------------------------------------
 // mapPRState
-// ---------------------------------------------------------------------------
 
 func TestMapPRState(t *testing.T) {
 	tests := []struct {
@@ -54,9 +52,7 @@ func TestMapPRState(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // mapFileStatus
-// ---------------------------------------------------------------------------
 
 func TestMapFileStatus(t *testing.T) {
 	tests := []struct {
@@ -81,9 +77,7 @@ func TestMapFileStatus(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // mapReviewState
-// ---------------------------------------------------------------------------
 
 func TestMapReviewState(t *testing.T) {
 	tests := []struct {

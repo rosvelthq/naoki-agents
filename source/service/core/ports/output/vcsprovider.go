@@ -2,9 +2,17 @@ package output
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	"naokiagents/service/core/domain/vcs"
 )
+
+// ErrFileNotFound is returned by [VCSProvider.GetFileContent] when the
+// requested path does not exist on the given ref. It is a normal,
+// callable signal — agentic flows treat "no NAOKIFILE / no Dockerfile"
+// as input, not an error.
+var ErrFileNotFound = errors.New("vcs: file not found")
 
 // VCSProvider performs outbound operations against a VCS platform.
 // Each instance is scoped to a single authenticated installation.
@@ -43,4 +51,24 @@ type VCSProvider interface {
 	// token embedded as basic-auth credentials. The URL is short-lived; callers
 	// must not persist it and should redact it before logging.
 	InstallationCloneURL(ctx context.Context, owner, repo string) (string, error)
+
+	// Tree / file content
+	//
+	// ListTree returns the entries at path on ref (default branch when
+	// ref==""). Recursive==true returns the full subtree; truncate
+	// semantics follow the underlying provider (callers tolerant).
+	ListTree(ctx context.Context, owner, repo, ref, path string, recursive bool) ([]vcs.TreeEntry, error)
+
+	// GetFileContent returns the raw bytes of a single file at ref
+	// (default branch when ref==""). Returns [ErrFileNotFound] when the
+	// path is missing on that ref.
+	GetFileContent(ctx context.Context, owner, repo, ref, path string) ([]byte, error)
+
+	// TarballAt streams a snapshot of the repository at ref as a
+	// gzipped-tar archive (the same shape providers expose for
+	// "Download source"). The smoke orchestrator pipes the body
+	// straight into the smoker's container — no temp dir, no `.git`,
+	// no working-tree state. Caller must Close the reader. ref==""
+	// resolves to the default branch.
+	TarballAt(ctx context.Context, owner, repo, ref string) (io.ReadCloser, error)
 }

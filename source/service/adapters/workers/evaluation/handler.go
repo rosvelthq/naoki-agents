@@ -12,12 +12,14 @@ import (
 	"context"
 	"fmt"
 
+	"naokiagents/service/adapters/workers"
+	"naokiagents/service/core/application/tracing"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/job"
-
-	"naokiagents/service/adapters/workers"
+	"naokiagents/service/core/ports/output"
 )
 
 // Handler runs the EVALUATION pipeline for a single claimed job.
@@ -25,6 +27,7 @@ type Handler struct {
 	process *processevaluation.UseCase
 	apply   *applyevaluation.UseCase
 	publish *publishevaluation.UseCase
+	log     output.Logger
 }
 
 // New constructs the handler. All three use cases are required.
@@ -34,6 +37,21 @@ func New(
 	publish *publishevaluation.UseCase,
 ) *Handler {
 	return &Handler{process: process, apply: apply, publish: publish}
+}
+
+// WithLogger sets the base logger for correlation output.
+func (h *Handler) WithLogger(l output.Logger) *Handler {
+	if l != nil {
+		h.log = l
+	}
+	return h
+}
+
+func (h *Handler) svcLog() output.Logger {
+	if h.log != nil {
+		return h.log
+	}
+	return output.Discard
 }
 
 var _ workers.Handler = (*Handler)(nil)
@@ -46,19 +64,20 @@ func (Handler) Kind() job.Kind { return job.KindEvaluation }
 //
 //   - process failure   → return (zero, err). The pool decides retry vs
 //     Failed based on [workers.IsCrashClass].
-//   - apply failure     → Failed with "apply: <reason>". Re-running
-//     would duplicate the follow-up enqueue since neither side has
-//     compensation, so we DO NOT retry.
-//   - publish failure   → Succeeded with "publish: <reason>". The
-//     marker-idempotency in publish means a retry won't duplicate the
-//     comment; apply already landed so the row is terminal Succeeded
-//     with a note for observability.
+//   - apply / publish failure → classified by [workers.FromEvaluationErrors]
+//     (FAILED or UNWORKABLE); apply already landed so we do not retry.
 func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+	ctx = tracing.WithLabels(ctx, "context", "job", "phase", "claim")
+	ctx = tracing.WithFields(ctx,
+		"job_id", j.ID,
+		"kind", string(j.Kind),
+		"attempt", j.Attempt,
+	)
+	pipe := tracing.LoggerFromContext(ctx, h.svcLog())
+	pipe.Log(domainlog.NewDebug("evaluation: job claimed"))
+
 	payload, err := processevaluation.DecodePayload(j.Payload)
 	if err != nil {
-		// Bad payload is a permanent, programmer-visible error — retries
-		// cannot fix a malformed JSON body. Terminal Failed with the
-		// parse error in the note.
 		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 	result, err := h.process.Execute(ctx, processevaluation.Command{
@@ -68,11 +87,15 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	if err != nil {
 		return workers.HandlerResult{}, err
 	}
-	if _, err := h.apply.Execute(ctx, applyevaluation.Command{JobID: j.ID, Result: result}); err != nil {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("apply: %v", err)}, nil
+
+	var applyErr, pubErr error
+	if _, applyErr = h.apply.Execute(ctx, applyevaluation.Command{JobID: j.ID, Result: result}); applyErr != nil {
+		// fall through to mapper
 	}
-	if _, err := h.publish.Execute(ctx, publishevaluation.Command{JobID: j.ID, Result: result}); err != nil {
-		return workers.HandlerResult{Status: job.StatusSucceeded, Note: fmt.Sprintf("publish: %v", err)}, nil
+	if applyErr == nil {
+		_, pubErr = h.publish.Execute(ctx, publishevaluation.Command{JobID: j.ID, Result: result})
 	}
-	return workers.HandlerResult{Status: job.StatusSucceeded}, nil
+
+	status, note := workers.FromEvaluationErrors(applyErr, pubErr)
+	return workers.HandlerResult{Status: status, Note: note}, nil
 }

@@ -1,0 +1,66 @@
+# Naokifile example
+# Defines the immutable OCI image, the human alias, and the per-job workflows.
+
+# parser pin
+COMPILER: "1.0"
+# human alias
+TAG: v1
+
+IMAGE: # the immutable image definition
+  NAME: naoki/node-dotnet
+  BASE: alpine:3.20
+  # default working directory
+  WORKDIR: /app
+  CMD: ["sh"] # default container command
+
+  # build-time variables (hash-included)
+  ARGS:
+    DOTNET_CHANNEL: "8.0"
+
+  # image-baked envs (hash-included)
+  ENVS:
+    DOTNET_ROOT: /usr/share/dotnet
+
+  BUILD:
+    # base packages
+    - RUN: apk add --no-cache bash curl icu-libs libgcc libstdc++
+    - RUN: apk add --no-cache nodejs npm
+    - RUN: |
+        wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh
+        chmod +x dotnet-install.sh
+        ./dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet
+        ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet
+        rm dotnet-install.sh
+
+  # acceptance contract
+  VERIFY:
+    - RUN: dotnet --version
+    - RUN: node --version
+
+# per-job workflows (excluded from the image hash)
+WORKFLOWS:
+  RUNTIME:
+    CPU: "1"
+    MEMORY: "1024Mi"
+    TIMEOUT: "30m"
+
+    ENVS:
+      NODE_ENV: production
+
+    SECRETS:
+      GITHUB_TOKEN: secret://naoki/github-token
+
+  SCRIPTS:
+    # required: bootstrap step run before any workflow
+    setup:
+      - RUN: npm install
+      - RUN: npx prisma generate
+
+    # custom: developer entrypoint
+    run:
+      - RUN: npm start
+
+    # custom: packaging routine
+    archive:
+      - RUN: npm run build
+      - RUN: tar -czvf app.tar.gz . --exclude=node_modules --exclude=dist

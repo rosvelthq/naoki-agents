@@ -1,0 +1,10 @@
+COMPILER: "1.0"
+IMAGE:
+  NAME: naoki/minimal
+  BASE: alpine:3.20
+  BUILD:
+    - RUN: apk add --no-cache bash
+WORKFLOWS:
+  SCRIPTS:
+    SETUP:
+      - RUN: "true"

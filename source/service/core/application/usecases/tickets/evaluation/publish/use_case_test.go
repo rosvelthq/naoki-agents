@@ -97,7 +97,8 @@ func (f *fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.La
 func (f *fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (f *fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (f *fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
+func (f *fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
 func (f *fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -110,8 +111,6 @@ func (f *fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, 
 func (f *fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
 	panic("unused")
 }
-
-// --- tests ----------------------------------------------------------------
 
 func seedFixture() (*fakeTickets, Command) {
 	ft := &fakeTickets{
@@ -211,7 +210,6 @@ func TestExecute_NoTicketsInResult(t *testing.T) {
 		t.Fatal("expected error when Tickets is empty")
 	}
 }
-
 
 func TestExecute_GetByIDError(t *testing.T) {
 	ft, cmd := seedFixture()

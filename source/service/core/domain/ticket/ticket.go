@@ -5,15 +5,30 @@ import (
 	"time"
 )
 
+// Purpose classifies what a ticket is meant to produce.
+type Purpose string
+
+const (
+	// PurposeImplementation is the default: the agent must produce a
+	// reviewable diff (or PR). An execution that finishes without an
+	// artifact is FAILED.
+	PurposeImplementation Purpose = "IMPLEMENTATION"
+
+	// PurposeInvestigation marks PoC / spike / research tickets where
+	// producing no diff is an acceptable outcome. Execution jobs for
+	// these tickets may succeed without a PR.
+	PurposeInvestigation Purpose = "INVESTIGATION"
+)
+
 // Ticket is the core aggregate for internal work items.
 type Ticket struct {
-	ID               string
-	TicketTrackerID  string
-	Status           Status
-	Substatus        string
-	Name             string
-	Description      string
-	Priority int
+	ID              string
+	TicketTrackerID string
+	Status          Status
+	Substatus       string
+	Name            string
+	Description     string
+	Priority        int
 	// Confidence and Complexity are set by AI / internal jobs (not via user-facing create/update).
 	// They are returned in API responses for display.
 	Confidence       *int
@@ -25,8 +40,12 @@ type Ticket struct {
 	// this field points at the Naoki agent UUID.
 	AssignedAgentID *string
 	DueDate         *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// Purpose classifies whether the ticket expects a concrete artifact
+	// (IMPLEMENTATION, the default) or is exploratory (INVESTIGATION).
+	// Defaults to PurposeImplementation when the column is NULL.
+	Purpose   Purpose
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // NewTicket creates a ticket with validated required fields and sensible defaults.

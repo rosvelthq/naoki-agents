@@ -80,9 +80,17 @@ func Mux(t *testing.T) http.Handler {
 
 	var jobsHandler *platform.JobsHandler
 	if d.ListJobsByTicket != nil {
-		jobsHandler = platform.NewJobsHandler(d.ListJobsByTicket)
+		jobsHandler = platform.NewJobsHandler(d.ListJobsByTicket, d.RedriveJob)
 	}
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
+	var projectRuntimeHandler *platform.ProjectRuntimeHandler
+	if d.ListSecrets != nil {
+		projectRuntimeHandler = platform.NewProjectRuntimeHandler(
+			d.ListEnvs, d.UpsertEnv, d.DeleteEnv,
+			d.ListSecrets, d.UpsertSecret, d.DeleteSecret,
+			d.DeclaredRequirements,
+		)
+	}
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
 	return mux
 }

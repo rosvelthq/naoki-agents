@@ -2,26 +2,33 @@ package vcs
 
 import "time"
 
-// RepositoryLink is the tenant-aware binding between a provider repository
-// (under an installation) and a Naoki project. The link row is denormalized:
-// full_name and default_branch are stored directly so resolving topology for
-// a job is a single query. Provider lives on the referenced Installation; org
-// scoping is enforced upstream by the use-case layer resolving project → org.
+// RepositoryLink is the binding between a Naoki project and a Repository.
+// It is a pure join: identity of the repo lives on Repository, tenant scoping
+// is enforced upstream via projects.organization_id.
 //
 // A link is only created after the calling user's OAuth identity proves they
-// can see the repo under the given installation (plan 07, step 4). The server
-// re-validates against the provider per request — it does not trust a cached
-// link for authorisation.
+// can see the repo under the parent installation (plan 07, step 4). The
+// server re-validates against the provider per request — it does not trust a
+// cached link for authorisation.
 type RepositoryLink struct {
 	ID              string
 	ProjectID       string
-	InstallationID  string
-	RepositoryRID   int64
-	FullName        string
+	RepositoryID    string
+	// DefaultBranch is the working branch this link tracks (e.g. "main").
+	// Authoritative location for the per-link branch concern; the value on
+	// vcs.Repository is a hydrated convenience read via JOIN.
 	DefaultBranch   string
 	CreatedByUserID string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+// RepositoryLinkWithRepo is the joined view returned by listing paths that
+// need both the link audit fields and the underlying Repository identity in
+// a single query. Mutation paths use the slim RepositoryLink.
+type RepositoryLinkWithRepo struct {
+	Link       RepositoryLink
+	Repository Repository
 }
 
 // InstallationRepo describes one repo visible under an installation, as seen

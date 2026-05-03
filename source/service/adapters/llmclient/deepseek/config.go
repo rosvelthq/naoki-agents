@@ -27,8 +27,8 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		BaseURL:        "https://api.deepseek.com",
-		DefaultModel:   "deepseek-chat",
-		Timeout:        2 * time.Minute,
+		DefaultModel:   "deepseek-v4-flash",
+		Timeout:        5 * time.Minute,
 		MaxRetries:     10,
 		RetryBaseDelay: 500 * time.Millisecond,
 		RetryMaxDelay:  32 * time.Second,

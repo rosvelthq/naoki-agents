@@ -76,9 +76,7 @@ func (r *stubRepo) ListBlockedBy(_ context.Context, ticketID string) ([]ticket.R
 	return out, nil
 }
 
-// ---------------------------------------------------------------------------
 // Cascade unblock
-// ---------------------------------------------------------------------------
 
 func TestTransitionService_CascadeUnblock_Single(t *testing.T) {
 	repo := newStubRepo()
@@ -172,9 +170,7 @@ func TestTransitionService_CascadeUnblock_MultiLevel(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Downstream auto-block (BlockedByMe cascade)
-// ---------------------------------------------------------------------------
 
 func TestTransitionService_DownstreamBlock_SingleDependent(t *testing.T) {
 	repo := newStubRepo()
@@ -265,9 +261,7 @@ func TestTransitionService_DownstreamBlock_Chain(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Parent completion
-// ---------------------------------------------------------------------------
 
 func TestTransitionService_ParentDone_LastChild(t *testing.T) {
 	repo := newStubRepo()
@@ -351,9 +345,7 @@ func TestTransitionService_ParentDone_Recursive(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // No cascades
-// ---------------------------------------------------------------------------
 
 func TestTransitionService_NoCascades(t *testing.T) {
 	repo := newStubRepo()
@@ -375,9 +367,7 @@ func TestTransitionService_NoCascades(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Depth limit
-// ---------------------------------------------------------------------------
 
 func TestTransitionService_DepthLimit(t *testing.T) {
 	repo := newStubRepo()

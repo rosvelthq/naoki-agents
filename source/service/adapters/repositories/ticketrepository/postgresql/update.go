@@ -29,6 +29,11 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		complexity = string(*t.Complexity)
 	}
 
+	var purpose any
+	if t.Purpose != "" && t.Purpose != ticket.PurposeImplementation {
+		purpose = string(t.Purpose)
+	}
+
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE tickets SET
 			status = $1,
@@ -41,8 +46,9 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 			creator_account_id = $8,
 			assigned_agent_id = $9,
 			due_date = $10,
-			updated_at = $11
-		 WHERE id = $12`,
+			purpose = $11,
+			updated_at = $12
+		 WHERE id = $13`,
 		string(t.Status),
 		t.Substatus,
 		t.Name,
@@ -53,6 +59,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		creator,
 		assignedAgent,
 		due,
+		purpose,
 		t.UpdatedAt,
 		t.ID,
 	)

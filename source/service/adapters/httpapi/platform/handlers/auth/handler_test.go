@@ -21,9 +21,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// ---------------------------------------------------------------------------
 // Fakes
-// ---------------------------------------------------------------------------
 
 type fakeAuthProvider struct {
 	signupFn         func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
@@ -125,9 +123,7 @@ func newHandler(authP *fakeAuthProvider) *authhandler.Handler {
 	return authhandler.NewHandler(authP, reg, login, listOrgs, sendOTP, verifyOTP)
 }
 
-// ---------------------------------------------------------------------------
 // Signup
-// ---------------------------------------------------------------------------
 
 func TestSignup_Valid(t *testing.T) {
 	h := newHandler(happyAuthProvider())
@@ -190,9 +186,7 @@ func TestSignup_UseCaseError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Login
-// ---------------------------------------------------------------------------
 
 func TestLogin_Valid(t *testing.T) {
 	h := newHandler(happyAuthProvider())
@@ -242,9 +236,7 @@ func TestLogin_BadCredentials(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Refresh
-// ---------------------------------------------------------------------------
 
 func TestRefresh_Valid(t *testing.T) {
 	h := newHandler(happyAuthProvider())
@@ -289,9 +281,7 @@ func TestRefresh_InvalidToken(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // Logout
-// ---------------------------------------------------------------------------
 
 func TestLogout_Valid(t *testing.T) {
 	h := newHandler(happyAuthProvider())
@@ -380,9 +370,7 @@ func TestLogout_ProviderError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // SendOTP / VerifyOTP
-// ---------------------------------------------------------------------------
 
 func TestSendOTP_Valid(t *testing.T) {
 	authP := happyAuthProvider()

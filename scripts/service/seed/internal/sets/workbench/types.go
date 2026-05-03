@@ -8,11 +8,10 @@ type Tenant struct {
 	Email   string
 	OrgName string
 
-	// One internal ticket tracker per tenant (organization-scoped — the
-	// schema's natural key is (organization_id, alias), and tickets carry
-	// only ticket_tracker_id, not project_id). All projects under this
-	// tenant share this single tracker; ticket→project association is
-	// fuzzy / inferred rather than a hard FK.
+	// TrackerName / TrackerAlias act as the *prefix* used to derive a
+	// per-project tracker — `<TrackerName> — <ProjectName>` and
+	// `<TrackerAlias>-<projectSlug>`. Trackers are project-scoped at
+	// the schema level (UNIQUE on (project_id, alias)).
 	TrackerName  string
 	TrackerAlias string
 
@@ -20,8 +19,8 @@ type Tenant struct {
 }
 
 // Project is a project + the repo bundle, ticket fixtures, relations, and
-// directives attached to it. There is no per-project tracker — tickets sit
-// on the tenant-level tracker (see Tenant.TrackerName).
+// directives attached to it. The project's tracker is derived from the
+// tenant's tracker prefix (see Tenant.TrackerName).
 type Project struct {
 	Name string
 

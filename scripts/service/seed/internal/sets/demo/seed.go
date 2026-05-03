@@ -50,10 +50,11 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 	if err != nil {
 		return fmt.Errorf("organization: %w", err)
 	}
-	if _, err := seedProject(ctx, deps, orgID); err != nil {
+	projectID, err := seedProject(ctx, deps, orgID)
+	if err != nil {
 		return fmt.Errorf("project: %w", err)
 	}
-	trackerID, err := seedTracker(ctx, deps, orgID)
+	trackerID, err := seedTracker(ctx, deps, projectID)
 	if err != nil {
 		return fmt.Errorf("tracker: %w", err)
 	}

@@ -6,9 +6,17 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	enqueueeval "naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
+
+// EnqueueNaokifileEvaluation is the narrow surface this use case
+// consumes from the enqueue_evaluation use case — declared locally so
+// tests can substitute a fake without building the full queue graph.
+type EnqueueNaokifileEvaluation interface {
+	Execute(ctx context.Context, cmd enqueueeval.Command) (enqueueeval.Response, error)
+}
 
 // Sentinel errors the HTTP layer maps to distinct status codes without
 // leaking implementation detail. In particular, ErrRepoNotLinkable covers
@@ -24,11 +32,14 @@ var (
 )
 
 type UseCase struct {
-	identities    output.VCSUserIdentityRepository
-	client        output.VCSUserOAuthClient
-	installations output.VCSInstallationRepository
-	projects      output.ProjectRepository
-	links         output.VCSRepositoryLinkRepository
+	identities                 output.VCSUserIdentityRepository
+	client                     output.VCSUserOAuthClient
+	installations              output.VCSInstallationRepository
+	projects                   output.ProjectRepository
+	repos                      output.VCSRepositoryRepository
+	links                      output.VCSRepositoryLinkRepository
+	txMgr                      output.TxManager
+	enqueueNaokifileEvaluation EnqueueNaokifileEvaluation
 }
 
 func NewUseCase(
@@ -36,14 +47,20 @@ func NewUseCase(
 	client output.VCSUserOAuthClient,
 	installations output.VCSInstallationRepository,
 	projects output.ProjectRepository,
+	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
+	txMgr output.TxManager,
+	enqueueNaokifileEvaluation EnqueueNaokifileEvaluation,
 ) *UseCase {
 	return &UseCase{
-		identities:    identities,
-		client:        client,
-		installations: installations,
-		projects:      projects,
-		links:         links,
+		identities:                 identities,
+		client:                     client,
+		installations:              installations,
+		projects:                   projects,
+		repos:                      repos,
+		links:                      links,
+		txMgr:                      txMgr,
+		enqueueNaokifileEvaluation: enqueueNaokifileEvaluation,
 	}
 }
 
@@ -116,7 +133,31 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ErrPermissionTooLow
 	}
 
-	exists, err := u.links.ExistsByRepository(ctx, cmd.ProjectID, inst.ID, match.RepoID)
+	// Open a tx that spans the repo upsert, link create, and the
+	// NAOKIFILE_EVALUATION enqueue. The enqueue must be atomic with the
+	// link insert: otherwise a link could exist with no job (orphan) or
+	// a job could exist for a link that rolled back (wasted work).
+	txCtx, tx, err := u.txMgr.Begin(ctx)
+	if err != nil {
+		return Response{}, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Upsert the repo identity row first; the link table only stores the FK.
+	// Upserting before the existence check is intentional — the FullName
+	// snapshot on vcs_repositories should track the provider even when the
+	// user re-tries a link that already exists. default_branch is per-link
+	// and is written below.
+	repo, err := u.repos.Upsert(txCtx, vcs.Repository{
+		InstallationID: inst.ID,
+		RepositoryRID:  match.RepoID,
+		FullName:       match.FullName,
+	})
+	if err != nil {
+		return Response{}, fmt.Errorf("upsert repository: %w", err)
+	}
+
+	exists, err := u.links.ExistsByProjectAndRepository(txCtx, cmd.ProjectID, repo.ID)
 	if err != nil {
 		return Response{}, fmt.Errorf("check existing link: %w", err)
 	}
@@ -124,16 +165,24 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ErrAlreadyLinked
 	}
 
-	id, err := u.links.Create(ctx, vcs.RepositoryLink{
+	id, err := u.links.Create(txCtx, vcs.RepositoryLink{
 		ProjectID:       cmd.ProjectID,
-		InstallationID:  inst.ID,
-		RepositoryRID:   match.RepoID,
-		FullName:        match.FullName,
+		RepositoryID:    repo.ID,
 		DefaultBranch:   match.DefaultBranch,
 		CreatedByUserID: cmd.UserID,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("create link: %w", err)
+	}
+
+	if _, err := u.enqueueNaokifileEvaluation.Execute(txCtx, enqueueeval.Command{
+		RepositoryID: repo.ID,
+	}); err != nil {
+		return Response{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Response{}, fmt.Errorf("commit tx: %w", err)
 	}
 
 	return Response{

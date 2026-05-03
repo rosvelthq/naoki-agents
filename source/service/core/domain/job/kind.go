@@ -8,17 +8,19 @@ package job
 type Kind string
 
 const (
-	KindEvaluation    Kind = "EVALUATION"
-	KindExecution     Kind = "EXECUTION"
-	KindDecomposition Kind = "DECOMPOSITION"
-	KindCodeReview    Kind = "CODE_REVIEW"
+	KindEvaluation          Kind = "TICKETS_EVALUATION"
+	KindExecution           Kind = "TICKETS_EXECUTION"
+	KindDecomposition       Kind = "DECOMPOSITION"
+	KindCodeReview          Kind = "CODE_REVIEW"
+	KindNaokifileEvaluation Kind = "NAOKIFILE_EVALUATION"
 )
 
 var validKinds = map[Kind]bool{
-	KindEvaluation:    true,
-	KindExecution:     true,
-	KindDecomposition: true,
-	KindCodeReview:    true,
+	KindEvaluation:          true,
+	KindExecution:           true,
+	KindDecomposition:       true,
+	KindCodeReview:          true,
+	KindNaokifileEvaluation: true,
 }
 
 // IsValid reports whether k is a recognised kind.

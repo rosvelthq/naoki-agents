@@ -28,7 +28,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
 
-	items, total, err := h.trackers.ListByOrganization(ctx, cmd.OrganizationID, cmd.Offset, cmd.Limit)
+	items, total, err := h.trackers.ListByProject(ctx, cmd.ProjectID, cmd.Offset, cmd.Limit)
 	if err != nil {
 		return Response{}, fmt.Errorf("list trackers: %w", err)
 	}

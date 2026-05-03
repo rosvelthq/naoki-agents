@@ -12,9 +12,7 @@ import (
 	pg "naokiagents/service/infrastructure/postgresql"
 )
 
-// ---------------------------------------------------------------------------
 // Create
-// ---------------------------------------------------------------------------
 
 func TestCreate_Success(t *testing.T) {
 	db, mock, err := sqlmock.New()
@@ -64,9 +62,7 @@ func TestCreate_DBError(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // AddMember
-// ---------------------------------------------------------------------------
 
 func TestAddMember_Success(t *testing.T) {
 	db, mock, err := sqlmock.New()

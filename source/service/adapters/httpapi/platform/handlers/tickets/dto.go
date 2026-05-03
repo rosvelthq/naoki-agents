@@ -15,8 +15,6 @@ func ComplexityString(ct *ticket.ComplexityTier) *string {
 	return &s
 }
 
-// --- Request DTOs ---
-
 type CreateTicketRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -58,8 +56,6 @@ type CreateThreadRequest struct {
 type CreateMessageRequest struct {
 	Message string `json:"message"`
 }
-
-// --- Response DTOs ---
 
 type TrackerDTO struct {
 	ID          string `json:"id"`

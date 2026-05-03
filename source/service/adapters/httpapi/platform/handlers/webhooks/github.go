@@ -256,6 +256,7 @@ func (h *Handler) dispatchPush(r *http.Request, ev *gh.PushEvent, deliveryID str
 	cmd := pushevent.Command{
 		Provider:       vcs.ProviderGitHub,
 		InstallationID: installationIDFromEvent(ev.GetInstallation()),
+		RepositoryRID:  repo.GetID(),
 		RepoFullName:   repo.GetFullName(),
 		Ref:            ev.GetRef(),
 		HeadSHA:        ev.GetAfter(),

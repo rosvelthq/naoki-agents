@@ -94,13 +94,13 @@ When a ticket transitions **into** `TODO`, the transition use case calls the enq
 
 ## Container isolation rules
 
-- One Kata VM per evaluation attempt.
+- One container per evaluation attempt.
 - Workspace mounted at `/workspace` **read-only**.
 - No outbound network (except the configured bridge for the LLM call, which currently runs on the host, not in the container).
 - Cleanup is unconditional: the handler always tears down the container and removes the workspace directory, whether the evaluation succeeded, failed, or was cancelled.
 - A reaper goroutine sweeps containers and workspace dirs older than a threshold as a backstop.
 
-See [flows/job-isolation-kata.md](./flows/job-isolation-kata.md) for detail.
+Local runtime: Docker; production runtime: ECS.
 
 ## GitHub install and OAuth state
 

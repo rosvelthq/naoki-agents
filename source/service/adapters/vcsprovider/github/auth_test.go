@@ -63,9 +63,7 @@ func withDefaultTransport(t *testing.T, rt http.RoundTripper) {
 	t.Cleanup(func() { http.DefaultTransport = orig })
 }
 
-// ---------------------------------------------------------------------------
 // generateJWT
-// ---------------------------------------------------------------------------
 
 func TestGenerateJWT_Claims(t *testing.T) {
 	key := testRSAKey(t)
@@ -123,9 +121,7 @@ func TestGenerateJWT_Verifiable(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // authenticatedClient — cache hit
-// ---------------------------------------------------------------------------
 
 func TestAuthenticatedClient_CacheHit(t *testing.T) {
 	r := &Registry{
@@ -149,9 +145,7 @@ func TestAuthenticatedClient_CacheHit(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // authenticatedClient — expired entry triggers refresh
-// ---------------------------------------------------------------------------
 
 func TestAuthenticatedClient_RefreshesExpiredEntry(t *testing.T) {
 	newExpiry := time.Now().Add(1 * time.Hour)

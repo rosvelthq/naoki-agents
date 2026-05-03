@@ -8,9 +8,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 )
 
-// ---------------------------------------------------------------------------
 // parseDirectiveRef
-// ---------------------------------------------------------------------------
 
 func TestParseDirectiveRef(t *testing.T) {
 	tests := []struct {
@@ -43,9 +41,7 @@ func TestParseDirectiveRef(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // organizationID
-// ---------------------------------------------------------------------------
 
 func TestOrganizationID_Present(t *testing.T) {
 	ctx := authctx.WithOrganizationID(context.Background(), "org-1")

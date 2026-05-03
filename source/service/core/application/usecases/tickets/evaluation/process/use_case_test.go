@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,20 +17,19 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// --- container/git/vcs/llm fakes ----------------------------------------
-
 type fakeRuntime struct {
-	mu          sync.Mutex
-	createCfgs  []output.ContainerConfig
-	starts      []string
-	execCmds    [][]string
-	stops       []string
-	removes     []string
-	createErr   error
-	startErr    error
-	execResult  output.ExecResult
-	execErr     error
-	nextID      int
+	mu            sync.Mutex
+	createCfgs    []output.ContainerConfig
+	starts        []string
+	execCmds      [][]string
+	stops         []string
+	removes       []string
+	createErr     error
+	startErr      error
+	execResult    output.ExecResult   // fallback for all execs
+	execResultSeq []output.ExecResult // consumed in order before falling back
+	execErr       error
+	nextID        int
 }
 
 func (f *fakeRuntime) Create(_ context.Context, cfg output.ContainerConfig) (string, error) {
@@ -58,7 +55,15 @@ func (f *fakeRuntime) Exec(_ context.Context, _ string, cmd []string, _ string) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.execCmds = append(f.execCmds, cmd)
-	return f.execResult, f.execErr
+	if f.execErr != nil {
+		return output.ExecResult{}, f.execErr
+	}
+	if len(f.execResultSeq) > 0 {
+		r := f.execResultSeq[0]
+		f.execResultSeq = f.execResultSeq[1:]
+		return r, nil
+	}
+	return f.execResult, nil
 }
 func (f *fakeRuntime) Stop(_ context.Context, id string, _ time.Duration) error {
 	f.mu.Lock()
@@ -80,32 +85,6 @@ func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadClose
 func (f *fakeRuntime) List(context.Context, map[string]string) ([]output.ContainerInfo, error) {
 	return nil, nil
 }
-
-type fakeGit struct {
-	mu        sync.Mutex
-	cloneURLs []string
-	branches  []string
-	dests     []string
-	err       error
-}
-
-func (g *fakeGit) Clone(_ context.Context, url, branch, dest string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.err != nil {
-		return g.err
-	}
-	g.cloneURLs = append(g.cloneURLs, url)
-	g.branches = append(g.branches, branch)
-	g.dests = append(g.dests, dest)
-	return os.MkdirAll(dest, 0o755)
-}
-func (g *fakeGit) Checkout(context.Context, string, string) error         { return nil }
-func (g *fakeGit) StageAll(context.Context, string) error                 { return nil }
-func (g *fakeGit) Commit(context.Context, string, string) (string, error) { return "", nil }
-func (g *fakeGit) Push(context.Context, string, string) error             { return nil }
-func (g *fakeGit) SetRemoteURL(context.Context, string, string) error     { return nil }
-func (g *fakeGit) HasChanges(context.Context, string) (bool, error)       { return false, nil }
 
 type fakeVCSRegistry struct {
 	provider output.VCSProvider
@@ -174,6 +153,15 @@ func (*fakeProvider) ListIssueComments(context.Context, string, string, int) ([]
 func (*fakeProvider) CreateIssueComment(context.Context, string, string, int, string) (*vcs.IssueComment, error) {
 	panic("unused")
 }
+func (*fakeProvider) ListTree(context.Context, string, string, string, string, bool) ([]vcs.TreeEntry, error) {
+	panic("unused")
+}
+func (*fakeProvider) GetFileContent(context.Context, string, string, string, string) ([]byte, error) {
+	panic("unused")
+}
+func (*fakeProvider) TarballAt(context.Context, string, string, string) (io.ReadCloser, error) {
+	panic("unused")
+}
 
 type llmStub struct {
 	mu       sync.Mutex
@@ -195,8 +183,6 @@ func (l *llmStub) Complete(_ context.Context, msgs []output.LLMMessage, opts out
 	}
 	return output.LLMCompleteResult{Content: l.response}, nil
 }
-
-// --- domain repo fakes (topology resolution) -----------------------------
 
 type fakeTickets struct{ t *ticket.Ticket }
 
@@ -220,7 +206,8 @@ func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Labe
 func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
+func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -253,7 +240,7 @@ func (*fakeTrackers) Create(context.Context, tickettracker.TicketTracker) (strin
 }
 func (*fakeTrackers) Update(context.Context, tickettracker.TicketTracker) error { panic("unused") }
 func (*fakeTrackers) Delete(context.Context, string) error                      { panic("unused") }
-func (*fakeTrackers) ListByOrganization(context.Context, string, int, int) ([]tickettracker.TicketTracker, int, error) {
+func (*fakeTrackers) ListByProject(context.Context, string, int, int) ([]tickettracker.TicketTracker, int, error) {
 	panic("unused")
 }
 
@@ -275,14 +262,20 @@ func (*fakeProjects) ListDirectives(context.Context, string, *project.DirectiveK
 }
 func (*fakeProjects) RemoveDirective(context.Context, string, string) error { panic("unused") }
 
-type fakeLinks struct{ items []vcs.RepositoryLink }
+type fakeLinks struct{ items []vcs.RepositoryLinkWithRepo }
 
-func (f *fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
+func (*fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
+	panic("unused")
+}
+func (f *fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
 	return f.items, nil
 }
 func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
 func (*fakeLinks) Remove(context.Context, string) error                       { panic("unused") }
-func (*fakeLinks) ExistsByRepository(context.Context, string, string, int64) (bool, error) {
+func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
+	panic("unused")
+}
+func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	panic("unused")
 }
 
@@ -299,17 +292,13 @@ func (*fakeInstallations) GetByInstallationRID(context.Context, vcs.ProviderKind
 }
 func (*fakeInstallations) Remove(context.Context, string) error { panic("unused") }
 
-// --- helpers ----------------------------------------------------------------
-
 type fixture struct {
-	uc           *UseCase
-	rt           *fakeRuntime
-	git          *fakeGit
-	prov         *fakeProvider
-	llm          *llmStub
-	root         string
-	ticketsRepo  *fakeTickets
-	links        *fakeLinks
+	uc          *UseCase
+	rt          *fakeRuntime
+	prov        *fakeProvider
+	llm         *llmStub
+	ticketsRepo *fakeTickets
+	links       *fakeLinks
 }
 
 const goodLLMResponse = `{
@@ -326,9 +315,7 @@ const goodLLMResponse = `{
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	dir := t.TempDir()
 	rt := &fakeRuntime{execResult: output.ExecResult{ExitCode: 0, Stdout: "tree-listing"}}
-	git := &fakeGit{}
 	prov := &fakeProvider{}
 	reg := &fakeVCSRegistry{provider: prov}
 	llm := &llmStub{response: goodLLMResponse}
@@ -338,22 +325,18 @@ func newFixture(t *testing.T) fixture {
 		Name:        "Add todos",
 		Description: "Build a CRUD app for todos.",
 	}}
-	tr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", OrganizationID: "o-1"}}
-	pr := &fakeProjects{summaries: []project.Summary{{ID: "p-1", Name: "P"}}}
-	ln := &fakeLinks{items: []vcs.RepositoryLink{{
-		ID: "l-1", ProjectID: "p-1", InstallationID: "inst-1",
-		RepositoryRID: 100, FullName: "octocat/hello", DefaultBranch: "main",
+	tr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}
+	ln := &fakeLinks{items: []vcs.RepositoryLinkWithRepo{{
+		Link:       vcs.RepositoryLink{ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1"},
+		Repository: vcs.Repository{ID: "repo-1", InstallationID: "inst-1", RepositoryRID: 100, FullName: "octocat/hello", DefaultBranch: "main"},
 	}}}
 	in := &fakeInstallations{byID: map[string]*vcs.Installation{
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(rt, git, reg, llm, tk, tr, pr, ln, in, Config{WorkspaceRoot: dir})
-	return fixture{uc: uc, rt: rt, git: git, prov: prov, llm: llm, root: dir, ticketsRepo: tk, links: ln}
+	uc := NewUseCase(rt, reg, llm, tk, tr, ln, in, Config{})
+	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, ticketsRepo: tk, links: ln}
 }
-
-
-// --- tests ------------------------------------------------------------------
 
 func TestExecute_HappyPath(t *testing.T) {
 	f := newFixture(t)
@@ -388,8 +371,12 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 
 	cfg := f.rt.createCfgs[0]
-	if len(cfg.Mounts) != 1 || !cfg.Mounts[0].ReadOnly || cfg.Mounts[0].ContainerPath != "/workspace" {
-		t.Errorf("mount wrong: %+v", cfg.Mounts)
+	// Workspace must be ephemeral — no host bind mount for the repo tree.
+	if len(cfg.Mounts) != 1 || !cfg.Mounts[0].Ephemeral || cfg.Mounts[0].HostPath != "" {
+		t.Errorf("workspace mount must be ephemeral (no HostPath), got: %+v", cfg.Mounts)
+	}
+	if cfg.Mounts[0].ContainerPath != "/workspace" {
+		t.Errorf("workspace container path wrong: %q", cfg.Mounts[0].ContainerPath)
 	}
 	for k, v := range cfg.Env {
 		if strings.Contains(v, "x-access-token") || strings.Contains(strings.ToUpper(k), "TOKEN") {
@@ -403,9 +390,25 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Errorf("job id label/field wrong: %v / %q", cfg.Labels, cfg.JobID)
 	}
 
-	// Workspace wiped after Execute.
-	if _, err := os.Stat(filepath.Join(f.root, "job-1")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("workspace not cleaned: %v", err)
+	// ensureVCSToolInstalled must run before clone (exec sequence: vcs install, clone, inventory).
+	var foundVCSInstall, foundClone bool
+	for _, cmd := range f.rt.execCmds {
+		if len(cmd) == 3 && cmd[0] == "/bin/sh" && cmd[1] == "-c" && strings.Contains(cmd[2], "apk") {
+			foundVCSInstall = true
+		}
+		if len(cmd) >= 3 && cmd[0] == "git" && cmd[1] == "clone" {
+			foundClone = true
+			cloneURLArg := cmd[len(cmd)-2]
+			if !strings.Contains(cloneURLArg, "github.com/octocat/hello") {
+				t.Errorf("clone exec URL wrong: %q", cloneURLArg)
+			}
+		}
+	}
+	if !foundVCSInstall {
+		t.Errorf("expected ensureVCSToolInstalled exec, got: %v", f.rt.execCmds)
+	}
+	if !foundClone {
+		t.Errorf("expected git clone exec inside container, got: %v", f.rt.execCmds)
 	}
 
 	// User prompt mentions ticket and repo.
@@ -414,20 +417,36 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Errorf("user prompt missing ticket or repo key: %q", user)
 	}
 
-	// Clone URL passed to git.
-	if len(f.git.cloneURLs) != 1 || !strings.Contains(f.git.cloneURLs[0], "github.com/octocat/hello") {
-		t.Errorf("clone url wrong: %v", f.git.cloneURLs)
-	}
-
 	// Container cleaned up.
 	if len(f.rt.removes) != 1 {
 		t.Errorf("expected Remove to be called once, got %d", len(f.rt.removes))
 	}
 }
 
+// TestExecute_NoHostBindMount verifies that no host HostPath bind mount is
+// used for the workspace, so that reintroducing one would cause test failure.
+func TestExecute_NoHostBindMount(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.uc.Execute(context.Background(), Command{JobID: "job-nbm", TicketIDs: []string{"t-1"}})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for _, cfg := range f.rt.createCfgs {
+		for _, m := range cfg.Mounts {
+			if m.HostPath != "" {
+				t.Errorf("host bind mount found in container config: HostPath=%q ContainerPath=%q", m.HostPath, m.ContainerPath)
+			}
+		}
+	}
+}
+
 func TestExecute_AllOrNone_CloneFails(t *testing.T) {
 	f := newFixture(t)
-	f.git.err = errors.New("clone boom")
+	// ensureVCSToolInstalled succeeds; git clone fails.
+	f.rt.execResultSeq = []output.ExecResult{
+		{ExitCode: 0},
+		{ExitCode: 128, Stderr: "fatal: repository not found"},
+	}
 
 	_, err := f.uc.Execute(context.Background(), Command{JobID: "job-2", TicketIDs: []string{"t-1"}})
 	if err == nil {
@@ -442,11 +461,27 @@ func TestExecute_AllOrNone_CloneFails(t *testing.T) {
 	}
 }
 
+func TestExecute_AllOrNone_VCSInstallFails(t *testing.T) {
+	f := newFixture(t)
+	// ensureVCSToolInstalled itself fails (e.g. no network, no package manager).
+	f.rt.execResultSeq = []output.ExecResult{
+		{ExitCode: 1, Stderr: "no supported package manager"},
+	}
+
+	_, err := f.uc.Execute(context.Background(), Command{JobID: "job-3", TicketIDs: []string{"t-1"}})
+	if err == nil {
+		t.Fatal("expected error when vcs install fails")
+	}
+	if !strings.Contains(err.Error(), "vcs tool") {
+		t.Errorf("error should mention vcs tool, got: %v", err)
+	}
+	if len(f.llm.calls) != 0 {
+		t.Errorf("llm called despite prep failure: %d", len(f.llm.calls))
+	}
+}
+
 func TestExecute_RejectsInvalidTicketCount(t *testing.T) {
 	f := newFixture(t)
-	// v1 requires exactly one ticket; the adapter layer is responsible
-	// for decoding job.Payload into TicketIDs, but the use case still
-	// defends its own invariant.
 	_, err := f.uc.Execute(context.Background(), Command{JobID: "j"})
 	if err == nil {
 		t.Fatal("expected error on empty TicketIDs")
@@ -468,9 +503,9 @@ func TestExecute_CreateFailureIsCrashClass(t *testing.T) {
 func TestExecute_CancelBetweenRepos(t *testing.T) {
 	f := newFixture(t)
 	// Two repos so we can cancel after the first.
-	f.links.items = append(f.links.items, vcs.RepositoryLink{
-		ID: "l-2", ProjectID: "p-1", InstallationID: "inst-1",
-		RepositoryRID: 101, FullName: "octocat/world", DefaultBranch: "main",
+	f.links.items = append(f.links.items, vcs.RepositoryLinkWithRepo{
+		Link:       vcs.RepositoryLink{ID: "l-2", ProjectID: "p-1", RepositoryID: "repo-2"},
+		Repository: vcs.Repository{ID: "repo-2", InstallationID: "inst-1", RepositoryRID: 101, FullName: "octocat/world", DefaultBranch: "main"},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

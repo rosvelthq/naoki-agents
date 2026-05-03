@@ -33,18 +33,14 @@ type ResolvedTopology struct {
 	Repos          []ResolvedRepo
 }
 
-// resolveTopology runs the chain ticket → tracker → first project → links
-// → external installation IDs. Mirrors the logic the enqueue use case
-// previously baked into the payload; lives here so the resolution happens
-// at run time instead of enqueue time.
-//
-// v1 limitation: trackers are organization-scoped (no direct ticket→project
-// link) so we pick the org's first project. Same constraint as enqueue.
+// resolveTopology runs the chain ticket → tracker → project → links
+// → external installation IDs. Lives here so the resolution happens at
+// run time instead of enqueue time, and a repo move between enqueue
+// and execute cannot run against stale topology.
 func resolveTopology(
 	ctx context.Context,
 	t *ticket.Ticket,
 	trackers output.TicketTrackerRepository,
-	projects output.ProjectRepository,
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
 ) (ResolvedTopology, error) {
@@ -58,17 +54,9 @@ func resolveTopology(
 		return res, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
 	res.OrganizationID = tracker.OrganizationID
+	res.ProjectID = tracker.ProjectID
 
-	ps, _, err := projects.List(ctx, tracker.OrganizationID, 0, 1)
-	if err != nil {
-		return res, fmt.Errorf("list projects: %w", err)
-	}
-	if len(ps) == 0 {
-		return res, fmt.Errorf("organization %s has no projects", tracker.OrganizationID)
-	}
-	res.ProjectID = ps[0].ID
-
-	repoLinks, err := links.ListByProject(ctx, res.ProjectID)
+	repoLinks, err := links.ListByProjectWithRepo(ctx, res.ProjectID)
 	if err != nil {
 		return res, fmt.Errorf("list repo links: %w", err)
 	}
@@ -77,8 +65,9 @@ func resolveTopology(
 	}
 
 	externalByInternal := make(map[string]string, 2)
-	for _, l := range repoLinks {
-		owner, name, err := splitFullName(l.FullName)
+	for _, row := range repoLinks {
+		l, repo := row.Link, row.Repository
+		owner, name, err := splitFullName(repo.FullName)
 		if err != nil {
 			return res, fmt.Errorf("link %s: %w", l.ID, err)
 		}
@@ -86,17 +75,17 @@ func resolveTopology(
 		if branch == "" {
 			branch = "main"
 		}
-		external, ok := externalByInternal[l.InstallationID]
+		external, ok := externalByInternal[repo.InstallationID]
 		if !ok {
-			inst, err := installations.GetByID(ctx, l.InstallationID)
+			inst, err := installations.GetByID(ctx, repo.InstallationID)
 			if err != nil {
-				return res, fmt.Errorf("link %s: get installation %s: %w", l.ID, l.InstallationID, err)
+				return res, fmt.Errorf("link %s: get installation %s: %w", l.ID, repo.InstallationID, err)
 			}
 			if inst == nil {
-				return res, fmt.Errorf("link %s: installation %s not found", l.ID, l.InstallationID)
+				return res, fmt.Errorf("link %s: installation %s not found", l.ID, repo.InstallationID)
 			}
 			external = inst.InstallationRID
-			externalByInternal[l.InstallationID] = external
+			externalByInternal[repo.InstallationID] = external
 		}
 		res.Repos = append(res.Repos, ResolvedRepo{
 			InstallationID: external,

@@ -12,6 +12,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform"
 	"naokiagents/service/core/application/workers"
+	resolveforrepo "naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 )
 
@@ -25,6 +26,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("bootstrap: %v", err)
 	}
+	if resolveforrepo.DevSkipRepoBlob != "" {
+		log.Printf("naoki: DevSkipRepoBlob=%q (resolve GitHub blob skipped for this build)", resolveforrepo.DevSkipRepoBlob)
+	}
 
 	if deps.GitHubPushInbox != nil {
 		go func() {
@@ -37,6 +41,12 @@ func main() {
 	if deps.Reaper != nil {
 		go deps.Reaper.Run(workerCtx)
 	}
+	if deps.ExecutionReaper != nil {
+		go deps.ExecutionReaper.Run(workerCtx)
+	}
+	if deps.JobRedriver != nil {
+		go deps.JobRedriver.Run(workerCtx)
+	}
 
 	mux := http.NewServeMux()
 
@@ -45,6 +55,14 @@ func main() {
 		deps.CreateProject, deps.ListProjects, deps.GetProject, deps.DeleteProject,
 		deps.AddDirectives, deps.ListDirectives, deps.RemoveDirective,
 	)
+	var projectRuntimeHandler *platform.ProjectRuntimeHandler
+	if deps.ListSecrets != nil {
+		projectRuntimeHandler = platform.NewProjectRuntimeHandler(
+			deps.ListEnvs, deps.UpsertEnv, deps.DeleteEnv,
+			deps.ListSecrets, deps.UpsertSecret, deps.DeleteSecret,
+			deps.DeclaredRequirements,
+		)
+	}
 	ticketsHandler := platform.NewTicketsHandler(
 		deps.ListTrackers, deps.GetTracker, deps.DeleteTracker,
 		deps.CreateTicket, deps.GetTicket, deps.ListTickets, deps.UpdateTicket, deps.DeleteTicket, deps.TransitionTicket,
@@ -86,10 +104,10 @@ func main() {
 
 	var jobsHandler *platform.JobsHandler
 	if deps.ListJobsByTicket != nil {
-		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket)
+		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket, deps.RedriveJob)
 	}
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
 
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Addr,

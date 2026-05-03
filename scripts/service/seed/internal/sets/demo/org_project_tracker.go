@@ -68,13 +68,13 @@ func seedProject(ctx context.Context, deps *wiring.Deps, orgID string) (string, 
 	return id, nil
 }
 
-// seedTracker creates the UOne Tracker as an INTERNAL tracker for the org.
-// UNIQUE (organization_id, alias) is the schema-level natural key.
-func seedTracker(ctx context.Context, deps *wiring.Deps, orgID string) (string, error) {
+// seedTracker creates the UOne Tracker as an INTERNAL tracker for the project.
+// UNIQUE (project_id, alias) is the schema-level natural key.
+func seedTracker(ctx context.Context, deps *wiring.Deps, projectID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM ticket_trackers WHERE organization_id = $1 AND alias = $2`,
-		orgID, TrackerAlias,
+		`SELECT id FROM ticket_trackers WHERE project_id = $1 AND alias = $2`,
+		projectID, TrackerAlias,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -83,10 +83,10 @@ func seedTracker(ctx context.Context, deps *wiring.Deps, orgID string) (string, 
 		return "", fmt.Errorf("select tracker: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO ticket_trackers (organization_id, name, alias, integration, created_at, updated_at)
+		`INSERT INTO ticket_trackers (project_id, name, alias, integration, created_at, updated_at)
 		 VALUES ($1, $2, $3, 'INTERNAL', now(), now())
 		 RETURNING id`,
-		orgID, TrackerName, TrackerAlias,
+		projectID, TrackerName, TrackerAlias,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert tracker: %w", err)

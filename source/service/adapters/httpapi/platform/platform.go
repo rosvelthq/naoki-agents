@@ -6,6 +6,7 @@ import (
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	jobspkg "naokiagents/service/adapters/httpapi/platform/handlers/jobs"
+	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
@@ -30,13 +31,21 @@ import (
 	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
 	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
 	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
+	redrivejob "naokiagents/service/core/application/usecases/jobs/redrive"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
+	declaredreqs "naokiagents/service/core/application/usecases/projects/declared_requirements"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
 	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
+	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
+	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
+	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
+	secretsdelete "naokiagents/service/core/application/usecases/projects/secrets/delete"
+	secretslist "naokiagents/service/core/application/usecases/projects/secrets/list"
+	secretsupsert "naokiagents/service/core/application/usecases/projects/secrets/upsert"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
@@ -61,14 +70,28 @@ import (
 
 type AuthHandler = authpkg.Handler
 type ProjectsHandler = projectspkg.Handler
+type ProjectRuntimeHandler = projectruntimepkg.Handler
 type TicketsHandler = ticketspkg.Handler
 type WebhooksHandler = webhookspkg.Handler
 type IntegrationsHandler = integrationspkg.Handler
 type JobsHandler = jobspkg.Handler
 
-// NewJobsHandler wires the read-only jobs handler (plan 04 § Step 5).
-func NewJobsHandler(listByTicket *listbyticket.UseCase) *JobsHandler {
-	return jobspkg.NewHandler(listByTicket)
+func NewProjectRuntimeHandler(
+	listEnvs *envslist.UseCase,
+	upsertEnv *envsupsert.UseCase,
+	deleteEnv *envsdelete.UseCase,
+	listSecrets *secretslist.UseCase,
+	upsertSecret *secretsupsert.UseCase,
+	deleteSecret *secretsdelete.UseCase,
+	declaredRequirements *declaredreqs.UseCase,
+) *ProjectRuntimeHandler {
+	return projectruntimepkg.NewHandler(listEnvs, upsertEnv, deleteEnv, listSecrets, upsertSecret, deleteSecret, declaredRequirements)
+}
+
+// NewJobsHandler wires the jobs handler. redriveUC may be nil when the
+// job queue is disabled — the redrive endpoint returns 503 in that case.
+func NewJobsHandler(listByTicket *listbyticket.UseCase, redriveUC *redrivejob.UseCase) *JobsHandler {
+	return jobspkg.NewHandler(listByTicket, redriveUC)
 }
 
 func NewAuthHandler(

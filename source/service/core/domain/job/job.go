@@ -51,6 +51,13 @@ type Job struct {
 	FinishedAt *time.Time
 }
 
+// Redriveable reports whether j can be manually or automatically redriven.
+// Only terminal FAILED rows with a recorded completion time are eligible.
+// UNWORKABLE rows return false — the caller must use Force to override.
+func Redriveable(j Job) bool {
+	return j.Status == StatusFailed && j.FinishedAt != nil
+}
+
 // New validates required fields and returns a Queued job ready to be
 // handed to [output.JobQueue.Enqueue]. The caller is responsible for
 // constructing a payload that matches the kind's schema and for choosing

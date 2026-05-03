@@ -33,9 +33,7 @@ func newTestProvider(t *testing.T, handler http.Handler) (*Provider, *httptest.S
 	return p, srv
 }
 
-// ---------------------------------------------------------------------------
 // mapIssue
-// ---------------------------------------------------------------------------
 
 func TestMapIssue_OpenWithLabels(t *testing.T) {
 	in := &gh.Issue{
@@ -86,9 +84,7 @@ func TestMapIssueComment_PopulatesAuthor(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // GetIssue
-// ---------------------------------------------------------------------------
 
 func TestGetIssue_Open(t *testing.T) {
 	p, _ := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,9 +120,7 @@ func TestGetIssue_NotFound(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // ListIssueComments
-// ---------------------------------------------------------------------------
 
 func TestListIssueComments_Empty(t *testing.T) {
 	p, _ := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -162,9 +156,7 @@ func TestListIssueComments_Multiple(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
 // CreateIssueComment
-// ---------------------------------------------------------------------------
 
 func TestCreateIssueComment_Success(t *testing.T) {
 	p, _ := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

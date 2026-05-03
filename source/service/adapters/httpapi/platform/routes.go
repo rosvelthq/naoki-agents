@@ -8,7 +8,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, authMw, orgMw func(http.Handler) http.Handler) {
+func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, authMw, orgMw func(http.Handler) http.Handler) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
@@ -71,6 +71,20 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}/directives", projectsH.ListDirectives)
 	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/directives/{directiveId}", projectsH.RemoveDirective)
 
+	// Project runtime configuration: per-project envs and secrets that
+	// back NAOKIFILE WORKFLOWS.RUNTIME resolution. Secret values are
+	// never returned by the API; the vault Resolve path is server-side
+	// only.
+	if projectRuntimeH != nil {
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/envs", projectRuntimeH.ListEnvs)
+		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/envs/{name}", projectRuntimeH.UpsertEnv)
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/envs/{name}", projectRuntimeH.DeleteEnv)
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/secrets", projectRuntimeH.ListSecrets)
+		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/secrets/{name}", projectRuntimeH.UpsertSecret)
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/secrets/{name}", projectRuntimeH.DeleteSecret)
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/declared_requirements", projectRuntimeH.DeclaredRequirements)
+	}
+
 	// Ticket trackers
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}/ticket-trackers", ticketsH.ListTrackers)
 	orgProtected.HandleFunc("GET /v1/ticket-trackers/{ticketTrackerId}", ticketsH.GetTracker)
@@ -104,9 +118,10 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
 
-	// Jobs read-only view (plan 04 § Step 5).
+	// Jobs (read + redrive).
 	if jobsH != nil {
 		orgProtected.HandleFunc("GET /v1/jobs", jobsH.ListByTicket)
+		orgProtected.HandleFunc("POST /v1/jobs/{jobId}/redrive", jobsH.Redrive)
 	}
 
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
@@ -116,6 +131,7 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
 	if jobsH != nil {
 		protected.Handle("GET /v1/jobs", orgMw(orgProtected))
+		protected.Handle("/v1/jobs/", orgMw(orgProtected))
 	}
 
 	// Org-scoped integration routes. The auth-only install/oauth callback

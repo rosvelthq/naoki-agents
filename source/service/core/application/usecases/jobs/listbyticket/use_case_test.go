@@ -22,11 +22,12 @@ func (f fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error)  
 func (f fakeQueue) Complete(context.Context, string, job.Status, string) error {
 	panic("unused")
 }
-func (f fakeQueue) Fail(context.Context, string, string) error   { panic("unused") }
-func (f fakeQueue) Cancel(context.Context, string) error         { panic("unused") }
-func (f fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
-	return f.jobs, f.err
-}
+func (f fakeQueue) Fail(context.Context, string, string) error                { panic("unused") }
+func (f fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (f fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return f.jobs, f.err }
+func (f fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (f fakeQueue) Redrive(context.Context, string, bool, bool) error         { panic("unused") }
+func (f fakeQueue) ListRedriveable(context.Context, int) ([]string, error)    { panic("unused") }
 
 var _ jobqueuemock.JobQueue = fakeQueue{}
 

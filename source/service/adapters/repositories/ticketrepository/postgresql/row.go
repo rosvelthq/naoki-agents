@@ -15,6 +15,7 @@ func ticketFromScannable(
 	creator sql.NullString,
 	assignedAgent sql.NullString,
 	due sql.NullTime,
+	purpose sql.NullString,
 	createdAt, updatedAt time.Time,
 ) *ticket.Ticket {
 	tk := &ticket.Ticket{
@@ -25,6 +26,7 @@ func ticketFromScannable(
 		Name:            name,
 		Description:     description,
 		Priority:        priority,
+		Purpose:         ticket.PurposeImplementation,
 		CreatedAt:       createdAt,
 		UpdatedAt:       updatedAt,
 	}
@@ -47,6 +49,9 @@ func ticketFromScannable(
 	if due.Valid {
 		d := due.Time
 		tk.DueDate = &d
+	}
+	if purpose.Valid {
+		tk.Purpose = ticket.Purpose(purpose.String)
 	}
 	return tk
 }

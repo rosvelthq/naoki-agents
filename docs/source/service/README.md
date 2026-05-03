@@ -33,7 +33,7 @@ Today the pipeline implements **evaluation** end to end. Execution, decompositio
   │  adapters/repositories/*        ──► postgres   │
   │  adapters/vcsprovider/github    ──► GitHub API │
   │  adapters/llmclient/*           ──► DeepSeek…  │
-  │  adapters/container/kata        ──► Kata VM    │
+  │  adapters/container/docker      ──► Docker     │
   │  adapters/gitworkspace/shell    ──► git CLI    │
   └────────────────────────────────────────────────┘
 
@@ -51,6 +51,10 @@ Two things drive the service from the outside: the **HTTP API** (users, the work
 | Learn the domain: tickets, projects, status machine | [domain.md](./domain.md) |
 | Learn the hard business rules that are not obvious from the code | [business-rules.md](./business-rules.md) |
 | See the database tables and how they relate | [data-model.md](./data-model.md) |
+| Look up every port and its adapter implementations | [ports-and-adapters.md](./ports-and-adapters.md) |
+| Find a use case package by domain | [use-cases.md](./use-cases.md) |
+| Understand the worker pool and per-kind handlers | [workers.md](./workers.md) |
+| Reason about retries, crash-class vs tool-class | [error-handling.md](./error-handling.md) |
 | Understand fixture seeding and where sets live | [seeders.md](./seeders.md) |
 | Trace a request or job end to end | [flows/](./flows/README.md) |
 | Call the HTTP API | [api.md](./api.md) (points at the OpenAPI spec) |
@@ -85,4 +89,4 @@ Terms used across the code and the rest of these docs.
 - **Transitioning a ticket to `TODO` may enqueue a job.** The transition use case itself calls the enqueue use case, inside the same transaction, but only if the ticket is "workable for Naoki" (assigned to the Naoki agent and the project has at least one repo link). Otherwise the transition still succeeds and no job is enqueued.
 - **Evaluations are append-only.** Each run writes a new `ticket_evaluations` row with `source_ref = jobID`. There is no "the current evaluation" — you read the latest row.
 - **Status cascades are synchronous.** When a ticket becomes `DONE`, its dependents and parent update in the same transaction. Depth is capped at 10.
-- **Containers are per-job and single-use.** Kata spins up a fresh VM, mounts the cloned workspace read-only, runs the evaluation, and tears down. A reaper sweeps orphans on schedule.
+- **Containers are per-job and single-use.** A fresh container is created per evaluation, the cloned workspace is mounted read-only, the evaluation runs, and the container is torn down. A reaper sweeps orphans on schedule. Local runtime: Docker; production runtime: ECS.

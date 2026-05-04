@@ -315,6 +315,7 @@ type Dependencies struct {
 	ListInstallationRepositories *listinstallationrepositories.UseCase
 	LinkRepository               *linkrepository.UseCase
 	ListRepositoryLinks          *listrepositorylinks.UseCase
+	GitHubOAuthRedirectURL       string
 
 	// Webhook dispatch (optional — only when webhook secret is configured).
 	// The non-installation use cases are no-ops today; business logic is
@@ -1075,6 +1076,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		ListInstallationRepositories:    listInstRepos,
 		LinkRepository:                  linkRepoUC,
 		ListRepositoryLinks:             listLinksUC,
+		GitHubOAuthRedirectURL:          cfg.GitHubOAuthRedirectURL,
 		InstallationEvent:               installEv,
 		PullRequestEvent:                prEv,
 		PullRequestReviewEvent:          prReviewEv,

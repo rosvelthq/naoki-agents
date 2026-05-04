@@ -328,6 +328,7 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
 		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopEnqueueNaokifile{}),
 		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links, insts),
+		OAuthCallbackRedirectURL:     "http://localhost:5173/integrations/github/oauth/callback",
 	}
 }
 

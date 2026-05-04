@@ -22,6 +22,12 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		mux.HandleFunc("POST /v1/webhooks/github", webhooksH.GitHub)
 	}
 
+	// GitHub OAuth callback redirect (public — GitHub redirects here without
+	// a Bearer token). Bounces to the frontend callback URL with query params.
+	if integrationsH != nil && integrationsH.UserOAuthEnabled() {
+		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
+	}
+
 	// Protected routes
 	protected := http.NewServeMux()
 	protected.HandleFunc("POST /v1/auth/logout", authH.Logout)

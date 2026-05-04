@@ -27,6 +27,12 @@ type Handler struct {
 	listInstallationRepositories *listinstallationrepositories.UseCase
 	linkRepository              *linkrepository.UseCase
 	listRepositoryLinks         *listrepositorylinks.UseCase
+
+	// oauthCallbackRedirectURL is the frontend URL that GitHub should
+	// redirect to after OAuth. When GitHub is misconfigured to point at
+	// the API instead of the frontend, this handler redirects the browser
+	// to the correct frontend URL, preserving query params.
+	oauthCallbackRedirectURL string
 }
 
 // NewHandler wires the integrations handler for the App install flow.
@@ -52,6 +58,7 @@ type UserOAuthDeps struct {
 	ListInstallationRepositories *listinstallationrepositories.UseCase
 	LinkRepository               *linkrepository.UseCase
 	ListRepositoryLinks          *listrepositorylinks.UseCase
+	OAuthCallbackRedirectURL     string
 }
 
 // WithUserOAuth returns the handler with OAuth-user use cases attached.
@@ -63,6 +70,7 @@ func (h *Handler) WithUserOAuth(deps UserOAuthDeps) *Handler {
 	h.listInstallationRepositories = deps.ListInstallationRepositories
 	h.linkRepository = deps.LinkRepository
 	h.listRepositoryLinks = deps.ListRepositoryLinks
+	h.oauthCallbackRedirectURL = deps.OAuthCallbackRedirectURL
 	return h
 }
 

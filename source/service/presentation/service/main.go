@@ -98,6 +98,7 @@ func main() {
 				deps.StartGitHubUserOAuth, deps.CompleteGitHubUserOAuth,
 				deps.ListUserInstallations, deps.ListInstallationRepositories,
 				deps.LinkRepository, deps.ListRepositoryLinks,
+				deps.GitHubOAuthRedirectURL,
 			))
 		}
 	}

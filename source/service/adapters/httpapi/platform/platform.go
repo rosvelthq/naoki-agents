@@ -192,6 +192,7 @@ func NewUserOAuthDeps(
 	listRepos *listinstallationrepositories.UseCase,
 	linkRepo *linkrepository.UseCase,
 	listLinks *listrepositorylinks.UseCase,
+	oauthCallbackRedirectURL string,
 ) UserOAuthDeps {
 	return UserOAuthDeps{
 		Start:                        start,
@@ -200,5 +201,6 @@ func NewUserOAuthDeps(
 		ListInstallationRepositories: listRepos,
 		LinkRepository:               linkRepo,
 		ListRepositoryLinks:          listLinks,
+		OAuthCallbackRedirectURL:     oauthCallbackRedirectURL,
 	}
 }

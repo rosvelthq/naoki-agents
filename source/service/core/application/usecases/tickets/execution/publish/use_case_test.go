@@ -241,7 +241,7 @@ func seed() (*fakeTickets, *fakeExecutions, *fakeProvider, *fakeRegistry, *UseCa
 	fe := &fakeExecutions{}
 	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
 	fr := &fakeRegistry{provider: fp}
-	uc := NewUseCase(ft, fe, fr)
+	uc := NewUseCase(ft, fe, fr, nil)
 	return ft, fe, fp, fr, uc
 }
 
@@ -479,7 +479,7 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	reg := &multiRegistry{providers: map[string]output.VCSProvider{
 		"inst-a": provA, "inst-b": provB, "inst-c": provC,
 	}}
-	uc := NewUseCase(ft, fe, reg)
+	uc := NewUseCase(ft, fe, reg, nil)
 
 	outA := ticketexecution.WorkspaceOutcome{ID: "ow-a", AttemptID: "att-1", RepositoryID: "repo-a",
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "aaa", HeadSHA: "bbb"}

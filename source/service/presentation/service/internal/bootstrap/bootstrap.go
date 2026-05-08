@@ -34,6 +34,7 @@ import (
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
+	codereviewrepo "naokiagents/service/adapters/repositories/codereviewrepository/postgresql"
 	tdecomprepo "naokiagents/service/adapters/repositories/ticketdecompositionrepository/postgresql"
 	tevalrepo "naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql"
 	texecrepo "naokiagents/service/adapters/repositories/ticketexecutionrepository/postgresql"
@@ -46,6 +47,7 @@ import (
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	pkgworkers "naokiagents/service/adapters/workers"
+	codereviewworker "naokiagents/service/adapters/workers/codereview"
 	decompositionworker "naokiagents/service/adapters/workers/decomposition"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
@@ -103,6 +105,9 @@ import (
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	publishcodereview "naokiagents/service/core/application/usecases/tickets/codereview/publish"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
@@ -194,10 +199,19 @@ type Config struct {
 	// safe and useful across projects. Default 1.
 	ExecutionWorkers int
 
-	// ExecutionEnqueueCodeReview gates the follow-up CODE_REVIEW enqueue
-	// from execution apply. Off by default until the CODE_REVIEW worker
-	// lands. Sourced from EXECUTION_ENQUEUE_CODE_REVIEW.
-	ExecutionEnqueueCodeReview bool
+	// CodeReviewWorkers is the number of goroutines dedicated to the
+	// CODE_REVIEW kind. Default 2. Sourced from NAOKI_CODE_REVIEW_WORKERS.
+	CodeReviewWorkers int
+
+	// CodeReviewModel is the LLM model used by the code-review process
+	// step. Empty falls back to EvalModel. Sourced from
+	// NAOKI_CODE_REVIEW_MODEL.
+	CodeReviewModel string
+
+	// CodeReviewThreshold is the minimum score (inclusive) required for
+	// an APPROVE verdict. Default 70. Sourced from
+	// NAOKI_CODE_REVIEW_THRESHOLD.
+	CodeReviewThreshold int
 
 	// ExecutionMaxTokens caps cumulative summed Usage.TotalTokens across
 	// the agentic execution loop. Zero disables the cap
@@ -404,7 +418,7 @@ func LoadConfig() Config {
 		GitHubPushQueueSize:  githubPushQueueSizeFromEnv(),
 
 		JobsEnabled:        envBool("NAOKI_JOBS_ENABLED"),
-		JobRedriverEnabled: envBool("NAOKI_JOB_REDRIVER_ENABLED"),
+		JobRedriverEnabled: envBoolDefault("NAOKI_JOB_REDRIVER_ENABLED", true),
 		EvalModel:   envOr("NAOKI_EVAL_MODEL", "deepseek-v4-pro"),
 		EvalImage:   os.Getenv("NAOKI_EVAL_IMAGE"),
 		EvalWorkers: envInt("NAOKI_EVAL_WORKERS", 3),
@@ -413,9 +427,12 @@ func LoadConfig() Config {
 		DecompositionWorkers: envInt("NAOKI_DECOMPOSITION_WORKERS", 1),
 
 		ExecutionWorkers:           envInt("NAOKI_EXECUTION_WORKERS", 1),
-		ExecutionEnqueueCodeReview: envBool("EXECUTION_ENQUEUE_CODE_REVIEW"),
-		ExecutionMaxTokens:         envExecutionMaxTokens(10_000_000),
+ExecutionMaxTokens:         envExecutionMaxTokens(10_000_000),
 		ExecutionMaxIterations:     envInt("NAOKI_EXECUTION_MAX_ITERATIONS", 200),
+
+		CodeReviewWorkers:   envInt("NAOKI_CODE_REVIEW_WORKERS", 2),
+		CodeReviewModel:     os.Getenv("NAOKI_CODE_REVIEW_MODEL"),
+		CodeReviewThreshold: envInt("NAOKI_CODE_REVIEW_THRESHOLD", 70),
 
 		LogSink:          os.Getenv("NAOKI_LOG_SINK"),
 		LogPgTable:       envOr("NAOKI_LOGGING_PG_TABLE", "__logs"),
@@ -456,6 +473,20 @@ func normalizeHostWorkspaceRoot(p string) string {
 // false.
 func envBool(key string) bool {
 	switch strings.TrimSpace(strings.ToLower(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+// envBoolDefault is like envBool but returns def when the env var is unset
+// or empty — useful for flags whose safe default is true.
+func envBoolDefault(key string, def bool) bool {
+	raw := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
+	if raw == "" {
+		return def
+	}
+	switch raw {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -969,17 +1000,38 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 						ImageRefRepo: imgRefRepo,
 					},
 				)
-				applyExecUC := applyexecution.NewUseCase(
-					tickets, ticketExecs, jobQueue,
-					applyexecution.Config{EnqueueCodeReview: cfg.ExecutionEnqueueCodeReview},
-				)
-				publishExecUC := publishexecution.NewUseCase(tickets, ticketExecs, vcsRegistry)
+				applyExecUC := applyexecution.NewUseCase(tickets, ticketExecs)
+				publishExecUC := publishexecution.NewUseCase(tickets, ticketExecs, vcsRegistry, jobQueue)
 
 				pool.Register(
 					executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger),
 					cfg.ExecutionWorkers,
 				)
 				execReaper = executionworker.NewReaper(ticketExecs, executionworker.ReaperConfig{}, nil)
+
+				// CODE_REVIEW worker. Requires LLMClient and VCS registry —
+				// both are available here (LLM is the single-turn variant,
+				// separate from the agent loop used by EXECUTION).
+				if llm != nil && vcsRegistry != nil {
+					crModel := cfg.CodeReviewModel
+					if crModel == "" {
+						crModel = cfg.EvalModel
+					}
+					codeReviews := codereviewrepo.NewRepository(pg)
+					procCRUC := processcodereview.NewUseCase(
+						vcsRegistry, tickets, llm,
+						processcodereview.Config{
+							Model:     crModel,
+							Threshold: cfg.CodeReviewThreshold,
+						},
+					)
+					applyCRUC := applycodereview.NewUseCase(tickets, codeReviews, jobQueue)
+					publishCRUC := publishcodereview.NewUseCase(tickets, vcsRegistry)
+					pool.Register(
+						codereviewworker.New(procCRUC, applyCRUC, publishCRUC).WithLogger(logger),
+						cfg.CodeReviewWorkers,
+					)
+				}
 			}
 		}
 	}

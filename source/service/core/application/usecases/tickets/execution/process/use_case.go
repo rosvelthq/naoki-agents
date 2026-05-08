@@ -383,7 +383,8 @@ func (u *UseCase) terminalGate(ctx context.Context, cmd Command, r *resolved, g 
 	}, nil
 }
 
-// openAttempt inserts the RUNNING row.
+// openAttempt inserts the RUNNING row and moves the ticket to DOING so
+// the UI reflects that the agent is actively working.
 func (u *UseCase) openAttempt(ctx context.Context, cmd Command) (ticketexecution.Attempt, error) {
 	att := ticketexecution.Attempt{
 		TicketID:  cmd.TicketID,
@@ -396,6 +397,20 @@ func (u *UseCase) openAttempt(ctx context.Context, cmd Command) (ticketexecution
 		return att, fmt.Errorf("create execution row: %w", err)
 	}
 	att.ID = id
+
+	t, err := u.tickets.GetByID(ctx, cmd.TicketID)
+	if err != nil {
+		return att, fmt.Errorf("get ticket for DOING transition: %w", err)
+	}
+	if t != nil {
+		if event, err := t.TransitionTo(ticket.StatusDoing); err != nil {
+			return att, fmt.Errorf("ticket %s: transition to DOING: %w", cmd.TicketID, err)
+		} else if event != nil {
+			if err := u.tickets.Update(ctx, *t); err != nil {
+				return att, fmt.Errorf("update ticket %s to DOING: %w", cmd.TicketID, err)
+			}
+		}
+	}
 	return att, nil
 }
 

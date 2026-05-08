@@ -1,71 +1,44 @@
 // Package apply persists the structured outcome of an EXECUTION job onto
-// the ticket aggregate and (optionally) enqueues a follow-up CODE_REVIEW
-// job. Mirrors the evaluation/apply step:
+// the ticket aggregate.
 //
 //   - Update the (already-RUNNING) ticket_executions row to its terminal
 //     status, with branch / SHA / diff / counters / completed_at.
-//   - Transition the ticket: Succeeded → Reviewing; GaveUp / Failed /
-//     Aborted → Blocked.
-//   - On Succeeded only, enqueue CODE_REVIEW (behind a config flag while
-//     that worker doesn't exist yet).
+//   - Transition the ticket: Succeeded → Reviewing; GaveUp → Blocked;
+//     Failed / Aborted → Todo.
 //
-// Apply is the durable-state-only step. Pushing the branch and opening
-// the PR is the publish phase (Phase EG). Apply runs even on GaveUp so
+// CODE_REVIEW enqueueing happens in the publish step, where PR numbers are
+// known. Apply is the durable-state-only step and runs even on GaveUp so
 // the audit row lands.
 package apply
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
-	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
 )
 
-// Config tunes the use case.
-type Config struct {
-	// EnqueueCodeReview gates the follow-up CODE_REVIEW enqueue. Off by
-	// default in v1; flip on once the CODE_REVIEW worker lands. Sourced
-	// from the EXECUTION_ENQUEUE_CODE_REVIEW env var at wiring time.
-	EnqueueCodeReview bool
-}
-
 // UseCase orchestrates the writes described in the package doc.
-//
-// All three writes — execution-row update, ticket transition, follow-up
-// enqueue — should run inside one transaction (the worker's onResult
-// callback owns that).
 type UseCase struct {
 	tickets    output.TicketRepository
 	executions output.TicketExecutionRepository
-	queue      output.JobQueue
-	cfg        Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case. Every port is required.
+// NewUseCase constructs the use case.
 func NewUseCase(
 	tickets output.TicketRepository,
 	executions output.TicketExecutionRepository,
-	queue output.JobQueue,
-	cfg Config,
 ) *UseCase {
-	return &UseCase{
-		tickets:    tickets,
-		executions: executions,
-		queue:      queue,
-		cfg:        cfg,
-	}
+	return &UseCase{tickets: tickets, executions: executions}
 }
 
-// Command carries the digested input. The Result is forwarded from the
-// worker — re-running it here would mean re-spending an LLM call.
+// Command carries the digested input.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
@@ -77,17 +50,12 @@ type Command struct {
 	Result processexecution.Result
 }
 
-// Response surfaces the IDs the use case produced, for log lines /
-// downstream wiring tests.
+// Response surfaces the IDs the use case produced.
 type Response struct {
 	interfaces.UseCaseBaseResult
 
 	// AttemptID is the ticket_executions row updated by this call.
 	AttemptID string
-
-	// EnqueuedJobID is the CODE_REVIEW follow-up job, when one was
-	// enqueued (Succeeded + EnqueueCodeReview). Empty otherwise.
-	EnqueuedJobID string
 }
 
 // Execute applies the result. See package doc for the writes performed.
@@ -127,20 +95,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, err
 	}
 
-	// 4. Enqueue CODE_REVIEW on Succeeded, behind the config flag.
-	if att.Status == ticketexecution.StatusSucceeded && u.cfg.EnqueueCodeReview {
-		jobID, err := u.enqueueCodeReview(ctx, att.TicketID, att.ID)
-		if err != nil {
-			return resp, err
-		}
-		resp.EnqueuedJobID = jobID
-	}
 	return resp, nil
 }
 
 // transitionTicket maps the attempt status onto a ticket-status branch.
 // Succeeded targets StatusReviewing (a "PR opens in publish" semantic);
-// the agent-blocking branches all land on StatusBlocked.
+// GaveUp → Blocked (agent cannot make progress); Failed/Aborted → Todo
+// (transient; ticket is retryable).
 //
 // The validTransitions table doesn't allow Todo→Reviewing directly, so
 // we step through Doing when needed. Same-state transitions are no-ops.
@@ -172,14 +133,18 @@ func (u *UseCase) transitionTicket(ctx context.Context, att ticketexecution.Atte
 }
 
 // targetStatus is the per-verdict ticket status branch.
+//   - Succeeded      → Reviewing (publish will open the PR)
+//   - GaveUp         → Blocked   (UNWORKABLE; agent cannot make progress)
+//   - Failed/Aborted → Todo      (transient failure; ticket is retryable)
 func targetStatus(s ticketexecution.Status) ticket.Status {
 	switch s {
 	case ticketexecution.StatusSucceeded:
 		return ticket.StatusReviewing
-	case ticketexecution.StatusGaveUp,
-		ticketexecution.StatusFailed,
-		ticketexecution.StatusAborted:
+	case ticketexecution.StatusGaveUp:
 		return ticket.StatusBlocked
+	case ticketexecution.StatusFailed,
+		ticketexecution.StatusAborted:
+		return ticket.StatusTodo
 	default:
 		return ""
 	}
@@ -199,36 +164,4 @@ func transitionPath(from, to ticket.Status) []ticket.Status {
 		return []ticket.Status{ticket.StatusDoing, ticket.StatusReviewing}
 	}
 	return []ticket.Status{to}
-}
-
-// enqueueCodeReview writes a CODE_REVIEW job whose payload references the
-// originating attempt by ID. The downstream worker doesn't exist yet; we
-// still enqueue the row so the funnel shape is observable.
-func (u *UseCase) enqueueCodeReview(ctx context.Context, ticketID, attemptID string) (string, error) {
-	payloadBytes, err := json.Marshal(codeReviewPayload{
-		TicketID:  ticketID,
-		AttemptID: attemptID,
-	})
-	if err != nil {
-		return "", fmt.Errorf("marshal CODE_REVIEW payload: %w", err)
-	}
-	idem := fmt.Sprintf("ticket:%s:code_review", ticketID)
-	j, err := job.New(job.KindCodeReview, payloadBytes, idem)
-	if err != nil {
-		return "", fmt.Errorf("construct CODE_REVIEW job: %w", err)
-	}
-	stored, err := u.queue.Enqueue(ctx, *j)
-	if err != nil {
-		return "", fmt.Errorf("enqueue CODE_REVIEW job: %w", err)
-	}
-	return stored.ID, nil
-}
-
-// codeReviewPayload is the minimal payload the (not-yet-existent)
-// CODE_REVIEW worker will consume. Defined here rather than in a shared
-// package because the consuming worker hasn't been written yet; once it
-// lands, the type should move next to that worker.
-type codeReviewPayload struct {
-	TicketID  string `json:"ticket_id"`
-	AttemptID string `json:"attempt_id"`
 }

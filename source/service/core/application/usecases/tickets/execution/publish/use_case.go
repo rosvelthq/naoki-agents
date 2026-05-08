@@ -2,12 +2,15 @@ package publish
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/domain/vcs"
@@ -47,10 +50,16 @@ type Response struct {
 	// CommentID is the SYSTEM-thread comment posted to the tracker.
 	// Empty when an existing-marker comment was reused.
 	CommentID string
+
+	// EnqueuedCodeReviewIDs is the CODE_REVIEW job enqueued for each
+	// PR opened (one per PR). Empty when execution did not succeed or
+	// no PRs were opened.
+	EnqueuedCodeReviewIDs []string
 }
 
-// UseCase opens one PR per delta-bearing workspace outcome and posts a
-// single tracker comment summarizing the attempt.
+// UseCase opens one PR per delta-bearing workspace outcome, posts a
+// single tracker comment summarizing the attempt, and enqueues one
+// CODE_REVIEW job per opened PR.
 //
 // Bail-fast policy: a per-repo provider failure aborts publish and
 // surfaces ProviderError so the worker classifies the job UNWORKABLE.
@@ -60,6 +69,7 @@ type UseCase struct {
 	tickets    output.TicketRepository
 	executions output.TicketExecutionRepository
 	vcs        output.VCSProviderRegistry
+	queue      output.JobQueue
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -69,8 +79,9 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	executions output.TicketExecutionRepository,
 	vcs output.VCSProviderRegistry,
+	queue output.JobQueue,
 ) *UseCase {
-	return &UseCase{tickets: tickets, executions: executions, vcs: vcs}
+	return &UseCase{tickets: tickets, executions: executions, vcs: vcs, queue: queue}
 }
 
 // Execute runs the publish flow.
@@ -98,6 +109,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, err
 		}
 		resp.PRs = opened
+
+		// Enqueue one CODE_REVIEW job per opened PR. Each payload embeds
+		// the full VCS routing so the review worker needs no extra lookups.
+		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Result, opened)
+		if err != nil {
+			return Response{}, err
+		}
+		resp.EnqueuedCodeReviewIDs = crIDs
 	}
 
 	commentID, err := u.postTrackerComment(ctx, att, cmd.Result.FinalMessage, resp.PRs)
@@ -239,6 +258,61 @@ func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string)
 	}
 	newThread.ID = id
 	return newThread, nil
+}
+
+// enqueueCodeReviews creates one CODE_REVIEW job per opened PR. The payload
+// embeds all VCS routing so the review worker can fetch the diff without
+// any additional DB lookups. Idempotency key: attempt:<id>:code_review:pr:<n>
+// — unique per (attempt, PR) so fan-out across N repos is safe.
+func (u *UseCase) enqueueCodeReviews(
+	ctx context.Context,
+	att ticketexecution.Attempt,
+	r processexecution.Result,
+	opened []PublishedPR,
+) ([]string, error) {
+	if u.queue == nil || len(opened) == 0 {
+		return nil, nil
+	}
+	// Build a route index keyed by OutcomeID for O(1) lookup.
+	routeByOutcome := make(map[string]processexecution.WorkspacePublishRoute, len(r.Outcomes))
+	for i, o := range r.Outcomes {
+		if i < len(r.PublishRoutes) {
+			routeByOutcome[o.ID] = r.PublishRoutes[i]
+		}
+	}
+
+	var ids []string
+	for _, pr := range opened {
+		route, ok := routeByOutcome[pr.OutcomeID]
+		if !ok {
+			// Fallback: use PR's own RepoKey if route lookup fails.
+			route = processexecution.WorkspacePublishRoute{
+				RepoKey:        pr.RepoKey,
+				InstallationID: "",
+			}
+		}
+		payloadBytes, err := json.Marshal(processcodereview.Payload{
+			InstallationID: route.InstallationID,
+			RepoFullName:   pr.RepoKey,
+			PRNumber:       pr.Number,
+			TicketID:       att.TicketID,
+			AttemptID:      att.ID,
+		})
+		if err != nil {
+			return ids, fmt.Errorf("marshal CODE_REVIEW payload for pr %d: %w", pr.Number, err)
+		}
+		idem := fmt.Sprintf("attempt:%s:code_review:pr:%d", att.ID, pr.Number)
+		j, err := job.New(job.KindCodeReview, payloadBytes, idem)
+		if err != nil {
+			return ids, fmt.Errorf("construct CODE_REVIEW job for pr %d: %w", pr.Number, err)
+		}
+		stored, err := u.queue.Enqueue(ctx, *j)
+		if err != nil {
+			return ids, fmt.Errorf("enqueue CODE_REVIEW job for pr %d: %w", pr.Number, err)
+		}
+		ids = append(ids, stored.ID)
+	}
+	return ids, nil
 }
 
 func splitFullName(full string) (owner, name string, err error) {

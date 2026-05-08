@@ -2,7 +2,6 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
-	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 )
@@ -113,39 +111,11 @@ func (*fakeExecutions) ListWorkspaceOutcomes(context.Context, string) ([]tickete
 	panic("unused")
 }
 
-type fakeQueue struct {
-	mu       sync.Mutex
-	enqueues []job.Job
-	enqErr   error
-}
-
-func (q *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.enqErr != nil {
-		return job.Job{}, q.enqErr
-	}
-	j.ID = "queued-1"
-	q.enqueues = append(q.enqueues, j)
-	return j, nil
-}
-func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error) { panic("unused") }
-func (*fakeQueue) Complete(context.Context, string, job.Status, string) error {
-	panic("unused")
-}
-func (*fakeQueue) Fail(context.Context, string, string) error                { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
-func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)          { panic("unused") }
-func (*fakeQueue) Redrive(context.Context, string, bool, bool) error          { panic("unused") }
-func (*fakeQueue) ListRedriveable(context.Context, int) ([]string, error)     { panic("unused") }
-
-func seed(status ticket.Status, cfg Config) (*fakeTickets, *fakeExecutions, *fakeQueue, *UseCase) {
+func seed(status ticket.Status) (*fakeTickets, *fakeExecutions, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
 	fe := &fakeExecutions{}
-	fq := &fakeQueue{}
-	uc := NewUseCase(ft, fe, fq, cfg)
-	return ft, fe, fq, uc
+	uc := NewUseCase(ft, fe)
+	return ft, fe, uc
 }
 
 func attempt(status ticketexecution.Status, reason ticketexecution.StoppedReason) ticketexecution.Attempt {
@@ -183,8 +153,8 @@ func cmd(att ticketexecution.Attempt) Command {
 	}}
 }
 
-func TestExecute_Succeeded_TransitionsThroughDoingAndEnqueuesCodeReview(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusTodo, Config{EnqueueCodeReview: true})
+func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {
+	ft, fe, uc := seed(ticket.StatusTodo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	resp, err := uc.Execute(context.Background(), cmd(att))
 	if err != nil {
@@ -196,23 +166,13 @@ func TestExecute_Succeeded_TransitionsThroughDoingAndEnqueuesCodeReview(t *testi
 	if ft.t.Status != ticket.StatusReviewing {
 		t.Errorf("ticket status = %s, want Reviewing", ft.t.Status)
 	}
-	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindCodeReview {
-		t.Fatalf("expected one CODE_REVIEW enqueue, got %+v", fq.enqueues)
-	}
-	var p codeReviewPayload
-	if err := json.Unmarshal(fq.enqueues[0].Payload, &p); err != nil {
-		t.Fatalf("payload: %v", err)
-	}
-	if p.TicketID != "t-1" || p.AttemptID != "att-1" {
-		t.Errorf("payload wrong: %+v", p)
-	}
-	if resp.AttemptID != "att-1" || resp.EnqueuedJobID != "queued-1" {
+	if resp.AttemptID != "att-1" {
 		t.Errorf("response = %+v", resp)
 	}
 }
 
 func TestExecute_Succeeded_FromDoing_DirectTransition(t *testing.T) {
-	ft, _, _, uc := seed(ticket.StatusDoing, Config{})
+	ft, _, uc := seed(ticket.StatusDoing)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
@@ -222,19 +182,8 @@ func TestExecute_Succeeded_FromDoing_DirectTransition(t *testing.T) {
 	}
 }
 
-func TestExecute_Succeeded_CodeReviewFlagOff_NoEnqueue(t *testing.T) {
-	_, _, fq, uc := seed(ticket.StatusTodo, Config{EnqueueCodeReview: false})
-	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
-	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
-		t.Fatal(err)
-	}
-	if len(fq.enqueues) != 0 {
-		t.Errorf("expected no enqueue with flag off, got %+v", fq.enqueues)
-	}
-}
-
-func TestExecute_GaveUp_BlocksNoEnqueue(t *testing.T) {
-	ft, _, fq, uc := seed(ticket.StatusTodo, Config{EnqueueCodeReview: true})
+func TestExecute_GaveUp_BlocksTicket(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusTodo)
 	att := attempt(ticketexecution.StatusGaveUp, ticketexecution.StoppedReasonGaveUp)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
@@ -242,43 +191,37 @@ func TestExecute_GaveUp_BlocksNoEnqueue(t *testing.T) {
 	if ft.t.Status != ticket.StatusBlocked {
 		t.Errorf("status = %s, want Blocked", ft.t.Status)
 	}
-	if len(fq.enqueues) != 0 {
-		t.Errorf("GaveUp must not enqueue CODE_REVIEW: %+v", fq.enqueues)
-	}
 }
 
-func TestExecute_Failed_Blocks(t *testing.T) {
-	ft, _, _, uc := seed(ticket.StatusTodo, Config{})
+func TestExecute_Failed_ReturnsTodo(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusDoing)
 	att := attempt(ticketexecution.StatusFailed, ticketexecution.StoppedReasonProviderError)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	if ft.t.Status != ticket.StatusBlocked {
-		t.Errorf("status = %s, want Blocked", ft.t.Status)
+	if ft.t.Status != ticket.StatusTodo {
+		t.Errorf("status = %s, want Todo", ft.t.Status)
 	}
 }
 
-func TestExecute_Aborted_Blocks(t *testing.T) {
-	ft, _, _, uc := seed(ticket.StatusDoing, Config{})
+func TestExecute_Aborted_ReturnsTodo(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusDoing)
 	att := attempt(ticketexecution.StatusAborted, ticketexecution.StoppedReasonCancelled)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	if ft.t.Status != ticket.StatusBlocked {
-		t.Errorf("status = %s, want Blocked", ft.t.Status)
+	if ft.t.Status != ticket.StatusTodo {
+		t.Errorf("status = %s, want Todo", ft.t.Status)
 	}
 }
 
 func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusTodo, Config{EnqueueCodeReview: true})
+	ft, fe, uc := seed(ticket.StatusTodo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	// Replay: ticket is now Reviewing, so the per-verdict target matches
-	// current status — TransitionTo is a no-op and Update isn't called
-	// again. Update on the attempt row is the only repeated write
-	// (idempotent on ID).
+	// Replay: ticket is now Reviewing — same target, no second DB write.
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -291,24 +234,10 @@ func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
 	if len(fe.updates) != 2 {
 		t.Errorf("execution Update called %d times, want 2 (idempotent)", len(fe.updates))
 	}
-	// CODE_REVIEW idempotency relies on the queue's idempotency key
-	// dedupe — out of scope for this fake (we asserted the key is set).
-	if fq.enqueues[0].IdempotencyKey != "ticket:t-1:code_review" {
-		t.Errorf("idempotency key wrong: %q", fq.enqueues[0].IdempotencyKey)
-	}
-}
-
-func TestExecute_QueueFailurePropagates(t *testing.T) {
-	_, _, fq, uc := seed(ticket.StatusTodo, Config{EnqueueCodeReview: true})
-	fq.enqErr = errors.New("queue down")
-	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
-	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
-		t.Fatal("expected propagated queue error")
-	}
 }
 
 func TestExecute_RejectsNonTerminalStatus(t *testing.T) {
-	_, _, _, uc := seed(ticket.StatusTodo, Config{})
+	_, _, uc := seed(ticket.StatusTodo)
 	att := attempt(ticketexecution.StatusRunning, "")
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
 		t.Fatal("expected error on non-terminal status")
@@ -316,7 +245,7 @@ func TestExecute_RejectsNonTerminalStatus(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingIDs(t *testing.T) {
-	_, _, _, uc := seed(ticket.StatusTodo, Config{})
+	_, _, uc := seed(ticket.StatusTodo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	att.ID = ""
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
@@ -329,52 +258,11 @@ func TestExecute_RejectsMissingIDs(t *testing.T) {
 	}
 }
 
-func TestExecute_TicketNotFound(t *testing.T) {
-	ft, _, _, uc := seed(ticket.StatusTodo, Config{})
-	ft.t = nil
+func TestExecute_GetTicketError_Propagates(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusTodo)
+	ft.getErr = errors.New("db down")
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
-		t.Fatal("expected error when ticket missing")
-	}
-}
-
-func TestExecute_OutcomesLandInChildTable(t *testing.T) {
-	_, fe, _, uc := seed(ticket.StatusTodo, Config{})
-	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
-	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	if len(fe.outcomes) != 1 {
-		t.Fatalf("InsertWorkspaceOutcome calls = %d, want 1", len(fe.outcomes))
-	}
-	o := fe.outcomes[0]
-	if o.AttemptID != "att-1" {
-		t.Errorf("outcome.AttemptID = %q, want att-1", o.AttemptID)
-	}
-	if o.RepositoryID != "repo-1" {
-		t.Errorf("outcome.RepositoryID = %q, want repo-1", o.RepositoryID)
-	}
-	if o.BranchName != "naoki/exec/t-1/1" {
-		t.Errorf("outcome.BranchName = %q", o.BranchName)
-	}
-	if len(fe.updates) != 1 {
-		t.Fatalf("attempt Update calls = %d, want 1", len(fe.updates))
-	}
-}
-
-func TestExecute_ZeroOutcomesNoInsert(t *testing.T) {
-	_, fe, _, uc := seed(ticket.StatusTodo, Config{})
-	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
-	noOutcomes := Command{JobID: "job-X", Result: processexecution.Result{
-		JobID: "job-X", Attempt: att,
-		Outcomes:     nil,
-		PublishRoutes: nil,
-		FinalMessage: "all good",
-	}}
-	if _, err := uc.Execute(context.Background(), noOutcomes); err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	if len(fe.outcomes) != 0 {
-		t.Errorf("InsertWorkspaceOutcome called %d times with no outcomes", len(fe.outcomes))
+		t.Fatal("expected propagated get error")
 	}
 }

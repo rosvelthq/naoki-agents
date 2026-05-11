@@ -41,10 +41,10 @@ func testCMFactory(_ int64, _ ports.LLMOptions) output.ContextManager {
 
 type mockLogger struct{}
 
-func (m *mockLogger) Debug(string, ...ports.Field)     {}
-func (m *mockLogger) Info(string, ...ports.Field)      {}
-func (m *mockLogger) Warn(string, ...ports.Field)      {}
-func (m *mockLogger) Error(string, ...ports.Field)     {}
+func (m *mockLogger) Debug(string, ...ports.Field)      {}
+func (m *mockLogger) Info(string, ...ports.Field)       {}
+func (m *mockLogger) Warn(string, ...ports.Field)       {}
+func (m *mockLogger) Error(string, ...ports.Field)      {}
 func (m *mockLogger) WithJob(string) output.Logger      { return m }
 func (m *mockLogger) WithPhase(job.Phase) output.Logger { return m }
 

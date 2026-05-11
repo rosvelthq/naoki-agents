@@ -12,12 +12,12 @@ import (
 	"testing"
 
 	"naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
-	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
-	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
-	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
-	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
+	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
+	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
+	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
+	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
+	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/vcs"
 )
@@ -170,7 +170,7 @@ func TestGitHub_InstallationRepositories_AckedNoUpsert(t *testing.T) {
 	rec := sendEvent(t, h, "installation_repositories", map[string]any{
 		"action": "added",
 		"installation": map[string]any{
-			"id": 12345,
+			"id":      12345,
 			"account": map[string]any{"id": 1, "login": "octo", "type": "Organization"},
 		},
 		"repositories_added": []map[string]any{{"id": 9, "full_name": "octo/nine"}},

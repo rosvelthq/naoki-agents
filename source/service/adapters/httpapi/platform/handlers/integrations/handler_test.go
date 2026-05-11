@@ -11,8 +11,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
-	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/vcs"

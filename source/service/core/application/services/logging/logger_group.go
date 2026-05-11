@@ -5,7 +5,7 @@ import "naokiagents/service/core/domain/log"
 
 type LoggersGroup struct {
 	modifiers []func(log log.Unknown) log.Unknown
-	loggers []output.Logger
+	loggers   []output.Logger
 }
 
 var _ output.Logger = (*LoggersGroup)(nil)

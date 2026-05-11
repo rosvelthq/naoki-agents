@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -14,7 +15,7 @@ import (
 
 type recordedTerminal struct {
 	ID     string
-	Status job.Status
+	Status job.LogStatus
 	Note   string
 }
 
@@ -24,27 +25,29 @@ type fakeQueue struct {
 	claimErr  error // one-shot
 	completes []recordedTerminal
 	fails     []recordedTerminal
+	snoozes   []recordedTerminal
 }
 
 // Claim honors the kind filter so per-kind goroutines only see their
 // own jobs — matches the real Postgres behavior and lets tests assert
 // isolation between handler groups.
-func (q *fakeQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Job, error) {
+func (q *fakeQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Job, job.JobLog, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.claimErr != nil {
 		err := q.claimErr
 		q.claimErr = nil
-		return job.Job{}, err
+		return job.Job{}, job.JobLog{}, err
 	}
 	for i, j := range q.jobs {
 		if len(kinds) == 0 || containsKind(kinds, j.Kind) {
 			q.jobs = append(q.jobs[:i], q.jobs[i+1:]...)
 			j.Status = job.StatusRunning
-			return j, nil
+			logEntry := job.JobLog{ID: "log-" + j.ID, JobID: j.ID, Status: job.LogStatusRunning, LockedBy: "worker", Attempt: j.Attempt, StartedAt: time.Now()}
+			return j, logEntry, nil
 		}
 	}
-	return job.Job{}, output.ErrNoJob
+	return job.Job{}, job.JobLog{}, output.ErrNoJob
 }
 
 func containsKind(ks []job.Kind, k job.Kind) bool {
@@ -57,23 +60,29 @@ func containsKind(ks []job.Kind, k job.Kind) bool {
 }
 
 func (q *fakeQueue) Enqueue(context.Context, job.Job) (job.Job, error) { panic("unused") }
-func (q *fakeQueue) Complete(_ context.Context, id string, s job.Status, note string) error {
+func (q *fakeQueue) Complete(_ context.Context, id string, s job.LogStatus, note string, _ json.RawMessage) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.completes = append(q.completes, recordedTerminal{ID: id, Status: s, Note: note})
 	return nil
 }
-func (q *fakeQueue) Fail(_ context.Context, id, note string) error {
+func (q *fakeQueue) Fail(_ context.Context, id, note string, _ time.Time) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.fails = append(q.fails, recordedTerminal{ID: id, Note: note})
 	return nil
 }
+func (q *fakeQueue) Snooze(_ context.Context, id, note string, _ time.Time) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.snoozes = append(q.snoozes, recordedTerminal{ID: id, Note: note})
+	return nil
+}
 func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
-func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error)  { return nil, nil }
-func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error)           { panic("unused") }
-func (q *fakeQueue) Redrive(context.Context, string, bool, bool) error           { panic("unused") }
-func (q *fakeQueue) ListRedriveable(context.Context, int) ([]string, error)      { panic("unused") }
+func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+
+var _ output.JobQueue = (*fakeQueue)(nil)
 
 // stubHandler records calls and lets tests control the return.
 type stubHandler struct {
@@ -98,7 +107,7 @@ func TestPool_DispatchesBasedOnKind(t *testing.T) {
 		{ID: "j-1", Kind: job.KindEvaluation},
 	}}
 
-	evalHandler := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.StatusSucceeded}}
+	evalHandler := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.LogStatusSucceeded}}
 	execHandler := &stubHandler{kind: job.KindExecution}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -117,7 +126,7 @@ func TestPool_DispatchesBasedOnKind(t *testing.T) {
 	if execHandler.calls.Load() != 0 {
 		t.Errorf("execution handler was called for an EVALUATION job")
 	}
-	if len(q.completes) != 1 || q.completes[0].Status != job.StatusSucceeded {
+	if len(q.completes) != 1 || q.completes[0].Status != job.LogStatusSucceeded {
 		t.Errorf("completes = %+v, want [{j-1 Succeeded}]", q.completes)
 	}
 }
@@ -132,8 +141,8 @@ func TestPool_IsolatesKindBacklog(t *testing.T) {
 		{ID: "x-1", Kind: job.KindExecution},
 	}}
 
-	slow := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.StatusSucceeded}}
-	fast := &stubHandler{kind: job.KindExecution, result: HandlerResult{Status: job.StatusSucceeded}}
+	slow := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.LogStatusSucceeded}}
+	fast := &stubHandler{kind: job.KindExecution, result: HandlerResult{Status: job.LogStatusSucceeded}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// Cancel once the execution job has been served — proves the fast
@@ -155,7 +164,7 @@ func TestPool_IsolatesKindBacklog(t *testing.T) {
 
 func TestPool_HonorsHandlerResultFailed(t *testing.T) {
 	q := &fakeQueue{jobs: []job.Job{{ID: "j-2", Kind: job.KindEvaluation}}}
-	h := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.StatusFailed, Note: "apply: rejected"}}
+	h := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.LogStatusFailed, Note: "apply: rejected"}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }
@@ -165,11 +174,11 @@ func TestPool_HonorsHandlerResultFailed(t *testing.T) {
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
 
-	if len(q.completes) != 1 || q.completes[0].Status != job.StatusFailed || q.completes[0].Note != "apply: rejected" {
+	if len(q.completes) != 1 || q.completes[0].Status != job.LogStatusFailed || q.completes[0].Note != "apply: rejected" {
 		t.Errorf("completes = %+v, want [{j-2 Failed apply: rejected}]", q.completes)
 	}
 	if len(q.fails) != 0 {
-		t.Errorf("handler-declared Failed must not re-enqueue; fails = %v", q.fails)
+		t.Errorf("handler-declared Failed must not enqueue; fails = %v", q.fails)
 	}
 }
 
@@ -189,7 +198,7 @@ func TestPool_CrashClassErrorTriggersFail(t *testing.T) {
 		t.Errorf("fails = %+v, want [{j-crash}]", q.fails)
 	}
 	if len(q.completes) != 0 {
-		t.Errorf("crash-class must re-enqueue, not Complete; completes = %v", q.completes)
+		t.Errorf("crash-class must call Fail, not Complete; completes = %v", q.completes)
 	}
 }
 
@@ -205,11 +214,11 @@ func TestPool_ToolErrorCompletesFailed(t *testing.T) {
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
 
-	if len(q.completes) != 1 || q.completes[0].Status != job.StatusFailed {
+	if len(q.completes) != 1 || q.completes[0].Status != job.LogStatusFailed {
 		t.Errorf("completes = %+v, want [{j-tool Failed}]", q.completes)
 	}
 	if len(q.fails) != 0 {
-		t.Errorf("tool-class must not re-enqueue; fails = %v", q.fails)
+		t.Errorf("tool-class must not Fail; fails = %v", q.fails)
 	}
 }
 

@@ -20,10 +20,10 @@ func seedOrganization(ctx context.Context, deps *wiring.Deps, accountID string) 
 	}
 	if id == "" {
 		err = deps.DB.QueryRowContext(ctx,
-			`INSERT INTO organizations (name, administrator_account_id, created_at, updated_at)
-			 VALUES ($1, $2, now(), now())
+			`INSERT INTO org_organizations (name, namespace, creator_account_id, created_at, updated_at)
+			 VALUES ($1, $2, $3, now(), now())
 			 RETURNING id`,
-			OrgName, accountID,
+			OrgName, "demo-"+accountID, accountID,
 		).Scan(&id)
 		if err != nil {
 			return "", fmt.Errorf("insert organization: %w", err)
@@ -32,7 +32,7 @@ func seedOrganization(ctx context.Context, deps *wiring.Deps, accountID string) 
 
 	// Ensure the owning account is a member of the org (idempotent).
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO account_organizations (account_id, organization_id, created_at)
+		`INSERT INTO org_members (account_id, organization_id, created_at)
 		 VALUES ($1, $2, now())
 		 ON CONFLICT (account_id, organization_id) DO NOTHING`,
 		accountID, id,
@@ -48,7 +48,7 @@ func seedOrganization(ctx context.Context, deps *wiring.Deps, accountID string) 
 func seedProject(ctx context.Context, deps *wiring.Deps, orgID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM projects WHERE name = $1`, ProjectName,
+		`SELECT id FROM prj_projects WHERE name = $1`, ProjectName,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -57,8 +57,8 @@ func seedProject(ctx context.Context, deps *wiring.Deps, orgID string) (string, 
 		return "", fmt.Errorf("select project: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO projects (name, organization_id, created_at, updated_at)
-		 VALUES ($1, $2, now(), now())
+		`INSERT INTO prj_projects (name, description, organization_id, created_at, updated_at)
+		 VALUES ($1, '', $2, now(), now())
 		 RETURNING id`,
 		ProjectName, orgID,
 	).Scan(&id)
@@ -73,7 +73,7 @@ func seedProject(ctx context.Context, deps *wiring.Deps, orgID string) (string, 
 func seedTracker(ctx context.Context, deps *wiring.Deps, projectID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM ticket_trackers WHERE project_id = $1 AND alias = $2`,
+		`SELECT id FROM tkt_trackers WHERE project_id = $1 AND alias = $2`,
 		projectID, TrackerAlias,
 	).Scan(&id)
 	if err == nil {
@@ -83,7 +83,7 @@ func seedTracker(ctx context.Context, deps *wiring.Deps, projectID string) (stri
 		return "", fmt.Errorf("select tracker: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO ticket_trackers (project_id, name, alias, integration, created_at, updated_at)
+		`INSERT INTO tkt_trackers (project_id, name, alias, integration, created_at, updated_at)
 		 VALUES ($1, $2, $3, 'INTERNAL', now(), now())
 		 RETURNING id`,
 		projectID, TrackerName, TrackerAlias,
@@ -96,7 +96,7 @@ func seedTracker(ctx context.Context, deps *wiring.Deps, projectID string) (stri
 
 func lookupOrgIDByName(ctx context.Context, db *sql.DB, name string) (string, error) {
 	var id string
-	err := db.QueryRowContext(ctx, `SELECT id FROM organizations WHERE name = $1 LIMIT 1`, name).Scan(&id)
+	err := db.QueryRowContext(ctx, `SELECT id FROM org_organizations WHERE name = $1 LIMIT 1`, name).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

@@ -8,8 +8,7 @@
 //   - tickets.complexity / tickets.confidence (so the UI shows the latest
 //     scoring on the ticket itself);
 //   - tickets.status when the verdict requires Blocked;
-//   - one append-only row in `ticket_evaluations` (audit + summary store
-//     referenced by the next job's payload);
+//   - one append-only row in `tkt_events` (Kind=EVALUATION);
 //   - one follow-up job in the queue when applicable
 //     (DECOMPOSITION for COMPLEX, EXECUTION for MEDIUM_OR_LOWER).
 package apply
@@ -24,6 +23,7 @@ import (
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -36,17 +36,11 @@ type Config struct {
 }
 
 // UseCase orchestrates the four writes described in the package doc.
-//
-// All four — ticket update, evaluation insert, status transition, and
-// follow-up enqueue — should run inside one transaction (the worker's
-// onResult callback owns that). The use case itself is repo-agnostic
-// about transactions: callers pass a tx-bound ctx and the underlying
-// adapters honour it.
 type UseCase struct {
-	tickets     output.TicketRepository
-	evaluations output.TicketEvaluationRepository
-	queue       output.JobQueue
-	cfg         Config
+	tickets output.TicketRepository
+	events  output.TicketEventRepository
+	queue   output.JobQueue
+	cfg     Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -54,15 +48,15 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 // NewUseCase constructs the use case. Every port is required.
 func NewUseCase(
 	tickets output.TicketRepository,
-	evaluations output.TicketEvaluationRepository,
+	events output.TicketEventRepository,
 	queue output.JobQueue,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets:     tickets,
-		evaluations: evaluations,
-		queue:       queue,
-		cfg:         cfg,
+		tickets: tickets,
+		events:  events,
+		queue:   queue,
+		cfg:     cfg,
 	}
 }
 
@@ -70,8 +64,7 @@ func NewUseCase(
 // worker — re-running it here would mean re-spending an LLM call.
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	// JobID is the originating EVALUATION job UUID; stored as
-	// SourceRef on the ticket_evaluations row.
+	// JobID is the originating EVALUATION job UUID.
 	JobID  string
 	Result processevaluation.Result
 }
@@ -82,7 +75,7 @@ type Response struct {
 	interfaces.UseCaseBaseResult
 
 	// EvaluationIDs is one entry per ticket processed (same order as
-	// Result.Tickets). Populated even when no follow-up job is enqueued.
+	// Result.Tickets). Each is a tkt_events row id.
 	EvaluationIDs []string
 
 	// EnqueuedJobIDs lists the follow-up jobs created (DECOMPOSITION /
@@ -125,16 +118,11 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 
 	verdict := ticket.DeriveVerdict(e.Complexity, e.Confidence, u.cfg.AmbiguityThreshold)
 
-	// 1. Mutate the in-memory ticket. Complexity/Confidence land on the
-	//    aggregate so the API surfaces the latest scoring without
-	//    cross-referencing ticket_evaluations.
 	complexity := e.Complexity
 	confidence := e.Confidence
 	t.Complexity = &complexity
 	t.Confidence = &confidence
 
-	// 2. Apply the status branch. Use TransitionTo so domain rules
-	//    (validTransitions) hold; same-state transitions are no-ops.
 	if verdict == ticket.VerdictAmbiguous || verdict == ticket.VerdictComplex {
 		if _, err := t.TransitionTo(ticket.StatusBlocked); err != nil {
 			return "", "", fmt.Errorf("ticket %s: transition to Blocked: %w", e.TicketID, err)
@@ -145,7 +133,7 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", fmt.Errorf("update ticket %s: %w", e.TicketID, err)
 	}
 
-	// 3. Append the evaluation row.
+	// Append the evaluation event row.
 	srcRef := jobID
 	row := ticket.Evaluation{
 		TicketID:   e.TicketID,
@@ -157,12 +145,27 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		Source:     ticket.EvaluationSourceAutomated,
 		SourceRef:  &srcRef,
 	}
-	evalID, err = u.evaluations.Create(ctx, row)
+	payload, err := json.Marshal(row)
 	if err != nil {
-		return "", "", fmt.Errorf("create ticket_evaluation for %s: %w", e.TicketID, err)
+		return "", "", fmt.Errorf("marshal evaluation payload: %w", err)
+	}
+	status := ticketevent.StatusSucceeded
+	if verdict == ticket.VerdictAmbiguous {
+		// AMBIGUOUS verdict is treated as a successful evaluation that
+		// requires manual triage; not a failure of the worker itself.
+		status = ticketevent.StatusInfo
+	}
+	evalID, err = u.events.Append(ctx, ticketevent.Event{
+		TicketID: e.TicketID,
+		Kind:     ticketevent.KindEvaluated,
+		Status:   status,
+		Payload:  payload,
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("append evaluation event for %s: %w", e.TicketID, err)
 	}
 
-	// 4. Enqueue the follow-up.
+	// Enqueue the follow-up.
 	switch verdict {
 	case ticket.VerdictComplex:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)
@@ -176,8 +179,8 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 }
 
 // enqueueFollowUp writes a minimal-payload job referencing the evaluation
-// summary by UUID. The downstream worker (stub today) loads the summary
-// from `ticket_evaluations` instead of receiving it inline.
+// event id. The downstream worker may use the ref to locate the prior
+// evaluation's payload.
 func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, evaluationID string) (string, error) {
 	ref := evaluationID
 	payloadBytes, err := json.Marshal(processevaluation.Payload{

@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listtrackers "naokiagents/service/core/application/usecases/trackers/list"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
 )
 
 func (h *Handler) ListTrackers(w http.ResponseWriter, r *http.Request) {

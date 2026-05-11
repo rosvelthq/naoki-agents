@@ -26,16 +26,16 @@ type Job struct {
 	IssueID         string // external issue ID (tracker-specific, e.g. Notion page ID)
 	InternalIssueID string // internal tracker issue ID (hex ID from internal_issues table)
 	ProjectID       string
-	Status      Status
-	Phase       Phase
-	Priority    int
-	Checkpoint  *Checkpoint
-	CreatedAt   time.Time
-	StartedAt   *time.Time
-	CompletedAt *time.Time
-	Error       *string
-	TokensUsed  int64
-	RetryCount  int
+	Status          Status
+	Phase           Phase
+	Priority        int
+	Checkpoint      *Checkpoint
+	CreatedAt       time.Time
+	StartedAt       *time.Time
+	CompletedAt     *time.Time
+	Error           *string
+	TokensUsed      int64
+	RetryCount      int
 
 	ComplexityTier  ComplexityTier
 	EscalationCount int

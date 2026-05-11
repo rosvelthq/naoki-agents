@@ -208,9 +208,9 @@ func WireStart(env Env, logger output.Logger) (*App, error) {
 	}
 
 	trackers := make(map[string]output.IssueTracker)
-	trackerInternalIDs := make(map[string]string)         // compositeKey → isstrackers.id
+	trackerInternalIDs := make(map[string]string)          // compositeKey → isstrackers.id
 	workspaces := make(map[string]output.WorkspaceManager) // repoID → workspace
-	projectRepos := make(map[string][]project.Repository) // projectID → repos
+	projectRepos := make(map[string][]project.Repository)  // projectID → repos
 
 	for _, p := range projects {
 		if len(p.Repositories) == 0 {

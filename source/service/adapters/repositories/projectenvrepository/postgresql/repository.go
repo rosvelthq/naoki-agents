@@ -28,7 +28,7 @@ func (r *Repository) ListByProject(ctx context.Context, projectID string) ([]pro
 	}
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, project_id, name, value, created_at, updated_at
-		 FROM project_envs
+		 FROM wsp_envs
 		 WHERE project_id = $1
 		 ORDER BY name`,
 		projectID,
@@ -54,7 +54,7 @@ func (r *Repository) Upsert(ctx context.Context, e projectenv.Env) error {
 		return errors.New("project_id and name are required")
 	}
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`INSERT INTO project_envs (project_id, name, value, created_at, updated_at)
+		`INSERT INTO wsp_envs (project_id, name, value, created_at, updated_at)
 		 VALUES ($1, $2, $3, now(), now())
 		 ON CONFLICT (project_id, name) DO UPDATE SET
 		    value      = EXCLUDED.value,
@@ -72,7 +72,7 @@ func (r *Repository) Delete(ctx context.Context, projectID, name string) error {
 		return errors.New("project_id and name are required")
 	}
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM project_envs WHERE project_id = $1 AND name = $2`,
+		`DELETE FROM wsp_envs WHERE project_id = $1 AND name = $2`,
 		projectID, name,
 	)
 	if err != nil {

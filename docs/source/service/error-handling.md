@@ -72,8 +72,8 @@ When a use case has a callable outcome the caller branches on, it exports a sent
 
 | Sentinel | Use case | Meaning |
 |---|---|---|
-| `resolve_for_repo.ErrNotFound` | `naokifile/resolve_for_repo` | Neither blob nor database has bytes. |
-| `propose_naokifile.ErrInvalidDraft` | `repos/propose_naokifile` | LLM produced unparseable / invalid YAML. The agentic worker re-prompts; the queue does not retry. |
+| `workspace.ErrNotFound` | `services/workspace` (resolver) | Neither blob nor database has bytes. |
+| `propose_naokifile.ErrInvalidDraft` | `workspace/propose_naokifile` | LLM produced unparseable / invalid YAML. The agentic worker re-prompts; the queue does not retry. |
 | `output.ErrNoJob` | `JobQueue.Claim` | No claimable row. Pool backs off. |
 | `output.ErrNaokifileNotFound` | `NaokifileRepository.GetByRepoID` | Virtual repo has no row. |
 | `output.ErrNaokifileBlobNotFound` | `NaokifileBlobReader.Get` | Repo blob missing on default branch. |

@@ -38,7 +38,7 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO vcs_user_identities
+		`INSERT INTO vcs_identities
 		    (account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
 		 ON CONFLICT (account_id, provider) DO UPDATE SET
@@ -60,16 +60,16 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 
 func (r *Repository) GetByAccount(ctx context.Context, accountID string, provider vcs.ProviderKind) (*vcs.UserIdentity, error) {
 	var (
-		ident      vcs.UserIdentity
-		prov       string
-		scopes     string
-		expires    sql.NullTime
-		createdAt  time.Time
-		updatedAt  time.Time
+		ident     vcs.UserIdentity
+		prov      string
+		scopes    string
+		expires   sql.NullTime
+		createdAt time.Time
+		updatedAt time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at
-		 FROM vcs_user_identities WHERE account_id = $1 AND provider = $2`,
+		 FROM vcs_identities WHERE account_id = $1 AND provider = $2`,
 		accountID, string(provider),
 	).Scan(
 		&ident.ID, &ident.AccountID, &prov, &ident.AccountRID, &ident.Login,
@@ -96,7 +96,7 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM vcs_user_identities WHERE id = $1`, id,
+		`DELETE FROM vcs_identities WHERE id = $1`, id,
 	)
 	if err != nil {
 		return fmt.Errorf("delete vcs user identity: %w", err)

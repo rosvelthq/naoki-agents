@@ -50,11 +50,11 @@ func (r *Repository) Upsert(ctx context.Context, b repoimagebuild.Build) (*repoi
 	}
 
 	out, err := r.scanRow(r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO repo_image_builds
+		`INSERT INTO wsp_image_builds
 		    (repository_id, fingerprint, digest, origin, status, error, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, now(), now())
 		 ON CONFLICT (repository_id, fingerprint) DO UPDATE SET
-		    digest     = COALESCE(EXCLUDED.digest, repo_image_builds.digest),
+		    digest     = COALESCE(EXCLUDED.digest, wsp_image_builds.digest),
 		    origin     = EXCLUDED.origin,
 		    status     = EXCLUDED.status,
 		    error      = EXCLUDED.error,
@@ -74,7 +74,7 @@ func (r *Repository) MarkSucceeded(ctx context.Context, id, digest string) error
 		return errors.New("id and digest are required")
 	}
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`UPDATE repo_image_builds
+		`UPDATE wsp_image_builds
 		 SET status = 'succeeded', digest = $2, error = NULL, updated_at = now()
 		 WHERE id = $1`,
 		id, digest,
@@ -97,7 +97,7 @@ func (r *Repository) MarkFailed(ctx context.Context, id, errMsg string) error {
 		return errors.New("id and error are required")
 	}
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`UPDATE repo_image_builds
+		`UPDATE wsp_image_builds
 		 SET status = 'failed', error = $2, updated_at = now()
 		 WHERE id = $1`,
 		id, errMsg,
@@ -122,7 +122,7 @@ func (r *Repository) GetLatest(ctx context.Context, repositoryID string) (*repoi
 	out, err := r.scanRow(r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, repository_id, fingerprint, digest, origin, status, error, created_at, updated_at,
 		        smoke_status, smoke_failed_in, smoke_exit_code, smoke_log_tail, smoke_duration_ms, smoked_at, smoke_skip_reason
-		 FROM repo_image_builds
+		 FROM wsp_image_builds
 		 WHERE repository_id = $1
 		 ORDER BY created_at DESC
 		 LIMIT 1`,
@@ -144,7 +144,7 @@ func (r *Repository) GetByFingerprint(ctx context.Context, repositoryID, fingerp
 	out, err := r.scanRow(r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, repository_id, fingerprint, digest, origin, status, error, created_at, updated_at,
 		        smoke_status, smoke_failed_in, smoke_exit_code, smoke_log_tail, smoke_duration_ms, smoked_at, smoke_skip_reason
-		 FROM repo_image_builds
+		 FROM wsp_image_builds
 		 WHERE repository_id = $1 AND fingerprint = $2`,
 		repositoryID, fingerprint,
 	))
@@ -183,7 +183,7 @@ func (r *Repository) UpdateSmoke(ctx context.Context, id string, s repoimagebuil
 	}
 
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`UPDATE repo_image_builds
+		`UPDATE wsp_image_builds
 		 SET smoke_status      = $2,
 		     smoke_failed_in   = $3,
 		     smoke_exit_code   = $4,

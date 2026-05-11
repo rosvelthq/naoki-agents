@@ -13,7 +13,7 @@ type StallType string
 
 const (
 	StallNone       StallType = ""
-	StallSpinning   StallType = "spinning"   // Same tool call repeated
+	StallSpinning   StallType = "spinning"    // Same tool call repeated
 	StallNoProgress StallType = "no_progress" // No productive actions
 )
 
@@ -33,14 +33,14 @@ type StallDetector struct {
 	noProgressThreshold int // Iterations without progress before detected
 
 	// Tracking state
-	callHistory      []string          // Hashes of recent tool calls
-	lastCallHash     string            // Hash of the most recent call
-	consecutiveSame  int               // Count of consecutive identical calls
-	iterationsSince  int               // Iterations since last productive action
-	filesRead        map[string]bool   // Files that have been read
-	filesWritten     map[string]bool   // Files that have been written/edited
-	stallCount       int               // Number of times stall was detected
-	lastStallType    StallType         // Type of last detected stall
+	callHistory     []string        // Hashes of recent tool calls
+	lastCallHash    string          // Hash of the most recent call
+	consecutiveSame int             // Count of consecutive identical calls
+	iterationsSince int             // Iterations since last productive action
+	filesRead       map[string]bool // Files that have been read
+	filesWritten    map[string]bool // Files that have been written/edited
+	stallCount      int             // Number of times stall was detected
+	lastStallType   StallType       // Type of last detected stall
 }
 
 // NewStallDetector creates a detector with default thresholds.

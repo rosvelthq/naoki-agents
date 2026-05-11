@@ -31,7 +31,7 @@ func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (strin
 	}
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO vcs_repository_links
+		`INSERT INTO vcs_links
 		    (project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, now(), now())
 		 RETURNING id`,
@@ -46,7 +46,7 @@ func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (strin
 func (r *Repository) ListByProject(ctx context.Context, projectID string) ([]vcs.RepositoryLink, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at
-		 FROM vcs_repository_links
+		 FROM vcs_links
 		 WHERE project_id = $1
 		 ORDER BY created_at`,
 		projectID,
@@ -78,7 +78,7 @@ func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string
 		`SELECT
 		    l.id, l.project_id, l.repository_id, l.default_branch, l.created_by_user_id, l.created_at, l.updated_at,
 		    r.id, r.installation_id, i.installation_rid, r.repository_rid, r.full_name, r.created_at, r.updated_at
-		 FROM vcs_repository_links l
+		 FROM vcs_links l
 		 JOIN vcs_repositories r ON r.id = l.repository_id
 		 JOIN vcs_installations i ON i.id = r.installation_id
 		 WHERE l.project_id = $1
@@ -112,7 +112,7 @@ func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string
 
 func (r *Repository) Remove(ctx context.Context, id string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM vcs_repository_links WHERE id = $1`, id,
+		`DELETE FROM vcs_links WHERE id = $1`, id,
 	)
 	if err != nil {
 		return fmt.Errorf("delete repository link: %w", err)
@@ -126,7 +126,7 @@ func (r *Repository) GetProjectIDByRepositoryID(ctx context.Context, repositoryI
 	}
 	var projectID string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT project_id FROM vcs_repository_links
+		`SELECT project_id FROM vcs_links
 		 WHERE repository_id = $1
 		 ORDER BY created_at
 		 LIMIT 1`,
@@ -145,7 +145,7 @@ func (r *Repository) ExistsByProjectAndRepository(ctx context.Context, projectID
 	var exists bool
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT EXISTS(
-		    SELECT 1 FROM vcs_repository_links
+		    SELECT 1 FROM vcs_links
 		    WHERE project_id = $1 AND repository_id = $2
 		 )`,
 		projectID, repositoryID,

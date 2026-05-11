@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/application/usecases/workspace/helpers"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	"naokiagents/service/core/application/usecases/workspace/helpers"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
@@ -112,12 +112,12 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 
 	// Bootstrap with an ephemeral workspace — no host bind mount.
 	wsOut, err := bootUC.Execute(ctx, bootstrap.Command{
-		Image:       pullRef,
-		ReadOnly:    false,
-		Env:         mergeEnv(in.ResolvedEnv, in.ResolvedSecrets),
+		Image:          pullRef,
+		ReadOnly:       false,
+		Env:            mergeEnv(in.ResolvedEnv, in.ResolvedSecrets),
 		ResourceLimits: parseResources(in.Runtime),
-		NetworkMode: s.networkMode,
-		JobID:       "smoke:" + sanitizeJobID(labelDigest),
+		NetworkMode:    s.networkMode,
+		JobID:          "smoke:" + sanitizeJobID(labelDigest),
 		Labels: map[string]string{
 			"naoki.phase":  "smoke",
 			"naoki.digest": labelDigest,

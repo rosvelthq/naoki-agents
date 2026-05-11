@@ -10,15 +10,15 @@ source/service/
 │   ├── domain/         pure business rules, no I/O
 │   ├── ports/          Go interfaces (input and output)
 │   ├── application/
-│   │   ├── usecases/   one package per <domain>/<verb>
-│   │   ├── services/   domain-orchestrating services
+│   │   ├── usecases/   one package per <domain>/<verb>, grouped by module
+│   │   ├── services/   cross-module coordination and reusable domain logic
 │   │   ├── interfaces/ contract types shared across use cases
 │   │   └── workers/    (legacy; workers live in adapters/workers)
 │   └── jobs/           job payload contracts shared by use cases + workers
 │
 ├── adapters/
 │   ├── httpapi/platform/    inbound HTTP (routes, handlers, OpenAPI)
-│   ├── workers/             inbound job-queue poller + handlers
+│   ├── workers/             inbound job-queue poller + per-kind handlers
 │   ├── repositories/        outbound Postgres repositories
 │   ├── jobqueue/postgresql/ outbound job queue
 │   ├── vcsprovider/github/  outbound GitHub client
@@ -63,7 +63,7 @@ Adding a new external dependency **always** means adding an outbound port here f
 
 ### `core/application/usecases/`
 
-One package per `<domain>/<verb>/`. Each package has exactly four files:
+One package per `<domain>/<verb>/`, grouped by module. Each package has exactly four files:
 
 ```
 command.go         input DTO
@@ -74,13 +74,28 @@ use_case_test.go   unit tests
 
 Grouped by domain, not by delivery channel. Evaluation lives under `tickets/evaluation/` even though it runs as a job, because the domain concept is "evaluating a ticket". Job plumbing is an adapter concern.
 
-Current use-case families:
-- `accounts/` — `login`, `register`, `listorganizations`.
-- `projects/` — `create`, `list`, `get`, `delete`, `getcontext`, and `directives/{add,list,remove}`.
-- `trackers/` — `list`, `get`, `delete`.
-- `tickets/` — `create`, `get`, `list`, `update`, `delete`, `transition`, plus subtrees for `labels`, `relations`, `threads`, `messages`, and `evaluation/{process,apply,publish}`.
-- `jobs/` — `enqueue`, `listbyticket`, `processllmrequest`.
-- `integrations/github/` — the install flow, the user OAuth flow, `linkrepository`, `listuserinstallations`, `listinstallationrepositories`, `listrepositorylinks`, `agentworkspace/{prepare,commit,push,cleanup}`, and `webhooks/*`.
+Current use-case families by module:
+
+- **identity/** — `login`, `register`, `sendotp`, `verifyotp`, `finalize`.
+- **organizations/** — `list`.
+- **projects/** — `create`, `list`, `get`, `delete`, `directives/{add,list,remove}`, `envs/{delete,list,upsert,envstest}`, `secrets/{delete,list,secretstest,upsert}`, `projecterrs`.
+- **tickets/** — `create`, `get`, `list`, `update`, `delete`, plus subtrees for `trackers/{delete,get,list}`, `labels`, `relations`, `threads`, `messages`, `codereview/{apply,process,publish}`, `decomposition/{apply,process}`, `evaluation/{apply,process,publish}`, `execution/{apply,process,publish,tools}`.
+- **vcs/** — `installations/{complete,start,list}`, `oauth/{complete,start}`, `repositories/{link,list_installation,list_links}`, `agentworkspace/{prepare,commit,push,cleanup,workspacepath}`, `webhooks/{installation,issuecomment,pullrequest,prreviewcomment,prreview,push}`.
+- **workspace/** — `build_image`, `smoke_image`, `persist_virtual_draft`, `evaluate_repo`, `propose_naokifile`, `bootstrap`, `helpers`, `posix_shell_steps`.
+- **orchestrator/** — `enqueue`, `listbyticket`.
+
+### `core/application/services/`
+
+Cross-module coordination or reusable domain logic called by multiple consumers:
+
+- `services/projects` — runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation.
+- `services/tickets` — ticket lifecycle state machine.
+- `services/workspace` — NAOKIFILE blob resolver and evaluation job enqueue.
+- `services/auth` — auth provider orchestration.
+- `services/logging` — logger group builders.
+- `services/orchestration` — job dispatcher + claim loop.
+
+Services sit between use cases and ports. They exist to share logic that would otherwise cause usecase→usecase coupling across module boundaries.
 
 ### `adapters/httpapi/platform/`
 
@@ -94,6 +109,7 @@ The inbound job-queue adapter. Structure:
 - `handler.go` — handler interface: `Kind() job.Kind`, `Handle(ctx, job) (HandlerResult, error)`.
 - `evaluation/handler.go` — orchestrates `process` → `apply` → `publish` use cases.
 - `evaluation/reaper.go` — scheduled sweep of leaked containers and workspace dirs.
+- `codereview/`, `decomposition/`, `execution/`, `naokifileevaluation/` — per-kind handlers.
 
 Workers are adapters. They translate a claimed job into a use-case call. They do not contain business logic.
 

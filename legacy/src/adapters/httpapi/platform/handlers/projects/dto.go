@@ -48,11 +48,11 @@ type AddDirectivesRequest struct {
 
 // ProjectResponse is the full project representation.
 type ProjectResponse struct {
-	Name         string           `json:"name"`
-	BaseBranch   string           `json:"baseBranch"`
-	Repositories []RepositoryDTO  `json:"repositories,omitempty"`
-	Isstrackers  []IsstrackerDTO  `json:"isstrackers,omitempty"`
-	Directives   []DirectiveDTO   `json:"directives,omitempty"`
+	Name         string          `json:"name"`
+	BaseBranch   string          `json:"baseBranch"`
+	Repositories []RepositoryDTO `json:"repositories,omitempty"`
+	Isstrackers  []IsstrackerDTO `json:"isstrackers,omitempty"`
+	Directives   []DirectiveDTO  `json:"directives,omitempty"`
 }
 
 // ProjectListResponse wraps a list of project summaries.

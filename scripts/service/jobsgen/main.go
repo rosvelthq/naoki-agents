@@ -16,10 +16,10 @@
 //     AND tracker → first project of the org has ≥ 1 vcs_repository_links
 //     AND no QUEUED / RUNNING EVALUATION job already exists for the ticket.
 //
-// The shape of every inserted row (kind, payload, idempotency_key, lock_key)
+// The shape of every inserted row (kind, payload, idempotency, lock_key)
 // matches the canonical Enqueue use cases byte-for-byte so this script and
 // the live workers cannot drift. Re-running is safe: the partial unique
-// index on jobs.idempotency_key WHERE status IN ('QUEUED','RUNNING') and the
+// index on jobs.idempotency WHERE status IN ('QUEUED','RUNNING') and the
 // ON CONFLICT DO NOTHING clause guarantee no duplicates.
 //
 // Env loading mirrors service-seed: presentation .env via
@@ -53,10 +53,10 @@ func main() {
 }
 
 type options struct {
-	dryRun         bool
-	includeKinds   stringSet
-	dotenv         string
-	includeBuilt   bool // re-enqueue NAOKIFILE_EVALUATION even when a succeeded build exists
+	dryRun       bool
+	includeKinds stringSet
+	dotenv       string
+	includeBuilt bool // re-enqueue NAOKIFILE_EVALUATION even when a succeeded build exists
 }
 
 func run(argv []string, stdout, stderr *os.File) error {
@@ -154,16 +154,16 @@ func run(argv []string, stdout, stderr *os.File) error {
 func generateNaokifile(ctx context.Context, db *sql.DB, opts options, stdout *os.File) (detected, inserted int, err error) {
 	const baseQuery = `
 		SELECT DISTINCT vrl.repository_id::text
-		FROM vcs_repository_links vrl
+		FROM vcs_links vrl
 		WHERE NOT EXISTS (
-			SELECT 1 FROM jobs j
+			SELECT 1 FROM orc_jobs j
 			WHERE j.kind = 'NAOKIFILE_EVALUATION'
 			  AND j.status IN ('QUEUED','RUNNING')
-			  AND j.idempotency_key LIKE 'repo:' || vrl.repository_id::text || ':naokifile-evaluation%'
+			  AND j.idempotency LIKE 'repo:' || vrl.repository_id::text || ':naokifile-evaluation%'
 		)`
 	const buildFilter = `
 		AND NOT EXISTS (
-			SELECT 1 FROM repo_image_builds rib
+			SELECT 1 FROM wsp_image_builds rib
 			WHERE rib.repository_id = vrl.repository_id
 			  AND rib.status = 'succeeded'
 		)`
@@ -223,19 +223,19 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 	// use case's "first project" semantics — see projectrepository List.
 	const query = `
 		SELECT t.id::text, tt.project_id::text
-		FROM tickets t
-		JOIN ticket_trackers tt ON tt.id = t.ticket_tracker_id
+		FROM tkt_tickets t
+		JOIN tkt_trackers tt ON tt.id = t.ticket_tracker_id
 		WHERE t.status = 'TODO'
 		  AND t.assigned_agent_id = $1::uuid
 		  AND EXISTS (
-		      SELECT 1 FROM vcs_repository_links vrl
+		      SELECT 1 FROM vcs_links vrl
 		      WHERE vrl.project_id = tt.project_id
 		  )
 		  AND NOT EXISTS (
-		      SELECT 1 FROM jobs j
+		      SELECT 1 FROM orc_jobs j
 		      WHERE j.kind = 'TICKETS_EVALUATION'
 		        AND j.status IN ('QUEUED','RUNNING')
-		        AND j.idempotency_key = 'ticket:' || t.id::text || ':tickets_evaluation'
+		        AND j.idempotency = 'ticket:' || t.id::text || ':tickets_evaluation'
 		  )
 		ORDER BY t.id`
 
@@ -285,13 +285,13 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 // new row landed; false when ON CONFLICT swallowed the insert (a concurrent
 // in-flight job already covers this repo).
 func insertNaokifileJob(ctx context.Context, db *sql.DB, repositoryID string) (bool, error) {
-	idempotencyKey := "repo:" + repositoryID + ":naokifile-evaluation"
+	jobKey := "repo:" + repositoryID + ":naokifile-evaluation"
 	lockKey := "repo:" + repositoryID
 	payload, err := json.Marshal(map[string]string{"repository_id": repositoryID})
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "NAOKIFILE_EVALUATION", payload, idempotencyKey, lockKey)
+	return insertJob(ctx, db, "NAOKIFILE_EVALUATION", payload, jobKey, lockKey)
 }
 
 // generateDecomposition finds tickets whose latest ticket_evaluations row
@@ -311,17 +311,18 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 	const query = `
 		WITH RECURSIVE latest_eval AS (
 			SELECT DISTINCT ON (te.ticket_id)
-				te.ticket_id, te.id AS evaluation_id, te.verdict
-			FROM ticket_evaluations te
+				te.ticket_id, te.id AS evaluation_id, te.payload->>'Verdict' AS verdict
+			FROM tkt_events te
+			WHERE te.kind = 'EVALUATION'
 			ORDER BY te.ticket_id, te.created_at DESC, te.id DESC
 		),
 		ancestor_depth AS (
 			SELECT t.id AS ticket_id, 0 AS depth
-			FROM tickets t
+			FROM tkt_tickets t
 			UNION ALL
 			SELECT a.ticket_id, a.depth + 1
 			FROM ancestor_depth a
-			JOIN ticket_relations tr
+			JOIN tkt_relations tr
 				ON tr.from_ticket_id = a.ticket_id AND tr.type = 'CHILD_OF'
 			WHERE a.depth < $1
 		),
@@ -329,16 +330,16 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 			SELECT ticket_id, MAX(depth) AS depth FROM ancestor_depth GROUP BY ticket_id
 		)
 		SELECT t.id::text, le.evaluation_id::text, tt.project_id::text
-		FROM tickets t
+		FROM tkt_tickets t
 		JOIN latest_eval le ON le.ticket_id = t.id AND le.verdict = 'COMPLEX'
-		JOIN ticket_trackers tt ON tt.id = t.ticket_tracker_id
+		JOIN tkt_trackers tt ON tt.id = t.ticket_tracker_id
 		LEFT JOIN max_depth md ON md.ticket_id = t.id
 		WHERE COALESCE(md.depth, 0) < $1
 		  AND NOT EXISTS (
-		      SELECT 1 FROM jobs j
+		      SELECT 1 FROM orc_jobs j
 		      WHERE j.kind = 'DECOMPOSITION'
 		        AND j.status IN ('QUEUED','RUNNING')
-		        AND j.idempotency_key = 'ticket:' || t.id::text || ':decomposition'
+		        AND j.idempotency = 'ticket:' || t.id::text || ':decomposition'
 		  )
 		ORDER BY t.id`
 
@@ -388,7 +389,7 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 // (the live producer). Idempotency key `ticket:<id>:decomposition`,
 // lock key `project:<id>`.
 func insertDecompositionJob(ctx context.Context, db *sql.DB, ticketID, evaluationID, projectID string) (bool, error) {
-	idempotencyKey := "ticket:" + ticketID + ":decomposition"
+	jobKey := "ticket:" + ticketID + ":decomposition"
 	lockKey := "project:" + projectID
 	payload, err := json.Marshal(map[string]string{
 		"ticket_id":      ticketID,
@@ -397,36 +398,36 @@ func insertDecompositionJob(ctx context.Context, db *sql.DB, ticketID, evaluatio
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "DECOMPOSITION", payload, idempotencyKey, lockKey)
+	return insertJob(ctx, db, "DECOMPOSITION", payload, jobKey, lockKey)
 }
 
 // insertEvaluationJob inserts an EVALUATION row matching the shape produced
 // by jobs/enqueue.UseCase.Execute.
 func insertEvaluationJob(ctx context.Context, db *sql.DB, ticketID, projectID string) (bool, error) {
-	idempotencyKey := "ticket:" + ticketID + ":tickets_evaluation"
+	jobKey := "ticket:" + ticketID + ":tickets_evaluation"
 	lockKey := "project:" + projectID
 	payload, err := json.Marshal(map[string][]string{"tickets": {ticketID}})
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "TICKETS_EVALUATION", payload, idempotencyKey, lockKey)
+	return insertJob(ctx, db, "TICKETS_EVALUATION", payload, jobKey, lockKey)
 }
 
 // insertJob is the shared INSERT path. The ON CONFLICT clause matches the
 // partial unique index `idx_jobs_idempotency_active` so a re-run is a no-op
 // when an active row already exists for the key.
-func insertJob(ctx context.Context, db *sql.DB, kind string, payload []byte, idempotencyKey, lockKey string) (bool, error) {
+func insertJob(ctx context.Context, db *sql.DB, kind string, payload []byte, jobKey, lockKey string) (bool, error) {
 	const q = `
-		INSERT INTO jobs (
-			kind, payload, idempotency_key, lock_key,
+		INSERT INTO orc_jobs (
+			kind, payload, idempotency, lock_key,
 			status, attempt, max_attempts, created_at, updated_at
-		) VALUES ($1, $2, $3, NULLIF($4, ''), 'QUEUED', 0, 3, now(), now())
-		ON CONFLICT (idempotency_key)
-			WHERE idempotency_key IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
+		) VALUES ($1, $2, $3, NULLIF($4, ''), 'QUEUED', 1, 3, now(), now())
+		ON CONFLICT (idempotency)
+			WHERE idempotency IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
 			DO NOTHING
 		RETURNING id`
 	var id string
-	err := db.QueryRowContext(ctx, q, kind, payload, idempotencyKey, lockKey).Scan(&id)
+	err := db.QueryRowContext(ctx, q, kind, payload, jobKey, lockKey).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

@@ -8,13 +8,11 @@ import (
 )
 
 // ListByTicketID returns every job whose payload.tickets array contains
-// ticketID, newest first. The JSONB `?` operator matches scalar strings
-// inside a JSON array — see the plan-02 payload schema where tickets is
-// `["uuid", ...]`.
+// ticketID, newest first.
 func (r *Repository) ListByTicketID(ctx context.Context, ticketID string) ([]job.Job, error) {
 	const listSQL = `
 		SELECT ` + jobColumns + `
-		FROM jobs
+		FROM orc_jobs
 		WHERE payload -> 'tickets' ? $1
 		ORDER BY created_at DESC`
 

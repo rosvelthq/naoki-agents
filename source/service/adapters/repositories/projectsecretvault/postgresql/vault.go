@@ -62,7 +62,7 @@ func (v *Vault) ListMetadata(ctx context.Context, projectID string) ([]projecten
 	}
 	rows, err := v.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, project_id, name, reference, key_id, created_at, rotated_at
-		 FROM project_secrets
+		 FROM wsp_secrets
 		 WHERE project_id = $1
 		 ORDER BY name`,
 		projectID,
@@ -110,7 +110,7 @@ func (v *Vault) Resolve(ctx context.Context, projectID string, refs []string) (o
 	}
 	query := fmt.Sprintf(
 		`SELECT reference, pgp_sym_decrypt(ciphertext, $2)
-		 FROM project_secrets
+		 FROM wsp_secrets
 		 WHERE project_id = $1 AND reference IN (%s)`,
 		strings.Join(placeholders, ", "),
 	)
@@ -152,7 +152,7 @@ func (v *Vault) Put(ctx context.Context, projectID, name, reference, value strin
 		return errors.New("value must not be empty")
 	}
 	_, err := v.pg.Conn(ctx).ExecContext(ctx,
-		`INSERT INTO project_secrets
+		`INSERT INTO wsp_secrets
 		    (project_id, name, reference, ciphertext, key_id, created_at)
 		 VALUES ($1, $2, $3, pgp_sym_encrypt($4, $5), $6, now())
 		 ON CONFLICT (project_id, name) DO UPDATE SET
@@ -173,7 +173,7 @@ func (v *Vault) Delete(ctx context.Context, projectID, name string) error {
 		return errors.New("project_id and name are required")
 	}
 	_, err := v.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM project_secrets WHERE project_id = $1 AND name = $2`,
+		`DELETE FROM wsp_secrets WHERE project_id = $1 AND name = $2`,
 		projectID, name,
 	)
 	if err != nil {

@@ -18,19 +18,19 @@ type Config struct {
 	Model string
 }
 
-// UseCase runs the DECOMPOSITION agent: load parent + originating
-// evaluation, prompt the LLM for a structured child plan, validate it.
-// Persistence + downstream EVALUATION enqueue lives in the apply step.
+// UseCase runs the DECOMPOSITION agent: load parent + (legacy)
+// originating evaluation, prompt the LLM for a structured child plan,
+// validate it. Persistence + downstream EVALUATION enqueue lives in
+// the apply step.
 //
 // Failure semantics: returns (Result{}, err) for both infrastructure
 // failures (LLM timeouts) and model-output validation failures
 // (malformed JSON, out-of-range children). The driving worker classifies
 // crash- vs non-crash-class.
 type UseCase struct {
-	llm         output.LLMClient
-	tickets     output.TicketRepository
-	evaluations output.TicketEvaluationRepository
-	cfg         Config
+	llm     output.LLMClient
+	tickets output.TicketRepository
+	cfg     Config
 }
 
 var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
@@ -38,14 +38,12 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 func NewUseCase(
 	llm output.LLMClient,
 	tickets output.TicketRepository,
-	evaluations output.TicketEvaluationRepository,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		llm:         llm,
-		tickets:     tickets,
-		evaluations: evaluations,
-		cfg:         cfg,
+		llm:     llm,
+		tickets: tickets,
+		cfg:     cfg,
 	}
 }
 
@@ -56,9 +54,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 	if cmd.TicketID == "" {
 		return Result{}, errors.New("processdecomposition: TicketID is required")
 	}
-	if cmd.EvaluationRef == "" {
-		return Result{}, errors.New("processdecomposition: EvaluationRef is required")
-	}
 
 	parent, err := u.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
@@ -68,21 +63,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, fmt.Errorf("parent ticket not found: %s", cmd.TicketID)
 	}
 
-	eval, err := u.evaluations.GetByID(ctx, cmd.EvaluationRef)
-	if err != nil {
-		return Result{}, fmt.Errorf("get evaluation: %w", err)
-	}
-	if eval == nil {
-		return Result{}, fmt.Errorf("evaluation not found: %s", cmd.EvaluationRef)
-	}
-	// Guard: the apply step should never enqueue DECOMPOSITION for a
-	// non-COMPLEX evaluation, but if a stale row slips through we want
-	// to fail fast with a non-crash-class error so the worker marks the
-	// row Failed instead of looping.
-	if eval.Verdict != ticket.VerdictComplex {
-		return Result{}, fmt.Errorf("processdecomposition: evaluation %s verdict is %s, want COMPLEX",
-			eval.ID, eval.Verdict)
-	}
+	// TODO(jobs-phase): load prior evaluation summary/reasoning from
+	// orc_jobs.result keyed by cmd.EvaluationRef. Until that landing,
+	// proceed without prior evaluation context — the LLM still has the
+	// parent ticket body.
+	var eval *ticket.Evaluation
 
 	user := buildUserPrompt(parent, eval)
 	resp, err := u.llm.Complete(ctx, []output.LLMMessage{

@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -32,12 +33,12 @@ type Config struct{}
 
 // UseCase orchestrates the writes described in the package doc.
 type UseCase struct {
-	tickets        output.TicketRepository
-	trackers       output.TicketTrackerRepository
-	links          output.VCSRepositoryLinkRepository
-	decompositions output.TicketDecompositionRepository
-	queue          output.JobQueue
-	cfg            Config
+	tickets  output.TicketRepository
+	trackers output.TicketTrackerRepository
+	links    output.VCSRepositoryLinkRepository
+	events   output.TicketEventRepository
+	queue    output.JobQueue
+	cfg      Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -47,18 +48,33 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
-	decompositions output.TicketDecompositionRepository,
+	events output.TicketEventRepository,
 	queue output.JobQueue,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets:        tickets,
-		trackers:       trackers,
-		links:          links,
-		decompositions: decompositions,
-		queue:          queue,
-		cfg:            cfg,
+		tickets:  tickets,
+		trackers: trackers,
+		links:    links,
+		events:   events,
+		queue:    queue,
+		cfg:      cfg,
 	}
+}
+
+// appendDecomposition writes a DECOMPOSED row to tkt_events with the
+// ticketdecomposition.Attempt as JSON payload, returning the new event id.
+func (u *UseCase) appendDecomposition(ctx context.Context, parentID string, att ticketdecomposition.Attempt, status ticketevent.Status) (string, error) {
+	payload, err := json.Marshal(att)
+	if err != nil {
+		return "", fmt.Errorf("marshal decomposition payload: %w", err)
+	}
+	return u.events.Append(ctx, ticketevent.Event{
+		TicketID: parentID,
+		Kind:     ticketevent.KindDecomposed,
+		Status:   status,
+		Payload:  payload,
+	})
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -92,7 +108,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		// in the audit table, but skip child creation, parent
 		// transition, and follow-up enqueues.
 		ref := cmd.JobID
-		decID, derr := u.decompositions.Create(ctx, ticketdecomposition.Attempt{
+		decID, derr := u.appendDecomposition(ctx, parent.ID, ticketdecomposition.Attempt{
 			ParentTicketID: parent.ID,
 			JobID:          cmd.JobID,
 			Summary:        cmd.Result.Summary,
@@ -100,7 +116,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ChildTicketIDs: nil,
 			Source:         ticketdecomposition.SourceAutomated,
 			SourceRef:      &ref,
-		})
+		}, ticketevent.StatusInfo)
 		if derr != nil {
 			return resp, fmt.Errorf("audit depth-exceeded: %w", derr)
 		}
@@ -144,7 +160,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	// 4. Append the audit row.
 	ref := cmd.JobID
-	decID, err := u.decompositions.Create(ctx, ticketdecomposition.Attempt{
+	decID, err := u.appendDecomposition(ctx, parent.ID, ticketdecomposition.Attempt{
 		ParentTicketID: parent.ID,
 		JobID:          cmd.JobID,
 		Summary:        cmd.Result.Summary,
@@ -152,9 +168,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ChildTicketIDs: childIDs,
 		Source:         ticketdecomposition.SourceAutomated,
 		SourceRef:      &ref,
-	})
+	}, ticketevent.StatusSucceeded)
 	if err != nil {
-		return resp, fmt.Errorf("create ticket_decomposition: %w", err)
+		return resp, fmt.Errorf("append ticket_decomposition event: %w", err)
 	}
 
 	// 5. Transition parent → BLOCKED (parent waits for children).

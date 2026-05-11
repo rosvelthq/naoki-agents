@@ -6,12 +6,12 @@ NAOKIFILE is the proprietary build/run format that lives at the root of a linked
 
 ## Triggers
 
-A `NAOKIFILE_EVALUATION` job is enqueued from two places, both via `repos/enqueue_evaluation`:
+A `NAOKIFILE_EVALUATION` job is enqueued from two places, both via `services/workspace (eval trigger)`:
 
 | Trigger | Caller | Idempotency suffix |
 |---|---|---|
-| Repo linked to a project | `integrations/github/linkrepository` | none |
-| Default-branch push | `webhooks/pushevent` | head SHA |
+| Repo linked to a project | `vcs/repositories/link` | none |
+| Default-branch push | `vcs/webhooks/push` | head SHA |
 | Operational backfill | SQL (`backfill-step15`) | `backfill-step15` |
 
 Idempotency key: `repo:<id>:naokifile-evaluation[:suffix]`. Lock key: `repo:<id>` — two evaluations of the same repo serialize at the worker; different repos run in parallel.
@@ -28,9 +28,9 @@ Idempotency key: `repo:<id>:naokifile-evaluation[:suffix]`. Lock key: `repo:<id>
                   blob > database
 ```
 
-`naokifile/resolve_for_repo` enforces the rule. If the blob is present, its bytes win and the existing database draft is reported via `Response.SupersededOrigin` so the caller can nudge cleanup. The resolver itself is read-only; nothing is marked superseded here.
+`services/workspace (resolver)` enforces the rule. If the blob is present, its bytes win and the existing database draft is reported via `Response.SupersededOrigin` so the caller can nudge cleanup. The resolver itself is read-only; nothing is marked superseded here.
 
-If both are missing, `resolve_for_repo` returns `ErrNotFound`. That signal is what triggers the agentic loop.
+If both are missing, the resolver returns `workspace.ErrNotFound`. That signal is what triggers the agentic loop.
 
 ## Pipeline
 
@@ -41,8 +41,8 @@ The `naokifileevaluation` worker (`adapters/workers/naokifileevaluation/`) handl
   ├─ unmarshal payload (repository_id)
   │
   ├─ FAST PATH: tryEvaluate
-  │    repos/evaluate
-  │    ├─ resolve_for_repo  → bytes
+  │    workspace/evaluate_repo
+  │    ├─ services/workspace (resolver)  → bytes
   │    ├─ parser.Parse      → struct + canonical bytes
   │    └─ build_image       → validate → fingerprint → exists?/build/verify/publish
   │    ├── success → upsert succeeded build row → Status=Succeeded
@@ -51,7 +51,7 @@ The `naokifileevaluation` worker (`adapters/workers/naokifileevaluation/`) handl
   │
   └─ AGENTIC LOOP: up to MaxProposeAttempts (default 3)
        repeat
-         repos/propose_naokifile
+         workspace/propose_naokifile
          ├── ErrInvalidDraft → re-prompt with the bad draft + error
          └── success → canonical bytes
          parser.Parse(draft)
@@ -71,10 +71,10 @@ When a NAOKIFILE already exists somewhere, the work is deterministic and cheap �
 
 Build failures are usually fixable by a small change to the NAOKIFILE (wrong base image, missing system package, bad workdir). The propose use case takes `PreviousDraft` + `PreviousError`; the LLM's next attempt is grounded in what just failed.
 
-## `repos/evaluate` — the inner use case
+## `workspace/evaluate_repo` — the inner use case
 
 ```go
-res, _ := resolver.Execute(ctx, resolve_for_repo.Command{RepoID: cmd.RepoID})
+res, _ := resolver.Execute(ctx, workspace.Command{RepoID: cmd.RepoID})
 parsed, _ := parser.Parse(ctx, res.Content)
 built, _  := builder.Execute(ctx, build_image.Command{Naokifile: parsed.Naokifile})
 return Response{
@@ -87,7 +87,7 @@ return Response{
 
 Strict precedence: an invalid committed blob fails here with the blob's error. We **do not** fall back to a database draft when the blob is bad — once committed, the blob is the source of truth.
 
-## `naokifile/build_image` — the cache and the safety rail
+## `workspace/build_image` — the cache and the safety rail
 
 ```
 Validate(naokifile)
@@ -182,7 +182,7 @@ The fingerprint cache (`repo_image_builds`) absorbs identical rebuilds — wall-
 |---|---|
 | Domain | `core/domain/naokifile/`, `core/domain/repoimagebuild/` |
 | Ports | `core/ports/output/{naokifileparser, naokifileblobreader, naokifilerepository, repoimagebuildrepository, imagebuilder}.go` |
-| Use cases | `core/application/usecases/{naokifile/{resolve_for_repo,build_image}, repos/{evaluate,propose_naokifile,enqueue_evaluation}}` |
+| Use cases | `core/application/usecases/workspace/{evaluate_repo,propose_naokifile,build_image} + core/application/services/workspace` |
 | Worker | `adapters/workers/naokifileevaluation/` |
 | Parser | `adapters/naokifileparser/yaml/` |
 | Blob reader | `adapters/naokifileblobreader/github/` |

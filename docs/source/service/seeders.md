@@ -50,7 +50,7 @@ go run -C scripts/service/seed . workbench
 
 The script inserts jobs with the same `idempotency_key`, `lock_key`, and
 `payload` shape as
-`source/service/core/application/usecases/repos/enqueue_evaluation/use_case.go`.
+`source/service/core/application/services/workspace/use_case.go`.
 Re-run the script safely: it skips repos that already have a **QUEUED** or
 **RUNNING** job for that key.
 

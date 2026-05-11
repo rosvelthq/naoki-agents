@@ -25,7 +25,7 @@ func TestLinkChildren_InsertsCHILD_OF(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec(`INSERT INTO ticket_relations.+SELECT.+CHILD_OF.+unnest`).
+	mock.ExpectExec(`INSERT INTO tkt_relations.+SELECT.+CHILD_OF.+unnest`).
 		WithArgs("p-1", anyArg{}).
 		WillReturnResult(sqlmock.NewResult(0, 2))
 
@@ -50,7 +50,7 @@ func TestLinkChildren_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("INSERT INTO ticket_relations").
+	mock.ExpectExec("INSERT INTO tkt_relations").
 		WillReturnError(errors.New("db error"))
 
 	if err := r.LinkChildren(context.Background(), "p-1", []string{"c-1"}); err == nil {

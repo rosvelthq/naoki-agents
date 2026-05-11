@@ -2,6 +2,8 @@ package process
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,12 +14,12 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/tracing"
-	domainlog "naokiagents/service/core/domain/log"
-	resolvenaokifile "naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
-	resolveenv "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
+	resolvenaokifile "naokiagents/service/core/application/services/workspace"
+	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/tickets/execution/tools"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
@@ -80,11 +82,10 @@ type UseCase struct {
 	links         output.VCSRepositoryLinkRepository
 	installations output.VCSInstallationRepository
 	imageBuilds   output.RepoImageBuildRepository
-	naokifileRes  *resolvenaokifile.UseCase
+	naokifileRes  resolvenaokifile.Service
 	naokifilePars output.NaokifileParser
-	envResolver   *resolveenv.UseCase
+	envResolver   resolveenv.Service
 	projectEnvs   output.ProjectEnvRepository
-	executions    output.TicketExecutionRepository
 	loop          Loop
 	bootUC        *bootstrap.UseCase
 	shellUC       *posix_shell_steps.UseCase
@@ -105,11 +106,10 @@ func NewUseCase(
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
 	imageBuilds output.RepoImageBuildRepository,
-	naokifileRes *resolvenaokifile.UseCase,
+	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
-	envResolver *resolveenv.UseCase,
+	envResolver resolveenv.Service,
 	projectEnvs output.ProjectEnvRepository,
-	executions output.TicketExecutionRepository,
 	loop Loop,
 	cfg Config,
 ) *UseCase {
@@ -125,7 +125,6 @@ func NewUseCase(
 		naokifilePars: naokifilePars,
 		envResolver:   envResolver,
 		projectEnvs:   projectEnvs,
-		executions:    executions,
 		loop:          loop,
 		bootUC:        bootstrap.NewUseCase(runtime),
 		shellUC:       posix_shell_steps.NewUseCase(runtime),
@@ -164,7 +163,7 @@ type workspaceEnv struct {
 	installationRID string
 	build           *repoimagebuild.Build
 	naoki           naokifile.Naokifile
-	env             resolveenv.Response
+	env             *resolveenv.ResolvedRuntime
 }
 
 // Execute drives the pre-loop phase end-to-end.
@@ -289,7 +288,7 @@ func (u *UseCase) preflight(ctx context.Context, cmd Command) (*resolved, *gateF
 		ws.build = build
 
 		// Resolve NAOKIFILE (committed > virtual) per repo.
-		nfBytes, err := u.naokifileRes.Execute(ctx, resolvenaokifile.Command{RepoID: repo.ID})
+		nfBytes, err := u.naokifileRes.Resolve(ctx, repo.ID)
 		if err != nil {
 			return r, &gateFailure{
 				Reason: ticketexecution.StoppedReasonSetupFailed,
@@ -306,7 +305,7 @@ func (u *UseCase) preflight(ctx context.Context, cmd Command) (*resolved, *gateF
 		ws.naoki = parsed.Naokifile
 
 		// Gate 2 (per-repo): envs + secrets resolve.
-		envRes, err := u.envResolver.Execute(ctx, resolveenv.Command{
+		envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 			ProjectID:       r.projectID,
 			Image:           ws.naoki.Image,
 			Runtime:         ws.naoki.Workflows.Runtime,
@@ -351,25 +350,20 @@ type gateFailure struct {
 	Note   string
 }
 
-// terminalGate writes a terminal Failed row + returns the Result that
-// apply will persist. Used for pre-flight gate failures only.
+// terminalGate produces a terminal Failed Result that apply will persist.
+// Used for pre-flight gate failures only.
 func (u *UseCase) terminalGate(ctx context.Context, cmd Command, r *resolved, g *gateFailure) (Result, error) {
 	startedAt := u.now()
 	completedAt := startedAt
 	att := ticketexecution.Attempt{
-		TicketID:  cmd.TicketID,
-		JobID:     cmd.JobID,
-		Status:    ticketexecution.StatusRunning,
-		StartedAt: startedAt,
+		ID:            newAttemptID(),
+		TicketID:      cmd.TicketID,
+		JobID:         cmd.JobID,
+		Status:        ticketexecution.StatusFailed,
+		StartedAt:     startedAt,
+		StoppedReason: g.Reason,
+		CompletedAt:   &completedAt,
 	}
-	id, err := u.executions.Create(ctx, att)
-	if err != nil {
-		return Result{}, fmt.Errorf("create execution row: %w", err)
-	}
-	att.ID = id
-	att.Status = ticketexecution.StatusFailed
-	att.StoppedReason = g.Reason
-	att.CompletedAt = &completedAt
 
 	var purpose ticket.Purpose = ticket.PurposeImplementation
 	if r != nil && r.ticket != nil {
@@ -383,20 +377,19 @@ func (u *UseCase) terminalGate(ctx context.Context, cmd Command, r *resolved, g 
 	}, nil
 }
 
-// openAttempt inserts the RUNNING row and moves the ticket to DOING so
-// the UI reflects that the agent is actively working.
+// openAttempt synthesizes an in-memory RUNNING attempt and moves the
+// ticket to DOING so the UI reflects that the agent is actively working.
+// In the new flow the running state lives in orc_jobs (out of scope this
+// iteration) — we only retain the loop-level Attempt struct so the apply
+// step can fold it into a single tkt_events row.
 func (u *UseCase) openAttempt(ctx context.Context, cmd Command) (ticketexecution.Attempt, error) {
 	att := ticketexecution.Attempt{
+		ID:        newAttemptID(),
 		TicketID:  cmd.TicketID,
 		JobID:     cmd.JobID,
 		Status:    ticketexecution.StatusRunning,
 		StartedAt: u.now(),
 	}
-	id, err := u.executions.Create(ctx, att)
-	if err != nil {
-		return att, fmt.Errorf("create execution row: %w", err)
-	}
-	att.ID = id
 
 	t, err := u.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
@@ -886,4 +879,17 @@ func (u *UseCase) imageRef(digest string) string {
 		return digest
 	}
 	return u.cfg.ImageRefHost + "/" + u.cfg.ImageRefRepo + "@" + digest
+}
+
+// newAttemptID returns a synthetic id for an in-memory ticketexecution
+// Attempt. The new world stores this id only inside the JSON payload of
+// a tkt_events row, so collision-resistance vs DB uniqueness is the only
+// concern — 16 hex bytes is sufficient.
+func newAttemptID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// Fallback to time-based, still unique within a single process tick.
+		return fmt.Sprintf("att-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
 }

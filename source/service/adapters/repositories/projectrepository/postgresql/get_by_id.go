@@ -12,11 +12,11 @@ import (
 func (r *Repository) GetByID(ctx context.Context, organizationID, projectID string) (*project.Project, error) {
 	var p project.Project
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, name, organization_id
-		 FROM projects
+		`SELECT id, name, description, organization_id
+		 FROM prj_projects
 		 WHERE organization_id = $1 AND id = $2`,
 		organizationID, projectID,
-	).Scan(&p.ID, &p.Name, &p.OrganizationID)
+	).Scan(&p.ID, &p.Name, &p.Description, &p.OrganizationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

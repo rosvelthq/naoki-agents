@@ -15,15 +15,14 @@ import (
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
-	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
-	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
-	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
-	enqueueeval "naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
-	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
-	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
-	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
-	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
+	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
@@ -439,6 +438,6 @@ func newNoopTxManager() output.TxManager { return noopTxManager{} }
 
 type noopEnqueueNaokifile struct{}
 
-func (noopEnqueueNaokifile) Execute(_ context.Context, _ enqueueeval.Command) (enqueueeval.Response, error) {
-	return enqueueeval.Response{JobID: "noop-job"}, nil
+func (noopEnqueueNaokifile) EnqueueEvaluation(_ context.Context, _, _ string) (string, error) {
+	return "noop-job", nil
 }

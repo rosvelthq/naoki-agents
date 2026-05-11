@@ -12,7 +12,7 @@ import (
 // exact UUID — keeping it stable across environments is the whole point.
 func seedAgent(ctx context.Context, deps *wiring.Deps) error {
 	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO agents (id, name, description, created_at, updated_at)
+		`INSERT INTO tkt_agents (id, name, description, created_at, updated_at)
 		 VALUES ($1, $2, $3, now(), now())
 		 ON CONFLICT (id) DO NOTHING`,
 		FullstackAgentID,

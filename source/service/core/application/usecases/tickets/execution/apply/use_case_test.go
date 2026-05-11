@@ -2,22 +2,23 @@ package apply
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
 type fakeTickets struct {
-	t        *ticket.Ticket
-	updates  []ticket.Ticket
-	getErr   error
-	updErr   error
+	t       *ticket.Ticket
+	updates []ticket.Ticket
+	getErr  error
+	updErr  error
 }
 
 func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
@@ -75,6 +76,8 @@ func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Me
 	panic("unused")
 }
 
+// fakeExecutions records appended tkt_events EXECUTED rows and decodes
+// them back into Attempt + outcomes for assertion convenience.
 type fakeExecutions struct {
 	mu       sync.Mutex
 	updates  []ticketexecution.Attempt
@@ -82,33 +85,22 @@ type fakeExecutions struct {
 	updErr   error
 }
 
-func (f *fakeExecutions) Create(context.Context, ticketexecution.Attempt) (string, error) {
-	panic("unused")
+type executionPayloadJSON struct {
+	Attempt    ticketexecution.Attempt            `json:"attempt"`
+	Workspaces []ticketexecution.WorkspaceOutcome `json:"workspaces"`
 }
-func (f *fakeExecutions) Update(_ context.Context, a ticketexecution.Attempt) error {
+
+func (f *fakeExecutions) Append(_ context.Context, e ticketevent.Event) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.updErr != nil {
-		return f.updErr
+		return "", f.updErr
 	}
-	f.updates = append(f.updates, a)
-	return nil
-}
-func (*fakeExecutions) GetLatestForTicket(context.Context, string) (*ticketexecution.Attempt, error) {
-	panic("unused")
-}
-func (*fakeExecutions) ListRunningStartedBefore(context.Context, time.Time) ([]ticketexecution.Attempt, error) {
-	panic("unused")
-}
-func (f *fakeExecutions) InsertWorkspaceOutcome(_ context.Context, o ticketexecution.WorkspaceOutcome) (string, error) {
-	f.outcomes = append(f.outcomes, o)
-	return fmt.Sprintf("ow-%d", len(f.outcomes)), nil
-}
-func (*fakeExecutions) UpdateWorkspaceOutcomePR(context.Context, string, int) error {
-	panic("unused")
-}
-func (*fakeExecutions) ListWorkspaceOutcomes(context.Context, string) ([]ticketexecution.WorkspaceOutcome, error) {
-	panic("unused")
+	var p executionPayloadJSON
+	_ = json.Unmarshal(e.Payload, &p)
+	f.updates = append(f.updates, p.Attempt)
+	f.outcomes = append(f.outcomes, p.Workspaces...)
+	return p.Attempt.ID, nil
 }
 
 func seed(status ticket.Status) (*fakeTickets, *fakeExecutions, *UseCase) {
@@ -247,11 +239,6 @@ func TestExecute_RejectsNonTerminalStatus(t *testing.T) {
 func TestExecute_RejectsMissingIDs(t *testing.T) {
 	_, _, uc := seed(ticket.StatusTodo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
-	att.ID = ""
-	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
-		t.Fatal("expected error for empty attempt ID")
-	}
-	att = attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	att.TicketID = ""
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
 		t.Fatal("expected error for empty ticket ID")

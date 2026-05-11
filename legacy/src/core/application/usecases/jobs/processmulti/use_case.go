@@ -34,7 +34,7 @@ type ProcessIssueMultiProject struct {
 	engine            output.ResolutionEngine
 	jobQueue          output.JobQueue
 	workspaces        map[string]output.WorkspaceManager // repoID → workspace
-	projectRepos      map[string][]project.Repository   // projectID → repos
+	projectRepos      map[string][]project.Repository    // projectID → repos
 	trackers          map[string]output.IssueTracker     // compositeKey → tracker
 	registry          output.ProjectRegistry
 	issueStore        output.IssueStore

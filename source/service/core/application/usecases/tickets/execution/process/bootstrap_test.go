@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	resolveenv "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
+	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	"naokiagents/service/core/domain/naokifile"
@@ -163,7 +163,7 @@ func testWorkspaceEnv(owner, name string) workspaceEnv {
 			Digest: "sha256:test",
 		},
 		naoki: naokifile.Naokifile{},
-		env:   resolveenv.Response{},
+		env:   &resolveenv.ResolvedRuntime{},
 	}
 }
 
@@ -292,11 +292,11 @@ func (f *seqRuntime) Exec(_ context.Context, _ string, _ []string, _ string) (ou
 func (*seqRuntime) Create(_ context.Context, _ output.ContainerConfig) (string, error) {
 	panic("unused")
 }
-func (*seqRuntime) Start(_ context.Context, _ string) error               { panic("unused") }
+func (*seqRuntime) Start(_ context.Context, _ string) error                 { panic("unused") }
 func (*seqRuntime) Stop(_ context.Context, _ string, _ time.Duration) error { panic("unused") }
-func (*seqRuntime) Remove(_ context.Context, _ string) error               { panic("unused") }
-func (*seqRuntime) CopyTo(_ context.Context, _, _, _ string) error         { panic("unused") }
-func (*seqRuntime) CopyFrom(_ context.Context, _, _, _ string) error       { panic("unused") }
+func (*seqRuntime) Remove(_ context.Context, _ string) error                { panic("unused") }
+func (*seqRuntime) CopyTo(_ context.Context, _, _, _ string) error          { panic("unused") }
+func (*seqRuntime) CopyFrom(_ context.Context, _, _, _ string) error        { panic("unused") }
 func (*seqRuntime) Logs(_ context.Context, _ string) (io.ReadCloser, io.ReadCloser, error) {
 	panic("unused")
 }
@@ -326,8 +326,8 @@ func TestCheckoutBranch_FreshBranch(t *testing.T) {
 func TestCheckoutBranch_ExistingRemoteBranch(t *testing.T) {
 	rt := &seqRuntime{resps: []output.ExecResult{
 		{ExitCode: 128, Stderr: "fatal: A branch named 'naoki/exec/t-1/1' already exists"},
-		{ExitCode: 0},  // fetch succeeds
-		{ExitCode: 0},  // checkout -b FETCH_HEAD succeeds
+		{ExitCode: 0}, // fetch succeeds
+		{ExitCode: 0}, // checkout -b FETCH_HEAD succeeds
 	}}
 	u := &UseCase{runtime: rt}
 	if err := u.checkoutBranch(context.Background(), "c-1", "acme/repo", "naoki/exec/t-1/1"); err != nil {

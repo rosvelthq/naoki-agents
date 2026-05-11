@@ -112,7 +112,7 @@ func (uc *InboundSync) upsert(ctx context.Context, projectID, source string, rem
 			DueDate:           remote.DueDate,
 			Assignee:          remote.Assignee,
 			Labels:            remote.Labels,
-			Source:             source,
+			Source:            source,
 			SourceURL:         remote.SourceURL,
 			ExternalUpdatedAt: remote.ExternalUpdatedAt,
 			SyncedAt:          &now,

@@ -124,10 +124,9 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
 
-	// Jobs (read + redrive).
+	// Jobs (read).
 	if jobsH != nil {
 		orgProtected.HandleFunc("GET /v1/jobs", jobsH.ListByTicket)
-		orgProtected.HandleFunc("POST /v1/jobs/{jobId}/redrive", jobsH.Redrive)
 	}
 
 	protected.Handle("/v1/projects/", orgMw(orgProtected))

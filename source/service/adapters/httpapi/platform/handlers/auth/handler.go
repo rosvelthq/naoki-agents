@@ -1,11 +1,11 @@
 package auth
 
 import (
-	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
-	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
-	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
-	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
 	"naokiagents/service/core/ports/output"
 )
 

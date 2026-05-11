@@ -32,7 +32,7 @@ func TestHandle_BadPayloadIsTerminalFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Errorf("status = %q, want Failed", res.Status)
 	}
 	if !strings.HasPrefix(res.Note, "payload:") {
@@ -57,7 +57,7 @@ func TestHandle_PayloadMissingFields(t *testing.T) {
 		if err != nil {
 			t.Errorf("case %d: unexpected error: %v", i, err)
 		}
-		if res.Status != job.StatusFailed {
+		if res.Status != job.LogStatusFailed {
 			t.Errorf("case %d: status = %q, want Failed", i, res.Status)
 		}
 	}

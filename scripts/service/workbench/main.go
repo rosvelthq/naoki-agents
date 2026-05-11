@@ -114,7 +114,20 @@ func serviceHTTPOrigin(serviceAddr string) string {
 	if strings.HasPrefix(addr, ":") {
 		return "http://127.0.0.1" + addr
 	}
+	// Bare port number, e.g. "8080".
+	if isDigits(addr) {
+		return "http://127.0.0.1:" + addr
+	}
 	return "http://" + addr
+}
+
+func isDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 func fromEnviron() map[string]string {

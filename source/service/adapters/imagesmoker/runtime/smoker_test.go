@@ -276,10 +276,10 @@ func TestUntarStripFirst_StripsLeadingDir(t *testing.T) {
 
 func TestParseResources(t *testing.T) {
 	cases := []struct {
-		name      string
-		rt        naokifile.Runtime
-		wantCPU   float64
-		wantMem   uint64
+		name    string
+		rt      naokifile.Runtime
+		wantCPU float64
+		wantMem uint64
 	}{
 		{"empty", naokifile.Runtime{}, 0, 0},
 		{"cores", naokifile.Runtime{CPU: "2", Memory: "1024"}, 2, 1024},

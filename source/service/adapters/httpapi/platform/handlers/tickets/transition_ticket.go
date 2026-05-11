@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	transitionticket "naokiagents/service/core/application/usecases/tickets/transition"
+	domainticket "naokiagents/service/core/domain/ticket"
 )
 
 func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
@@ -22,11 +22,7 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orgID := h.organizationID(r)
-	resp, err := h.transitionTicket.Execute(r.Context(), transitionticket.Command{
-		OrganizationID: orgID,
-		TicketID:       id,
-		Status:         req.Status,
-	})
+	resp, err := h.transitionTicket.Transition(r.Context(), orgID, id, domainticket.Status(req.Status))
 	if err != nil {
 		log.Printf("tickets transition: org_id=%s ticket_id=%s target_status=%q err=%v", orgID, id, req.Status, err)
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

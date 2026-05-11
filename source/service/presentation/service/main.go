@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/httpapi/platform"
+	resolveforrepo "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/workers"
-	resolveforrepo "naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 )
 
@@ -41,13 +41,6 @@ func main() {
 	if deps.Reaper != nil {
 		go deps.Reaper.Run(workerCtx)
 	}
-	if deps.ExecutionReaper != nil {
-		go deps.ExecutionReaper.Run(workerCtx)
-	}
-	if deps.JobRedriver != nil {
-		go deps.JobRedriver.Run(workerCtx)
-	}
-
 	mux := http.NewServeMux()
 
 	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login, deps.ListMyOrganizations, deps.SendOTP, deps.VerifyOTP)
@@ -105,7 +98,7 @@ func main() {
 
 	var jobsHandler *platform.JobsHandler
 	if deps.ListJobsByTicket != nil {
-		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket, deps.RedriveJob)
+		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket)
 	}
 
 	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)

@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
 )
 
 func (h *Handler) Signup(w http.ResponseWriter, r *http.Request) {

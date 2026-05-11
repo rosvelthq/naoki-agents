@@ -11,8 +11,8 @@ import (
 	"time"
 
 	naokifileeval "naokiagents/service/adapters/workers/naokifileevaluation"
-	"naokiagents/service/core/application/usecases/naokifile/smoke_repo_image"
-	resolveenv "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
+	"naokiagents/service/core/application/usecases/workspace/smoke_image"
+	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/projectenv"
@@ -127,7 +127,7 @@ func TestSmokeAfterBuild_UsesLinkDefaultBranchForTarball(t *testing.T) {
 			}, nil
 		},
 	}
-	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewUseCase(nil), builds, smokeUC, nil, nil)
+	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewService(nil, nil, nil, nil, nil, nil), builds, smokeUC, nil, nil)
 
 	_, err := orch.SmokeAfterBuild(context.Background(), naokifileeval.SmokeAfterBuildInput{
 		RepositoryID: "r-1",
@@ -168,7 +168,7 @@ func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 			return &vcs.Repository{ID: "r-1", FullName: "acme/repo", InstallationRID: "inst-rid"}, nil
 		},
 	}
-	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewUseCase(nil), builds, smokeUC, nil, nil)
+	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewService(nil, nil, nil, nil, nil, nil), builds, smokeUC, nil, nil)
 
 	_, err := orch.SmokeAfterBuild(context.Background(), naokifileeval.SmokeAfterBuildInput{
 		RepositoryID: "r-1",

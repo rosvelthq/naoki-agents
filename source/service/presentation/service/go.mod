@@ -23,17 +23,13 @@ require (
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
 	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/codereviewrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/naokifileattemptrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectsecretvault/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/ticketdecompositionrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/ticketexecutionrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql v0.0.0
@@ -115,17 +111,13 @@ replace (
 	naokiagents/service/adapters/naokifileblobreader/github => ../../adapters/naokifileblobreader/github
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
-	naokiagents/service/adapters/repositories/codereviewrepository/postgresql => ../../adapters/repositories/codereviewrepository/postgresql
-	naokiagents/service/adapters/repositories/naokifileattemptrepository/postgresql => ../../adapters/repositories/naokifileattemptrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql => ../../adapters/repositories/projectenvrepository/postgresql
 	naokiagents/service/adapters/repositories/projectrepository/postgresql => ../../adapters/repositories/projectrepository/postgresql
 	naokiagents/service/adapters/repositories/projectsecretvault/postgresql => ../../adapters/repositories/projectsecretvault/postgresql
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql => ../../adapters/repositories/repoimagebuildrepository/postgresql
-	naokiagents/service/adapters/repositories/ticketdecompositionrepository/postgresql => ../../adapters/repositories/ticketdecompositionrepository/postgresql
-	naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql => ../../adapters/repositories/ticketevaluationrepository/postgresql
-	naokiagents/service/adapters/repositories/ticketexecutionrepository/postgresql => ../../adapters/repositories/ticketexecutionrepository/postgresql
+	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql => ../../adapters/repositories/ticketeventrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../adapters/repositories/ticketrepository/postgresql
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql => ../../adapters/repositories/tickettrackerrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql => ../../adapters/repositories/vcsinstallationrepository/postgresql

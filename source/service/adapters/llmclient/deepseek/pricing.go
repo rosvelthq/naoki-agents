@@ -10,10 +10,10 @@ package deepseek
 // (non-thinking) and v4-flash thinking mode respectively. Kept in the
 // table so any in-flight requests still produce a non-zero cost.
 const (
-	deepseekV4FlashInputPer1M = 0.14   // cache-miss
+	deepseekV4FlashInputPer1M  = 0.14 // cache-miss
 	deepseekV4FlashOutputPer1M = 0.28
-	deepseekV4ProInputPer1M  = 0.435  // promo (was 1.74)
-	deepseekV4ProOutputPer1M = 0.87   // promo (was 3.48)
+	deepseekV4ProInputPer1M    = 0.435 // promo (was 1.74)
+	deepseekV4ProOutputPer1M   = 0.87  // promo (was 3.48)
 
 	deepseekChatInputPer1M      = 0.14
 	deepseekChatOutputPer1M     = 0.28

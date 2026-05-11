@@ -80,7 +80,7 @@ func Mux(t *testing.T) http.Handler {
 
 	var jobsHandler *platform.JobsHandler
 	if d.ListJobsByTicket != nil {
-		jobsHandler = platform.NewJobsHandler(d.ListJobsByTicket, d.RedriveJob)
+		jobsHandler = platform.NewJobsHandler(d.ListJobsByTicket)
 	}
 
 	var projectRuntimeHandler *platform.ProjectRuntimeHandler

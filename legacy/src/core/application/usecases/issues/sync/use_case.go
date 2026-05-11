@@ -153,7 +153,7 @@ func generateID() (string, error) {
 // SyncIssuesMultiProject handles syncing issues from multiple trackers with project resolution.
 type SyncIssuesMultiProject struct {
 	trackers           map[string]output.IssueTracker // compositeKey → tracker
-	trackerInternalIDs map[string]string             // compositeKey → isstrackers.id
+	trackerInternalIDs map[string]string              // compositeKey → isstrackers.id
 	registry           output.ProjectRegistry
 	issueStore         output.IssueStore
 	internalRepo       output.InternalIssueRepository // optional; enables bidirectional sync
@@ -318,8 +318,8 @@ func (uc *SyncIssuesMultiProject) runBidirectionalSync(ctx context.Context, agen
 		if _, err := inboundUC.Execute(ctx, inboundsync.Command{
 			ProjectID: project.ID,
 			Source:    trackerType,
-			AgentID:  agentID,
-			Tracker:  tracker,
+			AgentID:   agentID,
+			Tracker:   tracker,
 		}); err != nil {
 			uc.logger.Error("inbound sync failed",
 				ports.F("tracker_id", trackerID),
@@ -331,7 +331,7 @@ func (uc *SyncIssuesMultiProject) runBidirectionalSync(ctx context.Context, agen
 		if _, err := outboundUC.Execute(ctx, outboundsync.Command{
 			ProjectID: project.ID,
 			Source:    trackerType,
-			Tracker:  tracker,
+			Tracker:   tracker,
 		}); err != nil {
 			uc.logger.Error("outbound sync failed",
 				ports.F("tracker_id", trackerID),

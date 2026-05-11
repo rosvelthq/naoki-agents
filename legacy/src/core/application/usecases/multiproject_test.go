@@ -267,8 +267,8 @@ func (l *mockLoggerMulti) Info(msg string, fields ...ports.Field)  {}
 func (l *mockLoggerMulti) Warn(msg string, fields ...ports.Field)  {}
 func (l *mockLoggerMulti) Error(msg string, fields ...ports.Field) {}
 func (l *mockLoggerMulti) Debug(msg string, fields ...ports.Field) {}
-func (l *mockLoggerMulti) WithJob(jobID string) output.Logger       { return l }
-func (l *mockLoggerMulti) WithPhase(phase job.Phase) output.Logger  { return l }
+func (l *mockLoggerMulti) WithJob(jobID string) output.Logger      { return l }
+func (l *mockLoggerMulti) WithPhase(phase job.Phase) output.Logger { return l }
 
 func TestSyncIssuesMultiProject_CreatesJobsWithProjectID(t *testing.T) {
 	ctx := context.Background()

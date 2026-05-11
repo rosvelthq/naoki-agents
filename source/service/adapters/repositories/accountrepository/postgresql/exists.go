@@ -8,7 +8,7 @@ import (
 func (r *Repository) Exists(ctx context.Context, id string) (bool, error) {
 	var exists bool
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = $1)`,
+		`SELECT EXISTS(SELECT 1 FROM idn_accounts WHERE id = $1)`,
 		id,
 	).Scan(&exists)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
 )
 
 // CompleteGitHubInstall is the post-install callback. GitHub redirects the

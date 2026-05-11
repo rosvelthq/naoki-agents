@@ -45,13 +45,13 @@ func (f *fakeRuntime) Remove(_ context.Context, id string) error {
 func (f *fakeRuntime) Create(context.Context, output.ContainerConfig) (string, error) {
 	panic("unused")
 }
-func (f *fakeRuntime) Start(context.Context, string) error                        { panic("unused") }
+func (f *fakeRuntime) Start(context.Context, string) error { panic("unused") }
 func (f *fakeRuntime) Exec(context.Context, string, []string, string) (output.ExecResult, error) {
 	panic("unused")
 }
-func (f *fakeRuntime) Stop(context.Context, string, time.Duration) error          { panic("unused") }
-func (f *fakeRuntime) CopyTo(context.Context, string, string, string) error       { panic("unused") }
-func (f *fakeRuntime) CopyFrom(context.Context, string, string, string) error     { panic("unused") }
+func (f *fakeRuntime) Stop(context.Context, string, time.Duration) error      { panic("unused") }
+func (f *fakeRuntime) CopyTo(context.Context, string, string, string) error   { panic("unused") }
+func (f *fakeRuntime) CopyFrom(context.Context, string, string, string) error { panic("unused") }
 func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
 	panic("unused")
 }

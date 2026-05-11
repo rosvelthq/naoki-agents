@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/job"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -64,7 +64,7 @@ func TestHandle_BadPayloadIsTerminalFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Errorf("status = %q, want Failed", res.Status)
 	}
 	if !strings.HasPrefix(res.Note, "payload:") {
@@ -101,7 +101,7 @@ func TestHandle_RejectsMultipleTickets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Errorf("status = %q, want Failed", res.Status)
 	}
 	if !strings.Contains(res.Note, "exactly one ticket") {

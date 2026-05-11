@@ -135,7 +135,7 @@ func TestRun_GiveUpVirtualTool(t *testing.T) {
 // → treated as Done.
 func TestRun_NaturalCompletion(t *testing.T) {
 	agent := &fakeAgent{responses: []output.LLMAgentResponse{{
-		Content: "I'm done.",
+		Content:      "I'm done.",
 		FinishReason: output.FinishStop,
 	}}}
 	e := New(agent, Config{MaxIterations: 2, MaxLLMRetries: 0}, nil)

@@ -66,10 +66,9 @@ type Response struct {
 // Already-opened PRs from earlier iterations of the loop persist; the
 // next attempt opens any missing ones.
 type UseCase struct {
-	tickets    output.TicketRepository
-	executions output.TicketExecutionRepository
-	vcs        output.VCSProviderRegistry
-	queue      output.JobQueue
+	tickets output.TicketRepository
+	vcs     output.VCSProviderRegistry
+	queue   output.JobQueue
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -77,11 +76,10 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 // NewUseCase constructs the use case.
 func NewUseCase(
 	tickets output.TicketRepository,
-	executions output.TicketExecutionRepository,
 	vcs output.VCSProviderRegistry,
 	queue output.JobQueue,
 ) *UseCase {
-	return &UseCase{tickets: tickets, executions: executions, vcs: vcs, queue: queue}
+	return &UseCase{tickets: tickets, vcs: vcs, queue: queue}
 }
 
 // Execute runs the publish flow.
@@ -147,9 +145,8 @@ func (u *UseCase) openPRs(ctx context.Context, r processexecution.Result, ticket
 		if err != nil {
 			return opened, fmt.Errorf("open PR for %s: %w", route.RepoKey, err)
 		}
-		if err := u.executions.UpdateWorkspaceOutcomePR(ctx, o.ID, num); err != nil {
-			return opened, fmt.Errorf("update workspace outcome %s with pr_number: %w", o.ID, err)
-		}
+		// PR number is stamped onto the tkt_events EXECUTED payload via
+		// apply (in the new flow); no separate per-workspace row to update.
 		opened = append(opened, PublishedPR{
 			RepoKey:   route.RepoKey,
 			Number:    num,

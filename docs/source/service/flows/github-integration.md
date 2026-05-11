@@ -31,7 +31,7 @@ POST /v1/integrations/github/install/start
 
 ### Path
 
-1. **`startinstall` use case** (`usecases/integrations/github/startinstall/`):
+1. **`startinstall` use case** (`usecases/vcs/installations/start/`):
    - Builds an install URL `https://github.com/apps/<slug>/installations/new?state=<signed>`.
    - The `state` is HMAC-signed with `GITHUB_INSTALL_STATE_SECRET` and includes the requesting account id and a short expiry.
    - Returns the URL.
@@ -43,7 +43,7 @@ POST /v1/integrations/github/install/start
    GET /v1/integrations/github/install/callback?code=...&installation_id=...&state=...
    ```
 
-4. **`completeinstall` use case** (`usecases/integrations/github/completeinstall/`):
+4. **`completeinstall` use case** (`usecases/vcs/installations/complete/`):
    - Verifies the state signature and expiry.
    - Calls `VCSProvider.GetInstallation(installationID)` (uses an app-level JWT) to fetch the provider-native install record.
    - Upserts a `vcs_installations` row: `external_id = installationID`, `account_login`, `account_type`, `status = 'active'`, `installed_by_user_id = <authenticated account>`.
@@ -102,12 +102,12 @@ X-Hub-Signature-256: sha256=...
 
 | Event | Use case |
 |---|---|
-| `installation` | `usecases/integrations/github/webhooks/installationevent` |
-| `pull_request` | `usecases/integrations/github/webhooks/pullrequestevent` |
-| `pull_request_review` | `usecases/integrations/github/webhooks/pullrequestreviewevent` |
-| `pull_request_review_comment` | `usecases/integrations/github/webhooks/pullrequestreviewcommentevent` |
-| `issue_comment` | `usecases/integrations/github/webhooks/issuecommentevent` |
-| `push` | `usecases/integrations/github/webhooks/pushevent` (often dispatches to the queue for async processing) |
+| `installation` | `usecases/vcs/webhooks/installation` |
+| `pull_request` | `usecases/vcs/webhooks/pullrequest` |
+| `pull_request_review` | `usecases/vcs/webhooks/prreview` |
+| `pull_request_review_comment` | `usecases/vcs/webhooks/prreviewcomment` |
+| `issue_comment` | `usecases/vcs/webhooks/issuecomment` |
+| `push` | `usecases/vcs/webhooks/push` (often dispatches to the queue for async processing) |
 
 Most of the per-event logic is currently scaffolding: the handlers verify and acknowledge; downstream behaviour is still being filled in.
 

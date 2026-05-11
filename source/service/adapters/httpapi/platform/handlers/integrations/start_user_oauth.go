@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
 )
 
 // StartGitHubUserOAuth signs a fresh state (tenant + account + expiry) and

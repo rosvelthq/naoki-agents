@@ -232,4 +232,9 @@ var (
 	// an ambient bridge and silently break the cross-job isolation
 	// guarantee in the port doc.
 	ErrJobIDRequiredForBridge = errors.New("JobID is required for NetworkBridge")
+
+	// ErrInfrastructure indicates a transient infrastructure failure
+	// (database connection, network blip, etc.) that should trigger a
+	// retry rather than a terminal failure.
+	ErrInfrastructure = errors.New("infrastructure failure")
 )

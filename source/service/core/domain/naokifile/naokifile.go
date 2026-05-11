@@ -17,18 +17,18 @@ type Naokifile struct {
 	// Compiler is the required SemVer-style parser/compiler version pin.
 	// Implementations must reject NAOKIFILEs whose Compiler value is not
 	// in their supported set. Compiler is part of the image hash.
-	Compiler string
+	Compiler string `json:"compiler"`
 
 	// Tag is a human-facing alias for the resulting image. Excluded from
 	// the image hash; the OCI digest is the canonical identity.
-	Tag string
+	Tag string `json:"tag"`
 
 	// Image is the immutable OCI image definition.
-	Image Image
+	Image Image `json:"image"`
 
 	// Workflows is the per-job execution surface (RUNTIME contract +
 	// named SCRIPTS). Not part of the image hash.
-	Workflows Workflows
+	Workflows Workflows `json:"workflows"`
 }
 
 // Image is the immutable, hashable, OCI-publishable definition. The
@@ -36,39 +36,39 @@ type Naokifile struct {
 // WORKDIR, CMD, ARGS, ENVS, BUILD, VERIFY); any additional keys are a
 // parse error.
 type Image struct {
-	Name    string
-	Base    string
-	Workdir string
-	Cmd     []string
+	Name    string `json:"name"`
+	Base    string `json:"base"`
+	Workdir string `json:"workdir"`
+	Cmd     []string `json:"cmd,omitempty"`
 	// Args are build-time variables. Visible only to BUILD/VERIFY
 	// interpolation. Hash-included.
-	Args map[string]string
+	Args map[string]string `json:"args,omitempty"`
 	// Envs are environment variables baked into the OCI image's
 	// metadata. Visible to BUILD/VERIFY and (at runtime) to SCRIPTS.
 	// Hash-included.
-	Envs   map[string]string
-	Build  Build
-	Verify Verify
+	Envs   map[string]string `json:"envs,omitempty"`
+	Build  Build `json:"build"`
+	Verify Verify `json:"verify,omitempty"`
 }
 
 type Build struct {
-	Steps []Step
+	Steps []Step `json:"steps"`
 }
 
 type Verify struct {
-	Steps []Step
+	Steps []Step `json:"steps"`
 }
 
 // Workflows is the per-job execution surface. NOT part of the image hash.
 type Workflows struct {
 	// Runtime is the job-launch contract — applies only to SCRIPTS,
 	// never to IMAGE.BUILD / IMAGE.VERIFY.
-	Runtime Runtime
+	Runtime Runtime `json:"runtime,omitempty"`
 	// Scripts is a map of named script bodies. The script name "SETUP"
 	// is required by the validator; any other name is user-defined and
 	// optional. Script names are case-insensitive: parsers normalize them
 	// to canonical UPPERCASE before storing here.
-	Scripts map[string]Script
+	Scripts map[string]Script `json:"scripts,omitempty"`
 }
 
 // Runtime configures how Naoki launches ephemeral jobs that execute
@@ -76,26 +76,26 @@ type Workflows struct {
 // Envs/Secrets are populated into the job process at start.
 type Runtime struct {
 	// CPU is an opaque scheduler hint (e.g. "1", "500m").
-	CPU string
+	CPU string `json:"cpu,omitempty"`
 	// Memory is an opaque scheduler hint with unit suffix (e.g. "1024Mi").
-	Memory string
+	Memory string `json:"memory,omitempty"`
 	// Timeout is a Go-style duration string (e.g. "30m"). Empty means
 	// "no NAOKIFILE-supplied cap"; the runtime adapter still applies
 	// platform-imposed bounds.
-	Timeout string
+	Timeout string `json:"timeout,omitempty"`
 	// Envs are environment variables injected into the job process.
 	// Values may contain ${VAR} / ${VAR:-default} substrings; resolution
 	// is deferred to the runtime resolver, not the parser.
-	Envs map[string]string
+	Envs map[string]string `json:"envs,omitempty"`
 	// Secrets are references (e.g. "secret://naoki/<name>") resolved at
 	// job start. Values must be non-empty strings; the parser does not
 	// enforce the reference scheme.
-	Secrets map[string]string
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 // Script is one named command sequence under WORKFLOWS.SCRIPTS.
 type Script struct {
-	Steps []Step
+	Steps []Step `json:"steps"`
 }
 
 // SetupScriptName is the canonical name of the required bootstrap script
@@ -107,7 +107,7 @@ const SetupScriptName = "SETUP"
 // v1 supports only the RUN form; future forms get added as additional
 // fields here rather than as a discriminated union.
 type Step struct {
-	Run string
+	Run string `json:"run"`
 }
 
 // ParseResult bundles the struct view and the canonical byte view returned

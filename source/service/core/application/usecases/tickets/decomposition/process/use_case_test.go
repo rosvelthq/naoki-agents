@@ -14,8 +14,8 @@ import (
 // --- fakes ---
 
 type fakeLLM struct {
-	resp output.LLMCompleteResult
-	err  error
+	resp        output.LLMCompleteResult
+	err         error
 	gotMessages []output.LLMMessage
 	gotOpts     output.LLMCompleteOptions
 }
@@ -55,10 +55,12 @@ func (*fakeTickets) RemoveRelation(context.Context, string) error         { pani
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
-func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error)  { panic("unused") }
-func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error)  { panic("unused") }
-func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
-func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)      { panic("unused") }
+func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error) { panic("unused") }
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
@@ -66,16 +68,6 @@ func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, erro
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
-
-type fakeEvals struct {
-	eval *ticket.Evaluation
-	err  error
-}
-
-func (f *fakeEvals) GetByID(_ context.Context, _ string) (*ticket.Evaluation, error) {
-	return f.eval, f.err
-}
-func (f *fakeEvals) Create(context.Context, ticket.Evaluation) (string, error) { panic("unused") }
 
 // --- helpers ---
 
@@ -87,16 +79,7 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 		Name:        "rewrite the auth module",
 		Description: "the current auth code is tangled and needs splitting",
 	}}
-	ev := &fakeEvals{eval: &ticket.Evaluation{
-		ID:         "eval-1",
-		TicketID:   "tkt-1",
-		Verdict:    ticket.VerdictComplex,
-		Complexity: ticket.ComplexityComplex,
-		Confidence: 80,
-		Summary:    "split into auth/session/ui",
-		Reasoning:  "three independent surfaces",
-	}}
-	return process.NewUseCase(llm, tk, ev, process.Config{}), llm
+	return process.NewUseCase(llm, tk, process.Config{}), llm
 }
 
 func mustExecute(t *testing.T, uc *process.UseCase) process.Result {
@@ -222,28 +205,6 @@ func TestExecute_DuplicateTitle(t *testing.T) {
 	}
 }
 
-func TestExecute_NotComplexGuard(t *testing.T) {
-	// Stale evaluation slipping through with MEDIUM_OR_LOWER must trip
-	// the guard so the worker marks the row Failed without retry.
-	llm := &fakeLLM{resp: output.LLMCompleteResult{Content: goldenLLMResponse}}
-	tk := &fakeTickets{ticket: &ticket.Ticket{ID: "tkt-1", Name: "n", Description: "d"}}
-	ev := &fakeEvals{eval: &ticket.Evaluation{
-		ID: "eval-1", TicketID: "tkt-1",
-		Verdict: ticket.VerdictMediumOrLower, Confidence: 80,
-	}}
-	uc := process.NewUseCase(llm, tk, ev, process.Config{})
-
-	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
-	})
-	if err == nil || !strings.Contains(err.Error(), "want COMPLEX") {
-		t.Fatalf("err = %v, want COMPLEX-guard error", err)
-	}
-	if llm.gotMessages != nil {
-		t.Errorf("LLM was called despite failing the guard")
-	}
-}
-
 func TestExecute_LLMError(t *testing.T) {
 	uc, _ := newFixture(t, "", errors.New("boom"))
 	_, err := uc.Execute(context.Background(), process.Command{
@@ -267,9 +228,8 @@ func TestExecute_EmptyCompletion(t *testing.T) {
 func TestExecute_MissingFields(t *testing.T) {
 	uc, _ := newFixture(t, goldenLLMResponse, nil)
 	cases := []process.Command{
-		{TicketID: "t", EvaluationRef: "e"},        // no JobID
-		{JobID: "j", EvaluationRef: "e"},           // no TicketID
-		{JobID: "j", TicketID: "t"},                // no EvaluationRef
+		{TicketID: "t", EvaluationRef: "e"}, // no JobID
+		{JobID: "j", EvaluationRef: "e"},    // no TicketID
 	}
 	for i, c := range cases {
 		if _, err := uc.Execute(context.Background(), c); err == nil {

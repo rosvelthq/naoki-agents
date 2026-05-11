@@ -1,7 +1,9 @@
 package apply
 
 import (
+	"time"
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 )
 
 type fakeTickets struct {
@@ -68,13 +71,16 @@ func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Me
 	panic("unused")
 }
 
+// fakeEvaluations records appended tkt_events rows, decoding the
+// payload back into ticket.Evaluation for test convenience.
 type fakeEvaluations struct {
 	mu       sync.Mutex
 	rows     []ticket.Evaluation
+	events   []ticketevent.Event
 	createID string
 }
 
-func (f *fakeEvaluations) Create(_ context.Context, e ticket.Evaluation) (string, error) {
+func (f *fakeEvaluations) Append(_ context.Context, e ticketevent.Event) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := f.createID
@@ -82,11 +88,12 @@ func (f *fakeEvaluations) Create(_ context.Context, e ticket.Evaluation) (string
 		id = "eval-1"
 	}
 	e.ID = id
-	f.rows = append(f.rows, e)
+	f.events = append(f.events, e)
+	var ev ticket.Evaluation
+	_ = json.Unmarshal(e.Payload, &ev)
+	ev.ID = id
+	f.rows = append(f.rows, ev)
 	return id, nil
-}
-func (*fakeEvaluations) GetByID(context.Context, string) (*ticket.Evaluation, error) {
-	panic("unused")
 }
 
 type fakeQueue struct {
@@ -101,16 +108,15 @@ func (q *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 	q.enqueues = append(q.enqueues, j)
 	return j, nil
 }
-func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error) { panic("unused") }
-func (*fakeQueue) Complete(context.Context, string, job.Status, string) error {
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) { panic("unused") }
+func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string) error               { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                     { panic("unused") }
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error                { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
-func (*fakeQueue) Redrive(context.Context, string, bool, bool) error         { panic("unused") }
-func (*fakeQueue) ListRedriveable(context.Context, int) ([]string, error)    { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
 
 func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}

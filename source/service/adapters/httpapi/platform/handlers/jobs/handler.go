@@ -9,20 +9,17 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
-	redrivejob "naokiagents/service/core/application/usecases/jobs/redrive"
+	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
 )
 
 // Handler owns the job endpoints.
 type Handler struct {
 	listByTicket *listbyticket.UseCase
-	redrive      *redrivejob.UseCase
 }
 
-// NewHandler wires a fresh Handler. redriveUC may be nil when the job
-// queue is not configured — the redrive route will respond 503.
-func NewHandler(listByTicket *listbyticket.UseCase, redriveUC *redrivejob.UseCase) *Handler {
-	return &Handler{listByTicket: listByTicket, redrive: redriveUC}
+// NewHandler wires a fresh Handler.
+func NewHandler(listByTicket *listbyticket.UseCase) *Handler {
+	return &Handler{listByTicket: listByTicket}
 }
 
 // Item is the per-row wire shape.
@@ -32,10 +29,7 @@ type Item struct {
 	Status      string `json:"status"`
 	Attempt     int    `json:"attempt"`
 	MaxAttempts int    `json:"maxAttempts"`
-	Note        string `json:"note,omitempty"`
 	CreatedAt   string `json:"createdAt"`
-	StartedAt   string `json:"startedAt,omitempty"`
-	FinishedAt  string `json:"finishedAt,omitempty"`
 }
 
 // Response is the top-level wire shape.
@@ -67,10 +61,7 @@ func (h *Handler) ListByTicket(w http.ResponseWriter, r *http.Request) {
 			Status:      it.Status,
 			Attempt:     it.Attempt,
 			MaxAttempts: it.MaxAttempts,
-			Note:        it.Note,
 			CreatedAt:   it.CreatedAt,
-			StartedAt:   it.StartedAt,
-			FinishedAt:  it.FinishedAt,
 		}
 	}
 	httputil.WriteJSON(w, http.StatusOK, out)

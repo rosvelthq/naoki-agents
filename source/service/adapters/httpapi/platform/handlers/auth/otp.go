@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
+	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
 	"naokiagents/service/core/ports/output"
 )
 

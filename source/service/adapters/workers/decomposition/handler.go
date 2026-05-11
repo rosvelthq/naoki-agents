@@ -58,7 +58,7 @@ func (Handler) Kind() job.Kind { return job.KindDecomposition }
 func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
 	payload, err := processdecomposition.DecodePayload(j.Payload)
 	if err != nil {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 
 	result, err := h.process.Execute(ctx, processdecomposition.Command{
@@ -75,10 +75,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	resp, err := h.apply.Execute(ctx, applydecomposition.Command{JobID: j.ID, Result: result})
 	if err != nil {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("apply: %v", err)}, nil
+		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("apply: %v", err)}, nil
 	}
 	if resp.DepthExceeded {
-		return workers.HandlerResult{Status: job.StatusSucceeded, Note: applydecomposition.DepthExceededNote}, nil
+		return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: applydecomposition.DepthExceededNote}, nil
 	}
-	return workers.HandlerResult{Status: job.StatusSucceeded}, nil
+	return workers.HandlerResult{Status: job.LogStatusSucceeded}, nil
 }

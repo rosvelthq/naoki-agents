@@ -15,15 +15,15 @@ import (
 // case exercises; unused methods panic so any accidental dependency fails
 // loudly in CI.
 type fakeTickets struct {
-	mu          sync.Mutex
-	ticket      *ticket.Ticket
-	threads     []ticket.Thread
-	messages    map[string][]ticket.Message
-	getErr      error
-	listTErr    error
-	listMErr    error
-	createMsgs  int
-	createTs    int
+	mu         sync.Mutex
+	ticket     *ticket.Ticket
+	threads    []ticket.Thread
+	messages   map[string][]ticket.Message
+	getErr     error
+	listTErr   error
+	listMErr   error
+	createMsgs int
+	createTs   int
 }
 
 func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {

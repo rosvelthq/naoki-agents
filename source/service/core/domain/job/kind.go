@@ -1,10 +1,8 @@
 package job
 
 // Kind identifies the phase / activity a job represents. The full catalog
-// matches flows.en.md — workers for EXECUTION / DECOMPOSITION / CODE_REVIEW
-// may still be stubs in the current commit, but the kinds are recognised
-// here (and in the jobs.kind CHECK constraint) so the post-evaluation
-// branching can enqueue them without staging migrations alongside code.
+// matches flows.en.md. The set is open — no CHECK constraint on the table;
+// valid values live here in the Go domain.
 type Kind string
 
 const (
@@ -15,17 +13,13 @@ const (
 	KindNaokifileEvaluation Kind = "NAOKIFILE_EVALUATION"
 )
 
-var validKinds = map[Kind]bool{
-	KindEvaluation:          true,
-	KindExecution:           true,
-	KindDecomposition:       true,
-	KindCodeReview:          true,
-	KindNaokifileEvaluation: true,
-}
-
-// IsValid reports whether k is a recognised kind.
-func (k Kind) IsValid() bool {
-	return validKinds[k]
-}
-
 func (k Kind) String() string { return string(k) }
+
+// IsValid reports whether k is one of the known job kinds.
+func (k Kind) IsValid() bool {
+	switch k {
+	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation:
+		return true
+	}
+	return false
+}

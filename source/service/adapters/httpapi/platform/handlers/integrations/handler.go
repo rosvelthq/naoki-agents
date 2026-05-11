@@ -1,14 +1,14 @@
 package integrations
 
 import (
-	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
-	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
-	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
-	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
-	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
-	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
-	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
+	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
 )
 
 // Handler hosts the integrations endpoints. The GitHub App install flow and
@@ -21,12 +21,12 @@ type Handler struct {
 	successRedirectURL    string
 
 	// User OAuth (plan 07). Optional — nil if user OAuth is not configured.
-	startUserOAuth              *startuseroauth.UseCase
-	completeUserOAuth           *completeuseroauth.UseCase
-	listUserInstallations       *listuserinstallations.UseCase
+	startUserOAuth               *startuseroauth.UseCase
+	completeUserOAuth            *completeuseroauth.UseCase
+	listUserInstallations        *listuserinstallations.UseCase
 	listInstallationRepositories *listinstallationrepositories.UseCase
-	linkRepository              *linkrepository.UseCase
-	listRepositoryLinks         *listrepositorylinks.UseCase
+	linkRepository               *linkrepository.UseCase
+	listRepositoryLinks          *listrepositorylinks.UseCase
 
 	// oauthCallbackRedirectURL is the frontend URL that GitHub should
 	// redirect to after OAuth. When GitHub is misconfigured to point at

@@ -51,8 +51,8 @@ type Result struct {
 // Out-of-range counts are non-crash-class — apply marks the row Failed
 // without retry.
 const (
-	MinChildren     = 2
-	MaxChildren     = 10
-	MaxTitleLength  = 200
+	MinChildren       = 2
+	MaxChildren       = 10
+	MaxTitleLength    = 200
 	MaxLabelsPerChild = 8
 )

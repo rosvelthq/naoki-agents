@@ -1,9 +1,9 @@
 package auth
 
 import (
-	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
-	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
-	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
 	domainauth "naokiagents/service/core/domain/auth"
 )
 

@@ -11,11 +11,11 @@ import (
 
 	authhandler "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
-	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
-	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
-	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
@@ -24,13 +24,13 @@ import (
 // Fakes
 
 type fakeAuthProvider struct {
-	signupFn         func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
-	loginFn          func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
-	refreshTokenFn   func(ctx context.Context, token string) (*domainauth.Session, error)
-	logoutFn         func(ctx context.Context, token string) error
-	validateTokenFn  func(ctx context.Context, token string) (*domainauth.Account, error)
-	sendOTPFn        func(ctx context.Context, email string) error
-	verifyOTPFn      func(ctx context.Context, email, code string) (*domainauth.Session, error)
+	signupFn        func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
+	loginFn         func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
+	refreshTokenFn  func(ctx context.Context, token string) (*domainauth.Session, error)
+	logoutFn        func(ctx context.Context, token string) error
+	validateTokenFn func(ctx context.Context, token string) (*domainauth.Account, error)
+	sendOTPFn       func(ctx context.Context, email string) error
+	verifyOTPFn     func(ctx context.Context, email, code string) (*domainauth.Session, error)
 }
 
 func (f *fakeAuthProvider) Signup(ctx context.Context, c domainauth.Credentials) (*domainauth.Session, error) {
@@ -86,7 +86,7 @@ func (fakeOrgRepo) IsMember(_ context.Context, _, _ string) (bool, error) {
 }
 func (fakeOrgRepo) ListByAccount(_ context.Context, accountID string) ([]organization.Organization, error) {
 	return []organization.Organization{
-		{ID: "org-1", Name: "Personal", AdministratorAccount: accountID},
+		{ID: "org-1", Name: "Personal", CreatorAccountID: accountID},
 	}, nil
 }
 

@@ -1,0 +1,126 @@
+CREATE TABLE tkt_agents (
+    id          UUID        PRIMARY KEY,
+    name        TEXT        NOT NULL UNIQUE,
+    description TEXT        NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE tkt_agents ENABLE ROW LEVEL SECURITY;
+
+-- Tickets resolve their project via tracker.project_id (one FK hop) —
+-- a tracker pins exactly one project.
+CREATE TABLE tkt_trackers (
+    id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id   UUID        NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,
+    name         TEXT        NOT NULL,
+    alias        TEXT        NOT NULL,
+    integration  TEXT        NOT NULL CHECK (integration IN ('INTERNAL', 'JIRA', 'LINEAR', 'GITHUB')),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (project_id, alias)
+);
+
+ALTER TABLE tkt_trackers ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE tkt_tickets (
+    id                 UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_tracker_id  UUID    NOT NULL REFERENCES tkt_trackers (id) ON DELETE CASCADE,
+    status             TEXT    NOT NULL DEFAULT 'BACKLOG' CHECK (
+        status IN ('BACKLOG', 'TODO', 'DOING', 'REVIEWING', 'BLOCKED', 'DONE', 'CANCELLED')
+    ),
+    substatus          TEXT    NOT NULL DEFAULT '',
+    name               TEXT    NOT NULL,
+    description        TEXT    NOT NULL DEFAULT '',
+    priority           INTEGER NOT NULL DEFAULT 1,
+    creator_account_id UUID    REFERENCES idn_accounts (id),
+    due_date           TIMESTAMPTZ,
+    confidence         INTEGER NULL
+        CHECK (confidence IS NULL OR (confidence >= 0 AND confidence <= 100)),
+    complexity         TEXT    NULL
+        CHECK (
+            complexity IS NULL
+            OR complexity IN ('SIMPLE', 'STANDARD', 'COMPLEX')
+        ),
+    assigned_agent_id  UUID    NULL REFERENCES tkt_agents (id),
+    purpose            TEXT    NULL
+        CHECK (purpose IN ('IMPLEMENTATION', 'INVESTIGATION')),
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tkt_tickets_tracker ON tkt_tickets (ticket_tracker_id);
+CREATE INDEX idx_tkt_tickets_status ON tkt_tickets (ticket_tracker_id, status);
+CREATE INDEX idx_tkt_tickets_assigned_agent
+    ON tkt_tickets (assigned_agent_id)
+    WHERE assigned_agent_id IS NOT NULL;
+
+ALTER TABLE tkt_tickets ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE tkt_labels (
+    ticket_id  UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    label      TEXT        NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (ticket_id, label)
+);
+
+ALTER TABLE tkt_labels ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE tkt_relations (
+    id              UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
+    from_ticket_id  UUID   NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    to_ticket_id    UUID   NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    type            TEXT   NOT NULL CHECK (type IN ('CHILD_OF', 'BLOCKED_BY')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (from_ticket_id, to_ticket_id, type)
+);
+
+CREATE INDEX idx_tkt_relations_from ON tkt_relations (from_ticket_id);
+CREATE INDEX idx_tkt_relations_to ON tkt_relations (to_ticket_id);
+
+ALTER TABLE tkt_relations ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE tkt_threads (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id  UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    type       TEXT        NOT NULL CHECK (type IN ('DISCUSSION', 'WORKLOG', 'REVIEW', 'SYSTEM', 'CHAT')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tkt_threads_ticket ON tkt_threads (ticket_id);
+
+ALTER TABLE tkt_threads ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE tkt_messages (
+    id                UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_thread_id  UUID   NOT NULL REFERENCES tkt_threads (id) ON DELETE CASCADE,
+    account_id        UUID   REFERENCES idn_accounts (id),
+    author            TEXT   NOT NULL CHECK (author IN ('USER', 'AGENT', 'SYSTEM')),
+    message           TEXT   NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tkt_messages_thread ON tkt_messages (ticket_thread_id);
+
+ALTER TABLE tkt_messages ENABLE ROW LEVEL SECURITY;
+
+-- Append-only structured event log per ticket. Replaces the per-kind audit
+-- tables (evaluations, executions, decompositions, code_reviews,
+-- execution_workspaces) — payload shape is keyed by `kind`.
+CREATE TABLE tkt_events (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    ticket_id   UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    kind        TEXT        NOT NULL CHECK (kind IN (
+        'EVALUATED', 'EXECUTED', 'DECOMPOSED', 'PREVIEW_BOOTED', 'STATUS_UPDATED'
+    )),
+    status      TEXT        NOT NULL CHECK (status IN ('SUCCEEDED', 'FAILED', 'INFO')),
+    payload     JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_tkt_events_ticket
+    ON tkt_events (ticket_id, created_at DESC);
+CREATE INDEX idx_tkt_events_ticket_kind
+    ON tkt_events (ticket_id, kind, created_at DESC);
+
+ALTER TABLE tkt_events ENABLE ROW LEVEL SECURITY;

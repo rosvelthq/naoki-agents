@@ -9,8 +9,8 @@ import (
 	"io"
 	"net/http"
 
-	"naokiagents/service/core/ports/output"
 	"naokiagents/service/adapters/llmclient/retry"
+	"naokiagents/service/core/ports/output"
 )
 
 // Client is the DeepSeek LLMClient adapter.

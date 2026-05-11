@@ -21,19 +21,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/tracing"
-	persistvirtual "naokiagents/service/core/application/usecases/naokifile/persist_virtual_draft"
-	"naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
-	"naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
-	"naokiagents/service/core/application/usecases/repos/evaluate"
-	"naokiagents/service/core/application/usecases/repos/propose_naokifile"
-	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/application/services/orchestration"
+	"naokiagents/service/core/application/services/workspace"
+	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
+	"naokiagents/service/core/application/usecases/workspace/evaluate_repo"
+	"naokiagents/service/core/application/usecases/workspace/propose_naokifile"
 	"naokiagents/service/core/domain/job"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/domain/naokifileattempt"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
@@ -127,14 +127,13 @@ type Handler struct {
 	// validated by propose (or future tool loops before build).
 	persistVirtual *persistvirtual.UseCase
 	builds         output.RepoImageBuildRepository
-	attempts       output.NaokifileAttemptRepository // optional — nil disables per-attempt log
-	smoke          SmokeOrchestrator                 // optional — nil disables smoke
+	smoke          SmokeOrchestrator // optional — nil disables smoke
 	// agentLoop, when non-nil, replaces the propose_naokifile loop with a
 	// container-based LLM agent that explores the cloned repo and iteratively
 	// edits the NAOKIFILE using tools. See [Handler.WithAgentLoop].
 	agentLoop *agentLoopDeps
-	cfg Config
-	log output.Logger
+	cfg       Config
+	log       output.Logger
 }
 
 // New wires the handler without smoke or per-attempt logging.
@@ -168,13 +167,6 @@ func NewWithSmoke(
 ) *Handler {
 	h := New(eval, prop, parser, virtuals, builds, cfg)
 	h.smoke = smoke
-	return h
-}
-
-// WithAttempts attaches the per-attempt log repository and returns the
-// receiver for chaining. Nil is allowed and disables persistence.
-func (h *Handler) WithAttempts(a output.NaokifileAttemptRepository) *Handler {
-	h.attempts = a
 	return h
 }
 
@@ -212,12 +204,12 @@ func (Handler) Kind() job.Kind { return job.KindNaokifileEvaluation }
 
 // Handle drives the pipeline.
 func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
-	var p enqueue_evaluation.Payload
+	var p orchestration.Payload
 	if err := json.Unmarshal(j.Payload, &p); err != nil {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 	if p.RepositoryID == "" {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: "payload: empty repository_id"}, nil
+		return workers.HandlerResult{Status: job.LogStatusFailed, Note: "payload: empty repository_id"}, nil
 	}
 
 	ctx = tracing.WithLabels(ctx, "context", "job", "phase", "claim")
@@ -238,19 +230,27 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		pipe.Log(domainlog.NewInfo("naokifile_eval: completed via fast path",
 			domainlog.Field("duration_ms", msSince(tFast)),
 		))
-		return workers.HandlerResult{Status: job.StatusSucceeded, Note: note}, nil
+		return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: note}, nil
 	}
-	if err != nil && !errors.Is(err, resolve_for_repo.ErrNotFound) {
+	if err != nil {
 		if errors.Is(err, ErrAwaitingConfiguration) {
 			return workers.HandlerResult{
-				Status: job.StatusFailed,
+				Status: job.LogStatusFailed,
 				Note:   err.Error(),
 			}, nil
 		}
-		pipe.Log(domainlog.NewWarn("naokifile_eval: fast path failed",
-			domainlog.Fields("err", err, "duration_ms", msSince(tFast)),
-		))
-		return workers.HandlerResult{}, err
+		if errors.Is(err, output.ErrRuntimeUnavailable) || errors.Is(err, output.ErrInfrastructure) {
+			return workers.HandlerResult{}, err
+		}
+		if naokifileEvalFastPathRepairable(err) {
+			// Missing NAOKIFILE, invalid parse, or build/verify failure the
+			// agent/propose loop can address — not crash-class smoke/runtime.
+			pipe.Log(domainlog.NewInfo("naokifile_eval: fast path failed, falling through to agent/propose loop",
+				domainlog.Fields("err", err, "duration_ms", msSince(tFast)),
+			))
+		} else {
+			return workers.HandlerResult{}, err
+		}
 	}
 	// Container-based agent loop: bootstrap → clone → volatile load → LLM tool loop.
 	// Replaces propose_naokifile when the optional agent deps are wired.
@@ -262,7 +262,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		agentNote, agentTerminal, agentErr := h.runAgentLoop(ctx, pipe, p.RepositoryID, j.ID)
 		if agentErr != nil {
 			if errors.Is(agentErr, ErrAwaitingConfiguration) {
-				return workers.HandlerResult{Status: job.StatusFailed, Note: agentErr.Error()}, nil
+				return workers.HandlerResult{Status: job.LogStatusFailed, Note: agentErr.Error()}, nil
 			}
 			pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop failed",
 				domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
@@ -273,13 +273,13 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			pipe.Log(domainlog.NewInfo("naokifile_eval: agent loop succeeded",
 				domainlog.Field("duration_ms", msSince(tAgent)),
 			))
-			return workers.HandlerResult{Status: job.StatusSucceeded, Note: agentNote}, nil
+			return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: agentNote}, nil
 		}
 		pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop budget exhausted",
 			domainlog.Field("duration_ms", msSince(tAgent)),
 		))
 		return workers.HandlerResult{
-			Status: job.StatusFailed,
+			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("container agent loop exhausted after %d attempts", h.cfg.MaxProposeAttempts),
 		}, nil
 	}
@@ -321,7 +321,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			loopLog.Log(domainlog.NewInfo("naokifile_eval: invalid draft — retrying with feedback",
 				domainlog.Field("duration_ms", msSince(tAttempt)),
 			))
-			h.recordAttempt(ctx, p.RepositoryID, j.ID, attempt, "", feedback)
 			continue
 		}
 		if err != nil {
@@ -347,7 +346,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			}
 			lastFeedback = feedback
 			prevDraft = drafted.Draft
-			h.recordAttempt(ctx, p.RepositoryID, j.ID, attempt, "", feedback)
 			continue
 		}
 
@@ -369,7 +367,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			loopLog.Log(domainlog.NewInfo("naokifile_eval: duplicate fingerprint — skipping build",
 				domainlog.Fields("fingerprint_short", shortenFP(fingerprint), "duration_ms", msSince(tAttempt)),
 			))
-			h.recordAttempt(ctx, p.RepositoryID, j.ID, attempt, fingerprint, feedback)
 			continue
 		}
 		seen[fingerprint] = struct{}{}
@@ -378,7 +375,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			RepoID:        p.RepositoryID,
 			CanonicalYAML: drafted.Draft,
 		}); err != nil {
-			return workers.HandlerResult{}, fmt.Errorf("persist volatile→virtual_naokifile: %w", err)
+			return workers.HandlerResult{}, fmt.Errorf("persist volatile→virtual_naokifile: %w: %w", err, output.ErrInfrastructure)
 		}
 		loopLog.Log(domainlog.NewDebug("naokifile_eval: persisted draft to virtual_naokifiles",
 			domainlog.Field("fingerprint_short", shortenFP(fingerprint)),
@@ -390,8 +387,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			loopLog.Log(domainlog.NewInfo("naokifile_eval: evaluate+smoke succeeded",
 				domainlog.Fields("duration_ms", msSince(tAttempt), "evaluate_phase_ms", msSince(tEval)),
 			))
-			h.recordAttempt(ctx, p.RepositoryID, j.ID, attempt, fingerprint, propose_naokifile.Feedback{})
-			return workers.HandlerResult{Status: job.StatusSucceeded, Note: note}, nil
+			return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: note}, nil
 		}
 		// Build / verify / smoke failed — record and loop.
 		if errors.Is(err, ErrAwaitingConfiguration) {
@@ -399,7 +395,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 				domainlog.Fields("duration_ms", msSince(tAttempt), "evaluate_phase_ms", msSince(tEval), "err", err),
 			))
 			return workers.HandlerResult{
-				Status: job.StatusFailed,
+				Status: job.LogStatusFailed,
 				Note:   err.Error(),
 			}, nil
 		}
@@ -429,14 +425,13 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}
 		lastFeedback = feedback
 		prevDraft = drafted.Draft
-		h.recordAttempt(ctx, p.RepositoryID, j.ID, attempt, fingerprint, feedback)
 	}
 
 	pipe.Log(domainlog.NewWarn("naokifile_eval: agentic budget exhausted",
 		domainlog.Fields("max_attempts", h.cfg.MaxProposeAttempts, "last_feedback_tail", shortenMsg(lastFeedback.Message, 300)),
 	))
 	return workers.HandlerResult{
-		Status: job.StatusFailed,
+		Status: job.LogStatusFailed,
 		Note:   fmt.Sprintf("agentic budget exhausted after %d attempts: %s", h.cfg.MaxProposeAttempts, lastFeedback.Message),
 	}, nil
 }
@@ -507,7 +502,7 @@ func (h *Handler) tryEvaluateWithSmoke(
 		Status:       repoimagebuild.StatusSucceeded,
 	}
 	if _, perr := h.builds.Upsert(ctx, build); perr != nil {
-		return "", false, nil, fmt.Errorf("persist succeeded build: %w", perr)
+		return "", false, nil, fmt.Errorf("persist succeeded build: %w: %w", perr, output.ErrInfrastructure)
 	}
 
 	// Project-level smoke (step 16). Crash-class smoker failures
@@ -567,32 +562,10 @@ func (h *Handler) recordFailed(ctx context.Context, repoID, fingerprint string, 
 		Error:        errString(cause),
 	}
 	_, err := h.builds.Upsert(ctx, build)
-	return err
-}
-
-// recordAttempt writes one row to the per-attempt log if a repository
-// is configured. Errors are swallowed — the log is observability, not
-// load-bearing for correctness.
-func (h *Handler) recordAttempt(
-	ctx context.Context,
-	repoID, jobID string,
-	attempt int,
-	fingerprint string,
-	fb propose_naokifile.Feedback,
-) {
-	if h.attempts == nil {
-		return
+	if err != nil {
+		return fmt.Errorf("record failed build: %w: %w", err, output.ErrInfrastructure)
 	}
-	_ = h.attempts.Insert(ctx, naokifileattempt.Attempt{
-		RepositoryID: repoID,
-		JobID:        jobID,
-		Attempt:      attempt,
-		Fingerprint:  fingerprint,
-		FeedbackKind: naokifileattempt.Kind(fb.Kind),
-		FeedbackMsg:  fb.Message,
-		Workflow:     fb.Workflow,
-		LogTail:      fb.LogTail,
-	})
+	return nil
 }
 
 func errString(err error) string {
@@ -600,4 +573,15 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// naokifileEvalFastPathRepairable is true when tryEvaluate failed in a way
+// the container agent or propose loop can retry (contrast with
+// ErrRuntimeUnavailable / ErrInfrastructure, which must surface to the queue).
+func naokifileEvalFastPathRepairable(err error) bool {
+	if errors.Is(err, workspace.ErrNotFound) {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "parse naokifile:") || strings.Contains(s, "build image:")
 }

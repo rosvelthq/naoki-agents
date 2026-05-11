@@ -15,8 +15,8 @@ type Action string
 
 const (
 	ActionNone           Action = "none"            // no conflict detected
-	ActionContentUpdated Action = "content_updated"  // remote content changed, internal updated
-	ActionCancelled      Action = "cancelled"        // remote cancelled, internal marked cancelled
+	ActionContentUpdated Action = "content_updated" // remote content changed, internal updated
+	ActionCancelled      Action = "cancelled"       // remote cancelled, internal marked cancelled
 )
 
 // Result describes the outcome of a conflict check.

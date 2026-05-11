@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	httpReqTimeout     = 30 * time.Second
-	httpResponseLimit  = 100 * 1024 // 100 KB response body cap
+	httpReqTimeout    = 30 * time.Second
+	httpResponseLimit = 100 * 1024 // 100 KB response body cap
 )
 
 type httpRequestArgs struct {

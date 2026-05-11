@@ -59,10 +59,10 @@ type Build struct {
 	UpdatedAt    time.Time
 
 	SmokeStatus     SmokeStatus
-	SmokeFailedIn   string  // "SETUP" | "<smoke entry>" | "" — which workflow failed
-	SmokeExitCode   int     // valid only when SmokeStatus is set
-	SmokeLogTail    string  // last ~16KiB of combined output
-	SmokeDurationMs int     // wall-clock duration of the smoke run
+	SmokeFailedIn   string // "SETUP" | "<smoke entry>" | "" — which workflow failed
+	SmokeExitCode   int    // valid only when SmokeStatus is set
+	SmokeLogTail    string // last ~16KiB of combined output
+	SmokeDurationMs int    // wall-clock duration of the smoke run
 	SmokedAt        *time.Time
 	// SmokeSkipReason is set when SmokeStatus==Skipped. See [SmokeUpdate.SkipReason].
 	SmokeSkipReason string

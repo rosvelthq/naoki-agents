@@ -83,15 +83,15 @@ type Page struct {
 
 // Block represents a Notion block.
 type Block struct {
-	ID               string            `json:"id"`
-	Type             string            `json:"type"`
-	Paragraph        *ParagraphBlock   `json:"paragraph,omitempty"`
-	Heading1         *HeadingBlock     `json:"heading_1,omitempty"`
-	Heading2         *HeadingBlock     `json:"heading_2,omitempty"`
-	Heading3         *HeadingBlock     `json:"heading_3,omitempty"`
-	Code             *CodeBlock        `json:"code,omitempty"`
-	BulletedListItem *ListItemBlock    `json:"bulleted_list_item,omitempty"`
-	NumberedListItem *ListItemBlock    `json:"numbered_list_item,omitempty"`
+	ID               string          `json:"id"`
+	Type             string          `json:"type"`
+	Paragraph        *ParagraphBlock `json:"paragraph,omitempty"`
+	Heading1         *HeadingBlock   `json:"heading_1,omitempty"`
+	Heading2         *HeadingBlock   `json:"heading_2,omitempty"`
+	Heading3         *HeadingBlock   `json:"heading_3,omitempty"`
+	Code             *CodeBlock      `json:"code,omitempty"`
+	BulletedListItem *ListItemBlock  `json:"bulleted_list_item,omitempty"`
+	NumberedListItem *ListItemBlock  `json:"numbered_list_item,omitempty"`
 }
 
 // ParagraphBlock contains paragraph content.
@@ -125,20 +125,20 @@ type Comment struct {
 
 // Database represents a Notion database with its property schema.
 type Database struct {
-	ID         string                        `json:"id"`
-	Title      []RichText                    `json:"title"`
-	Properties map[string]DatabaseProperty   `json:"properties"`
-	URL        string                        `json:"url"`
+	ID         string                      `json:"id"`
+	Title      []RichText                  `json:"title"`
+	Properties map[string]DatabaseProperty `json:"properties"`
+	URL        string                      `json:"url"`
 }
 
 // DatabaseProperty describes a single property in a database schema.
 type DatabaseProperty struct {
-	ID          string               `json:"id"`
-	Name        string               `json:"name"`
-	Type        string               `json:"type"`
-	Select      *SelectConfig        `json:"select,omitempty"`
-	MultiSelect *SelectConfig        `json:"multi_select,omitempty"`
-	Status      *StatusConfig        `json:"status,omitempty"`
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Type        string        `json:"type"`
+	Select      *SelectConfig `json:"select,omitempty"`
+	MultiSelect *SelectConfig `json:"multi_select,omitempty"`
+	Status      *StatusConfig `json:"status,omitempty"`
 }
 
 // SelectConfig holds the options for a select or multi_select property.
@@ -177,17 +177,17 @@ type BlocksResult struct {
 // for paginated property types (e.g. rich_text). Database/page responses often
 // omit rich_text content; this endpoint returns the full value.
 type PropertyItemListResponse struct {
-	Object     string                 `json:"object"`
-	Results    []PropertyItemResult   `json:"results"`
-	NextCursor *string                `json:"next_cursor"`
-	HasMore    bool                   `json:"has_more"`
+	Object     string               `json:"object"`
+	Results    []PropertyItemResult `json:"results"`
+	NextCursor *string              `json:"next_cursor"`
+	HasMore    bool                 `json:"has_more"`
 }
 
 // PropertyItemResult is one item in a paginated property list (e.g. one rich_text span).
 type PropertyItemResult struct {
-	Object   string   `json:"object"`
-	ID      string   `json:"id"`
-	Type    string   `json:"type"`
+	Object   string    `json:"object"`
+	ID       string    `json:"id"`
+	Type     string    `json:"type"`
 	RichText *RichText `json:"rich_text,omitempty"`
 }
 

@@ -23,10 +23,10 @@ func TestSeedAgent_Idempotent(t *testing.T) {
 
 	deps := &wiring.Deps{DB: db}
 
-	mock.ExpectExec(`INSERT INTO agents`).
+	mock.ExpectExec(`INSERT INTO tkt_agents`).
 		WithArgs(FullstackAgentID, FullstackAgentName, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO agents`).
+	mock.ExpectExec(`INSERT INTO tkt_agents`).
 		WithArgs(FullstackAgentID, FullstackAgentName, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 

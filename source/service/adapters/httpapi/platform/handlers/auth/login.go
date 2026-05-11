@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
 )
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {

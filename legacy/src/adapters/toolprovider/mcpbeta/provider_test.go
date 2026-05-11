@@ -43,7 +43,7 @@ func TestListServersNoConfig(t *testing.T) {
 
 func TestListServersWithConfig(t *testing.T) {
 	p := New(map[string]ServerConfig{
-		"test-server": {Command: "echo", Disabled: false},
+		"test-server":  {Command: "echo", Disabled: false},
 		"disabled-srv": {Command: "echo", Disabled: true},
 	})
 

@@ -18,8 +18,8 @@ import (
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	publishexecution "naokiagents/service/core/application/usecases/tickets/execution/publish"
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/job"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
 )
@@ -81,10 +81,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	payload, err := processevaluation.DecodePayload(j.Payload)
 	if err != nil {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 	if len(payload.Tickets) != 1 {
-		return workers.HandlerResult{Status: job.StatusFailed,
+		return workers.HandlerResult{Status: job.LogStatusFailed,
 			Note: fmt.Sprintf("payload: execution requires exactly one ticket, got %d", len(payload.Tickets))}, nil
 	}
 

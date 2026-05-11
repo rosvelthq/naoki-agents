@@ -11,9 +11,9 @@ func (r *Repository) List(ctx context.Context, organizationID string, offset, li
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT p.id,
 		        p.name,
-		        (SELECT count(*) FROM vcs_repository_links WHERE project_id = p.id),
+		        (SELECT count(*) FROM vcs_links WHERE project_id = p.id),
 		        count(*) OVER() AS total
-		 FROM projects p
+		 FROM prj_projects p
 		 WHERE p.organization_id = $1
 		 ORDER BY p.name
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,

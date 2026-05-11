@@ -10,10 +10,10 @@ import (
 // cannot forge a state binding the install to a different user) and bind
 // expiry (so a captured state can't be replayed indefinitely).
 type InstallStatePayload struct {
-	UserID                  string    // Naoki account id of the initiating user
-	Nonce                   string    // single-use random value
-	ExpiresAt               time.Time // hard expiry (15-30 min)
-	InitiatingOrganizationID string   // optional, telemetry only — never used for scoping
+	UserID                   string    // Naoki account id of the initiating user
+	Nonce                    string    // single-use random value
+	ExpiresAt                time.Time // hard expiry (15-30 min)
+	InitiatingOrganizationID string    // optional, telemetry only — never used for scoping
 }
 
 // InstallStateSigner produces and verifies the opaque `state` token passed

@@ -11,29 +11,28 @@ import (
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
-	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
-	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
-	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
-	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
-	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
-	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
-	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
-	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
-	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
-	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
-	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
-	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
-	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
-	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
-	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
-	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
-	redrivejob "naokiagents/service/core/application/usecases/jobs/redrive"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
+	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
+	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
+	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
+	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
+	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
+	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
-	declaredreqs "naokiagents/service/core/application/usecases/projects/declared_requirements"
+	declaredreqs "naokiagents/service/core/application/services/projects"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
@@ -60,11 +59,11 @@ import (
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
 	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
 	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
-	transitionticket "naokiagents/service/core/application/usecases/tickets/transition"
+	transitionticket "naokiagents/service/core/application/services/tickets"
 	updateticket "naokiagents/service/core/application/usecases/tickets/update"
-	deletetracker "naokiagents/service/core/application/usecases/trackers/delete"
-	gettracker "naokiagents/service/core/application/usecases/trackers/get"
-	listtrackers "naokiagents/service/core/application/usecases/trackers/list"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
+	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -83,15 +82,14 @@ func NewProjectRuntimeHandler(
 	listSecrets *secretslist.UseCase,
 	upsertSecret *secretsupsert.UseCase,
 	deleteSecret *secretsdelete.UseCase,
-	declaredRequirements *declaredreqs.UseCase,
+	declaredRequirements declaredreqs.Service,
 ) *ProjectRuntimeHandler {
 	return projectruntimepkg.NewHandler(listEnvs, upsertEnv, deleteEnv, listSecrets, upsertSecret, deleteSecret, declaredRequirements)
 }
 
-// NewJobsHandler wires the jobs handler. redriveUC may be nil when the
-// job queue is disabled — the redrive endpoint returns 503 in that case.
-func NewJobsHandler(listByTicket *listbyticket.UseCase, redriveUC *redrivejob.UseCase) *JobsHandler {
-	return jobspkg.NewHandler(listByTicket, redriveUC)
+// NewJobsHandler wires the jobs handler.
+func NewJobsHandler(listByTicket *listbyticket.UseCase) *JobsHandler {
+	return jobspkg.NewHandler(listByTicket)
 }
 
 func NewAuthHandler(
@@ -126,7 +124,7 @@ func NewTicketsHandler(
 	listT *listtickets.UseCase,
 	updT *updateticket.UseCase,
 	delT *deleteticket.UseCase,
-	transT *transitionticket.UseCase,
+	transT transitionticket.Service,
 	al *addlabel.UseCase,
 	rl *removelabel.UseCase,
 	ll *listlabels.UseCase,

@@ -30,15 +30,16 @@ import (
 
 // UseCase orchestrates the publish step for a CODE_REVIEW job.
 type UseCase struct {
-	tickets output.TicketRepository
-	vcs     output.VCSProviderRegistry
+	tickets   output.TicketRepository
+	vcs       output.VCSProviderRegistry
+	autoMerge bool
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 // NewUseCase constructs the use case.
-func NewUseCase(tickets output.TicketRepository, vcs output.VCSProviderRegistry) *UseCase {
-	return &UseCase{tickets: tickets, vcs: vcs}
+func NewUseCase(tickets output.TicketRepository, vcs output.VCSProviderRegistry, autoMerge bool) *UseCase {
+	return &UseCase{tickets: tickets, vcs: vcs, autoMerge: autoMerge}
 }
 
 // Command carries the job-level inputs for the publish step.
@@ -98,7 +99,7 @@ func (u *UseCase) postVCSReview(ctx context.Context, result processcodereview.Re
 		return fmt.Errorf("create review on %s#%d: %w", result.RepoKey, result.PRNumber, err)
 	}
 
-	if result.Verdict == codereview.VerdictApprove {
+	if result.Verdict == codereview.VerdictApprove && u.autoMerge {
 		if err := provider.MergePR(ctx, owner, repoName, result.PRNumber, vcs.MergeMethodSquash); err != nil {
 			// Surface merge failures as a soft error so the worker records the
 			// reason in the job note. The review comment is already durable.

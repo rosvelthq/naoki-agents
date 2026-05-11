@@ -10,7 +10,7 @@ import (
 
 func (r *Repository) AddLabel(ctx context.Context, ticketID, label string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`INSERT INTO ticket_labels (ticket_id, label, created_at) VALUES ($1, $2, now())`,
+		`INSERT INTO tkt_labels (ticket_id, label, created_at) VALUES ($1, $2, now())`,
 		ticketID, label,
 	)
 	if err != nil {
@@ -21,7 +21,7 @@ func (r *Repository) AddLabel(ctx context.Context, ticketID, label string) error
 
 func (r *Repository) RemoveLabel(ctx context.Context, ticketID, label string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM ticket_labels WHERE ticket_id = $1 AND label = $2`,
+		`DELETE FROM tkt_labels WHERE ticket_id = $1 AND label = $2`,
 		ticketID, label,
 	)
 	if err != nil {
@@ -40,7 +40,7 @@ func (r *Repository) RemoveLabel(ctx context.Context, ticketID, label string) er
 func (r *Repository) ListLabels(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT ticket_id, label, created_at, count(*) OVER() AS total
-		 FROM ticket_labels
+		 FROM tkt_labels
 		 WHERE ticket_id = $1
 		 ORDER BY label
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,

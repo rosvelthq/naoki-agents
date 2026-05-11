@@ -28,7 +28,7 @@ const hydratedSelect = `
 	    r.id, r.installation_id, i.installation_rid, r.repository_rid, r.full_name,
 	    COALESCE((
 	        SELECT l.default_branch
-	        FROM vcs_repository_links l
+	        FROM vcs_links l
 	        WHERE l.repository_id = r.id
 	        ORDER BY l.created_at
 	        LIMIT 1

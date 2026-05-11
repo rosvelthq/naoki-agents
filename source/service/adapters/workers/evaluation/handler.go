@@ -11,23 +11,29 @@ package evaluation
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/tracing"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/job"
+	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
 
 // Handler runs the EVALUATION pipeline for a single claimed job.
 type Handler struct {
-	process *processevaluation.UseCase
-	apply   *applyevaluation.UseCase
-	publish *publishevaluation.UseCase
-	log     output.Logger
+	process     *processevaluation.UseCase
+	apply       *applyevaluation.UseCase
+	publish     *publishevaluation.UseCase
+	log         output.Logger
+	tickets     output.TicketRepository
+	trackers    output.TicketTrackerRepository
+	links       output.VCSRepositoryLinkRepository
+	imageBuilds output.RepoImageBuildRepository
 }
 
 // New constructs the handler. All three use cases are required.
@@ -35,8 +41,20 @@ func New(
 	process *processevaluation.UseCase,
 	apply *applyevaluation.UseCase,
 	publish *publishevaluation.UseCase,
+	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
+	links output.VCSRepositoryLinkRepository,
+	imageBuilds output.RepoImageBuildRepository,
 ) *Handler {
-	return &Handler{process: process, apply: apply, publish: publish}
+	return &Handler{
+		process:     process,
+		apply:       apply,
+		publish:     publish,
+		tickets:     tickets,
+		trackers:    trackers,
+		links:       links,
+		imageBuilds: imageBuilds,
+	}
 }
 
 // WithLogger sets the base logger for correlation output.
@@ -59,6 +77,58 @@ var _ workers.Handler = (*Handler)(nil)
 // Kind reports the queue kind this handler serves.
 func (Handler) Kind() job.Kind { return job.KindEvaluation }
 
+// IsHandleable blocks until every repository linked to the ticket's project
+// has a succeeded image build (i.e. NAOKIFILE_EVALUATION completed). Without
+// a valid NAOKIFILE per repo the evaluation sandbox can't be prepared.
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (workers.ReadyResult, error) {
+	payload, err := processevaluation.DecodePayload(j.Payload)
+	if err != nil {
+		return workers.Unworkable(fmt.Sprintf("decode payload: %v", err))
+	}
+	if len(payload.Tickets) == 0 {
+		return workers.Unworkable("payload has no tickets")
+	}
+
+	primary, err := h.tickets.GetByID(ctx, payload.Tickets[0])
+	if err != nil {
+		return workers.ReadyResult{}, err
+	}
+	if primary == nil {
+		return workers.Unworkable(fmt.Sprintf("ticket %s not found", payload.Tickets[0]))
+	}
+
+	tracker, err := h.trackers.GetByID(ctx, primary.TicketTrackerID)
+	if err != nil {
+		return workers.ReadyResult{}, err
+	}
+	if tracker == nil {
+		return workers.Unworkable(fmt.Sprintf("tracker %s not found", primary.TicketTrackerID))
+	}
+
+	repoLinks, err := h.links.ListByProjectWithRepo(ctx, tracker.ProjectID)
+	if err != nil {
+		return workers.ReadyResult{}, err
+	}
+	if len(repoLinks) == 0 {
+		return workers.Unworkable("project has no linked repositories")
+	}
+
+	for _, row := range repoLinks {
+		build, err := h.imageBuilds.GetLatest(ctx, row.Repository.ID)
+		if err != nil {
+			return workers.ReadyResult{}, err
+		}
+		if build == nil || build.Status != repoimagebuild.StatusSucceeded || build.Digest == "" {
+			return workers.SnoozeMinor(
+				fmt.Sprintf("no succeeded image build for repo %s", row.Repository.FullName),
+				30*time.Second,
+			)
+		}
+	}
+
+	return workers.ReadyResult{Pass: true}, nil
+}
+
 // Handle executes process → apply → publish, mapping each failure to a
 // result the pool can persist:
 //
@@ -78,7 +148,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	payload, err := processevaluation.DecodePayload(j.Payload)
 	if err != nil {
-		return workers.HandlerResult{Status: job.StatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 	result, err := h.process.Execute(ctx, processevaluation.Command{
 		JobID:     j.ID,

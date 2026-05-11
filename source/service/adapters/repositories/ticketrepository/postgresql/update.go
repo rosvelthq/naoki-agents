@@ -35,7 +35,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 	}
 
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`UPDATE tickets SET
+		`UPDATE tkt_tickets SET
 			status = $1,
 			substatus = $2,
 			name = $3,

@@ -34,7 +34,7 @@ func (r *Repository) GetByRepoID(ctx context.Context, repoID string) (output.Vir
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT content, updated_at, superseded_at
-		 FROM virtual_naokifiles
+		 FROM wsp_naokifiles
 		 WHERE repository_id = $1`,
 		repoID,
 	).Scan(&content, &updatedAt, &supersededAt)
@@ -64,7 +64,7 @@ func (r *Repository) Upsert(ctx context.Context, repoID string, content []byte) 
 		supersededAt sql.NullTime
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO virtual_naokifiles (repository_id, content, updated_at, superseded_at)
+		`INSERT INTO wsp_naokifiles (repository_id, content, updated_at, superseded_at)
 		 VALUES ($1, $2, now(), NULL)
 		 ON CONFLICT (repository_id) DO UPDATE SET
 		    content       = EXCLUDED.content,
@@ -89,7 +89,7 @@ func (r *Repository) MarkSuperseded(ctx context.Context, repoID string) error {
 		return errors.New("repo id is required")
 	}
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`UPDATE virtual_naokifiles
+		`UPDATE wsp_naokifiles
 		 SET superseded_at = COALESCE(superseded_at, now())
 		 WHERE repository_id = $1`,
 		repoID,
@@ -105,7 +105,7 @@ func (r *Repository) Delete(ctx context.Context, repoID string) error {
 		return errors.New("repo id is required")
 	}
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM virtual_naokifiles WHERE repository_id = $1`,
+		`DELETE FROM wsp_naokifiles WHERE repository_id = $1`,
 		repoID,
 	)
 	if err != nil {

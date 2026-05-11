@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/application/tracing"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 

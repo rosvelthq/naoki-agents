@@ -144,17 +144,17 @@ const (
 )
 
 type config struct {
-	naokiPath      string
-	dbPath         string
-	apiAddr        string
-	notionToken    string
+	naokiPath       string
+	dbPath          string
+	apiAddr         string
+	notionToken     string
 	defaultRepoPath string
 
 	// LLM
-	llmProvider    string
-	anthropicKey   string
-	openaiKey      string
-	deepseekKey    string
+	llmProvider  string
+	anthropicKey string
+	openaiKey    string
+	deepseekKey  string
 }
 
 type naokiJSON struct {

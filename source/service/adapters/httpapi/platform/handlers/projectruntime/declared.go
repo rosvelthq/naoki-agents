@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	declared "naokiagents/service/core/application/usecases/projects/declared_requirements"
 )
 
 func (h *Handler) DeclaredRequirements(w http.ResponseWriter, r *http.Request) {
@@ -12,10 +11,7 @@ func (h *Handler) DeclaredRequirements(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusServiceUnavailable, "declared_requirements not configured")
 		return
 	}
-	resp, err := h.declaredRequirements.Execute(r.Context(), declared.Command{
-		OrganizationID: h.organizationID(r),
-		ProjectID:      r.PathValue("projectId"),
-	})
+	resp, err := h.declaredRequirements.AggregateDeclared(r.Context(), h.organizationID(r), r.PathValue("projectId"))
 	if err != nil {
 		httputil.WriteError(w, statusFor(err, http.StatusInternalServerError), err.Error())
 		return

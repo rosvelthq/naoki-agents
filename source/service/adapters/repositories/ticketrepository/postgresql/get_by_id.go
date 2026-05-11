@@ -26,7 +26,7 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 		`SELECT id, ticket_tracker_id, status, substatus, name, description, priority,
 			confidence, complexity,
 			creator_account_id, assigned_agent_id, due_date, purpose, created_at, updated_at
-		 FROM tickets WHERE id = $1`,
+		 FROM tkt_tickets WHERE id = $1`,
 		id,
 	).Scan(
 		&rowID, &trackerID, &status, &substatus, &name, &description, &priority,

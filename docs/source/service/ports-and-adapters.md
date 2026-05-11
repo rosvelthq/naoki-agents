@@ -78,7 +78,7 @@ These are the use-case entry points called from driving adapters (HTTP handlers,
 
 | Port (`core/ports/input/`) | Used by | Purpose |
 |---|---|---|
-| `EnqueueJob` | `usecases/tickets/transition`, `usecases/integrations/github/linkrepository` | Queue a job inside a `WithTx` transaction. |
+| `EnqueueJob` | `services/tickets` (state machine), `usecases/vcs/repositories/link` | Queue a job inside a `WithTx` transaction. |
 | `GetProjectContext` | (placeholder for evaluation) | Fetch project state for the LLM prompt. |
 | `ProcessLLMRequest` | (placeholder) | LLM dispatch entry point. |
 

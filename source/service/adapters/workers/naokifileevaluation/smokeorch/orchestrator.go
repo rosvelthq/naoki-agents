@@ -26,8 +26,8 @@ import (
 	domainlog "naokiagents/service/core/domain/log"
 
 	naokifileeval "naokiagents/service/adapters/workers/naokifileevaluation"
-	"naokiagents/service/core/application/usecases/naokifile/smoke_repo_image"
-	resolveenv "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
+	"naokiagents/service/core/application/usecases/workspace/smoke_image"
+	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
@@ -38,7 +38,7 @@ type Orchestrator struct {
 	links      output.VCSRepositoryLinkRepository
 	registry   output.VCSProviderRegistry
 	envs       output.ProjectEnvRepository
-	resolveEnv *resolveenv.UseCase
+	resolveEnv resolveenv.Service
 	builds     output.RepoImageBuildRepository
 	smoke      *smoke_repo_image.UseCase
 	logger     output.Logger
@@ -51,7 +51,7 @@ func New(
 	links output.VCSRepositoryLinkRepository,
 	registry output.VCSProviderRegistry,
 	envs output.ProjectEnvRepository,
-	resolveEnv *resolveenv.UseCase,
+	resolveEnv resolveenv.Service,
 	builds output.RepoImageBuildRepository,
 	smoke *smoke_repo_image.UseCase,
 	logger output.Logger,
@@ -100,7 +100,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in naokifileeval.Smo
 		overrides[e.Name] = e.Value
 	}
 
-	resolved, err := o.resolveEnv.Execute(ctx, resolveenv.Command{
+	resolved, err := o.resolveEnv.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID:       projectID,
 		Image:           in.Naokifile.Image,
 		Runtime:         in.Naokifile.Workflows.Runtime,

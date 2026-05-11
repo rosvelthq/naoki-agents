@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/adapters/logging/postgres"
+	domainlog "naokiagents/service/core/domain/log"
 )
 
 func TestAdapter_EndToEndSqlmock(t *testing.T) {

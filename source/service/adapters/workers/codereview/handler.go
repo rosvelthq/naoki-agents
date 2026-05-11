@@ -58,7 +58,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	payload, err := processcodereview.DecodePayload(j.Payload)
 	if err != nil {
 		return workers.HandlerResult{
-			Status: job.StatusFailed,
+			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("payload: %v", err),
 		}, nil
 	}
@@ -77,17 +77,17 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	if _, err := h.apply.Execute(ctx, applycodereview.Command{JobID: j.ID, Result: result}); err != nil {
 		return workers.HandlerResult{
-			Status: job.StatusFailed,
+			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("apply: %v", err),
 		}, nil
 	}
 
 	if _, err := h.publish.Execute(ctx, publishcodereview.Command{JobID: j.ID, Result: result}); err != nil {
 		return workers.HandlerResult{
-			Status: job.StatusSucceeded,
+			Status: job.LogStatusSucceeded,
 			Note:   fmt.Sprintf("publish: %v", err),
 		}, nil
 	}
 
-	return workers.HandlerResult{Status: job.StatusSucceeded}, nil
+	return workers.HandlerResult{Status: job.LogStatusSucceeded}, nil
 }

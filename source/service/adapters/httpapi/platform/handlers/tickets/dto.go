@@ -79,12 +79,12 @@ type TicketDTO struct {
 }
 
 type TicketSummaryDTO struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Status      string  `json:"status"`
-	Priority    int     `json:"priority"`
-	Confidence  *int    `json:"confidence,omitempty"`
-	Complexity  *string `json:"complexity,omitempty"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Status     string  `json:"status"`
+	Priority   int     `json:"priority"`
+	Confidence *int    `json:"confidence,omitempty"`
+	Complexity *string `json:"complexity,omitempty"`
 }
 
 type LabelDTO struct {

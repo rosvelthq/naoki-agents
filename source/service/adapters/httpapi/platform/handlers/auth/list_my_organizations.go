@@ -5,7 +5,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
 )
 
 func (h *Handler) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +26,7 @@ func (h *Handler) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
 		items[i] = OrganizationMembershipDTO{
 			ID:              o.ID,
 			Name:            o.Name,
-			IsAdministrator: o.AdministratorAccount == acct.ID,
+			IsAdministrator: o.CreatorAccountID == acct.ID,
 		}
 	}
 	httputil.WriteJSON(w, http.StatusOK, ListMyOrganizationsResponse{Organizations: items})

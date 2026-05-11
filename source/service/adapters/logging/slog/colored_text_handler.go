@@ -30,7 +30,7 @@ const (
 	ansiDim         = "\033[2m"
 	ansiWhite       = "\033[97m"
 	ansiBoldMutedFG = "\033[1;90m" // bold bright-black (muted labels TGS:/MSG:/CTX:)
-	sectionIndent   = " "         // left margin for TGS/MSG/CTX lines
+	sectionIndent   = " "          // left margin for TGS/MSG/CTX lines
 )
 
 // softBoldLevel is bold + softer hue for the [DBG]/[INF]/… token in the header.
@@ -126,10 +126,10 @@ func (h *coloredTextHandler) Handle(_ context.Context, r slog.Record) error {
 	var buf bytes.Buffer
 
 	type wireEntry struct {
-		Level    string                   `json:"level"`
-		Message  string                   `json:"message"`
-		Tags     []string                 `json:"tags"`
-		Context  map[string]map[string]any `json:"context"`
+		Level   string                    `json:"level"`
+		Message string                    `json:"message"`
+		Tags    []string                  `json:"tags"`
+		Context map[string]map[string]any `json:"context"`
 	}
 
 	var wire wireEntry

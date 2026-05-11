@@ -34,7 +34,7 @@ type cachedEntry struct {
 // Concurrency: safe for use from multiple goroutines.
 type Builder struct {
 	mu      sync.RWMutex
-	known   map[string]cachedEntry // fingerprint ← Publish
+	known   map[string]cachedEntry   // fingerprint ← Publish
 	pending map[string]output.Digest // fingerprint → digest, populated by Build (pre-publish)
 }
 

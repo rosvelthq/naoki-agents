@@ -13,7 +13,7 @@ package workbench
 // via Gradle), the other 11 are README-only stubs. None ship a NAOKIFILE yet.
 //
 // Status distribution is logical, not uniform: tickets that are immediately
-// pickable by EVALUATION sit in TODO (28); tickets that are explicitly
+// pickable by EVALUATION sit in TODO (29); tickets that are explicitly
 // BLOCKED_BY another, target an implicit dependency, or represent further-out
 // epics stay in BACKLOG (13) so the analyzer/inference flows still see them
 // but EVALUATION does not pull them prematurely.
@@ -31,7 +31,7 @@ func tenants() []Tenant {
 }
 
 // osakaTenant — workable demo tenant. Two projects: Hours Logger (the fe+be
-// pair, 10 tickets) and Personal Wiki (1 repo, 2 tickets). Every ticket is
+// pair, 9 tickets) and Personal Wiki (1 repo, 2 tickets). Every ticket is
 // assigned to the Naoki Fullstack agent so the workable rule picks them up.
 // Tickets that gate other work (stack/framework picks, scaffolds) sit in
 // TODO; the things that depend on them stay in BACKLOG.
@@ -73,20 +73,6 @@ placeholder run-instructions section, mirroring the backend README change.`,
 				Status: "TODO", Priority: 1, AssignedAgentID: agent,
 				Complexity: "SIMPLE", Confidence: 92,
 				Labels: []string{"docs"},
-			},
-			{
-				Key: "hrs-naokifile-root", Name: "Add root NAOKIFILE with NAOKIENVIRONMENT for nsb-hourslogger-backend",
-				Description: `Introduce a repository-root NAOKIFILE that declares how CI and local
-development build and run the service (images, env file shape, SETUP steps).
-Include a NAOKIENVIRONMENT block so execution resolves credentials and service
-URLs without ad-hoc host bind mounts.
-
-Follow the proprietary NAOKIFILE grammar documented for Naoki agents
-(.context/.naoki/NAOKIFILE.rules.md); keep the file minimal until the backend
-stack is chosen.`,
-				Status: "TODO", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 75,
-				Labels: []string{"setup", "naokifile"},
 			},
 			{
 				Key: "hrs-pick-be-stack", Name: "Pick backend stack for nsb-hourslogger-backend",

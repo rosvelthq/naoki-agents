@@ -27,8 +27,8 @@ func TestCreate_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("INSERT INTO projects").
-		WithArgs("my-project", "org-1").
+	mock.ExpectQuery("INSERT INTO prj_projects").
+		WithArgs("my-project", "", "org-1").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("p-1"))
 
 	id, err := r.Create(context.Background(), project.Project{
@@ -49,8 +49,8 @@ func TestCreate_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("INSERT INTO projects").
-		WithArgs("my-project", "org-1").
+	mock.ExpectQuery("INSERT INTO prj_projects").
+		WithArgs("my-project", "", "org-1").
 		WillReturnError(errors.New("db error"))
 
 	_, err := r.Create(context.Background(), project.Project{
@@ -125,7 +125,7 @@ func TestDelete_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("DELETE FROM projects").
+	mock.ExpectExec("DELETE FROM prj_projects").
 		WithArgs("org-1", "my-project").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -139,7 +139,7 @@ func TestDelete_NotFound(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("DELETE FROM projects").
+	mock.ExpectExec("DELETE FROM prj_projects").
 		WithArgs("org-1", "missing").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
@@ -153,7 +153,7 @@ func TestDelete_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("DELETE FROM projects").
+	mock.ExpectExec("DELETE FROM prj_projects").
 		WithArgs("org-1", "x").
 		WillReturnError(errors.New("db error"))
 
@@ -169,7 +169,7 @@ func TestUpsertDirectives_Insert(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("INSERT INTO directives").
+	mock.ExpectQuery("INSERT INTO wsp_directives").
 		WithArgs("p-1", "COMMAND", "build", "make build").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("d-1"))
 
@@ -185,7 +185,7 @@ func TestUpsertDirectives_Conflict(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-		mock.ExpectQuery("INSERT INTO directives").
+	mock.ExpectQuery("INSERT INTO wsp_directives").
 		WithArgs("p-1", "COMMAND", "build", "make build v2").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("d-1"))
 
@@ -201,7 +201,7 @@ func TestUpsertDirectives_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectQuery("INSERT INTO directives").
+	mock.ExpectQuery("INSERT INTO wsp_directives").
 		WithArgs("p-1", "COMMAND", "build", "x").
 		WillReturnError(errors.New("db error"))
 
@@ -293,7 +293,7 @@ func TestRemoveDirective_Success(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("DELETE FROM directives").
+	mock.ExpectExec("DELETE FROM wsp_directives").
 		WithArgs("p-1", "d-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -307,7 +307,7 @@ func TestRemoveDirective_NotFound(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("DELETE FROM directives").
+	mock.ExpectExec("DELETE FROM wsp_directives").
 		WithArgs("p-1", "d-missing").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
@@ -321,7 +321,7 @@ func TestRemoveDirective_DBError(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec("DELETE FROM directives").
+	mock.ExpectExec("DELETE FROM wsp_directives").
 		WithArgs("p-1", "d-1").
 		WillReturnError(errors.New("db error"))
 

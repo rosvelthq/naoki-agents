@@ -118,4 +118,3 @@ func TestGetFileContent_NotFound(t *testing.T) {
 		t.Fatalf("err = %v, want ErrFileNotFound", err)
 	}
 }
-

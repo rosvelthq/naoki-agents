@@ -201,7 +201,6 @@ func (e *Engine) resolveOptsForComplexity(phase job.Phase, complexity job.Comple
 	}
 }
 
-//
 // | Phase Config Tier | SIMPLE | STANDARD | COMPLEX |
 // |-------------------|--------|----------|---------|
 // | Light             | Light  | Medium   | Medium  |

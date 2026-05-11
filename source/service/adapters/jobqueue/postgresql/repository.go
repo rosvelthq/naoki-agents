@@ -1,12 +1,11 @@
 // Package postgresql is the Postgres adapter for the [output.JobQueue] port.
 //
-// It piggybacks on the existing `jobs` table (see
-// supabase/migrations/20260418093344_create_jobs_table.sql) so the queue participates in
+// It piggybacks on the existing `orc_jobs` table so the queue participates in
 // the service's single transactional context: an enqueue triggered by a
 // ticket transition shares the caller's tx via [postgresql.Client.Conn].
 //
-// Claim uses SELECT ... FOR UPDATE SKIP LOCKED so multiple workers can
-// poll concurrently without starving each other.
+// Claim uses a two-statement transaction: UPDATE orc_jobs → INSERT orc_job_logs.
+// Lock-key mutual exclusion checks against orc_job_logs.
 package postgresql
 
 import (
@@ -29,51 +28,70 @@ func NewRepository(pg *postgresql.Client) *Repository {
 	return &Repository{pg: pg}
 }
 
-// jobColumns is the canonical SELECT list. Every read returns the same
-// row shape so scan helpers can be shared. The legacy ticket_id /
-// project_id columns on the table are intentionally NOT in this list —
-// the domain is kind-agnostic, per-kind references live in `payload`.
+// jobColumns is the canonical SELECT list for orc_jobs.
 const jobColumns = `
-	id, kind, status, payload, idempotency_key, lock_key,
-	attempt, max_attempts, COALESCE(note, ''), created_at, started_at, completed_at`
+	id, idempotency, kind, status, payload, COALESCE(result, '{}'::jsonb), priority,
+	lock_key, attempt, max_attempts,
+	claimable_at, expires_at, created_at`
 
-// scanJob reads one row in the jobColumns order. Using a named helper
-// keeps the five or so SQL call sites in sync when columns change.
+// jobLogColumns is the canonical SELECT list for orc_job_logs.
+const jobLogColumns = `
+	id, job_id, status, COALESCE(note, ''), COALESCE(locked_by, ''), COALESCE(locked_key, ''),
+	attempt, started_at, finished_at`
+
+// scanJob reads one row in the jobColumns order.
 func scanJob(row interface {
 	Scan(dest ...any) error
 }) (job.Job, error) {
 	var (
-		j          job.Job
-		kind       string
-		status     string
-		idemKey    sql.NullString
-		lockKey    sql.NullString
-		startedAt  sql.NullTime
-		finishedAt sql.NullTime
+		j         job.Job
+		kind      string
+		status    string
+		lockKey   sql.NullString
+		result    []byte
+		expiresAt sql.NullTime
 	)
 	if err := row.Scan(
-		&j.ID, &kind, &status, &j.Payload, &idemKey, &lockKey,
-		&j.Attempt, &j.MaxAttempts, &j.Note, &j.CreatedAt, &startedAt, &finishedAt,
+		&j.ID, &j.Idempotency, &kind, &status, &j.Payload, &result, &j.Priority,
+		&lockKey, &j.Attempt, &j.MaxAttempts,
+		&j.ClaimableAt, &expiresAt, &j.CreatedAt,
 	); err != nil {
 		return job.Job{}, fmt.Errorf("scan job: %w", err)
 	}
 	j.Kind = job.Kind(kind)
 	j.Status = job.Status(status)
-	if idemKey.Valid {
-		j.IdempotencyKey = idemKey.String
-	}
+	j.Result = result
 	if lockKey.Valid {
 		j.LockKey = lockKey.String
 	}
-	if startedAt.Valid {
-		t := startedAt.Time
-		j.StartedAt = &t
-	}
-	if finishedAt.Valid {
-		t := finishedAt.Time
-		j.FinishedAt = &t
+	if expiresAt.Valid {
+		t := expiresAt.Time
+		j.ExpiresAt = &t
 	}
 	return j, nil
+}
+
+// scanJobLog reads one row in the jobLogColumns order.
+func scanJobLog(row interface {
+	Scan(dest ...any) error
+}) (job.JobLog, error) {
+	var (
+		l          job.JobLog
+		status     string
+		finishedAt sql.NullTime
+	)
+	if err := row.Scan(
+		&l.ID, &l.JobID, &status, &l.Note, &l.LockedBy, &l.LockedKey,
+		&l.Attempt, &l.StartedAt, &finishedAt,
+	); err != nil {
+		return job.JobLog{}, fmt.Errorf("scan job log: %w", err)
+	}
+	l.Status = job.LogStatus(status)
+	if finishedAt.Valid {
+		t := finishedAt.Time
+		l.FinishedAt = &t
+	}
+	return l, nil
 }
 
 // nowUTC is var-indirection so tests can pin time. Not exported.

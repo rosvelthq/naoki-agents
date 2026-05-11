@@ -17,10 +17,7 @@ import (
 	"time"
 )
 
-// DefaultMaxAttempts is the retry budget for a freshly-enqueued job. A
-// crash-class failure (flows.en.md § Failure & Cancellation) consumes one
-// attempt and re-enqueues; at Attempt == MaxAttempts the job transitions
-// terminally to Failed.
+// DefaultMaxAttempts is the retry budget for a freshly-enqueued job.
 const DefaultMaxAttempts = 3
 
 // Job is the persistent record of one unit of asynchronous work.
@@ -28,11 +25,14 @@ const DefaultMaxAttempts = 3
 // defines its schema, so the port stays generic across every job kind
 // listed in flows.en.md.
 type Job struct {
-	ID             string
-	Kind           Kind
-	Status         Status
-	Payload        []byte
-	IdempotencyKey string
+	ID      string
+	Idempotency string
+	Kind    Kind
+	Status  Status
+	Payload []byte
+	Result  []byte
+	// Priority orders claim candidates (higher = sooner). Default 0.
+	Priority int
 	// LockKey is the mutual-exclusion key the queue honors when claiming
 	// rows. Two RUNNING jobs can never share a non-empty LockKey — the
 	// Claim SQL filters collisions. Use it to serialize work against a
@@ -41,44 +41,44 @@ type Job struct {
 	LockKey     string
 	Attempt     int
 	MaxAttempts int
-	// Note is the free-text terminal annotation persisted on the queue
-	// row. On Failed rows it is the crash/tool error. On Succeeded rows
-	// it is informational (e.g. a non-fatal publish-step failure that
-	// did not block the job from succeeding). Empty on non-terminal rows.
-	Note       string
-	CreatedAt  time.Time
-	StartedAt  *time.Time
-	FinishedAt *time.Time
+	ClaimableAt time.Time
+	ExpiresAt   *time.Time
+	CreatedAt   time.Time
 }
 
-// Redriveable reports whether j can be manually or automatically redriven.
-// Only terminal FAILED rows with a recorded completion time are eligible.
-// UNWORKABLE rows return false — the caller must use Force to override.
-func Redriveable(j Job) bool {
-	return j.Status == StatusFailed && j.FinishedAt != nil
+// JobLog is one operational entry in the append-only orc_job_logs table.
+// Every claim creates a RUNNING log; every resolution updates it.
+type JobLog struct {
+	ID         string
+	JobID      string
+	Status     LogStatus
+	Note       string
+	LockedBy   string
+	LockedKey  string
+	Attempt    int
+	StartedAt  time.Time
+	FinishedAt *time.Time
 }
 
 // New validates required fields and returns a Queued job ready to be
 // handed to [output.JobQueue.Enqueue]. The caller is responsible for
 // constructing a payload that matches the kind's schema and for choosing
 // an idempotency key — the domain only enforces that both are present.
-func New(kind Kind, payload []byte, idempotencyKey string) (*Job, error) {
-	if !kind.IsValid() {
-		return nil, errors.New("invalid job kind")
-	}
-	if idempotencyKey == "" {
-		return nil, errors.New("idempotencyKey is required")
+func New(kind Kind, payload []byte, idempotency string) (*Job, error) {
+	if idempotency == "" {
+		return nil, errors.New("idempotency is required")
 	}
 	if len(payload) == 0 {
 		payload = []byte("{}")
 	}
 	return &Job{
-		Kind:           kind,
-		Payload:        payload,
-		IdempotencyKey: idempotencyKey,
-		Status:         StatusQueued,
-		Attempt:        0,
-		MaxAttempts:    DefaultMaxAttempts,
-		CreatedAt:      time.Now(),
+		Kind:        kind,
+		Payload:     payload,
+		Idempotency: idempotency,
+		Status:      StatusQueued,
+		Attempt:     1,
+		MaxAttempts: DefaultMaxAttempts,
+		ClaimableAt: time.Now(),
+		CreatedAt:   time.Now(),
 	}, nil
 }

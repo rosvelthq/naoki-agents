@@ -8,12 +8,12 @@ import (
 	gh "github.com/google/go-github/v68/github"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
-	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
-	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
-	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
+	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
+	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
+	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
+	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
+	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
 	"naokiagents/service/core/domain/vcs"
 )
 

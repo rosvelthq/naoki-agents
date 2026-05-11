@@ -44,7 +44,7 @@ const (
 	// id. Both are stable for the lifetime of the install — pinning them
 	// here lets the seeder recreate the `vcs_installations` row from scratch
 	// after a `supabase db reset` without going through the OAuth flow.
-	rosvelthqInstallationRID = "125082229"
+	rosvelthqInstallationRID = "129571914"
 	rosvelthqAccountRID      = int64(193428679)
 	rosvelthqAccountLogin    = "rosvelthq"
 

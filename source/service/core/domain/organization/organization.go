@@ -1,7 +1,8 @@
 package organization
 
 type Organization struct {
-	ID                   string
-	Name                 string
-	AdministratorAccount string
+	ID               string
+	Name             string
+	Namespace        string
+	CreatorAccountID string
 }

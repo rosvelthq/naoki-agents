@@ -10,16 +10,10 @@ import (
 )
 
 // Enqueue inserts a Queued row, returning the existing non-terminal row
-// on idempotency-key conflict instead of creating a duplicate. The
-// canonical pattern — INSERT ... ON CONFLICT DO NOTHING RETURNING, with
-// a SELECT fallback — avoids side-effecting the existing row (no
-// updated_at bump on a no-op re-enqueue).
+// on idempotency conflict instead of creating a duplicate.
 func (r *Repository) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
-	if !j.Kind.IsValid() {
-		return job.Job{}, errors.New("invalid job kind")
-	}
-	if j.IdempotencyKey == "" {
-		return job.Job{}, errors.New("idempotencyKey is required")
+	if j.Idempotency == "" {
+		return job.Job{}, errors.New("idempotency is required")
 	}
 	if j.MaxAttempts <= 0 {
 		j.MaxAttempts = job.DefaultMaxAttempts
@@ -29,21 +23,20 @@ func (r *Repository) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
 		payload = []byte("{}")
 	}
 
-	// NULLIF is how we map an empty LockKey onto a SQL NULL — the partial
-	// index on (lock_key) WHERE status='RUNNING' skips NULLs entirely, so
-	// the no-lock path stays as cheap as before.
 	const insertSQL = `
-		INSERT INTO jobs (
-			kind, payload, idempotency_key, lock_key,
-			status, attempt, max_attempts, created_at, updated_at
-		) VALUES ($1, $2, $3, NULLIF($4, ''), 'QUEUED', 0, $5, now(), now())
-		ON CONFLICT (idempotency_key)
-			WHERE idempotency_key IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
+		INSERT INTO orc_jobs (
+			idempotency, kind, payload, lock_key,
+			status, priority, attempt, max_attempts, claimable_at, expires_at,
+			created_at, updated_at
+		) VALUES ($1, $2, $3, NULLIF($4, ''), 'QUEUED', $5, 1, $6, $7, $8, now(), now())
+		ON CONFLICT (idempotency)
+			WHERE status IN ('QUEUED', 'RUNNING')
 			DO NOTHING
 		RETURNING ` + jobColumns
 
 	row := r.pg.Conn(ctx).QueryRowContext(ctx, insertSQL,
-		string(j.Kind), payload, j.IdempotencyKey, j.LockKey, j.MaxAttempts,
+		j.Idempotency, string(j.Kind), payload, j.LockKey, j.Priority, j.MaxAttempts,
+		j.ClaimableAt, j.ExpiresAt,
 	)
 	got, err := scanJob(row)
 	if err == nil {
@@ -55,19 +48,18 @@ func (r *Repository) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
 
 	// Key collided with a non-terminal row — return the existing one.
 	const selectSQL = `SELECT ` + jobColumns + `
-		FROM jobs
-		WHERE idempotency_key = $1 AND status IN ('QUEUED', 'RUNNING')
+		FROM orc_jobs
+		WHERE idempotency = $1 AND status IN ('QUEUED', 'RUNNING')
 		LIMIT 1`
-	existing, err := scanJob(r.pg.Conn(ctx).QueryRowContext(ctx, selectSQL, j.IdempotencyKey))
+	existing, err := scanJob(r.pg.Conn(ctx).QueryRowContext(ctx, selectSQL, j.Idempotency))
 	if err != nil {
-		return job.Job{}, fmt.Errorf("load existing job for idempotency key: %w", err)
+		return job.Job{}, fmt.Errorf("load existing job for idempotency: %w", err)
 	}
 	return existing, nil
 }
 
 // isScanNoRows unwraps the "scan job: ..." error that scanJob returns
-// when the underlying Scan saw sql.ErrNoRows. Kept local because scanJob
-// wraps the error for readability elsewhere.
+// when the underlying Scan saw sql.ErrNoRows.
 func isScanNoRows(err error) bool {
 	return errors.Is(err, sql.ErrNoRows)
 }

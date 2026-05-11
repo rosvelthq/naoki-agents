@@ -13,7 +13,7 @@ func OrganizationIDForAccount(t *testing.T, db *sql.DB, accountID string) (strin
 	t.Helper()
 	var orgID string
 	err := db.QueryRowContext(context.Background(),
-		`SELECT id FROM organizations WHERE administrator_account_id = $1 LIMIT 1`,
+		`SELECT id FROM org_organizations WHERE creator_account_id = $1 LIMIT 1`,
 		accountID,
 	).Scan(&orgID)
 	if err != nil {
@@ -27,7 +27,7 @@ func ProjectIDByOrganizationAndName(t *testing.T, db *sql.DB, orgID, name string
 	t.Helper()
 	var id string
 	err := db.QueryRowContext(context.Background(),
-		`SELECT id FROM projects WHERE organization_id = $1 AND name = $2`,
+		`SELECT id FROM prj_projects WHERE organization_id = $1 AND name = $2`,
 		orgID, name,
 	).Scan(&id)
 	if err != nil {
@@ -42,7 +42,7 @@ func ProjectIDByOrganizationAndName(t *testing.T, db *sql.DB, orgID, name string
 func SetTicketAIMetadata(t *testing.T, db *sql.DB, ticketID string, confidence int, complexity string) {
 	t.Helper()
 	_, err := db.ExecContext(context.Background(),
-		`UPDATE tickets SET confidence = $1, complexity = $2, updated_at = now() WHERE id = $3`,
+		`UPDATE tkt_tickets SET confidence = $1, complexity = $2, updated_at = now() WHERE id = $3`,
 		confidence, complexity, ticketID,
 	)
 	if err != nil {
@@ -54,7 +54,7 @@ func DirectiveIDByProjectKindName(t *testing.T, db *sql.DB, projectID, kind, nam
 	t.Helper()
 	var id string
 	err := db.QueryRowContext(context.Background(),
-		`SELECT id FROM directives WHERE project_id = $1 AND kind = $2 AND name = $3`,
+		`SELECT id FROM wsp_directives WHERE project_id = $1 AND kind = $2 AND name = $3`,
 		projectID, kind, name,
 	).Scan(&id)
 	if err != nil {

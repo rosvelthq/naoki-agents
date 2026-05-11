@@ -72,7 +72,7 @@ The crash-class set is **exact** — see `adapters/workers/handler.go:IsCrashCla
 | `job.Kind` | Handler | Use case orchestrated | Status |
 |---|---|---|---|
 | `EVALUATION` | `adapters/workers/evaluation` | `tickets/evaluation/{process,apply,publish}` | live |
-| `NAOKIFILE_EVALUATION` | `adapters/workers/naokifileevaluation` | `repos/{evaluate, propose_naokifile}` + `naokifile/{resolve_for_repo, build_image}` | live |
+| `NAOKIFILE_EVALUATION` | `adapters/workers/naokifileevaluation` | `workspace/{evaluate_repo, propose_naokifile, build_image}` + `services/workspace` (resolver) | live |
 | `EXECUTION` | — | (planned) | kind reserved, no handler |
 | `DECOMPOSITION` | — | (planned) | kind reserved, no handler |
 | `CODE_REVIEW` | — | (planned) | kind reserved, no handler |
@@ -94,7 +94,7 @@ Failure mode mapping is documented inline in `evaluation/handler.go`. Process er
 
 Handles `KindNaokifileEvaluation`. Two-phase shape:
 
-1. **Fast path** — call `repos/evaluate`. If a committed `NAOKIFILE` blob or a pre-existing virtual draft resolves cleanly, build the image and persist a Succeeded `repo_image_builds` row. Done.
+1. **Fast path** — call `workspace/evaluate_repo`. If a committed `NAOKIFILE` blob or a pre-existing virtual draft resolves cleanly, build the image and persist a Succeeded `repo_image_builds` row. Done.
 2. **Agentic loop** — if neither source has bytes, propose a draft via the LLM, validate, upsert into `virtual_naokifiles`, evaluate again. On build failure, feed the error back to the next propose call. Bounded by `Config.MaxProposeAttempts` (default 3).
 
 Tool-class errors stay inside the loop until the budget exhausts. Crash-class errors (LLM transport, infra) bubble out to the pool so the queue's own `MaxAttempts` retries the whole job.

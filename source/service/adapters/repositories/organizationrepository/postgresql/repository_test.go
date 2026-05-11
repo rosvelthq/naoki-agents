@@ -23,12 +23,12 @@ func TestCreate_Success(t *testing.T) {
 
 	r := repo.NewRepository(pg.New(db))
 
-	mock.ExpectQuery("INSERT INTO organizations").
-		WithArgs("Personal", "a-1").
+	mock.ExpectQuery("INSERT INTO org_organizations").
+		WithArgs("Personal", "ns-personal", "a-1").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("org-1"))
 
 	id, err := r.Create(context.Background(), organization.Organization{
-		Name: "Personal", AdministratorAccount: "a-1",
+		Name: "Personal", Namespace: "ns-personal", CreatorAccountID: "a-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -50,12 +50,12 @@ func TestCreate_DBError(t *testing.T) {
 
 	r := repo.NewRepository(pg.New(db))
 
-	mock.ExpectQuery("INSERT INTO organizations").
-		WithArgs("Personal", "a-1").
+	mock.ExpectQuery("INSERT INTO org_organizations").
+		WithArgs("Personal", "ns-personal", "a-1").
 		WillReturnError(errors.New("db error"))
 
 	_, err = r.Create(context.Background(), organization.Organization{
-		Name: "Personal", AdministratorAccount: "a-1",
+		Name: "Personal", Namespace: "ns-personal", CreatorAccountID: "a-1",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -73,7 +73,7 @@ func TestAddMember_Success(t *testing.T) {
 
 	r := repo.NewRepository(pg.New(db))
 
-	mock.ExpectExec("INSERT INTO account_organizations").
+	mock.ExpectExec("INSERT INTO org_members").
 		WithArgs("a-1", "org-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -92,7 +92,7 @@ func TestAddMember_Duplicate(t *testing.T) {
 
 	r := repo.NewRepository(pg.New(db))
 
-	mock.ExpectExec("INSERT INTO account_organizations").
+	mock.ExpectExec("INSERT INTO org_members").
 		WithArgs("a-1", "org-1").
 		WillReturnError(errors.New("unique_violation"))
 
@@ -111,10 +111,10 @@ func TestListByAccount_Success(t *testing.T) {
 
 	r := repo.NewRepository(pg.New(db))
 
-	mock.ExpectQuery("SELECT o.id, o.name, o.administrator_account_id").
+	mock.ExpectQuery("SELECT o.id, o.name, o.namespace, o.creator_account_id").
 		WithArgs("a-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "administrator_account_id"}).
-			AddRow("org-1", "Personal", "a-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "namespace", "creator_account_id"}).
+			AddRow("org-1", "Personal", "ns-personal", "a-1"))
 
 	items, err := r.ListByAccount(context.Background(), "a-1")
 	if err != nil {
@@ -137,7 +137,7 @@ func TestAddMember_DBError(t *testing.T) {
 
 	r := repo.NewRepository(pg.New(db))
 
-	mock.ExpectExec("INSERT INTO account_organizations").
+	mock.ExpectExec("INSERT INTO org_members").
 		WithArgs("a-1", "org-1").
 		WillReturnError(errors.New("db error"))
 

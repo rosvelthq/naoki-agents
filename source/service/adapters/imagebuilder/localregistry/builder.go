@@ -29,7 +29,9 @@ import (
 
 // Modern Docker pushes write a multi-platform OCI index by default, so
 // registry rejects HEAD/GET on the index digest with
-//   "OCI index found, but accept header does not support OCI indexes"
+//
+//	"OCI index found, but accept header does not support OCI indexes"
+//
 // unless the Accept header advertises the index media types. We list both
 // the index and single-arch manifest media types so we cover whatever
 // `docker push` chose to write.

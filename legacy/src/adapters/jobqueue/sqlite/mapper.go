@@ -94,9 +94,9 @@ func fromJob(j *job.Job) jobRow {
 		}
 	}
 	r := jobRow{
-		ID:        j.ID,
-		IssueID:   j.IssueID,
-		ProjectID: j.ProjectID,
+		ID:              j.ID,
+		IssueID:         j.IssueID,
+		ProjectID:       j.ProjectID,
 		Status:          string(j.Status),
 		Phase:           string(j.Phase),
 		Priority:        j.Priority,

@@ -1,0 +1,117 @@
+# Modules
+
+The service is partitioned into 7 modules. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination. The partition is enforced at the directory level — use cases live under their module's directory; services sit alongside.
+
+## Why modules
+
+Without modules, every use case package is a peer of every other — the directory tree says nothing about which concepts relate. Modules group related use cases so the structure matches the domain model. They also carry the edge rules: what can call what, and what can join what.
+
+## Module table
+
+| Module | Table prefix | What it owns |
+|--------|-------------|--------------|
+| **Identity** | `idn_` | Accounts, sessions, OTP, JWT verification — "who am I", not tenant scoping |
+| **Organizations** | `org_` | Organization CRUD, membership, role matrix |
+| **Projects** | `prj_` | Projects, directives, envs, secrets, runtime env resolution, declared-requirements aggregation |
+| **Tickets** | `tkt_` | Trackers, tickets (append-only except tickets table itself), labels, relations, threads, messages, agents, evaluations — plus the full pipeline: evaluation, execution, decomposition, code review |
+| **VCS** | `vcs_` | Installations, OAuth identities, repositories, repo→project links, agent workspace steps (prepare/commit/push/cleanup), webhook handlers |
+| **Workspace** | `wsp_` | NAOKIFILE resolution + drafts, image builds + smoke, container bootstrap + shell steps, propose (LLM drafter) |
+| **Orchestrator** | `orc_` | Job queue — `orc_jobs` + `orc_job_logs` |
+
+AIGateway and Logging are cross-cutting — ports + adapters only, no tables, no module directory.
+
+## Edge rules
+
+These rules keep modules from collapsing into a distributed monolith.
+
+### 1. No cross-module SQL joins
+
+If module A needs data owned by module B, go through B's service or repository port. Never join across table prefixes.
+
+### 2. `usecase → service → port`
+
+A use case can call a service. A use case cannot call another use case directly. If two use cases need the same logic, extract it into a service.
+
+### 3. One migration per module
+
+Not one migration per table. When you add a table to Tickets, add it to the Tickets migration file. When you add a new module, create one migration for all its tables.
+
+### 4. Workers are adapters, not use cases
+
+Worker handlers live in `adapters/workers/{kind}/`. They call use cases — they never contain business logic. See [workers.md](./workers.md).
+
+### 5. FK targets are the shared identities
+
+Foreign keys may only reference: `idn_accounts`, `org_organizations`, `prj_projects`, `vcs_repositories`. These are the "shared identity" tables that span modules.
+
+## Directory shape
+
+```
+core/application/
+├── usecases/
+│   ├── identity/        finalize, login, register, sendotp, verifyotp
+│   ├── organizations/   list
+│   ├── projects/        create, get, list, delete, directives/*, envs/*, secrets/*, projecterrs
+│   ├── tickets/         create, get, list, update, delete, trackers/*, labels/*, relations/*,
+│   │                    threads/*, messages/*, evaluation/*, execution/*, decomposition/*, codereview/*
+│   ├── vcs/             installations/*, oauth/*, repositories/*, agentworkspace/*, webhooks/*
+│   ├── workspace/       build_image, smoke_image, persist_virtual_draft, evaluate_repo,
+│   │                    propose_naokifile, bootstrap, helpers, posix_shell_steps
+│   └── orchestrator/    enqueue, listbyticket
+└── services/
+    ├── projects/        RuntimeResolver + declared-requirements aggregation
+    ├── tickets/         Ticket lifecycle state machine (transition)
+    ├── workspace/       NAOKIFILE blob resolver + evaluation job enqueue
+    ├── auth/            Auth provider orchestration
+    ├── logging/         Logger group builders
+    └── orchestration/   Job dispatcher + claim loop
+```
+
+Full tree with every leaf package is in [use-cases.md](./use-cases.md).
+
+## Service vs use case
+
+Most things are use cases. A use case is a single operation triggered by a driving adapter (HTTP handler, webhook, worker). It has one caller, one `Execute` method, four files.
+
+A service exists when **two or more consumers** need the same logic and putting it in a use case would cause usecase→usecase coupling across module boundaries.
+
+Decision checklist:
+
+| Question | If yes |
+|----------|--------|
+| Does only one caller need this? | Use case |
+| Do multiple callers need it, and they're in the same module? | Use case (or consider a helper) |
+| Do multiple callers in **different modules** need it? | Service |
+| Is it coordination logic between modules? | Service |
+| Is it reusable domain logic (state machine, resolver, job enqueue)? | Service |
+
+The 5 service extractions from the modularization were driven by this checklist:
+
+- **`services/tickets`** — the transition state machine is called by ticket update AND by the evaluation pipeline (same module, but reusable domain logic)
+- **`services/workspace`** — the blob resolver is called by `evaluate_repo` AND by the worker handler directly; the eval trigger is called by `vcs/repositories/link` AND `vcs/webhooks/push` (cross-module)
+- **`services/projects`** — runtime env resolution is called by evaluation AND execution (cross-module)
+
+## Adding a new module
+
+1. Create the directory: `core/application/usecases/<name>/`
+2. Create one migration file for all the module's tables, using the module prefix
+3. Add use case packages under the module directory
+4. If multiple modules will call the same logic, add a service under `core/application/services/<name>/`
+5. Add repository ports in `core/ports/output/` and implementations in `adapters/repositories/`
+6. Wire adapters in `presentation/service/internal/bootstrap/bootstrap.go`
+
+## Adding to an existing module
+
+1. Add the use case package under the module's directory: `usecases/<module>/<verb>/`
+2. If the use case needs a new table, add it to the module's migration file — do not create a new migration file
+3. If the use case introduces logic that other modules will call, extract it into a service at the same time
+
+## Anti-patterns
+
+**Don't call a use case from another use case.** If you're importing one use case package from another, stop — extract a service.
+
+**Don't join across table prefixes in SQL.** If a query needs `tkt_*` data and `prj_*` data, make two queries or go through the service layer.
+
+**Don't create a service preemptively.** A service with one caller is just a use case with extra steps. Wait for the second caller.
+
+**Don't put worker logic in use cases.** Workers call use cases. If a worker contains an `if` that affects behavior, that `if` belongs in the use case — the worker should only translate "a job arrived" into "run this use case."

@@ -42,7 +42,7 @@ func TestFromExecutionAttempt(t *testing.T) {
 		purpose     ticket.Purpose
 		applyErr    error
 		pubErr      error
-		wantStatus  job.Status
+		wantStatus  job.LogStatus
 		wantNoteKey string
 	}{
 		{
@@ -50,19 +50,19 @@ func TestFromExecutionAttempt(t *testing.T) {
 			att:        succeeded,
 			outcomes:   succeededOutcomes,
 			purpose:    ticket.PurposeImplementation,
-			wantStatus: job.StatusSucceeded,
+			wantStatus: job.LogStatusSucceeded,
 		},
 		{
 			name:       "happy path investigation no diff",
 			att:        succeededNoDiff,
 			purpose:    ticket.PurposeInvestigation,
-			wantStatus: job.StatusSucceeded,
+			wantStatus: job.LogStatusSucceeded,
 		},
 		{
 			name:        "empty diff implementation → FAILED",
 			att:         succeededNoDiff,
 			purpose:     ticket.PurposeImplementation,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "no artifact",
 		},
 		{
@@ -71,7 +71,7 @@ func TestFromExecutionAttempt(t *testing.T) {
 			outcomes:    succeededOutcomes,
 			purpose:     ticket.PurposeImplementation,
 			applyErr:    bareErr,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "apply:",
 		},
 		{
@@ -80,7 +80,7 @@ func TestFromExecutionAttempt(t *testing.T) {
 			outcomes:    succeededOutcomes,
 			purpose:     ticket.PurposeImplementation,
 			pubErr:      provErr,
-			wantStatus:  job.StatusUnworkable,
+			wantStatus:  job.LogStatusUnworkable,
 			wantNoteKey: "provider",
 		},
 		{
@@ -89,21 +89,21 @@ func TestFromExecutionAttempt(t *testing.T) {
 			outcomes:    succeededOutcomes,
 			purpose:     ticket.PurposeImplementation,
 			pubErr:      bareErr,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "publish:",
 		},
 		{
 			name:        "gave_up → UNWORKABLE",
 			att:         gaveUp,
 			purpose:     ticket.PurposeImplementation,
-			wantStatus:  job.StatusUnworkable,
+			wantStatus:  job.LogStatusUnworkable,
 			wantNoteKey: "gave up",
 		},
 		{
 			name:        "failed attempt → FAILED",
 			att:         failed,
 			purpose:     ticket.PurposeImplementation,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "attempt",
 		},
 		{
@@ -111,7 +111,7 @@ func TestFromExecutionAttempt(t *testing.T) {
 			att:         gaveUp,
 			purpose:     ticket.PurposeImplementation,
 			applyErr:    bareErr,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "apply:",
 		},
 	}
@@ -137,26 +137,26 @@ func TestFromEvaluationErrors(t *testing.T) {
 		name        string
 		applyErr    error
 		pubErr      error
-		wantStatus  job.Status
+		wantStatus  job.LogStatus
 		wantNoteKey string
 	}{
-		{name: "all ok → SUCCEEDED", wantStatus: job.StatusSucceeded},
+		{name: "all ok → SUCCEEDED", wantStatus: job.LogStatusSucceeded},
 		{
 			name:        "apply error → FAILED",
 			applyErr:    bareErr,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "apply:",
 		},
 		{
 			name:        "provider publish error → UNWORKABLE",
 			pubErr:      provErr,
-			wantStatus:  job.StatusUnworkable,
+			wantStatus:  job.LogStatusUnworkable,
 			wantNoteKey: "provider",
 		},
 		{
 			name:        "bare publish error → FAILED",
 			pubErr:      bareErr,
-			wantStatus:  job.StatusFailed,
+			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "publish:",
 		},
 	}

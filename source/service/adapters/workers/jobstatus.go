@@ -10,7 +10,7 @@ import (
 )
 
 // FromExecutionAttempt maps a completed execution attempt onto a job
-// terminal status using the strict rules from the P1 plan:
+// log-level status using the strict rules from the P1 plan:
 //
 //   - SUCCEEDED  ⇔ Attempt.Status==Succeeded AND StoppedReason==Done
 //     AND (any outcome has diff/PR OR ticket is INVESTIGATION)
@@ -22,9 +22,9 @@ func FromExecutionAttempt(
 	outcomes []ticketexecution.WorkspaceOutcome,
 	purpose ticket.Purpose,
 	applyErr, pubErr error,
-) (job.Status, string) {
+) (job.LogStatus, string) {
 	if applyErr != nil {
-		return job.StatusFailed, fmt.Sprintf("apply: %v", applyErr)
+		return job.LogStatusFailed, fmt.Sprintf("apply: %v", applyErr)
 	}
 
 	// Agent gave up — external / non-controllable; do not auto-retry.
@@ -34,14 +34,14 @@ func FromExecutionAttempt(
 		if pubErr != nil {
 			note += fmt.Sprintf("; publish: %v", pubErr)
 		}
-		return job.StatusUnworkable, note
+		return job.LogStatusUnworkable, note
 	}
 
 	if pubErr != nil {
 		if output.IsProviderError(pubErr) {
-			return job.StatusUnworkable, fmt.Sprintf("publish: provider: %v", pubErr)
+			return job.LogStatusUnworkable, fmt.Sprintf("publish: provider: %v", pubErr)
 		}
-		return job.StatusFailed, fmt.Sprintf("publish: %v", pubErr)
+		return job.LogStatusFailed, fmt.Sprintf("publish: %v", pubErr)
 	}
 
 	if att.Status != ticketexecution.StatusSucceeded ||
@@ -50,7 +50,7 @@ func FromExecutionAttempt(
 		if att.StoppedReason == "" {
 			reason = string(att.Status)
 		}
-		return job.StatusFailed, fmt.Sprintf("attempt %s: %s", reason, att.Status)
+		return job.LogStatusFailed, fmt.Sprintf("attempt %s: %s", reason, att.Status)
 	}
 
 	// Succeeded+Done: require an artifact unless this is an investigation.
@@ -62,24 +62,24 @@ func FromExecutionAttempt(
 		}
 	}
 	if !hasArtifact && purpose != ticket.PurposeInvestigation {
-		return job.StatusFailed, "succeeded but produced no artifact"
+		return job.LogStatusFailed, "succeeded but produced no artifact"
 	}
 
-	return job.StatusSucceeded, ""
+	return job.LogStatusSucceeded, ""
 }
 
 // FromEvaluationErrors maps evaluation apply/publish errors onto a job
-// terminal status. The evaluation process step does not produce a
+// log-level status. The evaluation process step does not produce a
 // per-ticket attempt status; a Go-error-free process run is a success.
-func FromEvaluationErrors(applyErr, pubErr error) (job.Status, string) {
+func FromEvaluationErrors(applyErr, pubErr error) (job.LogStatus, string) {
 	if applyErr != nil {
-		return job.StatusFailed, fmt.Sprintf("apply: %v", applyErr)
+		return job.LogStatusFailed, fmt.Sprintf("apply: %v", applyErr)
 	}
 	if pubErr != nil {
 		if output.IsProviderError(pubErr) {
-			return job.StatusUnworkable, fmt.Sprintf("publish: provider: %v", pubErr)
+			return job.LogStatusUnworkable, fmt.Sprintf("publish: provider: %v", pubErr)
 		}
-		return job.StatusFailed, fmt.Sprintf("publish: %v", pubErr)
+		return job.LogStatusFailed, fmt.Sprintf("publish: %v", pubErr)
 	}
-	return job.StatusSucceeded, ""
+	return job.LogStatusSucceeded, ""
 }

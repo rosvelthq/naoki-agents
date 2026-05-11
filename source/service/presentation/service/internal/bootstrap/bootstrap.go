@@ -27,17 +27,13 @@ import (
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
-	naokifileattemptrepo "naokiagents/service/adapters/repositories/naokifileattemptrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
 	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
-	codereviewrepo "naokiagents/service/adapters/repositories/codereviewrepository/postgresql"
-	tdecomprepo "naokiagents/service/adapters/repositories/ticketdecompositionrepository/postgresql"
-	tevalrepo "naokiagents/service/adapters/repositories/ticketevaluationrepository/postgresql"
-	texecrepo "naokiagents/service/adapters/repositories/ticketexecutionrepository/postgresql"
+	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
@@ -51,40 +47,39 @@ import (
 	decompositionworker "naokiagents/service/adapters/workers/decomposition"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
-	jobredriver "naokiagents/service/adapters/workers/jobredriver"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
-	listorganizations "naokiagents/service/core/application/usecases/accounts/listorganizations"
-	loginaccount "naokiagents/service/core/application/usecases/accounts/login"
-	registeraccount "naokiagents/service/core/application/usecases/accounts/register"
-	sendotp "naokiagents/service/core/application/usecases/accounts/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/accounts/verifyotp"
-	cleanupworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/cleanup"
-	commitworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/commit"
-	prepareworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/prepare"
-	pushworkspace "naokiagents/service/core/application/usecases/integrations/github/agentworkspace/push"
-	completeinstall "naokiagents/service/core/application/usecases/integrations/github/completeinstall"
-	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
-	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/integrations/github/listinstallationrepositories"
-	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
-	listuserinstallations "naokiagents/service/core/application/usecases/integrations/github/listuserinstallations"
-	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
-	startuseroauth "naokiagents/service/core/application/usecases/integrations/github/startuseroauth"
-	installationevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/installationevent"
-	issuecommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/issuecommentevent"
-	pullrequestevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestevent"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewcommentevent"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pullrequestreviewevent"
-	pushevent "naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
-	"naokiagents/service/core/application/usecases/jobs/enqueue"
-	listbyticket "naokiagents/service/core/application/usecases/jobs/listbyticket"
-	redrivejob "naokiagents/service/core/application/usecases/jobs/redrive"
-	buildimage "naokiagents/service/core/application/usecases/naokifile/build_image"
-	resolverepofile "naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
-	smokerepoimage "naokiagents/service/core/application/usecases/naokifile/smoke_repo_image"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	cleanupworkspace "naokiagents/service/core/application/usecases/vcs/agentworkspace/cleanup"
+	commitworkspace "naokiagents/service/core/application/usecases/vcs/agentworkspace/commit"
+	prepareworkspace "naokiagents/service/core/application/usecases/vcs/agentworkspace/prepare"
+	pushworkspace "naokiagents/service/core/application/usecases/vcs/agentworkspace/push"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
+	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
+	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
+	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
+	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
+	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
+	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
+	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
+	buildimage "naokiagents/service/core/application/usecases/workspace/build_image"
+	resolverepofile "naokiagents/service/core/application/services/workspace"
+	smokerepoimage "naokiagents/service/core/application/usecases/workspace/smoke_image"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
-	declaredreqs "naokiagents/service/core/application/usecases/projects/declared_requirements"
+	orchestrationsvc "naokiagents/service/core/application/services/orchestration"
+	declaredreqs "naokiagents/service/core/application/services/projects"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
@@ -94,20 +89,18 @@ import (
 	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	resolveruntime "naokiagents/service/core/application/usecases/projects/resolve_runtime_env"
 	secretsdelete "naokiagents/service/core/application/usecases/projects/secrets/delete"
 	secretslist "naokiagents/service/core/application/usecases/projects/secrets/list"
 	secretsupsert "naokiagents/service/core/application/usecases/projects/secrets/upsert"
-	enqueueeval "naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
-	evaluaterepouc "naokiagents/service/core/application/usecases/repos/evaluate"
-	proposenaokifile "naokiagents/service/core/application/usecases/repos/propose_naokifile"
-	createticket "naokiagents/service/core/application/usecases/tickets/create"
-	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
-	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
-	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	evaluaterepouc "naokiagents/service/core/application/usecases/workspace/evaluate_repo"
+	proposenaokifile "naokiagents/service/core/application/usecases/workspace/propose_naokifile"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/codereview/publish"
+	createticket "naokiagents/service/core/application/usecases/tickets/create"
+	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
+	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
@@ -126,11 +119,11 @@ import (
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
 	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
 	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
-	transitionticket "naokiagents/service/core/application/usecases/tickets/transition"
+	transitionticket "naokiagents/service/core/application/services/tickets"
 	updateticket "naokiagents/service/core/application/usecases/tickets/update"
-	deletetracker "naokiagents/service/core/application/usecases/trackers/delete"
-	gettracker "naokiagents/service/core/application/usecases/trackers/get"
-	listtrackers "naokiagents/service/core/application/usecases/trackers/list"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
+	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
 	"naokiagents/service/core/application/workers"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
@@ -213,6 +206,10 @@ type Config struct {
 	// NAOKI_CODE_REVIEW_THRESHOLD.
 	CodeReviewThreshold int
 
+	// CodeReviewAutoMerge enables automatic squash-merge on APPROVE
+	// verdict. Default false. Sourced from NAOKI_CODE_REVIEW_AUTO_MERGE.
+	CodeReviewAutoMerge bool
+
 	// ExecutionMaxTokens caps cumulative summed Usage.TotalTokens across
 	// the agentic execution loop. Zero disables the cap
 	// (NAOKI_EXECUTION_MAX_TOKENS=0); empty env defaults to 10M tokens.
@@ -221,9 +218,7 @@ type Config struct {
 	// (NAOKI_EXECUTION_MAX_ITERATIONS, default 200).
 	ExecutionMaxIterations int
 
-	// JobRedriverEnabled turns on the scheduled auto-retry loop (P2 / option C).
 	// Default off in dev, on in prod (NAOKI_JOB_REDRIVER_ENABLED).
-	JobRedriverEnabled bool
 
 	// LogSink: comma-separated NAOKI_LOG_SINK — stdout|stderr (ANSI, JSON in msg), postgres|pg, cloudwatch (stub).
 	LogSink string
@@ -290,7 +285,7 @@ type Dependencies struct {
 	ListSecrets          *secretslist.UseCase
 	UpsertSecret         *secretsupsert.UseCase
 	DeleteSecret         *secretsdelete.UseCase
-	DeclaredRequirements *declaredreqs.UseCase
+	DeclaredRequirements declaredreqs.Service
 
 	// Tracker use cases
 	ListTrackers  *listtrackers.UseCase
@@ -303,7 +298,7 @@ type Dependencies struct {
 	ListTickets      *listtickets.UseCase
 	UpdateTicket     *updateticket.UseCase
 	DeleteTicket     *deleteticket.UseCase
-	TransitionTicket *transitionticket.UseCase
+	TransitionTicket transitionticket.Service
 
 	// Ticket sub-resource use cases
 	AddLabel       *addlabel.UseCase
@@ -365,9 +360,7 @@ type Dependencies struct {
 	// ListJobsByTicket backs the `GET /v1/jobs?ticket_id=...` read
 	// endpoint (plan 04 § Step 5). Nil when JobQueue is nil.
 	ListJobsByTicket *listbyticket.UseCase
-	// RedriveJob is the use case for manual job redrive. Non-nil whenever
 	// the job queue is available (independent of NAOKI_JOBS_ENABLED).
-	RedriveJob *redrivejob.UseCase
 	// WorkerPool drains the job queue. Registered handlers determine
 	// which kinds it serves. Non-nil only when NAOKI_JOBS_ENABLED is set
 	// and every prerequisite is satisfied. main() is responsible for
@@ -379,13 +372,7 @@ type Dependencies struct {
 	// same prerequisites.
 	Reaper *evaluationworker.Reaper
 
-	// ExecutionReaper flips stale RUNNING ticket_executions rows to
-	// Aborted. Non-nil when the EXECUTION worker is wired.
-	ExecutionReaper *executionworker.Reaper
-
-	// JobRedriver is the auto-retry loop (P2 / option C). Non-nil when
 	// NAOKI_JOB_REDRIVER_ENABLED is set and the job queue is available.
-	JobRedriver *jobredriver.Redriver
 }
 
 func LoadConfig() Config {
@@ -418,21 +405,21 @@ func LoadConfig() Config {
 		GitHubPushQueueSize:  githubPushQueueSizeFromEnv(),
 
 		JobsEnabled:        envBool("NAOKI_JOBS_ENABLED"),
-		JobRedriverEnabled: envBoolDefault("NAOKI_JOB_REDRIVER_ENABLED", true),
-		EvalModel:   envOr("NAOKI_EVAL_MODEL", "deepseek-v4-pro"),
-		EvalImage:   os.Getenv("NAOKI_EVAL_IMAGE"),
-		EvalWorkers: envInt("NAOKI_EVAL_WORKERS", 3),
+		EvalModel:          envOr("NAOKI_EVAL_MODEL", "deepseek-v4-pro"),
+		EvalImage:          os.Getenv("NAOKI_EVAL_IMAGE"),
+		EvalWorkers:        envInt("NAOKI_EVAL_WORKERS", 3),
 
 		DecompositionModel:   os.Getenv("NAOKI_DECOMPOSITION_MODEL"),
 		DecompositionWorkers: envInt("NAOKI_DECOMPOSITION_WORKERS", 1),
 
-		ExecutionWorkers:           envInt("NAOKI_EXECUTION_WORKERS", 1),
-ExecutionMaxTokens:         envExecutionMaxTokens(10_000_000),
-		ExecutionMaxIterations:     envInt("NAOKI_EXECUTION_MAX_ITERATIONS", 200),
+		ExecutionWorkers:       envInt("NAOKI_EXECUTION_WORKERS", 1),
+		ExecutionMaxTokens:     envExecutionMaxTokens(10_000_000),
+		ExecutionMaxIterations: envInt("NAOKI_EXECUTION_MAX_ITERATIONS", 200),
 
 		CodeReviewWorkers:   envInt("NAOKI_CODE_REVIEW_WORKERS", 2),
 		CodeReviewModel:     os.Getenv("NAOKI_CODE_REVIEW_MODEL"),
-		CodeReviewThreshold: envInt("NAOKI_CODE_REVIEW_THRESHOLD", 70),
+		CodeReviewThreshold:  envInt("NAOKI_CODE_REVIEW_THRESHOLD", 70),
+		CodeReviewAutoMerge:  envBool("NAOKI_CODE_REVIEW_AUTO_MERGE"),
 
 		LogSink:          os.Getenv("NAOKI_LOG_SINK"),
 		LogPgTable:       envOr("NAOKI_LOGGING_PG_TABLE", "__logs"),
@@ -600,7 +587,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	repoLinks := linkrepo.NewRepository(pg)
 	repoImageBuilds := repoimgrepo.NewRepository(pg)
 	virtualsNaokifiles := naokifilevirtualsrepo.NewRepository(pg)
-	naokifileAttempts := naokifileattemptrepo.NewRepository(pg)
+	tktEvents := tkteventrepo.NewRepository(pg)
 	projectEnvs := projectenvrepo.NewRepository(pg)
 	var projectSecrets output.ProjectSecretVault
 	if cfg.ProjectSecretsKey != "" {
@@ -622,8 +609,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// itself remains gated on NAOKI_JOBS_ENABLED + runtime prereqs below.
 	jobQueueAll := jobqueuepg.NewRepository(pg)
 	listJobsByTicketAll := listbyticket.NewUseCase(jobQueueAll)
-	redriveJobUC := redrivejob.NewUseCase(jobQueueAll, logger)
-	enqueueNaokifileEvalUC := enqueueeval.NewUseCase(jobQueueAll)
+	enqueueNaokifileEvalUC := orchestrationsvc.NewService(jobQueueAll)
 
 	// Auth use cases
 	register := registeraccount.NewUseCase(auth, txMgr, accounts, organizations)
@@ -652,12 +638,12 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		secretsUp  *secretsupsert.UseCase
 		secretsDel *secretsdelete.UseCase
 	)
-	var declaredReqsUC *declaredreqs.UseCase
+	var declaredReqsUC declaredreqs.Service
 	if projectSecrets != nil {
 		secretsLs = secretslist.NewUseCase(projects, projectSecrets)
 		secretsUp = secretsupsert.NewUseCase(projects, projectSecrets)
 		secretsDel = secretsdelete.NewUseCase(projects, projectSecrets)
-		declaredReqsUC = declaredreqs.NewUseCase(projects, repoLinks, virtualsNaokifiles, naokifileParser, projectEnvs, projectSecrets)
+		declaredReqsUC = declaredreqs.NewService(projects, repoLinks, virtualsNaokifiles, naokifileParser, projectEnvs, projectSecrets)
 	}
 
 	// Tracker use cases
@@ -673,7 +659,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	delT := deleteticket.NewUseCase(trackers, tickets)
 	// transT is constructed below, after the jobs block, so it can capture
 	// the enqueue use case when NAOKI_JOBS_ENABLED is on.
-	var transT *transitionticket.UseCase
+	var transT transitionticket.Service
 
 	// Ticket sub-resource use cases
 	al := addlabel.NewUseCase(trackers, tickets)
@@ -797,7 +783,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// it has no container-runtime requirement.
 	if vcsRegistry != nil {
 		blobReader := ghblobreader.NewReader(vcsRegistry)
-		resolveUC := resolverepofile.NewUseCase(repos, blobReader, virtualsNaokifiles)
+		resolveUC := resolverepofile.NewService(repos, blobReader, virtualsNaokifiles)
 		buildImageUC := buildimage.NewUseCase(imageBuilder, logger)
 		evaluateRepoUC := evaluaterepouc.NewUseCase(resolveUC, naokifileParser, buildImageUC, logger)
 		proposeUC := proposenaokifile.NewUseCase(repos, vcsRegistry, llm, naokifileParser, cfg.EvalModel, logger)
@@ -828,7 +814,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 						"WORKFLOWS.RUNTIME.SECRETS will be recorded as awaiting_configuration "+
 						"and skipped; declarations without secrets smoke normally.")
 			}
-			resolveRuntimeUC := resolveruntime.NewUseCase(projectSecrets)
+			resolveRuntimeUC := declaredreqs.NewService(projects, repoLinks, virtualsNaokifiles, naokifileParser, projectEnvs, projectSecrets)
 			smokeImageUC := smokerepoimage.NewUseCase(imageSmoker, repoImageBuilds, nil)
 			smokeOrch = smokeorch.New(
 				repos, repoLinks, vcsRegistry,
@@ -856,7 +842,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 				naokifileevalworker.Config{},
 			)
 		}
-		evalHandler.WithAttempts(naokifileAttempts).WithLogger(logger)
+		evalHandler.WithLogger(logger)
 		// Wire the container-based agent loop when both a runtime and an LLM
 		// agent are available. The agent explores the cloned repo with tools
 		// (naokifile_write, naokifile_edit, done) instead of the single-shot
@@ -886,13 +872,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	var (
 		enqueueEvalUC *enqueue.UseCase
 		reaperW       *evaluationworker.Reaper
-		execReaper    *executionworker.Reaper
-		jobRedriver   *jobredriver.Redriver
 	)
 
-	if cfg.JobRedriverEnabled {
-		jobRedriver = jobredriver.New(jobQueueAll, redriveJobUC, jobredriver.Config{}, logger)
-	}
 	if cfg.JobsEnabled {
 		reasons := missingJobPrereqs(cfg, containerRuntime, vcsRegistry)
 		if len(reasons) > 0 {
@@ -913,10 +894,9 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 				},
 			)
 			publishUC := publishevaluation.NewUseCase(tickets)
-			ticketEvals := tevalrepo.NewRepository(pg)
-			applyUC := applyevaluation.NewUseCase(tickets, ticketEvals, jobQueue, applyevaluation.Config{})
+			applyUC := applyevaluation.NewUseCase(tickets, tktEvents, jobQueue, applyevaluation.Config{})
 
-			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC).WithLogger(logger), cfg.EvalWorkers)
+			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC, tickets, trackers, repoLinks, repoImageBuilds).WithLogger(logger), cfg.EvalWorkers)
 			reaperW = evaluationworker.NewReaper(containerRuntime, evaluationworker.ReaperConfig{}, nil)
 
 			// DECOMPOSITION worker (Phase DD). Reuses the LLM client +
@@ -929,12 +909,12 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 				decompModel = cfg.EvalModel
 			}
 			decompProcUC := processdecomposition.NewUseCase(
-				llm, tickets, ticketEvals,
+				llm, tickets,
 				processdecomposition.Config{Model: decompModel},
 			)
 			decompApplyUC := applydecomposition.NewUseCase(
 				tickets, trackers, repoLinks,
-				tdecomprepo.NewRepository(pg), jobQueue,
+				tktEvents, jobQueue,
 				applydecomposition.Config{},
 			)
 			pool.Register(
@@ -965,10 +945,9 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 					"NAOKI_DEEPSEEK_API_KEY unset — EXECUTION worker disabled (LLMAgent required)")
 			}
 			if llmAgent != nil {
-				ticketExecs := texecrepo.NewRepository(pg)
 				blobReader := ghblobreader.NewReader(vcsRegistry)
-				resolveNFUC := resolverepofile.NewUseCase(repos, blobReader, virtualsNaokifiles)
-				resolveRTUC := resolveruntime.NewUseCase(projectSecrets)
+				resolveNFUC := resolverepofile.NewService(repos, blobReader, virtualsNaokifiles)
+				resolveRTUC := declaredreqs.NewService(projects, repoLinks, virtualsNaokifiles, naokifileParser, projectEnvs, projectSecrets)
 
 				execModel := cfg.EvalModel
 				if v := strings.TrimSpace(os.Getenv("NAOKI_EXECUTION_MODEL")); v != "" {
@@ -993,21 +972,19 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 					naokifileParser,
 					resolveRTUC,
 					projectEnvs,
-					ticketExecs,
 					loop,
 					processexecution.Config{
 						ImageRefHost: imgRefHost,
 						ImageRefRepo: imgRefRepo,
 					},
 				)
-				applyExecUC := applyexecution.NewUseCase(tickets, ticketExecs)
-				publishExecUC := publishexecution.NewUseCase(tickets, ticketExecs, vcsRegistry, jobQueue)
+				applyExecUC := applyexecution.NewUseCase(tickets, tktEvents)
+				publishExecUC := publishexecution.NewUseCase(tickets, vcsRegistry, jobQueue)
 
 				pool.Register(
 					executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger),
 					cfg.ExecutionWorkers,
 				)
-				execReaper = executionworker.NewReaper(ticketExecs, executionworker.ReaperConfig{}, nil)
 
 				// CODE_REVIEW worker. Requires LLMClient and VCS registry —
 				// both are available here (LLM is the single-turn variant,
@@ -1017,7 +994,6 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 					if crModel == "" {
 						crModel = cfg.EvalModel
 					}
-					codeReviews := codereviewrepo.NewRepository(pg)
 					procCRUC := processcodereview.NewUseCase(
 						vcsRegistry, tickets, llm,
 						processcodereview.Config{
@@ -1025,8 +1001,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 							Threshold: cfg.CodeReviewThreshold,
 						},
 					)
-					applyCRUC := applycodereview.NewUseCase(tickets, codeReviews, jobQueue)
-					publishCRUC := publishcodereview.NewUseCase(tickets, vcsRegistry)
+					applyCRUC := applycodereview.NewUseCase(tickets, tktEvents, jobQueue)
+					publishCRUC := publishcodereview.NewUseCase(tickets, vcsRegistry, cfg.CodeReviewAutoMerge)
 					pool.Register(
 						codereviewworker.New(procCRUC, applyCRUC, publishCRUC).WithLogger(logger),
 						cfg.CodeReviewWorkers,
@@ -1040,7 +1016,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// the enqueue use case + TxManager when jobs are enabled. When jobs
 	// are disabled, enqueueEvalUC is nil and the transition runs
 	// non-transactionally with no enqueue hook (the original behavior).
-	transT = transitionticket.NewUseCase(trackers, tickets, txMgr, enqueueEvalUC)
+	transT = transitionticket.NewService(trackers, tickets, txMgr, enqueueEvalUC)
 
 	// Plan 07 — GitHub OAuth (user). Separate secrets and client creds from
 	// the App install flow; if any required env var is missing the whole
@@ -1146,11 +1122,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		DispatchGitHubPush:              dispatchGitHubPush,
 		JobQueue:                        jobQueue,
 		ListJobsByTicket:                listJobsByTicket,
-		RedriveJob:                      redriveJobUC,
 		WorkerPool:                      pool,
 		Reaper:                          reaperW,
-		ExecutionReaper:                 execReaper,
-		JobRedriver:                     jobRedriver,
 	}, nil
 }
 

@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	gettracker "naokiagents/service/core/application/usecases/trackers/get"
+	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 )
 
 func (h *Handler) GetTracker(w http.ResponseWriter, r *http.Request) {

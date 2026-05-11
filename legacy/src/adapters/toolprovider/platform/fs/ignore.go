@@ -10,21 +10,21 @@ import (
 
 // defaultSkipDirs are directories always excluded from walks.
 var defaultSkipDirs = map[string]bool{
-	".git":        true,
-	".worktrees":  true,
+	".git":         true,
+	".worktrees":   true,
 	"node_modules": true,
-	"vendor":      true,
-	".venv":       true,
-	"__pycache__": true,
-	".next":       true,
-	".terraform":  true,
+	"vendor":       true,
+	".venv":        true,
+	"__pycache__":  true,
+	".next":        true,
+	".terraform":   true,
 }
 
 type ignoreRule struct {
 	pattern  string
 	negated  bool
 	dirOnly  bool
-	hasSlash bool // pattern contains "/" → match against full relPath
+	hasSlash bool   // pattern contains "/" → match against full relPath
 	basePath string // directory the .gitignore lives in (relative to root)
 }
 

@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	startinstall "naokiagents/service/core/application/usecases/integrations/github/startinstall"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
 )
 
 // StartGitHubInstall produces a signed `state` and returns the GitHub App

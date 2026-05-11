@@ -8,7 +8,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	completeuseroauth "naokiagents/service/core/application/usecases/integrations/github/completeuseroauth"
+	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
 )
 
 // CompleteGitHubUserOAuth finishes the OAuth handshake. GitHub redirects the

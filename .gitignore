@@ -14,6 +14,8 @@ externals
 src/presentation/naoki/naoki
 source/service/presentation/service/service
 src/presentation/api/api
+scripts/check-secrets/check-secrets
+scripts/service/*/service-*
 
 # Private Key files
 *.pem

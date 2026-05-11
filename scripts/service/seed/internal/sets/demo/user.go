@@ -33,8 +33,8 @@ func seedUser(ctx context.Context, deps *wiring.Deps) (string, error) {
 	// initial schema). Upsert to cover the case where a previous seed run
 	// created the Supabase user but crashed before inserting the accounts row.
 	_, err = deps.DB.ExecContext(ctx,
-		`INSERT INTO accounts (id, name, created_at, updated_at)
-		 VALUES ($1, $2, now(), now())
+		`INSERT INTO idn_accounts (id, rid, name, created_at, updated_at)
+		 VALUES ($1, $1, $2, now(), now())
 		 ON CONFLICT (id) DO NOTHING`,
 		user.ID, DemoEmail,
 	)
@@ -46,7 +46,7 @@ func seedUser(ctx context.Context, deps *wiring.Deps) (string, error) {
 	// ON CONFLICT hid a constraint error on a different unique index.
 	var exists bool
 	if err := deps.DB.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM accounts WHERE id = $1)`, user.ID,
+		`SELECT EXISTS(SELECT 1 FROM idn_accounts WHERE id = $1)`, user.ID,
 	).Scan(&exists); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("verify account: %w", err)
 	}

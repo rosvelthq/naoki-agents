@@ -12,7 +12,7 @@ import (
 func (r *Repository) AddRelation(ctx context.Context, rel ticket.Relation) (string, error) {
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO ticket_relations (from_ticket_id, to_ticket_id, type, created_at)
+		`INSERT INTO tkt_relations (from_ticket_id, to_ticket_id, type, created_at)
 		 VALUES ($1, $2, $3, now())
 		 RETURNING id`,
 		rel.FromTicketID, rel.ToTicketID, string(rel.Type),
@@ -30,7 +30,7 @@ func (r *Repository) LinkChildren(ctx context.Context, parentID string, childIDs
 		return nil
 	}
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`INSERT INTO ticket_relations (from_ticket_id, to_ticket_id, type, created_at)
+		`INSERT INTO tkt_relations (from_ticket_id, to_ticket_id, type, created_at)
 		 SELECT child_id::uuid, $1::uuid, 'CHILD_OF', now()
 		 FROM unnest($2::uuid[]) AS child_id`,
 		parentID, pq.Array(childIDs),
@@ -42,7 +42,7 @@ func (r *Repository) LinkChildren(ctx context.Context, parentID string, childIDs
 }
 
 func (r *Repository) RemoveRelation(ctx context.Context, id string) error {
-	res, err := r.pg.Conn(ctx).ExecContext(ctx, `DELETE FROM ticket_relations WHERE id = $1`, id)
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `DELETE FROM tkt_relations WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("delete relation: %w", err)
 	}
@@ -59,7 +59,7 @@ func (r *Repository) RemoveRelation(ctx context.Context, id string) error {
 func (r *Repository) ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, from_ticket_id, to_ticket_id, type, created_at, count(*) OVER() AS total
-		 FROM ticket_relations
+		 FROM tkt_relations
 		 WHERE from_ticket_id = $1 OR to_ticket_id = $1
 		 ORDER BY created_at ASC, id
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,
@@ -85,7 +85,7 @@ func (r *Repository) ListRelations(ctx context.Context, ticketID string, offset,
 func (r *Repository) ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error) {
 	return r.listRelationsByQuery(ctx,
 		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
-		 FROM ticket_relations
+		 FROM tkt_relations
 		 WHERE type = 'CHILD_OF' AND to_ticket_id = $1
 		 ORDER BY created_at ASC`,
 		parentID,
@@ -95,7 +95,7 @@ func (r *Repository) ListChildren(ctx context.Context, parentID string) ([]ticke
 func (r *Repository) ListBlockers(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
 	return r.listRelationsByQuery(ctx,
 		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
-		 FROM ticket_relations
+		 FROM tkt_relations
 		 WHERE type = 'BLOCKED_BY' AND from_ticket_id = $1
 		 ORDER BY created_at ASC`,
 		ticketID,
@@ -105,7 +105,7 @@ func (r *Repository) ListBlockers(ctx context.Context, ticketID string) ([]ticke
 func (r *Repository) ListBlockedBy(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
 	return r.listRelationsByQuery(ctx,
 		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
-		 FROM ticket_relations
+		 FROM tkt_relations
 		 WHERE type = 'BLOCKED_BY' AND to_ticket_id = $1
 		 ORDER BY created_at ASC`,
 		ticketID,

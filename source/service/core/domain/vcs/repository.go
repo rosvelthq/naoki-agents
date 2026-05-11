@@ -22,9 +22,9 @@ type Repository struct {
 	// numeric installations.id, as string). Hydrated via JOIN; consumed by
 	// the VCSProviderRegistry which keys on the provider id, not our UUID.
 	InstallationRID string
-	RepositoryRID  int64
-	FullName       string
-	DefaultBranch  string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	RepositoryRID   int64
+	FullName        string
+	DefaultBranch   string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }

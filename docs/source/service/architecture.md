@@ -78,11 +78,12 @@ The composition root. Reads environment/config, instantiates all adapters, wires
 ## Adding a new feature
 
 1. **Domain first**: add or extend entities/value objects in `core/domain/` if new concepts are needed.
-2. **Port**: add the output interface to `core/ports/output/` if the feature needs a new external dependency.
-3. **Use case**: add a new package in `core/application/usecases/<domain>/<verb>/` with `command.go`, `response.go`, `use_case.go`, `use_case_test.go`. `Execute` must return `(*Response, error)` — use an empty `Response{}` struct if there's no payload.
-4. **Adapter**: implement the port in `adapters/`. Add the repository method, external API call, etc.
-5. **HTTP handler**: add a handler in `adapters/httpapi/platform/handlers/`, register the route in `routes.go`.
-6. **Wire**: inject the new adapter in `presentation/service/internal/bootstrap/bootstrap.go`.
+2. **Module**: place the use case under the correct module directory (`usecases/<module>/<verb>/`). If you're adding a new module, see [modules.md](./modules.md) for the full checklist (migration, prefix, edge rules).
+3. **Port**: add the output interface to `core/ports/output/` if the feature needs a new external dependency.
+4. **Use case**: add a new package in `core/application/usecases/<module>/<verb>/` with `command.go`, `response.go`, `use_case.go`, `use_case_test.go`. `Execute` must return `(*Response, error)` — use an empty `Response{}` struct if there's no payload. If the logic is needed by multiple modules, extract it into a service under `core/application/services/` instead.
+5. **Adapter**: implement the port in `adapters/`. Add the repository method, external API call, etc.
+6. **HTTP handler**: add a handler in `adapters/httpapi/platform/handlers/`, register the route in `routes.go`.
+7. **Wire**: inject the new adapter in `presentation/service/internal/bootstrap/bootstrap.go`.
 
 Keep each step minimal — do not let HTTP details leak into use cases, or business logic leak into handlers.
 

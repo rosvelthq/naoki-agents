@@ -34,7 +34,7 @@ Inside a **single transaction** via `TxManager`:
 The whole thing commits or rolls back together.
 
 ### 3. Enqueue use case
-`core/application/usecases/jobs/enqueue/use_case.go`
+`core/application/usecases/orchestrator/enqueue/use_case.go`
 
 1. Loads the ticket's project.
 2. Checks "workable for Naoki":

@@ -15,7 +15,7 @@ import (
 // against the same DB is safe.
 func ensureFullstackAgent(ctx context.Context, deps *wiring.Deps) error {
 	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO agents (id, name, description, created_at, updated_at)
+		`INSERT INTO tkt_agents (id, name, description, created_at, updated_at)
 		 VALUES ($1, $2, $3, now(), now())
 		 ON CONFLICT (id) DO NOTHING`,
 		FullstackAgentID, FullstackAgentName,
@@ -124,7 +124,7 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 // the token server-side if it has actually rotated.
 func ensureUserIdentity(ctx context.Context, deps *wiring.Deps, accountID string) error {
 	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO vcs_user_identities
+		`INSERT INTO vcs_identities
 		    (account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at)
 		 VALUES ($1, 'GITHUB', $2, $3, $4, $5, NULL, now(), now())
 		 ON CONFLICT (account_id, provider) DO UPDATE SET
@@ -206,7 +206,7 @@ func ensureRepoLink(ctx context.Context, deps *wiring.Deps, projectID, installat
 		return fmt.Errorf("upsert vcs_repositories: %w", err)
 	}
 	_, err = deps.DB.ExecContext(ctx,
-		`INSERT INTO vcs_repository_links
+		`INSERT INTO vcs_links
 		    (project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, now(), now())
 		 ON CONFLICT (project_id, repository_id) DO UPDATE SET
@@ -232,8 +232,8 @@ func ensureAccount(ctx context.Context, deps *wiring.Deps, email string) (string
 		}
 	}
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO accounts (id, name, created_at, updated_at)
-		 VALUES ($1, $2, now(), now())
+		`INSERT INTO idn_accounts (id, rid, name, created_at, updated_at)
+		 VALUES ($1, $1, $2, now(), now())
 		 ON CONFLICT (id) DO NOTHING`,
 		user.ID, email,
 	); err != nil {
@@ -245,20 +245,20 @@ func ensureAccount(ctx context.Context, deps *wiring.Deps, email string) (string
 func ensureOrganization(ctx context.Context, deps *wiring.Deps, name, adminID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM organizations WHERE name = $1 LIMIT 1`, name,
+		`SELECT id FROM org_organizations WHERE name = $1 LIMIT 1`, name,
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = deps.DB.QueryRowContext(ctx,
-			`INSERT INTO organizations (name, administrator_account_id, created_at, updated_at)
-			 VALUES ($1, $2, now(), now())
-			 RETURNING id`, name, adminID,
+			`INSERT INTO org_organizations (name, namespace, creator_account_id, created_at, updated_at)
+			 VALUES ($1, $2, $3, now(), now())
+			 RETURNING id`, name, "workbench-"+adminID, adminID,
 		).Scan(&id)
 	}
 	if err != nil {
 		return "", fmt.Errorf("organization %s: %w", name, err)
 	}
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO account_organizations (account_id, organization_id, created_at)
+		`INSERT INTO org_members (account_id, organization_id, created_at)
 		 VALUES ($1, $2, now())
 		 ON CONFLICT (account_id, organization_id) DO NOTHING`,
 		adminID, id,
@@ -272,7 +272,7 @@ func ensureOrganization(ctx context.Context, deps *wiring.Deps, name, adminID st
 func ensureProject(ctx context.Context, deps *wiring.Deps, name, orgID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM projects WHERE name = $1`, name,
+		`SELECT id FROM prj_projects WHERE name = $1`, name,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -281,8 +281,8 @@ func ensureProject(ctx context.Context, deps *wiring.Deps, name, orgID string) (
 		return "", fmt.Errorf("select project: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO projects (name, organization_id, created_at, updated_at)
-		 VALUES ($1, $2, now(), now())
+		`INSERT INTO prj_projects (name, description, organization_id, created_at, updated_at)
+		 VALUES ($1, '', $2, now(), now())
 		 RETURNING id`, name, orgID,
 	).Scan(&id)
 	if err != nil {
@@ -296,7 +296,7 @@ func ensureProject(ctx context.Context, deps *wiring.Deps, name, orgID string) (
 func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, projectID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM ticket_trackers WHERE project_id = $1 AND alias = $2`,
+		`SELECT id FROM tkt_trackers WHERE project_id = $1 AND alias = $2`,
 		projectID, alias,
 	).Scan(&id)
 	if err == nil {
@@ -306,7 +306,7 @@ func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, projectI
 		return "", fmt.Errorf("select tracker: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO ticket_trackers (project_id, name, alias, integration, created_at, updated_at)
+		`INSERT INTO tkt_trackers (project_id, name, alias, integration, created_at, updated_at)
 		 VALUES ($1, $2, $3, 'INTERNAL', now(), now())
 		 RETURNING id`, projectID, name, alias,
 	).Scan(&id)
@@ -356,13 +356,13 @@ func slugify(s string) string {
 func ensureTicket(ctx context.Context, deps *wiring.Deps, trackerID, creatorID string, t Ticket) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM tickets WHERE ticket_tracker_id = $1 AND name = $2 LIMIT 1`,
+		`SELECT id FROM tkt_tickets WHERE ticket_tracker_id = $1 AND name = $2 LIMIT 1`,
 		trackerID, t.Name,
 	).Scan(&id)
 	switch {
 	case err == nil:
 		_, err := deps.DB.ExecContext(ctx,
-			`UPDATE tickets
+			`UPDATE tkt_tickets
 			 SET status = $2, substatus = $3, description = $4, priority = $5,
 			     assigned_agent_id = $6, complexity = $7, confidence = $8,
 			     updated_at = now()
@@ -379,7 +379,7 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, trackerID, creatorID s
 		return "", fmt.Errorf("select ticket: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO tickets (
+		`INSERT INTO tkt_tickets (
 		    ticket_tracker_id, status, substatus, name, description, priority,
 		    creator_account_id, assigned_agent_id, complexity, confidence,
 		    created_at, updated_at
@@ -397,7 +397,7 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, trackerID, creatorID s
 
 func ensureLabel(ctx context.Context, deps *wiring.Deps, ticketID, label string) error {
 	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO ticket_labels (ticket_id, label, created_at)
+		`INSERT INTO tkt_labels (ticket_id, label, created_at)
 		 VALUES ($1, $2, now())
 		 ON CONFLICT (ticket_id, label) DO NOTHING`,
 		ticketID, label,
@@ -410,7 +410,7 @@ func ensureLabel(ctx context.Context, deps *wiring.Deps, ticketID, label string)
 func ensureRelation(ctx context.Context, deps *wiring.Deps, fromID, toID, relType string) error {
 	var existing string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM ticket_relations
+		`SELECT id FROM tkt_relations
 		 WHERE from_ticket_id = $1 AND to_ticket_id = $2 AND type = $3
 		 LIMIT 1`,
 		fromID, toID, relType,
@@ -422,7 +422,7 @@ func ensureRelation(ctx context.Context, deps *wiring.Deps, fromID, toID, relTyp
 		return fmt.Errorf("select relation: %w", err)
 	}
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO ticket_relations (from_ticket_id, to_ticket_id, type, created_at)
+		`INSERT INTO tkt_relations (from_ticket_id, to_ticket_id, type, created_at)
 		 VALUES ($1, $2, $3, now())`,
 		fromID, toID, relType,
 	); err != nil {
@@ -437,13 +437,13 @@ func ensureRelation(ctx context.Context, deps *wiring.Deps, fromID, toID, relTyp
 func ensureDirective(ctx context.Context, deps *wiring.Deps, projectID string, d Directive) error {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM directives WHERE project_id = $1 AND name = $2`,
+		`SELECT id FROM wsp_directives WHERE project_id = $1 AND name = $2`,
 		projectID, d.Name,
 	).Scan(&id)
 	switch {
 	case err == nil:
 		_, err := deps.DB.ExecContext(ctx,
-			`UPDATE directives
+			`UPDATE wsp_directives
 			 SET kind = $2, description = $3, apply_rules = $4::jsonb, content = $5, updated_at = now()
 			 WHERE id = $1`,
 			id, d.Kind, d.Description, d.ApplyRulesJSON, d.Content,
@@ -454,7 +454,7 @@ func ensureDirective(ctx context.Context, deps *wiring.Deps, projectID string, d
 		return fmt.Errorf("select directive: %w", err)
 	}
 	_, err = deps.DB.ExecContext(ctx,
-		`INSERT INTO directives (project_id, kind, name, description, apply_rules, content, created_at, updated_at)
+		`INSERT INTO wsp_directives (project_id, kind, name, description, apply_rules, content, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5::jsonb, $6, now(), now())`,
 		projectID, d.Kind, d.Name, d.Description, d.ApplyRulesJSON, d.Content,
 	)
@@ -472,7 +472,7 @@ func pruneRepoLinks(ctx context.Context, deps *wiring.Deps, projectID, installat
 		rids = append(rids, r.RepositoryRID)
 	}
 	_, err := deps.DB.ExecContext(ctx,
-		`DELETE FROM vcs_repository_links l
+		`DELETE FROM vcs_links l
 		 USING vcs_repositories r
 		 WHERE l.repository_id = r.id
 		   AND l.project_id = $1

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log"
 
-	"naokiagents/service/core/application/usecases/integrations/github/webhooks/pushevent"
+	"naokiagents/service/core/application/usecases/vcs/webhooks/push"
 	"naokiagents/service/core/ports/output"
 )
 

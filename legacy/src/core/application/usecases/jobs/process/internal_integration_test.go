@@ -116,12 +116,12 @@ func TestProcessIssueInternalTransitionsToInProgress(t *testing.T) {
 
 	now := time.Now().UTC()
 	repo.Create(context.Background(), issue.Issue{
-		ID:         "internal-1",
-		ProjectID:  "proj-1",
-		Title:      "Test issue",
-		Status:     issue.StatusTodo,
-		CreatedAt:  now,
-		UpdatedAt:  now,
+		ID:        "internal-1",
+		ProjectID: "proj-1",
+		Title:     "Test issue",
+		Status:    issue.StatusTodo,
+		CreatedAt: now,
+		UpdatedAt: now,
 	})
 
 	j := job.NewFromInternalIssue("job-1", "internal-1", "proj-1", 100)

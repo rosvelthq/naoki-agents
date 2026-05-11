@@ -15,7 +15,7 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	}
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO ticket_thread_messages (ticket_thread_id, account_id, author, message, created_at)
+		`INSERT INTO tkt_messages (ticket_thread_id, account_id, author, message, created_at)
 		 VALUES ($1, $2, $3, $4, now()) RETURNING id`,
 		m.ThreadID, account, string(m.Author), m.Message,
 	).Scan(&id)
@@ -28,7 +28,7 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, ticket_thread_id, account_id, author, message, created_at, count(*) OVER() AS total
-		 FROM ticket_thread_messages
+		 FROM tkt_messages
 		 WHERE ticket_thread_id = $1
 		 ORDER BY created_at ASC, id
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,

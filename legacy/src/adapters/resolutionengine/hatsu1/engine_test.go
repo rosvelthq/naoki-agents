@@ -22,8 +22,8 @@ func (m *mockLogger) Debug(msg string, fields ...ports.Field) {}
 func (m *mockLogger) Info(msg string, fields ...ports.Field)  {}
 func (m *mockLogger) Warn(msg string, fields ...ports.Field)  {}
 func (m *mockLogger) Error(msg string, fields ...ports.Field) {}
-func (m *mockLogger) WithJob(jobID string) output.Logger       { return m }
-func (m *mockLogger) WithPhase(phase job.Phase) output.Logger  { return m }
+func (m *mockLogger) WithJob(jobID string) output.Logger      { return m }
+func (m *mockLogger) WithPhase(phase job.Phase) output.Logger { return m }
 
 // --- Mock LLM Client ---
 

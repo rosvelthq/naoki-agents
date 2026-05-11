@@ -9,7 +9,7 @@ func (r *Repository) IsMember(ctx context.Context, accountID, organizationID str
 	var exists bool
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT EXISTS(
-			SELECT 1 FROM account_organizations
+			SELECT 1 FROM org_members
 			WHERE account_id = $1 AND organization_id = $2
 		)`,
 		accountID, organizationID,

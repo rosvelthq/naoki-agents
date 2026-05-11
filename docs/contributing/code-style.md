@@ -33,7 +33,7 @@ Tests usually don't need comments — table names, subtest names, and helper nam
 
 ## Naming
 
-- Use cases live under `core/application/usecases/<domain>/<verb>/`. The domain is the concept being acted on (`tickets/evaluation/`, `repos/evaluate/`), not the delivery channel (`jobs/...` is wrong if the domain is "evaluating a ticket").
+- Use cases live under `core/application/usecases/<domain>/<verb>/`. The domain is the concept being acted on (`tickets/evaluation/`, `workspace/evaluate_repo/`), not the delivery channel (`orchestrator/...` is wrong if the domain is "evaluating a ticket").
 - Each use case package has exactly: `command.go`, `response.go`, `use_case.go`, `use_case_test.go`. The struct is `UseCase`. The constructor is `NewUseCase`. The method is `Execute(ctx, cmd) (*Response, error)` or `(Response, error)` consistently within the package.
 - Empty `Response` is `type Response struct{}`. Don't replace it with a bare `error` return — the call shape stays uniform across the codebase.
 

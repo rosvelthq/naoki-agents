@@ -17,14 +17,15 @@ import (
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
 )
 
 // UseCase orchestrates the apply step for a CODE_REVIEW job.
 type UseCase struct {
-	tickets      output.TicketRepository
-	codeReviews  output.CodeReviewRepository
-	queue        output.JobQueue
+	tickets output.TicketRepository
+	events  output.TicketEventRepository
+	queue   output.JobQueue
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -32,10 +33,10 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 // NewUseCase constructs the use case. All ports are required.
 func NewUseCase(
 	tickets output.TicketRepository,
-	codeReviews output.CodeReviewRepository,
+	events output.TicketEventRepository,
 	queue output.JobQueue,
 ) *UseCase {
-	return &UseCase{tickets: tickets, codeReviews: codeReviews, queue: queue}
+	return &UseCase{tickets: tickets, events: events, queue: queue}
 }
 
 // Command carries the job-level inputs for the apply step.
@@ -65,8 +66,8 @@ type Response struct {
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
 
-	// 1. Audit row.
-	reviewID, err := u.codeReviews.Create(ctx, codereview.Review{
+	// 1. Audit row → tkt_events Kind=PREVIEW.
+	review := codereview.Review{
 		TicketID:  cmd.Result.TicketID,
 		AttemptID: cmd.Result.AttemptID,
 		JobID:     cmd.JobID,
@@ -74,9 +75,23 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Score:     cmd.Result.Score,
 		Summary:   cmd.Result.Output.Summary,
 		Findings:  cmd.Result.Output.Findings,
+	}
+	payload, err := json.Marshal(review)
+	if err != nil {
+		return resp, fmt.Errorf("marshal code_review payload: %w", err)
+	}
+	status := ticketevent.StatusSucceeded
+	if cmd.Result.Verdict == codereview.VerdictReject {
+		status = ticketevent.StatusFailed
+	}
+	reviewID, err := u.events.Append(ctx, ticketevent.Event{
+		TicketID: cmd.Result.TicketID,
+		Kind:     ticketevent.KindPreviewBooted,
+		Status:   status,
+		Payload:  payload,
 	})
 	if err != nil {
-		return resp, fmt.Errorf("create code_review: %w", err)
+		return resp, fmt.Errorf("append code_review event: %w", err)
 	}
 	resp.ReviewID = reviewID
 

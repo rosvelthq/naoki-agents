@@ -10,7 +10,10 @@ func TestNew_Valid(t *testing.T) {
 	if j.Status != StatusQueued {
 		t.Fatalf("new job should start QUEUED, got %q", j.Status)
 	}
-	if j.Attempt != 0 || j.MaxAttempts != DefaultMaxAttempts {
+	if j.Idempotency != "evaluation:t-1" {
+		t.Fatalf("unexpected idempotency: %q", j.Idempotency)
+	}
+	if j.Attempt != 1 || j.MaxAttempts != DefaultMaxAttempts {
 		t.Fatalf("unexpected attempt counters: attempt=%d max=%d", j.Attempt, j.MaxAttempts)
 	}
 }
@@ -26,24 +29,13 @@ func TestNew_EmptyPayloadDefaultsToEmptyObject(t *testing.T) {
 }
 
 func TestNew_Rejects(t *testing.T) {
-	cases := map[string]struct {
-		kind Kind
-		key  string
-	}{
-		"invalid kind": {Kind("BOGUS"), "k"},
-		"missing key":  {KindEvaluation, ""},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			if _, err := New(c.kind, nil, c.key); err == nil {
-				t.Fatalf("expected error for %s", name)
-			}
-		})
+	if _, err := New(KindEvaluation, nil, ""); err == nil {
+		t.Fatal("expected error for missing idempotency")
 	}
 }
 
 func TestKindIsValid(t *testing.T) {
-	for _, k := range []Kind{KindEvaluation, KindExecution, KindDecomposition, KindCodeReview} {
+	for _, k := range []Kind{KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation} {
 		if !k.IsValid() {
 			t.Fatalf("%s must be valid", k)
 		}
@@ -60,14 +52,11 @@ func TestStatusTransitions(t *testing.T) {
 	}
 	cases := []c{
 		{StatusQueued, StatusRunning, true},
-		{StatusQueued, StatusCancelled, true},
-		{StatusQueued, StatusSucceeded, false},
-		{StatusRunning, StatusSucceeded, true},
-		{StatusRunning, StatusFailed, true},
-		{StatusRunning, StatusQueued, true}, // Fail-with-retry re-enqueue
-		{StatusSucceeded, StatusQueued, false},
-		{StatusFailed, StatusRunning, false},
-		{StatusCancelled, StatusQueued, false},
+		{StatusQueued, StatusFinished, true},  // cancel
+		{StatusRunning, StatusQueued, true},   // snooze / fail-with-retry
+		{StatusRunning, StatusFinished, true}, // complete / exhausted / expire / cancel
+		{StatusFinished, StatusQueued, false},
+		{StatusFinished, StatusRunning, false},
 		{StatusRunning, StatusRunning, true}, // no-op
 	}
 	for _, tc := range cases {
@@ -79,7 +68,7 @@ func TestStatusTransitions(t *testing.T) {
 }
 
 func TestStatusIsTerminal(t *testing.T) {
-	for _, s := range []Status{StatusSucceeded, StatusFailed, StatusCancelled} {
+	for _, s := range []Status{StatusFinished} {
 		if !s.IsTerminal() {
 			t.Errorf("%s should be terminal", s)
 		}

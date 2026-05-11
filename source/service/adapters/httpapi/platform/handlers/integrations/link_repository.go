@@ -6,8 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	linkrepository "naokiagents/service/core/application/usecases/integrations/github/linkrepository"
-	listrepositorylinks "naokiagents/service/core/application/usecases/integrations/github/listrepositorylinks"
+	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
 )
 
 // LinkRepository persists a repo→project binding after the live OAuth check

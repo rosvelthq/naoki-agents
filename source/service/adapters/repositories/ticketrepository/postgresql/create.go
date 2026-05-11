@@ -36,7 +36,7 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO tickets (
+		`INSERT INTO tkt_tickets (
 			ticket_tracker_id, status, substatus, name, description, priority,
 			confidence, complexity,
 			creator_account_id, assigned_agent_id, due_date, purpose, created_at, updated_at

@@ -11,7 +11,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	declared "naokiagents/service/core/application/usecases/projects/declared_requirements"
+	declared "naokiagents/service/core/application/services/projects"
 	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
@@ -28,7 +28,7 @@ type Handler struct {
 	listSecrets          *secretslist.UseCase
 	upsertSecret         *secretsupsert.UseCase
 	deleteSecret         *secretsdelete.UseCase
-	declaredRequirements *declared.UseCase
+	declaredRequirements declared.Service
 }
 
 func NewHandler(
@@ -38,7 +38,7 @@ func NewHandler(
 	listSecrets *secretslist.UseCase,
 	upsertSecret *secretsupsert.UseCase,
 	deleteSecret *secretsdelete.UseCase,
-	declaredRequirements *declared.UseCase,
+	declaredRequirements declared.Service,
 ) *Handler {
 	return &Handler{
 		listEnvs:             listEnvs,

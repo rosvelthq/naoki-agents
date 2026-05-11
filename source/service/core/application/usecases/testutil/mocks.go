@@ -113,13 +113,13 @@ func (m *MockOrganizationRepository) ListByAccount(ctx context.Context, accountI
 // ProjectRepository
 
 type MockProjectRepository struct {
-	CreateFn             func(ctx context.Context, p project.Project) (string, error)
-	GetByIDFn            func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
-	ListFn               func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
-	DeleteFn             func(ctx context.Context, organizationID, projectID string) error
-	UpsertDirectivesFn   func(ctx context.Context, directives []project.Directive) error
-	ListDirectivesFn     func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
-	RemoveDirectiveFn    func(ctx context.Context, projectID, directiveID string) error
+	CreateFn           func(ctx context.Context, p project.Project) (string, error)
+	GetByIDFn          func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
+	ListFn             func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
+	DeleteFn           func(ctx context.Context, organizationID, projectID string) error
+	UpsertDirectivesFn func(ctx context.Context, directives []project.Directive) error
+	ListDirectivesFn   func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
+	RemoveDirectiveFn  func(ctx context.Context, projectID, directiveID string) error
 }
 
 func (m *MockProjectRepository) Create(ctx context.Context, p project.Project) (string, error) {
@@ -254,10 +254,10 @@ func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string
 // VCSInstallationRepository
 
 type MockVCSInstallationRepository struct {
-	UpsertFn                 func(ctx context.Context, inst vcs.Installation) (string, error)
-	GetByIDFn                func(ctx context.Context, id string) (*vcs.Installation, error)
-	GetByInstallationRIDFn   func(ctx context.Context, provider vcs.ProviderKind, installationRID string) (*vcs.Installation, error)
-	RemoveFn                 func(ctx context.Context, id string) error
+	UpsertFn               func(ctx context.Context, inst vcs.Installation) (string, error)
+	GetByIDFn              func(ctx context.Context, id string) (*vcs.Installation, error)
+	GetByInstallationRIDFn func(ctx context.Context, provider vcs.ProviderKind, installationRID string) (*vcs.Installation, error)
+	RemoveFn               func(ctx context.Context, id string) error
 }
 
 func (m *MockVCSInstallationRepository) Upsert(ctx context.Context, inst vcs.Installation) (string, error) {
@@ -393,10 +393,10 @@ func (m *MockVCSRepositoryLinkRepository) GetProjectIDByRepositoryID(ctx context
 // VCSRepositoryRepository
 
 type MockVCSRepositoryRepository struct {
-	GetByIDFn                  func(ctx context.Context, id string) (*vcs.Repository, error)
-	GetByInstallationAndRIDFn  func(ctx context.Context, installationID string, repositoryRID int64) (*vcs.Repository, error)
-	UpsertFn                   func(ctx context.Context, r vcs.Repository) (*vcs.Repository, error)
-	ListByInstallationFn       func(ctx context.Context, installationID string) ([]vcs.Repository, error)
+	GetByIDFn                 func(ctx context.Context, id string) (*vcs.Repository, error)
+	GetByInstallationAndRIDFn func(ctx context.Context, installationID string, repositoryRID int64) (*vcs.Repository, error)
+	UpsertFn                  func(ctx context.Context, r vcs.Repository) (*vcs.Repository, error)
+	ListByInstallationFn      func(ctx context.Context, installationID string) ([]vcs.Repository, error)
 }
 
 func (m *MockVCSRepositoryRepository) GetByID(ctx context.Context, id string) (*vcs.Repository, error) {

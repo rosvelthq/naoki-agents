@@ -98,42 +98,6 @@ func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, e
 	panic("unused")
 }
 
-// fakeExecutions records workspace-outcome PR updates.
-type fakeExecutions struct {
-	mu      sync.Mutex
-	updates []prUpdate // one per UpdateWorkspaceOutcomePR call
-}
-
-type prUpdate struct {
-	OutcomeID string
-	PRNumber  int
-}
-
-func (*fakeExecutions) Update(context.Context, ticketexecution.Attempt) error {
-	panic("unused")
-}
-func (*fakeExecutions) Create(context.Context, ticketexecution.Attempt) (string, error) {
-	panic("unused")
-}
-func (*fakeExecutions) GetLatestForTicket(context.Context, string) (*ticketexecution.Attempt, error) {
-	panic("unused")
-}
-func (*fakeExecutions) ListRunningStartedBefore(context.Context, time.Time) ([]ticketexecution.Attempt, error) {
-	panic("unused")
-}
-func (*fakeExecutions) InsertWorkspaceOutcome(context.Context, ticketexecution.WorkspaceOutcome) (string, error) {
-	panic("unused")
-}
-func (f *fakeExecutions) UpdateWorkspaceOutcomePR(_ context.Context, outcomeID string, prNumber int) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.updates = append(f.updates, prUpdate{OutcomeID: outcomeID, PRNumber: prNumber})
-	return nil
-}
-func (*fakeExecutions) ListWorkspaceOutcomes(context.Context, string) ([]ticketexecution.WorkspaceOutcome, error) {
-	panic("unused")
-}
-
 // fakeProvider records VCS calls. Implements all of [output.VCSProvider]
 // so the registry can return it without further plumbing.
 type fakeProvider struct {
@@ -236,13 +200,12 @@ func (r *fakeRegistry) ForInstallation(_ context.Context, id string) (output.VCS
 	return r.provider, nil
 }
 
-func seed() (*fakeTickets, *fakeExecutions, *fakeProvider, *fakeRegistry, *UseCase) {
+func seed() (*fakeTickets, *fakeProvider, *fakeRegistry, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", Name: "Add feature"}}
-	fe := &fakeExecutions{}
 	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
 	fr := &fakeRegistry{provider: fp}
-	uc := NewUseCase(ft, fe, fr, nil)
-	return ft, fe, fp, fr, uc
+	uc := NewUseCase(ft, fr, nil)
+	return ft, fp, fr, uc
 }
 
 func makeAttempt(status ticketexecution.Status) ticketexecution.Attempt {
@@ -295,7 +258,7 @@ func makeCmdWithOutcomes(att ticketexecution.Attempt, outcomes []ticketexecution
 }
 
 func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
-	ft, fe, fp, fr, uc := seed()
+	ft, fp, fr, uc := seed()
 	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -316,9 +279,6 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 	if !strings.HasPrefix(cr.Title, "[naoki] ") {
 		t.Errorf("title prefix: %q", cr.Title)
 	}
-	if len(fe.updates) != 1 || fe.updates[0].OutcomeID != "ow-1" || fe.updates[0].PRNumber != 7 {
-		t.Errorf("workspace outcome PRNumber not persisted: %+v", fe.updates)
-	}
 	if ft.createMsgs != 1 {
 		t.Errorf("CreateMessage calls = %d, want 1", ft.createMsgs)
 	}
@@ -335,7 +295,7 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 }
 
 func TestExecute_Idempotent_UpdatesExistingPR(t *testing.T) {
-	ft, fe, fp, _, uc := seed()
+	ft, fp, _, uc := seed()
 	att := makeAttempt(ticketexecution.StatusSucceeded)
 
 	// First call opens.
@@ -359,13 +319,10 @@ func TestExecute_Idempotent_UpdatesExistingPR(t *testing.T) {
 	if ft.createMsgs != 1 {
 		t.Errorf("tracker comment must be created exactly once, got %d", ft.createMsgs)
 	}
-	if len(fe.updates) != 2 {
-		t.Errorf("attempt update count = %d, want 2 (once per call)", len(fe.updates))
-	}
 }
 
 func TestExecute_GaveUp_SkipsPRPostsComment(t *testing.T) {
-	ft, fe, fp, _, uc := seed()
+	ft, fp, _, uc := seed()
 	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusGaveUp)))
 	if err != nil {
 		t.Fatal(err)
@@ -376,16 +333,13 @@ func TestExecute_GaveUp_SkipsPRPostsComment(t *testing.T) {
 	if len(fp.creates) != 0 {
 		t.Errorf("CreatePR must not be called on GaveUp: %+v", fp.creates)
 	}
-	if len(fe.updates) != 0 {
-		t.Errorf("execution Update must not be called on GaveUp: %+v", fe.updates)
-	}
 	if ft.createMsgs != 1 {
 		t.Errorf("tracker comment must still be posted on GaveUp, got %d", ft.createMsgs)
 	}
 }
 
 func TestExecute_Failed_PostsCommentNoPR(t *testing.T) {
-	ft, _, fp, _, uc := seed()
+	ft, fp, _, uc := seed()
 	if _, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusFailed))); err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +352,7 @@ func TestExecute_Failed_PostsCommentNoPR(t *testing.T) {
 }
 
 func TestExecute_TrackerCommentIdempotent(t *testing.T) {
-	ft, _, _, _, uc := seed()
+	ft, _, _, uc := seed()
 	att := makeAttempt(ticketexecution.StatusGaveUp)
 	if _, err := uc.Execute(context.Background(), makeCmd(att)); err != nil {
 		t.Fatal(err)
@@ -412,7 +366,7 @@ func TestExecute_TrackerCommentIdempotent(t *testing.T) {
 }
 
 func TestExecute_TicketNotFound(t *testing.T) {
-	ft, _, _, _, uc := seed()
+	ft, _, _, uc := seed()
 	ft.t = nil
 	_, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
 	if err == nil {
@@ -421,7 +375,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingIDs(t *testing.T) {
-	_, _, _, _, uc := seed()
+	_, _, _, uc := seed()
 	att := makeAttempt(ticketexecution.StatusSucceeded)
 	att.ID = ""
 	if _, err := uc.Execute(context.Background(), makeCmd(att)); err == nil {
@@ -430,7 +384,7 @@ func TestExecute_RejectsMissingIDs(t *testing.T) {
 }
 
 func TestExecute_CreatePRError_Propagates(t *testing.T) {
-	_, _, fp, _, uc := seed()
+	_, fp, _, uc := seed()
 	fp.createErr = errors.New("boom")
 	_, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
 	if err == nil {
@@ -439,7 +393,7 @@ func TestExecute_CreatePRError_Propagates(t *testing.T) {
 }
 
 func TestExecute_RegistryError_Propagates(t *testing.T) {
-	_, _, _, fr, uc := seed()
+	_, _, fr, uc := seed()
 	fr.err = errors.New("registry down")
 	_, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
 	if err == nil {
@@ -472,14 +426,13 @@ func (r *multiRegistry) ForInstallation(_ context.Context, id string) (output.VC
 // attempted.
 func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", Name: "Add feature"}}
-	fe := &fakeExecutions{}
 	provA := &fakeProvider{prNumber: 11, prURL: "https://github.com/acme/repo-a/pull/11"}
 	provB := &fakeProvider{createErr: &output.ProviderError{Err: errors.New("rate limited")}}
 	provC := &fakeProvider{prNumber: 33, prURL: "https://github.com/acme/repo-c/pull/33"}
 	reg := &multiRegistry{providers: map[string]output.VCSProvider{
 		"inst-a": provA, "inst-b": provB, "inst-c": provC,
 	}}
-	uc := NewUseCase(ft, fe, reg, nil)
+	uc := NewUseCase(ft, reg, nil)
 
 	outA := ticketexecution.WorkspaceOutcome{ID: "ow-a", AttemptID: "att-1", RepositoryID: "repo-a",
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "aaa", HeadSHA: "bbb"}
@@ -507,12 +460,9 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	if !output.IsProviderError(err) {
 		t.Errorf("error = %v, want ProviderError", err)
 	}
-	// Repo A's PR was opened and its outcome updated.
+	// Repo A's PR was opened.
 	if len(provA.creates) != 1 {
 		t.Errorf("repo-a CreatePR calls = %d, want 1", len(provA.creates))
-	}
-	if len(fe.updates) != 1 || fe.updates[0].OutcomeID != "ow-a" || fe.updates[0].PRNumber != 11 {
-		t.Errorf("repo-a outcome update: %+v", fe.updates)
 	}
 	// Repo C was never attempted (bail-fast after B's error).
 	if len(provC.creates) != 0 {
@@ -524,7 +474,7 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 // BaseSHA == HeadSHA are skipped entirely — no provider calls, no outcome
 // updates, success.
 func TestExecute_NoDeltaOutcomes_NoPRsOpened(t *testing.T) {
-	_, fe, fp, _, uc := seed()
+	_, fp, _, uc := seed()
 
 	out1 := ticketexecution.WorkspaceOutcome{ID: "ow-1", AttemptID: "att-1", RepositoryID: "r1",
 		BaseSHA: "abc", HeadSHA: "abc"}
@@ -545,8 +495,5 @@ func TestExecute_NoDeltaOutcomes_NoPRsOpened(t *testing.T) {
 	}
 	if len(fp.creates) != 0 {
 		t.Errorf("CreatePR called %d times, want 0", len(fp.creates))
-	}
-	if len(fe.updates) != 0 {
-		t.Errorf("UpdateWorkspaceOutcomePR called %d times, want 0", len(fe.updates))
 	}
 }

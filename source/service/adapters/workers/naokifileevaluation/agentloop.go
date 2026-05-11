@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	persistvirtual "naokiagents/service/core/application/usecases/naokifile/persist_virtual_draft"
+	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -248,11 +249,11 @@ func (h *Handler) dispatchAgentTool(
 	doneFailures *int,
 ) (content string, done bool, ok bool, buildNote string) {
 	switch tc.Name {
-	case "naokifile_write":
-		return h.toolNaokifileWrite(volatile, tc.Arguments), false, false, ""
-
 	case "naokifile_edit":
 		return h.toolNaokifileEdit(volatile, tc.Arguments), false, false, ""
+
+	case "naokifile_apply":
+		return h.toolNaokifileApply(ctx, volatile, tc.Arguments), false, false, ""
 
 	case "done":
 		note, succeeded, sfail, buildErr := h.tryBuildVolatile(ctx, lg, repoID, *volatile)
@@ -313,7 +314,7 @@ func (h *Handler) tryBuildVolatile(
 		RepoID:        repoID,
 		CanonicalYAML: canonical,
 	}); perr != nil {
-		return "", false, nil, fmt.Errorf("persist volatile: %w", perr)
+		return "", false, nil, fmt.Errorf("persist volatile: %w: %w", perr, output.ErrInfrastructure)
 	}
 
 	return h.tryEvaluateWithSmoke(ctx, pipe, repoID)
@@ -339,21 +340,6 @@ func (h *Handler) loadVolatileNaokifile(
 	}
 
 	return nil
-}
-
-// toolNaokifileWrite sets the volatile content to the provided YAML.
-func (h *Handler) toolNaokifileWrite(volatile *[]byte, raw json.RawMessage) string {
-	var a struct {
-		Content string `json:"content"`
-	}
-	if err := json.Unmarshal(raw, &a); err != nil {
-		return fmt.Sprintf("invalid arguments: %v", err)
-	}
-	if strings.TrimSpace(a.Content) == "" {
-		return "content must not be empty"
-	}
-	*volatile = []byte(a.Content)
-	return fmt.Sprintf("ok — naokifile updated (%d bytes)", len(*volatile))
 }
 
 // toolNaokifileEdit performs a str_replace on the volatile NAOKIFILE content.
@@ -478,25 +464,44 @@ func agentDoneFailureFeedback(sfail *SmokeFailure, buildErr error) string {
 
 func buildAgentSystemPrompt(repoKey, branch string, volatile []byte) string {
 	var b strings.Builder
-	b.WriteString(`You are Naoki, an expert infrastructure engineer. Your task is to write a valid NAOKIFILE for the repository below so its Docker image can be built and tested successfully.
+	b.WriteString(`You are Naoki, an expert infrastructure engineer. Write a NAOKIFILE that builds a Docker image for this repository.
 
-A NAOKIFILE is YAML with these top-level keys:
-  COMPILER: "1.0"
-  TAG: <string>
-  IMAGE:
-    NAME: <string>
-    BASE: <docker-base-image>
-    WORKDIR: <path>
-    BUILD: [list of {RUN: ...} steps]
-    VERIFY: [optional list of {RUN: ...} health-check steps]
-  WORKFLOWS:
-    SCRIPTS:
-      SETUP: [optional list of {RUN: ...} steps run after cloning]
+THE GOLDEN RULE
+If it belongs to the reusable environment, put it in IMAGE.BUILD.
+If it depends on the cloned repository, put it in WORKFLOWS.SCRIPTS.
 
-Steps:
-1. Use list_dir and read_file to explore the repository and understand the project.
-2. Write or improve the NAOKIFILE using naokifile_write (full replacement) or naokifile_edit (str_replace).
-3. Call done to attempt a build. If it fails, read the error, fix the NAOKIFILE, and call done again.
+CRITICAL: IMAGE.BUILD and IMAGE.VERIFY run WITHOUT the repository cloned. You CANNOT run npm install, pip install, or any project-specific command in BUILD — those go in WORKFLOWS.SCRIPTS.SETUP.
+
+IMAGE.BUILD — installs OS packages, language runtimes, package managers, global CLIs, git, certificates, shell utilities. These are reusable across repositories.
+
+IMAGE.VERIFY — fast sanity checks inside the built image before publish. Runs WITHOUT the repo. Check that installed tools work (node --version, python --version). Blocking: if verify fails the image is not published.
+
+WORKFLOWS.SCRIPTS.SETUP — runs AFTER the repo is cloned into IMAGE.WORKDIR. Project-level installs: npm install, pip install -r requirements.txt, bundle install, go mod download. Depends on repo files.
+
+EXPLORATION RULES
+- ALWAYS explore the repository first with list_dir and read_file. Do NOT guess from the repo name.
+- Only write steps based on evidence you find in the actual files.
+- If a repo only has a README, the NAOKIFILE is minimal: pick a small base image, write one echo build step, and call done.
+- Never invent file paths, JAR names, build artifacts, or dependency versions you did not see.
+
+Use naokifile_apply to write the NAOKIFILE as JSON:
+
+{
+  "compiler": "1.0",
+  "tag": "latest",
+  "image": {
+    "name": "<image-name>",
+    "base": "<base-image>",
+    "workdir": "<path>",
+    "build": {"steps": [{"run": "<command>"}]},
+    "verify": {"steps": [{"run": "<command>"}]}
+  },
+  "workflows": {
+    "scripts": {
+      "SETUP": {"steps": [{"run": "<command>"}]}
+    }
+  }
+}
 
 Repository: `)
 	b.WriteString(repoKey)
@@ -553,18 +558,6 @@ func agentToolSchemas() []output.ToolSchema {
 			}`),
 		},
 		{
-			Name:        "naokifile_write",
-			Description: "Overwrite the entire in-memory NAOKIFILE with new content.",
-			Schema: json.RawMessage(`{
-				"type": "object",
-				"properties": {
-					"content": {"type": "string"}
-				},
-				"required": ["content"],
-				"additionalProperties": false
-			}`),
-		},
-		{
 			Name:        "naokifile_edit",
 			Description: "Replace one exact occurrence of old_string with new_string in the current NAOKIFILE.",
 			Schema: json.RawMessage(`{
@@ -578,6 +571,77 @@ func agentToolSchemas() []output.ToolSchema {
 			}`),
 		},
 		{
+			Name:        "naokifile_apply",
+			Description: "Apply a complete NAOKIFILE from structured JSON. Accepts the full NAOKIFILE schema as JSON — this is the only way to write the NAOKIFILE and guarantees valid YAML output.",
+			Schema: json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"compiler": {"type": "string", "description": "Compiler version pin, e.g. \"1.0\""},
+					"tag":      {"type": "string"},
+					"image": {
+						"type": "object",
+						"required": ["name", "base"],
+						"properties": {
+							"name":    {"type": "string"},
+							"base":    {"type": "string"},
+							"workdir": {"type": "string"},
+							"build": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"required": ["run"],
+											"properties": {"run": {"type": "string"}}
+										}
+									}
+								}
+							},
+							"verify": {
+								"type": "object",
+								"properties": {
+									"steps": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"required": ["run"],
+											"properties": {"run": {"type": "string"}}
+										}
+									}
+								}
+							}
+						}
+					},
+					"workflows": {
+						"type": "object",
+						"properties": {
+							"scripts": {
+								"type": "object",
+								"properties": {
+									"SETUP": {
+										"type": "object",
+										"properties": {
+											"steps": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"required": ["run"],
+													"properties": {"run": {"type": "string"}}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				},
+				"required": ["compiler", "tag", "image"],
+				"additionalProperties": false
+			}`),
+		},
+		{
 			Name:        "done",
 			Description: "Build the Docker image from the current in-memory NAOKIFILE. Returns success or build errors.",
 			Schema: json.RawMessage(`{
@@ -587,6 +651,30 @@ func agentToolSchemas() []output.ToolSchema {
 			}`),
 		},
 	}
+}
+
+// toolNaokifileApply accepts the NAOKIFILE as structured JSON, validates it
+// via the parser, and stores the canonical YAML as the volatile draft.
+// This is the preferred way to write the NAOKIFILE — the LLM produces JSON,
+// and the tool guarantees valid YAML output.
+func (h *Handler) toolNaokifileApply(ctx context.Context, volatile *[]byte, raw json.RawMessage) string {
+	var nf naokifile.Naokifile
+	if err := json.Unmarshal(raw, &nf); err != nil {
+		return fmt.Sprintf("invalid JSON: %v", err)
+	}
+
+	canonical, err := h.parser.Marshal(nf)
+	if err != nil {
+		return fmt.Sprintf("marshal error: %v", err)
+	}
+
+	// Round-trip through Parse to catch semantic errors.
+	if _, err := h.parser.Parse(ctx, canonical); err != nil {
+		return fmt.Sprintf("validation error: %v", err)
+	}
+
+	*volatile = canonical
+	return fmt.Sprintf("ok — naokifile applied (%d bytes)", len(canonical))
 }
 
 func splitRepoFullName(full string) (owner, name string, err error) {

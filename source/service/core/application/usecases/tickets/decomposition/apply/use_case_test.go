@@ -1,7 +1,9 @@
 package apply
 
 import (
+	"time"
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 )
@@ -86,11 +89,13 @@ func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Labe
 func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (*fakeTickets) RemoveRelation(context.Context, string) error                     { panic("unused") }
-func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error)  { panic("unused") }
-func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error)  { panic("unused") }
-func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
-func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)      { panic("unused") }
+func (*fakeTickets) RemoveRelation(context.Context, string) error                    { panic("unused") }
+func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error) { panic("unused") }
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
@@ -138,7 +143,7 @@ func (*fakeProjects) RemoveDirective(context.Context, string, string) error { pa
 
 type fakeLinks struct{}
 
-func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error)        { panic("unused") }
+func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
 func (*fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
 	panic("unused")
 }
@@ -156,16 +161,18 @@ func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, e
 // --- fake decompositions repo + queue ---
 
 type fakeDecompositions struct {
-	rows []ticketdecomposition.Attempt
+	rows   []ticketdecomposition.Attempt
+	events []ticketevent.Event
 }
 
-func (f *fakeDecompositions) Create(_ context.Context, a ticketdecomposition.Attempt) (string, error) {
-	a.ID = "dec-1"
+func (f *fakeDecompositions) Append(_ context.Context, e ticketevent.Event) (string, error) {
+	e.ID = "dec-1"
+	f.events = append(f.events, e)
+	var a ticketdecomposition.Attempt
+	_ = json.Unmarshal(e.Payload, &a)
+	a.ID = e.ID
 	f.rows = append(f.rows, a)
-	return a.ID, nil
-}
-func (*fakeDecompositions) GetLatestForParent(context.Context, string) (*ticketdecomposition.Attempt, error) {
-	panic("unused")
+	return e.ID, nil
 }
 
 type fakeQueue struct {
@@ -177,16 +184,15 @@ func (q *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 	q.enqueues = append(q.enqueues, j)
 	return j, nil
 }
-func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, error) { panic("unused") }
-func (*fakeQueue) Complete(context.Context, string, job.Status, string) error {
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) { panic("unused") }
+func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string) error                { panic("unused") }
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error                { panic("unused") }
 func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)          { panic("unused") }
-func (*fakeQueue) Redrive(context.Context, string, bool, bool) error          { panic("unused") }
-func (*fakeQueue) ListRedriveable(context.Context, int) ([]string, error)     { panic("unused") }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
 
 // --- helpers ---
 
@@ -228,9 +234,9 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 
 func threeChildResult() processdecomposition.Result {
 	return processdecomposition.Result{
-		JobID:    "job-X",
-		ParentID: "p-1",
-		Summary:  "split into three",
+		JobID:     "job-X",
+		ParentID:  "p-1",
+		Summary:   "split into three",
 		Reasoning: "three surfaces",
 		Children: []processdecomposition.ChildTicket{
 			{Title: "Refactor auth handlers", Body: "auth body", Labels: []string{"backend"}},
@@ -324,8 +330,8 @@ func TestExecute_HappyPath(t *testing.T) {
 			t.Errorf("enqueue[%d].Kind = %q", i, j.Kind)
 		}
 		want := "ticket:" + childID(i+1) + ":tickets_evaluation"
-		if j.IdempotencyKey != want {
-			t.Errorf("enqueue[%d].IdempotencyKey = %q, want %q", i, j.IdempotencyKey, want)
+		if j.Idempotency != want {
+			t.Errorf("enqueue[%d].Idempotency = %q, want %q", i, j.Idempotency, want)
 		}
 		if j.LockKey != "project:proj-1" {
 			t.Errorf("enqueue[%d].LockKey = %q", i, j.LockKey)
@@ -446,11 +452,17 @@ func (*depthTickets) ListLabels(context.Context, string, int, int) ([]ticket.Lab
 func (*depthTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (*depthTickets) RemoveRelation(context.Context, string) error                     { panic("unused") }
-func (*depthTickets) ListChildren(context.Context, string) ([]ticket.Relation, error)  { panic("unused") }
-func (*depthTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error)  { panic("unused") }
-func (*depthTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
-func (*depthTickets) CreateThread(context.Context, ticket.Thread) (string, error)      { panic("unused") }
+func (*depthTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*depthTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) {
+	panic("unused")
+}
+func (*depthTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) {
+	panic("unused")
+}
+func (*depthTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
+	panic("unused")
+}
+func (*depthTickets) CreateThread(context.Context, ticket.Thread) (string, error) { panic("unused") }
 func (*depthTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }

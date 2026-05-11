@@ -27,14 +27,18 @@ func (m *mockTracker) GetIssue(_ context.Context, externalID string) (issue.Issu
 	}
 	return issue.Issue{}, nil
 }
-func (m *mockTracker) GetSchema(_ context.Context, _ string) (json.RawMessage, error)   { return nil, nil }
-func (m *mockTracker) UpdateStatus(_ context.Context, _ string, _ issue.Status) error    { return nil }
-func (m *mockTracker) AddComment(_ context.Context, _ string, _ string) error            { return nil }
-func (m *mockTracker) GetLabels(_ context.Context, _ string) ([]string, error)           { return nil, nil }
-func (m *mockTracker) SetLabels(_ context.Context, _ string, _ []string) error           { return nil }
-func (m *mockTracker) AddLabel(_ context.Context, _ string, _ string) error              { return nil }
-func (m *mockTracker) RemoveLabel(_ context.Context, _ string, _ string) error           { return nil }
-func (m *mockTracker) HasChanged(_ context.Context, _ string, _ time.Time) (bool, error) { return false, nil }
+func (m *mockTracker) GetSchema(_ context.Context, _ string) (json.RawMessage, error) {
+	return nil, nil
+}
+func (m *mockTracker) UpdateStatus(_ context.Context, _ string, _ issue.Status) error { return nil }
+func (m *mockTracker) AddComment(_ context.Context, _ string, _ string) error         { return nil }
+func (m *mockTracker) GetLabels(_ context.Context, _ string) ([]string, error)        { return nil, nil }
+func (m *mockTracker) SetLabels(_ context.Context, _ string, _ []string) error        { return nil }
+func (m *mockTracker) AddLabel(_ context.Context, _ string, _ string) error           { return nil }
+func (m *mockTracker) RemoveLabel(_ context.Context, _ string, _ string) error        { return nil }
+func (m *mockTracker) HasChanged(_ context.Context, _ string, _ time.Time) (bool, error) {
+	return false, nil
+}
 func (m *mockTracker) CheckRelevance(_ context.Context, _ string, _ time.Time) (issue.ChangeRelevance, error) {
 	return issue.RelevanceNone, nil
 }
@@ -61,8 +65,8 @@ func TestInboundSyncCreatesNewIssues(t *testing.T) {
 	res, err := uc.Execute(context.Background(), Command{
 		ProjectID: "proj-1",
 		Source:    "notion",
-		AgentID:  "agent-1",
-		Tracker:  tracker,
+		AgentID:   "agent-1",
+		Tracker:   tracker,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -119,8 +123,8 @@ func TestInboundSyncUpdatesExistingIssue(t *testing.T) {
 	res, err := uc.Execute(context.Background(), Command{
 		ProjectID: "proj-1",
 		Source:    "notion",
-		AgentID:  "agent-1",
-		Tracker:  tracker,
+		AgentID:   "agent-1",
+		Tracker:   tracker,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -169,8 +173,8 @@ func TestInboundSyncSkipsWhenNoChanges(t *testing.T) {
 	res, err := uc.Execute(context.Background(), Command{
 		ProjectID: "proj-1",
 		Source:    "notion",
-		AgentID:  "agent-1",
-		Tracker:  tracker,
+		AgentID:   "agent-1",
+		Tracker:   tracker,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -203,8 +207,8 @@ func TestInboundSyncSkipsIssuesWithoutExternalID(t *testing.T) {
 	res, err := uc.Execute(context.Background(), Command{
 		ProjectID: "proj-1",
 		Source:    "notion",
-		AgentID:  "agent-1",
-		Tracker:  tracker,
+		AgentID:   "agent-1",
+		Tracker:   tracker,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -246,8 +250,8 @@ func TestInboundSyncPreservesInProgressStatus(t *testing.T) {
 	_, err := uc.Execute(context.Background(), Command{
 		ProjectID: "proj-1",
 		Source:    "notion",
-		AgentID:  "agent-1",
-		Tracker:  tracker,
+		AgentID:   "agent-1",
+		Tracker:   tracker,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

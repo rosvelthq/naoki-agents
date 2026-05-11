@@ -8,9 +8,9 @@ import (
 
 // IssueCreated is emitted after a new issue is persisted.
 type IssueCreated struct {
-	IssueID   string
-	ProjectID string
-	Title     string
+	IssueID    string
+	ProjectID  string
+	Title      string
 	OccurredAt time.Time
 }
 

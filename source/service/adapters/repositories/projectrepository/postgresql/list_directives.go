@@ -14,7 +14,7 @@ func (r *Repository) ListDirectives(ctx context.Context, projectID string, kind 
 	if kind != nil {
 		query = `SELECT id, project_id, kind, name, content,
 		                count(*) OVER() AS total
-		         FROM directives
+		         FROM wsp_directives
 		         WHERE project_id = $1 AND kind = $2
 		         ORDER BY kind, name
 		         OFFSET $3 LIMIT NULLIF($4, 0)`
@@ -22,7 +22,7 @@ func (r *Repository) ListDirectives(ctx context.Context, projectID string, kind 
 	} else {
 		query = `SELECT id, project_id, kind, name, content,
 		                count(*) OVER() AS total
-		         FROM directives
+		         FROM wsp_directives
 		         WHERE project_id = $1
 		         ORDER BY kind, name
 		         OFFSET $2 LIMIT NULLIF($3, 0)`

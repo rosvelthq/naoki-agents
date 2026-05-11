@@ -18,11 +18,11 @@ import (
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
 	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
 	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
-	transitionticket "naokiagents/service/core/application/usecases/tickets/transition"
+	transitionticket "naokiagents/service/core/application/services/tickets"
 	updateticket "naokiagents/service/core/application/usecases/tickets/update"
-	deletetracker "naokiagents/service/core/application/usecases/trackers/delete"
-	gettracker "naokiagents/service/core/application/usecases/trackers/get"
-	listtrackers "naokiagents/service/core/application/usecases/trackers/list"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
+	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
 )
 
 type Handler struct {
@@ -37,7 +37,7 @@ type Handler struct {
 	listTickets      *listtickets.UseCase
 	updateTicket     *updateticket.UseCase
 	deleteTicket     *deleteticket.UseCase
-	transitionTicket *transitionticket.UseCase
+	transitionTicket transitionticket.Service
 
 	// Labels
 	addLabel    *addlabel.UseCase
@@ -67,7 +67,7 @@ func NewHandler(
 	listT *listtickets.UseCase,
 	updT *updateticket.UseCase,
 	delT *deleteticket.UseCase,
-	transT *transitionticket.UseCase,
+	transT transitionticket.Service,
 	al *addlabel.UseCase,
 	rl *removelabel.UseCase,
 	ll *listlabels.UseCase,

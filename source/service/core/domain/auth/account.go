@@ -2,6 +2,7 @@ package auth
 
 type Account struct {
 	ID    string
+	RID   string
 	Name  string
 	Email string
 }

@@ -204,9 +204,9 @@ func (m *MockCommentRepo) GetUnansweredQuestions(_ context.Context, issueID stri
 // MockLogger discards all log output.
 type MockLogger struct{}
 
-func (m *MockLogger) Debug(_ string, _ ...ports.Field)       {}
-func (m *MockLogger) Info(_ string, _ ...ports.Field)        {}
-func (m *MockLogger) Warn(_ string, _ ...ports.Field)        {}
-func (m *MockLogger) Error(_ string, _ ...ports.Field)       {}
-func (m *MockLogger) WithJob(_ string) output.Logger         { return m }
-func (m *MockLogger) WithPhase(_ job.Phase) output.Logger    { return m }
+func (m *MockLogger) Debug(_ string, _ ...ports.Field)    {}
+func (m *MockLogger) Info(_ string, _ ...ports.Field)     {}
+func (m *MockLogger) Warn(_ string, _ ...ports.Field)     {}
+func (m *MockLogger) Error(_ string, _ ...ports.Field)    {}
+func (m *MockLogger) WithJob(_ string) output.Logger      { return m }
+func (m *MockLogger) WithPhase(_ job.Phase) output.Logger { return m }

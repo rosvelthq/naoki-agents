@@ -12,22 +12,13 @@ import (
 )
 
 // pgUniqueViolationSQLState is the Postgres SQLSTATE for unique_violation.
-// We match on the driver error string instead of depending on the pgconn
-// package here — keeps this module's dependency surface unchanged and
-// the check is stable across pgx versions.
 const pgUniqueViolationSQLState = "23505"
 
-// Claim atomically promotes the oldest highest-priority QUEUED row whose
-// kind matches one of `kinds` to RUNNING and returns it. Empty `kinds`
-// means "any kind" so the original any-worker behaviour is preserved.
-// FOR UPDATE SKIP LOCKED lets multiple workers poll concurrently — each
-// grabs a distinct row without serialising on the queue head.
-//
-// Note: the existing schema still has `locked_by` / `locked_at` columns
-// from the legacy jobs design. We populate them because they cost
-// nothing and make "which worker holds this?" trivially inspectable.
-func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kind) (job.Job, error) {
-	args := []any{workerID}
+// Claim atomically promotes the oldest highest-priority claimable row to
+// RUNNING and inserts a RUNNING log entry. Lock-key mutual exclusion checks
+// against orc_job_logs.
+func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kind) (job.Job, job.JobLog, error) {
+	args := []any{}
 	kindFilter := ""
 	if len(kinds) > 0 {
 		ks := make([]string, len(kinds))
@@ -35,27 +26,25 @@ func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kin
 			ks[i] = string(k)
 		}
 		args = append(args, ks)
-		kindFilter = " AND kind = ANY($2::text[])"
+		kindFilter = " AND kind = ANY($1::text[])"
 	}
 
-	// Lock-key mutual exclusion: a row whose lock_key is already held by
-	// a RUNNING sibling must not be claimed. NULL lock_keys are unaffected
-	// (the NOT EXISTS subquery only matches non-null collisions), so any
-	// kind that does not opt in pays nothing for this check.
+	conn := r.pg.Conn(ctx)
+
+	// Step 1: UPDATE orc_jobs → RUNNING.
 	claimSQL := `
-		UPDATE jobs
+		UPDATE orc_jobs
 		SET status     = 'RUNNING',
-		    started_at = COALESCE(started_at, now()),
-		    locked_by  = $1,
-		    locked_at  = now(),
 		    updated_at = now()
 		WHERE id = (
-			SELECT id FROM jobs AS q
+			SELECT id FROM orc_jobs AS q
 			WHERE status = 'QUEUED'` + kindFilter + `
+			  AND claimable_at <= now()
+			  AND (expires_at IS NULL OR expires_at > now())
 			  AND (q.lock_key IS NULL OR NOT EXISTS (
-			      SELECT 1 FROM jobs AS r
-			      WHERE r.status   = 'RUNNING'
-			        AND r.lock_key = q.lock_key
+			      SELECT 1 FROM orc_job_logs AS r
+			      WHERE r.status = 'RUNNING'
+			        AND r.locked_key = q.lock_key
 			  ))
 			ORDER BY priority DESC, created_at ASC
 			FOR UPDATE SKIP LOCKED
@@ -63,20 +52,29 @@ func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kin
 		)
 		RETURNING ` + jobColumns
 
-	row := r.pg.Conn(ctx).QueryRowContext(ctx, claimSQL, args...)
+	row := conn.QueryRowContext(ctx, claimSQL, args...)
 	got, err := scanJob(row)
-	if err == nil {
-		return got, nil
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return job.Job{}, job.JobLog{}, output.ErrNoJob
+		}
+		if strings.Contains(err.Error(), pgUniqueViolationSQLState) {
+			return job.Job{}, job.JobLog{}, output.ErrNoJob
+		}
+		return job.Job{}, job.JobLog{}, fmt.Errorf("claim job: %w", err)
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return job.Job{}, output.ErrNoJob
+
+	// Step 2: INSERT into orc_job_logs.
+	const logSQL = `
+		INSERT INTO orc_job_logs (job_id, status, locked_by, locked_key, attempt, started_at)
+		VALUES ($1, 'RUNNING', $2, $3, $4, now())
+		RETURNING ` + jobLogColumns
+
+	logRow := conn.QueryRowContext(ctx, logSQL, got.ID, workerID, got.LockKey, got.Attempt)
+	logEntry, err := scanJobLog(logRow)
+	if err != nil {
+		return job.Job{}, job.JobLog{}, fmt.Errorf("insert job log: %w", err)
 	}
-	// A unique_violation on idx_jobs_running_lock_key means another worker
-	// won the race to promote a sibling with the same lock_key between the
-	// NOT EXISTS subquery and the UPDATE. Treat it as "nothing claimable
-	// right now" so the pool just backs off and re-polls.
-	if strings.Contains(err.Error(), pgUniqueViolationSQLState) {
-		return job.Job{}, output.ErrNoJob
-	}
-	return job.Job{}, fmt.Errorf("claim job: %w", err)
+
+	return got, logEntry, nil
 }

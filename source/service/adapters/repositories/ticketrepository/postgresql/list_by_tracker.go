@@ -15,7 +15,7 @@ func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, 
 			confidence, complexity,
 			creator_account_id, assigned_agent_id, due_date, purpose, created_at, updated_at,
 			count(*) OVER() AS total
-		 FROM tickets
+		 FROM tkt_tickets
 		 WHERE ticket_tracker_id = $1
 		 ORDER BY created_at DESC, id
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,

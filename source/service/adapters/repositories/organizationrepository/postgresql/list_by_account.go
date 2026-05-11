@@ -9,9 +9,9 @@ import (
 
 func (r *Repository) ListByAccount(ctx context.Context, accountID string) ([]organization.Organization, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT o.id, o.name, o.administrator_account_id
-		 FROM organizations o
-		 INNER JOIN account_organizations ao ON ao.organization_id = o.id
+		`SELECT o.id, o.name, o.namespace, o.creator_account_id
+		 FROM org_organizations o
+		 INNER JOIN org_members ao ON ao.organization_id = o.id
 		 WHERE ao.account_id = $1
 		 ORDER BY o.name ASC`,
 		accountID,
@@ -24,7 +24,7 @@ func (r *Repository) ListByAccount(ctx context.Context, accountID string) ([]org
 	var out []organization.Organization
 	for rows.Next() {
 		var o organization.Organization
-		if err := rows.Scan(&o.ID, &o.Name, &o.AdministratorAccount); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &o.Namespace, &o.CreatorAccountID); err != nil {
 			return nil, fmt.Errorf("scan organization: %w", err)
 		}
 		out = append(out, o)

@@ -63,8 +63,8 @@ func TestMapFileStatus(t *testing.T) {
 		{"removed", vcs.FileStatusRemoved},
 		{"renamed", vcs.FileStatusRenamed},
 		{"modified", vcs.FileStatusModified},
-		{"changed", vcs.FileStatusModified},  // unknown → modified
-		{"", vcs.FileStatusModified},         // empty → modified
+		{"changed", vcs.FileStatusModified}, // unknown → modified
+		{"", vcs.FileStatusModified},        // empty → modified
 	}
 
 	for _, tc := range tests {
@@ -88,7 +88,7 @@ func TestMapReviewState(t *testing.T) {
 		{"CHANGES_REQUESTED", vcs.ReviewStateChangesRequested},
 		{"COMMENTED", vcs.ReviewStateCommented},
 		{"DISMISSED", vcs.ReviewStateCommented}, // unknown → commented
-		{"", vcs.ReviewStateCommented},           // empty → commented
+		{"", vcs.ReviewStateCommented},          // empty → commented
 	}
 
 	for _, tc := range tests {

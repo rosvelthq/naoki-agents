@@ -11,8 +11,8 @@ func (r *Repository) ListByProject(ctx context.Context, projectID string, offset
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT t.id, t.project_id, p.organization_id, t.name, t.alias, t.integration, t.created_at, t.updated_at,
 		        count(*) OVER() AS total
-		 FROM ticket_trackers t
-		 JOIN projects p ON p.id = t.project_id
+		 FROM tkt_trackers t
+		 JOIN prj_projects p ON p.id = t.project_id
 		 WHERE t.project_id = $1
 		 ORDER BY t.name
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,

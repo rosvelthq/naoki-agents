@@ -8,14 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/application/usecases/naokifile/resolve_for_repo"
-	"naokiagents/service/core/application/usecases/repos/enqueue_evaluation"
-	"naokiagents/service/core/application/usecases/repos/evaluate"
-	"naokiagents/service/core/application/usecases/repos/propose_naokifile"
-	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/application/services/orchestration"
+	"naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/application/usecases/workspace/evaluate_repo"
+	"naokiagents/service/core/application/usecases/workspace/propose_naokifile"
 	"naokiagents/service/core/domain/job"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/domain/naokifileattempt"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
@@ -118,7 +117,7 @@ func (f *fakeBuildRepo) UpdateSmoke(_ context.Context, _ string, _ repoimagebuil
 
 func payloadJSON(t *testing.T, repoID string) []byte {
 	t.Helper()
-	b, err := json.Marshal(enqueue_evaluation.Payload{RepositoryID: repoID})
+	b, err := json.Marshal(orchestration.Payload{RepositoryID: repoID})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -148,7 +147,7 @@ func TestHandle_BlobOrDraftPresent_NoLLMCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusSucceeded {
+	if res.Status != job.LogStatusSucceeded {
 		t.Errorf("status = %s, want Succeeded", res.Status)
 	}
 	if !strings.Contains(res.Note, "sha256:abc") {
@@ -164,7 +163,7 @@ func TestHandle_BlobOrDraftPresent_NoLLMCall(t *testing.T) {
 
 func TestHandle_NotFound_ProposeSucceedsFirstTry(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 		{resp: evaluate.Response{Digest: "sha256:def", Fingerprint: "fp-2", Origin: naokifile.OriginDatabase}},
 	}}
 	draft := []byte("IMAGE:\n  BASE: x\n")
@@ -182,7 +181,7 @@ func TestHandle_NotFound_ProposeSucceedsFirstTry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusSucceeded {
+	if res.Status != job.LogStatusSucceeded {
 		t.Errorf("status = %s", res.Status)
 	}
 	if prop.calls != 1 {
@@ -195,7 +194,7 @@ func TestHandle_NotFound_ProposeSucceedsFirstTry(t *testing.T) {
 
 func TestHandle_FirstBuildFails_SecondSucceeds(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 		{err: errors.New("step `go build` failed")},
 		{resp: evaluate.Response{Digest: "sha256:ok", Fingerprint: "fp-3", Origin: naokifile.OriginDatabase}},
 	}}
@@ -210,7 +209,7 @@ func TestHandle_FirstBuildFails_SecondSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusSucceeded {
+	if res.Status != job.LogStatusSucceeded {
 		t.Errorf("status = %s, note=%q", res.Status, res.Note)
 	}
 	if prop.calls != 2 {
@@ -226,7 +225,7 @@ func TestHandle_FirstBuildFails_SecondSucceeds(t *testing.T) {
 
 func TestHandle_BudgetExhausted_FailedRowAndCompleteFailed(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 	}, fallback: evalReturn{err: errors.New("build failed again")}}
 	prop := &fakeProposer{respond: func(int) (propose_naokifile.Response, error) {
 		return propose_naokifile.Response{Draft: []byte("IMAGE:\n")}, nil
@@ -238,7 +237,7 @@ func TestHandle_BudgetExhausted_FailedRowAndCompleteFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Errorf("status = %s, want Failed", res.Status)
 	}
 	if prop.calls != 2 {
@@ -250,7 +249,7 @@ func TestHandle_BudgetExhausted_FailedRowAndCompleteFailed(t *testing.T) {
 }
 
 func TestHandle_ProposeError_IsCrashClass(t *testing.T) {
-	eval := &fakeEvaluator{fallback: evalReturn{err: resolve_for_repo.ErrNotFound}}
+	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
 	prop := &fakeProposer{respond: func(int) (propose_naokifile.Response, error) {
 		return propose_naokifile.Response{}, errors.New("503 LLM unavailable")
 	}}
@@ -310,7 +309,7 @@ func TestHandle_SmokeRunsAfterSuccessfulBuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusSucceeded {
+	if res.Status != job.LogStatusSucceeded {
 		t.Errorf("status = %s", res.Status)
 	}
 	if smoke.calls != 1 {
@@ -352,7 +351,7 @@ func TestHandle_SmokeAwaitingConfiguration_FailsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Fatalf("status = %s, want Failed", res.Status)
 	}
 	if !strings.Contains(res.Note, "awaiting_configuration") {
@@ -374,20 +373,9 @@ func TestHandle_NoSmokeWiringMeansNoSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusSucceeded {
+	if res.Status != job.LogStatusSucceeded {
 		t.Errorf("status = %s", res.Status)
 	}
-}
-
-// fakeAttempts is a minimal in-memory NaokifileAttemptRepository for
-// tests that want to inspect persisted attempt rows.
-type fakeAttempts struct {
-	rows []naokifileattempt.Attempt
-}
-
-func (f *fakeAttempts) Insert(_ context.Context, a naokifileattempt.Attempt) error {
-	f.rows = append(f.rows, a)
-	return nil
 }
 
 func TestHandle_DedupeShortCircuitsBuild(t *testing.T) {
@@ -396,7 +384,7 @@ func TestHandle_DedupeShortCircuitsBuild(t *testing.T) {
 	// We fail the build the first time, then expect the duplicate
 	// fingerprint to short-circuit before a second build.
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 		{err: errors.New("build kaboom")},
 	}, fallback: evalReturn{err: errors.New("UNEXPECTED extra eval call")}}
 
@@ -405,9 +393,7 @@ func TestHandle_DedupeShortCircuitsBuild(t *testing.T) {
 	prop := &fakeProposer{respond: func(int) (propose_naokifile.Response, error) {
 		return propose_naokifile.Response{Draft: []byte("IDENTICAL")}, nil
 	}}
-	attempts := &fakeAttempts{}
-	h := New(eval, prop, &fakeParser{}, &fakeVirtuals{}, &fakeBuildRepo{}, Config{MaxProposeAttempts: 3}).
-		WithAttempts(attempts)
+	h := New(eval, prop, &fakeParser{}, &fakeVirtuals{}, &fakeBuildRepo{}, Config{MaxProposeAttempts: 3})
 
 	_, err := h.Handle(context.Background(), newJob(payloadJSON(t, "r-dup")))
 	if err != nil {
@@ -420,19 +406,6 @@ func TestHandle_DedupeShortCircuitsBuild(t *testing.T) {
 	}
 	if prop.calls != 3 {
 		t.Errorf("propose calls = %d, want 3 (full budget burned on dedups)", prop.calls)
-	}
-	// Inspect attempt log: attempt 1 BUILD_FAILED, attempts 2 and 3 DUPLICATE.
-	if len(attempts.rows) != 3 {
-		t.Fatalf("attempts logged = %d, want 3", len(attempts.rows))
-	}
-	if got := attempts.rows[0].FeedbackKind; got != naokifileattempt.KindBuildFailed {
-		t.Errorf("attempt[0].kind = %q, want BUILD_FAILED", got)
-	}
-	if got := attempts.rows[1].FeedbackKind; got != naokifileattempt.KindDuplicateFingerprint {
-		t.Errorf("attempt[1].kind = %q, want DUPLICATE_FINGERPRINT", got)
-	}
-	if got := attempts.rows[2].FeedbackKind; got != naokifileattempt.KindDuplicateFingerprint {
-		t.Errorf("attempt[2].kind = %q, want DUPLICATE_FINGERPRINT", got)
 	}
 	// Attempt 2 sees attempt 1's BUILD_FAILED feedback.
 	if prop.got[1].Feedback.Kind != propose_naokifile.FeedbackBuildFailed {
@@ -451,7 +424,7 @@ func TestHandle_SmokeFailureFeedsBackToPropose(t *testing.T) {
 	// Build always succeeds; smoke fails the first time then passes.
 	// Two propose attempts; second one must see SMOKE_FAILED feedback.
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 	}, fallback: evalReturn{resp: evaluate.Response{
 		Digest: "sha256:img", Fingerprint: "fp", Origin: naokifile.OriginDatabase,
 	}}}
@@ -468,7 +441,7 @@ func TestHandle_SmokeFailureFeedsBackToPropose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusSucceeded {
+	if res.Status != job.LogStatusSucceeded {
 		t.Errorf("status = %s, note=%q", res.Status, res.Note)
 	}
 	if prop.calls != 2 {
@@ -487,7 +460,7 @@ func TestHandle_SmokeFailureFeedsBackToPropose(t *testing.T) {
 
 func TestHandle_SmokeAwaitingConfiguration_StopsLoopImmediately(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 		{resp: evaluate.Response{Digest: "sha256:img", Fingerprint: "fp", Origin: naokifile.OriginDatabase}},
 	}}
 	prop := &fakeProposer{respond: func(n int) (propose_naokifile.Response, error) {
@@ -500,7 +473,7 @@ func TestHandle_SmokeAwaitingConfiguration_StopsLoopImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Fatalf("status = %s, want Failed", res.Status)
 	}
 	if prop.calls != 1 {
@@ -515,7 +488,7 @@ func TestHandle_MixedKindBudgetExhaustion(t *testing.T) {
 	// Attempt 1: build fails. Attempt 2: build succeeds, smoke fails.
 	// Attempt 3: build fails. Budget=3 exhausts terminally.
 	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
+		{err: workspace.ErrNotFound},
 		{err: errors.New("build error A")},
 		{resp: evaluate.Response{Digest: "sha256:x", Fingerprint: "fp2", Origin: naokifile.OriginDatabase}},
 		{err: errors.New("build error C")},
@@ -532,7 +505,7 @@ func TestHandle_MixedKindBudgetExhaustion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusFailed {
+	if res.Status != job.LogStatusFailed {
 		t.Errorf("status = %s, want Failed", res.Status)
 	}
 	if prop.calls != 3 {
@@ -551,49 +524,13 @@ func TestHandle_MixedKindBudgetExhaustion(t *testing.T) {
 	}
 }
 
-func TestHandle_AttemptsRecordedPerIteration(t *testing.T) {
-	// Two build failures then a success: expect 3 attempt rows.
-	eval := &fakeEvaluator{queue: []evalReturn{
-		{err: resolve_for_repo.ErrNotFound},
-		{err: errors.New("build fail 1")},
-		{err: errors.New("build fail 2")},
-		{resp: evaluate.Response{Digest: "sha256:ok", Fingerprint: "fp-ok", Origin: naokifile.OriginDatabase}},
-	}}
-	prop := &fakeProposer{respond: func(n int) (propose_naokifile.Response, error) {
-		return propose_naokifile.Response{Draft: []byte(fmt.Sprintf("DRAFT-%d", n))}, nil
-	}}
-	attempts := &fakeAttempts{}
-	h := New(eval, prop, &fakeParser{}, &fakeVirtuals{}, &fakeBuildRepo{}, Config{}).
-		WithAttempts(attempts)
-
-	res, err := h.Handle(context.Background(), newJob(payloadJSON(t, "r-att")))
-	if err != nil {
-		t.Fatalf("Handle: %v", err)
-	}
-	if res.Status != job.StatusSucceeded {
-		t.Errorf("status = %s, want Succeeded", res.Status)
-	}
-	if len(attempts.rows) != 3 {
-		t.Fatalf("attempt rows = %d, want 3", len(attempts.rows))
-	}
-	if attempts.rows[0].FeedbackKind != naokifileattempt.KindBuildFailed {
-		t.Errorf("row[0].kind = %q, want BUILD_FAILED", attempts.rows[0].FeedbackKind)
-	}
-	if attempts.rows[1].FeedbackKind != naokifileattempt.KindBuildFailed {
-		t.Errorf("row[1].kind = %q, want BUILD_FAILED", attempts.rows[1].FeedbackKind)
-	}
-	if attempts.rows[2].FeedbackKind != "" {
-		t.Errorf("row[2].kind = %q, want empty (success)", attempts.rows[2].FeedbackKind)
-	}
-}
-
 func TestHandle_BadPayload(t *testing.T) {
 	h := New(&fakeEvaluator{}, &fakeProposer{}, &fakeParser{}, &fakeVirtuals{}, &fakeBuildRepo{}, Config{})
 	res, err := h.Handle(context.Background(), newJob([]byte("not-json")))
 	if err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
-	if res.Status != job.StatusFailed || !strings.Contains(res.Note, "payload") {
+	if res.Status != job.LogStatusFailed || !strings.Contains(res.Note, "payload") {
 		t.Errorf("res = %+v", res)
 	}
 }

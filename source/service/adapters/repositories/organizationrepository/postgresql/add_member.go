@@ -7,7 +7,7 @@ import (
 
 func (r *Repository) AddMember(ctx context.Context, accountID, organizationID string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`INSERT INTO account_organizations (account_id, organization_id, created_at)
+		`INSERT INTO org_members (account_id, organization_id, created_at)
 		 VALUES ($1, $2, now())`,
 		accountID, organizationID,
 	)

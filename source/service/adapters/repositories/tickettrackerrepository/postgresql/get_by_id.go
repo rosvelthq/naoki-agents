@@ -13,8 +13,8 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*tickettracker.Tic
 	var t tickettracker.TicketTracker
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT t.id, t.project_id, p.organization_id, t.name, t.alias, t.integration, t.created_at, t.updated_at
-		 FROM ticket_trackers t
-		 JOIN projects p ON p.id = t.project_id
+		 FROM tkt_trackers t
+		 JOIN prj_projects p ON p.id = t.project_id
 		 WHERE t.id = $1`,
 		id,
 	).Scan(&t.ID, &t.ProjectID, &t.OrganizationID, &t.Name, &t.Alias, &t.Integration, &t.CreatedAt, &t.UpdatedAt)

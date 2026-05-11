@@ -47,6 +47,7 @@ Two things drive the service from the outside: the **HTTP API** (users, the work
 | If you want to… | Read |
 |---|---|
 | Understand the layering and where new code goes | [architecture.md](./architecture.md) |
+| Learn the module partition, edge rules, and service vs use case | [modules.md](./modules.md) |
 | Find a file by responsibility (what lives where) | [layout.md](./layout.md) |
 | Learn the domain: tickets, projects, status machine | [domain.md](./domain.md) |
 | Learn the hard business rules that are not obvious from the code | [business-rules.md](./business-rules.md) |

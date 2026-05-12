@@ -2,6 +2,9 @@
 
 -- Tenant-agnostic: a single installation can serve repos for N
 -- organizations, so no organization_id here.
+/**
+ * vcs_installations
+ */
 CREATE TABLE vcs_installations (
     id                    UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     provider              TEXT        NOT NULL CHECK (provider IN ('GITHUB', 'GITLAB', 'BITBUCKET')),
@@ -20,6 +23,9 @@ ALTER TABLE vcs_installations ENABLE ROW LEVEL SECURITY;
 
 -- TODO(security): access_token must move to envelope encryption (pgsodium
 -- or app-layer KMS).
+/**
+ * vcs_identities
+ */
 CREATE TABLE vcs_identities (
     id                UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
     account_id        UUID   NOT NULL REFERENCES idn_accounts (id) ON DELETE CASCADE,
@@ -37,6 +43,9 @@ CREATE TABLE vcs_identities (
 ALTER TABLE vcs_identities ENABLE ROW LEVEL SECURITY;
 
 -- FK target for any per-repo data so it survives re-linking.
+/**
+ * vcs_repositories
+ */
 CREATE TABLE vcs_repositories (
     id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     installation_id UUID        NOT NULL REFERENCES vcs_installations (id) ON DELETE CASCADE,
@@ -54,6 +63,9 @@ ALTER TABLE vcs_repositories ENABLE ROW LEVEL SECURITY;
 
 -- default_branch is per-link, not per-repo: different projects may track
 -- different working branches of the same repository.
+/**
+ * vcs_links
+ */
 CREATE TABLE vcs_links (
     id                  UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id          UUID        NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,

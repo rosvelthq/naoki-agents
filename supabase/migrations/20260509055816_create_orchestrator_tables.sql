@@ -2,6 +2,9 @@
 -- One row per logical job. Same row cycles QUEUED→RUNNING→QUEUED on retry.
 -- Terminal once FINISHED.
 -- idempotency is the logical identity (formerly job_key).
+/**
+ * orc_jobs
+ */
 CREATE TABLE orc_jobs (
     id              UUID      PRIMARY KEY DEFAULT gen_random_uuid(),
     idempotency     TEXT      NOT NULL,
@@ -41,6 +44,9 @@ CREATE INDEX idx_orc_jobs_payload_tickets
 
 -- orc_job_logs: append-only operational history. Every claim writes a
 -- RUNNING log row. Every resolution updates it with the terminal detail.
+/**
+ * orc_job_logs
+ */
 CREATE TABLE orc_job_logs (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     job_id      UUID NOT NULL REFERENCES orc_jobs(id),

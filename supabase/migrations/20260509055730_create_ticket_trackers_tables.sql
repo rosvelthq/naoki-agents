@@ -1,3 +1,6 @@
+/**
+ * tkt_agents
+ */
 CREATE TABLE tkt_agents (
     id          UUID        PRIMARY KEY,
     name        TEXT        NOT NULL UNIQUE,
@@ -10,6 +13,9 @@ ALTER TABLE tkt_agents ENABLE ROW LEVEL SECURITY;
 
 -- Tickets resolve their project via tracker.project_id (one FK hop) —
 -- a tracker pins exactly one project.
+/**
+ * tkt_trackers
+ */
 CREATE TABLE tkt_trackers (
     id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id   UUID        NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,
@@ -23,6 +29,9 @@ CREATE TABLE tkt_trackers (
 
 ALTER TABLE tkt_trackers ENABLE ROW LEVEL SECURITY;
 
+/**
+ * tkt_tickets
+ */
 CREATE TABLE tkt_tickets (
     id                 UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_tracker_id  UUID    NOT NULL REFERENCES tkt_trackers (id) ON DELETE CASCADE,
@@ -57,6 +66,9 @@ CREATE INDEX idx_tkt_tickets_assigned_agent
 
 ALTER TABLE tkt_tickets ENABLE ROW LEVEL SECURITY;
 
+/**
+ * tkt_labels
+ */
 CREATE TABLE tkt_labels (
     ticket_id  UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
     label      TEXT        NOT NULL,
@@ -66,6 +78,9 @@ CREATE TABLE tkt_labels (
 
 ALTER TABLE tkt_labels ENABLE ROW LEVEL SECURITY;
 
+/**
+ * tkt_relations
+ */
 CREATE TABLE tkt_relations (
     id              UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
     from_ticket_id  UUID   NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
@@ -80,6 +95,9 @@ CREATE INDEX idx_tkt_relations_to ON tkt_relations (to_ticket_id);
 
 ALTER TABLE tkt_relations ENABLE ROW LEVEL SECURITY;
 
+/**
+ * tkt_threads
+ */
 CREATE TABLE tkt_threads (
     id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_id  UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
@@ -91,6 +109,9 @@ CREATE INDEX idx_tkt_threads_ticket ON tkt_threads (ticket_id);
 
 ALTER TABLE tkt_threads ENABLE ROW LEVEL SECURITY;
 
+/**
+ * tkt_messages
+ */
 CREATE TABLE tkt_messages (
     id                UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_thread_id  UUID   NOT NULL REFERENCES tkt_threads (id) ON DELETE CASCADE,
@@ -107,6 +128,9 @@ ALTER TABLE tkt_messages ENABLE ROW LEVEL SECURITY;
 -- Append-only structured event log per ticket. Replaces the per-kind audit
 -- tables (evaluations, executions, decompositions, code_reviews,
 -- execution_workspaces) — payload shape is keyed by `kind`.
+/**
+ * tkt_events
+ */
 CREATE TABLE tkt_events (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_id   UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,

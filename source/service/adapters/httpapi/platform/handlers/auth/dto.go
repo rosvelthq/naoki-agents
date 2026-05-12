@@ -44,9 +44,11 @@ type UserDTO struct {
 
 // OrganizationMembershipDTO is one organization the authenticated account belongs to.
 type OrganizationMembershipDTO struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	IsAdministrator bool   `json:"isAdministrator"`
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	IsAdministrator     bool   `json:"isAdministrator"`
+	IsOrganizationOwner bool   `json:"isOrganizationOwner"`
+	Role                string `json:"role,omitempty"`
 }
 
 // ListMyOrganizationsResponse is returned by GET /v1/me/organizations.

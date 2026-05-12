@@ -6,8 +6,11 @@ import (
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	jobspkg "naokiagents/service/adapters/httpapi/platform/handlers/jobs"
+	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
+	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
+	rolespkg "naokiagents/service/adapters/httpapi/platform/handlers/roles"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
@@ -64,12 +67,30 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
+	createorganization "naokiagents/service/core/application/usecases/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/get"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/update"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
+	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
+	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
+	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
+	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
+	addprojectmember "naokiagents/service/core/application/usecases/projects/members/add"
+	listprojectmembers "naokiagents/service/core/application/usecases/projects/members/list"
+	removeprojectmember "naokiagents/service/core/application/usecases/projects/members/remove"
+	updateprojectmember "naokiagents/service/core/application/usecases/projects/members/update"
+	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
 	"naokiagents/service/core/ports/output"
 )
 
 type AuthHandler = authpkg.Handler
+type OrganizationsHandler = orgspkg.Handler
+type ProjectMembersHandler = projectmemberspkg.Handler
 type ProjectsHandler = projectspkg.Handler
 type ProjectRuntimeHandler = projectruntimepkg.Handler
+type RolesHandler = rolespkg.Handler
 type TicketsHandler = ticketspkg.Handler
 type WebhooksHandler = webhookspkg.Handler
 type IntegrationsHandler = integrationspkg.Handler
@@ -94,13 +115,14 @@ func NewJobsHandler(listByTicket *listbyticket.UseCase) *JobsHandler {
 
 func NewAuthHandler(
 	auth output.AuthProvider,
+	orgs output.OrganizationRepository,
 	register *registeraccount.UseCase,
 	login *loginaccount.UseCase,
 	listOrganizations *listorganizations.UseCase,
 	sendOTP *sendotp.UseCase,
 	verifyOTP *verifyotp.UseCase,
 ) *AuthHandler {
-	return authpkg.NewHandler(auth, register, login, listOrganizations, sendOTP, verifyOTP)
+	return authpkg.NewHandler(auth, orgs, register, login, listOrganizations, sendOTP, verifyOTP)
 }
 
 func NewProjectsHandler(
@@ -201,4 +223,46 @@ func NewUserOAuthDeps(
 		ListRepositoryLinks:          listLinks,
 		OAuthCallbackRedirectURL:     oauthCallbackRedirectURL,
 	}
+}
+
+func NewOrganizationsHandler(
+	createOrg *createorganization.UseCase,
+	getOrg *getorganization.UseCase,
+	updateOrg *updateorganization.UseCase,
+	deleteOrg *deleteorganization.UseCase,
+	listMembers *listorgmembers.UseCase,
+	inviteMember *inviteorgmember.UseCase,
+	acceptInvite *acceptinvite.UseCase,
+	updateMember *updateorgmember.UseCase,
+	removeMember *removeorgmember.UseCase,
+) *OrganizationsHandler {
+	return orgspkg.NewHandler(createOrg, getOrg, updateOrg, deleteOrg,
+		listMembers, inviteMember, acceptInvite, updateMember, removeMember)
+}
+
+func NewProjectMembersHandler(
+	listPM *listprojectmembers.UseCase,
+	addPM *addprojectmember.UseCase,
+	updatePM *updateprojectmember.UseCase,
+	removePM *removeprojectmember.UseCase,
+) *ProjectMembersHandler {
+	return projectmemberspkg.NewHandler(listPM, addPM, updatePM, removePM)
+}
+
+func NewRolesHandler(
+	listOrgRoles *listorgroles.UseCase,
+	listPrjRoles *listprojectroles.UseCase,
+) *RolesHandler {
+	return rolespkg.NewHandler(listOrgRoles, listPrjRoles)
+}
+
+// PermissionMiddleware returns closures that match the routes.go signature.
+func PermissionMiddleware(enforcer output.PermissionEnforcer) (func(resource, action string) func(http.HandlerFunc) http.HandlerFunc, func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+	requirePerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return middleware.RequirePermission(enforcer, resource, action)
+	}
+	requirePrjPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return middleware.RequireProjectPermission(enforcer, resource, action)
+	}
+	return requirePerm, requirePrjPerm
 }

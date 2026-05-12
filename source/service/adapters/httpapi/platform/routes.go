@@ -8,7 +8,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, authMw, orgMw func(http.Handler) http.Handler) {
+func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
@@ -28,10 +28,20 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
 	}
 
+	// Public invite acceptance (auth-protected but no org scope — the org is in the token)
+	mux.Handle("POST /v1/invites/{token}/accept", authMw(http.HandlerFunc(orgsH.AcceptInvite)))
+
 	// Protected routes
 	protected := http.NewServeMux()
 	protected.HandleFunc("POST /v1/auth/logout", authH.Logout)
 	protected.HandleFunc("GET /v1/me/organizations", authH.ListMyOrganizations)
+
+	// Organizations (auth-only — org is the resource being created/listed)
+	protected.HandleFunc("POST /v1/organizations", orgsH.CreateOrganization)
+
+	// Role definitions (auth-only, read-only)
+	protected.HandleFunc("GET /v1/organizations/roles", rolesH.ListOrgRoles)
+	protected.HandleFunc("GET /v1/projects/roles", rolesH.ListProjectRoles)
 
 	// GitHub App install start/callback stay on the auth-only mux, not orgMw.
 	// Installations are global and hidden (plan-04); org membership must not gate this flow.
@@ -51,8 +61,36 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		}
 	}
 
-	// Org-scoped routes (projects, trackers, tickets, threads)
+	// Org-scoped routes (organizations, projects, trackers, tickets, threads)
 	orgProtected := http.NewServeMux()
+
+	// Organizations (org-scoped — get/update/delete the current org)
+	orgProtected.HandleFunc("GET /v1/organizations/{orgId}",
+		requirePerm("organization", "update")(orgsH.GetOrganization))
+	orgProtected.HandleFunc("PATCH /v1/organizations/{orgId}",
+		requirePerm("organization", "update")(orgsH.UpdateOrganization))
+	orgProtected.HandleFunc("DELETE /v1/organizations/{orgId}",
+		requirePerm("organization", "delete")(orgsH.DeleteOrganization))
+
+	// Organization members
+	orgProtected.HandleFunc("GET /v1/organizations/{orgId}/members",
+		requirePerm("members", "read")(orgsH.ListMembers))
+	orgProtected.HandleFunc("POST /v1/organizations/{orgId}/members/invite",
+		requirePerm("members", "invite")(orgsH.InviteMember))
+	orgProtected.HandleFunc("PATCH /v1/organizations/{orgId}/members/{accountId}",
+		requirePerm("members", "change_role")(orgsH.UpdateMember))
+	orgProtected.HandleFunc("DELETE /v1/organizations/{orgId}/members/{accountId}",
+		requirePerm("members", "remove")(orgsH.RemoveMember))
+
+	// Project members
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/members",
+		requirePrjPerm("members", "manage")(prjMembersH.ListMembers))
+	orgProtected.HandleFunc("POST /v1/projects/{projectId}/members",
+		requirePrjPerm("members", "manage")(prjMembersH.AddMember))
+	orgProtected.HandleFunc("PATCH /v1/projects/{projectId}/members/{accountId}",
+		requirePrjPerm("members", "manage")(prjMembersH.UpdateMember))
+	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/members/{accountId}",
+		requirePrjPerm("members", "manage")(prjMembersH.RemoveMember))
 
 	// Projects
 	orgProtected.HandleFunc("POST /v1/projects", projectsH.CreateProject)
@@ -131,6 +169,7 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
 	protected.Handle("/v1/projects", orgMw(orgProtected))
+	protected.Handle("/v1/organizations/", orgMw(orgProtected))
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))

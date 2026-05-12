@@ -12,6 +12,7 @@ import (
 // Handler exposes HTTP handlers for authentication endpoints.
 type Handler struct {
 	auth              output.AuthProvider
+	orgs              output.OrganizationRepository
 	register          *registeraccount.UseCase
 	login             *loginaccount.UseCase
 	listOrganizations *listorganizations.UseCase
@@ -22,6 +23,7 @@ type Handler struct {
 // NewHandler creates an auth handler backed by the given provider.
 func NewHandler(
 	auth output.AuthProvider,
+	orgs output.OrganizationRepository,
 	register *registeraccount.UseCase,
 	login *loginaccount.UseCase,
 	listOrganizations *listorganizations.UseCase,
@@ -30,6 +32,7 @@ func NewHandler(
 ) *Handler {
 	return &Handler{
 		auth:              auth,
+		orgs:              orgs,
 		register:          register,
 		login:             login,
 		listOrganizations: listOrganizations,

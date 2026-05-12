@@ -43,7 +43,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 
-	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Register, deps.Login, deps.ListMyOrganizations, deps.SendOTP, deps.VerifyOTP)
+	authHandler := platform.NewAuthHandler(deps.AuthProvider, deps.Organizations, deps.Register, deps.Login, deps.ListMyOrganizations, deps.SendOTP, deps.VerifyOTP)
 	projectsHandler := platform.NewProjectsHandler(
 		deps.CreateProject, deps.ListProjects, deps.GetProject, deps.DeleteProject,
 		deps.AddDirectives, deps.ListDirectives, deps.RemoveDirective,
@@ -64,6 +64,17 @@ func main() {
 		deps.CreateThread, deps.ListThreads,
 		deps.CreateMessage, deps.ListMessages,
 	)
+	
+	orgsHandler := platform.NewOrganizationsHandler(
+		deps.CreateOrganization, deps.GetOrganization, deps.UpdateOrganization, deps.DeleteOrganization,
+		deps.ListOrgMembers, deps.InviteOrgMember, deps.AcceptInvite, deps.UpdateOrgMember, deps.RemoveOrgMember,
+	)
+	prjMembersHandler := platform.NewProjectMembersHandler(
+		deps.ListProjectMembers, deps.AddProjectMember, deps.UpdateProjectMember, deps.RemoveProjectMember,
+	)
+	rolesHandler := platform.NewRolesHandler(deps.ListOrgRoles, deps.ListPrjRoles)
+	requirePerm, requirePrjPerm := platform.PermissionMiddleware(deps.PermissionEnforcer)
+
 	authMw := platform.AuthMiddleware(deps.AuthProvider)
 	orgMw := platform.OrganizationMiddleware(deps.Organizations)
 
@@ -101,7 +112,7 @@ func main() {
 		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket)
 	}
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Addr,

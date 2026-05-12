@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
@@ -85,14 +86,47 @@ func (m *MockAccountRepository) Exists(ctx context.Context, id string) (bool, er
 // OrganizationRepository
 
 type MockOrganizationRepository struct {
-	CreateFn        func(ctx context.Context, org organization.Organization) (string, error)
-	AddMemberFn     func(ctx context.Context, accountID, organizationID string) error
-	IsMemberFn      func(ctx context.Context, accountID, organizationID string) (bool, error)
-	ListByAccountFn func(ctx context.Context, accountID string) ([]organization.Organization, error)
+	CreateFn          func(ctx context.Context, org organization.Organization) (string, error)
+	GetByIDFn         func(ctx context.Context, id string) (*organization.Organization, error)
+	UpdateFn          func(ctx context.Context, org organization.Organization) error
+	DeleteFn          func(ctx context.Context, id string) error
+	HasActiveProjectsFn func(ctx context.Context, id string) (bool, error)
+	AddMemberFn       func(ctx context.Context, accountID, organizationID string) error
+	IsMemberFn        func(ctx context.Context, accountID, organizationID string) (bool, error)
+	ListMembersFn     func(ctx context.Context, organizationID string) ([]organization.Member, error)
+	GetMemberFn       func(ctx context.Context, organizationID, accountID string) (*organization.Member, error)
+	UpdateMemberFn    func(ctx context.Context, member organization.Member) error
+	RemoveMemberFn    func(ctx context.Context, organizationID, accountID string) error
+	CountOwnersFn     func(ctx context.Context, organizationID string) (int, error)
+	ListByAccountFn   func(ctx context.Context, accountID string) ([]organization.Organization, error)
 }
 
 func (m *MockOrganizationRepository) Create(ctx context.Context, org organization.Organization) (string, error) {
 	return m.CreateFn(ctx, org)
+}
+func (m *MockOrganizationRepository) GetByID(ctx context.Context, id string) (*organization.Organization, error) {
+	if m.GetByIDFn != nil {
+		return m.GetByIDFn(ctx, id)
+	}
+	return nil, nil
+}
+func (m *MockOrganizationRepository) Update(ctx context.Context, org organization.Organization) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, org)
+	}
+	return nil
+}
+func (m *MockOrganizationRepository) Delete(ctx context.Context, id string) error {
+	if m.DeleteFn != nil {
+		return m.DeleteFn(ctx, id)
+	}
+	return nil
+}
+func (m *MockOrganizationRepository) HasActiveProjects(ctx context.Context, id string) (bool, error) {
+	if m.HasActiveProjectsFn != nil {
+		return m.HasActiveProjectsFn(ctx, id)
+	}
+	return false, nil
 }
 func (m *MockOrganizationRepository) AddMember(ctx context.Context, accountID, organizationID string) error {
 	return m.AddMemberFn(ctx, accountID, organizationID)
@@ -102,6 +136,36 @@ func (m *MockOrganizationRepository) IsMember(ctx context.Context, accountID, or
 		return m.IsMemberFn(ctx, accountID, organizationID)
 	}
 	return true, nil
+}
+func (m *MockOrganizationRepository) ListMembers(ctx context.Context, organizationID string) ([]organization.Member, error) {
+	if m.ListMembersFn != nil {
+		return m.ListMembersFn(ctx, organizationID)
+	}
+	return nil, nil
+}
+func (m *MockOrganizationRepository) GetMember(ctx context.Context, organizationID, accountID string) (*organization.Member, error) {
+	if m.GetMemberFn != nil {
+		return m.GetMemberFn(ctx, organizationID, accountID)
+	}
+	return nil, nil
+}
+func (m *MockOrganizationRepository) UpdateMember(ctx context.Context, member organization.Member) error {
+	if m.UpdateMemberFn != nil {
+		return m.UpdateMemberFn(ctx, member)
+	}
+	return nil
+}
+func (m *MockOrganizationRepository) RemoveMember(ctx context.Context, organizationID, accountID string) error {
+	if m.RemoveMemberFn != nil {
+		return m.RemoveMemberFn(ctx, organizationID, accountID)
+	}
+	return nil
+}
+func (m *MockOrganizationRepository) CountOwners(ctx context.Context, organizationID string) (int, error) {
+	if m.CountOwnersFn != nil {
+		return m.CountOwnersFn(ctx, organizationID)
+	}
+	return 1, nil
 }
 func (m *MockOrganizationRepository) ListByAccount(ctx context.Context, accountID string) ([]organization.Organization, error) {
 	if m.ListByAccountFn != nil {
@@ -113,13 +177,14 @@ func (m *MockOrganizationRepository) ListByAccount(ctx context.Context, accountI
 // ProjectRepository
 
 type MockProjectRepository struct {
-	CreateFn           func(ctx context.Context, p project.Project) (string, error)
-	GetByIDFn          func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
-	ListFn             func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
-	DeleteFn           func(ctx context.Context, organizationID, projectID string) error
-	UpsertDirectivesFn func(ctx context.Context, directives []project.Directive) error
-	ListDirectivesFn   func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
-	RemoveDirectiveFn  func(ctx context.Context, projectID, directiveID string) error
+	CreateFn               func(ctx context.Context, p project.Project) (string, error)
+	GetByIDFn              func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
+	GetOrgIDByProjectIDFn  func(ctx context.Context, projectID string) (string, error)
+	ListFn                 func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
+	DeleteFn               func(ctx context.Context, organizationID, projectID string) error
+	UpsertDirectivesFn     func(ctx context.Context, directives []project.Directive) error
+	ListDirectivesFn       func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
+	RemoveDirectiveFn      func(ctx context.Context, projectID, directiveID string) error
 }
 
 func (m *MockProjectRepository) Create(ctx context.Context, p project.Project) (string, error) {
@@ -127,6 +192,12 @@ func (m *MockProjectRepository) Create(ctx context.Context, p project.Project) (
 }
 func (m *MockProjectRepository) GetByID(ctx context.Context, organizationID, projectID string) (*project.Project, error) {
 	return m.GetByIDFn(ctx, organizationID, projectID)
+}
+func (m *MockProjectRepository) GetOrgIDByProjectID(ctx context.Context, projectID string) (string, error) {
+	if m.GetOrgIDByProjectIDFn != nil {
+		return m.GetOrgIDByProjectIDFn(ctx, projectID)
+	}
+	return "", nil
 }
 func (m *MockProjectRepository) List(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
 	return m.ListFn(ctx, organizationID, offset, limit)
@@ -558,4 +629,166 @@ func (m *MockGitWorkspace) SetRemoteURL(ctx context.Context, repoPath, newURL st
 func (m *MockGitWorkspace) HasChanges(ctx context.Context, repoPath string) (bool, error) {
 	m.record("has-changes")
 	return m.HasChangesFn(ctx, repoPath)
+}
+
+// OrgRoleRepository
+
+type MockOrgRoleRepository struct {
+	ListRolesFn     func(ctx context.Context) ([]organization.Role, error)
+	GetRoleByNameFn func(ctx context.Context, name string) (*organization.Role, error)
+	GetPermissionsFn func(ctx context.Context, roleID string) ([]organization.Permission, error)
+}
+
+func (m *MockOrgRoleRepository) ListRoles(ctx context.Context) ([]organization.Role, error) {
+	if m.ListRolesFn != nil {
+		return m.ListRolesFn(ctx)
+	}
+	return nil, nil
+}
+func (m *MockOrgRoleRepository) GetRoleByName(ctx context.Context, name string) (*organization.Role, error) {
+	if m.GetRoleByNameFn != nil {
+		return m.GetRoleByNameFn(ctx, name)
+	}
+	return nil, nil
+}
+func (m *MockOrgRoleRepository) GetPermissions(ctx context.Context, roleID string) ([]organization.Permission, error) {
+	if m.GetPermissionsFn != nil {
+		return m.GetPermissionsFn(ctx, roleID)
+	}
+	return nil, nil
+}
+
+// ProjectMemberRepository
+
+type MockProjectMemberRepository struct {
+	AddFn    func(ctx context.Context, member project.Member) error
+	RemoveFn func(ctx context.Context, projectID, accountID string) error
+	ListFn   func(ctx context.Context, projectID string) ([]project.Member, error)
+	UpdateFn func(ctx context.Context, member project.Member) error
+	GetFn    func(ctx context.Context, projectID, accountID string) (*project.Member, error)
+}
+
+func (m *MockProjectMemberRepository) Add(ctx context.Context, member project.Member) error {
+	if m.AddFn != nil {
+		return m.AddFn(ctx, member)
+	}
+	return nil
+}
+func (m *MockProjectMemberRepository) Remove(ctx context.Context, projectID, accountID string) error {
+	if m.RemoveFn != nil {
+		return m.RemoveFn(ctx, projectID, accountID)
+	}
+	return nil
+}
+func (m *MockProjectMemberRepository) List(ctx context.Context, projectID string) ([]project.Member, error) {
+	if m.ListFn != nil {
+		return m.ListFn(ctx, projectID)
+	}
+	return nil, nil
+}
+func (m *MockProjectMemberRepository) Update(ctx context.Context, member project.Member) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, member)
+	}
+	return nil
+}
+func (m *MockProjectMemberRepository) Get(ctx context.Context, projectID, accountID string) (*project.Member, error) {
+	if m.GetFn != nil {
+		return m.GetFn(ctx, projectID, accountID)
+	}
+	return nil, nil
+}
+
+// ProjectRoleRepository
+
+type MockProjectRoleRepository struct {
+	ListRolesFn     func(ctx context.Context) ([]project.Role, error)
+	GetRoleByNameFn func(ctx context.Context, name string) (*project.Role, error)
+	GetPermissionsFn func(ctx context.Context, roleID string) ([]project.Permission, error)
+}
+
+func (m *MockProjectRoleRepository) ListRoles(ctx context.Context) ([]project.Role, error) {
+	if m.ListRolesFn != nil {
+		return m.ListRolesFn(ctx)
+	}
+	return nil, nil
+}
+func (m *MockProjectRoleRepository) GetRoleByName(ctx context.Context, name string) (*project.Role, error) {
+	if m.GetRoleByNameFn != nil {
+		return m.GetRoleByNameFn(ctx, name)
+	}
+	return nil, nil
+}
+func (m *MockProjectRoleRepository) GetPermissions(ctx context.Context, roleID string) ([]project.Permission, error) {
+	if m.GetPermissionsFn != nil {
+		return m.GetPermissionsFn(ctx, roleID)
+	}
+	return nil, nil
+}
+
+// InviteTokenRepository
+
+type MockInviteTokenRepository struct {
+	CreateFn    func(ctx context.Context, token invite.InviteToken) error
+	GetByTokenFn func(ctx context.Context, token string) (*invite.InviteToken, error)
+	MarkUsedFn  func(ctx context.Context, token string, acceptedBy string) error
+}
+
+func (m *MockInviteTokenRepository) Create(ctx context.Context, token invite.InviteToken) error {
+	if m.CreateFn != nil {
+		return m.CreateFn(ctx, token)
+	}
+	return nil
+}
+func (m *MockInviteTokenRepository) GetByToken(ctx context.Context, token string) (*invite.InviteToken, error) {
+	if m.GetByTokenFn != nil {
+		return m.GetByTokenFn(ctx, token)
+	}
+	return nil, nil
+}
+func (m *MockInviteTokenRepository) MarkUsed(ctx context.Context, token string, acceptedBy string) error {
+	if m.MarkUsedFn != nil {
+		return m.MarkUsedFn(ctx, token, acceptedBy)
+	}
+	return nil
+}
+
+// PermissionEnforcer
+
+type MockPermissionEnforcer struct {
+	CanFn          func(ctx context.Context, accountID, organizationID, resource, action string) error
+	CanInProjectFn func(ctx context.Context, accountID, projectID, resource, action string) error
+	IsOwnerFn      func(ctx context.Context, accountID, organizationID string) (bool, error)
+}
+
+func (m *MockPermissionEnforcer) Can(ctx context.Context, accountID, organizationID, resource, action string) error {
+	if m.CanFn != nil {
+		return m.CanFn(ctx, accountID, organizationID, resource, action)
+	}
+	return nil
+}
+func (m *MockPermissionEnforcer) CanInProject(ctx context.Context, accountID, projectID, resource, action string) error {
+	if m.CanInProjectFn != nil {
+		return m.CanInProjectFn(ctx, accountID, projectID, resource, action)
+	}
+	return nil
+}
+func (m *MockPermissionEnforcer) IsOwner(ctx context.Context, accountID, organizationID string) (bool, error) {
+	if m.IsOwnerFn != nil {
+		return m.IsOwnerFn(ctx, accountID, organizationID)
+	}
+	return false, nil
+}
+
+// EmailSender
+
+type MockEmailSender struct {
+	SendFn func(ctx context.Context, msg output.EmailMessage) error
+}
+
+func (m *MockEmailSender) Send(ctx context.Context, msg output.EmailMessage) error {
+	if m.SendFn != nil {
+		return m.SendFn(ctx, msg)
+	}
+	return nil
 }

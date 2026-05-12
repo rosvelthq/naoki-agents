@@ -42,6 +42,12 @@ func (f *fakeProjects) ListDirectives(context.Context, string, *project.Directiv
 	return nil, 0, nil
 }
 func (f *fakeProjects) RemoveDirective(context.Context, string, string) error { return nil }
+func (f *fakeProjects) GetOrgIDByProjectID(_ context.Context, _ string) (string, error) {
+	if f.p == nil {
+		return "", nil
+	}
+	return f.p.OrganizationID, nil
+}
 
 type fakeLinks struct {
 	rows []vcs.RepositoryLinkWithRepo

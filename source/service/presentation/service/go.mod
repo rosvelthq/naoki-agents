@@ -23,7 +23,13 @@ require (
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
 	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
+	naokiagents/service/adapters/emailsender/smtp v0.0.0
+	naokiagents/service/adapters/permissionenforcer v0.0.0
+	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/prjrolerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectrepository/postgresql v0.0.0
@@ -111,7 +117,13 @@ replace (
 	naokiagents/service/adapters/naokifileblobreader/github => ../../adapters/naokifileblobreader/github
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
+	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
+	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
+	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
+	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
+	naokiagents/service/adapters/repositories/prjrolerepository/postgresql => ../../adapters/repositories/prjrolerepository/postgresql
+	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql => ../../adapters/repositories/projectmemberrepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql => ../../adapters/repositories/projectenvrepository/postgresql
 	naokiagents/service/adapters/repositories/projectrepository/postgresql => ../../adapters/repositories/projectrepository/postgresql

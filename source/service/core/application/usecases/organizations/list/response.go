@@ -7,5 +7,5 @@ import (
 
 type Response struct {
 	interfaces.UseCaseBaseResult
-	Items []organization.Organization
+	Items []organization.OrganizationWithMembership
 }

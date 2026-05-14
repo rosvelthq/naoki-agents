@@ -81,6 +81,17 @@ func (h *Helper) provisionAccount(ctx context.Context, user auth.Account) error 
 		return fmt.Errorf("add member: %w", err)
 	}
 
+	// Set the creator as owner.
+	if err := h.orgs.UpdateMember(txCtx, organization.Member{
+		OrganizationID:      orgID,
+		AccountID:           acct.ID,
+		IsOrganizationOwner: true,
+		RoleID:              nil,
+		Status:              "ACTIVE",
+	}); err != nil {
+		return fmt.Errorf("set owner: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}

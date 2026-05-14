@@ -165,8 +165,8 @@ func TestHTTPAPI_Tickets_L1_CRUDListTransitionDelete(t *testing.T) {
 	}
 
 	resGone := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/tickets/"+ticketID, nil, sess.AccessToken, orgID)
-	if resGone.StatusCode != http.StatusBadRequest {
-		t.Fatalf("GET deleted ticket status = %d, want 400, body = %s", resGone.StatusCode, string(httpclient.ReadBody(t, resGone)))
+	if resGone.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET deleted ticket status = %d, want 404, body = %s", resGone.StatusCode, string(httpclient.ReadBody(t, resGone)))
 	}
 }
 
@@ -335,7 +335,7 @@ func TestHTTPAPI_Tickets_L4_GetUnknownID(t *testing.T) {
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("t404-%d", time.Now().UnixNano()))
 	unknown := "44444444-4444-4444-8444-444444444444"
 	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/tickets/"+unknown, nil, sess.AccessToken, orgID)
-	if res.StatusCode != http.StatusBadRequest {
+	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("GET unknown ticket status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
 	}
 }

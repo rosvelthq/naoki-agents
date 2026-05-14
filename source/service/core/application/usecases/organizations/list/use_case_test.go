@@ -11,12 +11,12 @@ import (
 
 func TestExecute_ReturnsItems(t *testing.T) {
 	orgs := &testutil.MockOrganizationRepository{
-		ListByAccountFn: func(_ context.Context, accountID string) ([]organization.Organization, error) {
+		ListByAccountFn: func(_ context.Context, accountID string) ([]organization.OrganizationWithMembership, error) {
 			if accountID != "a-1" {
 				t.Fatalf("accountID = %q", accountID)
 			}
-			return []organization.Organization{
-				{ID: "o-1", Name: "Personal", CreatorAccountID: "a-1"},
+			return []organization.OrganizationWithMembership{
+				{Organization: organization.Organization{ID: "o-1", Name: "Personal", CreatorAccountID: "a-1"}},
 			}, nil
 		},
 	}

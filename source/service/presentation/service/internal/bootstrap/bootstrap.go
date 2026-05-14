@@ -27,9 +27,13 @@ import (
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
+	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
+	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
+	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
+	projectmemberrepo "naokiagents/service/adapters/repositories/projectmemberrepository/postgresql"
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
@@ -40,16 +44,34 @@ import (
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
+	"naokiagents/service/adapters/emailsender/smtp"
+	"naokiagents/service/adapters/permissionenforcer"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	pkgworkers "naokiagents/service/adapters/workers"
 	codereviewworker "naokiagents/service/adapters/workers/codereview"
 	decompositionworker "naokiagents/service/adapters/workers/decomposition"
+	emailsender "naokiagents/service/adapters/workers/emailsender"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	createorganization "naokiagents/service/core/application/usecases/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/get"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/update"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
+	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
+	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
+	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
+	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
+	addprojectmember "naokiagents/service/core/application/usecases/projects/members/add"
+	listprojectmembers "naokiagents/service/core/application/usecases/projects/members/list"
+	removeprojectmember "naokiagents/service/core/application/usecases/projects/members/remove"
+	updateprojectmember "naokiagents/service/core/application/usecases/projects/members/update"
+	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
 	loginaccount "naokiagents/service/core/application/usecases/identity/login"
 	registeraccount "naokiagents/service/core/application/usecases/identity/register"
 	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
@@ -133,6 +155,8 @@ import (
 
 type Config struct {
 	Addr           string
+	APIBaseURL                    string
+	OrganizationInvitationCallback string
 	SupabaseURL    string
 	PublishableKey string
 	SecretKey      string
@@ -235,6 +259,14 @@ type Config struct {
 	// CloudWatchStream is NAOKI_LOGGING_CW_STREAM — same caveat as CloudWatchGroup.
 	CloudWatchStream string
 
+	// SMTP settings for transactional email (optional). When SMTPHost is
+	// empty, the EmailSender is left nil and invite links are returned in
+	// the API response instead of being emailed.
+	SMTPHost string
+	SMTPPort int
+	SMTPUser string
+	SMTPPass string
+
 	// ProjectSecretsKey is the pgcrypto symmetric key used by the
 	// project_secrets vault (NAOKI_PROJECT_SECRETS_KEY). Empty disables
 	// the vault and the runtime-config endpoints that depend on it.
@@ -267,6 +299,39 @@ type Dependencies struct {
 	ListMyOrganizations *listorganizations.UseCase
 	SendOTP             *sendotp.UseCase
 	VerifyOTP           *verifyotp.UseCase
+
+	// Organization use cases
+	CreateOrganization *createorganization.UseCase
+	GetOrganization    *getorganization.UseCase
+	UpdateOrganization *updateorganization.UseCase
+	DeleteOrganization *deleteorganization.UseCase
+
+	// Organization member use cases
+	ListOrgMembers  *listorgmembers.UseCase
+	InviteOrgMember *inviteorgmember.UseCase
+	AcceptInvite    *acceptinvite.UseCase
+	UpdateOrgMember *updateorgmember.UseCase
+	RemoveOrgMember *removeorgmember.UseCase
+
+	// Project member use cases
+	ListProjectMembers  *listprojectmembers.UseCase
+	AddProjectMember    *addprojectmember.UseCase
+	UpdateProjectMember *updateprojectmember.UseCase
+	RemoveProjectMember *removeprojectmember.UseCase
+
+	// Role list use cases
+	ListOrgRoles *listorgroles.UseCase
+	ListPrjRoles *listprojectroles.UseCase
+
+	// Email sender (nil when SMTP is not configured)
+	EmailSender output.EmailSender
+
+	// Permission enforcer
+	PermissionEnforcer output.PermissionEnforcer
+
+	// Ticket / Tracker repositories (for permission resolution in handlers)
+	TicketTrackerRepo output.TicketTrackerRepository
+	TicketRepo        output.TicketRepository
 
 	// Project use cases
 	CreateProject   *createproject.UseCase
@@ -379,6 +444,8 @@ func LoadConfig() Config {
 	appID, _ := strconv.ParseInt(os.Getenv("GITHUB_APP_ID"), 10, 64)
 	return Config{
 		Addr:           normalizeTCPListenAddr(envOr("PRESENTATION_PORT", ":8080")),
+		APIBaseURL:       envOr("API_BASE_URL", "http://127.0.0.1:8080"),
+		OrganizationInvitationCallback: envOr("ORGANIZATION_INVITATION_CALLBACK", "http://localhost:5173/invites?token="),
 		SupabaseURL:    envOr("SUPABASE_URL", "http://127.0.0.1:54321"),
 		PublishableKey: os.Getenv("SUPABASE_PUBLISHABLE_KEY"),
 		SecretKey:      os.Getenv("SUPABASE_SECRET_KEY"),
@@ -428,6 +495,10 @@ func LoadConfig() Config {
 		CloudWatchGroup:  os.Getenv("NAOKI_LOGGING_CW_GROUP"),
 		CloudWatchStream: os.Getenv("NAOKI_LOGGING_CW_STREAM"),
 
+		SMTPHost:         os.Getenv("SMTP_HOST"),
+		SMTPPort:         envInt("SMTP_PORT", 587),
+		SMTPUser:         os.Getenv("SMTP_USER"),
+		SMTPPass:         os.Getenv("SMTP_PASSWORD"),
 		ProjectSecretsKey:   os.Getenv("NAOKI_PROJECT_SECRETS_KEY"),
 		ProjectSecretsKeyID: envOr("NAOKI_PROJECT_SECRETS_KEY_ID", "v1"),
 
@@ -578,6 +649,10 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	// Repositories
 	accounts := acctrepo.NewRepository(pg)
 	organizations := orgrepo.NewRepository(pg)
+	orgRoles := orgrolerepo.NewRepository(pg)
+	prjMembers := projectmemberrepo.NewRepository(pg)
+	prjRoles := prjrolerepo.NewRepository(pg)
+	inviteTokens := inviterepo.NewRepository(pg)
 	projects := projectrepo.NewRepository(pg)
 	trackers := trackerrepo.NewRepository(pg)
 	tickets := ticketrepo.NewRepository(pg)
@@ -617,6 +692,47 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	sendOTP := sendotp.NewUseCase(auth)
 	verifyOTP := verifyotp.NewUseCase(auth, txMgr, accounts, organizations)
 	listMyOrgs := listorganizations.NewUseCase(organizations)
+
+	// Organization use cases
+	createOrg := createorganization.NewUseCase(organizations, txMgr)
+	getOrg := getorganization.NewUseCase(organizations)
+	updateOrg := updateorganization.NewUseCase(organizations)
+	deleteOrg := deleteorganization.NewUseCase(organizations)
+
+	// Email sender (optional — wired only when SMTP_HOST is set)
+	var emailSender output.EmailSender
+	if cfg.SMTPHost != "" {
+		emailSender = smtp.NewSender(smtp.Config{
+			Host: cfg.SMTPHost,
+			Port: cfg.SMTPPort,
+			User: cfg.SMTPUser,
+			Pass: cfg.SMTPPass,
+		})
+	}
+
+	// Organization member use cases
+	listOrgMembers := listorgmembers.NewUseCase(organizations)
+	var inviteQueue output.JobQueue
+	if emailSender != nil {
+		inviteQueue = jobQueueAll
+	}
+	inviteOrgMember := inviteorgmember.NewUseCase(organizations, orgRoles, inviteTokens, inviteQueue, txMgr, cfg.OrganizationInvitationCallback)
+	acceptInvite := acceptinvite.NewUseCase(organizations, inviteTokens, txMgr)
+	updateOrgMember := updateorgmember.NewUseCase(organizations)
+	removeOrgMember := removeorgmember.NewUseCase(organizations, prjMembers, txMgr)
+
+	// Project member use cases
+	listPrjMembers := listprojectmembers.NewUseCase(prjMembers)
+	addPrjMember := addprojectmember.NewUseCase(prjMembers, prjRoles, organizations, projects)
+	updatePrjMember := updateprojectmember.NewUseCase(prjMembers, prjRoles)
+	removePrjMember := removeprojectmember.NewUseCase(prjMembers)
+
+	// Role list use cases
+	listOrgRoles := listorgroles.NewUseCase(orgRoles)
+	listPrjRoles := listprojectroles.NewUseCase(prjRoles)
+
+	// Permission enforcer
+	permEnforcer := permissionenforcer.New(organizations, orgRoles, projects, prjMembers, prjRoles)
 
 	// Project use cases
 	cp := createproject.NewUseCase(projects, trackers)
@@ -759,6 +875,11 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	jobQueue := output.JobQueue(jobQueueAll)
 	listJobsByTicket := listJobsByTicketAll
 	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger)
+
+	// Email sender worker — only when SMTP is configured
+	if emailSender != nil {
+		pool.Register(emailsender.New(emailSender), 1)
+	}
 
 	// Pick the LLM client once so the EVALUATION worker (when enabled)
 	// and the NAOKIFILE_EVALUATION worker share the same configured
@@ -1062,6 +1183,25 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		VerifyOTP:                       verifyOTP,
 		Login:                           login,
 		ListMyOrganizations:             listMyOrgs,
+		CreateOrganization:              createOrg,
+		GetOrganization:                 getOrg,
+		UpdateOrganization:              updateOrg,
+		DeleteOrganization:              deleteOrg,
+		ListOrgMembers:                  listOrgMembers,
+		InviteOrgMember:                 inviteOrgMember,
+		AcceptInvite:                    acceptInvite,
+		UpdateOrgMember:                 updateOrgMember,
+		RemoveOrgMember:                 removeOrgMember,
+		ListProjectMembers:              listPrjMembers,
+		AddProjectMember:                addPrjMember,
+		UpdateProjectMember:             updatePrjMember,
+		RemoveProjectMember:             removePrjMember,
+		ListOrgRoles:                    listOrgRoles,
+		ListPrjRoles:                    listPrjRoles,
+		EmailSender:                     emailSender,
+		PermissionEnforcer:              permEnforcer,
+		TicketTrackerRepo:               trackers,
+		TicketRepo:                      tickets,
 		CreateProject:                   cp,
 		ListProjects:                    lp,
 		GetProject:                      gp,

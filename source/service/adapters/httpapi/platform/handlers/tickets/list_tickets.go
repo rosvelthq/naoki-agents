@@ -8,6 +8,14 @@ import (
 )
 
 func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
+	projectID, err := h.projectIDByTracker(r, r.PathValue("ticketTrackerId"))
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "tracker not found")
+		return
+	}
+	if h.forbid(w, r, projectID, "tickets", "read") {
+		return
+	}
 	trackerID := r.PathValue("ticketTrackerId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

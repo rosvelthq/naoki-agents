@@ -131,11 +131,11 @@ func TestHTTPAPI_Tickets_L4_TransitionUnknownTicket(t *testing.T) {
 	unknown := "77777777-7777-4777-8777-777777777777"
 	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+unknown+"/transition", strings.NewReader(`{"status":"TODO"}`), sess.AccessToken, orgID)
 	b := httpclient.ReadBody(t, res)
-	if res.StatusCode != http.StatusBadRequest {
+	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown ticket transition: status = %d, body = %s", res.StatusCode, b)
 	}
 	msg := errorJSON(t, b)
-	want := fmt.Sprintf("ticket not found: %s", unknown)
+	want := "ticket not found"
 	if msg != want {
 		t.Fatalf("error = %q, want %q", msg, want)
 	}

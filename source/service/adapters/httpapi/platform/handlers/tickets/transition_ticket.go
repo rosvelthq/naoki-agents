@@ -9,6 +9,14 @@ import (
 )
 
 func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
+	projectID, err := h.projectIDByTicket(r, r.PathValue("ticketId"))
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "ticket not found")
+		return
+	}
+	if h.forbid(w, r, projectID, "tickets", "transition") {
+		return
+	}
 	id := r.PathValue("ticketId")
 
 	var req TransitionRequest

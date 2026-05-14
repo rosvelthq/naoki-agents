@@ -32,8 +32,8 @@ func seedOrganization(ctx context.Context, deps *wiring.Deps, accountID string) 
 
 	// Ensure the owning account is a member of the org (idempotent).
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO org_members (account_id, organization_id, created_at)
-		 VALUES ($1, $2, now())
+		`INSERT INTO org_members (account_id, organization_id, is_organization_owner, created_at)
+		 VALUES ($1, $2, true, now())
 		 ON CONFLICT (account_id, organization_id) DO NOTHING`,
 		accountID, id,
 	); err != nil {

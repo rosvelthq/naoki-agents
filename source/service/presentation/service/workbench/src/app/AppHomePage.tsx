@@ -86,6 +86,14 @@ export function AppHomePage() {
           ) : (
             <p className="mt-2 text-sm text-ink-secondary">Not signed in.</p>
           )}
+          {orgReady ? (
+            <Link
+              to={`/app/organizations/${encodeURIComponent(organizationId)}/members`}
+              className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
+            >
+              Manage members →
+            </Link>
+          ) : null}
           <Link
             to="/app/account"
             className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
@@ -103,7 +111,7 @@ export function AppHomePage() {
               </Link>
             </li>
             <li>
-              <Link to="/app/workspace" className="text-primary hover:underline">
+              <Link to="/app/organizations" className="text-primary hover:underline">
                 Pick your organization
               </Link>{" "}
               (loaded automatically after sign-in)

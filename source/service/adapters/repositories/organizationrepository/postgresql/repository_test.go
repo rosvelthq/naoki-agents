@@ -113,8 +113,8 @@ func TestListByAccount_Success(t *testing.T) {
 
 	mock.ExpectQuery("SELECT o.id, o.name, o.namespace, o.creator_account_id").
 		WithArgs("a-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "namespace", "creator_account_id"}).
-			AddRow("org-1", "Personal", "ns-personal", "a-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "namespace", "creator_account_id", "is_organization_owner", "role_id"}).
+			AddRow("org-1", "Personal", "ns-personal", "a-1", true, nil))
 
 	items, err := r.ListByAccount(context.Background(), "a-1")
 	if err != nil {

@@ -21,13 +21,18 @@ func (h *Handler) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]OrganizationMembershipDTO, len(resp.Items))
-	for i, o := range resp.Items {
-		items[i] = OrganizationMembershipDTO{
-			ID:              o.ID,
-			Name:            o.Name,
-			IsAdministrator: o.CreatorAccountID == acct.ID,
+	items := make([]OrganizationMembershipDTO, 0, len(resp.Items))
+	for _, o := range resp.Items {
+		dto := OrganizationMembershipDTO{
+			ID:                  o.ID,
+			Name:                o.Name,
+			IsAdministrator:     o.CreatorAccountID == acct.ID,
+			IsOrganizationOwner: o.IsOrganizationOwner,
 		}
+		if o.RoleID != nil {
+			dto.Role = *o.RoleID
+		}
+		items = append(items, dto)
 	}
 	httputil.WriteJSON(w, http.StatusOK, ListMyOrganizationsResponse{Organizations: items})
 }

@@ -8,6 +8,14 @@ import (
 )
 
 func (h *Handler) DeleteTicket(w http.ResponseWriter, r *http.Request) {
+	projectID, err := h.projectIDByTicket(r, r.PathValue("ticketId"))
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "ticket not found")
+		return
+	}
+	if h.forbid(w, r, projectID, "tickets", "delete") {
+		return
+	}
 	id := r.PathValue("ticketId")
 
 	if _, err := h.deleteTicket.Execute(r.Context(), deleteticket.Command{

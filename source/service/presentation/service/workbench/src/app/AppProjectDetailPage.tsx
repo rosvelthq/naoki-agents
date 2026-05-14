@@ -160,6 +160,16 @@ export function AppProjectDetailPage() {
       </div>
 
       <section className="wb-card wb-card-pad">
+        <h4 className="text-sm font-semibold text-ink-secondary">Members</h4>
+        <Link
+          to={`/app/projects/${encodeURIComponent(projectId)}/members`}
+          className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
+        >
+          Manage members →
+        </Link>
+      </section>
+
+      <section className="wb-card wb-card-pad">
         <h4 className="text-sm font-semibold text-ink-secondary">Directives</h4>
         {project.directives.length === 0 ? (
           <p className="mt-2 text-sm text-ink-secondary">None</p>

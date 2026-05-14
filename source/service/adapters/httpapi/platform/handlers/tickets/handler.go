@@ -1,9 +1,13 @@
 package tickets
 
 import (
+	"errors"
+	"fmt"
+	"log"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
@@ -23,6 +27,7 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
+	"naokiagents/service/core/ports/output"
 )
 
 type Handler struct {
@@ -56,6 +61,11 @@ type Handler struct {
 	// Messages
 	createMessage *createmessage.UseCase
 	listMessages  *listmessages.UseCase
+
+	// Permission
+	enforcer output.PermissionEnforcer
+	trackers output.TicketTrackerRepository
+	tickets  output.TicketRepository
 }
 
 func NewHandler(
@@ -78,6 +88,9 @@ func NewHandler(
 	lth *listthreads.UseCase,
 	cm *createmessage.UseCase,
 	lm *listmessages.UseCase,
+	enf output.PermissionEnforcer,
+	trackerRepo output.TicketTrackerRepository,
+	ticketRepo output.TicketRepository,
 ) *Handler {
 	return &Handler{
 		listTrackers:     lt,
@@ -99,6 +112,9 @@ func NewHandler(
 		listThreads:      lth,
 		createMessage:    cm,
 		listMessages:     lm,
+		enforcer:         enf,
+		trackers:         trackerRepo,
+		tickets:          ticketRepo,
 	}
 }
 
@@ -110,4 +126,46 @@ func (h *Handler) accountID(r *http.Request) string {
 func (h *Handler) organizationID(r *http.Request) string {
 	id, _ := authctx.OrganizationIDFromContext(r.Context())
 	return id
+}
+
+// projectIDByTracker resolves the project ID from a tracker ID.
+func (h *Handler) projectIDByTracker(r *http.Request, trackerID string) (string, error) {
+	t, err := h.trackers.GetByID(r.Context(), trackerID)
+	if err != nil {
+		return "", fmt.Errorf("get tracker: %w", err)
+	}
+	if t == nil {
+		return "", fmt.Errorf("tracker not found: %s", trackerID)
+	}
+	return t.ProjectID, nil
+}
+
+// projectIDByTicket resolves the project ID from a ticket ID.
+func (h *Handler) projectIDByTicket(r *http.Request, ticketID string) (string, error) {
+	t, err := h.tickets.GetByID(r.Context(), ticketID)
+	if err != nil {
+		return "", fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return "", fmt.Errorf("ticket not found: %s", ticketID)
+	}
+	return h.projectIDByTracker(r, t.TicketTrackerID)
+}
+
+func (h *Handler) forbid(w http.ResponseWriter, r *http.Request, projectID, resource, action string) bool {
+	acct, ok := authctx.AccountFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
+		return true
+	}
+	if err := h.enforcer.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
+		if errors.Is(err, output.ErrForbidden) {
+			httputil.WriteError(w, http.StatusForbidden, "forbidden")
+		} else {
+			log.Printf("permission check error: %v", err)
+			httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
+		}
+		return true
+	}
+	return false
 }

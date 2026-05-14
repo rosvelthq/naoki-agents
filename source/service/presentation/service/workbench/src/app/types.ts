@@ -63,3 +63,47 @@ export type GetProjectPayload = {
   name: string;
   directives: DirectiveRow[];
 };
+
+export type OrgRow = {
+  id: string;
+  name: string;
+  namespace: string;
+  creatorAccountId: string;
+};
+
+export type OrgMemberRow = {
+  id: string;
+  accountId: string;
+  organizationId: string;
+  isOrganizationOwner: boolean;
+  roleId?: string;
+  status: string;
+};
+
+export type ProjectMemberRow = {
+  id: string;
+  projectId: string;
+  accountId: string;
+  roleId: string;
+};
+
+export type PermissionRow = {
+  id: string;
+  resource: string;
+  action: string;
+  description: string;
+};
+
+export type OrgRoleRow = {
+  id: string;
+  name: string;
+  description: string;
+  permissions: PermissionRow[];
+};
+
+export type ProjectRoleRow = {
+  id: string;
+  name: string;
+  description: string;
+  permissions: PermissionRow[];
+};

@@ -8,6 +8,19 @@
 # Pair with NAOKI_OCI_REGISTRY / .env.example in presentation/service.
 
 services:
+  # SMTP proxy — forwards host → Mailpit (Supabase) so invite emails work.
+  # Mailpit's SMTP port (1025) isn't exposed to the host by Supabase CLI,
+  # only its web UI (54324). This proxy sits on the Supabase Docker network
+  # and exposes 54325 to the host.
+  mailpit-smtp:
+    image: alpine/socat
+    ports:
+      - "127.0.0.1:54325:1025"
+    command: TCP-LISTEN:1025,fork,reuseaddr TCP:supabase_inbucket_naoki-agents:1025
+    restart: unless-stopped
+    networks:
+      - supabase
+
   compose-registry:
     image: registry:2
     # Bind all interfaces so Lima/containerd VMs can reach the host port.
@@ -16,6 +29,11 @@ services:
       - "${REGISTRY_HOST_PORT:-5051}:5000"
     volumes:
       - registry-data:/var/lib/registry
+
+networks:
+  supabase:
+    external: true
+    name: supabase_network_naoki-agents
 
 volumes:
   registry-data:

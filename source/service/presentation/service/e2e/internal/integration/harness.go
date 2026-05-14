@@ -41,7 +41,7 @@ func Mux(t *testing.T) http.Handler {
 	d := Dependencies(t)
 	mux := http.NewServeMux()
 
-	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Register, d.Login, d.ListMyOrganizations, d.SendOTP, d.VerifyOTP)
+	authHandler := platform.NewAuthHandler(d.AuthProvider, d.Organizations, d.Register, d.Login, d.ListMyOrganizations, d.SendOTP, d.VerifyOTP)
 	projectsHandler := platform.NewProjectsHandler(
 		d.CreateProject, d.ListProjects, d.GetProject, d.DeleteProject,
 		d.AddDirectives, d.ListDirectives, d.RemoveDirective,
@@ -53,7 +53,19 @@ func Mux(t *testing.T) http.Handler {
 		d.AddRelation, d.RemoveRelation, d.ListRelations,
 		d.CreateThread, d.ListThreads,
 		d.CreateMessage, d.ListMessages,
+		d.PermissionEnforcer, d.TicketTrackerRepo, d.TicketRepo,
 	)
+	
+	orgsHandler := platform.NewOrganizationsHandler(
+		d.CreateOrganization, d.GetOrganization, d.UpdateOrganization, d.DeleteOrganization,
+		d.ListOrgMembers, d.InviteOrgMember, d.AcceptInvite, d.UpdateOrgMember, d.RemoveOrgMember,
+	)
+	prjMembersHandler := platform.NewProjectMembersHandler(
+		d.ListProjectMembers, d.AddProjectMember, d.UpdateProjectMember, d.RemoveProjectMember,
+	)
+	rolesHandler := platform.NewRolesHandler(d.ListOrgRoles, d.ListPrjRoles)
+	requirePerm, requirePrjPerm := platform.PermissionMiddleware(d.PermissionEnforcer)
+
 	authMw := platform.AuthMiddleware(d.AuthProvider)
 	orgMw := platform.OrganizationMiddleware(d.Organizations)
 
@@ -91,6 +103,6 @@ func Mux(t *testing.T) http.Handler {
 			d.DeclaredRequirements,
 		)
 	}
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, authMw, orgMw)
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 	return mux
 }

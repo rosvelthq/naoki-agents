@@ -241,9 +241,19 @@ func newTestMux(t *testing.T) http.Handler {
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
-	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil, nil)
 	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
-	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+
+	// Stub RBAC handlers — their routes are registered but not exercised by
+	// these routing tests. Nil use cases are fine because the handler methods
+	// are never called in this file.
+	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
+	rolesH := platform.NewRolesHandler(nil, nil)
+	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(next http.HandlerFunc) http.HandlerFunc { return next }
+	}
 
 	signer := &memSigner{}
 	startUC := startinstall.NewUseCase(startinstall.Config{AppSlug: "test-app"}, signer)
@@ -252,9 +262,10 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, authH, projectsH, nil, ticketsH, nil, integrationsH, nil,
+	platform.RegisterRoutes(mux, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
+		noopPerm, noopPerm,
 	)
 	return mux
 }
@@ -365,9 +376,24 @@ func (fakeOrgRepo) AddMember(context.Context, string, string) error { return nil
 func (fakeOrgRepo) IsMember(context.Context, string, string) (bool, error) {
 	return true, nil
 }
-func (fakeOrgRepo) ListByAccount(context.Context, string) ([]organization.Organization, error) {
+func (fakeOrgRepo) ListByAccount(context.Context, string) ([]organization.OrganizationWithMembership, error) {
 	return nil, nil
 }
+func (fakeOrgRepo) GetByID(context.Context, string) (*organization.Organization, error) {
+	return nil, nil
+}
+func (fakeOrgRepo) Update(context.Context, organization.Organization) error { return nil }
+func (fakeOrgRepo) Delete(context.Context, string) error                     { return nil }
+func (fakeOrgRepo) HasActiveProjects(context.Context, string) (bool, error)  { return false, nil }
+func (fakeOrgRepo) ListMembers(context.Context, string) ([]organization.Member, error) {
+	return nil, nil
+}
+func (fakeOrgRepo) GetMember(context.Context, string, string) (*organization.Member, error) {
+	return &organization.Member{ID: "mem-1", AccountID: "acc-1", OrganizationID: testOrgID, IsOrganizationOwner: true}, nil
+}
+func (fakeOrgRepo) UpdateMember(context.Context, organization.Member) error { return nil }
+func (fakeOrgRepo) RemoveMember(context.Context, string, string) error      { return nil }
+func (fakeOrgRepo) CountOwners(context.Context, string) (int, error)        { return 1, nil }
 
 type memSigner struct {
 	payload *output.InstallStatePayload

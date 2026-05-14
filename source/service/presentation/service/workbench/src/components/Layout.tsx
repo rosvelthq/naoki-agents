@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { WorkbenchHeader } from "@/components/WorkbenchHeader";
+import { useWorkbenchStore } from "@/store/workbenchStore";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -21,6 +22,7 @@ const submenuClass = ({ isActive }: { isActive: boolean }) =>
 export function Layout() {
   const location = useLocation();
   const guidedActive = location.pathname === "/app" || location.pathname.startsWith("/app/");
+  const organizationId = useWorkbenchStore((s) => s.organizationId);
 
   return (
     <div className="flex min-h-screen">
@@ -50,8 +52,16 @@ export function Layout() {
                 <NavLink to="/app" end className={submenuClass}>
                   Home
                 </NavLink>
+                {organizationId.trim() ? (
+                  <NavLink to={`/app/organizations/${encodeURIComponent(organizationId)}/members`} className={submenuClass}>
+                    Members
+                  </NavLink>
+                ) : null}
                 <NavLink to="/app/projects" className={submenuClass}>
                   Projects
+                </NavLink>
+                <NavLink to="/app/roles/org" className={submenuClass}>
+                  Roles
                 </NavLink>
               </div>
             ) : null}

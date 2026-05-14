@@ -258,8 +258,8 @@ func ensureOrganization(ctx context.Context, deps *wiring.Deps, name, adminID st
 		return "", fmt.Errorf("organization %s: %w", name, err)
 	}
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO org_members (account_id, organization_id, created_at)
-		 VALUES ($1, $2, now())
+		`INSERT INTO org_members (account_id, organization_id, is_organization_owner, created_at)
+		 VALUES ($1, $2, true, now())
 		 ON CONFLICT (account_id, organization_id) DO NOTHING`,
 		adminID, id,
 	); err != nil {

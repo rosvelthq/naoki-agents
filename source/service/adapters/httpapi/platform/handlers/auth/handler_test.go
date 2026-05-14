@@ -84,11 +84,24 @@ func (fakeOrgRepo) AddMember(_ context.Context, _, _ string) error { return nil 
 func (fakeOrgRepo) IsMember(_ context.Context, _, _ string) (bool, error) {
 	return true, nil
 }
-func (fakeOrgRepo) ListByAccount(_ context.Context, accountID string) ([]organization.Organization, error) {
-	return []organization.Organization{
-		{ID: "org-1", Name: "Personal", CreatorAccountID: accountID},
+func (fakeOrgRepo) ListByAccount(_ context.Context, accountID string) ([]organization.OrganizationWithMembership, error) {
+	return []organization.OrganizationWithMembership{
+		{Organization: organization.Organization{ID: "org-1", Name: "Personal", CreatorAccountID: accountID}},
 	}, nil
 }
+func (fakeOrgRepo) GetByID(_ context.Context, _ string) (*organization.Organization, error) {
+	return &organization.Organization{ID: "org-1", Name: "Personal"}, nil
+}
+func (fakeOrgRepo) Update(_ context.Context, _ organization.Organization) error { return nil }
+func (fakeOrgRepo) Delete(_ context.Context, _ string) error { return nil }
+func (fakeOrgRepo) HasActiveProjects(_ context.Context, _ string) (bool, error) { return false, nil }
+func (fakeOrgRepo) ListMembers(_ context.Context, _ string) ([]organization.Member, error) { return nil, nil }
+func (fakeOrgRepo) GetMember(_ context.Context, _, _ string) (*organization.Member, error) {
+	return &organization.Member{IsOrganizationOwner: true}, nil
+}
+func (fakeOrgRepo) UpdateMember(_ context.Context, _ organization.Member) error { return nil }
+func (fakeOrgRepo) RemoveMember(_ context.Context, _, _ string) error { return nil }
+func (fakeOrgRepo) CountOwners(_ context.Context, _ string) (int, error) { return 1, nil }
 
 func testSession() *domainauth.Session {
 	return &domainauth.Session{
@@ -120,7 +133,7 @@ func newHandler(authP *fakeAuthProvider) *authhandler.Handler {
 	listOrgs := listorganizations.NewUseCase(orgs)
 	sendOTP := sendotp.NewUseCase(authP)
 	verifyOTP := verifyotp.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
-	return authhandler.NewHandler(authP, reg, login, listOrgs, sendOTP, verifyOTP)
+	return authhandler.NewHandler(authP, orgs, reg, login, listOrgs, sendOTP, verifyOTP)
 }
 
 // Signup
@@ -484,7 +497,7 @@ func TestVerifyOTP_ProvisionsNewAccount(t *testing.T) {
 	login := loginaccount.NewUseCase(authP, fakeTxManager{}, accts, orgs)
 	listOrgs := listorganizations.NewUseCase(orgs)
 	sendOTP := sendotp.NewUseCase(authP)
-	h := authhandler.NewHandler(authP, reg, login, listOrgs, sendOTP, verifyOTP)
+	h := authhandler.NewHandler(authP, orgs, reg, login, listOrgs, sendOTP, verifyOTP)
 
 	body := `{"email":"alice@example.com","code":"123456"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", strings.NewReader(body))

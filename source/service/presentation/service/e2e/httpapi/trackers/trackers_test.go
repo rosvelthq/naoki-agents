@@ -112,8 +112,8 @@ func TestHTTPAPI_Trackers_L1_DeleteTracker_Isolated(t *testing.T) {
 	}
 
 	resGone := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/ticket-trackers/"+trackerID, nil, sess.AccessToken, orgID)
-	if resGone.StatusCode != http.StatusBadRequest {
-		t.Fatalf("GET deleted tracker status = %d, want 400 (handler WriteError), body = %s", resGone.StatusCode, string(httpclient.ReadBody(t, resGone)))
+	if resGone.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET deleted tracker status = %d, want 404, body = %s", resGone.StatusCode, string(httpclient.ReadBody(t, resGone)))
 	}
 
 	resList2 := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/projects/"+projectID+"/ticket-trackers", nil, sess.AccessToken, orgID)
@@ -129,7 +129,7 @@ func TestHTTPAPI_Trackers_L1_DeleteTracker_Isolated(t *testing.T) {
 	}
 }
 
-// L4: unknown tracker id — gettracker handler returns 400 (not 404).
+// L4: unknown tracker id — gettracker handler returns 404.
 
 func TestHTTPAPI_Trackers_L4_GetUnknownID(t *testing.T) {
 	h := integration.Mux(t)
@@ -139,7 +139,7 @@ func TestHTTPAPI_Trackers_L4_GetUnknownID(t *testing.T) {
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("tk404-%d", time.Now().UnixNano()))
 	unknown := "22222222-2222-4222-8222-222222222222"
 	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/ticket-trackers/"+unknown, nil, sess.AccessToken, orgID)
-	if res.StatusCode != http.StatusBadRequest {
+	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("GET unknown tracker status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
 	}
 }
@@ -152,7 +152,7 @@ func TestHTTPAPI_Trackers_L4_DeleteUnknownID(t *testing.T) {
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("tkd4-%d", time.Now().UnixNano()))
 	unknown := "33333333-3333-4333-8333-333333333333"
 	res := httpclient.JSONRequest(t, http.MethodDelete, srv.URL+"/v1/ticket-trackers/"+unknown, nil, sess.AccessToken, orgID)
-	if res.StatusCode != http.StatusBadRequest {
+	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("DELETE unknown tracker status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
 	}
 }

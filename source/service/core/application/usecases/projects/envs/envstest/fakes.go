@@ -27,6 +27,9 @@ func (f *FakeProjects) GetByID(ctx context.Context, organizationID, projectID st
 	}
 	return &project.Project{ID: projectID, Name: "p", OrganizationID: organizationID}, nil
 }
+func (f *FakeProjects) GetOrgIDByProjectID(_ context.Context, projectID string) (string, error) {
+	return "org-1", nil
+}
 func (f *FakeProjects) List(context.Context, string, int, int) ([]project.Summary, int, error) {
 	return nil, 0, errors.New("not implemented")
 }

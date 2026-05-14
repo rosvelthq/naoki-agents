@@ -4,11 +4,12 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 )
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, authMw, orgMw func(http.Handler) http.Handler) {
+func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
@@ -28,10 +29,20 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
 	}
 
+	// Public invite acceptance (auth-protected but no org scope — the org is in the token)
+	mux.Handle("POST /v1/invites/{token}/accept", authMw(http.HandlerFunc(orgsH.AcceptInvite)))
+
 	// Protected routes
 	protected := http.NewServeMux()
 	protected.HandleFunc("POST /v1/auth/logout", authH.Logout)
 	protected.HandleFunc("GET /v1/me/organizations", authH.ListMyOrganizations)
+
+	// Organizations (auth-only — org is the resource being created/listed)
+	protected.HandleFunc("POST /v1/organizations", orgsH.CreateOrganization)
+
+	// Role definitions (auth-only, read-only)
+	protected.HandleFunc("GET /v1/organizations/roles", rolesH.ListOrgRoles)
+	protected.HandleFunc("GET /v1/projects/roles", rolesH.ListProjectRoles)
 
 	// GitHub App install start/callback stay on the auth-only mux, not orgMw.
 	// Installations are global and hidden (plan-04); org membership must not gate this flow.
@@ -51,14 +62,45 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		}
 	}
 
-	// Org-scoped routes (projects, trackers, tickets, threads)
+	// Org-scoped routes (organizations, projects, trackers, tickets, threads)
 	orgProtected := http.NewServeMux()
 
+	// Organizations (org-scoped — get/update/delete the current org, identified by X-Organization-Id header)
+	orgProtected.HandleFunc("GET /v1/organizations",
+		requirePerm("organization", "read")(orgsH.GetOrganization))
+	orgProtected.HandleFunc("PATCH /v1/organizations",
+		requirePerm("organization", "update")(orgsH.UpdateOrganization))
+	orgProtected.HandleFunc("DELETE /v1/organizations",
+		requirePerm("organization", "delete")(orgsH.DeleteOrganization))
+
+	// Organization members
+	orgProtected.HandleFunc("GET /v1/organizations/members",
+		requirePerm("members", "read")(orgsH.ListMembers))
+	orgProtected.HandleFunc("POST /v1/organizations/members/invite",
+		requirePerm("members", "invite")(orgsH.InviteMember))
+	orgProtected.HandleFunc("PATCH /v1/organizations/members/{accountId}",
+		requirePerm("members", "change_role")(orgsH.UpdateMember))
+	orgProtected.HandleFunc("DELETE /v1/organizations/members/{accountId}",
+		requirePerm("members", "remove")(orgsH.RemoveMember))
+
+	// Project members
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/members",
+		requirePrjPerm("members", "manage")(prjMembersH.ListMembers))
+	orgProtected.HandleFunc("POST /v1/projects/{projectId}/members",
+		requirePrjPerm("members", "manage")(prjMembersH.AddMember))
+	orgProtected.HandleFunc("PATCH /v1/projects/{projectId}/members/{accountId}",
+		requirePrjPerm("members", "manage")(prjMembersH.UpdateMember))
+	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/members/{accountId}",
+		requirePrjPerm("members", "manage")(prjMembersH.RemoveMember))
+
 	// Projects
-	orgProtected.HandleFunc("POST /v1/projects", projectsH.CreateProject)
+	orgProtected.HandleFunc("POST /v1/projects",
+		requirePerm("projects", "create")(projectsH.CreateProject))
 	orgProtected.HandleFunc("GET /v1/projects", projectsH.ListProjects)
-	orgProtected.HandleFunc("GET /v1/projects/{projectId}", projectsH.GetProject)
-	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}", projectsH.DeleteProject)
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}",
+		requirePrjPerm("project", "read")(projectsH.GetProject))
+	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}",
+		requirePrjPerm("project", "delete")(projectsH.DeleteProject))
 
 	// GitHub integration (OAuth-user, repo selection, repo→project links).
 	// These sit on the org-protected mux because they are tenant-scoped:
@@ -68,31 +110,44 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		orgProtected.HandleFunc("POST /v1/integrations/github/oauth/start", integrationsH.StartGitHubUserOAuth)
 		orgProtected.HandleFunc("GET /v1/integrations/github/user/installations", integrationsH.ListUserInstallations)
 		orgProtected.HandleFunc("GET /v1/integrations/github/user/installations/{installationId}/repositories", integrationsH.ListInstallationRepositories)
-		orgProtected.HandleFunc("POST /v1/projects/{projectId}/repository-links", integrationsH.LinkRepository)
-		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links", integrationsH.ListRepositoryLinks)
+		orgProtected.HandleFunc("POST /v1/projects/{projectId}/repository-links",
+			requirePrjPerm("project", "update")(integrationsH.LinkRepository))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links",
+			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinks))
 	}
 
 	// Directives
-	orgProtected.HandleFunc("POST /v1/projects/{projectId}/directives", projectsH.AddDirectives)
-	orgProtected.HandleFunc("GET /v1/projects/{projectId}/directives", projectsH.ListDirectives)
-	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/directives/{directiveId}", projectsH.RemoveDirective)
+	orgProtected.HandleFunc("POST /v1/projects/{projectId}/directives",
+		requirePrjPerm("project", "update")(projectsH.AddDirectives))
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/directives",
+		requirePrjPerm("project", "read")(projectsH.ListDirectives))
+	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/directives/{directiveId}",
+		requirePrjPerm("project", "update")(projectsH.RemoveDirective))
 
 	// Project runtime configuration: per-project envs and secrets that
 	// back NAOKIFILE WORKFLOWS.RUNTIME resolution. Secret values are
 	// never returned by the API; the vault Resolve path is server-side
 	// only.
 	if projectRuntimeH != nil {
-		orgProtected.HandleFunc("GET /v1/projects/{projectId}/envs", projectRuntimeH.ListEnvs)
-		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/envs/{name}", projectRuntimeH.UpsertEnv)
-		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/envs/{name}", projectRuntimeH.DeleteEnv)
-		orgProtected.HandleFunc("GET /v1/projects/{projectId}/secrets", projectRuntimeH.ListSecrets)
-		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/secrets/{name}", projectRuntimeH.UpsertSecret)
-		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/secrets/{name}", projectRuntimeH.DeleteSecret)
-		orgProtected.HandleFunc("GET /v1/projects/{projectId}/declared_requirements", projectRuntimeH.DeclaredRequirements)
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/envs",
+			requirePrjPerm("project", "read")(projectRuntimeH.ListEnvs))
+		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/envs/{name}",
+			requirePrjPerm("project", "update")(projectRuntimeH.UpsertEnv))
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/envs/{name}",
+			requirePrjPerm("project", "update")(projectRuntimeH.DeleteEnv))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/secrets",
+			requirePrjPerm("project", "read")(projectRuntimeH.ListSecrets))
+		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/secrets/{name}",
+			requirePrjPerm("project", "update")(projectRuntimeH.UpsertSecret))
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/secrets/{name}",
+			requirePrjPerm("project", "update")(projectRuntimeH.DeleteSecret))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/declared_requirements",
+			requirePrjPerm("project", "read")(projectRuntimeH.DeclaredRequirements))
 	}
 
 	// Ticket trackers
-	orgProtected.HandleFunc("GET /v1/projects/{projectId}/ticket-trackers", ticketsH.ListTrackers)
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/ticket-trackers",
+		requirePrjPerm("tickets", "read")(ticketsH.ListTrackers))
 	orgProtected.HandleFunc("GET /v1/ticket-trackers/{ticketTrackerId}", ticketsH.GetTracker)
 	orgProtected.HandleFunc("DELETE /v1/ticket-trackers/{ticketTrackerId}", ticketsH.DeleteTracker)
 
@@ -131,6 +186,8 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
 	protected.Handle("/v1/projects", orgMw(orgProtected))
+	protected.Handle("/v1/organizations/", orgMw(orgProtected))
+	protected.Handle("/v1/organizations", orgMw(orgProtected))
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
@@ -148,7 +205,7 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		protected.Handle("POST /v1/integrations/github/oauth/start", orgMw(orgProtected))
 	}
 
-	mux.Handle("/v1/", authMw(protected))
+	mux.Handle("/v1/", middleware.Recovery()(authMw(protected)))
 }
 
 func handleHealth(w http.ResponseWriter, _ *http.Request) {

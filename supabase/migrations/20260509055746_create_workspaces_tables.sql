@@ -1,5 +1,8 @@
 -- Project-scoped, not per-repository-link: a single set of envs is
 -- shared by every repo linked to the project.
+/**
+ * wsp_envs
+ */
 CREATE TABLE wsp_envs (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id  UUID        NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,
@@ -15,6 +18,9 @@ ALTER TABLE wsp_envs ENABLE ROW LEVEL SECURITY;
 -- Cleartext encrypted at rest with pgcrypto's pgp_sym_encrypt; key is
 -- held in Supabase Vault and identified by key_id so rotation is
 -- possible without rewriting all rows.
+/**
+ * wsp_secrets
+ */
 CREATE TABLE wsp_secrets (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id  UUID        NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,
@@ -30,6 +36,9 @@ CREATE TABLE wsp_secrets (
 
 ALTER TABLE wsp_secrets ENABLE ROW LEVEL SECURITY;
 
+/**
+ * wsp_directives
+ */
 CREATE TABLE wsp_directives (
     id           UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id   UUID   NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,
@@ -47,6 +56,9 @@ CREATE TABLE wsp_directives (
 
 ALTER TABLE wsp_directives ENABLE ROW LEVEL SECURITY;
 
+/**
+ * wsp_image_builds
+ */
 CREATE TABLE wsp_image_builds (
     id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     repository_id     UUID        NOT NULL REFERENCES vcs_repositories (id) ON DELETE CASCADE,
@@ -78,6 +90,9 @@ CREATE INDEX wsp_image_builds_repo_latest_idx
 
 ALTER TABLE wsp_image_builds ENABLE ROW LEVEL SECURITY;
 
+/**
+ * wsp_naokifiles
+ */
 CREATE TABLE wsp_naokifiles (
     repository_id UUID PRIMARY KEY REFERENCES vcs_repositories (id) ON DELETE CASCADE,
     content       BYTEA NOT NULL,

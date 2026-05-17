@@ -262,7 +262,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH,
+	platform.RegisterRoutes(mux, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
@@ -466,4 +466,125 @@ type noopEnqueueNaokifile struct{}
 
 func (noopEnqueueNaokifile) EnqueueEvaluation(_ context.Context, _, _ string) (string, error) {
 	return "noop-job", nil
+}
+
+func newTestMuxWithRepositories() http.Handler {
+	authProvider := &fakeAuthProvider{
+		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
+	}
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
+	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
+	rolesH := platform.NewRolesHandler(nil, nil)
+	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(next http.HandlerFunc) http.HandlerFunc { return next }
+	}
+	repositoriesH := platform.NewRepositoriesHandler(nil, &testutil.MockTemplateRepository{})
+
+	mux := http.NewServeMux()
+	platform.RegisterRoutes(mux, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, repositoriesH,
+		middleware.Auth(authProvider),
+		middleware.Organization(fakeOrgRepo{}),
+		noopPerm, noopPerm,
+	)
+	return mux
+}
+
+func TestRegisterRoutes_templateMarketplace(t *testing.T) {
+	t.Parallel()
+
+	t.Run("template list and versions return 200", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithRepositories()
+
+		// List returns 200 with empty results.
+		req := httptest.NewRequest(http.MethodGet, "/v1/templates", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET /v1/templates: status = %d, want %d", rec.Code, http.StatusOK)
+		}
+
+		// Versions returns 200 with empty array even when the package
+		// doesn't exist (the handler only returns an error on DB failure).
+		req2 := httptest.NewRequest(http.MethodGet, "/v1/templates/my-pkg/versions", nil)
+		req2.Header.Set("Authorization", "Bearer good-token")
+		rec2 := httptest.NewRecorder()
+		h.ServeHTTP(rec2, req2)
+		if rec2.Code != http.StatusOK {
+			t.Errorf("GET /v1/templates/my-pkg/versions: status = %d, want %d", rec2.Code, http.StatusOK)
+		}
+
+		// Single-template GET returns 404 when the mock returns nil — but
+		// the route is registered (the handler, not the router, sends 404).
+		req3 := httptest.NewRequest(http.MethodGet, "/v1/templates/my-pkg", nil)
+		req3.Header.Set("Authorization", "Bearer good-token")
+		rec3 := httptest.NewRecorder()
+		h.ServeHTTP(rec3, req3)
+		if rec3.Code != http.StatusNotFound {
+			t.Errorf("GET /v1/templates/my-pkg: status = %d, want %d (handler 404)", rec3.Code, http.StatusNotFound)
+		}
+	})
+
+	t.Run("template routes 401 without auth", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithRepositories()
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/templates", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("template routes 404 when handler is nil", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMux(t)
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/templates", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
+		}
+	})
+}
+
+func TestRegisterRoutes_repositoryCreation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("repo creation 404 when handler is nil", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMux(t)
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("X-Organization-Id", testOrgID)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
+		}
+	})
+
+	t.Run("repo creation 404 when InitializeRepositoryEnabled is false", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithRepositories() // handler wired but initializeRepository is nil
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("X-Organization-Id", testOrgID)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
+		}
+	})
 }

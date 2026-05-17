@@ -45,6 +45,12 @@ type VCSProvider interface {
 	ListIssueComments(ctx context.Context, owner, repo string, number int) ([]vcs.IssueComment, error)
 	CreateIssueComment(ctx context.Context, owner, repo string, number int, body string) (*vcs.IssueComment, error)
 
+	// Repository creation
+	//
+	// CreateRepository creates a repository under the installation account.
+	// owner is the login of the account that owns the installation.
+	CreateRepository(ctx context.Context, owner string, input vcs.CreateRepoInput) (*vcs.CreatedRepo, error)
+
 	// Git transport
 	//
 	// InstallationCloneURL returns an HTTPS clone URL with a fresh installation

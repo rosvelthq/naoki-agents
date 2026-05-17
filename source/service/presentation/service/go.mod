@@ -8,6 +8,7 @@ require (
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
 	naokiagents/service/adapters/container/docker v0.0.0
 	naokiagents/service/adapters/container/mock v0.0.0
+	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/gitworkspace/shell v0.0.0
 	naokiagents/service/adapters/httpapi/platform v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
@@ -22,16 +23,15 @@ require (
 	naokiagents/service/adapters/logging/slog v0.0.0
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
 	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
-	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
-	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
+	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectsecretvault/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql v0.0.0
@@ -93,7 +93,8 @@ require (
 	google.golang.org/protobuf v1.35.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	naokiagents/service/adapters/llmclient/retry v0.0.0 // indirect
-	naokiagents/service/core/domain v0.0.0 // indirect
+	naokiagents/service/adapters/repositories/templaterepository/postgresql v0.0.0
+	naokiagents/service/core/domain v0.0.0
 )
 
 replace (
@@ -101,6 +102,7 @@ replace (
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
 	naokiagents/service/adapters/container/docker => ../../adapters/container/docker
 	naokiagents/service/adapters/container/mock => ../../adapters/container/mock
+	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/gitworkspace/shell => ../../adapters/gitworkspace/shell
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs
@@ -116,16 +118,15 @@ replace (
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
 	naokiagents/service/adapters/naokifileblobreader/github => ../../adapters/naokifileblobreader/github
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
-	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
-	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
+	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
+	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql => ../../adapters/repositories/prjrolerepository/postgresql
-	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql => ../../adapters/repositories/projectmemberrepository/postgresql
-	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql => ../../adapters/repositories/projectenvrepository/postgresql
+	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql => ../../adapters/repositories/projectmemberrepository/postgresql
 	naokiagents/service/adapters/repositories/projectrepository/postgresql => ../../adapters/repositories/projectrepository/postgresql
 	naokiagents/service/adapters/repositories/projectsecretvault/postgresql => ../../adapters/repositories/projectsecretvault/postgresql
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql => ../../adapters/repositories/repoimagebuildrepository/postgresql
@@ -144,3 +145,5 @@ replace (
 	naokiagents/service/core/ports => ../../core/ports
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
 )
+
+replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

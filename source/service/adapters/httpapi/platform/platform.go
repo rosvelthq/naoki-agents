@@ -10,6 +10,7 @@ import (
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
+	repositoriespkg "naokiagents/service/adapters/httpapi/platform/handlers/repositories"
 	rolespkg "naokiagents/service/adapters/httpapi/platform/handlers/roles"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
@@ -21,6 +22,7 @@ import (
 	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
 	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/repositories/initialize"
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
@@ -95,6 +97,7 @@ type TicketsHandler = ticketspkg.Handler
 type WebhooksHandler = webhookspkg.Handler
 type IntegrationsHandler = integrationspkg.Handler
 type JobsHandler = jobspkg.Handler
+type RepositoriesHandler = repositoriespkg.Handler
 
 func NewProjectRuntimeHandler(
 	listEnvs *envslist.UseCase,
@@ -257,6 +260,15 @@ func NewRolesHandler(
 	listPrjRoles *listprojectroles.UseCase,
 ) *RolesHandler {
 	return rolespkg.NewHandler(listOrgRoles, listPrjRoles)
+}
+
+// NewRepositoriesHandler wires the repository initialization and template
+// marketplace handler.
+func NewRepositoriesHandler(
+	initializeRepo *initializerepo.UseCase,
+	templates output.TemplateRepository,
+) *RepositoriesHandler {
+	return repositoriespkg.NewHandler(initializeRepo, templates)
 }
 
 // PermissionMiddleware returns closures that match the routes.go signature.

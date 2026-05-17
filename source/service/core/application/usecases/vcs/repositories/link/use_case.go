@@ -6,15 +6,10 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	orchestration "naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
-
-// EnqueueNaokifileEvaluation is the narrow surface this use case
-// consumes from the enqueue_evaluation service.
-type EnqueueNaokifileEvaluation interface {
-	EnqueueEvaluation(ctx context.Context, repositoryID, idempotencySuffix string) (string, error)
-}
 
 // Sentinel errors the HTTP layer maps to distinct status codes without
 // leaking implementation detail. In particular, ErrRepoNotLinkable covers
@@ -37,7 +32,7 @@ type UseCase struct {
 	repos                      output.VCSRepositoryRepository
 	links                      output.VCSRepositoryLinkRepository
 	txMgr                      output.TxManager
-	enqueueNaokifileEvaluation EnqueueNaokifileEvaluation
+	enqueueNaokifileEvaluation orchestration.Service
 }
 
 func NewUseCase(
@@ -48,7 +43,7 @@ func NewUseCase(
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
-	enqueueNaokifileEvaluation EnqueueNaokifileEvaluation,
+	enqueueNaokifileEvaluation orchestration.Service,
 ) *UseCase {
 	return &UseCase{
 		identities:                 identities,

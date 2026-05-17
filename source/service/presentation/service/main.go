@@ -113,7 +113,15 @@ func main() {
 		jobsHandler = platform.NewJobsHandler(deps.ListJobsByTicket)
 	}
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	var repositoriesHandler *platform.RepositoriesHandler
+	if deps.Templates != nil {
+		repositoriesHandler = platform.NewRepositoriesHandler(
+			deps.InitializeRepository,
+			deps.Templates,
+		)
+	}
+
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Addr,

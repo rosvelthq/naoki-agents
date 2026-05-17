@@ -84,3 +84,44 @@ CREATE INDEX vcs_links_repository_idx
     ON vcs_links (repository_id);
 
 ALTER TABLE vcs_links ENABLE ROW LEVEL SECURITY;
+
+-- Project scaffolds consumed by the repository creation flow.
+-- Published templates are surfaced via the template marketplace API.
+/**
+ * vcs_templates
+ */
+CREATE TABLE vcs_templates (
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    package_id    TEXT        NOT NULL,
+    version       INTEGER     NOT NULL,
+    name          TEXT        NOT NULL,
+    description   TEXT,
+    stacks        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    naokifile     TEXT        NOT NULL,
+    installation  JSONB       NOT NULL,
+    published_at  TIMESTAMPTZ,
+    deprecated_at TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT vcs_templates_version_positive
+        CHECK (version > 0),
+
+    CONSTRAINT vcs_templates_installation_is_array
+        CHECK (jsonb_typeof(installation) = 'array'),
+
+    CONSTRAINT vcs_templates_stacks_is_object
+        CHECK (jsonb_typeof(stacks) = 'object')
+);
+
+CREATE INDEX vcs_templates_package_version_idx
+    ON vcs_templates (package_id, version DESC);
+
+CREATE INDEX vcs_templates_published_idx
+    ON vcs_templates (published_at)
+    WHERE published_at IS NOT NULL AND deprecated_at IS NULL;
+
+CREATE INDEX vcs_templates_stacks_gin_idx
+    ON vcs_templates USING GIN (stacks);
+
+ALTER TABLE vcs_templates ENABLE ROW LEVEL SECURITY;

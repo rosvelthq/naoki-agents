@@ -39,6 +39,7 @@ import (
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
+	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
@@ -56,6 +57,7 @@ import (
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
+	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
 	createorganization "naokiagents/service/core/application/usecases/organizations/create"
 	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
@@ -82,6 +84,7 @@ import (
 	pushworkspace "naokiagents/service/core/application/usecases/vcs/agentworkspace/push"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
 	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/repositories/initialize"
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
@@ -97,6 +100,8 @@ import (
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
 	buildimage "naokiagents/service/core/application/usecases/workspace/build_image"
+	wsbootstrap "naokiagents/service/core/application/usecases/workspace/bootstrap"
+	wsshellsteps "naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	smokerepoimage "naokiagents/service/core/application/usecases/workspace/smoke_image"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
@@ -147,6 +152,7 @@ import (
 	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
 	"naokiagents/service/core/application/workers"
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 
@@ -287,6 +293,13 @@ type Config struct {
 	// ImageBuildImpl selects the [output.ImageBuilder] wiring (ECS stub vs
 	// future localregistry). Empty defaults to ECS stub semantics.
 	ImageBuildImpl string
+
+	// HostedVCSProvider is the provider kind of the hosted installation
+	// (e.g. "github"). Empty → no hosted mode.
+	HostedVCSProvider string
+	// HostedVCSInstallation is the installation RID of the GitHub App on
+	// the Naoki/Rosvelt account. Empty → no hosted mode.
+	HostedVCSInstallation string
 }
 
 type Dependencies struct {
@@ -389,6 +402,8 @@ type Dependencies struct {
 	ListInstallationRepositories *listinstallationrepositories.UseCase
 	LinkRepository               *linkrepository.UseCase
 	ListRepositoryLinks          *listrepositorylinks.UseCase
+	InitializeRepository         *initializerepo.UseCase
+	Templates                    output.TemplateRepository
 	GitHubOAuthRedirectURL       string
 
 	// Webhook dispatch (optional — only when webhook secret is configured).
@@ -506,6 +521,9 @@ func LoadConfig() Config {
 		OCIAdvertisedRegistry: strings.TrimSpace(os.Getenv("NAOKI_OCI_ADVERTISED_HOST")),
 		OCIRepositoryPrefix:   strings.TrimSpace(os.Getenv("NAOKI_OCI_REPOSITORY_PREFIX")),
 		ImageBuildImpl:        strings.TrimSpace(strings.ToLower(os.Getenv("NAOKI_IMAGE_BUILD_IMPL"))),
+
+		HostedVCSProvider:     os.Getenv("HOSTED_VCS_PROVIDER"),
+		HostedVCSInstallation: os.Getenv("HOSTED_VCS_INSTALLATION"),
 	}
 }
 
@@ -664,6 +682,7 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 	virtualsNaokifiles := naokifilevirtualsrepo.NewRepository(pg)
 	tktEvents := tkteventrepo.NewRepository(pg)
 	projectEnvs := projectenvrepo.NewRepository(pg)
+	templates := templaterepo.NewRepository(pg)
 	var projectSecrets output.ProjectSecretVault
 	if cfg.ProjectSecretsKey != "" {
 		v, err := projectsecretvault.New(pg, cfg.ProjectSecretsKey, cfg.ProjectSecretsKeyID)
@@ -982,6 +1001,22 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 					cfg.EvalModel, "",
 				)
 			}
+
+			// REPOSITORY_INITIALIZATION worker — mechanical scaffolding
+			// (no AI): boots a container, runs installation_steps + SETUP,
+			// writes .naoki/NAOKIFILE, and pushes the initialized repo.
+			bootUC := wsbootstrap.NewUseCase(containerRuntime)
+			shellUC := wsshellsteps.NewUseCase(containerRuntime)
+			repoInitH := repoinitworker.New(
+				templates, installations, vcsRegistry,
+				naokifileParser, buildImageUC,
+				bootUC, shellUC,
+				containerRuntime,
+				repos, repoLinks, txMgr,
+				repoinitworker.Config{},
+				logger,
+			)
+			pool.Register(repoInitH, 1)
 		}
 		pool.Register(evalHandler, 5)
 	}
@@ -1173,6 +1208,42 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		listLinksUC = listrepositorylinks.NewUseCase(projects, repoLinks, installations)
 	}
 
+	// Repository initialization — wired whenever the VCS registry is available.
+	var initializeRepoUC *initializerepo.UseCase
+	if vcsRegistry != nil {
+		hostedProv, _ := vcs.ParseProviderKind(cfg.HostedVCSProvider)
+		initializeRepoUC = initializerepo.NewUseCase(
+			projects, installations, templates,
+			jobQueueAll,
+			hostedProv, cfg.HostedVCSInstallation,
+		)
+
+		// Hosted installation find-or-create: auto-registers the Naoki
+		// GitHub App installation at startup so the repository
+		// initialization endpoint is ready without a manual install flow.
+		if cfg.HostedVCSProvider != "" && cfg.HostedVCSInstallation != "" {
+			prov, err := vcs.ParseProviderKind(cfg.HostedVCSProvider)
+			if err != nil {
+				fmt.Fprintf(os.Stderr,
+					"bootstrap: invalid HOSTED_VCS_PROVIDER %q: %v\n",
+					cfg.HostedVCSProvider, err)
+			} else {
+				resolved, err := resolveHostedInstallation(
+					context.Background(), vcsAppClient, installations, prov,
+					cfg.HostedVCSInstallation,
+				)
+				if err != nil {
+					fmt.Fprintf(os.Stderr,
+						"bootstrap: hosted installation unavailable: %v\n", err)
+				} else {
+					fmt.Fprintf(os.Stderr,
+						"bootstrap: hosted installation ready provider=%s account=%s id=%s\n",
+						resolved.Provider, resolved.AccountLogin, resolved.ID)
+				}
+			}
+		}
+	}
+
 	return &Dependencies{
 		Config:                          cfg,
 		DB:                              db,
@@ -1244,6 +1315,8 @@ func Bootstrap(cfg Config) (*Dependencies, error) {
 		ListInstallationRepositories:    listInstRepos,
 		LinkRepository:                  linkRepoUC,
 		ListRepositoryLinks:             listLinksUC,
+		InitializeRepository:            initializeRepoUC,
+		Templates:                       templates,
 		GitHubOAuthRedirectURL:          cfg.GitHubOAuthRedirectURL,
 		InstallationEvent:               installEv,
 		PullRequestEvent:                prEv,
@@ -1301,6 +1374,50 @@ func missingJobPrereqs(cfg Config, rt output.ContainerRuntime, reg output.VCSPro
 		missing = append(missing, "GitHub App credentials are not configured")
 	}
 	return missing
+}
+
+// resolveHostedInstallation looks up or creates the hosted installation row.
+// On first start, it fetches verified metadata from the provider using the
+// App's JWT, then upserts the row so it's available for repository creation.
+func resolveHostedInstallation(
+	ctx context.Context,
+	appClient output.VCSAppClient,
+	installations output.VCSInstallationRepository,
+	provider vcs.ProviderKind,
+	installationRID string,
+) (*vcs.Installation, error) {
+	inst, err := installations.GetByInstallationRID(ctx, provider, installationRID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup hosted installation: %w", err)
+	}
+	if inst != nil {
+		return inst, nil
+	}
+
+	ghInst, err := appClient.GetInstallation(ctx, installationRID)
+	if err != nil {
+		return nil, fmt.Errorf("fetch installation from provider: %w", err)
+	}
+	ghInst.Provider = provider
+	if ghInst.Status == "" {
+		ghInst.Status = vcs.InstallationStatusActive
+	}
+
+	if _, err := installations.Upsert(ctx, *ghInst); err != nil {
+		return nil, fmt.Errorf("upsert hosted installation: %w", err)
+	}
+
+	// Re-read after upsert so the caller always sees canonical DB state.
+	// On concurrent startup, the second goroutine's upsert is a no-op
+	// update and this returns the row created by the first one.
+	inst, err = installations.GetByInstallationRID(ctx, provider, installationRID)
+	if err != nil {
+		return nil, fmt.Errorf("re-read hosted installation: %w", err)
+	}
+	if inst == nil {
+		return nil, fmt.Errorf("hosted installation %s disappeared after upsert", installationRID)
+	}
+	return inst, nil
 }
 
 // Close releases database and container runtime resources.

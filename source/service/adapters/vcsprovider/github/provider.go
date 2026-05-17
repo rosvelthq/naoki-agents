@@ -2,7 +2,10 @@ package github
 
 import (
 	"context"
+	"errors"
+	"net/http"
 
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 
 	gh "github.com/google/go-github/v68/github"
@@ -24,4 +27,30 @@ type Provider struct {
 
 func newProvider(client *gh.Client, tokenSource tokenSourceFunc) *Provider {
 	return &Provider{client: client, tokenSource: tokenSource}
+}
+
+// CreateRepository creates a repository under the installation account.
+// owner is the org login for Organization installations, or empty for User
+// installations (repo created for the token owner via POST /user/repos).
+func (p *Provider) CreateRepository(ctx context.Context, owner string, input vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
+	repo := &gh.Repository{
+		Name:        gh.Ptr(input.Name),
+		Description: gh.Ptr(input.Description),
+		Private:     gh.Ptr(input.Private),
+		AutoInit:    gh.Ptr(input.AutoInit),
+	}
+
+	created, _, err := p.client.Repositories.Create(ctx, owner, repo)
+	if err != nil {
+		var ghErr *gh.ErrorResponse
+		if errors.As(err, &ghErr) && ghErr.Response.StatusCode == http.StatusUnprocessableEntity {
+			for _, e := range ghErr.Errors {
+				if e.Field == "name" && e.Code == "already_exists" {
+					return nil, vcs.ErrRepoNameConflict
+				}
+			}
+		}
+		return nil, err
+	}
+	return mapCreatedRepo(created), nil
 }

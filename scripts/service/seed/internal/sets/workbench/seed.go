@@ -72,6 +72,9 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 	if err := ensureGitHubInstallation(ctx, deps); err != nil {
 		return fmt.Errorf("github installation: %w", err)
 	}
+	if err := ensureTemplates(ctx, deps); err != nil {
+		return fmt.Errorf("templates: %w", err)
+	}
 	for _, t := range tenants() {
 		if err := applyTenant(ctx, deps, t); err != nil {
 			return fmt.Errorf("tenant %s: %w", t.Email, err)

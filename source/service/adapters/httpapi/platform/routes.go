@@ -9,7 +9,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, repositoriesH *RepositoriesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
@@ -43,6 +43,13 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	// Role definitions (auth-only, read-only)
 	protected.HandleFunc("GET /v1/organizations/roles", rolesH.ListOrgRoles)
 	protected.HandleFunc("GET /v1/projects/roles", rolesH.ListProjectRoles)
+
+	// Template marketplace (auth-only, read-only).
+	if repositoriesH != nil {
+		protected.HandleFunc("GET /v1/templates", repositoriesH.ListTemplates)
+		protected.HandleFunc("GET /v1/templates/{packageId}", repositoriesH.GetTemplate)
+		protected.HandleFunc("GET /v1/templates/{packageId}/versions", repositoriesH.ListTemplateVersions)
+	}
 
 	// GitHub App install start/callback stay on the auth-only mux, not orgMw.
 	// Installations are global and hidden (plan-04); org membership must not gate this flow.
@@ -114,6 +121,12 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 			requirePrjPerm("project", "update")(integrationsH.LinkRepository))
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links",
 			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinks))
+	}
+
+	// Repository initialization (optional — when VCS registry is configured).
+	if repositoriesH != nil && repositoriesH.InitializeRepositoryEnabled() {
+		orgProtected.HandleFunc("POST /v1/projects/{projectId}/repositories/initialize",
+			requirePrjPerm("project", "update")(repositoriesH.Initialize))
 	}
 
 	// Directives
@@ -204,6 +217,9 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		protected.Handle("/v1/integrations/github/user/", orgMw(orgProtected))
 		protected.Handle("POST /v1/integrations/github/oauth/start", orgMw(orgProtected))
 	}
+
+	// Template routes sit under /v1/templates/ — authMw already wraps them
+	// in the protected mux above.
 
 	mux.Handle("/v1/", middleware.Recovery()(authMw(protected)))
 }

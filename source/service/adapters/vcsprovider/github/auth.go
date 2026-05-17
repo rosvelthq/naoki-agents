@@ -13,11 +13,15 @@ import (
 
 // generateJWT creates a short-lived JWT signed with the GitHub App's private key.
 // The JWT is used to authenticate as the App itself (not an installation).
+//
+// GitHub rejects JWTs where (exp - iat) exceeds 10 minutes. A common bug is
+// setting iat in the past for clock skew *and* exp at now+10m, which yields an
+// 11-minute span and triggers: 401 "'exp' is too far in the future".
 func generateJWT(appID int64, key *rsa.PrivateKey) (string, error) {
-	now := time.Now()
+	iat := time.Now().Add(-60 * time.Second) // clock skew tolerance
 	claims := jwt.RegisteredClaims{
-		IssuedAt:  jwt.NewNumericDate(now.Add(-60 * time.Second)), // clock skew tolerance
-		ExpiresAt: jwt.NewNumericDate(now.Add(10 * time.Minute)),
+		IssuedAt:  jwt.NewNumericDate(iat),
+		ExpiresAt: jwt.NewNumericDate(iat.Add(10 * time.Minute)), // strictly ≤10m after iat
 		Issuer:    fmt.Sprintf("%d", appID),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)

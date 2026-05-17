@@ -78,29 +78,6 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     scope: "org",
   },
   {
-    id: "installations-add",
-    label: "Installations — add",
-    method: "POST",
-    path: "/v1/projects/{projectId}/installations",
-    scope: "org",
-    defaultBody:
-      '{\n  "provider": "github",\n  "external_id": "12345",\n  "account_login": "octocat"\n}',
-  },
-  {
-    id: "installations-list",
-    label: "Installations — list",
-    method: "GET",
-    path: "/v1/projects/{projectId}/installations",
-    scope: "org",
-  },
-  {
-    id: "installations-remove",
-    label: "Installations — remove",
-    method: "DELETE",
-    path: "/v1/projects/{projectId}/installations/{installationId}",
-    scope: "org",
-  },
-  {
     id: "directives-add",
     label: "Directives — add",
     method: "POST",
@@ -425,6 +402,67 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     method: "GET",
     path: "/v1/projects/{projectId}/repository-links",
     scope: "org",
+  },
+
+  // #39 — Template marketplace (auth-only, read-only).
+  {
+    id: "templates-list",
+    label: "Templates — list",
+    method: "GET",
+    path: "/v1/templates",
+    scope: "bearer",
+  },
+  {
+    id: "templates-get",
+    label: "Templates — get by package",
+    method: "GET",
+    path: "/v1/templates/{packageId}",
+    scope: "bearer",
+  },
+  {
+    id: "templates-versions",
+    label: "Templates — list versions",
+    method: "GET",
+    path: "/v1/templates/{packageId}/versions",
+    scope: "bearer",
+  },
+
+  // #39 — Repository initialization (org-scoped, async).
+  {
+    id: "repositories-initialize",
+    label: "Repositories — initialize",
+    method: "POST",
+    path: "/v1/projects/{projectId}/repositories/initialize",
+    scope: "org",
+    defaultBody:
+      '{\n  "template_id": "<template-uuid>",\n  "name": "my-new-repo",\n  "description": "Created from template",\n  "private": true\n}',
+  },
+
+  // GitHub App installation (auth-only).
+  {
+    id: "gh-install-start",
+    label: "Integrations — GitHub App install start",
+    method: "POST",
+    path: "/v1/integrations/github/install/start",
+    scope: "bearer",
+    defaultBody: "{}",
+  },
+  {
+    id: "gh-install-callback",
+    label: "Integrations — GitHub App install callback",
+    method: "GET",
+    path: "/v1/integrations/github/install/callback",
+    scope: "bearer",
+  },
+
+  // GitHub OAuth completion (auth-only — called by the workbench callback page).
+  {
+    id: "gh-oauth-complete",
+    label: "Integrations — GitHub OAuth complete",
+    method: "POST",
+    path: "/v1/integrations/github/oauth/complete",
+    scope: "bearer",
+    defaultBody: '{\n  "code": "<code-from-github>",\n  "state": "<state-from-github>"\n}',
   },
 ];
 

@@ -95,6 +95,14 @@ func Mux(t *testing.T) http.Handler {
 		jobsHandler = platform.NewJobsHandler(d.ListJobsByTicket)
 	}
 
+	var repositoriesHandler *platform.RepositoriesHandler
+	if d.Templates != nil {
+		repositoriesHandler = platform.NewRepositoriesHandler(
+			d.InitializeRepository,
+			d.Templates,
+		)
+	}
+
 	var projectRuntimeHandler *platform.ProjectRuntimeHandler
 	if d.ListSecrets != nil {
 		projectRuntimeHandler = platform.NewProjectRuntimeHandler(
@@ -103,6 +111,6 @@ func Mux(t *testing.T) http.Handler {
 			d.DeclaredRequirements,
 		)
 	}
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 	return mux
 }

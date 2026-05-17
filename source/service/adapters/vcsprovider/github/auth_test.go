@@ -97,8 +97,13 @@ func TestGenerateJWT_Claims(t *testing.T) {
 	}
 
 	exp := claims.ExpiresAt.Time
-	if exp.Before(before.Add(10*time.Minute-2*time.Second)) || exp.After(after.Add(10*time.Minute+2*time.Second)) {
-		t.Errorf("exp = %v, want ~now+10min", exp)
+	// exp is iat+10m with iat≈now-60s, so exp≈now+9m
+	wantExpMid := before.Add(9*time.Minute).Add(-30 * time.Second)
+	if exp.Before(wantExpMid.Add(-3*time.Second)) || exp.After(after.Add(9*time.Minute+3*time.Second)) {
+		t.Errorf("exp = %v, want ~now+9min (GitHub limits exp-iat to 10min)", exp)
+	}
+	if d := exp.Sub(iat); d > 10*time.Minute+time.Second || d < 10*time.Minute-time.Second {
+		t.Errorf("exp - iat = %v, want ~10min (GitHub max JWT lifetime)", d)
 	}
 
 	if token.Method != jwt.SigningMethodRS256 {

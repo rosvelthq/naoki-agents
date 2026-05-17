@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { apiFetch, apiErrorMessage } from "@/lib/api";
-import type { Chunk, GetProjectPayload, TrackerRow } from "@/app/types";
+import type { Chunk, GetProjectPayload, InstallationRow, RepoLinkRow, TemplateRow, TrackerRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
 function isGetProjectPayload(json: unknown): json is GetProjectPayload {
@@ -60,6 +60,133 @@ export function AppProjectDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Repository creation state.
+  const [repoLinks, setRepoLinks] = useState<RepoLinkRow[]>([]);
+  const [repoLinksBusy, setRepoLinksBusy] = useState(false);
+  const [installations, setInstallations] = useState<InstallationRow[]>([]);
+  const [installationsBusy, setInstallationsBusy] = useState(false);
+  const [installationsError, setInstallationsError] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const [templatesBusy, setTemplatesBusy] = useState(false);
+  const [templatesError, setTemplatesError] = useState<string | null>(null);
+
+  // Repo creation form.
+  const [createInstallId, setCreateInstallId] = useState("");
+  const [createTemplatePkg, setCreateTemplatePkg] = useState("");
+  const [createRepoName, setCreateRepoName] = useState("");
+  const [createRepoDesc, setCreateRepoDesc] = useState("");
+  const [createRepoPrivate, setCreateRepoPrivate] = useState(true);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createInfo, setCreateInfo] = useState<string | null>(null);
+  const [createJobId, setCreateJobId] = useState<string | null>(null);
+
+  const env = { useProxy, apiBaseUrl, bearerToken, organizationId };
+
+  const loadRepoLinks = useCallback(async () => {
+    setRepoLinksBusy(true);
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "GET",
+        path: `/v1/projects/${encodeURIComponent(projectId)}/repository-links`,
+        withOrgHeader: true,
+      });
+      if (res.ok) {
+        const o = res.json as { links?: RepoLinkRow[] } | undefined;
+        setRepoLinks(o?.links ?? []);
+      }
+    } finally {
+      setRepoLinksBusy(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const loadInstallations = useCallback(async () => {
+    setInstallationsBusy(true);
+    setInstallationsError(null);
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "GET",
+        path: "/v1/integrations/github/user/installations",
+        withOrgHeader: true,
+      });
+      if (res.ok) {
+        const o = res.json as { installations?: InstallationRow[] } | undefined;
+        setInstallations(o?.installations ?? []);
+      } else {
+        setInstallationsError(apiErrorMessage(res));
+      }
+    } catch (e) {
+      setInstallationsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setInstallationsBusy(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const loadTemplates = useCallback(async () => {
+    setTemplatesBusy(true);
+    setTemplatesError(null);
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "GET",
+        path: "/v1/templates",
+        withOrgHeader: false,
+      });
+      if (res.ok) {
+        const o = res.json as { templates?: TemplateRow[] } | undefined;
+        setTemplates(o?.templates ?? []);
+      } else {
+        setTemplatesError(apiErrorMessage(res));
+      }
+    } catch (e) {
+      setTemplatesError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setTemplatesBusy(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useProxy, apiBaseUrl, bearerToken]);
+
+  const handleCreateRepo = useCallback(async () => {
+    if (!createTemplatePkg || !createRepoName.trim()) return;
+    setCreateBusy(true);
+    setCreateInfo(null);
+    setCreateJobId(null);
+    try {
+      const body: Record<string, unknown> = {
+        template_id: createTemplatePkg,
+        name: createRepoName.trim(),
+        description: createRepoDesc.trim(),
+        private: createRepoPrivate,
+      };
+      if (createInstallId) {
+        body.installation_id = createInstallId;
+      }
+      const res = await apiFetch({
+        ...env,
+        method: "POST",
+        path: `/v1/projects/${encodeURIComponent(projectId)}/repositories/initialize`,
+        withOrgHeader: true,
+        body,
+      });
+      if (!res.ok) {
+        setError(apiErrorMessage(res));
+        return;
+      }
+      const r = res.json as { job_id?: string } | undefined;
+      const jobId = r?.job_id ?? "";
+      setCreateJobId(jobId);
+      setCreateInfo(`Repository initialization enqueued — job ${jobId}`);
+      setCreateRepoName("");
+      setCreateRepoDesc("");
+      void loadRepoLinks();
+    } finally {
+      setCreateBusy(false);
+    }
+  }, [createInstallId, createTemplatePkg, createRepoName, createRepoDesc, createRepoPrivate, env, projectId, loadRepoLinks]);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -115,12 +242,20 @@ export function AppProjectDetailPage() {
       } else {
         setTrackers(asTrackerChunk(tRes.json));
       }
+
+      // Load repo links in parallel.
+      if (!cancelled) {
+        void loadRepoLinks();
+        void loadInstallations();
+        void loadTemplates();
+      }
+
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId, loadRepoLinks, loadInstallations, loadTemplates]);
 
   if (loading) {
     return <p className="text-sm text-ink-secondary">Loading project…</p>;
@@ -184,6 +319,164 @@ export function AppProjectDetailPage() {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      {/* ── Repository links ──────────────────────────────────────────────── */}
+      <section className="wb-card wb-card-pad">
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-semibold text-ink-secondary">Repository links</h4>
+          <button type="button" className="wb-button" disabled={repoLinksBusy} onClick={loadRepoLinks}>
+            {repoLinksBusy ? "Loading…" : "Refresh"}
+          </button>
+        </div>
+        {repoLinks.length === 0 ? (
+          <p className="mt-2 text-sm text-ink-secondary">None</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-mint-200 text-sm">
+            {repoLinks.map((l) => (
+              <li key={l.id} className="flex items-center justify-between py-2">
+                <span className="flex items-center gap-2">
+                  <span className="font-medium text-ink">{l.repo_full_name}</span>
+                  <code className="rounded bg-mint-100 px-1 text-xs">{l.repo_id}</code>
+                  <span className="text-xs text-ink-muted">{l.provider}</span>
+                </span>
+                <span className="text-xs text-ink-muted">{l.created_at}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* ── Create repository ──────────────────────────────────────────────── */}
+      <section className="wb-card wb-card-pad space-y-4">
+        <h4 className="text-sm font-semibold text-ink-secondary">Create repository from template</h4>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Installation picker */}
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-ink-muted">
+              Installation {installationsBusy && "(loading…)"}
+            </span>
+            <div className="flex gap-1">
+              <select
+                className="wb-input flex-1 text-sm"
+                value={createInstallId}
+                onChange={(e) => setCreateInstallId(e.target.value)}
+              >
+                <option value="">— pick —</option>
+                {installations.map((i) => (
+                  <option key={i.external_id} value={i.external_id}>
+                    {i.account_login} ({i.account_type})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="wb-button text-xs"
+                disabled={installationsBusy}
+                onClick={loadInstallations}
+              >
+                ↻
+              </button>
+            </div>
+            {installationsError && (
+              <p className="text-xs text-red-700">{installationsError}</p>
+            )}
+            {!installationsBusy && !installationsError && installations.length === 0 && (
+              <p className="text-xs text-ink-muted">No installations. Connect GitHub first.</p>
+            )}
+          </label>
+
+          {/* Template picker */}
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-ink-muted">
+              Template {templatesBusy && "(loading…)"}
+            </span>
+            <div className="flex gap-1">
+              <select
+                className="wb-input flex-1 text-sm"
+                value={createTemplatePkg}
+                onChange={(e) => setCreateTemplatePkg(e.target.value)}
+              >
+                <option value="">— pick —</option>
+                {templates.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} (v{t.version})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="wb-button text-xs"
+                disabled={templatesBusy}
+                onClick={loadTemplates}
+              >
+                ↻
+              </button>
+            </div>
+            {templatesError && (
+              <p className="text-xs text-red-700">{templatesError}</p>
+            )}
+          </label>
+
+          {/* Repo name */}
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-ink-muted">Repository name</span>
+            <input
+              className="wb-input w-full text-sm font-mono"
+              value={createRepoName}
+              onChange={(e) => setCreateRepoName(e.target.value)}
+              placeholder="my-new-repo"
+            />
+          </label>
+
+          {/* Description */}
+          <label className="space-y-1">
+            <span className="text-xs font-medium text-ink-muted">Description</span>
+            <input
+              className="wb-input w-full text-sm"
+              value={createRepoDesc}
+              onChange={(e) => setCreateRepoDesc(e.target.value)}
+              placeholder="Optional description"
+            />
+          </label>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={createRepoPrivate}
+            onChange={(e) => setCreateRepoPrivate(e.target.checked)}
+          />
+          <span className="text-ink-secondary">Private repository</span>
+        </label>
+
+        <button
+          type="button"
+          className="wb-button"
+          disabled={
+            createBusy ||
+            !createTemplatePkg ||
+            !createRepoName.trim()
+          }
+          onClick={handleCreateRepo}
+        >
+          {createBusy ? "Creating…" : "Create repository"}
+        </button>
+
+        {createInfo && (
+          <div className="rounded-lg border border-mint-200 bg-mint-50 px-3 py-2 text-sm text-ink">
+            {createInfo}
+          </div>
+        )}
+
+        {createJobId && (
+          <div className="rounded-lg bg-mint-50 p-3 text-sm">
+            <p className="text-xs text-ink-muted">
+              job_id: <code>{createJobId}</code>
+            </p>
+          </div>
         )}
       </section>
 

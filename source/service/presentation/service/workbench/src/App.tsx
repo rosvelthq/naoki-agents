@@ -10,6 +10,7 @@ import { AppProjectDetailPage } from "@/app/AppProjectDetailPage";
 import { AppProjectMembersPage } from "@/app/AppProjectMembersPage";
 import { AppProjectRolesPage } from "@/app/AppProjectRolesPage";
 import { AppProjectsPage } from "@/app/AppProjectsPage";
+import { AppTemplatesPage } from "@/app/AppTemplatesPage";
 import { AppShell } from "@/app/AppShell";
 import { AppTicketDetailPage } from "@/app/AppTicketDetailPage";
 import { AppTrackerTicketsPage } from "@/app/AppTrackerTicketsPage";
@@ -47,6 +48,7 @@ export default function App() {
               path="projects/:projectId/trackers/:trackerId/tickets/:ticketId"
               element={<AppTicketDetailPage />}
             />
+            <Route path="templates" element={<AppTemplatesPage />} />
             <Route path="roles/org" element={<AppOrgRolesPage />} />
             <Route path="roles/project" element={<AppProjectRolesPage />} />
           </Route>

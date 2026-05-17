@@ -60,6 +60,9 @@ export function Layout() {
                 <NavLink to="/app/projects" className={submenuClass}>
                   Projects
                 </NavLink>
+                <NavLink to="/app/templates" className={submenuClass}>
+                  Templates
+                </NavLink>
                 <NavLink to="/app/roles/org" className={submenuClass}>
                   Roles
                 </NavLink>

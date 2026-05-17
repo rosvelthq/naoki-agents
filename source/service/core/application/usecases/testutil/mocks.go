@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/template"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
@@ -512,6 +513,8 @@ type MockVCSProvider struct {
 	ListIssueCommentsFn  func(ctx context.Context, owner, repo string, number int) ([]vcs.IssueComment, error)
 	CreateIssueCommentFn func(ctx context.Context, owner, repo string, number int, body string) (*vcs.IssueComment, error)
 
+	CreateRepositoryFn func(ctx context.Context, owner string, input vcs.CreateRepoInput) (*vcs.CreatedRepo, error)
+
 	ListTreeFn       func(ctx context.Context, owner, repo, ref, path string, recursive bool) ([]vcs.TreeEntry, error)
 	GetFileContentFn func(ctx context.Context, owner, repo, ref, path string) ([]byte, error)
 	TarballAtFn      func(ctx context.Context, owner, repo, ref string) (io.ReadCloser, error)
@@ -564,6 +567,9 @@ func (m *MockVCSProvider) ListIssueComments(ctx context.Context, owner, repo str
 }
 func (m *MockVCSProvider) CreateIssueComment(ctx context.Context, owner, repo string, number int, body string) (*vcs.IssueComment, error) {
 	return m.CreateIssueCommentFn(ctx, owner, repo, number, body)
+}
+func (m *MockVCSProvider) CreateRepository(ctx context.Context, owner string, input vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
+	return m.CreateRepositoryFn(ctx, owner, input)
 }
 func (m *MockVCSProvider) ListTree(ctx context.Context, owner, repo, ref, path string, recursive bool) ([]vcs.TreeEntry, error) {
 	return m.ListTreeFn(ctx, owner, repo, ref, path, recursive)
@@ -803,3 +809,60 @@ func (m *MockEmailSender) Send(ctx context.Context, msg output.EmailMessage) err
 	}
 	return nil
 }
+
+// TemplateRepository
+
+type MockTemplateRepository struct {
+	CreateFn                 func(ctx context.Context, t template.Template) (string, error)
+	GetByIDFn                func(ctx context.Context, id string) (*template.Template, error)
+	GetLatestByPackageIDFn   func(ctx context.Context, packageID string) (*template.Template, error)
+	GetByPackageIDAndVersionFn func(ctx context.Context, packageID string, version int) (*template.Template, error)
+	ListLatestFn             func(ctx context.Context, stacksFilter template.Stacks, offset, limit int) ([]template.Template, int, error)
+	ListVersionsFn           func(ctx context.Context, packageID string) ([]template.Template, error)
+	DeprecateFn              func(ctx context.Context, packageID string) error
+}
+
+func (m *MockTemplateRepository) Create(ctx context.Context, t template.Template) (string, error) {
+	if m.CreateFn != nil {
+		return m.CreateFn(ctx, t)
+	}
+	return "", nil
+}
+func (m *MockTemplateRepository) GetByID(ctx context.Context, id string) (*template.Template, error) {
+	if m.GetByIDFn != nil {
+		return m.GetByIDFn(ctx, id)
+	}
+	return nil, nil
+}
+func (m *MockTemplateRepository) GetLatestByPackageID(ctx context.Context, packageID string) (*template.Template, error) {
+	if m.GetLatestByPackageIDFn != nil {
+		return m.GetLatestByPackageIDFn(ctx, packageID)
+	}
+	return nil, nil
+}
+func (m *MockTemplateRepository) GetByPackageIDAndVersion(ctx context.Context, packageID string, version int) (*template.Template, error) {
+	if m.GetByPackageIDAndVersionFn != nil {
+		return m.GetByPackageIDAndVersionFn(ctx, packageID, version)
+	}
+	return nil, nil
+}
+func (m *MockTemplateRepository) ListLatest(ctx context.Context, stacksFilter template.Stacks, offset, limit int) ([]template.Template, int, error) {
+	if m.ListLatestFn != nil {
+		return m.ListLatestFn(ctx, stacksFilter, offset, limit)
+	}
+	return nil, 0, nil
+}
+func (m *MockTemplateRepository) ListVersions(ctx context.Context, packageID string) ([]template.Template, error) {
+	if m.ListVersionsFn != nil {
+		return m.ListVersionsFn(ctx, packageID)
+	}
+	return nil, nil
+}
+func (m *MockTemplateRepository) Deprecate(ctx context.Context, packageID string) error {
+	if m.DeprecateFn != nil {
+		return m.DeprecateFn(ctx, packageID)
+	}
+	return nil
+}
+
+var _ output.TemplateRepository = (*MockTemplateRepository)(nil)

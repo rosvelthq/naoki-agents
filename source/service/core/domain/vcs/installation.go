@@ -20,6 +20,12 @@ var validProviders = map[ProviderKind]bool{
 	ProviderBitbucket: true,
 }
 
+// ValidProviders returns every known [ProviderKind] so callers can iterate
+// without importing provider-specific packages.
+func ValidProviders() []ProviderKind {
+	return []ProviderKind{ProviderGitHub, ProviderGitLab, ProviderBitbucket}
+}
+
 // ParseProviderKind validates and returns a ProviderKind from a raw string.
 func ParseProviderKind(s string) (ProviderKind, error) {
 	p := ProviderKind(s)

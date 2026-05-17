@@ -10,8 +10,9 @@ const (
 	KindExecution           Kind = "TICKETS_EXECUTION"
 	KindDecomposition       Kind = "DECOMPOSITION"
 	KindCodeReview          Kind = "CODE_REVIEW"
-	KindNaokifileEvaluation Kind = "NAOKIFILE_EVALUATION"
-	KindSendEmail           Kind = "SEND_EMAIL"
+	KindNaokifileEvaluation      Kind = "NAOKIFILE_EVALUATION"
+	KindRepositoryInitialization Kind = "REPOSITORY_INITIALIZATION"
+	KindSendEmail                Kind = "SEND_EMAIL"
 )
 
 func (k Kind) String() string { return string(k) }
@@ -19,7 +20,7 @@ func (k Kind) String() string { return string(k) }
 // IsValid reports whether k is one of the known job kinds.
 func (k Kind) IsValid() bool {
 	switch k {
-	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation, KindSendEmail:
+	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation, KindRepositoryInitialization, KindSendEmail:
 		return true
 	}
 	return false

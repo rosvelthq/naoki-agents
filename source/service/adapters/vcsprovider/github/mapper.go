@@ -140,6 +140,19 @@ func mapIssueComment(c *gh.IssueComment) vcs.IssueComment {
 	return comment
 }
 
+func mapCreatedRepo(repo *gh.Repository) *vcs.CreatedRepo {
+	if repo == nil {
+		return nil
+	}
+	return &vcs.CreatedRepo{
+		RepoID:        repo.GetID(),
+		FullName:      repo.GetFullName(),
+		DefaultBranch: repo.GetDefaultBranch(),
+		Private:       repo.GetPrivate(),
+		HTMLURL:       repo.GetHTMLURL(),
+	}
+}
+
 func mapReviewState(state string) vcs.ReviewState {
 	switch state {
 	case "APPROVED":

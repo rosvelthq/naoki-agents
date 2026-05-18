@@ -6,8 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 )
 
 // ListUserInstallations surfaces the installations visible to the user via

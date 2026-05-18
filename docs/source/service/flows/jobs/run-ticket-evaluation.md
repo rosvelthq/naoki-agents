@@ -1,0 +1,102 @@
+# Job TICKETS_EVALUATION
+
+Scores one or more tickets in an isolated container, persists complexity/confidence and verdict side effects, optionally publishes tracker commentary, and enqueues the next pipeline step — [DECOMPOSITION](./run-ticket-decomposition.md) (COMPLEX) or [TICKETS_EXECUTION](./run-ticket-execution.md) (MEDIUM_OR_LOWER) — from the apply phase. Requires a succeeded [NAOKIFILE_EVALUATION](./run-naokifile-evaluation.md) build per linked repo; enqueued from [transition-ticket-status.md](../tickets/transition-ticket-status.md).
+
+## Entry
+
+A row in `orc_jobs` with `kind = 'TICKETS_EVALUATION'` and `status = 'QUEUED'`. The worker pool claims it — there is no HTTP handler for this kind.
+
+**Who enqueues**
+
+| Trigger | Use case | Idempotency / lock |
+|---------|----------|-------------------|
+| Ticket transition to workable state | `orchestrator/enqueue.UseCase.Execute` (wired into `transitionticket.Service`) | `ticket:{ticketId}:tickets_evaluation`, `lock_key = project:{projectId}` |
+| DECOMPOSITION apply (per child) | `tickets/decomposition/apply` | Per-child evaluation jobs |
+| `scripts/service/jobsgen` | Backfill for tickets needing evaluation | Same key shape as transition |
+
+HTTP encolador: [transition-ticket-status.md](../tickets/transition-ticket-status.md) — enqueue runs inside the transition transaction when `enqueueEvalUC` is non-nil and `NAOKI_JOBS_ENABLED` prerequisites are met.
+
+**Payload** (`processevaluation.Payload`): JSON `{"tickets":["<uuid>", ...]}`. The worker resolves tracker, project, VCS links, and installations at runtime.
+
+## Pool: claim → optional gate → Handle → terminal write
+
+`adapters/workers/pool.go` runs one goroutine group per registered kind (`Register(handler, size)`).
+
+1. **Claim** — `postgresql.Repository.Claim(workerID, []job.Kind{TICKETS_EVALUATION})` promotes the oldest eligible `QUEUED` row to `RUNNING`, inserts `orc_job_logs` with `locked_by` / `locked_key`, respects `claimable_at`, `expires_at`, and lock-key exclusion (no second `RUNNING` log with the same `lock_key`).
+2. **IsHandleable** (evaluation handler only) — Before `Handle`, checks every repo linked to the ticket’s project has a **succeeded** `repo_image_builds` row (NAOKIFILE pipeline complete). Missing build → `Snooze` 30s (`BlockMinor`). Bad payload / missing ticket → `UNWORKABLE`. DB errors → job marked `Failed`.
+3. **Handle** — see phases below.
+4. **Terminal write**
+   - `Handle` returns `(HandlerResult, nil)` → `queue.Complete(jobID, result.Status, result.Note, nil)` → `orc_jobs.status = FINISHED`.
+   - `Handle` returns error + `IsCrashClass` (runtime unavailable, resource exhausted, infrastructure) → `queue.Fail` → back to `QUEUED`, `attempt++`, `claimable_at` +5m; exhausted `max_attempts` → `FINISHED`.
+   - Non–crash-class error from process → `Complete(FAILED, err)`.
+   - Legacy `ErrBlocked` → `Snooze` 5m (execution uses this; evaluation uses `IsHandleable` instead).
+   - `context.Canceled` mid-run → no terminal write (assume `Cancel` already finished the row).
+
+Worker ID format: `{WorkerID}-TICKETS_EVALUATION-{n}` (default base `naoki-worker`).
+
+## Handle phases
+
+Driving adapter: `adapters/workers/evaluation.Handler`.
+
+```mermaid
+flowchart LR
+  claim[Claim] --> gate{IsHandleable}
+  gate -->|snooze| snooze[Snooze]
+  gate -->|ok| proc[process.Execute]
+  proc --> apply[apply.Execute]
+  apply --> pub[publish.Execute]
+  pub --> done[HandlerResult]
+```
+
+### 1. Process — `tickets/evaluation/process.UseCase.Execute`
+
+- Loads tickets, tracker, project links, latest succeeded image per repo.
+- Prepares workspace (container runtime): clone/install, runs LLM in eval image (`NAOKI_EVAL_IMAGE`, `NAOKI_EVAL_MODEL`).
+- Returns `processevaluation.Result` (per-ticket complexity, confidence, summary ref). Failure without crash-class → pool may retry only if crash-class; otherwise handler maps to terminal result on apply/publish path.
+
+### 2. Apply — `tickets/evaluation/apply.UseCase.Execute`
+
+- Per ticket: updates `tickets.complexity` / `confidence`, may set `BLOCKED` for COMPLEX verdict, appends `tkt_events` (`Kind=EVALUATION`).
+- Enqueues follow-up: `DECOMPOSITION` (COMPLEX) or `TICKETS_EXECUTION` (MEDIUM_OR_LOWER) via `JobQueue.Enqueue`. AMBIGUOUS → no follow-up.
+- Apply/publish errors are **not** retried (`workers.FromEvaluationErrors` → `FAILED` or `UNWORKABLE` on the log row).
+
+### 3. Publish — `tickets/evaluation/publish.UseCase.Execute`
+
+- Optional tracker-facing commentary from evaluation result (when configured).
+
+Handler maps apply/publish errors to `HandlerResult`; process errors propagate as `error` for pool classification.
+
+## Bootstrap registration
+
+`presentation/service/internal/bootstrap/bootstrap.go`:
+
+- Gated on `cfg.JobsEnabled` and `missingJobPrereqs` (container runtime + VCS registry). If disabled, stderr warning; API still runs.
+- Wires `processevaluation`, `applyevaluation`, `publishevaluation`, registers `evaluationworker.New(...).WithLogger(logger)` with `cfg.EvalWorkers` (env `NAOKI_EVAL_WORKERS`).
+- `enqueueEvalUC` passed into `transitionticket.NewService` when jobs enabled.
+- `main.go`: `go deps.WorkerPool.Run(workerCtx)` when pool non-nil.
+
+Requires DeepSeek or mock LLM, PostgreSQL job queue, ticket/repos/trackers/image-build adapters.
+
+## Effects
+
+| Store / system | What changes |
+|----------------|--------------|
+| `tickets` | complexity, confidence, status (verdict-driven) |
+| `tkt_events` | EVALUATION rows |
+| `orc_jobs` | follow-up DECOMPOSITION / TICKETS_EXECUTION rows |
+| Container runtime | ephemeral eval containers (labels `naoki.phase=evaluation`) |
+| External | LLM API, VCS clone |
+
+## Code index
+
+| Area | Path |
+|------|------|
+| Handler | `source/service/adapters/workers/evaluation/handler.go` |
+| Reaper (containers) | `source/service/adapters/workers/evaluation/reaper.go` |
+| Pool | `source/service/adapters/workers/pool.go` |
+| Claim / Complete / Fail | `source/service/adapters/jobqueue/postgresql/{claim,complete,fail,snooze}.go` |
+| Enqueue (transition) | `source/service/core/application/usecases/orchestrator/enqueue/use_case.go` |
+| Process / Apply / Publish | `source/service/core/application/usecases/tickets/evaluation/{process,apply,publish}/` |
+| Kind constant | `source/service/core/domain/job/kind.go` |
+| Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (~1005–1037) |
+| Main | `source/service/presentation/service/main.go` |

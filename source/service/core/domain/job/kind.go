@@ -6,10 +6,10 @@ package job
 type Kind string
 
 const (
-	KindEvaluation          Kind = "TICKETS_EVALUATION"
-	KindExecution           Kind = "TICKETS_EXECUTION"
-	KindDecomposition       Kind = "DECOMPOSITION"
-	KindCodeReview          Kind = "CODE_REVIEW"
+	KindEvaluation               Kind = "TICKETS_EVALUATION"
+	KindExecution                Kind = "TICKETS_EXECUTION"
+	KindDecomposition            Kind = "DECOMPOSITION"
+	KindCodeReview               Kind = "CODE_REVIEW"
 	KindNaokifileEvaluation      Kind = "NAOKIFILE_EVALUATION"
 	KindRepositoryInitialization Kind = "REPOSITORY_INITIALIZATION"
 	KindSendEmail                Kind = "SEND_EMAIL"

@@ -59,7 +59,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case.
 func NewUseCase(
 	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,

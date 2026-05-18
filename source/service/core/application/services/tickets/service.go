@@ -24,7 +24,7 @@ type service struct {
 
 var _ Service = (*service)(nil)
 
-// NewService constructs the tickets service. tx and enqueueEval may be nil
+// tx and enqueueEval may be nil
 // in tests that only exercise the transition lifecycle; bootstrap passes
 // both so that a successful transition into TODO synchronously enqueues an
 // evaluation job in the same transaction.

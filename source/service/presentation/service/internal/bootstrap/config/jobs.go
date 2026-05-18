@@ -1,0 +1,121 @@
+package config
+
+import "naokiagents/service/presentation/service/internal/bootstrap/env"
+
+type JobsConfig struct {
+	Enabled       bool
+	Eval          EvalJobsConfig
+	Decomposition DecompositionJobsConfig
+	Execution     ExecutionJobsConfig
+	CodeReview    CodeReviewJobsConfig
+}
+
+type EvalJobsConfig struct {
+	Model   string
+	Image   string
+	Workers int
+}
+
+type DecompositionJobsConfig struct {
+	Model   string
+	Workers int
+}
+
+type ExecutionJobsConfig struct {
+	Workers       int
+	MaxTokens     int
+	MaxIterations int
+}
+
+type CodeReviewJobsConfig struct {
+	Workers   int
+	Model     string
+	Threshold int
+	AutoMerge bool
+}
+
+func loadJobs() (JobsConfig, error) {
+	eval, err := loadEvalJobs()
+	if err != nil {
+		return JobsConfig{}, err
+	}
+	decomp, err := loadDecompositionJobs()
+	if err != nil {
+		return JobsConfig{}, err
+	}
+	exec, err := loadExecutionJobs()
+	if err != nil {
+		return JobsConfig{}, err
+	}
+	cr, err := loadCodeReviewJobs()
+	if err != nil {
+		return JobsConfig{}, err
+	}
+	return JobsConfig{
+		Enabled:       env.GetBool("NAOKI_JOBS_ENABLED").Default(false),
+		Eval:          eval,
+		Decomposition: decomp,
+		Execution:     exec,
+		CodeReview:    cr,
+	}, nil
+}
+
+func loadEvalJobs() (EvalJobsConfig, error) {
+	workers, err := env.GetInt("NAOKI_EVAL_WORKERS").PositiveDefault(3)
+	if err != nil {
+		return EvalJobsConfig{}, err
+	}
+	return EvalJobsConfig{
+		Model:   env.GetString("NAOKI_EVAL_MODEL").Default("deepseek-v4-pro"),
+		Image:   env.GetString("NAOKI_EVAL_IMAGE").Default(""),
+		Workers: workers,
+	}, nil
+}
+
+func loadDecompositionJobs() (DecompositionJobsConfig, error) {
+	workers, err := env.GetInt("NAOKI_DECOMPOSITION_WORKERS").PositiveDefault(1)
+	if err != nil {
+		return DecompositionJobsConfig{}, err
+	}
+	return DecompositionJobsConfig{
+		Model:   env.GetString("NAOKI_DECOMPOSITION_MODEL").Default(""),
+		Workers: workers,
+	}, nil
+}
+
+func loadExecutionJobs() (ExecutionJobsConfig, error) {
+	workers, err := env.GetInt("NAOKI_EXECUTION_WORKERS").PositiveDefault(1)
+	if err != nil {
+		return ExecutionJobsConfig{}, err
+	}
+	maxTokens, err := env.GetInt("NAOKI_EXECUTION_MAX_TOKENS").PositiveDefault(10_000_000)
+	if err != nil {
+		return ExecutionJobsConfig{}, err
+	}
+	maxIter, err := env.GetInt("NAOKI_EXECUTION_MAX_ITERATIONS").PositiveDefault(200)
+	if err != nil {
+		return ExecutionJobsConfig{}, err
+	}
+	return ExecutionJobsConfig{
+		Workers:       workers,
+		MaxTokens:     maxTokens,
+		MaxIterations: maxIter,
+	}, nil
+}
+
+func loadCodeReviewJobs() (CodeReviewJobsConfig, error) {
+	workers, err := env.GetInt("NAOKI_CODE_REVIEW_WORKERS").PositiveDefault(2)
+	if err != nil {
+		return CodeReviewJobsConfig{}, err
+	}
+	threshold, err := env.GetInt("NAOKI_CODE_REVIEW_THRESHOLD").PositiveDefault(70)
+	if err != nil {
+		return CodeReviewJobsConfig{}, err
+	}
+	return CodeReviewJobsConfig{
+		Workers:   workers,
+		Model:     env.GetString("NAOKI_CODE_REVIEW_MODEL").Default(""),
+		Threshold: threshold,
+		AutoMerge: env.GetBool("NAOKI_CODE_REVIEW_AUTO_MERGE").Default(false),
+	}, nil
+}

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/application/usecases/vcs/installations/start"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/application/usecases/vcs/installations/start"
 	"naokiagents/service/core/ports/output"
 )
 

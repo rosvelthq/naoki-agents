@@ -23,7 +23,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case. The builder port is required.
 // log may be nil (falls back to slog.Default).
 func NewUseCase(builder output.ImageBuilder, log output.Logger) *UseCase {
 	if log == nil {

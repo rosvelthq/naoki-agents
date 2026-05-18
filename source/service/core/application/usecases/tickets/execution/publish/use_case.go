@@ -17,17 +17,14 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command carries the digested input.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating EXECUTION job UUID — log context only
-	// (the marker keys off the attempt ID, which is durable across
-	// retries).
+	// JobID is log context only — the marker keys off the attempt ID,
+	// which is durable across retries.
 	JobID string
 
-	// Result is the process step's output. Result.Attempt + Outcomes
-	// + PublishRoutes carry everything publish needs.
+	// Result.Attempt + Outcomes + PublishRoutes carry everything publish needs.
 	Result processexecution.Result
 }
 
@@ -39,7 +36,6 @@ type PublishedPR struct {
 	OutcomeID string
 }
 
-// Response surfaces the IDs the use case produced.
 type Response struct {
 	interfaces.UseCaseBaseResult
 
@@ -73,7 +69,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case.
 func NewUseCase(
 	tickets output.TicketRepository,
 	vcs output.VCSProviderRegistry,
@@ -82,7 +77,6 @@ func NewUseCase(
 	return &UseCase{tickets: tickets, vcs: vcs, queue: queue}
 }
 
-// Execute runs the publish flow.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	att := cmd.Result.Attempt
 	if att.ID == "" {

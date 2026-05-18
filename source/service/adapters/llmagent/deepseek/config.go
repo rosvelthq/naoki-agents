@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// Config is the adapter's configuration. Populate from env via
-// [ConfigFromEnv] or construct manually in tests.
+// Config is populated from env via [ConfigFromEnv] or constructed
+// manually in tests.
 type Config struct {
 	APIKey         string
 	BaseURL        string

@@ -6,8 +6,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command is the input to [UseCase.Execute]. The caller is responsible
-// for parsing — which input source produced the [naokifile.Naokifile]
+// Command hands in a parsed Naokifile. Which input source produced it
 // (file, API body, git blob) is not the usecase's concern.
 type Command struct {
 	interfaces.UseCaseBaseCommand
@@ -17,8 +16,6 @@ type Command struct {
 	Log output.Logger
 }
 
-// Response carries the OCI digest of the now-available image, whether
-// it was reused from cache or freshly built.
 type Response struct {
 	interfaces.UseCaseBaseResult
 

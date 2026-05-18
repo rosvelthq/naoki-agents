@@ -55,7 +55,6 @@ GITHUB_OAUTH_STATE_SECRET=<32-byte random>
 
 # --- Evaluation loop (required) ---
 NAOKI_CONTAINER_RUNTIME=docker
-NAOKI_WORKSPACE_ROOT=/var/tmp/naoki-workspaces
 NAOKI_JOBS_ENABLED=true
 
 # --- LLM (recommended) ---

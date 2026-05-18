@@ -43,7 +43,6 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, &ValidationError{Message: "email is required"}
 	}
 
-	// Validate the role exists
 	roleID := ""
 	if cmd.RoleName != "" {
 		role, err := uc.orgRls.GetRoleByName(ctx, cmd.RoleName)

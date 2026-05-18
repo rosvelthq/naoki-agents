@@ -18,7 +18,6 @@ type Repository struct {
 	pg *postgresql.Client
 }
 
-// NewRepository returns a Repository backed by the given PostgreSQL client.
 func NewRepository(pg *postgresql.Client) *Repository {
 	return &Repository{pg: pg}
 }

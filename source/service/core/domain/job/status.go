@@ -65,5 +65,5 @@ func (s Status) ValidateTransition(next Status) error {
 	return fmt.Errorf("invalid job transition from %q to %q", s, next)
 }
 
-func (s Status) String() string  { return string(s) }
+func (s Status) String() string    { return string(s) }
 func (s LogStatus) String() string { return string(s) }

@@ -1,0 +1,27 @@
+package dependencies
+
+import (
+	"context"
+
+	pkgworkers "naokiagents/service/adapters/workers"
+	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	"naokiagents/service/core/ports/output"
+)
+
+type InfraDeps struct {
+	AuthProvider                 output.AuthProvider
+	PermissionEnforcer           output.PermissionEnforcer
+	ContainerRuntime             output.ContainerRuntime
+	VCSRegistry                  output.VCSProviderRegistry
+	VCSWebhookSecret             string
+	VCSInstallSuccessRedirectURL string
+	VCSOAuthRedirectURL          string
+
+	WorkerPool         *pkgworkers.Pool
+	Reaper             *evaluationworker.Reaper
+	JobQueue           output.JobQueue
+	LLM                output.LLMClient
+	GitHubPushInbox    <-chan pushevent.Command
+	DispatchGitHubPush func(context.Context, pushevent.Command) error
+}

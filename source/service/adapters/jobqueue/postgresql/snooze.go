@@ -11,7 +11,6 @@ import (
 func (r *Repository) Snooze(ctx context.Context, jobID string, reason string, claimableAt time.Time) error {
 	conn := r.pg.Conn(ctx)
 
-	// Step 1: UPDATE orc_jobs → QUEUED.
 	const jobSQL = `
 		UPDATE orc_jobs
 		SET status       = 'QUEUED',
@@ -23,7 +22,6 @@ func (r *Repository) Snooze(ctx context.Context, jobID string, reason string, cl
 		return fmt.Errorf("snooze job: %w", err)
 	}
 
-	// Step 2: UPDATE orc_job_logs → SNOOZED.
 	const logSQL = `
 		UPDATE orc_job_logs
 		SET status      = 'SNOOZED',

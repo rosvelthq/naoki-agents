@@ -31,7 +31,6 @@ type Handler struct {
 	log     output.Logger
 }
 
-// New constructs the handler. All three use cases are required.
 func New(
 	process *processcodereview.UseCase,
 	apply *applycodereview.UseCase,

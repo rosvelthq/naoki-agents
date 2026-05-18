@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"naokiagents/service/core/application/usecases/testutil"
 	transitionticket "naokiagents/service/core/application/services/tickets"
+	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 )

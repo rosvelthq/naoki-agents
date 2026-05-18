@@ -1,11 +1,11 @@
 package enqueue
 
 import (
-	"time"
 	"context"
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/agent"
@@ -132,15 +132,17 @@ func (f *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 	f.idemExist[j.Idempotency] = j
 	return j, nil
 }
-func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) { panic("unused") }
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
 func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string, time.Time) error                { panic("unused") }
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
 func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
 
 func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue, *UseCase) {
 	agentID := agent.FullstackAgentID

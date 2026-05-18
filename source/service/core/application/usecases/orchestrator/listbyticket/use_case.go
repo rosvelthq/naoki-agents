@@ -12,16 +12,15 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command is the input. OrganizationID is carried for symmetry with other
-// list use cases even though the job queue itself is not org-scoped — a
-// stronger isolation layer lands with plan 15.
+// Command carries OrganizationID for symmetry with other list use cases
+// even though the job queue itself is not org-scoped — a stronger
+// isolation layer lands with plan 15.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	OrganizationID string
 	TicketID       string
 }
 
-// Response carries the list, sliced down to a workbench-friendly shape.
 type Response struct {
 	interfaces.UseCaseBaseResult
 	Items []Item

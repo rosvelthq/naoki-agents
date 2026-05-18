@@ -5,21 +5,17 @@ import (
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 )
 
-// Command carries the digested inputs. The Result is forwarded from the
-// worker — re-running it here would mean re-spending an LLM call.
+// Command forwards the worker's Result — re-running the LLM call
+// here would be wasteful.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating DECOMPOSITION job UUID; stored as
-	// SourceRef on the ticket_decompositions row.
+	// JobID is stored as SourceRef on the ticket_decompositions row.
 	JobID string
 
-	// Result is the validated output from the process step.
 	Result processdecomposition.Result
 }
 
-// Response surfaces the IDs the use case produced for log lines and
-// downstream wiring tests.
 type Response struct {
 	interfaces.UseCaseBaseResult
 

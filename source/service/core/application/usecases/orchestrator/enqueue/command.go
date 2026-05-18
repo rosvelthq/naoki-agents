@@ -2,10 +2,9 @@ package enqueue
 
 import "naokiagents/service/core/application/interfaces"
 
-// Command is the input to [UseCase.Execute]. Only the ticket UUID is
-// required — everything else (project, repos, installation, default
-// branches) is resolved from the ticket at execution time so the caller
-// does not have to thread it through.
+// Command only needs the ticket UUID — everything else (project, repos,
+// installation, default branches) is resolved at execution time so the
+// caller does not have to thread it through.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	TicketID string

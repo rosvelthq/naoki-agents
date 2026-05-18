@@ -11,7 +11,7 @@ Default to **no comment**. The signature, the identifier, and the surrounding co
 - It explains *why*, not *what*. ("We drop the lock before calling the handler to avoid deadlocks if it calls back into the client.")
 - It documents an invariant the type signature can't enforce. ("Excluded from the image hash"; "case-insensitive: parsers normalize before storing.")
 - It names a workaround for a specific environment quirk or upstream bug. ("Lima VM has no `tuning` plugin → list omits it.")
-- It points at a spec, RFC, plan step, or incident the reader needs to find. ("Spec: `.context/.naoki/NAOKIFILE.rules.md`", "see [flows/job-queue.md]".)
+- It points at a spec, RFC, plan step, or incident the reader needs to find. ("Spec: `.context/.naoki/NAOKIFILE.rules.md`", "see [reference/job-queue.md](../source/service/reference/job-queue.md)".)
 - It documents a numeric choice. ("/24 gives 251 usable addresses; /16 supports 256 concurrent jobs.")
 - It warns about a footgun. ("`Validate` does NOT check `Compiler` — domain stays provider-agnostic.")
 

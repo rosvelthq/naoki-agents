@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	transitionticket "naokiagents/service/core/application/services/tickets"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
@@ -22,11 +23,10 @@ import (
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
 	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
 	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
-	transitionticket "naokiagents/service/core/application/services/tickets"
-	updateticket "naokiagents/service/core/application/usecases/tickets/update"
 	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
+	updateticket "naokiagents/service/core/application/usecases/tickets/update"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -128,7 +128,6 @@ func (h *Handler) organizationID(r *http.Request) string {
 	return id
 }
 
-// projectIDByTracker resolves the project ID from a tracker ID.
 func (h *Handler) projectIDByTracker(r *http.Request, trackerID string) (string, error) {
 	t, err := h.trackers.GetByID(r.Context(), trackerID)
 	if err != nil {
@@ -140,7 +139,6 @@ func (h *Handler) projectIDByTracker(r *http.Request, trackerID string) (string,
 	return t.ProjectID, nil
 }
 
-// projectIDByTicket resolves the project ID from a ticket ID.
 func (h *Handler) projectIDByTicket(r *http.Request, ticketID string) (string, error) {
 	t, err := h.tickets.GetByID(r.Context(), ticketID)
 	if err != nil {

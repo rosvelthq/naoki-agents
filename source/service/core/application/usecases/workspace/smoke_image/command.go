@@ -31,8 +31,8 @@ const DefaultTimeout = 5 * time.Minute
 // or sloppy NAOKIFILE cannot tie up a worker indefinitely.
 const MaxTimeout = 10 * time.Minute
 
-// Command is the smoke usecase input. The worker builds it after
-// build_image succeeds; tests build it directly.
+// Command is built by the worker after build_image succeeds; tests
+// build it directly.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 

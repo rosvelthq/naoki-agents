@@ -21,14 +21,13 @@ import (
 // Anchored at the repo root; subdirectory locations are not supported.
 const naokifilePath = "NAOKIFILE"
 
-// Reader implements [output.NaokifileBlobReader].
 type Reader struct {
 	registry output.VCSProviderRegistry
 }
 
 var _ output.NaokifileBlobReader = (*Reader)(nil)
 
-// NewReader returns a Reader that resolves a fresh provider per call.
+// NewReader resolves a fresh provider per call from the registry.
 func NewReader(registry output.VCSProviderRegistry) *Reader {
 	return &Reader{registry: registry}
 }

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/application/usecases/vcs/oauth/start"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/application/usecases/vcs/oauth/start"
 	"naokiagents/service/core/ports/output"
 )
 

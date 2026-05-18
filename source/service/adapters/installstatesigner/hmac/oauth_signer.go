@@ -16,15 +16,14 @@ import (
 
 var _ output.OAuthStateSigner = (*OAuthSigner)(nil)
 
-// OAuthSigner is the HMAC-SHA256 implementation of OAuthStateSigner. It
-// mirrors Signer but uses a distinct secret and a distinct payload shape so
-// the two flows (App install / user OAuth) cannot cross-forge each other.
+// OAuthSigner mirrors Signer but uses a distinct secret and payload shape
+// so the two flows (App install / user OAuth) cannot cross-forge each other.
 type OAuthSigner struct {
 	secret []byte
 }
 
-// NewOAuth returns an OAuthSigner. The secret must be non-empty — callers
-// should fail service startup if the corresponding env var is missing.
+// NewOAuth fails when secret is empty — callers should fail startup if
+// the corresponding env var is missing.
 func NewOAuth(secret []byte) (*OAuthSigner, error) {
 	if len(secret) == 0 {
 		return nil, errors.New("oauth-state HMAC secret is empty")

@@ -1,10 +1,10 @@
 package roles
 
 import (
-	"naokiagents/service/core/domain/organization"
-	"naokiagents/service/core/domain/project"
 	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
+	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/domain/project"
 )
 
 type PermissionDTO struct {

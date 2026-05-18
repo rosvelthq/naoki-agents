@@ -21,12 +21,11 @@ import (
 // to parse with a hard error per spec.
 var SupportedCompilerVersions = []string{"1.0"}
 
-// Parser is the v1 YAML implementation of [output.NaokifileParser].
 type Parser struct{}
 
 var _ output.NaokifileParser = Parser{}
 
-// New returns a Parser. Stateless — equivalent to the zero value.
+// New is stateless — equivalent to the zero value.
 func New() Parser { return Parser{} }
 
 func (Parser) Parse(_ context.Context, text []byte) (naokifile.ParseResult, error) {

@@ -19,8 +19,6 @@ import (
 // ErrTest is a sentinel used to simulate repository failures in tests.
 var ErrTest = errors.New("test error")
 
-// AuthProvider
-
 type MockAuthProvider struct {
 	SignupFn         func(ctx context.Context, creds auth.Credentials) (*auth.Session, error)
 	LoginFn          func(ctx context.Context, creds auth.Credentials) (*auth.Session, error)
@@ -53,8 +51,6 @@ func (m *MockAuthProvider) VerifyEmailOTP(ctx context.Context, email, code strin
 	return m.VerifyEmailOTPFn(ctx, email, code)
 }
 
-// TxManager / Tx
-
 type MockTx struct {
 	CommitFn   func() error
 	RollbackFn func() error
@@ -71,8 +67,6 @@ func (m *MockTxManager) Begin(ctx context.Context) (context.Context, output.Tx, 
 	return m.BeginFn(ctx)
 }
 
-// AccountRepository
-
 type MockAccountRepository struct {
 	CreateFn func(ctx context.Context, account auth.Account) error
 	ExistsFn func(ctx context.Context, id string) (bool, error)
@@ -88,22 +82,20 @@ func (m *MockAccountRepository) Exists(ctx context.Context, id string) (bool, er
 	return false, nil
 }
 
-// OrganizationRepository
-
 type MockOrganizationRepository struct {
-	CreateFn          func(ctx context.Context, org organization.Organization) (string, error)
-	GetByIDFn         func(ctx context.Context, id string) (*organization.Organization, error)
-	UpdateFn          func(ctx context.Context, org organization.Organization) error
-	DeleteFn          func(ctx context.Context, id string) error
+	CreateFn            func(ctx context.Context, org organization.Organization) (string, error)
+	GetByIDFn           func(ctx context.Context, id string) (*organization.Organization, error)
+	UpdateFn            func(ctx context.Context, org organization.Organization) error
+	DeleteFn            func(ctx context.Context, id string) error
 	HasActiveProjectsFn func(ctx context.Context, id string) (bool, error)
-	AddMemberFn       func(ctx context.Context, accountID, organizationID string) error
-	IsMemberFn        func(ctx context.Context, accountID, organizationID string) (bool, error)
-	ListMembersFn     func(ctx context.Context, organizationID string) ([]organization.Member, error)
-	GetMemberFn       func(ctx context.Context, organizationID, accountID string) (*organization.Member, error)
-	UpdateMemberFn    func(ctx context.Context, member organization.Member) error
-	RemoveMemberFn    func(ctx context.Context, organizationID, accountID string) error
-	CountOwnersFn     func(ctx context.Context, organizationID string) (int, error)
-	ListByAccountFn   func(ctx context.Context, accountID string) ([]organization.OrganizationWithMembership, error)
+	AddMemberFn         func(ctx context.Context, accountID, organizationID string) error
+	IsMemberFn          func(ctx context.Context, accountID, organizationID string) (bool, error)
+	ListMembersFn       func(ctx context.Context, organizationID string) ([]organization.Member, error)
+	GetMemberFn         func(ctx context.Context, organizationID, accountID string) (*organization.Member, error)
+	UpdateMemberFn      func(ctx context.Context, member organization.Member) error
+	RemoveMemberFn      func(ctx context.Context, organizationID, accountID string) error
+	CountOwnersFn       func(ctx context.Context, organizationID string) (int, error)
+	ListByAccountFn     func(ctx context.Context, accountID string) ([]organization.OrganizationWithMembership, error)
 }
 
 func (m *MockOrganizationRepository) Create(ctx context.Context, org organization.Organization) (string, error) {
@@ -179,17 +171,15 @@ func (m *MockOrganizationRepository) ListByAccount(ctx context.Context, accountI
 	return nil, nil
 }
 
-// ProjectRepository
-
 type MockProjectRepository struct {
-	CreateFn               func(ctx context.Context, p project.Project) (string, error)
-	GetByIDFn              func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
-	GetOrgIDByProjectIDFn  func(ctx context.Context, projectID string) (string, error)
-	ListFn                 func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
-	DeleteFn               func(ctx context.Context, organizationID, projectID string) error
-	UpsertDirectivesFn     func(ctx context.Context, directives []project.Directive) error
-	ListDirectivesFn       func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
-	RemoveDirectiveFn      func(ctx context.Context, projectID, directiveID string) error
+	CreateFn              func(ctx context.Context, p project.Project) (string, error)
+	GetByIDFn             func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
+	GetOrgIDByProjectIDFn func(ctx context.Context, projectID string) (string, error)
+	ListFn                func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
+	DeleteFn              func(ctx context.Context, organizationID, projectID string) error
+	UpsertDirectivesFn    func(ctx context.Context, directives []project.Directive) error
+	ListDirectivesFn      func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
+	RemoveDirectiveFn     func(ctx context.Context, projectID, directiveID string) error
 }
 
 func (m *MockProjectRepository) Create(ctx context.Context, p project.Project) (string, error) {
@@ -220,8 +210,6 @@ func (m *MockProjectRepository) RemoveDirective(ctx context.Context, projectID, 
 	return m.RemoveDirectiveFn(ctx, projectID, directiveID)
 }
 
-// TicketTrackerRepository
-
 type MockTicketTrackerRepository struct {
 	CreateFn        func(ctx context.Context, t tickettracker.TicketTracker) (string, error)
 	GetByIDFn       func(ctx context.Context, id string) (*tickettracker.TicketTracker, error)
@@ -241,8 +229,6 @@ func (m *MockTicketTrackerRepository) ListByProject(ctx context.Context, project
 func (m *MockTicketTrackerRepository) Delete(ctx context.Context, id string) error {
 	return m.DeleteFn(ctx, id)
 }
-
-// TicketRepository
 
 type MockTicketRepository struct {
 	CreateFn         func(ctx context.Context, t ticket.Ticket) (string, error)
@@ -327,8 +313,6 @@ func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string
 	return m.ListMessagesFn(ctx, threadID, offset, limit)
 }
 
-// VCSInstallationRepository
-
 type MockVCSInstallationRepository struct {
 	UpsertFn               func(ctx context.Context, inst vcs.Installation) (string, error)
 	GetByIDFn              func(ctx context.Context, id string) (*vcs.Installation, error)
@@ -349,8 +333,6 @@ func (m *MockVCSInstallationRepository) Remove(ctx context.Context, id string) e
 	return m.RemoveFn(ctx, id)
 }
 
-// VCSAppClient
-
 type MockVCSAppClient struct {
 	GetInstallationFn func(ctx context.Context, externalID string) (*vcs.Installation, error)
 }
@@ -358,8 +340,6 @@ type MockVCSAppClient struct {
 func (m *MockVCSAppClient) GetInstallation(ctx context.Context, externalID string) (*vcs.Installation, error) {
 	return m.GetInstallationFn(ctx, externalID)
 }
-
-// InstallStateSigner
 
 type MockInstallStateSigner struct {
 	SignFn   func(ctx context.Context, payload output.InstallStatePayload) (string, error)
@@ -373,8 +353,6 @@ func (m *MockInstallStateSigner) Verify(ctx context.Context, token string) (*out
 	return m.VerifyFn(ctx, token)
 }
 
-// OAuthStateSigner (plan 07)
-
 type MockOAuthStateSigner struct {
 	SignFn   func(ctx context.Context, payload output.OAuthStatePayload) (string, error)
 	VerifyFn func(ctx context.Context, token string) (*output.OAuthStatePayload, error)
@@ -386,8 +364,6 @@ func (m *MockOAuthStateSigner) Sign(ctx context.Context, payload output.OAuthSta
 func (m *MockOAuthStateSigner) Verify(ctx context.Context, token string) (*output.OAuthStatePayload, error) {
 	return m.VerifyFn(ctx, token)
 }
-
-// VCSUserOAuthClient (plan 07)
 
 type MockVCSUserOAuthClient struct {
 	AuthorizeURLFn                 func(state string) string
@@ -412,8 +388,6 @@ func (m *MockVCSUserOAuthClient) ListInstallationRepositories(ctx context.Contex
 	return m.ListInstallationRepositoriesFn(ctx, accessToken, externalInstallationID)
 }
 
-// VCSUserIdentityRepository (plan 07)
-
 type MockVCSUserIdentityRepository struct {
 	UpsertFn       func(ctx context.Context, ident vcs.UserIdentity) (string, error)
 	GetByAccountFn func(ctx context.Context, accountID string, provider vcs.ProviderKind) (*vcs.UserIdentity, error)
@@ -432,8 +406,6 @@ func (m *MockVCSUserIdentityRepository) Delete(ctx context.Context, id string) e
 	}
 	return m.DeleteFn(ctx, id)
 }
-
-// VCSRepositoryLinkRepository (plan 07)
 
 type MockVCSRepositoryLinkRepository struct {
 	CreateFn                       func(ctx context.Context, link vcs.RepositoryLink) (string, error)
@@ -465,8 +437,6 @@ func (m *MockVCSRepositoryLinkRepository) GetProjectIDByRepositoryID(ctx context
 	}
 	return m.GetProjectIDByRepositoryIDFn(ctx, repositoryID)
 }
-
-// VCSRepositoryRepository
 
 type MockVCSRepositoryRepository struct {
 	GetByIDFn                 func(ctx context.Context, id string) (*vcs.Repository, error)
@@ -584,8 +554,6 @@ func (m *MockVCSProvider) TarballAt(ctx context.Context, owner, repo, ref string
 	return m.TarballAtFn(ctx, owner, repo, ref)
 }
 
-// VCSProviderRegistry
-
 type MockVCSProviderRegistry struct {
 	ForInstallationFn func(ctx context.Context, installationID string) (output.VCSProvider, error)
 }
@@ -594,58 +562,9 @@ func (m *MockVCSProviderRegistry) ForInstallation(ctx context.Context, installat
 	return m.ForInstallationFn(ctx, installationID)
 }
 
-// GitWorkspace
-
-type MockGitWorkspace struct {
-	CloneFn        func(ctx context.Context, cloneURL, branch, destPath string) error
-	CheckoutFn     func(ctx context.Context, repoPath, newBranch string) error
-	StageAllFn     func(ctx context.Context, repoPath string) error
-	CommitFn       func(ctx context.Context, repoPath, message string) (string, error)
-	PushFn         func(ctx context.Context, repoPath, branch string) error
-	SetRemoteURLFn func(ctx context.Context, repoPath, newURL string) error
-	HasChangesFn   func(ctx context.Context, repoPath string) (bool, error)
-
-	// Calls records each method name in the order it was invoked, so tests
-	// can assert on sequencing without wiring extra spies.
-	Calls []string
-}
-
-func (m *MockGitWorkspace) record(op string) { m.Calls = append(m.Calls, op) }
-
-func (m *MockGitWorkspace) Clone(ctx context.Context, cloneURL, branch, destPath string) error {
-	m.record("clone")
-	return m.CloneFn(ctx, cloneURL, branch, destPath)
-}
-func (m *MockGitWorkspace) Checkout(ctx context.Context, repoPath, newBranch string) error {
-	m.record("checkout")
-	return m.CheckoutFn(ctx, repoPath, newBranch)
-}
-func (m *MockGitWorkspace) StageAll(ctx context.Context, repoPath string) error {
-	m.record("stage")
-	return m.StageAllFn(ctx, repoPath)
-}
-func (m *MockGitWorkspace) Commit(ctx context.Context, repoPath, message string) (string, error) {
-	m.record("commit")
-	return m.CommitFn(ctx, repoPath, message)
-}
-func (m *MockGitWorkspace) Push(ctx context.Context, repoPath, branch string) error {
-	m.record("push")
-	return m.PushFn(ctx, repoPath, branch)
-}
-func (m *MockGitWorkspace) SetRemoteURL(ctx context.Context, repoPath, newURL string) error {
-	m.record("set-remote-url")
-	return m.SetRemoteURLFn(ctx, repoPath, newURL)
-}
-func (m *MockGitWorkspace) HasChanges(ctx context.Context, repoPath string) (bool, error) {
-	m.record("has-changes")
-	return m.HasChangesFn(ctx, repoPath)
-}
-
-// OrgRoleRepository
-
 type MockOrgRoleRepository struct {
-	ListRolesFn     func(ctx context.Context) ([]organization.Role, error)
-	GetRoleByNameFn func(ctx context.Context, name string) (*organization.Role, error)
+	ListRolesFn      func(ctx context.Context) ([]organization.Role, error)
+	GetRoleByNameFn  func(ctx context.Context, name string) (*organization.Role, error)
 	GetPermissionsFn func(ctx context.Context, roleID string) ([]organization.Permission, error)
 }
 
@@ -667,8 +586,6 @@ func (m *MockOrgRoleRepository) GetPermissions(ctx context.Context, roleID strin
 	}
 	return nil, nil
 }
-
-// ProjectMemberRepository
 
 type MockProjectMemberRepository struct {
 	AddFn                  func(ctx context.Context, member project.Member) error
@@ -716,11 +633,9 @@ func (m *MockProjectMemberRepository) Get(ctx context.Context, projectID, accoun
 	return nil, nil
 }
 
-// ProjectRoleRepository
-
 type MockProjectRoleRepository struct {
-	ListRolesFn     func(ctx context.Context) ([]project.Role, error)
-	GetRoleByNameFn func(ctx context.Context, name string) (*project.Role, error)
+	ListRolesFn      func(ctx context.Context) ([]project.Role, error)
+	GetRoleByNameFn  func(ctx context.Context, name string) (*project.Role, error)
 	GetPermissionsFn func(ctx context.Context, roleID string) ([]project.Permission, error)
 }
 
@@ -743,12 +658,10 @@ func (m *MockProjectRoleRepository) GetPermissions(ctx context.Context, roleID s
 	return nil, nil
 }
 
-// InviteTokenRepository
-
 type MockInviteTokenRepository struct {
-	CreateFn    func(ctx context.Context, token invite.InviteToken) error
+	CreateFn     func(ctx context.Context, token invite.InviteToken) error
 	GetByTokenFn func(ctx context.Context, token string) (*invite.InviteToken, error)
-	MarkUsedFn  func(ctx context.Context, token string, acceptedBy string) (bool, error)
+	MarkUsedFn   func(ctx context.Context, token string, acceptedBy string) (bool, error)
 }
 
 func (m *MockInviteTokenRepository) Create(ctx context.Context, token invite.InviteToken) error {
@@ -769,8 +682,6 @@ func (m *MockInviteTokenRepository) MarkUsed(ctx context.Context, token string, 
 	}
 	return true, nil
 }
-
-// PermissionEnforcer
 
 type MockPermissionEnforcer struct {
 	CanFn          func(ctx context.Context, accountID, organizationID, resource, action string) error
@@ -797,8 +708,6 @@ func (m *MockPermissionEnforcer) IsOwner(ctx context.Context, accountID, organiz
 	return false, nil
 }
 
-// EmailSender
-
 type MockEmailSender struct {
 	SendFn func(ctx context.Context, msg output.EmailMessage) error
 }
@@ -810,16 +719,14 @@ func (m *MockEmailSender) Send(ctx context.Context, msg output.EmailMessage) err
 	return nil
 }
 
-// TemplateRepository
-
 type MockTemplateRepository struct {
-	CreateFn                 func(ctx context.Context, t template.Template) (string, error)
-	GetByIDFn                func(ctx context.Context, id string) (*template.Template, error)
-	GetLatestByPackageIDFn   func(ctx context.Context, packageID string) (*template.Template, error)
+	CreateFn                   func(ctx context.Context, t template.Template) (string, error)
+	GetByIDFn                  func(ctx context.Context, id string) (*template.Template, error)
+	GetLatestByPackageIDFn     func(ctx context.Context, packageID string) (*template.Template, error)
 	GetByPackageIDAndVersionFn func(ctx context.Context, packageID string, version int) (*template.Template, error)
-	ListLatestFn             func(ctx context.Context, stacksFilter template.Stacks, offset, limit int) ([]template.Template, int, error)
-	ListVersionsFn           func(ctx context.Context, packageID string) ([]template.Template, error)
-	DeprecateFn              func(ctx context.Context, packageID string) error
+	ListLatestFn               func(ctx context.Context, stacksFilter template.Stacks, offset, limit int) ([]template.Template, int, error)
+	ListVersionsFn             func(ctx context.Context, packageID string) ([]template.Template, error)
+	DeprecateFn                func(ctx context.Context, packageID string) error
 }
 
 func (m *MockTemplateRepository) Create(ctx context.Context, t template.Template) (string, error) {

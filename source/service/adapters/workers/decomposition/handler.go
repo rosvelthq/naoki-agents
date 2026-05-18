@@ -30,7 +30,6 @@ type Handler struct {
 	apply   *applydecomposition.UseCase
 }
 
-// New constructs the handler. Both use cases are required.
 func New(process *processdecomposition.UseCase, apply *applydecomposition.UseCase) *Handler {
 	return &Handler{process: process, apply: apply}
 }

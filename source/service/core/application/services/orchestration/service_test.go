@@ -35,12 +35,14 @@ func (f *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error { panic("unused") }
-func (*fakeQueue) Fail(context.Context, string, string, time.Time) error                          { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                                            { panic("unused") }
-func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error)                       { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)                               { panic("unused") }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error                         { panic("unused") }
+func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
 
 func TestEnqueueEvaluation_HappyPath(t *testing.T) {
 	fq := &fakeQueue{}
@@ -122,10 +124,14 @@ type errQueue struct{}
 func (errQueue) Enqueue(context.Context, job.Job) (job.Job, error) {
 	return job.Job{}, errors.New("boom")
 }
-func (errQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) { panic("unused") }
-func (errQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error { panic("unused") }
-func (errQueue) Fail(context.Context, string, string, time.Time) error                          { panic("unused") }
-func (errQueue) Cancel(context.Context, string) error                                            { panic("unused") }
-func (errQueue) ListByTicketID(context.Context, string) ([]job.Job, error)                       { return nil, nil }
-func (errQueue) GetByID(context.Context, string) (*job.Job, error)                               { panic("unused") }
-func (errQueue) Snooze(context.Context, string, string, time.Time) error                         { panic("unused") }
+func (errQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (errQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (errQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
+func (errQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (errQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (errQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (errQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }

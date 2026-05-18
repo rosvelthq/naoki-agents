@@ -13,9 +13,9 @@ import (
 	"sync"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/tracing"
-	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	resolveenv "naokiagents/service/core/application/services/projects"
+	resolvenaokifile "naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/application/tracing"
 	"naokiagents/service/core/application/usecases/tickets/execution/tools"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
@@ -777,8 +777,7 @@ func (u *UseCase) workspaceDirtySample(ctx context.Context, containerID string) 
 	return true, out
 }
 
-// pushBranch pushes the working branch to origin from inside the
-// container. The container's mounted workspace was cloned with an
+// The container's mounted workspace was cloned with an
 // installation-token credential URL; reuse that config rather than
 // minting a fresh token here.
 func (u *UseCase) pushBranch(ctx context.Context, containerID, branch string) error {
@@ -833,7 +832,6 @@ func (u *UseCase) captureDiff(ctx context.Context, containerID, baseSHA string) 
 	return diff, headSHA
 }
 
-// headSHA reads the current HEAD SHA inside the running container.
 func (u *UseCase) headSHA(ctx context.Context, containerID string) (string, error) {
 	res, err := u.runtime.Exec(ctx, containerID,
 		[]string{"git", "-C", tools.WorkspacePath, "rev-parse", "HEAD"}, tools.WorkspacePath)

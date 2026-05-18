@@ -26,7 +26,6 @@ type service struct {
 
 var _ Service = (*service)(nil)
 
-// NewService constructs the orchestration service.
 func NewService(queue output.JobQueue) Service {
 	return &service{queue: queue}
 }

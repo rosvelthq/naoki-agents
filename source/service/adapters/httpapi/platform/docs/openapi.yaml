@@ -1,22 +1,30 @@
 openapi: "3.1.0"
 info:
   title: Naoki Agents Platform API
-  version: 0.5.0
+  version: 0.6.0
   license:
     name: Proprietary
   description: |
-    Authentication and project management API for Naoki Agents.
+    Authentication, organizations, projects, integrations, and ticket management API for Naoki Agents.
 
     Most endpoints under `/v1/` require a Bearer token in the `Authorization` header.
     Exceptions: `POST /v1/auth/signup`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/otp`, `POST /v1/auth/otp/verify`,
-    and `POST /v1/webhooks/github` (which uses GitHub’s `X-Hub-Signature-256` instead).
+    `POST /v1/webhooks/github` (GitHub’s `X-Hub-Signature-256`), and
+    `GET /v1/integrations/github/oauth/callback` (browser redirect from GitHub).
 
-    Endpoints that operate on organization-scoped data (projects, ticket trackers,
-    tickets, threads, etc.) also require the `X-Organization-Id` header with the
-    target organization UUID.
+    `POST /v1/invites/{token}/accept` requires Bearer auth but not `X-Organization-Id`
+    (the organization is encoded in the invite token).
+
+    Endpoints that operate on organization-scoped data (organization settings, members,
+    projects, ticket trackers, tickets, threads, integrations, runtime config, etc.)
+    also require the `X-Organization-Id` header with the target organization UUID.
+
+    Many org-scoped routes enforce RBAC via organization or project permissions;
+    insufficient permission yields **403 Forbidden**.
 
     All request/response bodies are `application/json`.
     The maximum request body size is **1 MiB**.
+    Unknown JSON fields are rejected with **400 Bad Request**.
 
 servers:
   - url: http://localhost:8080
@@ -27,6 +35,20 @@ tags:
     description: Service health checks
   - name: Auth
     description: Authentication (signup, login, token refresh, logout)
+  - name: Organizations
+    description: Organization CRUD and settings
+  - name: Organization Members
+    description: Organization membership and invites
+  - name: Roles
+    description: Organization and project role definitions (read-only)
+  - name: Templates
+    description: Template marketplace (read-only)
+  - name: Project Members
+    description: Project membership and roles
+  - name: Project Runtime
+    description: Per-project env vars, secrets, and declared NAOKIFILE requirements
+  - name: Jobs
+    description: Background job status (orchestrator queue)
   - name: Projects
     description: Project CRUD
   - name: Directives
@@ -306,6 +328,343 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/invites/{token}/accept:
+    post:
+      operationId: acceptInvite
+      summary: Accept an organization invite
+      description: |
+        Joins the organization encoded in the invite token. Requires Bearer auth;
+        does not use `X-Organization-Id`. The authenticated account email must match
+        the invite unless the invite was issued without a specific email.
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/InviteToken"
+      responses:
+        "200":
+          description: Invite accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptInviteResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Invite already used or account is already a member.
+        "410":
+          description: Invite expired.
+
+  /v1/organizations:
+    post:
+      operationId: createOrganization
+      summary: Create a new organization
+      description: Auth-only; does not require `X-Organization-Id`.
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrganizationRequest"
+      responses:
+        "201":
+          description: Organization created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: getOrganization
+      summary: Get the current organization
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Organization details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateOrganization
+      summary: Update the current organization
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationRequest"
+      responses:
+        "200":
+          description: Organization updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteOrganization
+      summary: Delete the current organization
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Organization deleted (may include a warning).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationWithWarning"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/organizations/members:
+    get:
+      operationId: listOrganizationMembers
+      summary: List members of the current organization
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Member list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListOrganizationMembersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/organizations/members/invite:
+    post:
+      operationId: inviteOrganizationMember
+      summary: Invite a member by email
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteMemberRequest"
+      responses:
+        "201":
+          description: Invite created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteMemberResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/organizations/members/{accountId}:
+    patch:
+      operationId: updateOrganizationMember
+      summary: Update a member's role or owner flag
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganizationMemberRequest"
+      responses:
+        "200":
+          description: Member updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: removeOrganizationMember
+      summary: Remove a member from the organization
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: Member removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/organizations/roles:
+    get:
+      operationId: listOrganizationRoles
+      summary: List organization role definitions
+      description: Auth-only catalog of assignable organization roles and their permissions.
+      tags: [Roles]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Role definitions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListOrganizationRolesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/projects/roles:
+    get:
+      operationId: listProjectRoles
+      summary: List project role definitions
+      description: Auth-only catalog of assignable project roles and their permissions.
+      tags: [Roles]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Role definitions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListProjectRolesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/templates:
+    get:
+      operationId: listTemplates
+      summary: List latest published templates
+      description: Auth-only template marketplace. Supports `offset` and `limit` query parameters.
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Template list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListTemplatesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/templates/{packageId}:
+    get:
+      operationId: getTemplate
+      summary: Get the latest version of a template package
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PackageId"
+      responses:
+        "200":
+          description: Template details (includes raw `naokifile` YAML).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/templates/{packageId}/versions:
+    get:
+      operationId: listTemplateVersions
+      summary: List all versions of a template package
+      tags: [Templates]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PackageId"
+      responses:
+        "200":
+          description: All versions, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListTemplateVersionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   # ── Projects ────────────────────────────────────────────────────────
   /v1/projects:
     post:
@@ -393,6 +752,112 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/projects/{projectId}/members:
+    get:
+      operationId: listProjectMembers
+      summary: List members of a project
+      tags: [Project Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListProjectMembersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: addProjectMember
+      summary: Add a member to a project
+      tags: [Project Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddProjectMemberRequest"
+      responses:
+        "201":
+          description: Member added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/members/{accountId}:
+    patch:
+      operationId: updateProjectMember
+      summary: Change a project member's role
+      tags: [Project Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProjectMemberRequest"
+      responses:
+        "200":
+          description: Member updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: removeProjectMember
+      summary: Remove a member from a project
+      tags: [Project Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: Member removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ── Directives ──────────────────────────────────────────────────────
   /v1/projects/{projectId}/directives:
     post:
@@ -474,6 +939,180 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /v1/projects/{projectId}/envs:
+    get:
+      operationId: listProjectEnvs
+      summary: List runtime environment variables for a project
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Configured env vars (values included).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/envs/{name}:
+    put:
+      operationId: upsertProjectEnv
+      summary: Create or update a runtime env var
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertEnvRequest"
+      responses:
+        "200":
+          description: Env var saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvVar"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteProjectEnv
+      summary: Delete a runtime env var
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      responses:
+        "204":
+          description: Env var deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/secrets:
+    get:
+      operationId: listProjectSecrets
+      summary: List runtime secret metadata for a project
+      description: Secret **values** are never returned; only name, reference, and timestamps.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Configured secrets (metadata only).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/secrets/{name}:
+    put:
+      operationId: upsertProjectSecret
+      summary: Create or update a runtime secret
+      description: The plaintext `value` is written to the vault and never returned.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertSecretRequest"
+      responses:
+        "200":
+          description: Secret saved (metadata only in response).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpsertSecretResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteProjectSecret
+      summary: Delete a runtime secret
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      responses:
+        "204":
+          description: Secret deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/declared_requirements:
+    get:
+      operationId: getDeclaredRequirements
+      summary: List NAOKIFILE-declared runtime requirements vs configured values
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Declared and configured env/secret requirements.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeclaredRequirementsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   # ── GitHub App install flow ─────────────────────────────────────────
   /v1/integrations/github/install/start:
@@ -643,6 +1282,24 @@ paths:
         "501":
           description: GitHub user OAuth is not configured on the server.
 
+  /v1/integrations/github/oauth/callback:
+    get:
+      operationId: redirectGitHubOAuthCallback
+      summary: GitHub OAuth browser callback (redirect to frontend)
+      description: |
+        Public endpoint GitHub may redirect the browser to when the App callback URL
+        points at the API. Bounces to the configured frontend callback URL, preserving
+        all query parameters (`code`, `state`, etc.). Does not use Bearer authentication.
+      tags: [Integrations]
+      security: []
+      responses:
+        "302":
+          description: Redirect to the frontend OAuth callback page.
+        "501":
+          description: OAuth callback redirect URL is not configured on the server.
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/integrations/github/user/installations:
     get:
       operationId: listUserInstallations
@@ -791,6 +1448,42 @@ paths:
                       $ref: "#/components/schemas/RepositoryLink"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Project not found in this organization. }
+
+  /v1/projects/{projectId}/repositories/initialize:
+    post:
+      operationId: initializeRepository
+      summary: Enqueue repository initialization from a template
+      description: |
+        Creates a background job to scaffold a repository (hosted on Naoki or under
+        a linked GitHub installation). Requires `template_id` and `name`; optional
+        `installation_id` selects a user-linked installation (empty uses org-hosted repos).
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InitializeRepositoryRequest"
+      responses:
+        "202":
+          description: Job enqueued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InitializeRepositoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Project, template, or installation not found.
 
   # ── Ticket trackers ─────────────────────────────────────────────────
   /v1/projects/{projectId}/ticket-trackers:
@@ -1240,6 +1933,37 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/jobs:
+    get:
+      operationId: listJobsByTicket
+      summary: List background jobs for a ticket
+      description: Requires `ticket_id` query parameter. Returns orchestrator queue items scoped to the organization.
+      tags: [Jobs]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: ticket_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Ticket whose jobs to list.
+      responses:
+        "200":
+          description: Job list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListJobsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1305,6 +2029,39 @@ components:
         type: string
       description: Thread identifier.
 
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Account identifier.
+
+    InviteToken:
+      name: token
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Opaque invite token from the invite URL.
+
+    PackageId:
+      name: packageId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Template package identifier (stable across versions).
+
+    RuntimeName:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Runtime env or secret name.
+
     Offset:
       name: offset
       in: query
@@ -1341,6 +2098,12 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
       description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Insufficient permission or organization membership.
       content:
         application/json:
           schema:
@@ -1570,6 +2333,442 @@ components:
         isAdministrator:
           type: boolean
           description: True when this account is the organization's administrator.
+
+    AcceptInviteResponse:
+      type: object
+      required: [organizationId]
+      properties:
+        organizationId:
+          type: string
+          format: uuid
+
+    Organization:
+      type: object
+      required: [id, name, namespace, creatorAccountId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        namespace:
+          type: string
+        creatorAccountId:
+          type: string
+          format: uuid
+
+    OrganizationWithWarning:
+      type: object
+      properties:
+        organization:
+          $ref: "#/components/schemas/Organization"
+        warning:
+          type: string
+          description: Non-fatal notice returned on destructive operations.
+
+    CreateOrganizationRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        namespace:
+          type: string
+          description: Optional URL-safe namespace; auto-generated when omitted.
+
+    UpdateOrganizationRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+
+    OrganizationMember:
+      type: object
+      required: [id, accountId, organizationId, isOrganizationOwner, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        isOrganizationOwner:
+          type: boolean
+        roleId:
+          type: string
+          format: uuid
+          description: Present for non-owner members with an assigned role.
+        status:
+          type: string
+          description: Membership status (e.g. active, invited).
+
+    ListOrganizationMembersResponse:
+      type: object
+      required: [members]
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationMember"
+
+    InviteMemberRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+        roleName:
+          type: string
+          description: Organization role name to assign on accept.
+
+    InviteMemberResponse:
+      type: object
+      required: [inviteToken, inviteUrl]
+      properties:
+        inviteToken:
+          type: string
+        inviteUrl:
+          type: string
+          format: uri
+
+    UpdateOrganizationMemberRequest:
+      type: object
+      properties:
+        isOrganizationOwner:
+          type: boolean
+        roleId:
+          type: string
+          format: uuid
+
+    Permission:
+      type: object
+      required: [id, resource, action, description]
+      properties:
+        id:
+          type: string
+        resource:
+          type: string
+        action:
+          type: string
+        description:
+          type: string
+
+    OrganizationRole:
+      type: object
+      required: [id, name, description, permissions]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+
+    ProjectRole:
+      type: object
+      required: [id, name, description, permissions]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Permission"
+
+    ListOrganizationRolesResponse:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationRole"
+
+    ListProjectRolesResponse:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectRole"
+
+    Template:
+      type: object
+      required: [id, package_id, version, name, description, naokifile]
+      properties:
+        id:
+          type: string
+        package_id:
+          type: string
+        version:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        naokifile:
+          type: string
+          description: Raw NAOKIFILE YAML (do not embed secrets).
+        published_at:
+          type: string
+          format: date-time
+        deprecated_at:
+          type: string
+          format: date-time
+
+    ListTemplatesResponse:
+      type: object
+      required: [templates, total]
+      properties:
+        templates:
+          type: array
+          items:
+            $ref: "#/components/schemas/Template"
+        total:
+          type: integer
+          minimum: 0
+
+    ListTemplateVersionsResponse:
+      type: object
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Template"
+
+    ProjectMember:
+      type: object
+      required: [id, projectId, accountId, roleId]
+      properties:
+        id:
+          type: string
+        projectId:
+          type: string
+        accountId:
+          type: string
+          format: uuid
+        roleId:
+          type: string
+
+    ListProjectMembersResponse:
+      type: object
+      required: [members]
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectMember"
+
+    AddProjectMemberRequest:
+      type: object
+      required: [accountId]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        roleName:
+          type: string
+
+    UpdateProjectMemberRequest:
+      type: object
+      required: [roleName]
+      properties:
+        roleName:
+          type: string
+
+    EnvVar:
+      type: object
+      required: [name, value]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+
+    EnvsResponse:
+      type: object
+      required: [envs]
+      properties:
+        envs:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvVar"
+
+    UpsertEnvRequest:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: string
+
+    SecretMetadata:
+      type: object
+      required: [name, reference, key_id, created_at]
+      properties:
+        name:
+          type: string
+        reference:
+          type: string
+        key_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        rotated_at:
+          type: string
+          format: date-time
+
+    SecretsResponse:
+      type: object
+      required: [secrets]
+      properties:
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecretMetadata"
+
+    UpsertSecretRequest:
+      type: object
+      required: [reference, value]
+      properties:
+        reference:
+          type: string
+          description: Vault reference label.
+        value:
+          type: string
+          format: password
+          description: Plaintext secret; never returned by the API.
+
+    UpsertSecretResponse:
+      type: object
+      required: [name, reference]
+      properties:
+        name:
+          type: string
+        reference:
+          type: string
+
+    DeclaredEnv:
+      type: object
+      required: [name, declared_by]
+      properties:
+        name:
+          type: string
+        default:
+          type: string
+        declared_by:
+          type: array
+          items:
+            type: string
+
+    DeclaredSecret:
+      type: object
+      required: [name, reference, declared_by]
+      properties:
+        name:
+          type: string
+        reference:
+          type: string
+        declared_by:
+          type: array
+          items:
+            type: string
+
+    DeclaredRequirementsResponse:
+      type: object
+      required: [envs, secrets, configured_envs, configured_secrets, missing_envs, missing_secrets]
+      properties:
+        envs:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeclaredEnv"
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeclaredSecret"
+        configured_envs:
+          type: array
+          items:
+            type: string
+        configured_secrets:
+          type: array
+          items:
+            type: string
+        missing_envs:
+          type: array
+          items:
+            type: string
+        missing_secrets:
+          type: array
+          items:
+            type: string
+
+    InitializeRepositoryRequest:
+      type: object
+      required: [template_id, name]
+      properties:
+        installation_id:
+          type: string
+          description: Provider-native installation id; omit for org-hosted repositories.
+        template_id:
+          type: string
+        name:
+          type: string
+          description: Repository name (1–100 chars; alphanumeric, hyphen, underscore, dot).
+        description:
+          type: string
+        private:
+          type: boolean
+          default: false
+
+    InitializeRepositoryResponse:
+      type: object
+      required: [job_id]
+      properties:
+        job_id:
+          type: string
+
+    Job:
+      type: object
+      required: [id, kind, status, attempt, maxAttempts, createdAt]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        status:
+          type: string
+        attempt:
+          type: integer
+        maxAttempts:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    ListJobsResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Job"
 
     # ── Projects ────────────────────────────────────────────────────
     CreateProjectRequest:

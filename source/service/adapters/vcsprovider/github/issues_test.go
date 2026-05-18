@@ -84,8 +84,6 @@ func TestMapIssueComment_PopulatesAuthor(t *testing.T) {
 	}
 }
 
-// GetIssue
-
 func TestGetIssue_Open(t *testing.T) {
 	p, _ := newTestProvider(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/octo/nine/issues/42" {

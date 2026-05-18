@@ -1,0 +1,91 @@
+# POST /v1/auth/signup
+
+Creates a Supabase user with email/password and returns session tokens. On first successful auth for that Supabase user id, provisions a Naoki account row and a default **Personal** organization inside a DB transaction.
+
+## Wire
+
+Public route on the root mux (no `authMw`, no `orgMw`, no `Recovery` wrapper):
+
+```go
+mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
+```
+
+`main.go` constructs `authH` via `platform.NewAuthHandler(deps.AuthProvider, deps.Organizations, deps.Register, ...)`. In `bootstrap.go`:
+
+- `auth` → `supabase.New` (`SUPABASE_URL`, publishable key)
+- `register` → `registeraccount.NewUseCase(auth, txMgr, accounts, organizations)`
+- Repos: `accountrepository/postgresql`, `organizationrepository/postgresql`
+
+## Request
+
+JSON body (`SignupRequest` in `handlers/auth/dto.go`):
+
+| Field | Required |
+|-------|----------|
+| `email` | yes |
+| `password` | yes |
+
+`httputil.DecodeBody` enforces max 1 MiB and `DisallowUnknownFields`. Handler rejects empty email or password with `400`.
+
+## Handler (`Signup`)
+
+`handlers/auth/signup.go`, dependencies: `register *registeraccount.UseCase`.
+
+1. Decode body → `400` on failure.
+2. Validate email/password present → `400`.
+3. `h.register.Execute(ctx, registeraccount.Command{Email, Password})`.
+4. On error → `400` with message text.
+5. On success → `201` + `toRegisterResponse` (`SessionResponse`: tokens + `user.id` only; email omitted in signup mapping).
+
+## Use case — `identity/register`
+
+`usecases/identity/register/use_case.go`:
+
+1. `auth.Signup(ctx, Credentials{Email, Password})` — Supabase `POST /auth/v1/signup`.
+2. `finalize.Finalize(ctx, session)` (shared helper).
+
+### Finalize (`identity/finalize/finalize.go`)
+
+1. `accounts.Exists(ctx, session.User.ID)`.
+2. If missing: `provisionAccount` in one transaction:
+   - `accounts.Create` — row in accounts table
+   - `organizations.Create` — org name `Personal`, namespace `personal-{accountId}`
+   - `organizations.AddMember`
+   - `organizations.UpdateMember` — owner flag, `ACTIVE`
+   - `tx.Commit`
+3. Return access/refresh tokens, `expiresIn`, `accountID` (Supabase `sub`).
+
+[Login](./login-account.md) and [verify-otp](./verify-otp.md) share this same finalize path; register-account always calls Supabase signup first.
+
+## Adapters
+
+| Port | Implementation | Calls |
+|------|----------------|-------|
+| `AuthProvider.Signup` | `adapters/authprovider/supabase/auth.go` | HTTP to Supabase Auth API |
+| `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | `Exists`, `Create` |
+| `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | `Create`, `AddMember`, `UpdateMember` |
+| `TxManager` | `adapters/postgresql/pgtx` | `Begin` / `Commit` / `Rollback` |
+
+## Effects
+
+- Supabase: new auth user (if email not already taken — errors surface as `400` from handler).
+- Postgres (first login only for that id): `accounts` insert, `org_organizations` + `org_members` for Personal org.
+- No job enqueue.
+
+## Response
+
+| Status | Body |
+|--------|------|
+| `201` | `{ "accessToken", "refreshToken", "expiresIn", "user": { "id" } }` |
+| `400` | `{ "error": "..." }` — validation, decode, signup, or finalize failure |
+
+## Code index
+
+| Piece | Path |
+|-------|------|
+| Route | `source/service/adapters/httpapi/platform/routes.go` |
+| Handler / DTO | `source/service/adapters/httpapi/platform/handlers/auth/signup.go`, `dto.go` |
+| Register UC | `source/service/core/application/usecases/identity/register/` |
+| Finalize | `source/service/core/application/usecases/identity/finalize/finalize.go` |
+| Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (~706, ~652) |
+| Supabase adapter | `source/service/adapters/authprovider/supabase/auth.go` |

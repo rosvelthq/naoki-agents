@@ -188,8 +188,6 @@ func TestListProjects_Error(t *testing.T) {
 	}
 }
 
-// GetProject
-
 func TestGetProject_Success(t *testing.T) {
 	projs := projOK()
 	projs.ListDirectivesFn = func(_ context.Context, _ string, _ *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {

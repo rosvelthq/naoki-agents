@@ -37,23 +37,19 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case.
 func NewUseCase(tickets output.TicketRepository, vcs output.VCSProviderRegistry, autoMerge bool) *UseCase {
 	return &UseCase{tickets: tickets, vcs: vcs, autoMerge: autoMerge}
 }
 
-// Command carries the job-level inputs for the publish step.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating CODE_REVIEW job UUID (marker key).
+	// JobID is the marker key for idempotency.
 	JobID string
 
-	// Result is the process step's output.
 	Result processcodereview.Result
 }
 
-// Response surfaces the IDs the use case produced.
 type Response struct {
 	interfaces.UseCaseBaseResult
 
@@ -61,7 +57,6 @@ type Response struct {
 	CommentID string
 }
 
-// Execute runs the publish flow.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.Result.PRNumber > 0 && cmd.Result.InstallationID != "" {
 		if err := u.postVCSReview(ctx, cmd.Result); err != nil {

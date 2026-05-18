@@ -6,15 +6,13 @@ import (
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
-// Command is the digested input to [UseCase.Execute]. The driving
-// adapter decodes job.Payload (reused from the evaluation Payload
-// shape — Tickets[0] is the target ticket, SummaryRef points at the
-// originating ticket_evaluations row) into these fields.
+// Command is decoded from job.Payload by the driving adapter (reuses the
+// evaluation Payload shape — Tickets[0] is the target, SummaryRef points
+// at the originating ticket_evaluations row).
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating EXECUTION job UUID. Stored on the
-	// ticket_executions row and used as a sandbox label.
+	// JobID is stored on the ticket_executions row and used as a sandbox label.
 	JobID string
 
 	// TicketID identifies the ticket whose plan this attempt

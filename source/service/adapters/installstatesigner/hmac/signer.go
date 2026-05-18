@@ -19,15 +19,15 @@ import (
 
 var _ output.InstallStateSigner = (*Signer)(nil)
 
-// Signer is an HMAC-SHA256 backed implementation of InstallStateSigner.
-// The same secret must be used by Sign and Verify; rotating it invalidates any
-// in-flight install flows, which is acceptable because state is short-lived.
+// Signer uses HMAC-SHA256. The same secret must be used by Sign and Verify;
+// rotating it invalidates any in-flight install flows, which is acceptable
+// because state is short-lived.
 type Signer struct {
 	secret []byte
 }
 
-// New returns a Signer. The secret must be non-empty (callers should fail
-// startup if the corresponding env var is missing).
+// New fails when secret is empty — callers should fail startup if the
+// corresponding env var is missing.
 func New(secret []byte) (*Signer, error) {
 	if len(secret) == 0 {
 		return nil, errors.New("install-state HMAC secret is empty")

@@ -93,7 +93,6 @@ func (c *Client) Recorded() []Call {
 	return out
 }
 
-// String returns a short debug rendering of the client state.
 func (c *Client) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()

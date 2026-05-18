@@ -1,3 +1,0 @@
-package supabase
-
-// TODO: implement

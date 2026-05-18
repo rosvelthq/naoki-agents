@@ -45,7 +45,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case. Every port is required.
 func NewUseCase(
 	tickets output.TicketRepository,
 	events output.TicketEventRepository,
@@ -60,17 +59,14 @@ func NewUseCase(
 	}
 }
 
-// Command carries the digested inputs. The Result is forwarded from the
-// worker — re-running it here would mean re-spending an LLM call.
+// Command forwards the worker's Result — re-running the LLM call
+// here would be wasteful.
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	// JobID is the originating EVALUATION job UUID.
 	JobID  string
 	Result processevaluation.Result
 }
 
-// Response surfaces the IDs the use case produced, for log lines /
-// downstream wiring tests. Callers do not have to read it.
 type Response struct {
 	interfaces.UseCaseBaseResult
 
@@ -84,7 +80,6 @@ type Response struct {
 	EnqueuedJobIDs []string
 }
 
-// Execute applies the result. See package doc for the writes performed.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
 	if len(cmd.Result.Tickets) == 0 {
@@ -133,7 +128,6 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", fmt.Errorf("update ticket %s: %w", e.TicketID, err)
 	}
 
-	// Append the evaluation event row.
 	srcRef := jobID
 	row := ticket.Evaluation{
 		TicketID:   e.TicketID,
@@ -165,7 +159,6 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", fmt.Errorf("append evaluation event for %s: %w", e.TicketID, err)
 	}
 
-	// Enqueue the follow-up.
 	switch verdict {
 	case ticket.VerdictComplex:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)

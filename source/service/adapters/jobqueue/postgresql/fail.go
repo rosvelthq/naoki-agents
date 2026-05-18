@@ -13,7 +13,6 @@ import (
 func (r *Repository) Fail(ctx context.Context, jobID string, crashErr string, claimableAt time.Time) error {
 	conn := r.pg.Conn(ctx)
 
-	// Step 1: UPDATE orc_jobs → QUEUED (or FINISHED if exhausted).
 	const jobSQL = `
 		UPDATE orc_jobs
 		SET status       = CASE WHEN attempt + 1 >= max_attempts THEN 'FINISHED' ELSE 'QUEUED' END,
@@ -26,7 +25,6 @@ func (r *Repository) Fail(ctx context.Context, jobID string, crashErr string, cl
 		return fmt.Errorf("fail job: %w", err)
 	}
 
-	// Step 2: UPDATE orc_job_logs → FAILED.
 	const logSQL = `
 		UPDATE orc_job_logs
 		SET status      = 'FAILED',

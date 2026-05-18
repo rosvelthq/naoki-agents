@@ -25,10 +25,9 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 )
 
-// Vault is the pgcrypto-backed implementation of [output.ProjectSecretVault].
-// The KeyID identifies the encryption key version; rotating to a new
-// key creates a new Vault with a different KeyID and re-encrypts rows
-// lazily on next Put.
+// Vault encrypts secrets via pgcrypto. The KeyID identifies the encryption
+// key version; rotating to a new key creates a new Vault with a different
+// KeyID and re-encrypts rows lazily on next Put.
 type Vault struct {
 	pg *postgresql.Client
 

@@ -30,7 +30,6 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("role is required")
 	}
 
-	// Validate the role exists
 	role, err := uc.prjRoles.GetRoleByName(ctx, cmd.RoleName)
 	if err != nil {
 		return Response{}, fmt.Errorf("get role: %w", err)

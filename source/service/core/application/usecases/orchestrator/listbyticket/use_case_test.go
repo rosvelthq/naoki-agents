@@ -18,16 +18,18 @@ type fakeQueue struct {
 	err  error
 }
 
-func (f fakeQueue) Enqueue(context.Context, job.Job) (job.Job, error)          { panic("unused") }
-func (f fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) { panic("unused") }
+func (f fakeQueue) Enqueue(context.Context, job.Job) (job.Job, error) { panic("unused") }
+func (f fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
 func (f fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (f fakeQueue) Fail(context.Context, string, string, time.Time) error                { panic("unused") }
+func (f fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
 func (f fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (f fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return f.jobs, f.err }
 func (f fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
-func (f fakeQueue) Snooze(context.Context, string, string, time.Time) error    { panic("unused") }
+func (f fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
 
 var _ jobqueuemock.JobQueue = fakeQueue{}
 

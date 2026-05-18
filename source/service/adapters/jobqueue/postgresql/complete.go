@@ -16,7 +16,6 @@ func (r *Repository) Complete(ctx context.Context, jobID string, logStatus job.L
 	}
 	conn := r.pg.Conn(ctx)
 
-	// Step 1: UPDATE orc_jobs → FINISHED.
 	const jobSQL = `
 		UPDATE orc_jobs
 		SET status     = 'FINISHED',
@@ -29,7 +28,6 @@ func (r *Repository) Complete(ctx context.Context, jobID string, logStatus job.L
 		return fmt.Errorf("complete job: %w", err)
 	}
 
-	// Step 2: UPDATE orc_job_logs → terminal status.
 	const logSQL = `
 		UPDATE orc_job_logs
 		SET status      = $2,

@@ -43,7 +43,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case. Every port is required.
 func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,

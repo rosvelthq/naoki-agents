@@ -33,7 +33,7 @@ type service struct {
 
 var _ Service = (*service)(nil)
 
-// NewService constructs the projects service. vault may be nil — in that
+// vault may be nil — in that
 // case ResolveRuntime treats every declared secret as unresolved.
 func NewService(
 	projects output.ProjectRepository,

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/domain/naokifile"
 )
 

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/workers"
-	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
@@ -56,19 +56,19 @@ func (c Config) withDefaults() Config {
 
 // Handler runs the REPOSITORY_INITIALIZATION pipeline for a single claimed job.
 type Handler struct {
-	templates       output.TemplateRepository
-	installations   output.VCSInstallationRepository
+	templates        output.TemplateRepository
+	installations    output.VCSInstallationRepository
 	providerRegistry output.VCSProviderRegistry
-	parser          output.NaokifileParser
-	buildImage      *build_image.UseCase
-	bootstrap       *bootstrap.UseCase
-	shellSteps      *posix_shell_steps.UseCase
-	runtime         output.ContainerRuntime
-	repos           output.VCSRepositoryRepository
-	links           output.VCSRepositoryLinkRepository
-	txMgr           output.TxManager
-	cfg             Config
-	log             output.Logger
+	parser           output.NaokifileParser
+	buildImage       *build_image.UseCase
+	bootstrap        *bootstrap.UseCase
+	shellSteps       *posix_shell_steps.UseCase
+	runtime          output.ContainerRuntime
+	repos            output.VCSRepositoryRepository
+	links            output.VCSRepositoryLinkRepository
+	txMgr            output.TxManager
+	cfg              Config
+	log              output.Logger
 }
 
 func New(
@@ -138,14 +138,12 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: "installation not found: " + p.InstallationID}, nil
 	}
 
-	// Parse the template's naokifile.
 	parseResult, err := h.parser.Parse(ctx, []byte(tmpl.Naokifile))
 	if err != nil {
 		return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: "parse naokifile: " + err.Error()}, nil
 	}
 	nf := parseResult.Naokifile
 
-	// Build the OCI image from the naokifile.
 	buildCtx, buildCancel := context.WithTimeout(ctx, h.cfg.BuildTimeout)
 	defer buildCancel()
 	buildOut, err := h.buildImage.Execute(buildCtx, build_image.Command{Naokifile: nf})
@@ -153,7 +151,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		return workers.HandlerResult{}, fmt.Errorf("build image: %w", err)
 	}
 
-	// Boot the container from the built image.
 	bootOut, err := h.bootstrap.Execute(ctx, bootstrap.Command{
 		Image: buildOut.ImageRef,
 		ResourceLimits: output.ResourceLimits{
@@ -178,7 +175,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	containerID := sess.ContainerID()
 	workdir := sess.ExecWorkingDir()
 
-	// Run installation steps from the template.
 	if len(tmpl.Installation) > 0 {
 		steps := make([]naokifile.Step, len(tmpl.Installation))
 		for i, s := range tmpl.Installation {
@@ -205,7 +201,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}
 	}
 
-	// Run SETUP script from the naokifile.
 	if setup, ok := nf.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, setupCancel := context.WithTimeout(ctx, h.cfg.SetupTimeout)
 		stepOut, stepErr := h.shellSteps.Execute(setupCtx, posix_shell_steps.Command{
@@ -226,7 +221,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}
 	}
 
-	// Write .naoki/NAOKIFILE into the container workspace.
 	encoded := base64.StdEncoding.EncodeToString([]byte(tmpl.Naokifile))
 	writeRes, err := h.runtime.Exec(ctx, containerID,
 		[]string{"/bin/sh", "-c", fmt.Sprintf(
@@ -244,7 +238,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}, nil
 	}
 
-	// Create the remote repository (empty, no AutoInit).
 	owner := inst.AccountLogin
 	if inst.AccountType == vcs.AccountTypeUser {
 		owner = ""
@@ -268,7 +261,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		return workers.HandlerResult{}, fmt.Errorf("create repository: %w", err)
 	}
 
-	// Git init, add, commit, and push.
 	cloneURL, err := provider.InstallationCloneURL(ctx, owner, p.RepositoryName)
 	if err != nil {
 		return workers.HandlerResult{}, fmt.Errorf("mint clone url: %w", err)
@@ -345,7 +337,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}, nil
 	}
 
-	// Persist repo identity and project link in a transaction.
 	txCtx, tx, err := h.txMgr.Begin(ctx)
 	if err != nil {
 		return workers.HandlerResult{}, fmt.Errorf("begin tx: %w", err)

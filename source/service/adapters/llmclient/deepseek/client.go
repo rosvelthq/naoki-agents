@@ -13,7 +13,6 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Client is the DeepSeek LLMClient adapter.
 type Client struct {
 	cfg      Config
 	http     *http.Client

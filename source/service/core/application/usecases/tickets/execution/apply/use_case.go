@@ -32,7 +32,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case.
 func NewUseCase(
 	tickets output.TicketRepository,
 	events output.TicketEventRepository,
@@ -40,18 +39,13 @@ func NewUseCase(
 	return &UseCase{tickets: tickets, events: events}
 }
 
-// Command carries the digested input.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating EXECUTION job UUID.
-	JobID string
-
-	// Result is the process step's output.
+	JobID  string
 	Result processexecution.Result
 }
 
-// Response surfaces the IDs the use case produced.
 type Response struct {
 	interfaces.UseCaseBaseResult
 
@@ -67,7 +61,6 @@ type executionPayload struct {
 	Workspaces []ticketexecution.WorkspaceOutcome `json:"workspaces,omitempty"`
 }
 
-// Execute applies the result. See package doc for the writes performed.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
 	att := cmd.Result.Attempt
@@ -78,7 +71,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, fmt.Errorf("applyexecution: attempt status %q is not terminal", att.Status)
 	}
 
-	// 1. Append the terminal EXECUTED event row.
 	payload, err := json.Marshal(executionPayload{
 		Attempt:    att,
 		Workspaces: cmd.Result.Outcomes,
@@ -98,7 +90,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	resp.AttemptID = id
 
-	// 2. Transition the ticket per the verdict.
 	if err := u.transitionTicket(ctx, att); err != nil {
 		return resp, err
 	}

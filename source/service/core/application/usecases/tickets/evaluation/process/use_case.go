@@ -80,7 +80,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 
-// NewUseCase constructs a UseCase. All ports are required.
 func NewUseCase(
 	runtime output.ContainerRuntime,
 	vcs output.VCSProviderRegistry,

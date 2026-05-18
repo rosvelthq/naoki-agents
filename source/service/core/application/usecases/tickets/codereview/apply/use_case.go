@@ -30,7 +30,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase constructs the use case. All ports are required.
 func NewUseCase(
 	tickets output.TicketRepository,
 	events output.TicketEventRepository,
@@ -39,18 +38,13 @@ func NewUseCase(
 	return &UseCase{tickets: tickets, events: events, queue: queue}
 }
 
-// Command carries the job-level inputs for the apply step.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating CODE_REVIEW job UUID.
-	JobID string
-
-	// Result is the process step's output.
+	JobID  string
 	Result processcodereview.Result
 }
 
-// Response surfaces the IDs the use case produced.
 type Response struct {
 	interfaces.UseCaseBaseResult
 
@@ -62,11 +56,9 @@ type Response struct {
 	EnqueuedJobID string
 }
 
-// Execute runs the apply flow. See package doc for the writes performed.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
 
-	// 1. Audit row → tkt_events Kind=PREVIEW.
 	review := codereview.Review{
 		TicketID:  cmd.Result.TicketID,
 		AttemptID: cmd.Result.AttemptID,
@@ -95,14 +87,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	resp.ReviewID = reviewID
 
-	// 2. Ticket transition — only when this review is ticket-scoped.
 	if cmd.Result.TicketID != "" {
 		if err := u.transitionTicket(ctx, cmd.Result); err != nil {
 			return resp, err
 		}
 	}
 
-	// 3. On REJECT with ticket context: enqueue a fresh EXECUTION attempt.
 	if cmd.Result.Verdict == codereview.VerdictReject &&
 		cmd.Result.TicketID != "" && cmd.Result.AttemptID != "" {
 		jobID, err := u.enqueueExecution(ctx, cmd.Result.TicketID, cmd.Result.AttemptID)

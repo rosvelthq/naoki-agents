@@ -36,10 +36,8 @@ type UseCase struct {
 	enqueue       EnqueueNaokifileEvaluation
 }
 
-// NewUseCase returns a push handler.
-//
-// dispatch may be nil — Execute then validates and logs synchronously
-// (used in legacy and no-webhook-queue modes).
+// NewUseCase wires the push handler. dispatch may be nil — Execute then
+// validates and logs synchronously (used in legacy and no-webhook-queue modes).
 //
 // installations / repos / enqueue may all be nil — when any one is nil,
 // the NAOKIFILE_EVALUATION enqueue path is disabled and pushes flow

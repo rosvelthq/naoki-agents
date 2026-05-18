@@ -2,13 +2,13 @@ package integrations
 
 import (
 	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
 	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
-	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
 )
 
 // Handler hosts the integrations endpoints. The GitHub App install flow and

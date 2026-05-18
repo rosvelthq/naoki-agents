@@ -1,0 +1,77 @@
+# Job queue
+
+Persistent background work uses `orc_jobs` and `orc_job_logs` (Orchestrator module, prefix `orc_`). Port: [`JobQueue`](../../../../source/service/core/ports/output/jobqueue.go). Production adapter: [`adapters/jobqueue/postgresql`](../../../../source/service/adapters/jobqueue/postgresql/).
+
+Per-kind orchestration is documented under [flows/jobs/](../flows/jobs/). This page is the **queue contract** only.
+
+## Row lifecycle (`orc_jobs`)
+
+```text
+QUEUED → RUNNING → FINISHED
+         ↓
+       QUEUED   (retry after crash-class Fail, or Snooze)
+```
+
+- **Terminal:** `FINISHED` only. Success and failure are recorded on **`orc_job_logs`**, not as separate job-row statuses.
+- **`attempt`** starts at `1` on insert; **`Fail`** increments it. When `attempt >= max_attempts` after a fail, the row becomes `FINISHED` (exhausted).
+- **`claimable_at`** — earliest time a `QUEUED` row may be claimed (backoff after `Fail` or `Snooze`).
+- **`expires_at`** — optional; expired rows are not claimable.
+
+## Idempotency vs lock key
+
+| Mechanism | Prevents | Scope |
+|-----------|----------|--------|
+| **Idempotency** (`idempotency` column, required) | Duplicate *active* work for the same logical trigger | Unique among rows with `status IN ('QUEUED','RUNNING')`. `Enqueue` on conflict returns the existing row. |
+| **Lock key** (`lock_key`, optional) | Two jobs *running* at once on the same resource | Claim skips a row when another `orc_job_logs` row is `RUNNING` with the same `locked_key`. |
+
+Enqueue shapes (keys, payloads) are owned by each use case — see [flows/jobs/run-ticket-evaluation.md](../flows/jobs/run-ticket-evaluation.md) and [flows/jobs/run-naokifile-evaluation.md](../flows/jobs/run-naokifile-evaluation.md).
+
+## Claim
+
+`Claim(ctx, workerID, kinds)`:
+
+1. Picks the highest `priority`, then oldest `created_at`, among `QUEUED` rows with `claimable_at <= now()` and valid `expires_at`.
+2. Optional `kinds` filter — each worker pool goroutine group passes its handler's kind only.
+3. **`FOR UPDATE SKIP LOCKED`** — concurrent workers do not block each other on different rows.
+4. Lock-key check against `orc_job_logs` where `status = 'RUNNING'`.
+5. Promotes the row to `RUNNING` and inserts a `RUNNING` log row (`locked_by`, `locked_key`, `attempt`).
+
+Returns [`ErrNoJob`](../../../../source/service/core/ports/output/jobqueue.go) when nothing is claimable (workers sleep and retry).
+
+## Complete, Fail, Snooze, Cancel
+
+| Method | When | Job row | Log row |
+|--------|------|---------|---------|
+| **Complete** | Handler finished (success or tool-class failure) | → `FINISHED` | → `SUCCEEDED`, `FAILED`, etc. |
+| **Fail** | Crash-class error from handler | → `QUEUED` (retry) or `FINISHED` (exhausted); `attempt++` | → `FAILED` |
+| **Snooze** | Prerequisites not met yet ([`IsHandleable`](../../../../source/service/adapters/workers/handler.go)) | → `QUEUED` at `claimable_at` | → `SNOOZED`; **no** attempt bump |
+| **Cancel** | External cancel | → `FINISHED` | → `CANCELLED` |
+
+Worker pool mapping: [workers.md](./workers.md), [error-handling.md](./error-handling.md).
+
+## Job kinds
+
+Defined in [`core/domain/job/kind.go`](../../../../source/service/core/domain/job/kind.go):
+
+| Kind | Typical flow doc |
+|------|------------------|
+| `TICKETS_EVALUATION` | [run-ticket-evaluation](../flows/jobs/run-ticket-evaluation.md) |
+| `DECOMPOSITION` | [run-ticket-decomposition](../flows/jobs/run-ticket-decomposition.md) |
+| `TICKETS_EXECUTION` | [run-ticket-execution](../flows/jobs/run-ticket-execution.md) |
+| `CODE_REVIEW` | [run-code-review](../flows/jobs/run-code-review.md) |
+| `NAOKIFILE_EVALUATION` | [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md) |
+| `REPOSITORY_INITIALIZATION` | [create-repository-from-template](../flows/vcs/repositories/create-repository-from-template.md) |
+| `SEND_EMAIL` | [send-invite-email](../flows/jobs/send-invite-email.md) |
+
+## Stuck `RUNNING` rows
+
+If a process dies mid-handler without `Complete` / `Fail`, the job stays `RUNNING` and holds the lock key. Recovery is operational (reaper, manual fix, or future sweeper) — not the worker pool's job on shutdown. See [workers.md](./workers.md#stuck-rows-on-shutdown).
+
+## Code index
+
+| Piece | Path |
+|-------|------|
+| Port | `core/ports/output/jobqueue.go` |
+| Enqueue / Claim / Complete / Fail / Snooze | `adapters/jobqueue/postgresql/*.go` |
+| Pool | `adapters/workers/pool.go` |
+| Migration | `supabase/migrations/20260509055816_create_orchestrator_tables.sql` |

@@ -4,12 +4,10 @@ import (
 	"naokiagents/service/core/application/interfaces"
 )
 
-// Command is the digested input to [UseCase.Execute].
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// JobID is the originating job's UUID. Surfaced into the apply step
-	// for the audit row's source_ref.
+	// JobID is surfaced into the apply step for the audit row's source_ref.
 	JobID string
 
 	// TicketID is the parent ticket to decompose.

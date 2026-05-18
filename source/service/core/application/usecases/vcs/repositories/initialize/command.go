@@ -12,7 +12,6 @@ var (
 	ErrInstallationUnknown = errors.New("installation not found")
 )
 
-// Command carries the inputs for asynchronous repository initialization.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	UserID         string

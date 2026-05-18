@@ -13,15 +13,15 @@ import (
 )
 
 type Handler struct {
-	createOrg     *createorganization.UseCase
-	getOrg        *getorganization.UseCase
-	updateOrg     *updateorganization.UseCase
-	deleteOrg     *deleteorganization.UseCase
-	listMembers   *listorgmembers.UseCase
-	inviteMember  *inviteorgmember.UseCase
-	acceptInvite  *acceptinvite.UseCase
-	updateMember  *updateorgmember.UseCase
-	removeMember  *removeorgmember.UseCase
+	createOrg    *createorganization.UseCase
+	getOrg       *getorganization.UseCase
+	updateOrg    *updateorganization.UseCase
+	deleteOrg    *deleteorganization.UseCase
+	listMembers  *listorgmembers.UseCase
+	inviteMember *inviteorgmember.UseCase
+	acceptInvite *acceptinvite.UseCase
+	updateMember *updateorgmember.UseCase
+	removeMember *removeorgmember.UseCase
 }
 
 func NewHandler(

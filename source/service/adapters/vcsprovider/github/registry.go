@@ -38,7 +38,7 @@ type cachedEntry struct {
 	expiry time.Time
 }
 
-// NewRegistry parses the private key and returns a ready-to-use Registry.
+// NewRegistry parses the private key and validates the config.
 func NewRegistry(cfg Config) (*Registry, error) {
 	key, err := jwt.ParseRSAPrivateKeyFromPEM(cfg.PrivateKeyPEM)
 	if err != nil {

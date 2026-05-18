@@ -1,11 +1,11 @@
 package apply
 
 import (
-	"time"
 	"context"
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	"naokiagents/service/core/domain/job"
@@ -184,15 +184,17 @@ func (q *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 	q.enqueues = append(q.enqueues, j)
 	return j, nil
 }
-func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) { panic("unused") }
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
 func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string, time.Time) error                { panic("unused") }
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
 func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
 
 // --- helpers ---
 

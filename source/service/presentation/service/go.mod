@@ -9,7 +9,6 @@ require (
 	naokiagents/service/adapters/container/docker v0.0.0
 	naokiagents/service/adapters/container/mock v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
-	naokiagents/service/adapters/gitworkspace/shell v0.0.0
 	naokiagents/service/adapters/httpapi/platform v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
 	naokiagents/service/adapters/imagebuilder/localregistry v0.0.0
@@ -103,7 +102,6 @@ replace (
 	naokiagents/service/adapters/container/docker => ../../adapters/container/docker
 	naokiagents/service/adapters/container/mock => ../../adapters/container/mock
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
-	naokiagents/service/adapters/gitworkspace/shell => ../../adapters/gitworkspace/shell
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry

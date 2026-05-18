@@ -9,6 +9,7 @@
   "redirect_url": "https://REPLACE_WITH_SERVICE_URL/v1/integrations/github/install/callback",
   "public": false,
   "default_permissions": {
+    "administration": "write",
     "contents": "write",
     "pull_requests": "write",
     "issues": "write",

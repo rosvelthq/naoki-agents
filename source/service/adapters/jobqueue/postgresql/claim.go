@@ -31,7 +31,6 @@ func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kin
 
 	conn := r.pg.Conn(ctx)
 
-	// Step 1: UPDATE orc_jobs → RUNNING.
 	claimSQL := `
 		UPDATE orc_jobs
 		SET status     = 'RUNNING',
@@ -64,7 +63,6 @@ func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kin
 		return job.Job{}, job.JobLog{}, fmt.Errorf("claim job: %w", err)
 	}
 
-	// Step 2: INSERT into orc_job_logs.
 	const logSQL = `
 		INSERT INTO orc_job_logs (job_id, status, locked_by, locked_key, attempt, started_at)
 		VALUES ($1, 'RUNNING', $2, $3, $4, now())

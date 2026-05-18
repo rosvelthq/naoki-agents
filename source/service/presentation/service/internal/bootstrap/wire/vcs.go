@@ -1,0 +1,166 @@
+package wire
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
+	ghvcs "naokiagents/service/adapters/vcsprovider/github"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	listinsts "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	completeoauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	startoauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/repositories/initialize"
+	linkrepo "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	listinstrepos "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	installevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
+	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
+	prreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
+	prreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
+	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
+	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	"naokiagents/service/core/application/workers"
+	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
+	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
+)
+
+func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
+	r := d.Repos
+	vcsReg := d.Infra.VCSRegistry
+
+	// Webhooks are independent of install/OAuth state signers.
+	d.Infra.VCSWebhookSecret = cfg.GitHub.App.WebhookSecret
+	if cfg.GitHub.App.WebhookSecret != "" {
+		pushQ, inbox := workers.NewGitHubPushQueue(cfg.GitHub.PushQueueSize)
+		d.Infra.GitHubPushInbox = inbox
+		d.Infra.DispatchGitHubPush = pushQ.Dispatch
+
+		d.UseCases.VCSInstallationWebhook = installevent.NewUseCase(r.VCSInstallation)
+		d.UseCases.VCSPullRequestWebhook = pullrequestevent.NewUseCase()
+		d.UseCases.VCSPullRequestReviewWebhook = prreviewevent.NewUseCase()
+		d.UseCases.VCSPullRequestReviewCommentWebhook = prreviewcommentevent.NewUseCase()
+		d.UseCases.VCSIssueCommentWebhook = issuecommentevent.NewUseCase()
+		d.UseCases.VCSPushWebhook = pushevent.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, s.enqueueNaokifileEval)
+	}
+
+	if s.vcsAppClient != nil && cfg.GitHub.App.Slug != "" {
+		secret := strings.TrimSpace(cfg.GitHub.App.InstallStateSecret)
+		if secret == "" {
+			return fmt.Errorf("GITHUB_INSTALL_STATE_SECRET is required when GITHUB_APP_SLUG is set")
+		}
+		signer, err := statesigner.New([]byte(secret))
+		if err != nil {
+			return fmt.Errorf("init install state signer: %w", err)
+		}
+		d.UseCases.StartVCSInstall = startinstall.NewUseCase(startinstall.Config{AppSlug: cfg.GitHub.App.Slug}, signer)
+		d.UseCases.CompleteVCSInstall = completeinstall.NewUseCase(signer, s.vcsAppClient, r.VCSInstallation)
+		d.Infra.VCSInstallSuccessRedirectURL = cfg.GitHub.App.InstallSuccessRedirectURL
+	}
+
+	oauthClientID := strings.TrimSpace(cfg.GitHub.OAuth.ClientID)
+	oauthClientSecret := strings.TrimSpace(cfg.GitHub.OAuth.ClientSecret)
+	oauthRedirect := strings.TrimSpace(cfg.GitHub.OAuth.RedirectURL)
+	oauthStateSecret := strings.TrimSpace(cfg.GitHub.OAuth.StateSecret)
+	if oauthClientID != "" || oauthClientSecret != "" || oauthRedirect != "" || oauthStateSecret != "" {
+		if oauthClientID == "" || oauthClientSecret == "" || oauthRedirect == "" || oauthStateSecret == "" {
+			return fmt.Errorf("GitHub user OAuth requires GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET, GITHUB_OAUTH_REDIRECT_URL, and GITHUB_OAUTH_STATE_SECRET")
+		}
+		oauthSigner, err := statesigner.NewOAuth([]byte(oauthStateSecret))
+		if err != nil {
+			return fmt.Errorf("init oauth state signer: %w", err)
+		}
+		userClient, err := ghvcs.NewUserOAuthClient(ghvcs.UserOAuthConfig{
+			ClientID: oauthClientID, ClientSecret: oauthClientSecret,
+			RedirectURL: oauthRedirect, Scope: cfg.GitHub.OAuth.Scope,
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("init github user oauth client: %w", err)
+		}
+		d.UseCases.StartVCSOAuth = startoauth.NewUseCase(userClient, oauthSigner)
+		d.UseCases.CompleteVCSOAuth = completeoauth.NewUseCase(oauthSigner, userClient, r.VCSUserIdentity)
+		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(r.VCSUserIdentity, userClient)
+		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(r.VCSUserIdentity, userClient)
+		d.UseCases.LinkVCSRepository = linkrepo.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, s.enqueueNaokifileEval)
+		d.UseCases.ListVCSRepositoryLinks = listrepolinks.NewUseCase(r.Project, r.VCSRepoLink, r.VCSInstallation)
+		d.Infra.VCSOAuthRedirectURL = oauthRedirect
+	}
+
+	if vcsReg != nil {
+		hostedProv, _ := vcs.ParseProviderKind(cfg.HostedVCS.Provider)
+		d.UseCases.InitializeVCSRepository = initializerepo.NewUseCase(
+			r.Project, r.VCSInstallation, r.Template,
+			s.jobQueueAll, hostedProv, cfg.HostedVCS.Installation,
+		)
+
+		if cfg.HostedVCS.Provider != "" && cfg.HostedVCS.Installation != "" {
+			prov, err := vcs.ParseProviderKind(cfg.HostedVCS.Provider)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "bootstrap: invalid HOSTED_VCS_PROVIDER %q: %v\n", cfg.HostedVCS.Provider, err)
+			} else {
+				resolved, err := resolveHostedInstallation(
+					context.Background(), s.vcsAppClient, r.VCSInstallation, prov, cfg.HostedVCS.Installation,
+				)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "bootstrap: hosted installation unavailable: %v\n", err)
+				} else {
+					fmt.Fprintf(os.Stderr, "bootstrap: hosted installation ready provider=%s account=%s id=%s\n",
+						resolved.Provider, resolved.AccountLogin, resolved.ID)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func missingJobPrereqs(rt output.ContainerRuntime, reg output.VCSProviderRegistry) []string {
+	var missing []string
+	if rt == nil {
+		missing = append(missing, "NAOKI_CONTAINER_RUNTIME is not set")
+	}
+	if reg == nil {
+		missing = append(missing, "GitHub App credentials are not configured")
+	}
+	return missing
+}
+
+func resolveHostedInstallation(
+	ctx context.Context,
+	appClient output.VCSAppClient,
+	installations output.VCSInstallationRepository,
+	provider vcs.ProviderKind,
+	installationRID string,
+) (*vcs.Installation, error) {
+	inst, err := installations.GetByInstallationRID(ctx, provider, installationRID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup hosted installation: %w", err)
+	}
+	if inst != nil {
+		return inst, nil
+	}
+	ghInst, err := appClient.GetInstallation(ctx, installationRID)
+	if err != nil {
+		return nil, fmt.Errorf("fetch installation from provider: %w", err)
+	}
+	ghInst.Provider = provider
+	if ghInst.Status == "" {
+		ghInst.Status = vcs.InstallationStatusActive
+	}
+	if _, err := installations.Upsert(ctx, *ghInst); err != nil {
+		return nil, fmt.Errorf("upsert hosted installation: %w", err)
+	}
+	inst, err = installations.GetByInstallationRID(ctx, provider, installationRID)
+	if err != nil {
+		return nil, fmt.Errorf("re-read hosted installation: %w", err)
+	}
+	if inst == nil {
+		return nil, fmt.Errorf("hosted installation %s disappeared after upsert", installationRID)
+	}
+	return inst, nil
+}

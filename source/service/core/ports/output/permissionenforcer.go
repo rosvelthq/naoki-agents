@@ -3,8 +3,8 @@ package output
 import "context"
 
 var (
-	ErrForbidden        = &PermissionError{Reason: "forbidden"}
-	ErrProjectNotFound  = &PermissionError{Reason: "project not found"}
+	ErrForbidden       = &PermissionError{Reason: "forbidden"}
+	ErrProjectNotFound = &PermissionError{Reason: "project not found"}
 )
 
 type PermissionError struct {

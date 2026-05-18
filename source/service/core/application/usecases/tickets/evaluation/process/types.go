@@ -5,13 +5,12 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// Command is the digested input to [UseCase.Execute]. The driving
-// adapter decodes job.Payload into these fields so the use case never
-// depends on the queue row shape.
+// Command is decoded from job.Payload by the driving adapter so the
+// use case never depends on the queue row shape.
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	// JobID is the originating job's UUID — used as the workspace dir
-	// name and as a label on every sandbox container.
+	// JobID is used as the workspace dir name and as a label on every
+	// sandbox container.
 	JobID string
 	// TicketIDs is the decoded payload.Tickets slice.
 	TicketIDs []string

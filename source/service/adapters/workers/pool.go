@@ -75,7 +75,7 @@ type handlerEntry struct {
 	size int
 }
 
-// NewPool returns a pool with no handlers registered. A nil logger discards output.
+// NewPool starts with no handlers registered. A nil logger discards output.
 func NewPool(queue output.JobQueue, cfg PoolConfig, logger output.Logger) *Pool {
 	if logger == nil {
 		logger = output.Discard

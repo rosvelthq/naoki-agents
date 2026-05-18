@@ -59,7 +59,7 @@ func TestFinalize_NewAccount_CreatesOrgWithOwner(t *testing.T) {
 		AccessToken:  "at",
 		RefreshToken: "rt",
 		ExpiresIn:    3600,
-		User: auth.Account{ID: "user-1", Email: "a@b.com"},
+		User:         auth.Account{ID: "user-1", Email: "a@b.com"},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

@@ -1,0 +1,126 @@
+# Environment variables — presentation service
+
+Copy [`source/service/presentation/service/.env.example`](../../../../../source/service/presentation/service/.env.example) to `.env` (gitignored). Use one file per environment; never point dev at prod credentials. See [Environments](../../operations/environments.md).
+
+Load order: shell exports → optional `.env` via [`scripts/service/dotenv`](../../../../../scripts/service/dotenv/) or [`service-start`](../../../../../scripts/service/start/main.go).
+
+Config structs: [`internal/bootstrap/config/`](../../../../../source/service/presentation/service/internal/bootstrap/config/).
+
+## HTTP / application
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `PRESENTATION_PORT` | `:8080` | Listen port; numeric values become `:PORT`. |
+| `PRESENTATION_BASE_URL` | `http://127.0.0.1:8080` | Public API base URL (scheme + host + port) for absolute links back to this service. |
+| `ORGANIZATION_INVITATION_CALLBACK` | workbench invite URL | Prefix for org invite links; token is appended. |
+
+## Database / Supabase
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `DATABASE_URL` | local Supabase Postgres | **Per environment.** |
+| `SUPABASE_URL` | `http://127.0.0.1:54321` | Auth API base. |
+| `SUPABASE_PUBLISHABLE_KEY` | — | **Required** to boot the API. |
+| `SUPABASE_SECRET_KEY` | — | Service role key when needed. |
+
+## GitHub App
+
+| Variable | Notes |
+|----------|-------|
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY_PATH` | App credentials; required for VCS registry + webhooks. |
+| `GITHUB_WEBHOOK_SECRET` | Must match the GitHub App webhook secret for this deployment. |
+| `GITHUB_INSTALL_STATE_SECRET` | HMAC for install `state`; rotate independently of webhook secret. |
+| `GITHUB_INSTALL_SUCCESS_REDIRECT_URL` | Browser redirect after install; query params appended. Empty → JSON response (curl/smoke). |
+
+## GitHub OAuth (user)
+
+All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URL`, `GITHUB_OAUTH_STATE_SECRET` must be set or plan-07 surfaces stay disabled.
+
+`GITHUB_OAUTH_REDIRECT_URL` is the **workbench** callback page, not the API. The page POSTs `code`+`state` to `/v1/integrations/github/oauth/complete` with the user's bearer. Must match the GitHub OAuth app's registered callback URL.
+
+`GITHUB_OAUTH_STATE_SECRET` must not be reused as `GITHUB_INSTALL_STATE_SECRET`.
+
+| Variable | Default |
+|----------|---------|
+| `GITHUB_OAUTH_SCOPE` | `read:user` |
+
+## Hosted VCS
+
+| Variable | Notes |
+|----------|-------|
+| `HOSTED_VCS_PROVIDER` | e.g. `github`. With `HOSTED_VCS_INSTALLATION`, registers the hosted install at startup for template-based repo creation. |
+| `HOSTED_VCS_INSTALLATION` | Installation RID on the provider. |
+
+## Workers / jobs
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `NAOKI_JOBS_ENABLED` | `false` | When false, HTTP-only — no job workers or container runtime init for jobs. |
+| `NAOKI_CONTAINER_RUNTIME` | empty | `docker`, `mock`, or empty (disables job runtime). |
+| `NAOKI_EVAL_MODEL` | `deepseek-v4-pro` | Evaluation / fallback model name. |
+| `NAOKI_EVAL_IMAGE` | adapter default | OCI image for evaluation containers. |
+| `NAOKI_EVAL_WORKERS` | `3` | |
+| `NAOKI_DECOMPOSITION_MODEL` | eval model | |
+| `NAOKI_DECOMPOSITION_WORKERS` | `1` | |
+| `NAOKI_EXECUTION_WORKERS` | `1` | |
+| `NAOKI_EXECUTION_MAX_TOKENS` | `10000000` | `0` disables cumulative token cap. |
+| `NAOKI_EXECUTION_MAX_ITERATIONS` | `200` | |
+| `NAOKI_EXECUTION_MODEL` | eval model | Overrides execution loop model when set. |
+| `NAOKI_CODE_REVIEW_*` | see defaults in config | Workers, model, threshold, auto-merge. |
+| `NAOKI_GITHUB_PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
+
+`DOCKER_HOST` is read by the Docker SDK when using `NAOKI_CONTAINER_RUNTIME=docker` (optional; Docker Desktop usually needs no override).
+
+## Project secrets
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `NAOKI_PROJECT_SECRETS_KEY` | empty | Symmetric key for `project_secrets` vault. Empty disables secrets CRUD and smoke for declarations with `RUNTIME.SECRETS`. |
+| `NAOKI_PROJECT_SECRETS_KEY_ID` | `v1` | Ciphertext key version for rotation. |
+
+## OCI / image build
+
+Local registry: `docker compose up -d compose-registry` at repo root.
+
+| Variable | Notes |
+|----------|-------|
+| `NAOKI_OCI_REGISTRY` | Registry host (`host:port`). Dev example: `127.0.0.1:5051`. |
+| `NAOKI_OCI_ADVERTISED_HOST` | Host embedded in `ImageRef` when pull DNS differs from push. |
+| `NAOKI_OCI_REPOSITORY_PREFIX` | Repository name prefix (e.g. `naoki/dev`). |
+| `NAOKI_OCI_REGISTRY_PLAIN_HTTP` | Force HTTP for registry client; auto for localhost. Docker Desktop: add `insecure-registries` for the registry host. |
+| `NAOKI_IMAGE_BUILD_IMPL` | empty = ECS stub; `localregistry` / `docker` = build+push to `NAOKI_OCI_REGISTRY`. |
+
+## Logging
+
+`NAOKI_LOG_SINK`: comma-separated `stdout`, `stderr`, `postgres`/`pg`, `cloudwatch` (stub).
+
+| Variable | Default |
+|----------|---------|
+| `NAOKI_LOGGING_PG_TABLE` | `__logs` |
+| `NAOKI_LOGGING_PG_GROUP`, `NAOKI_LOGGING_PG_STREAM` | optional |
+| `NAOKI_LOGGING_CW_GROUP`, `NAOKI_LOGGING_CW_STREAM` | when sink includes cloudwatch |
+
+## LLM (DeepSeek adapters)
+
+Read by adapters, not `bootstrap/config`. Empty `NAOKI_DEEPSEEK_API_KEY` → mock LLM (warning logged).
+
+| Variable | Default |
+|----------|---------|
+| `NAOKI_DEEPSEEK_BASE_URL` | `https://api.deepseek.com` |
+| `NAOKI_DEEPSEEK_MODEL` | adapter default |
+
+## SMTP
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `SMTP_HOST` | empty | Empty → invites return link in API response, no email worker. |
+| `SMTP_PORT` | `587` | Local Supabase Inbucket: `54325` on `127.0.0.1` (UI `http://127.0.0.1:54325`). |
+| `SMTP_USER`, `SMTP_PASSWORD` | empty | |
+
+## Dev / CI only
+
+| Variable | Notes |
+|----------|-------|
+| `NAOKI_SKIP_REPO_BLOB` | Skip GitHub blob fetch; use virtual NAOKIFILE rows. Not for production. |
+| `NAOKI_SMOKE_DISABLED` | Disable post-build image smoke. |
+| `NAOKI_SMOKE_NETWORK_MODE` | Docker network mode for smoke (`bridge` default). |

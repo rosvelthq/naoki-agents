@@ -32,7 +32,6 @@ type Handler struct {
 	log     output.Logger
 }
 
-// New constructs the handler. All three use cases are required.
 func New(
 	process *processexecution.UseCase,
 	apply *applyexecution.UseCase,

@@ -33,7 +33,7 @@ func laravelStarter() Template {
 		Version:     1,
 		Name:        "Laravel Starter",
 		Description: "PHP web application with Laravel 11, PHP 8.3, MySQL/PostgreSQL, Redis, queues, and mail support.",
-		Stacks: `{"language": {"php": "8.3"}, "framework": {"laravel": "11"}, "services": {"mysql": "8", "postgresql": "16", "redis": "7"}}`,
+		Stacks:      `{"language": {"php": "8.3"}, "framework": {"laravel": "11"}, "services": {"mysql": "8", "postgresql": "16", "redis": "7"}}`,
 		Naokifile: `COMPILER: "1.0"
 TAG: laravel-starter-v1
 IMAGE:

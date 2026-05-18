@@ -5,8 +5,7 @@ import (
 	"naokiagents/service/core/domain/codereview"
 )
 
-// Command carries the job-level inputs for the process step.
-// VCS routing fields are always required; ticket context is optional so that
+// VCS routing fields are always required; ticket context is optional so
 // webhook-triggered reviews can be processed without a backing ticket.
 type Command struct {
 	interfaces.UseCaseBaseCommand
@@ -33,7 +32,6 @@ type ReviewOutput struct {
 	Summary      string               `json:"summary"`
 }
 
-// Result carries the process step's conclusions forward to apply and publish.
 type Result struct {
 	interfaces.UseCaseBaseResult
 

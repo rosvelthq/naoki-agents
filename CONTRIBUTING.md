@@ -31,7 +31,7 @@ go run -C scripts/service/test .         # run all unit tests
 go run -C scripts/service/e2e .          # run integration tests (starts Supabase)
 ```
 
-Each script loads environment from `source/service/presentation/service/.env` automatically. See `[docs/source/service/environments.md](./docs/source/service/environments.md)` for required variables per environment.
+Each script loads environment from `source/service/presentation/service/.env` automatically. See [`docs/source/service/operations/environments.md`](./docs/source/service/operations/environments.md) for required variables per environment.
 
 ### Jobs feature flag (containers)
 

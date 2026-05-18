@@ -36,7 +36,6 @@ type Handler struct {
 	imageBuilds output.RepoImageBuildRepository
 }
 
-// New constructs the handler. All three use cases are required.
 func New(
 	process *processevaluation.UseCase,
 	apply *applyevaluation.UseCase,

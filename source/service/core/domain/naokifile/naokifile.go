@@ -36,9 +36,9 @@ type Naokifile struct {
 // WORKDIR, CMD, ARGS, ENVS, BUILD, VERIFY); any additional keys are a
 // parse error.
 type Image struct {
-	Name    string `json:"name"`
-	Base    string `json:"base"`
-	Workdir string `json:"workdir"`
+	Name    string   `json:"name"`
+	Base    string   `json:"base"`
+	Workdir string   `json:"workdir"`
 	Cmd     []string `json:"cmd,omitempty"`
 	// Args are build-time variables. Visible only to BUILD/VERIFY
 	// interpolation. Hash-included.
@@ -47,8 +47,8 @@ type Image struct {
 	// metadata. Visible to BUILD/VERIFY and (at runtime) to SCRIPTS.
 	// Hash-included.
 	Envs   map[string]string `json:"envs,omitempty"`
-	Build  Build `json:"build"`
-	Verify Verify `json:"verify,omitempty"`
+	Build  Build             `json:"build"`
+	Verify Verify            `json:"verify,omitempty"`
 }
 
 type Build struct {

@@ -58,17 +58,17 @@ func RequireProjectPermission(enforcer output.PermissionEnforcer, resource, acti
 				return
 			}
 
-				if err := enforcer.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
-					if errors.Is(err, output.ErrProjectNotFound) {
-						httputil.WriteError(w, http.StatusNotFound, fmt.Sprintf("project not found: %s", projectID))
-					} else if errors.Is(err, output.ErrForbidden) {
-						httputil.WriteError(w, http.StatusForbidden, "forbidden")
-					} else {
-						log.Printf("permission check error: %v", err)
-						httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
-					}
-					return
+			if err := enforcer.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
+				if errors.Is(err, output.ErrProjectNotFound) {
+					httputil.WriteError(w, http.StatusNotFound, fmt.Sprintf("project not found: %s", projectID))
+				} else if errors.Is(err, output.ErrForbidden) {
+					httputil.WriteError(w, http.StatusForbidden, "forbidden")
+				} else {
+					log.Printf("permission check error: %v", err)
+					httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
 				}
+				return
+			}
 
 			next(w, r)
 		}

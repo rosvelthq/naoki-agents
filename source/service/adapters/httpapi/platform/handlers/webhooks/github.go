@@ -10,9 +10,9 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
 	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
-	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
 	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
+	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
+	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
 	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
 	"naokiagents/service/core/domain/vcs"
 )

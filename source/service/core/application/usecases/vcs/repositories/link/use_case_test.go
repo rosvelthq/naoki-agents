@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"naokiagents/service/core/application/usecases/vcs/repositories/link"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/application/usecases/vcs/repositories/link"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
 )

@@ -15,15 +15,15 @@ import (
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	"naokiagents/service/core/application/usecases/testutil"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
 	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
-	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
-	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
@@ -383,8 +383,8 @@ func (fakeOrgRepo) GetByID(context.Context, string) (*organization.Organization,
 	return nil, nil
 }
 func (fakeOrgRepo) Update(context.Context, organization.Organization) error { return nil }
-func (fakeOrgRepo) Delete(context.Context, string) error                     { return nil }
-func (fakeOrgRepo) HasActiveProjects(context.Context, string) (bool, error)  { return false, nil }
+func (fakeOrgRepo) Delete(context.Context, string) error                    { return nil }
+func (fakeOrgRepo) HasActiveProjects(context.Context, string) (bool, error) { return false, nil }
 func (fakeOrgRepo) ListMembers(context.Context, string) ([]organization.Member, error) {
 	return nil, nil
 }

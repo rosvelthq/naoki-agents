@@ -1,0 +1,280 @@
+package wire
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+
+	"naokiagents/service/adapters/authprovider/supabase"
+	"naokiagents/service/adapters/emailsender/smtp"
+	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
+	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
+	"naokiagents/service/adapters/permissionenforcer"
+	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
+	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
+	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
+	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
+	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
+	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
+	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
+	projectmemberrepo "naokiagents/service/adapters/repositories/projectmemberrepository/postgresql"
+	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
+	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
+	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
+	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
+	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
+	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
+	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
+	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
+	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
+	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
+	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
+	pgtx "naokiagents/service/adapters/txmanager/postgresql"
+	ghvcs "naokiagents/service/adapters/vcsprovider/github"
+	orchestrationsvc "naokiagents/service/core/application/services/orchestration"
+	declaredreqs "naokiagents/service/core/application/services/projects"
+	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
+	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	createorganization "naokiagents/service/core/application/usecases/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/get"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
+	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
+	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
+	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
+	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/update"
+	createproject "naokiagents/service/core/application/usecases/projects/create"
+	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
+	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
+	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
+	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
+	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
+	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
+	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
+	getproject "naokiagents/service/core/application/usecases/projects/get"
+	listprojects "naokiagents/service/core/application/usecases/projects/list"
+	addprojectmember "naokiagents/service/core/application/usecases/projects/members/add"
+	listprojectmembers "naokiagents/service/core/application/usecases/projects/members/list"
+	removeprojectmember "naokiagents/service/core/application/usecases/projects/members/remove"
+	updateprojectmember "naokiagents/service/core/application/usecases/projects/members/update"
+	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
+	secretsdelete "naokiagents/service/core/application/usecases/projects/secrets/delete"
+	secretslist "naokiagents/service/core/application/usecases/projects/secrets/list"
+	secretsupsert "naokiagents/service/core/application/usecases/projects/secrets/upsert"
+	createticket "naokiagents/service/core/application/usecases/tickets/create"
+	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
+	getticket "naokiagents/service/core/application/usecases/tickets/get"
+	addlabel "naokiagents/service/core/application/usecases/tickets/labels/add"
+	listlabels "naokiagents/service/core/application/usecases/tickets/labels/list"
+	removelabel "naokiagents/service/core/application/usecases/tickets/labels/remove"
+	listtickets "naokiagents/service/core/application/usecases/tickets/list"
+	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
+	listmessages "naokiagents/service/core/application/usecases/tickets/messages/list"
+	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
+	listrelations "naokiagents/service/core/application/usecases/tickets/relations/list"
+	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
+	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
+	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
+	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
+	updateticket "naokiagents/service/core/application/usecases/tickets/update"
+	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/postgresql"
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
+	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
+	"naokiagents/service/presentation/service/internal/bootstrap/logging"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) {
+	if cfg.Application.PublishableKey == "" {
+		return nil, fmt.Errorf("SUPABASE_PUBLISHABLE_KEY is required")
+	}
+
+	// ── Database ─────────────────────────────────────────────────
+	db, err := sql.Open("pgx", cfg.Application.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("ping database: %w", err)
+	}
+	d.DB = db
+
+	logger := logging.BuildLogger(cfg, db)
+
+	rt, err := buildContainerRuntime(cfg.Runtime.ContainerMode)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	d.Infra.ContainerRuntime = rt
+
+	// ── Auth provider ────────────────────────────────────────────
+	auth, err := supabase.New(supabase.Config{BaseURL: cfg.Application.SupabaseURL, APIKey: cfg.Application.PublishableKey})
+	if err != nil {
+		return nil, fmt.Errorf("init auth provider: %w", err)
+	}
+	d.Infra.AuthProvider = auth
+
+	pg := postgresql.New(db)
+	txMgr := pgtx.NewTxManager(pg)
+
+	// ── Repositories ─────────────────────────────────────────────
+	r := &d.Repos
+	r.Account = acctrepo.NewRepository(pg)
+	r.Organization = orgrepo.NewRepository(pg)
+	r.OrgRole = orgrolerepo.NewRepository(pg)
+	r.ProjectMember = projectmemberrepo.NewRepository(pg)
+	r.ProjectRole = prjrolerepo.NewRepository(pg)
+	r.InviteToken = inviterepo.NewRepository(pg)
+	r.Project = projectrepo.NewRepository(pg)
+	r.TicketTracker = trackerrepo.NewRepository(pg)
+	r.Ticket = ticketrepo.NewRepository(pg)
+	r.VCSInstallation = installrepo.NewRepository(pg)
+	r.VCSUserIdentity = identityrepo.NewRepository(pg)
+	r.VCSRepository = reporepo.NewRepository(pg)
+	r.VCSRepoLink = linkrepo.NewRepository(pg)
+	r.RepoImageBuild = repoimgrepo.NewRepository(pg)
+	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
+	r.TicketEvent = tkteventrepo.NewRepository(pg)
+	r.ProjectEnv = projectenvrepo.NewRepository(pg)
+	r.Template = templaterepo.NewRepository(pg)
+
+	if cfg.Secrets.ProjectKey != "" {
+		v, err := projectsecretvault.New(pg, cfg.Secrets.ProjectKey, cfg.Secrets.ProjectKeyID)
+		if err != nil {
+			return nil, fmt.Errorf("init project secret vault: %w", err)
+		}
+		r.ProjectSecretVault = v
+	}
+
+	parser := yamlparser.New()
+	imgBuilder, err := buildImageBuilder(cfg.Runtime.OCI.ImageBuildImpl, cfg.Runtime.OCI.Registry, cfg.Runtime.OCI.AdvertisedRegistry, cfg.Runtime.OCI.RepositoryPrefix)
+	if err != nil {
+		return nil, err
+	}
+
+	jobQueueAll := jobqueuepg.NewRepository(pg)
+	enqueueNaokifileEval := orchestrationsvc.NewService(jobQueueAll)
+
+	// ── VCS provider (app-level) ─────────────────────────────────
+	var vcsAppClient output.VCSAppClient
+	if cfg.GitHub.App.AppID != 0 && cfg.GitHub.App.PrivateKeyPath != "" {
+		keyPEM, err := os.ReadFile(cfg.GitHub.App.PrivateKeyPath)
+		if err != nil {
+			return nil, fmt.Errorf("read GitHub private key: %w", err)
+		}
+		reg, err := ghvcs.NewRegistry(ghvcs.Config{
+			AppID:         cfg.GitHub.App.AppID,
+			PrivateKeyPEM: keyPEM,
+			WebhookSecret: cfg.GitHub.App.WebhookSecret,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init GitHub VCS registry: %w", err)
+		}
+		d.Infra.VCSRegistry = reg
+		vcsAppClient = reg
+	}
+
+	// ── Identity use cases ───────────────────────────────────────
+	d.UseCases.RegisterAccount = registeraccount.NewUseCase(auth, txMgr, r.Account, r.Organization)
+	d.UseCases.LoginAccount = loginaccount.NewUseCase(auth, txMgr, r.Account, r.Organization)
+	d.UseCases.SendOTP = sendotp.NewUseCase(auth)
+	d.UseCases.VerifyOTP = verifyotp.NewUseCase(auth, txMgr, r.Account, r.Organization)
+	d.UseCases.ListMyOrganizations = listorganizations.NewUseCase(r.Organization)
+
+	// ── Organization use cases ───────────────────────────────────
+	d.UseCases.CreateOrganization = createorganization.NewUseCase(r.Organization, txMgr)
+	d.UseCases.GetOrganization = getorganization.NewUseCase(r.Organization)
+	d.UseCases.UpdateOrganization = updateorganization.NewUseCase(r.Organization)
+	d.UseCases.DeleteOrganization = deleteorganization.NewUseCase(r.Organization)
+
+	var emailSender output.EmailSender
+	if cfg.SMTP.Host != "" {
+		emailSender = smtp.NewSender(smtp.Config{
+			Host: cfg.SMTP.Host, Port: cfg.SMTP.Port,
+			User: cfg.SMTP.User, Pass: cfg.SMTP.Pass,
+		})
+	}
+
+	d.UseCases.ListOrgMembers = listorgmembers.NewUseCase(r.Organization)
+	var inviteQueue output.JobQueue
+	if emailSender != nil {
+		inviteQueue = jobQueueAll
+	}
+	d.UseCases.InviteOrgMember = inviteorgmember.NewUseCase(r.Organization, r.OrgRole, r.InviteToken, inviteQueue, txMgr, cfg.Application.OrganizationInvitationCallback)
+	d.UseCases.AcceptOrgInvite = acceptinvite.NewUseCase(r.Organization, r.InviteToken, txMgr)
+	d.UseCases.UpdateOrgMember = updateorgmember.NewUseCase(r.Organization)
+	d.UseCases.RemoveOrgMember = removeorgmember.NewUseCase(r.Organization, r.ProjectMember, txMgr)
+	d.UseCases.ListOrgRoles = listorgroles.NewUseCase(r.OrgRole)
+
+	// ── Project member use cases ─────────────────────────────────
+	d.UseCases.ListProjectMembers = listprojectmembers.NewUseCase(r.ProjectMember)
+	d.UseCases.AddProjectMember = addprojectmember.NewUseCase(r.ProjectMember, r.ProjectRole, r.Organization, r.Project)
+	d.UseCases.UpdateProjectMember = updateprojectmember.NewUseCase(r.ProjectMember, r.ProjectRole)
+	d.UseCases.RemoveProjectMember = removeprojectmember.NewUseCase(r.ProjectMember)
+	d.UseCases.ListProjectRoles = listprojectroles.NewUseCase(r.ProjectRole)
+
+	// ── Permission enforcer ──────────────────────────────────────
+	d.Infra.PermissionEnforcer = permissionenforcer.New(r.Organization, r.OrgRole, r.Project, r.ProjectMember, r.ProjectRole)
+
+	// ── Project use cases ────────────────────────────────────────
+	d.UseCases.CreateProject = createproject.NewUseCase(r.Project, r.TicketTracker)
+	d.UseCases.ListProjects = listprojects.NewUseCase(r.Project)
+	d.UseCases.GetProject = getproject.NewUseCase(r.Project)
+	d.UseCases.DeleteProject = deleteproject.NewUseCase(r.Project)
+	d.UseCases.AddProjectDirectives = adddirectives.NewUseCase(r.Project)
+	d.UseCases.ListProjectDirectives = listdirectives.NewUseCase(r.Project)
+	d.UseCases.RemoveProjectDirective = removedirectives.NewUseCase(r.Project)
+
+	d.UseCases.ListProjectEnvs = envslist.NewUseCase(r.Project, r.ProjectEnv)
+	d.UseCases.UpsertProjectEnv = envsupsert.NewUseCase(r.Project, r.ProjectEnv)
+	d.UseCases.DeleteProjectEnv = envsdelete.NewUseCase(r.Project, r.ProjectEnv)
+	if r.ProjectSecretVault != nil {
+		d.UseCases.ListProjectSecrets = secretslist.NewUseCase(r.Project, r.ProjectSecretVault)
+		d.UseCases.UpsertProjectSecret = secretsupsert.NewUseCase(r.Project, r.ProjectSecretVault)
+		d.UseCases.DeleteProjectSecret = secretsdelete.NewUseCase(r.Project, r.ProjectSecretVault)
+		d.Services.DeclaredRequirements = declaredreqs.NewService(r.Project, r.VCSRepoLink, r.Naokifile, parser, r.ProjectEnv, r.ProjectSecretVault)
+	}
+
+	// ── Tracker & ticket use cases ───────────────────────────────
+	d.UseCases.ListTicketTrackers = listtrackers.NewUseCase(r.Project, r.TicketTracker)
+	d.UseCases.GetTicketTracker = gettracker.NewUseCase(r.TicketTracker)
+	d.UseCases.DeleteTicketTracker = deletetracker.NewUseCase(r.TicketTracker)
+
+	d.UseCases.CreateTicket = createticket.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.GetTicket = getticket.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.ListTickets = listtickets.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.UpdateTicket = updateticket.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.DeleteTicket = deleteticket.NewUseCase(r.TicketTracker, r.Ticket)
+
+	d.UseCases.AddTicketLabel = addlabel.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.RemoveTicketLabel = removelabel.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.ListTicketLabels = listlabels.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.AddTicketRelation = addrelation.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.RemoveTicketRelation = removerelation.NewUseCase(r.Ticket)
+	d.UseCases.ListTicketRelations = listrelations.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.CreateTicketThread = createthread.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.ListTicketThreads = listthreads.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.CreateTicketMessage = createmessage.NewUseCase(r.Ticket)
+	d.UseCases.ListTicketMessages = listmessages.NewUseCase(r.Ticket)
+
+	return &state{
+		logger:               logger,
+		txMgr:                txMgr,
+		jobQueueAll:          jobQueueAll,
+		parser:               parser,
+		imgBuilder:           imgBuilder,
+		enqueueNaokifileEval: enqueueNaokifileEval,
+		emailSender:          emailSender,
+		vcsAppClient:         vcsAppClient,
+	}, nil
+}

@@ -32,8 +32,7 @@ type Runtime struct {
 
 var _ output.ContainerRuntime = (*Runtime)(nil)
 
-// New constructs a Runtime by dialing the Docker daemon. Returns
-// [output.ErrRuntimeUnavailable] (wrapped) when the daemon is unreachable.
+// New returns [output.ErrRuntimeUnavailable] (wrapped) when the daemon is unreachable.
 func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	cfg = cfg.withDefaults()
 	cli, err := dial(ctx, cfg)

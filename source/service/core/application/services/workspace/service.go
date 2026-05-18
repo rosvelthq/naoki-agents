@@ -41,7 +41,6 @@ type service struct {
 
 var _ Service = (*service)(nil)
 
-// NewService constructs the workspace service.
 func NewService(
 	repos output.VCSRepositoryRepository,
 	blobs output.NaokifileBlobReader,

@@ -23,10 +23,10 @@ var jsonUnmarshal = json.Unmarshal
 var _ output.JobQueue = (*Queue)(nil)
 
 type Queue struct {
-	mu      sync.Mutex
-	seq     int
-	jobs    map[string]*job.Job
-	logs    map[string]*job.JobLog // keyed by log ID
+	mu   sync.Mutex
+	seq  int
+	jobs map[string]*job.Job
+	logs map[string]*job.JobLog // keyed by log ID
 	// now is overridable so tests can pin time without touching the clock.
 	Now func() time.Time
 }
@@ -123,7 +123,6 @@ func (q *Queue) Claim(ctx context.Context, workerID string, kinds []job.Kind) (j
 	}
 	pick.Status = job.StatusRunning
 
-	// Insert RUNNING log.
 	q.seq++
 	logEntry := &job.JobLog{
 		ID:        "log-" + strconv.Itoa(q.seq),
@@ -152,7 +151,6 @@ func (q *Queue) Complete(ctx context.Context, jobID string, logStatus job.LogSta
 	if len(result) > 0 {
 		j.Result = result
 	}
-	// Update the RUNNING log row.
 	for _, l := range q.logs {
 		if l.JobID == jobID && l.Status == job.LogStatusRunning {
 			l.Status = logStatus
@@ -182,7 +180,6 @@ func (q *Queue) Fail(ctx context.Context, jobID string, crashErr string, claimab
 		j.Status = job.StatusQueued
 		j.ClaimableAt = claimableAt
 	}
-	// Update the RUNNING log row to FAILED.
 	for _, l := range q.logs {
 		if l.JobID == jobID && l.Status == job.LogStatusRunning {
 			l.Status = job.LogStatusFailed
@@ -207,7 +204,6 @@ func (q *Queue) Snooze(ctx context.Context, jobID string, reason string, claimab
 	}
 	j.Status = job.StatusQueued
 	j.ClaimableAt = claimableAt
-	// Update the RUNNING log row to SNOOZED.
 	for _, l := range q.logs {
 		if l.JobID == jobID && l.Status == job.LogStatusRunning {
 			l.Status = job.LogStatusSnoozed
@@ -231,7 +227,6 @@ func (q *Queue) Cancel(ctx context.Context, jobID string) error {
 		return nil
 	}
 	j.Status = job.StatusFinished
-	// Update the RUNNING log row to CANCELLED.
 	for _, l := range q.logs {
 		if l.JobID == jobID && l.Status == job.LogStatusRunning {
 			l.Status = job.LogStatusCancelled
@@ -277,8 +272,6 @@ func (q *Queue) ListByTicketID(_ context.Context, ticketID string) ([]job.Job, e
 	return out, nil
 }
 
-// payloadMentionsTicket parses payload.tickets as []string and reports
-// whether ticketID is present.
 func payloadMentionsTicket(payload []byte, ticketID string) bool {
 	var p struct {
 		Tickets []string `json:"tickets"`

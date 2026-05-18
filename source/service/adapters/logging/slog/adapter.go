@@ -17,8 +17,7 @@ type Adapter struct {
 
 var _ output.Logger = (*Adapter)(nil)
 
-// New returns a logger that writes domain logs through slog.
-// If log is nil, [Adapter.Log] is a no-op.
+// New writes domain logs through slog. If log is nil, [Adapter.Log] is a no-op.
 func New(log *slog.Logger) *Adapter {
 	return &Adapter{log: log}
 }

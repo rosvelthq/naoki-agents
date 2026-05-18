@@ -10,7 +10,6 @@ import (
 func (r *Repository) Cancel(ctx context.Context, jobID string) error {
 	conn := r.pg.Conn(ctx)
 
-	// Step 1: UPDATE orc_jobs → FINISHED.
 	const jobSQL = `
 		UPDATE orc_jobs
 		SET status     = 'FINISHED',

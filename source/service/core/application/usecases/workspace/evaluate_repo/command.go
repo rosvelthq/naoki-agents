@@ -12,7 +12,6 @@ import (
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	// RepoID is the [vcs.Repository.ID] of the target repository.
 	RepoID string
 
 	// Log is optional correlation logger (e.g. job_id + repository_id). Nil
@@ -20,9 +19,8 @@ type Command struct {
 	Log output.Logger
 }
 
-// Response carries the result of resolving the NAOKIFILE and building (or
-// reusing) its image. The runtime side — actually launching a job in the
-// resolved image — is a downstream ticket; this step stops at the digest.
+// Response stops at the image digest. Launching a job in the resolved
+// image is a downstream ticket.
 type Response struct {
 	interfaces.UseCaseBaseResult
 

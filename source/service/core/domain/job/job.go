@@ -25,12 +25,12 @@ const DefaultMaxAttempts = 3
 // defines its schema, so the port stays generic across every job kind
 // listed in flows.en.md.
 type Job struct {
-	ID      string
+	ID          string
 	Idempotency string
-	Kind    Kind
-	Status  Status
-	Payload []byte
-	Result  []byte
+	Kind        Kind
+	Status      Status
+	Payload     []byte
+	Result      []byte
 	// Priority orders claim candidates (higher = sooner). Default 0.
 	Priority int
 	// LockKey is the mutual-exclusion key the queue honors when claiming

@@ -1,3 +1,0 @@
-package compactation
-
-// TODO: implement

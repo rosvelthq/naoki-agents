@@ -11,13 +11,10 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command carries the digested inputs for [UseCase.Execute]. The Result
-// is passed alongside the JobID because the worker already has both in
-// hand.
+// Command passes the worker's Result through. JobID is embedded in the
+// published comment as an idempotency marker.
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	// JobID is the originating EVALUATION job UUID; embedded in the
-	// published comment as an idempotency marker.
 	JobID  string
 	Result processevaluation.Result
 }
@@ -36,8 +33,6 @@ type UseCase struct {
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase returns a fresh UseCase. The ticket repository must be
-// non-nil; the worker wiring ensures it.
 func NewUseCase(tickets output.TicketRepository) *UseCase {
 	return &UseCase{tickets: tickets}
 }

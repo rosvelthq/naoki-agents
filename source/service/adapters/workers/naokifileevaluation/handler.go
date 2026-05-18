@@ -25,11 +25,11 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/workers"
-	"naokiagents/service/core/application/tracing"
 	"naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/application/services/workspace"
-	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
+	"naokiagents/service/core/application/tracing"
 	"naokiagents/service/core/application/usecases/workspace/evaluate_repo"
+	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
 	"naokiagents/service/core/application/usecases/workspace/propose_naokifile"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
@@ -199,10 +199,8 @@ func msSince(start time.Time) int64 {
 
 var _ workers.Handler = (*Handler)(nil)
 
-// Kind reports the queue kind this handler serves.
 func (Handler) Kind() job.Kind { return job.KindNaokifileEvaluation }
 
-// Handle drives the pipeline.
 func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
 	var p orchestration.Payload
 	if err := json.Unmarshal(j.Payload, &p); err != nil {

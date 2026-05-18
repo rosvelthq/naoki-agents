@@ -11,11 +11,11 @@ import (
 
 	authhandler "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
 	loginaccount "naokiagents/service/core/application/usecases/identity/login"
 	registeraccount "naokiagents/service/core/application/usecases/identity/register"
 	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
 	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
@@ -93,15 +93,17 @@ func (fakeOrgRepo) GetByID(_ context.Context, _ string) (*organization.Organizat
 	return &organization.Organization{ID: "org-1", Name: "Personal"}, nil
 }
 func (fakeOrgRepo) Update(_ context.Context, _ organization.Organization) error { return nil }
-func (fakeOrgRepo) Delete(_ context.Context, _ string) error { return nil }
+func (fakeOrgRepo) Delete(_ context.Context, _ string) error                    { return nil }
 func (fakeOrgRepo) HasActiveProjects(_ context.Context, _ string) (bool, error) { return false, nil }
-func (fakeOrgRepo) ListMembers(_ context.Context, _ string) ([]organization.Member, error) { return nil, nil }
+func (fakeOrgRepo) ListMembers(_ context.Context, _ string) ([]organization.Member, error) {
+	return nil, nil
+}
 func (fakeOrgRepo) GetMember(_ context.Context, _, _ string) (*organization.Member, error) {
 	return &organization.Member{IsOrganizationOwner: true}, nil
 }
 func (fakeOrgRepo) UpdateMember(_ context.Context, _ organization.Member) error { return nil }
-func (fakeOrgRepo) RemoveMember(_ context.Context, _, _ string) error { return nil }
-func (fakeOrgRepo) CountOwners(_ context.Context, _ string) (int, error) { return 1, nil }
+func (fakeOrgRepo) RemoveMember(_ context.Context, _, _ string) error           { return nil }
+func (fakeOrgRepo) CountOwners(_ context.Context, _ string) (int, error)        { return 1, nil }
 
 func testSession() *domainauth.Session {
 	return &domainauth.Session{

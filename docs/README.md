@@ -3,7 +3,8 @@
 | Area | Location |
 |------|----------|
 | Contributing (branches, commits, PRs) | [`contributing/`](./contributing/README.md) |
-| Architecture & domain model | [`source/service/architecture.md`](./source/service/architecture.md), [`source/service/domain.md`](./source/service/domain.md) |
+| Service overview | [`source/service/README.md`](./source/service/README.md) |
+| Architecture & domain | [`source/service/architecture/`](./source/service/architecture/README.md), [`source/service/domain/`](./source/service/domain/README.md) |
 | HTTP API reference | [`source/service/api.md`](./source/service/api.md) |
-| Dev / staging / prod environments | [`source/service/environments.md`](./source/service/environments.md) |
+| Dev / staging / prod | [`source/service/operations/environments.md`](./source/service/operations/environments.md) |
 | E2E tests & route coverage | [`source/service/presentation/service/`](./source/service/presentation/service/README.md) |

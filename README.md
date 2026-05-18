@@ -157,7 +157,7 @@ All helper scripts are Go programs under `scripts/`. Run them with `go run -C sc
 | `scripts/service/dotenv` | Print `.env` as `export` lines or JSON |
 | `scripts/check-secrets` | Scan the Git index for leaked secrets (runs as pre-commit hook) |
 
-`.env` lives at `source/service/presentation/service/.env`. See [environments](./docs/source/service/environments.md) for per-environment variables.
+`.env` lives at `source/service/presentation/service/.env`. See [environments](./docs/source/service/operations/environments.md) for per-environment variables.
 
 ## Project Status
 

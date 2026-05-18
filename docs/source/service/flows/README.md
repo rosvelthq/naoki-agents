@@ -1,12 +1,225 @@
-# End-to-end flows
+# Naoki service — flow documentation
 
-Each document here traces one flow from its outside trigger (an HTTP request, a webhook, a scheduled worker) through use cases, ports, and adapters, all the way to persisted state and outbound effects.
+This tree explains **what the API and background workers actually do**, step by step, aligned with the Go code. It is for anyone tracing behavior—onboarding, debugging, or reviewing a change—not for a route list alone.
 
-Start with **ticket-evaluation** — it touches every layer and is the flow the whole service is currently built around.
+## How it is organized
 
-| Flow | Trigger | Read this if… |
-|---|---|---|
-| [ticket-evaluation.md](./ticket-evaluation.md) | `POST /v1/tickets/{id}/transition` to `TODO` | you want the single end-to-end example. |
-| [job-queue.md](./job-queue.md) | Worker pool polling | you need to understand retries, lock keys, or idempotency. |
-| [github-integration.md](./github-integration.md) | `POST /v1/integrations/github/install/start`, webhooks, user OAuth | you are wiring a new repo or debugging a webhook. |
-| [naokifile-evaluation.md](./naokifile-evaluation.md) | `NAOKIFILE_EVALUATION` job | you are debugging image builds for a linked repo or the agentic NAOKIFILE drafter. |
+**One real entry point → one markdown file.** Each doc follows the request (or job) from the wire through middleware, handlers, use cases, adapters, and side effects (database rows, queued jobs, external calls). File names describe the action (`create-project.md`, `run-ticket-evaluation.md`), not the HTTP path.
+
+| What | Count | Where |
+|------|-------|--------|
+| HTTP routes | **71** | `flows/{module}/` |
+| Jobs and background workers | **8** | `flows/jobs/` |
+| **Total** | **79** | |
+
+Extra reference (not in the 79): [request-context.md](auth/request-context.md) (how auth and org headers work on protected routes).
+
+## Where to start
+
+1. **[health-check.md](runtime/health-check.md)** — public route, no auth, no use case; good template for “how a flow doc reads.”
+2. **[request-context.md](auth/request-context.md)** — Bearer token and `X-Organization-Id` on protected `/v1/*` traffic.
+3. **[transition-ticket-status.md](tickets/transition-ticket-status.md)** → **[run-ticket-evaluation.md](jobs/run-ticket-evaluation.md)** — moving a ticket to TODO and kicking off the agent pipeline.
+
+### Flagship background pipeline
+
+When a ticket is ready for Naoki to work on it, work moves through queued jobs (each has its own doc under `jobs/`):
+
+```text
+transition (HTTP) → TICKETS_EVALUATION → DECOMPOSITION (if complex)
+                                    → TICKETS_EXECUTION → CODE_REVIEW
+```
+
+Repos need a built image first: **NAOKIFILE_EVALUATION** runs after link/create repo or a default-branch push (webhook). **SEND_EMAIL** delivers invite mail; the push worker and evaluation reaper are long-running goroutines documented separately.
+
+## Product map (modules)
+
+Short guide to what each folder covers. Tables below link every route and job to its flow file.
+
+| Module | Role |
+|--------|------|
+| **runtime** | Liveness probe for orchestrators. |
+| **auth** | Signup, login, refresh, OTP, logout; list orgs for the signed-in user. |
+| **organizations** | Tenant CRUD, members, invites, org roles. |
+| **roles** | Project role definitions (read-only catalog). |
+| **projects** | Project lifecycle, members, directives, env vars and secrets, declared runtime requirements. |
+| **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
+| **tickets** | Trackers, tickets, status transitions, labels, relations, discussion threads. |
+| **orchestrator** | List jobs for a ticket (observability). |
+| **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, push queue, container reaper. |
+
+**Code anchors:** routes are registered in `source/service/adapters/httpapi/platform/routes.go`; OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
+
+---
+
+## HTTP routes — 71
+
+### runtime — health (1)
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 1 | GET | `/healthz` | [health-check](runtime/health-check.md) |
+
+### auth — identity (7)
+
+Sign up, sign in (password or OTP), refresh tokens, logout, and list organizations for the current account.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 2 | POST | `/v1/auth/signup` | [register-account](auth/register-account.md) |
+| 3 | POST | `/v1/auth/login` | [login-account](auth/login-account.md) |
+| 4 | POST | `/v1/auth/refresh` | [refresh-session](auth/refresh-session.md) |
+| 5 | POST | `/v1/auth/otp` | [send-otp](auth/send-otp.md) |
+| 6 | POST | `/v1/auth/otp/verify` | [verify-otp](auth/verify-otp.md) |
+| 7 | POST | `/v1/auth/logout` | [logout-session](auth/logout-session.md) |
+| 8 | GET | `/v1/me/organizations` | [list-my-organizations](auth/list-my-organizations.md) |
+
+### organizations — tenant and membership (10)
+
+Create and manage the organization, members, invites, and org-level role names.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 9 | POST | `/v1/organizations` | [create-organization](organizations/create-organization.md) |
+| 10 | GET | `/v1/organizations` | [get-current-organization](organizations/get-current-organization.md) |
+| 11 | PATCH | `/v1/organizations` | [update-organization](organizations/update-organization.md) |
+| 12 | DELETE | `/v1/organizations` | [delete-organization](organizations/delete-organization.md) |
+| 13 | GET | `/v1/organizations/roles` | [list-organization-roles](organizations/list-organization-roles.md) |
+| 14 | GET | `/v1/organizations/members` | [list-organization-members](organizations/list-organization-members.md) |
+| 15 | POST | `/v1/organizations/members/invite` | [invite-organization-member](organizations/invite-organization-member.md) |
+| 16 | PATCH | `/v1/organizations/members/{accountId}` | [update-organization-member](organizations/update-organization-member.md) |
+| 17 | DELETE | `/v1/organizations/members/{accountId}` | [remove-organization-member](organizations/remove-organization-member.md) |
+| 18 | POST | `/v1/invites/{token}/accept` | [accept-organization-invite](organizations/accept-organization-invite.md) |
+
+### roles — project RBAC catalog (1)
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 19 | GET | `/v1/projects/roles` | [list-project-roles](roles/list-project-roles.md) |
+
+### vcs — GitHub (14)
+
+One product domain (shared `vcs_*` tables and `usecases/vcs/`). Three doc folders by API surface.
+
+#### repositories — templates and new repos (4)
+
+Browse starter templates and enqueue repository creation from a template.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 20 | GET | `/v1/templates` | [list-templates](vcs/repositories/list-templates.md) |
+| 21 | GET | `/v1/templates/{packageId}` | [get-template-package](vcs/repositories/get-template-package.md) |
+| 22 | GET | `/v1/templates/{packageId}/versions` | [list-template-versions](vcs/repositories/list-template-versions.md) |
+| 23 | POST | `/v1/projects/{projectId}/repositories/initialize` | [create-repository-from-template](vcs/repositories/create-repository-from-template.md) |
+
+#### integrations — install, OAuth, links (9)
+
+Install the GitHub App, complete user OAuth, list installations and repositories, and attach a repo to a project.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 24 | POST | `/v1/integrations/github/install/start` | [start-github-app-install](vcs/integrations/start-github-app-install.md) |
+| 25 | GET | `/v1/integrations/github/install/callback` | [complete-github-app-install](vcs/integrations/complete-github-app-install.md) |
+| 26 | POST | `/v1/integrations/github/oauth/complete` | [complete-github-user-oauth](vcs/integrations/complete-github-user-oauth.md) |
+| 27 | GET | `/v1/integrations/github/oauth/callback` | [redirect-github-oauth-callback](vcs/integrations/redirect-github-oauth-callback.md) |
+| 28 | POST | `/v1/integrations/github/oauth/start` | [start-github-user-oauth](vcs/integrations/start-github-user-oauth.md) |
+| 29 | GET | `/v1/integrations/github/user/installations` | [list-github-user-installations](vcs/integrations/list-github-user-installations.md) |
+| 30 | GET | `/v1/integrations/github/user/installations/{installationId}/repositories` | [list-installation-repositories](vcs/integrations/list-installation-repositories.md) |
+| 31 | POST | `/v1/projects/{projectId}/repository-links` | [link-repository-to-project](vcs/integrations/link-repository-to-project.md) |
+| 32 | GET | `/v1/projects/{projectId}/repository-links` | [list-project-repository-links](vcs/integrations/list-project-repository-links.md) |
+
+#### webhooks — GitHub → Naoki (1)
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 33 | POST | `/v1/webhooks/github` | [receive-github-webhook](vcs/webhooks/receive-github-webhook.md) |
+
+### projects — workspace configuration (18)
+
+Projects, membership, agent directives, non-secret env vars, secret names/values, and declared runtime requirements for eval/execution images.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 34 | POST | `/v1/projects` | [create-project](projects/create-project.md) |
+| 35 | GET | `/v1/projects` | [list-projects](projects/list-projects.md) |
+| 36 | GET | `/v1/projects/{projectId}` | [get-project](projects/get-project.md) |
+| 37 | DELETE | `/v1/projects/{projectId}` | [delete-project](projects/delete-project.md) |
+| 38 | GET | `/v1/projects/{projectId}/members` | [list-project-members](projects/list-project-members.md) |
+| 39 | POST | `/v1/projects/{projectId}/members` | [add-project-member](projects/add-project-member.md) |
+| 40 | PATCH | `/v1/projects/{projectId}/members/{accountId}` | [update-project-member](projects/update-project-member.md) |
+| 41 | DELETE | `/v1/projects/{projectId}/members/{accountId}` | [remove-project-member](projects/remove-project-member.md) |
+| 42 | POST | `/v1/projects/{projectId}/directives` | [add-project-directives](projects/add-project-directives.md) |
+| 43 | GET | `/v1/projects/{projectId}/directives` | [list-project-directives](projects/list-project-directives.md) |
+| 44 | DELETE | `/v1/projects/{projectId}/directives/{directiveId}` | [remove-project-directive](projects/remove-project-directive.md) |
+| 45 | GET | `/v1/projects/{projectId}/envs` | [list-project-envs](projects/list-project-envs.md) |
+| 46 | PUT | `/v1/projects/{projectId}/envs/{name}` | [upsert-project-env](projects/upsert-project-env.md) |
+| 47 | DELETE | `/v1/projects/{projectId}/envs/{name}` | [delete-project-env](projects/delete-project-env.md) |
+| 48 | GET | `/v1/projects/{projectId}/secrets` | [list-project-secrets](projects/list-project-secrets.md) |
+| 49 | PUT | `/v1/projects/{projectId}/secrets/{name}` | [upsert-project-secret](projects/upsert-project-secret.md) |
+| 50 | DELETE | `/v1/projects/{projectId}/secrets/{name}` | [delete-project-secret](projects/delete-project-secret.md) |
+| 51 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
+
+### tickets — work items and discussion (19)
+
+Trackers, tickets, workflow transitions (including enqueueing evaluation), labels, relations, and threads.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 52 | GET | `/v1/projects/{projectId}/ticket-trackers` | [list-project-ticket-trackers](tickets/list-project-ticket-trackers.md) |
+| 53 | GET | `/v1/ticket-trackers/{ticketTrackerId}` | [get-ticket-tracker](tickets/get-ticket-tracker.md) |
+| 54 | DELETE | `/v1/ticket-trackers/{ticketTrackerId}` | [delete-ticket-tracker](tickets/delete-ticket-tracker.md) |
+| 55 | POST | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [create-ticket](tickets/create-ticket.md) |
+| 56 | GET | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [list-tickets-by-tracker](tickets/list-tickets-by-tracker.md) |
+| 57 | GET | `/v1/tickets/{ticketId}` | [get-ticket](tickets/get-ticket.md) |
+| 58 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
+| 59 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
+| 60 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
+| 61 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
+| 62 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
+| 63 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
+| 64 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
+| 65 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
+| 66 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
+| 67 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
+| 68 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
+| 69 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
+| 70 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
+
+### orchestrator — job visibility (1)
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 71 | GET | `/v1/jobs` | [list-jobs-by-ticket](orchestrator/list-jobs-by-ticket.md) |
+
+---
+
+## Background entry points — 8
+
+These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines started from `main.go`.
+
+| # | What runs | Flow | Typical trigger |
+|---|-----------|------|-----------------|
+| J1 | `TICKETS_EVALUATION` | [run-ticket-evaluation](jobs/run-ticket-evaluation.md) | Ticket moved to TODO |
+| J2 | `DECOMPOSITION` | [run-ticket-decomposition](jobs/run-ticket-decomposition.md) | Evaluation marks ticket complex |
+| J3 | `TICKETS_EXECUTION` | [run-ticket-execution](jobs/run-ticket-execution.md) | Evaluation approves implementation |
+| J4 | `CODE_REVIEW` | [run-code-review](jobs/run-code-review.md) | Execution opens a PR |
+| J5 | `NAOKIFILE_EVALUATION` | [run-naokifile-evaluation](jobs/run-naokifile-evaluation.md) | Repo linked, created, or default-branch push |
+| J6 | `SEND_EMAIL` | [send-invite-email](jobs/send-invite-email.md) | Organization invite sent |
+| J7 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
+| J8 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
+
+---
+
+## Maintainer checks
+
+Confirm the tree still matches the router (expect **71** HTTP flow files and **8** under `jobs/`):
+
+```bash
+find docs/source/service/flows -name '*.md' \
+  ! -path '*/jobs/*' ! -path '*/_meta/*' ! -name 'request-context.md' \
+  ! -name 'README.md' | wc -l
+
+find docs/source/service/flows/jobs -name '*.md' | wc -l
+
+rg -c 'HandleFunc\("(GET|POST|PATCH|PUT|DELETE)' \
+  source/service/adapters/httpapi/platform/routes.go
+```

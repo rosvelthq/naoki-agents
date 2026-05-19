@@ -19,7 +19,7 @@ import (
 // curatedFiles lists the files the snapshot includes by default. Order
 // matters: the first hits are the most useful signal for the LLM.
 var curatedFiles = []string{
-	"NAOKIFILE",
+	".naoki/NAOKIFILE",
 	"Dockerfile",
 	".env.example",
 	".env.sample",

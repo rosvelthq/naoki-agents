@@ -36,14 +36,15 @@ func TestFromExecutionAttempt(t *testing.T) {
 	bareErr := errors.New("db timeout")
 
 	tests := []struct {
-		name        string
-		att         ticketexecution.Attempt
-		outcomes    []ticketexecution.WorkspaceOutcome
-		purpose     ticket.Purpose
-		applyErr    error
-		pubErr      error
-		wantStatus  job.LogStatus
-		wantNoteKey string
+		name         string
+		att          ticketexecution.Attempt
+		outcomes     []ticketexecution.WorkspaceOutcome
+		purpose      ticket.Purpose
+		finalMessage string
+		applyErr     error
+		pubErr       error
+		wantStatus   job.LogStatus
+		wantNoteKey  string
 	}{
 		{
 			name:       "happy path implementation with diff",
@@ -107,6 +108,14 @@ func TestFromExecutionAttempt(t *testing.T) {
 			wantNoteKey: "attempt",
 		},
 		{
+			name:         "setup failed includes final message",
+			att:          ticketexecution.Attempt{Status: ticketexecution.StatusFailed, StoppedReason: ticketexecution.StoppedReasonSetupFailed},
+			purpose:      ticket.PurposeImplementation,
+			finalMessage: "acme/app: setup exit 1: npm ERR!",
+			wantStatus:   job.LogStatusFailed,
+			wantNoteKey:  "SETUP_FAILED: acme/app: setup exit 1: npm ERR!",
+		},
+		{
 			name:        "apply error takes precedence over gave-up status",
 			att:         gaveUp,
 			purpose:     ticket.PurposeImplementation,
@@ -118,7 +127,7 @@ func TestFromExecutionAttempt(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			status, note := workers.FromExecutionAttempt(tc.att, tc.outcomes, tc.purpose, tc.applyErr, tc.pubErr)
+			status, note := workers.FromExecutionAttempt(tc.att, tc.outcomes, tc.purpose, tc.finalMessage, tc.applyErr, tc.pubErr)
 			if status != tc.wantStatus {
 				t.Errorf("status = %q, want %q (note: %q)", status, tc.wantStatus, note)
 			}

@@ -17,9 +17,8 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// naokifilePath is the well-known location of the committed NAOKIFILE.
-// Anchored at the repo root; subdirectory locations are not supported.
-const naokifilePath = "NAOKIFILE"
+// naokifilePath is the committed NAOKIFILE location in the repository tree.
+const naokifilePath = ".naoki/NAOKIFILE"
 
 type Reader struct {
 	registry output.VCSProviderRegistry

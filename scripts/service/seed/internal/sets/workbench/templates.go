@@ -79,9 +79,6 @@ WORKFLOWS:
       FILESYSTEM_DISK: "${FILESYSTEM_DISK:-local}"
       LOG_CHANNEL: "${LOG_CHANNEL:-stack}"
       LOG_LEVEL: "${LOG_LEVEL:-debug}"
-    SECRETS:
-      GITHUB_TOKEN: secret://naoki/github-token
-      DB_PASSWORD: secret://naoki/db-password
   SCRIPTS:
     SETUP:
       - RUN: composer install --no-interaction --prefer-dist --no-progress --ignore-platform-reqs
@@ -135,10 +132,6 @@ WORKFLOWS:
       NEXTAUTH_URL: "${NEXTAUTH_URL:-http://localhost:3000}"
       NEXTAUTH_SECRET: "${NEXTAUTH_SECRET:-change-me-in-production}"
       LOG_LEVEL: "${LOG_LEVEL:-debug}"
-    SECRETS:
-      GITHUB_TOKEN: secret://naoki/github-token
-      DATABASE_URL: secret://naoki/database-url
-      NEXTAUTH_SECRET: secret://naoki/nextauth-secret
   SCRIPTS:
     SETUP:
       - RUN: npm install
@@ -194,10 +187,6 @@ WORKFLOWS:
       CORS_ORIGIN: "${CORS_ORIGIN:-*}"
       RATE_LIMIT_WINDOW_MS: "${RATE_LIMIT_WINDOW_MS:-900000}"
       RATE_LIMIT_MAX: "${RATE_LIMIT_MAX:-100}"
-    SECRETS:
-      GITHUB_TOKEN: secret://naoki/github-token
-      DATABASE_URL: secret://naoki/database-url
-      JWT_SECRET: secret://naoki/jwt-secret
   SCRIPTS:
     SETUP:
       - RUN: npm install
@@ -253,9 +242,6 @@ WORKFLOWS:
       SPRING_JPA_SHOW_SQL: "${SPRING_JPA_SHOW_SQL:-false}"
       LOGGING_LEVEL_ROOT: "${LOGGING_LEVEL_ROOT:-INFO}"
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info,metrics}"
-    SECRETS:
-      GITHUB_TOKEN: secret://naoki/github-token
-      SPRING_DATASOURCE_PASSWORD: secret://naoki/db-password
   SCRIPTS:
     SETUP:
       - RUN: ./gradlew build -x test
@@ -284,7 +270,13 @@ func ensureTemplates(ctx context.Context, deps *wiring.Deps) error {
 			`INSERT INTO vcs_templates
 				(package_id, version, name, description, stacks, naokifile, installation, published_at, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, now(), now(), now())
-			 ON CONFLICT (package_id, version) DO NOTHING`,
+			 ON CONFLICT (package_id, version) DO UPDATE SET
+				name = EXCLUDED.name,
+				description = EXCLUDED.description,
+				stacks = EXCLUDED.stacks,
+				naokifile = EXCLUDED.naokifile,
+				installation = EXCLUDED.installation,
+				updated_at = now()`,
 			t.PackageID, t.Version, t.Name, t.Description, t.Stacks, t.Naokifile, t.Installation,
 		)
 		if err != nil {

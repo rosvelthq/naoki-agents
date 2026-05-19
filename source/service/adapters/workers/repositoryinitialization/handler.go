@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/workers"
+	orchestration "naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
@@ -67,6 +68,7 @@ type Handler struct {
 	repos            output.VCSRepositoryRepository
 	links            output.VCSRepositoryLinkRepository
 	txMgr            output.TxManager
+	enqueueEval      orchestration.Service
 	cfg              Config
 	log              output.Logger
 }
@@ -83,6 +85,7 @@ func New(
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
+	enqueueEval orchestration.Service,
 	cfg Config,
 	log output.Logger,
 ) *Handler {
@@ -98,6 +101,7 @@ func New(
 		repos:            repos,
 		links:            links,
 		txMgr:            txMgr,
+		enqueueEval:      enqueueEval,
 		cfg:              cfg.withDefaults(),
 		log:              log,
 	}
@@ -359,6 +363,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		CreatedByUserID: p.UserID,
 	}); err != nil {
 		return workers.HandlerResult{}, fmt.Errorf("create link: %w", err)
+	}
+
+	if _, err := h.enqueueEval.EnqueueEvaluation(txCtx, repo.ID, ""); err != nil {
+		return workers.HandlerResult{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

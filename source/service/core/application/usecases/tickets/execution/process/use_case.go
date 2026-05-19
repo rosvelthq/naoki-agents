@@ -636,8 +636,22 @@ func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEn
 	sess := bootOut.Session
 	containerID := sess.ContainerID()
 
+	// Built NAOKIFILE images set WORKDIR under /workspace (e.g. /workspace/repo),
+	// leaving the mount non-empty. git clone refuses a non-empty destination.
+	if res, err := u.runtime.Exec(ctx, containerID,
+		[]string{"/bin/sh", "-c", "rm -rf /workspace/* /workspace/.[!.]* /workspace/..?* 2>/dev/null || true"},
+		"/",
+	); err != nil {
+		_ = sess.Close()
+		return nil, fmt.Errorf("%s: clear workspace mount: %w", repoKey, err)
+	} else if res.ExitCode != 0 {
+		_ = sess.Close()
+		return nil, fmt.Errorf("%s: clear workspace mount exit %d: %s",
+			repoKey, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+
 	cloneRes, err := u.runtime.Exec(ctx, containerID,
-		[]string{"git", "clone", "--depth=1", "--branch", env.branch, cloneURL, "/workspace"},
+		[]string{"git", "clone", "--depth=1", "--branch", env.branch, cloneURL, tools.WorkspacePath},
 		"/")
 	if err != nil {
 		_ = sess.Close()

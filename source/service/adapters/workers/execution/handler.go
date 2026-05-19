@@ -112,6 +112,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		_, pubErr = h.publish.Execute(ctx, publishexecution.Command{JobID: j.ID, Result: result})
 	}
 
-	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, applyErr, pubErr)
+	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)
 	return workers.HandlerResult{Status: status, Note: note}, nil
 }

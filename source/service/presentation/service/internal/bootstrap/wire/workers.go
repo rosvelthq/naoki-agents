@@ -156,6 +156,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				bootUC, shellUC,
 				d.Infra.ContainerRuntime,
 				r.VCSRepository, r.VCSRepoLink, s.txMgr,
+				s.enqueueNaokifileEval,
 				repoinitworker.Config{},
 				logger,
 			)
@@ -226,7 +227,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					d.Infra.ContainerRuntime, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 					r.RepoImageBuild, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop,
 					processexecution.Config{ImageRefHost: imgRefHost, ImageRefRepo: imgRefRepo},
-				)
+				).WithLogger(logger)
 				applyExecUC := applyexecution.NewUseCase(r.Ticket, r.TicketEvent)
 				publishExecUC := publishexecution.NewUseCase(r.Ticket, vcsReg, jobQueue)
 				pool.Register(executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger), cfg.Jobs.Execution.Workers)

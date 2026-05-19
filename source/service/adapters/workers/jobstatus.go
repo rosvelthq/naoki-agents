@@ -2,6 +2,7 @@ package workers
 
 import (
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -21,6 +22,7 @@ func FromExecutionAttempt(
 	att ticketexecution.Attempt,
 	outcomes []ticketexecution.WorkspaceOutcome,
 	purpose ticket.Purpose,
+	finalMessage string,
 	applyErr, pubErr error,
 ) (job.LogStatus, string) {
 	if applyErr != nil {
@@ -46,11 +48,7 @@ func FromExecutionAttempt(
 
 	if att.Status != ticketexecution.StatusSucceeded ||
 		att.StoppedReason != ticketexecution.StoppedReasonDone {
-		reason := string(att.StoppedReason)
-		if att.StoppedReason == "" {
-			reason = string(att.Status)
-		}
-		return job.LogStatusFailed, fmt.Sprintf("attempt %s: %s", reason, att.Status)
+		return job.LogStatusFailed, executionFailedNote(att, finalMessage)
 	}
 
 	// Succeeded+Done: require an artifact unless this is an investigation.
@@ -66,6 +64,28 @@ func FromExecutionAttempt(
 	}
 
 	return job.LogStatusSucceeded, ""
+}
+
+// executionFailedNote surfaces the process step's FinalMessage (setup
+// stderr, gate notes, etc.) in the job log — not just stop reason + status.
+func executionFailedNote(att ticketexecution.Attempt, finalMessage string) string {
+	reason := string(att.StoppedReason)
+	if att.StoppedReason == "" {
+		reason = string(att.Status)
+	}
+	if detail := strings.TrimSpace(finalMessage); detail != "" {
+		return truncateJobNote(fmt.Sprintf("%s: %s", reason, detail))
+	}
+	return fmt.Sprintf("attempt %s: %s", reason, att.Status)
+}
+
+const maxJobNoteLen = 2000
+
+func truncateJobNote(s string) string {
+	if len(s) <= maxJobNoteLen {
+		return s
+	}
+	return s[:maxJobNoteLen] + "…"
 }
 
 // FromEvaluationErrors maps evaluation apply/publish errors onto a job

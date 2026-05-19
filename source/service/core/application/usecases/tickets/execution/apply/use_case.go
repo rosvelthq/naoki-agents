@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
@@ -59,6 +60,9 @@ type Response struct {
 type executionPayload struct {
 	Attempt    ticketexecution.Attempt            `json:"attempt"`
 	Workspaces []ticketexecution.WorkspaceOutcome `json:"workspaces,omitempty"`
+	// FailureMessage is the process-step detail (setup stderr, gate notes).
+	// Omitted on success.
+	FailureMessage string `json:"failure_message,omitempty"`
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -72,8 +76,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	payload, err := json.Marshal(executionPayload{
-		Attempt:    att,
-		Workspaces: cmd.Result.Outcomes,
+		Attempt:        att,
+		Workspaces:     cmd.Result.Outcomes,
+		FailureMessage: strings.TrimSpace(cmd.Result.FinalMessage),
 	})
 	if err != nil {
 		return resp, fmt.Errorf("marshal execution payload: %w", err)

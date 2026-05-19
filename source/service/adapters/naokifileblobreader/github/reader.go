@@ -17,9 +17,10 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// naokifilePath is the well-known location of the committed NAOKIFILE.
-// Anchored at the repo root; subdirectory locations are not supported.
-const naokifilePath = "NAOKIFILE"
+// naokifilePaths lists candidate locations for the committed NAOKIFILE,
+// in priority order. The .naoki/NAOKIFILE location is checked first as
+// the canonical path; the root NAOKIFILE is kept for backwards compatibility.
+var naokifilePaths = []string{".naoki/NAOKIFILE", "NAOKIFILE"}
 
 type Reader struct {
 	registry output.VCSProviderRegistry
@@ -50,14 +51,17 @@ func (r *Reader) Get(ctx context.Context, repo vcs.Repository) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("acquire provider: %w", err)
 	}
-	body, err := provider.GetFileContent(ctx, owner, name, repo.DefaultBranch, naokifilePath)
-	if errors.Is(err, output.ErrFileNotFound) {
-		return nil, output.ErrNaokifileBlobNotFound
+	for _, path := range naokifilePaths {
+		body, err := provider.GetFileContent(ctx, owner, name, repo.DefaultBranch, path)
+		if errors.Is(err, output.ErrFileNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read NAOKIFILE: %w", err)
+		}
+		return body, nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("read NAOKIFILE: %w", err)
-	}
-	return body, nil
+	return nil, output.ErrNaokifileBlobNotFound
 }
 
 func splitFullName(full string) (owner, repo string, err error) {

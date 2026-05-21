@@ -38,6 +38,12 @@ type Client struct {
 
 var _ output.LLMClient = (*Client)(nil)
 
+func (c *Client) SendMessage(ctx context.Context, msgs []output.LLMMessage, tools []output.ToolSchema, opts output.LLMSendOptions) (output.LLMSendResponse, error) {
+	return output.LLMSendResponse{Content: "mock: SendMessage not configured"}, nil
+}
+
+func (c *Client) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
 // New returns an empty [Client]. Callers typically populate Responses or
 // Handler before use.
 func New() *Client { return &Client{} }

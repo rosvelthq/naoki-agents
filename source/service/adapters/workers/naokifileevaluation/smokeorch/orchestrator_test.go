@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	naokifileeval "naokiagents/service/adapters/workers/naokifileevaluation"
 	resolveenv "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/application/usecases/workspace/smoke_image"
 	"naokiagents/service/core/domain/naokifile"
@@ -129,7 +129,7 @@ func TestSmokeAfterBuild_UsesLinkDefaultBranchForTarball(t *testing.T) {
 	}
 	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewService(nil, nil, nil, nil, nil, nil), builds, smokeUC, nil, nil)
 
-	_, err := orch.SmokeAfterBuild(context.Background(), naokifileeval.SmokeAfterBuildInput{
+	_, err := orch.SmokeAfterBuild(context.Background(), finalize_repo_eval.SmokeInput{
 		RepositoryID: "r-1",
 		Fingerprint:  "fp-1",
 		Digest:       "sha256:abc",
@@ -170,7 +170,7 @@ func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 	}
 	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewService(nil, nil, nil, nil, nil, nil), builds, smokeUC, nil, nil)
 
-	_, err := orch.SmokeAfterBuild(context.Background(), naokifileeval.SmokeAfterBuildInput{
+	_, err := orch.SmokeAfterBuild(context.Background(), finalize_repo_eval.SmokeInput{
 		RepositoryID: "r-1",
 		Fingerprint:  "fp-1",
 		Digest:       "sha256:abc",
@@ -183,7 +183,7 @@ func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 			},
 		},
 	})
-	if !errors.Is(err, naokifileeval.ErrAwaitingConfiguration) {
+	if !errors.Is(err, finalize_repo_eval.ErrAwaitingConfiguration) {
 		t.Fatalf("err = %v, want ErrAwaitingConfiguration", err)
 	}
 	if tarballCalls != 0 {

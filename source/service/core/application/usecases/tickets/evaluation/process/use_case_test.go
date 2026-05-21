@@ -2,6 +2,7 @@ package process
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
@@ -187,6 +189,39 @@ func (l *llmStub) Complete(_ context.Context, msgs []output.LLMMessage, opts out
 	return output.LLMCompleteResult{Content: l.response}, nil
 }
 
+func (l *llmStub) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
+	return output.LLMSendResponse{}, errors.New("unused")
+}
+
+func (l *llmStub) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
+type loopStub struct {
+	calls    int
+	response string
+}
+
+func (l *loopStub) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	l.calls++
+	body := l.response
+	if strings.TrimSpace(body) == "" {
+		payload := map[string]any{
+			"tickets": []map[string]any{{
+				"ticket_id":  "t-1",
+				"complexity": "STANDARD",
+				"confidence": 85,
+				"summary":    "Add CRUD endpoints for todos and a small UI.",
+				"reasoning":  "Single-repo project with clear acceptance criteria.",
+			}},
+		}
+		raw, _ := json.Marshal(payload)
+		body = string(raw)
+	}
+	return agentloopsvc.RunResult{
+		StopReason:   agentloopsvc.StopDone,
+		FinalMessage: body,
+	}, nil
+}
+
 type fakeTickets struct{ t *ticket.Ticket }
 
 func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
@@ -300,6 +335,7 @@ type fixture struct {
 	rt          *fakeRuntime
 	prov        *fakeProvider
 	llm         *llmStub
+	loop        *loopStub
 	ticketsRepo *fakeTickets
 	links       *fakeLinks
 }
@@ -322,6 +358,7 @@ func newFixture(t *testing.T) fixture {
 	prov := &fakeProvider{}
 	reg := &fakeVCSRegistry{provider: prov}
 	llm := &llmStub{response: goodLLMResponse}
+	loop := &loopStub{}
 
 	tk := &fakeTickets{t: &ticket.Ticket{
 		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusTodo,
@@ -337,8 +374,8 @@ func newFixture(t *testing.T) fixture {
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(rt, reg, llm, tk, tr, ln, in, Config{})
-	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, ticketsRepo: tk, links: ln}
+	uc := NewUseCase(rt, reg, loop, llm, nil, nil, tk, tr, ln, in, Config{})
+	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 
 func TestExecute_HappyPath(t *testing.T) {
@@ -365,12 +402,12 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Errorf("RepoKeys = %v", res.RepoKeys)
 	}
 
-	// One container per repo, but exactly ONE LLM call across all repos.
+	// One container per repo, but exactly ONE loop call across all repos.
 	if len(f.rt.createCfgs) != 1 {
 		t.Fatalf("create calls = %d", len(f.rt.createCfgs))
 	}
-	if len(f.llm.calls) != 1 {
-		t.Fatalf("llm calls = %d (must be one per job, not per repo)", len(f.llm.calls))
+	if f.loop.calls != 1 {
+		t.Fatalf("loop calls = %d (must be one per job, not per repo)", f.loop.calls)
 	}
 
 	cfg := f.rt.createCfgs[0]
@@ -414,12 +451,6 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Errorf("expected git clone exec inside container, got: %v", f.rt.execCmds)
 	}
 
-	// User prompt mentions ticket and repo.
-	user := f.llm.calls[0].msgs[1].Content
-	if !strings.Contains(user, "octocat/hello") || !strings.Contains(user, "t-1") {
-		t.Errorf("user prompt missing ticket or repo key: %q", user)
-	}
-
 	// Container cleaned up.
 	if len(f.rt.removes) != 1 {
 		t.Errorf("expected Remove to be called once, got %d", len(f.rt.removes))
@@ -458,9 +489,9 @@ func TestExecute_AllOrNone_CloneFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "clone") {
 		t.Errorf("error should mention clone failure, got: %v", err)
 	}
-	// LLM must NOT have been called when prep fails.
-	if len(f.llm.calls) != 0 {
-		t.Errorf("llm called despite prep failure: %d", len(f.llm.calls))
+	// Loop must NOT run when prep fails.
+	if f.loop.calls != 0 {
+		t.Errorf("loop called despite prep failure: %d", f.loop.calls)
 	}
 }
 
@@ -478,8 +509,8 @@ func TestExecute_AllOrNone_VCSInstallFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "vcs tool") {
 		t.Errorf("error should mention vcs tool, got: %v", err)
 	}
-	if len(f.llm.calls) != 0 {
-		t.Errorf("llm called despite prep failure: %d", len(f.llm.calls))
+	if f.loop.calls != 0 {
+		t.Errorf("loop called despite prep failure: %d", f.loop.calls)
 	}
 }
 
@@ -529,7 +560,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 
 func TestExecute_LLMReturnsBadJSON_BubbleAsToolError(t *testing.T) {
 	f := newFixture(t)
-	f.llm.response = "no JSON here"
+	f.loop.response = "no JSON here"
 	_, err := f.uc.Execute(context.Background(), Command{JobID: "j5", TicketIDs: []string{"t-1"}})
 	if err == nil {
 		t.Fatal("expected parse error")

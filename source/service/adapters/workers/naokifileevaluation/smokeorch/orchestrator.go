@@ -1,4 +1,4 @@
-// Package smokeorch is the [naokifileevaluation.SmokeOrchestrator]
+// Package smokeorch is the [finalize_repo_eval.SmokeRunner]
 // adapter that wires the project-level smoke phase into the
 // build pipeline.
 //
@@ -25,14 +25,14 @@ import (
 
 	domainlog "naokiagents/service/core/domain/log"
 
-	naokifileeval "naokiagents/service/adapters/workers/naokifileevaluation"
+	"naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/workspace/smoke_image"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
 
-// Orchestrator implements [naokifileevaluation.SmokeOrchestrator].
+// Orchestrator implements [finalize_repo_eval.SmokeRunner].
 type Orchestrator struct {
 	repos      output.VCSRepositoryRepository
 	links      output.VCSRepositoryLinkRepository
@@ -70,10 +70,10 @@ func New(
 	}
 }
 
-var _ naokifileeval.SmokeOrchestrator = (*Orchestrator)(nil)
+var _ finalize_repo_eval.SmokeRunner = (*Orchestrator)(nil)
 
-// SmokeAfterBuild is the SmokeOrchestrator entry point.
-func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in naokifileeval.SmokeAfterBuildInput) (*naokifileeval.SmokeFailure, error) {
+// SmokeAfterBuild runs project-level smoke for a succeeded build.
+func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize_repo_eval.SmokeInput) (*finalize_repo_eval.SmokeFailure, error) {
 	build, err := o.builds.GetByFingerprint(ctx, in.RepositoryID, in.Fingerprint)
 	if err != nil {
 		return nil, fmt.Errorf("smokeorch: lookup build: %w", err)
@@ -126,7 +126,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in naokifileeval.Smo
 				"unbound_envs", resolved.UnboundEnvVars,
 				"unresolved_secrets", resolved.UnresolvedRefs,
 			)))
-		return nil, fmt.Errorf("%w: %s", naokifileeval.ErrAwaitingConfiguration, msg)
+		return nil, fmt.Errorf("%w: %s", finalize_repo_eval.ErrAwaitingConfiguration, msg)
 	}
 
 	repo, err := o.repos.GetByID(ctx, in.RepositoryID)
@@ -178,7 +178,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in naokifileeval.Smo
 		// worker translates *SmokeFailure into FeedbackSmokeFailed.
 		// Anything else is infra-class — bubble it up.
 		if errors.Is(err, smoke_repo_image.ErrSmokeFailed) {
-			return &naokifileeval.SmokeFailure{
+			return &finalize_repo_eval.SmokeFailure{
 				Workflow: res.FailedIn,
 				LogTail:  res.LogTail,
 			}, nil

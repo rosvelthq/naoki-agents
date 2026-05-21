@@ -5,6 +5,7 @@ type Config struct {
 	GitHub      GitHubConfig
 	Runtime     RuntimeConfig
 	Jobs        JobsConfig
+	Web         WebConfig
 	Logging     LoggingConfig
 	SMTP        SMTPConfig
 	Secrets     SecretsConfig
@@ -29,6 +30,7 @@ func Load() (Config, error) {
 		GitHub:      gh,
 		Runtime:     loadRuntime(),
 		Jobs:        jobs,
+		Web:         loadWeb(),
 		Logging:     loadLogging(),
 		SMTP:        smtp,
 		Secrets:     loadSecrets(),

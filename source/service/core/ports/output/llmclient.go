@@ -1,23 +1,26 @@
 package output
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+)
 
-// LLMClient is the output port for sending a prompt to a language-model
-// provider and receiving its textual response. It is intentionally narrow:
-// single-turn completion with a static list of messages, no tool calls,
-// no streaming. Later lanes (Decomposition, Execution, Code Review) that
-// need richer shapes — tool use, streaming, cached system prompts — extend
-// this port rather than fork a parallel one.
+// LLMClient is the output port for language-model providers. Single-turn
+// callers use Complete; multi-turn tool loops use SendMessage.
 //
 // Implementations must be safe for concurrent use from multiple goroutines.
 type LLMClient interface {
-	// Complete submits messages to the configured provider and returns the
-	// assistant's response text along with token-usage accounting.
-	//
-	// opts.Model, when empty, selects an adapter-defined default. Temperature
-	// and MaxTokens zero-values mean "adapter default" — they are not passed
-	// through as literal zeros.
 	Complete(ctx context.Context, messages []LLMMessage, opts LLMCompleteOptions) (LLMCompleteResult, error)
+
+	SendMessage(
+		ctx context.Context,
+		msgs []LLMMessage,
+		tools []ToolSchema,
+		opts LLMSendOptions,
+	) (LLMSendResponse, error)
+
+	ModelLimits(model string) ModelLimits
 }
 
 // LLMMessageRole distinguishes who authored a given message in the prompt.
@@ -29,67 +32,83 @@ const (
 	LLMRoleAssistant LLMMessageRole = "assistant"
 )
 
-// LLMMessage is one turn in a conversation submitted to an [LLMClient]
-// or [LLMAgent]. The shape is shared so the loop in execution can carry
-// tool-use turns without forking a parallel message type.
-//
-// ToolCalls is non-empty only on assistant turns where the model paused
-// to invoke tools (FinishToolUse). The loop must re-send those original
-// tool_calls verbatim alongside the matching tool-result turns —
-// OpenAI-compatible providers reject tool messages without the
-// preceding assistant tool_calls.
-//
-// Tool-result turns are encoded by setting Role to ToolResultRole(callID)
-// (see the LLMAgent adapter). Single-turn LLMClient callers leave both
-// extension fields zero and the adapter ignores them.
+// LLMMessage is one turn in a conversation. ToolCalls is non-empty only on
+// assistant turns where the model paused to invoke tools. Tool-result turns
+// use Role "tool:<call_id>" (see adapters/llmclient/deepseek ToolResultRole).
 type LLMMessage struct {
-	Role      LLMMessageRole
-	Content   string
-	ToolCalls []LLMToolCall
-
-	// ReasoningContent carries the provider-emitted chain-of-thought
-	// trace for an assistant turn produced by a reasoning/thinking
-	// model. Some providers (e.g. DeepSeek thinking-mode) require it
-	// to be echoed verbatim on subsequent turns. Adapters that don't
-	// surface a thinking trace leave it empty.
+	Role             LLMMessageRole
+	Content          string
+	ToolCalls        []LLMToolCall
 	ReasoningContent string
 }
 
-// LLMCompleteOptions tunes a single Complete call. Zero values mean
-// "adapter default" — see [LLMClient.Complete].
+// LLMCompleteOptions tunes a single Complete call. Zero values mean adapter default.
 type LLMCompleteOptions struct {
-	// Model is the provider-specific model identifier (e.g.
-	// "claude-sonnet-4-6"). Empty selects the adapter's default.
-	Model string
-
-	// Temperature is the sampling temperature. Zero means adapter default.
+	Model       string
 	Temperature float64
-
-	// MaxTokens caps the number of tokens the model may emit in its
-	// response. Zero means adapter default.
-	MaxTokens int
+	MaxTokens   int
 }
 
-// LLMCompleteResult is the successful response to [LLMClient.Complete].
+// LLMSendOptions tunes a single SendMessage call. Same shape as Complete options.
+type LLMSendOptions = LLMCompleteOptions
+
+// LLMCompleteResult is the successful response to Complete.
 type LLMCompleteResult struct {
-	// Content is the assistant's textual reply. Empty only when the provider
-	// returned a structurally-valid but empty completion.
 	Content string
-
-	// Usage accounts for tokens consumed. Zero-valued if the provider did
-	// not report usage.
-	Usage LLMTokenUsage
+	Usage   LLMTokenUsage
 }
 
-// LLMTokenUsage accounts for tokens consumed by one [LLMClient.Complete]
-// call. Populated by the adapter; zero values mean "not reported".
+// LLMSendResponse is one assistant turn returned by SendMessage.
+type LLMSendResponse struct {
+	Content          string
+	ToolCalls        []LLMToolCall
+	FinishReason     FinishReason
+	Usage            LLMTokenUsage
+	ReasoningContent string
+}
+
+// LLMToolCall is one tool the model wants to invoke.
+type LLMToolCall struct {
+	ID        string
+	Name      string
+	Arguments json.RawMessage
+}
+
+// ToolSchema describes one tool the agent may call.
+type ToolSchema struct {
+	Name        string
+	Description string
+	Schema      json.RawMessage
+}
+
+// FinishReason classifies why one SendMessage turn ended.
+type FinishReason string
+
+const (
+	FinishStop     FinishReason = "stop"
+	FinishLength   FinishReason = "length"
+	FinishToolUse  FinishReason = "tool_use"
+	FinishRefusal  FinishReason = "refusal"
+)
+
+// ModelLimits captures a model's per-call ceilings.
+type ModelLimits struct {
+	ContextWindow int
+	MaxOutput     int
+}
+
+// LLMTokenUsage accounts for tokens consumed by one LLM call.
 type LLMTokenUsage struct {
 	PromptTokens     int
 	CompletionTokens int
 	TotalTokens      int
-
-	// CostUSD is the adapter's best-effort price estimate in US dollars
-	// for this single call, derived from its internal price table. Zero
-	// when the adapter does not have pricing data for the chosen model.
-	CostUSD float64
+	CostUSD          float64
 }
+
+// Sentinel errors for SendMessage implementations.
+var (
+	ErrLLMTransient      = errors.New("llm: transient provider error")
+	ErrLLMPermanent      = errors.New("llm: permanent provider error")
+	ErrLLMContextTooLong = errors.New("llm: context too long")
+	ErrLLMRefusal        = errors.New("llm: refused by provider")
+)

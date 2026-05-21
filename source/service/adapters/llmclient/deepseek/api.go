@@ -1,33 +1,52 @@
 package deepseek
 
-// HTTP wire types — subset of the OpenAI-compatible DeepSeek chat API.
-// Tool-call fields from the legacy adapter are intentionally dropped:
-// the new LLMClient port is single-turn completion only.
+import "encoding/json"
 
 type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
+	Tools       []chatTool    `json:"tools,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
 	MaxTokens   *int          `json:"max_tokens,omitempty"`
 	Stream      bool          `json:"stream"`
-	// Thinking controls v4-series reasoning mode. v4-pro defaults to
-	// "enabled" which can take 60–120s+ per call; for our structured-
-	// YAML drafting workloads we always send "disabled" so the call
-	// returns in seconds.
-	Thinking *thinkingOpt `json:"thinking,omitempty"`
+	Thinking    *thinkingOpt  `json:"thinking,omitempty"`
 }
 
 type thinkingOpt struct {
 	Type string `json:"type"`
 }
 
-// thinkingDisabled is the request fragment that switches v4-series
-// models off their default thinking mode.
 var thinkingDisabled = &thinkingOpt{Type: "disabled"}
 
+type chatTool struct {
+	Type     string       `json:"type"`
+	Function chatToolFunc `json:"function"`
+}
+
+type chatToolFunc struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role             string         `json:"role"`
+	Content          string         `json:"content"`
+	ReasoningContent string         `json:"reasoning_content"`
+	ToolCalls        []chatToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string         `json:"tool_call_id,omitempty"`
+	Name             string         `json:"name,omitempty"`
+}
+
+type chatToolCall struct {
+	ID       string             `json:"id"`
+	Type     string             `json:"type"`
+	Function chatToolCallObject `json:"function"`
+}
+
+type chatToolCallObject struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
 }
 
 type chatResponse struct {

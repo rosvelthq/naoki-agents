@@ -2,14 +2,19 @@ package process
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
+	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
+	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -69,7 +74,10 @@ func (c Config) withDefaults() Config {
 type UseCase struct {
 	runtime       output.ContainerRuntime
 	vcs           output.VCSProviderRegistry
+	loop          agentloopsvc.AgentLoop
 	llm           output.LLMClient
+	webSearch     output.WebSearchProvider
+	webFetch      output.WebFetchProvider
 	tickets       output.TicketRepository
 	trackers      output.TicketTrackerRepository
 	links         output.VCSRepositoryLinkRepository
@@ -83,7 +91,10 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 func NewUseCase(
 	runtime output.ContainerRuntime,
 	vcs output.VCSProviderRegistry,
+	loop agentloopsvc.AgentLoop,
 	llm output.LLMClient,
+	webSearch output.WebSearchProvider,
+	webFetch output.WebFetchProvider,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
@@ -93,7 +104,10 @@ func NewUseCase(
 	return &UseCase{
 		runtime:       runtime,
 		vcs:           vcs,
+		loop:          loop,
 		llm:           llm,
+		webSearch:     webSearch,
+		webFetch:      webFetch,
 		tickets:       tickets,
 		trackers:      trackers,
 		links:         links,
@@ -291,21 +305,90 @@ func (u *UseCase) runAgent(
 	expectedTickets []string,
 ) ([]TicketEvaluation, error) {
 	user := buildUserPrompt(primary, topo, inventories, expectedTickets)
-	resp, err := u.llm.Complete(ctx, []output.LLMMessage{
-		{Role: output.LLMRoleSystem, Content: systemPrompt},
-		{Role: output.LLMRoleUser, Content: user},
-	}, output.LLMCompleteOptions{Model: u.cfg.EvalModel})
+	if u.loop == nil {
+		return nil, errors.New("agent loop is not configured")
+	}
+	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
+		Conversation: agentloopsvc.Conversation{
+			{Role: output.LLMRoleSystem, Content: systemPrompt},
+			{Role: output.LLMRoleUser, Content: user},
+		},
+		Tools: []agentloopsvc.Tool{
+			newSubmitEvaluationTool(expectedTickets),
+			websearch.New(u.webSearch),
+			webfetch.New(u.webFetch),
+			virtualgiveup.New(),
+		},
+		LLMClient: u.llm,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("llm: %w", err)
 	}
-	if strings.TrimSpace(resp.Content) == "" {
+	if loopRes.StopReason != agentloopsvc.StopDone {
+		return nil, fmt.Errorf("evaluation loop stopped with %s: %s", loopRes.StopReason, strings.TrimSpace(loopRes.FinalMessage))
+	}
+	if strings.TrimSpace(loopRes.FinalMessage) == "" {
 		return nil, errors.New("llm: empty completion")
 	}
-	evals, err := parseEvaluation(resp.Content, expectedTickets)
+	evals, err := parseEvaluation(loopRes.FinalMessage, expectedTickets)
 	if err != nil {
 		return nil, err
 	}
 	return evals, nil
+}
+
+type submitEvaluationTool struct {
+	expectedTickets []string
+}
+
+func newSubmitEvaluationTool(expectedTickets []string) *submitEvaluationTool {
+	cp := make([]string, len(expectedTickets))
+	copy(cp, expectedTickets)
+	return &submitEvaluationTool{expectedTickets: cp}
+}
+
+func (*submitEvaluationTool) Schema() output.ToolSchema {
+	return output.ToolSchema{
+		Name:        "submit_evaluation",
+		Description: "Submit final evaluation JSON with tickets[].",
+		Schema: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"tickets": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"ticket_id": {"type": "string"},
+							"complexity": {"type": "string", "enum": ["SIMPLE", "STANDARD", "COMPLEX"]},
+							"confidence": {"type": "integer", "minimum": 0, "maximum": 100},
+							"summary": {"type": "string"},
+							"reasoning": {"type": "string"}
+						},
+						"required": ["ticket_id", "complexity", "confidence", "summary", "reasoning"],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": ["tickets"],
+			"additionalProperties": false
+		}`),
+	}
+}
+
+func (t *submitEvaluationTool) Execute(_ context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	body := strings.TrimSpace(string(call.Arguments))
+	if body == "" || body == "null" {
+		body = "{}"
+	}
+	if _, err := parseEvaluation(body, t.expectedTickets); err != nil {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("invalid evaluation payload: %v", err)}, nil
+	}
+	return agentloopsvc.ToolOutput{
+		Content:    body,
+		Abort:      true,
+		StopReason: agentloopsvc.StopDone,
+	}, nil
 }
 
 // buildUserPrompt assembles the human-side message: ticket context, then
@@ -344,8 +427,7 @@ func buildUserPrompt(
 	return b.String()
 }
 
-// systemPrompt frames the evaluation task. The exact phrasing is exercised
-// by a golden test so shifts are visible in review.
+// systemPrompt frames the evaluation task for the shared agent loop.
 const systemPrompt = `You are Naoki, an agent evaluating a code repository.
 Given the ticket and the repositories listed below, decide:
 1. The complexity tier the work requires (SIMPLE, STANDARD, or COMPLEX).
@@ -353,8 +435,8 @@ Given the ticket and the repositories listed below, decide:
    to proceed without further clarification.
 3. A short, concrete plan summary that a downstream implementation agent
    could act on.
-Respond with ONLY the JSON object described in the user message — no prose
-before or after, no commentary in fields outside "reasoning".`
+When ready, call submit_evaluation with the exact JSON shape requested by the user message.
+Do not answer with plain text.`
 
 // evalScript is the inventory command run inside each repo container.
 const evalScript = `set -eu

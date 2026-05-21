@@ -24,11 +24,18 @@ package process
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"naokiagents/service/core/application/interfaces"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
+	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
+	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	"naokiagents/service/core/domain/codereview"
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -53,8 +60,11 @@ func (c Config) threshold() int {
 type UseCase struct {
 	vcs     output.VCSProviderRegistry
 	tickets output.TicketRepository
-	llm     output.LLMClient
-	cfg     Config
+	loop      agentloopsvc.AgentLoop
+	llm       output.LLMClient
+	webSearch output.WebSearchProvider
+	webFetch  output.WebFetchProvider
+	cfg       Config
 }
 
 var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
@@ -62,10 +72,16 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 func NewUseCase(
 	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,
+	loop agentloopsvc.AgentLoop,
 	llm output.LLMClient,
+	webSearch output.WebSearchProvider,
+	webFetch output.WebFetchProvider,
 	cfg Config,
 ) *UseCase {
-	return &UseCase{vcs: vcs, tickets: tickets, llm: llm, cfg: cfg}
+	return &UseCase{
+		vcs: vcs, tickets: tickets, loop: loop, llm: llm,
+		webSearch: webSearch, webFetch: webFetch, cfg: cfg,
+	}
 }
 
 // Execute runs the full process chain and returns a scored, verdicted Result.
@@ -80,11 +96,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, fmt.Errorf("resolve vcs provider for installation %s: %w", cmd.InstallationID, err)
 	}
 
-	files, err := provider.ListPRFiles(ctx, owner, repoName, cmd.PRNumber)
-	if err != nil {
-		return Result{}, fmt.Errorf("list PR files for %s#%d: %w", cmd.RepoFullName, cmd.PRNumber, err)
-	}
-
 	var ticketName, ticketDesc string
 	if cmd.TicketID != "" {
 		t, err := u.tickets.GetByID(ctx, cmd.TicketID)
@@ -97,21 +108,42 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		}
 	}
 
-	messages := []output.LLMMessage{
-		{Role: output.LLMRoleSystem, Content: systemPrompt},
-		{Role: output.LLMRoleUser, Content: buildUserPrompt(ticketName, ticketDesc, files)},
+	if u.loop == nil {
+		return Result{}, errors.New("agent loop is not configured")
 	}
-	llmResult, err := u.llm.Complete(ctx, messages, output.LLMCompleteOptions{Model: u.cfg.Model})
+	cache := &prFilesCache{
+		provider: provider,
+		owner:    owner,
+		repo:     repoName,
+		prNumber: cmd.PRNumber,
+	}
+	state := &reviewSubmitState{}
+	loopResult, err := u.loop.Run(ctx, agentloopsvc.RunInput{
+		Conversation: agentloopsvc.Conversation{
+			{Role: output.LLMRoleSystem, Content: systemPrompt},
+			{Role: output.LLMRoleUser, Content: buildLoopPrompt(ticketName, ticketDesc, cmd.RepoFullName, cmd.PRNumber)},
+		},
+		Tools: []agentloopsvc.Tool{
+			newListPRFilesTool(cache),
+			newReadPRPatchTool(cache),
+			newSubmitReviewTool(state),
+			websearch.New(u.webSearch),
+			webfetch.New(u.webFetch),
+			virtualgiveup.New(),
+		},
+		LLMClient: u.llm,
+	})
 	if err != nil {
-		return Result{}, fmt.Errorf("llm complete: %w", err)
+		return Result{}, fmt.Errorf("llm loop: %w", err)
+	}
+	if loopResult.StopReason != agentloopsvc.StopDone {
+		return Result{}, fmt.Errorf("code review loop stopped with %s: %s", loopResult.StopReason, strings.TrimSpace(loopResult.FinalMessage))
+	}
+	if !state.set {
+		return Result{}, errors.New("code review loop completed without submit_review")
 	}
 
-	var reviewOutput ReviewOutput
-	if err := json.Unmarshal([]byte(llmResult.Content), &reviewOutput); err != nil {
-		return Result{}, fmt.Errorf("parse llm response as JSON: %w (content: %.200s)", err, llmResult.Content)
-	}
-
-	score := computeScore(reviewOutput)
+	score := computeScore(state.output)
 	verdict := deriveVerdict(score, u.cfg.threshold())
 
 	return Result{
@@ -120,9 +152,154 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		PRNumber:       cmd.PRNumber,
 		RepoKey:        cmd.RepoFullName,
 		InstallationID: cmd.InstallationID,
-		Output:         reviewOutput,
+		Output:         state.output,
 		Score:          score,
 		Verdict:        verdict,
+	}, nil
+}
+
+type prFilesCache struct {
+	mu       sync.Mutex
+	provider output.VCSProvider
+	owner    string
+	repo     string
+	prNumber int
+	loaded   bool
+	files    []vcs.PRFile
+	err      error
+}
+
+func (c *prFilesCache) Files(ctx context.Context) ([]vcs.PRFile, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.loaded {
+		return c.files, c.err
+	}
+	c.files, c.err = c.provider.ListPRFiles(ctx, c.owner, c.repo, c.prNumber)
+	c.loaded = true
+	return c.files, c.err
+}
+
+type listPRFilesTool struct{ cache *prFilesCache }
+
+func newListPRFilesTool(cache *prFilesCache) *listPRFilesTool { return &listPRFilesTool{cache: cache} }
+
+func (*listPRFilesTool) Schema() output.ToolSchema {
+	return output.ToolSchema{
+		Name:        "list_pr_files",
+		Description: "List changed files in the PR with metadata.",
+		Schema:      json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+	}
+}
+
+func (t *listPRFilesTool) Execute(ctx context.Context, _ output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	files, err := t.cache.Files(ctx)
+	if err != nil {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("list_pr_files error: %v", err)}, nil
+	}
+	type item struct {
+		Filename string `json:"filename"`
+		Status   string `json:"status"`
+		HasPatch bool   `json:"has_patch"`
+	}
+	out := make([]item, 0, len(files))
+	for _, f := range files {
+		out = append(out, item{
+			Filename: f.Filename,
+			Status:   string(f.Status),
+			HasPatch: strings.TrimSpace(f.Patch) != "",
+		})
+	}
+	raw, _ := json.Marshal(out)
+	return agentloopsvc.ToolOutput{Content: string(raw)}, nil
+}
+
+type readPRPatchTool struct{ cache *prFilesCache }
+
+func newReadPRPatchTool(cache *prFilesCache) *readPRPatchTool { return &readPRPatchTool{cache: cache} }
+
+func (*readPRPatchTool) Schema() output.ToolSchema {
+	return output.ToolSchema{
+		Name:        "read_pr_patch",
+		Description: "Read unified diff patch for one PR file.",
+		Schema: json.RawMessage(`{
+			"type":"object",
+			"properties":{"filename":{"type":"string"}},
+			"required":["filename"],
+			"additionalProperties":false
+		}`),
+	}
+}
+
+func (t *readPRPatchTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	var args struct {
+		Filename string `json:"filename"`
+	}
+	if err := json.Unmarshal(call.Arguments, &args); err != nil || strings.TrimSpace(args.Filename) == "" {
+		return agentloopsvc.ToolOutput{Content: "read_pr_patch: missing filename"}, nil
+	}
+	files, err := t.cache.Files(ctx)
+	if err != nil {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("read_pr_patch error: %v", err)}, nil
+	}
+	for _, f := range files {
+		if f.Filename == args.Filename {
+			raw, _ := json.Marshal(struct {
+				Filename string `json:"filename"`
+				Status   string `json:"status"`
+				Patch    string `json:"patch"`
+			}{Filename: f.Filename, Status: string(f.Status), Patch: f.Patch})
+			return agentloopsvc.ToolOutput{Content: string(raw)}, nil
+		}
+	}
+	return agentloopsvc.ToolOutput{Content: fmt.Sprintf("read_pr_patch: file %q not found", args.Filename)}, nil
+}
+
+type reviewSubmitState struct {
+	set    bool
+	output ReviewOutput
+}
+
+type submitReviewTool struct{ state *reviewSubmitState }
+
+func newSubmitReviewTool(state *reviewSubmitState) *submitReviewTool {
+	return &submitReviewTool{state: state}
+}
+
+func (*submitReviewTool) Schema() output.ToolSchema {
+	return output.ToolSchema{
+		Name:        "submit_review",
+		Description: "Submit final code review output JSON.",
+		Schema: json.RawMessage(`{
+			"type":"object",
+			"properties":{
+				"findings":{"type":"array"},
+				"lines_added":{"type":"integer"},
+				"lines_removed":{"type":"integer"},
+				"has_tests":{"type":"boolean"},
+				"summary":{"type":"string"}
+			},
+			"required":["findings","lines_added","lines_removed","has_tests","summary"],
+			"additionalProperties":false
+		}`),
+	}
+}
+
+func (t *submitReviewTool) Execute(_ context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	var out ReviewOutput
+	if err := json.Unmarshal(call.Arguments, &out); err != nil {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("invalid submit_review payload: %v", err)}, nil
+	}
+	if strings.TrimSpace(out.Summary) == "" {
+		return agentloopsvc.ToolOutput{Content: "submit_review: summary is required"}, nil
+	}
+	t.state.output = out
+	t.state.set = true
+	encoded, _ := json.Marshal(out)
+	return agentloopsvc.ToolOutput{
+		Content:    string(encoded),
+		Abort:      true,
+		StopReason: agentloopsvc.StopDone,
 	}, nil
 }
 

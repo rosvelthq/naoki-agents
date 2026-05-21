@@ -71,7 +71,7 @@ The three-step pipeline orchestrated by the `evaluation` worker.
 | `tickets/execution/process` | Build the runtime environment, bootstrap a container, run POSIX shell steps. |
 | `tickets/execution/apply` | Persist execution result + transition the ticket. |
 | `tickets/execution/publish` | Comment back on the ticket with the result. |
-| `tickets/execution/tools` | Shared helpers for execution use cases. |
+| `utilities/tools` | Agent-loop tool catalog and dispatcher (execution, evaluation, …). |
 
 ### tickets/codereview/
 

@@ -1,0 +1,353 @@
+package hatsu
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"naokiagents/service/core/application/services/agentloop"
+	virtualdone "naokiagents/service/core/application/utilities/tools/namespaces/virtual/done"
+	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
+	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/ports/output"
+)
+
+type fakeAgent struct {
+	responses []output.LLMSendResponse
+	errs      []error
+	calls     int
+}
+
+func (f *fakeAgent) SendMessage(_ context.Context, _ []output.LLMMessage,
+	_ []output.ToolSchema, _ output.LLMSendOptions,
+) (output.LLMSendResponse, error) {
+	idx := f.calls
+	f.calls++
+	if idx < len(f.errs) && f.errs[idx] != nil {
+		return output.LLMSendResponse{}, f.errs[idx]
+	}
+	if idx < len(f.responses) {
+		return f.responses[idx], nil
+	}
+	if len(f.responses) > 0 {
+		return f.responses[len(f.responses)-1], nil
+	}
+	return output.LLMSendResponse{Content: "fallback", FinishReason: output.FinishStop}, nil
+}
+
+func (f *fakeAgent) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
+func (f *fakeAgent) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	return output.LLMCompleteResult{}, nil
+}
+
+type fakeRuntime struct{}
+
+func (fakeRuntime) Exec(_ context.Context, _ string, _ []string, _ string) (output.ExecResult, error) {
+	return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+}
+func (fakeRuntime) Create(context.Context, output.ContainerConfig) (string, error) { return "", nil }
+func (fakeRuntime) Start(context.Context, string) error                           { return nil }
+func (fakeRuntime) Stop(context.Context, string, time.Duration) error               { return nil }
+func (fakeRuntime) Remove(context.Context, string) error                          { return nil }
+func (fakeRuntime) CopyTo(context.Context, string, string, string) error            { return nil }
+func (fakeRuntime) CopyFrom(context.Context, string, string, string) error        { return nil }
+func (fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
+	return nil, nil, nil
+}
+func (fakeRuntime) List(context.Context, map[string]string) ([]output.ContainerInfo, error) {
+	return nil, nil
+}
+
+type fakeTool struct {
+	name    string
+	exec    func(ctx context.Context, call output.LLMToolCall) (agentloop.ToolOutput, error)
+	calls   int32
+	running int32
+	max     int32
+}
+
+func (f *fakeTool) Schema() output.ToolSchema {
+	return output.ToolSchema{Name: f.name}
+}
+
+func (f *fakeTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloop.ToolOutput, error) {
+	atomic.AddInt32(&f.calls, 1)
+	running := atomic.AddInt32(&f.running, 1)
+	for {
+		max := atomic.LoadInt32(&f.max)
+		if running <= max || atomic.CompareAndSwapInt32(&f.max, max, running) {
+			break
+		}
+	}
+	defer atomic.AddInt32(&f.running, -1)
+	if f.exec != nil {
+		return f.exec(ctx, call)
+	}
+	return agentloop.ToolOutput{Content: "ok"}, nil
+}
+
+func (f *fakeTool) CallCount() int { return int(atomic.LoadInt32(&f.calls)) }
+func (f *fakeTool) MaxConcurrent() int {
+	return int(atomic.LoadInt32(&f.max))
+}
+
+func newRunInput(agent output.LLMClient, tools ...agentloop.Tool) agentloop.RunInput {
+	return agentloop.RunInput{
+		Conversation: agentloop.Conversation{{Role: output.LLMRoleSystem, Content: "test agent"}},
+		Tools:        tools,
+		LLMClient:    agent,
+	}
+}
+
+func TestRun_DoneVirtualTool(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		ToolCalls: []output.LLMToolCall{{
+			ID: "c1", Name: "done",
+			Arguments: json.RawMessage(`{"summary":"all good"}`),
+		}},
+		FinishReason: output.FinishToolUse,
+		Usage:        output.LLMTokenUsage{TotalTokens: 100},
+	}}}
+	e := New(Config{MaxIterations: 5}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent, virtualdone.New(), virtualgiveup.New()))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopDone {
+		t.Errorf("StopReason = %q, want DONE", res.StopReason)
+	}
+	if res.FinalMessage != "all good" {
+		t.Errorf("FinalMessage = %q", res.FinalMessage)
+	}
+	if ticketexecution.StoppedReason(res.StopReason) != ticketexecution.StoppedReasonDone {
+		t.Errorf("domain map failed")
+	}
+}
+
+func TestRun_GiveUpVirtualTool(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		ToolCalls: []output.LLMToolCall{{
+			ID: "c1", Name: "give_up",
+			Arguments: json.RawMessage(`{"reason":"cannot proceed"}`),
+		}},
+		FinishReason: output.FinishToolUse,
+	}}}
+	e := New(Config{}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent, virtualdone.New(), virtualgiveup.New()))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopGaveUp {
+		t.Fatalf("StopReason = %q, want GAVE_UP", res.StopReason)
+	}
+	if res.FinalMessage != "cannot proceed" {
+		t.Fatalf("FinalMessage = %q, want reason", res.FinalMessage)
+	}
+}
+
+func TestRun_NaturalCompletion(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		Content:      "finished naturally",
+		FinishReason: output.FinishStop,
+	}}}
+	e := New(Config{}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopDone {
+		t.Fatalf("StopReason = %q, want DONE", res.StopReason)
+	}
+	if res.FinalMessage != "finished naturally" {
+		t.Fatalf("FinalMessage = %q", res.FinalMessage)
+	}
+}
+
+func TestRun_IterationCap(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		Content:      "keep going",
+		FinishReason: output.FinishLength,
+	}}}
+	e := New(Config{}, nil)
+	in := newRunInput(agent)
+	in.Options.MaxIterations = 1
+	res, err := e.Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopBudgetIterations {
+		t.Fatalf("StopReason = %q, want BUDGET_ITERATIONS", res.StopReason)
+	}
+}
+
+func TestRun_TokenCap(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		Content:      "keep going",
+		FinishReason: output.FinishLength,
+		Usage:        output.LLMTokenUsage{TotalTokens: 100},
+	}}}
+	e := New(Config{}, nil)
+	in := newRunInput(agent)
+	in.Options.MaxTokens = 100
+	res, err := e.Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopBudgetTokens {
+		t.Fatalf("StopReason = %q, want BUDGET_TOKENS", res.StopReason)
+	}
+}
+
+func TestRun_PermanentLLMErrorStopsProvider(t *testing.T) {
+	agent := &fakeAgent{errs: []error{output.ErrLLMPermanent}}
+	e := New(Config{}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopProviderError {
+		t.Fatalf("StopReason = %q, want PROVIDER_ERROR", res.StopReason)
+	}
+}
+
+func TestRun_RefusalStopsProvider(t *testing.T) {
+	agent := &fakeAgent{errs: []error{output.ErrLLMRefusal}}
+	e := New(Config{}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopProviderError {
+		t.Fatalf("StopReason = %q, want PROVIDER_ERROR", res.StopReason)
+	}
+}
+
+func TestRun_TransientAdapterExhaustionDoesNotRetryAtLoopLevel(t *testing.T) {
+	agent := &fakeAgent{
+		errs: []error{fmt.Errorf("adapter retries exhausted: %w", output.ErrLLMTransient)},
+		responses: []output.LLMSendResponse{{
+			ToolCalls: []output.LLMToolCall{{
+				ID: "c1", Name: "done", Arguments: json.RawMessage(`{"summary":"eventual success"}`),
+			}},
+			FinishReason: output.FinishToolUse,
+		}},
+	}
+	e := New(Config{}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent, virtualdone.New()))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopProviderError {
+		t.Fatalf("StopReason = %q, want PROVIDER_ERROR", res.StopReason)
+	}
+	if agent.calls != 1 {
+		t.Fatalf("SendMessage calls = %d, want 1", agent.calls)
+	}
+}
+
+func TestRun_StallSpinningStopsLoop(t *testing.T) {
+	reader := &fakeTool{name: "read_file"}
+	agent := &fakeAgent{responses: []output.LLMSendResponse{
+		{
+			ToolCalls: []output.LLMToolCall{{ID: "c1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			FinishReason: output.FinishToolUse,
+		},
+		{
+			ToolCalls: []output.LLMToolCall{{ID: "c2", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			FinishReason: output.FinishToolUse,
+		},
+		{
+			ToolCalls: []output.LLMToolCall{{ID: "c3", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			FinishReason: output.FinishToolUse,
+		},
+		{
+			ToolCalls: []output.LLMToolCall{{ID: "c4", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			FinishReason: output.FinishToolUse,
+		},
+		{
+			ToolCalls: []output.LLMToolCall{{ID: "c5", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			FinishReason: output.FinishToolUse,
+		},
+	}}
+	e := New(Config{StallThreshold: 2, NoProgressThreshold: 20}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent, reader))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopStalled {
+		t.Fatalf("StopReason = %q, want STALLED", res.StopReason)
+	}
+}
+
+func TestRun_AllReadOnlyBatchExecutesConcurrently(t *testing.T) {
+	delay := 80 * time.Millisecond
+	var active int32
+	var peak int32
+	enter := func() {
+		current := atomic.AddInt32(&active, 1)
+		for {
+			max := atomic.LoadInt32(&peak)
+			if current <= max || atomic.CompareAndSwapInt32(&peak, max, current) {
+				return
+			}
+		}
+	}
+	leave := func() {
+		atomic.AddInt32(&active, -1)
+	}
+	readFile := &fakeTool{
+		name: "read_file",
+		exec: func(ctx context.Context, call output.LLMToolCall) (agentloop.ToolOutput, error) {
+			enter()
+			defer leave()
+			time.Sleep(delay)
+			return agentloop.ToolOutput{Content: "rf"}, nil
+		},
+	}
+	grep := &fakeTool{
+		name: "grep",
+		exec: func(ctx context.Context, call output.LLMToolCall) (agentloop.ToolOutput, error) {
+			enter()
+			defer leave()
+			time.Sleep(delay)
+			return agentloop.ToolOutput{Content: "g"}, nil
+		},
+	}
+	agent := &fakeAgent{
+		responses: []output.LLMSendResponse{
+			{
+				ToolCalls: []output.LLMToolCall{
+					{ID: "c1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)},
+					{ID: "c2", Name: "grep", Arguments: json.RawMessage(`{"path":"a.txt","pattern":"x"}`)},
+				},
+				FinishReason: output.FinishToolUse,
+			},
+			{
+				ToolCalls: []output.LLMToolCall{
+					{ID: "c3", Name: "done", Arguments: json.RawMessage(`{"summary":"done"}`)},
+				},
+				FinishReason: output.FinishToolUse,
+			},
+		},
+	}
+	e := New(Config{}, nil)
+	start := time.Now()
+	res, err := e.Run(context.Background(), newRunInput(agent, readFile, grep, virtualdone.New()))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopDone {
+		t.Fatalf("StopReason = %q, want DONE", res.StopReason)
+	}
+	if atomic.LoadInt32(&peak) < 2 {
+		t.Fatalf("expected concurrent execution, peak=%d", atomic.LoadInt32(&peak))
+	}
+	if elapsed := time.Since(start); elapsed >= 2*delay {
+		t.Fatalf("expected concurrent timing, got elapsed=%v", elapsed)
+	}
+}

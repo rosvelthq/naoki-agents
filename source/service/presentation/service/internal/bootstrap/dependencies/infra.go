@@ -22,6 +22,8 @@ type InfraDeps struct {
 	Reaper             *evaluationworker.Reaper
 	JobQueue           output.JobQueue
 	LLM                output.LLMClient
+	WebSearch          output.WebSearchProvider
+	WebFetch           output.WebFetchProvider
 	GitHubPushInbox    <-chan pushevent.Command
 	DispatchGitHubPush func(context.Context, pushevent.Command) error
 }

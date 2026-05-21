@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 
 	"naokiagents/service/adapters/authprovider/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
@@ -31,6 +32,8 @@ import (
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
+	webfetch "naokiagents/service/adapters/webfetch/readability"
+	websearch "naokiagents/service/adapters/websearch/tavily"
 	orchestrationsvc "naokiagents/service/core/application/services/orchestration"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	loginaccount "naokiagents/service/core/application/usecases/identity/login"
@@ -266,6 +269,17 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListTicketThreads = listthreads.NewUseCase(r.TicketTracker, r.Ticket)
 	d.UseCases.CreateTicketMessage = createmessage.NewUseCase(r.Ticket)
 	d.UseCases.ListTicketMessages = listmessages.NewUseCase(r.Ticket)
+
+	// ── Agent-loop web providers (ports; tool dispatch lives in core) ──
+	d.Infra.WebFetch = webfetch.New()
+	if key := strings.TrimSpace(cfg.Web.TavilyAPIKey); key != "" {
+		p, err := websearch.New(key)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "web search provider init failed; web_search disabled: %v\n", err)
+		} else {
+			d.Infra.WebSearch = p
+		}
+	}
 
 	return &state{
 		logger:               logger,

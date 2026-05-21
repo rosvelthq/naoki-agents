@@ -4,7 +4,6 @@ go 1.25.0
 
 require (
 	github.com/jackc/pgx/v5 v5.9.1
-	naokiagents/service/adapters/agenticloop/hatsu v0.0.0
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
 	naokiagents/service/adapters/container/docker v0.0.0
 	naokiagents/service/adapters/container/mock v0.0.0
@@ -15,7 +14,6 @@ require (
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
 	naokiagents/service/adapters/jobqueue/postgresql v0.0.0
-	naokiagents/service/adapters/llmagent/deepseek v0.0.0
 	naokiagents/service/adapters/llmclient/deepseek v0.0.0
 	naokiagents/service/adapters/llmclient/mock v0.0.0
 	naokiagents/service/adapters/logging/postgres v0.0.0
@@ -44,6 +42,8 @@ require (
 	naokiagents/service/adapters/txmanager/postgresql v0.0.0
 	naokiagents/service/adapters/vcsprovider/github v0.0.0
 	naokiagents/service/adapters/workers v0.0.0
+	naokiagents/service/adapters/webfetch/readability v0.0.0
+	naokiagents/service/adapters/websearch/tavily v0.0.0
 	naokiagents/service/core/application v0.0.0
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
@@ -97,7 +97,6 @@ require (
 )
 
 replace (
-	naokiagents/service/adapters/agenticloop/hatsu => ../../adapters/agenticloop/hatsu
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
 	naokiagents/service/adapters/container/docker => ../../adapters/container/docker
 	naokiagents/service/adapters/container/mock => ../../adapters/container/mock
@@ -108,7 +107,6 @@ replace (
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
 	naokiagents/service/adapters/jobqueue/postgresql => ../../adapters/jobqueue/postgresql
-	naokiagents/service/adapters/llmagent/deepseek => ../../adapters/llmagent/deepseek
 	naokiagents/service/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
 	naokiagents/service/adapters/llmclient/mock => ../../adapters/llmclient/mock
 	naokiagents/service/adapters/llmclient/retry => ../../adapters/llmclient/retry
@@ -138,6 +136,8 @@ replace (
 	naokiagents/service/adapters/txmanager/postgresql => ../../adapters/txmanager/postgresql
 	naokiagents/service/adapters/vcsprovider/github => ../../adapters/vcsprovider/github
 	naokiagents/service/adapters/workers => ../../adapters/workers
+	naokiagents/service/adapters/webfetch/readability => ../../adapters/webfetch/readability
+	naokiagents/service/adapters/websearch/tavily => ../../adapters/websearch/tavily
 	naokiagents/service/core/application => ../../core/application
 	naokiagents/service/core/domain => ../../core/domain
 	naokiagents/service/core/ports => ../../core/ports

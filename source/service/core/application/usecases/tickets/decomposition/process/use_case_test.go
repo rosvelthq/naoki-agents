@@ -26,6 +26,12 @@ func (f *fakeLLM) Complete(_ context.Context, msgs []output.LLMMessage, opts out
 	return f.resp, f.err
 }
 
+func (f *fakeLLM) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
+	panic("unused")
+}
+
+func (f *fakeLLM) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
 type fakeTickets struct {
 	ticket *ticket.Ticket
 	err    error

@@ -2,6 +2,8 @@ package deepseek
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -119,5 +121,75 @@ func TestPricing_Populated(t *testing.T) {
 	}
 	if got := computeCost("unknown-model", 1_000_000, 1_000_000); got != 0 {
 		t.Errorf("unknown model should cost 0, got %v", got)
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func jsonResp(status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Header:     http.Header{},
+	}
+}
+
+func newSendClient(t *testing.T, rt roundTripperFunc) *Client {
+	t.Helper()
+	c, err := NewWithHTTPClient(Config{
+		APIKey:       "test-key",
+		BaseURL:      "https://example.invalid",
+		DefaultModel: "deepseek-v4-pro",
+	}, &http.Client{Transport: rt})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	return c
+}
+
+func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
+	const body = `{
+		"id":"x","model":"deepseek-v4-pro",
+		"choices":[{"index":0,"message":{"role":"assistant","content":"thinking",
+			"tool_calls":[{"id":"call_1","type":"function",
+				"function":{"name":"read_file","arguments":"{\"path\":\"/workspace/README.md\"}"}}]},
+			"finish_reason":"tool_calls"}],
+		"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}`
+	c := newSendClient(t, func(r *http.Request) (*http.Response, error) {
+		return jsonResp(200, body), nil
+	})
+	resp, err := c.SendMessage(context.Background(),
+		[]output.LLMMessage{{Role: output.LLMRoleUser, Content: "go"}},
+		[]output.ToolSchema{{Name: "read_file", Schema: json.RawMessage(`{"type":"object"}`)}},
+		output.LLMSendOptions{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.FinishReason != output.FinishToolUse || len(resp.ToolCalls) != 1 {
+		t.Errorf("resp = %+v", resp)
+	}
+	if resp.Usage.CostUSD == 0 {
+		t.Error("CostUSD = 0, want non-zero")
+	}
+}
+
+func TestSendMessage_PermanentError(t *testing.T) {
+	c := newSendClient(t, func(r *http.Request) (*http.Response, error) {
+		return jsonResp(401, `{"error":{"message":"bad key","type":"auth"}}`), nil
+	})
+	_, err := c.SendMessage(context.Background(),
+		[]output.LLMMessage{{Role: output.LLMRoleUser, Content: "go"}},
+		nil, output.LLMSendOptions{})
+	if err == nil || !errors.Is(err, output.ErrLLMPermanent) {
+		t.Fatalf("err = %v, want ErrLLMPermanent", err)
+	}
+}
+
+func TestModelLimits(t *testing.T) {
+	c := newSendClient(t, func(r *http.Request) (*http.Response, error) { return nil, nil })
+	if got := c.ModelLimits("deepseek-v4-pro"); got.ContextWindow == 0 {
+		t.Errorf("known model = %+v", got)
 	}
 }

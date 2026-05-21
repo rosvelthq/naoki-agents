@@ -3,11 +3,13 @@ package process
 import (
 	"fmt"
 	"strings"
-
-	"naokiagents/service/core/domain/vcs"
 )
 
-const systemPrompt = `You are Naoki, an automated code reviewer. Analyse the pull request diff and return ONLY a JSON object — no markdown fences, no prose:
+const systemPrompt = `You are Naoki, an automated code reviewer.
+Use tools to inspect PR files and patches:
+- list_pr_files
+- read_pr_patch
+When ready, call submit_review with ONLY this JSON shape:
 
 {
   "findings": [{ "kind": "CRITICAL|IMPROVEMENT", "file": "...", "description": "..." }],
@@ -23,23 +25,14 @@ Finding kinds:
   MINOR       — style, naming, docs. Do NOT include MINOR findings; they carry
                 no scoring weight and add noise.
 
-Return valid JSON only. Empty findings array is correct when the diff looks good.`
+Do not output plain text. Use submit_review to finish.`
 
-// buildUserPrompt formats the ticket context and each changed file's patch
-// into a single user-turn message.
-func buildUserPrompt(ticketName, ticketDesc string, files []vcs.PRFile) string {
+func buildLoopPrompt(ticketName, ticketDesc, repoKey string, prNumber int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Ticket: %s\n\n%s\n\n", ticketName, ticketDesc)
-	b.WriteString("## Changed files\n\n")
-	for _, f := range files {
-		fmt.Fprintf(&b, "### %s (%s)\n", f.Filename, f.Status)
-		if f.Patch != "" {
-			b.WriteString("```diff\n")
-			b.WriteString(f.Patch)
-			b.WriteString("\n```\n\n")
-		} else {
-			b.WriteString("_(binary or empty diff)_\n\n")
-		}
+	if strings.TrimSpace(ticketName) != "" || strings.TrimSpace(ticketDesc) != "" {
+		fmt.Fprintf(&b, "## Ticket\nName: %s\n\nDescription:\n%s\n\n", ticketName, ticketDesc)
 	}
+	fmt.Fprintf(&b, "## PR Context\nRepository: %s\nPR Number: %d\n\n", repoKey, prNumber)
+	b.WriteString("First call list_pr_files, then inspect relevant patches with read_pr_patch before submit_review.\n")
 	return b.String()
 }

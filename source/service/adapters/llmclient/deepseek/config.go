@@ -1,9 +1,3 @@
-// Package deepseek is the DeepSeek adapter for the [output.LLMClient] port.
-//
-// It is deliberately narrow: single-turn Complete only, no tool calls, no
-// streaming. Richer features live in follow-up work (plan 08+) — keeping
-// the v1 surface small means the adapter is a ~150-line HTTP wrapper that
-// is easy to test and easy to swap for Anthropic or OpenAI later.
 package deepseek
 
 import (
@@ -11,8 +5,6 @@ import (
 	"time"
 )
 
-// Config is populated from env via [ConfigFromEnv] or constructed
-// manually in tests.
 type Config struct {
 	APIKey         string
 	BaseURL        string
@@ -23,7 +15,6 @@ type Config struct {
 	RetryMaxDelay  time.Duration
 }
 
-// DefaultConfig returns the DeepSeek public endpoint defaults.
 func DefaultConfig() Config {
 	return Config{
 		BaseURL:        "https://api.deepseek.com",
@@ -35,18 +26,33 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigFromEnv builds a Config from NAOKI_DEEPSEEK_* environment
-// variables layered on top of [DefaultConfig]. Returns the config and
-// a bool indicating whether an API key was found (callers typically
-// refuse to construct the client without one).
+// ConfigFromEnv reads NAOKI_DEEPSEEK_* with optional NAOKI_DEEPSEEK_AGENT_*
+// overrides for model (execution / agent loops often use a different default).
 func ConfigFromEnv() (Config, bool) {
 	c := DefaultConfig()
-	c.APIKey = os.Getenv("NAOKI_DEEPSEEK_API_KEY")
-	if v := os.Getenv("NAOKI_DEEPSEEK_BASE_URL"); v != "" {
+	c.APIKey = firstNonEmpty(
+		os.Getenv("NAOKI_DEEPSEEK_AGENT_API_KEY"),
+		os.Getenv("NAOKI_DEEPSEEK_API_KEY"),
+	)
+	if v := firstNonEmpty(
+		os.Getenv("NAOKI_DEEPSEEK_AGENT_BASE_URL"),
+		os.Getenv("NAOKI_DEEPSEEK_BASE_URL"),
+	); v != "" {
 		c.BaseURL = v
 	}
-	if v := os.Getenv("NAOKI_DEEPSEEK_MODEL"); v != "" {
+	if v := os.Getenv("NAOKI_DEEPSEEK_AGENT_MODEL"); v != "" {
+		c.DefaultModel = v
+	} else if v := os.Getenv("NAOKI_DEEPSEEK_MODEL"); v != "" {
 		c.DefaultModel = v
 	}
 	return c, c.APIKey != ""
+}
+
+func firstNonEmpty(vs ...string) string {
+	for _, v := range vs {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

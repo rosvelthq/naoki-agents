@@ -21,7 +21,6 @@ type Client struct {
 
 var _ output.LLMClient = (*Client)(nil)
 
-// New constructs the adapter. APIKey is required.
 func New(cfg Config) (*Client, error) {
 	if cfg.APIKey == "" {
 		return nil, errors.New("deepseek: API key is required")
@@ -43,19 +42,21 @@ func New(cfg Config) (*Client, error) {
 	}, nil
 }
 
-// Complete sends a single-turn completion request and returns the first
-// choice. Transient failures (connection, 429, 5xx, 408) are retried per
-// [retry.Config]; permanent failures (400, 401, 403, 404) bubble up on
-// the first attempt.
+func NewWithHTTPClient(cfg Config, httpClient *http.Client) (*Client, error) {
+	c, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	c.http = httpClient
+	return c, nil
+}
+
 func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
 	model := c.resolveModel(opts.Model)
 	req := chatRequest{
 		Model:    model,
 		Messages: toAPIMessages(messages),
 		Stream:   false,
-		// v4-series models default to thinking mode; we want fast
-		// structured output, not reasoning. Older models ignore this
-		// field, so it's safe to always send.
 		Thinking: thinkingDisabled,
 	}
 	if opts.Temperature != 0 {
@@ -78,7 +79,57 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	if err != nil {
 		return output.LLMCompleteResult{}, err
 	}
-	return fromAPIResponse(resp, model)
+	return fromCompleteResponse(resp, model)
+}
+
+func (c *Client) SendMessage(
+	ctx context.Context,
+	msgs []output.LLMMessage,
+	tools []output.ToolSchema,
+	opts output.LLMSendOptions,
+) (output.LLMSendResponse, error) {
+	model := c.resolveModel(opts.Model)
+	req := chatRequest{
+		Model:    model,
+		Messages: toAPIMessages(msgs),
+		Tools:    toAPITools(tools),
+		Stream:   false,
+	}
+	if opts.Temperature != 0 {
+		t := opts.Temperature
+		req.Temperature = &t
+	}
+	if opts.MaxTokens != 0 {
+		m := opts.MaxTokens
+		req.MaxTokens = &m
+	}
+
+	body, err := json.Marshal(req)
+	if err != nil {
+		return output.LLMSendResponse{}, fmt.Errorf("deepseek: marshal: %w", err)
+	}
+
+	resp, err := retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
+		return c.doHTTPCall(ctx, body)
+	})
+	if err != nil {
+		return output.LLMSendResponse{}, mapToSentinel(err)
+	}
+	return fromSendResponse(resp, model)
+}
+
+func (c *Client) ModelLimits(model string) output.ModelLimits {
+	if model == "" {
+		model = c.cfg.DefaultModel
+	}
+	l, ok := modelLimitsTable[model]
+	if !ok {
+		return output.ModelLimits{}
+	}
+	return output.ModelLimits{
+		ContextWindow: l.contextWindow,
+		MaxOutput:     l.maxOutput,
+	}
 }
 
 func (c *Client) resolveModel(override string) string {
@@ -88,8 +139,6 @@ func (c *Client) resolveModel(override string) string {
 	return c.cfg.DefaultModel
 }
 
-// doHTTPCall issues one request. Classification errors are returned as
-// [*retry.Error] so the retry wrapper can branch on them.
 func (c *Client) doHTTPCall(ctx context.Context, body []byte) (chatResponse, error) {
 	url := c.cfg.BaseURL + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -144,11 +193,27 @@ func (c *Client) doHTTPCall(ctx context.Context, body []byte) (chatResponse, err
 	return result, nil
 }
 
-// classifyErr inspects an error and returns its ErrorClass.
 func classifyErr(err error) retry.ErrorClass {
 	var re *retry.Error
 	if errors.As(err, &re) {
 		return re.Class
 	}
 	return retry.ClassifyConnError(err)
+}
+
+func mapToSentinel(err error) error {
+	var re *retry.Error
+	if !errors.As(err, &re) {
+		return errf(output.ErrLLMTransient, "deepseek: %v", err)
+	}
+	switch re.Class {
+	case retry.ClassContextTooLong:
+		return errf(output.ErrLLMContextTooLong, "%s", re.Error())
+	case retry.ClassTransient, retry.ClassRateLimit, retry.ClassServerError, retry.ClassTimeout:
+		return errf(output.ErrLLMTransient, "%s", re.Error())
+	case retry.ClassUnauthorized, retry.ClassBadRequest, retry.ClassNotFound, retry.ClassPermanent:
+		return errf(output.ErrLLMPermanent, "%s", re.Error())
+	default:
+		return errf(output.ErrLLMPermanent, "%s", re.Error())
+	}
 }

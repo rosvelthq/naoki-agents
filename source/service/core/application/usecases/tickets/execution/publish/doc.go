@@ -1,7 +1,7 @@
 // Package publish moves the apply-side state of a completed EXECUTION
 // attempt out into the world: opens the pull request and posts a
 // matching tracker comment. The branch itself is already on origin —
-// the process step pushes it before tearing the container down so the
+// the process step pushes it before tearing the environment down so the
 // credential-bearing remote URL stays inside the sandbox.
 //
 // Idempotency: the per-attempt marker `<!-- naoki-execution:<attemptID> -->`

@@ -192,8 +192,8 @@ func TestExecute_FallbackTimeoutWhenRuntimeTimeoutEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected: %v", err)
 	}
-	if smk.gotInput.Timeout != DefaultTimeout {
-		t.Errorf("Timeout = %s (want default)", smk.gotInput.Timeout)
+	if smk.gotInput.Timeout != 30*time.Minute {
+		t.Errorf("Timeout = %s (want 30m NAOKIFILE default)", smk.gotInput.Timeout)
 	}
 }
 

@@ -13,29 +13,24 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// UseCase boots a POSIX workspace container.
+// UseCase boots a POSIX workspace environment via [output.EnvironmentsProvider].
 type UseCase struct {
-	rt output.ContainerRuntime
+	provider output.EnvironmentsProvider
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase wires the bootstrap orchestrator backed by rt.
-func NewUseCase(rt output.ContainerRuntime) *UseCase {
-	return &UseCase{rt: rt}
+// NewUseCase wires the bootstrap orchestrator backed by provider.
+func NewUseCase(provider output.EnvironmentsProvider) *UseCase {
+	return &UseCase{provider: provider}
 }
 
-// Execute creates and starts the workspace container.
-//
-// When cmd.HostWorkspaceHostPath is non-empty the directory is bind-mounted
-// into the container. When it is empty the runtime provisions ephemeral
-// container-managed storage (anonymous volume or tmpfs depending on ReadOnly)
-// with no host filesystem involvement — suitable for Docker, ECS, and CI.
+// Execute creates and starts the workspace environment.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if u == nil || u.rt == nil {
-		return Response{}, fmt.Errorf("bootstrap: nil runtime")
+	if u == nil || u.provider == nil {
+		return Response{}, fmt.Errorf("bootstrap: nil environments provider")
 	}
-	mount := wshelpers.EffectiveWorkspaceMount(cmd.WorkspaceContainerMount)
+	mount := wshelpers.EffectiveWorkspaceMount(cmd.WorkspaceMount)
 
 	img := strings.TrimSpace(cmd.Image)
 	if img == "" {
@@ -53,32 +48,26 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	cfg := output.ContainerConfig{
+	group := u.provider.NewGroup()
+
+	wsEnv, err := group.Boot(ctx, "workspace", output.EnvironmentConfig{
 		Image:       img,
 		Command:     keepAliveShellCmd(),
-		WorkingDir:  mount,
 		Mounts:      []output.Mount{wsMount},
 		Env:         env,
 		Resources:   cmd.ResourceLimits,
 		NetworkMode: cmd.NetworkMode,
 		JobID:       strings.TrimSpace(cmd.JobID),
 		Labels:      labels,
-	}
-
-	id, err := u.rt.Create(ctx, cfg)
+		WorkingDir:  mount,
+	})
 	if err != nil {
+		_ = group.Disconnect()
 		if !wsMount.Ephemeral && strings.Contains(strings.ToLower(err.Error()), "bind source path does not exist") {
 			return Response{}, fmt.Errorf("%w (host mount source was %s — "+
 				"on Docker Desktop ensure Settings → Resources → File sharing covers this subtree; "+
 				"avoid iCloud-/network-backed directories for bind mounts)", err, wsMount.HostPath)
 		}
-		return Response{}, err
-	}
-	if err := u.rt.Start(ctx, id); err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = u.rt.Stop(cleanupCtx, id, stopTimeoutDefault(cmd.StopTimeout))
-		_ = u.rt.Remove(cleanupCtx, id)
 		return Response{}, err
 	}
 
@@ -88,29 +77,26 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{Session: &Session{
-		rt:             u.rt,
-		containerID:    id,
+		group:          group,
+		env:            wsEnv,
 		execWorkingDir: mount,
 		stopGrace:      grace,
 	}}, nil
 }
 
 // resolveMount builds the workspace Mount for cfg. An empty
-// HostWorkspaceHostPath produces an ephemeral (container-managed) mount;
+// HostWorkspaceHostPath produces an ephemeral (environment-managed) mount;
 // a non-empty path produces a host bind mount after basic validation.
-func (u *UseCase) resolveMount(cmd Command, containerPath string) (output.Mount, error) {
+func (u *UseCase) resolveMount(cmd Command, mountPath string) (output.Mount, error) {
 	hostRaw := filepath.Clean(strings.TrimSpace(cmd.HostWorkspaceHostPath))
 	if hostRaw == "" || hostRaw == "." {
 		return output.Mount{
-			ContainerPath: containerPath,
-			ReadOnly:      cmd.ReadOnly,
-			Ephemeral:     true,
+			Path:      mountPath,
+			ReadOnly:  cmd.ReadOnly,
+			Ephemeral: true,
 		}, nil
 	}
 
-	// Prefer filepath.Abs over EvalSymlinks: on macOS, EvalSymlinks commonly
-	// expands /Users/... into /System/Volumes/Data/Users/..., which Docker
-	// Desktop's file-share allowlist may not cover.
 	hostAbs, err := filepath.Abs(hostRaw)
 	if err != nil {
 		return output.Mount{}, fmt.Errorf("bootstrap: abs workspace %q: %w", hostRaw, err)
@@ -123,9 +109,6 @@ func (u *UseCase) resolveMount(cmd Command, containerPath string) (output.Mount,
 		return output.Mount{}, fmt.Errorf("bootstrap: host workspace %q is not a directory", hostAbs)
 	}
 
-	// VirtioFS (Docker Desktop) occasionally races a freshly-created directory:
-	// a synced file forces the filesystem to materialise before the daemon's
-	// bind-source check runs.
 	probe, probeErr := os.CreateTemp(hostAbs, ".naoki-mount-probe-*")
 	if probeErr != nil {
 		return output.Mount{}, fmt.Errorf("bootstrap: workspace sync probe create: %w", probeErr)
@@ -146,9 +129,9 @@ func (u *UseCase) resolveMount(cmd Command, containerPath string) (output.Mount,
 	}
 
 	return output.Mount{
-		HostPath:      hostAbs,
-		ContainerPath: containerPath,
-		ReadOnly:      cmd.ReadOnly,
+		HostPath: hostAbs,
+		Path:     mountPath,
+		ReadOnly: cmd.ReadOnly,
 	}, nil
 }
 

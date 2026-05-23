@@ -5,16 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	containermock "naokiagents/service/adapters/container/mock"
+	environmentmock "naokiagents/service/adapters/environments/mock"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
 
-type closeFailRT struct {
-	*containermock.Runtime
+type closeFailProvider struct {
+	*environmentmock.Provider
 }
 
-func (c *closeFailRT) Close() error {
-	return errors.New("runtime close failed")
+func (c *closeFailProvider) Close() error {
+	return errors.New("environments provider close failed")
 }
 
 func TestDependencies_CloseNilDeps(t *testing.T) {
@@ -27,14 +27,14 @@ func TestDependencies_CloseNilDeps(t *testing.T) {
 func TestDependencies_CloseJoinsRuntimeError(t *testing.T) {
 	d := &dependencies.Dependencies{
 		Infra: dependencies.InfraDeps{
-			ContainerRuntime: &closeFailRT{Runtime: &containermock.Runtime{}},
+			EnvironmentsProvider: &closeFailProvider{Provider: environmentmock.NewProvider()},
 		},
 	}
 	err := d.Close()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "runtime close failed") {
+	if !strings.Contains(err.Error(), "environments provider close failed") {
 		t.Fatalf("error = %v", err)
 	}
 }

@@ -47,7 +47,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, err
 		}
 		if fail != nil {
-			return Response{}, fmt.Errorf("smoke failed in %s", fail.Workflow)
+			return Response{}, &ErrSmokeToolFailure{Workflow: fail.Workflow, LogTail: fail.LogTail}
 		}
 	}
 	suffix := ""

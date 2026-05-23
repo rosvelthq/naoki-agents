@@ -17,8 +17,8 @@ func SplitRepoFullName(full string) (owner, name string, err error) {
 	return full[:i], full[i+1:], nil
 }
 
-// EnsureGit installs git in the workspace container when missing.
-func EnsureGit(ctx context.Context, rt output.ContainerRuntime, cID string) error {
+// EnsureGit installs git in the workspace environment when missing.
+func EnsureGit(ctx context.Context, env output.Environment) error {
 	const script = `set -e
 if command -v git >/dev/null 2>&1; then exit 0; fi
 if command -v apk >/dev/null 2>&1; then apk add --no-cache git
@@ -29,12 +29,16 @@ elif command -v zypper >/dev/null 2>&1; then zypper -n install git
 elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm git
 else echo "naoki: no supported package manager" >&2; exit 1
 fi`
-	res, err := rt.Exec(ctx, cID, []string{"/bin/sh", "-c", script}, "/")
-	if err != nil {
-		return fmt.Errorf("ensure git: %w", err)
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
+		if err != nil {
+			lastErr = fmt.Errorf("ensure git: %w", err)
+		} else if res.ExitCode != 0 {
+			lastErr = fmt.Errorf("ensure git exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+		} else {
+			return nil
+		}
 	}
-	if res.ExitCode != 0 {
-		return fmt.Errorf("ensure git exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
-	}
-	return nil
+	return lastErr
 }

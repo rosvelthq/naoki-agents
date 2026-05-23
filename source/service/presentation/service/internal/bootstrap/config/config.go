@@ -1,15 +1,15 @@
 package config
 
 type Config struct {
-	Application ApplicationConfig
-	GitHub      GitHubConfig
-	Runtime     RuntimeConfig
-	Jobs        JobsConfig
-	Web         WebConfig
-	Logging     LoggingConfig
-	SMTP        SMTPConfig
-	Secrets     SecretsConfig
-	HostedVCS   HostedVCSConfig
+	Application  ApplicationConfig
+	GitHub       GitHubConfig
+	Environments EnvironmentsConfig
+	Jobs         JobsConfig
+	Web          WebConfig
+	Logging      LoggingConfig
+	SMTP         SMTPConfig
+	Secrets      SecretsConfig
+	HostedVCS    HostedVCSConfig
 }
 
 func Load() (Config, error) {
@@ -26,14 +26,14 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	return Config{
-		Application: loadApplication(),
-		GitHub:      gh,
-		Runtime:     loadRuntime(),
-		Jobs:        jobs,
-		Web:         loadWeb(),
-		Logging:     loadLogging(),
-		SMTP:        smtp,
-		Secrets:     loadSecrets(),
-		HostedVCS:   loadHostedVCS(),
+		Application:  loadApplication(),
+		GitHub:       gh,
+		Environments: loadEnvironments(),
+		Jobs:         jobs,
+		Web:          loadWeb(),
+		Logging:      loadLogging(),
+		SMTP:         smtp,
+		Secrets:      loadSecrets(),
+		HostedVCS:    loadHostedVCS(),
 	}, nil
 }

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
+	wshelpers "naokiagents/service/core/application/usecases/workspace/helpers"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
@@ -228,6 +229,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		)))
 		return Response{Draft: draft, Summary: summary}, fmt.Errorf("%w: parse: %v", ErrInvalidDraft, err)
 	}
+	_, repoSlug, splitErr := splitFullName(repo.FullName)
+	if splitErr != nil {
+		return Response{}, splitErr
+	}
+	parsed.Naokifile = wshelpers.NormalizeDraft(parsed.Naokifile, repoSlug)
 	if err := naokifile.Validate(parsed.Naokifile); err != nil {
 		lg.Log(domainlog.NewInfo("propose invalid draft after llm", domainlog.Fields(
 			"phase", "validate",

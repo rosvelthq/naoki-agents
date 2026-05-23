@@ -44,9 +44,9 @@ const (
 	// id. Both are stable for the lifetime of the install — pinning them
 	// here lets the seeder recreate the `vcs_installations` row from scratch
 	// after a `supabase db reset` without going through the OAuth flow.
-	rosvelthqInstallationRID = "129571914"
-	rosvelthqAccountRID      = int64(193428679)
-	rosvelthqAccountLogin    = "rosvelthq"
+	rosvelthqInstallationRID = "132941776"
+	rosvelthqAccountRID      = int64(285268766)
+	rosvelthqAccountLogin    = "naoki-private-repos"
 
 	// Pinned GitHub OAuth identity cloned onto every city tenant so the
 	// `vcs_user_identities` table is shaped correctly after a fresh

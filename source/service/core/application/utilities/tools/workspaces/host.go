@@ -1,6 +1,7 @@
 package workspaces
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -8,59 +9,51 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Binding maps a short workspace name to its running container.
-type Binding struct {
-	Name        string
-	ContainerID string
-}
-
-// Host routes workspace-bound tools to containers.
+// Host routes workspace-bound tools to environments in a group.
 type Host struct {
-	runtime    output.ContainerRuntime
-	workspaces map[string]string
-	names      []string
+	group output.EnvironmentsGroup
 }
 
-// New constructs a host over N workspace bindings.
-func New(runtime output.ContainerRuntime, bindings []Binding) *Host {
-	h := &Host{
-		runtime:    runtime,
-		workspaces: make(map[string]string, len(bindings)),
-		names:      make([]string, 0, len(bindings)),
-	}
-	for _, b := range bindings {
-		if _, dup := h.workspaces[b.Name]; dup {
-			panic("workspaces: duplicate binding: " + b.Name)
-		}
-		h.workspaces[b.Name] = b.ContainerID
-		h.names = append(h.names, b.Name)
-	}
-	sort.Strings(h.names)
-	return h
+// New constructs a host over an environments group. All Boot calls for the
+// session must finish before New when tools need an accurate workspace list.
+func New(group output.EnvironmentsGroup) *Host {
+	return &Host{group: group}
 }
 
-func (h *Host) Runtime() output.ContainerRuntime { return h.runtime }
+func (h *Host) Group() output.EnvironmentsGroup { return h.group }
 
-func (h *Host) ResolveWorkspace(name string) (string, bool) {
-	id, ok := h.workspaces[name]
-	return id, ok
+func (h *Host) ResolveWorkspace(name string) (output.Environment, bool) {
+	env, err := h.group.Get(name)
+	if err != nil {
+		return nil, false
+	}
+	return env, true
 }
 
 func (h *Host) WorkspaceNames() []string {
-	out := make([]string, len(h.names))
-	copy(out, h.names)
-	return out
+	envs := h.group.Environments()
+	names := make([]string, 0, len(envs))
+	for k := range envs {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // Names is an alias for WorkspaceNames.
 func (h *Host) Names() []string { return h.WorkspaceNames() }
 
 // Resolve is an alias for ResolveWorkspace.
-func (h *Host) Resolve(name string) (string, bool) { return h.ResolveWorkspace(name) }
+func (h *Host) Resolve(name string) (output.Environment, bool) {
+	return h.ResolveWorkspace(name)
+}
 
 var _ core.Host = (*Host)(nil)
 
 // String describes bindings for error messages.
 func (h *Host) String() string {
-	return "workspaces[" + strings.Join(h.names, ", ") + "]"
+	return "workspaces[" + strings.Join(h.WorkspaceNames(), ", ") + "]"
 }
+
+// ErrWorkspaceNotFound is returned when Get fails for a workspace key.
+var ErrWorkspaceNotFound = fmt.Errorf("workspace not found in environments group")

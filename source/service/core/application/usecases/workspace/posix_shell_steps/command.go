@@ -10,7 +10,7 @@ import (
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	ContainerID string
+	Environment output.Environment
 	WorkingDir  string
 	Steps       []naokifile.Step
 

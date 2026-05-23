@@ -85,10 +85,10 @@ type ToolSchema struct {
 type FinishReason string
 
 const (
-	FinishStop     FinishReason = "stop"
-	FinishLength   FinishReason = "length"
-	FinishToolUse  FinishReason = "tool_use"
-	FinishRefusal  FinishReason = "refusal"
+	FinishStop    FinishReason = "stop"
+	FinishLength  FinishReason = "length"
+	FinishToolUse FinishReason = "tool_use"
+	FinishRefusal FinishReason = "refusal"
 )
 
 // ModelLimits captures a model's per-call ceilings.

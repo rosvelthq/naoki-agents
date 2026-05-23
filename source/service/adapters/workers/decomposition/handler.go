@@ -6,7 +6,7 @@
 // Mirrors adapters/workers/evaluation, with two structural differences:
 //
 //   - There is no publish step in v1 (no tracker comment on a split).
-//   - There is no reaper: DECOMPOSITION uses no container and no
+//   - There is no reaper: DECOMPOSITION uses no environment and no
 //     workspace, so there is nothing to leak. The evaluation reaper
 //     model does not apply.
 //

@@ -17,7 +17,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, RunCommand)
 }
 
-func RunCommand(ctx context.Context, rt output.ContainerRuntime, containerID string, raw json.RawMessage) (core.Result, error) {
+func RunCommand(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Command        string `json:"command"`
 		TimeoutSeconds int    `json:"timeout_seconds"`
@@ -44,7 +44,7 @@ func RunCommand(ctx context.Context, rt output.ContainerRuntime, containerID str
 		lastErr error
 	)
 	for _, candidate := range shellCandidates() {
-		res, err = rt.Exec(ctxTimeout, containerID, candidate.command(a.Command), core.WorkspacePath)
+		res, err = env.Exec(ctxTimeout, candidate.command(a.Command), core.WorkspacePath)
 		if err != nil {
 			lastErr = err
 			continue

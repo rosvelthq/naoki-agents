@@ -9,7 +9,7 @@ const Name = "git_commit"
 
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
-		Name: Name,
+		Name:        Name,
 		Description: "Stage changes in a workspace and create one commit as naoki[bot]. With `paths` set, only those paths are staged; otherwise everything is staged. Pre-commit hooks run — failures come back as feedback so you can fix and retry. Returns the new HEAD SHA and any still-uncommitted changes.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

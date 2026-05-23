@@ -51,7 +51,7 @@ func (s Stacks) Value() (driver.Value, error) {
 }
 
 // InstallationStep is a single scaffolding command executed inside an
-// ephemeral container before the first commit.
+// ephemeral environment before the first commit.
 type InstallationStep struct {
 	Run            string `json:"run"`
 	Workdir        string `json:"workdir"`

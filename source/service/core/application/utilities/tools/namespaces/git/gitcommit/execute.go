@@ -20,7 +20,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Message    string   `json:"message"`
 		Paths      []string `json:"paths"`
@@ -40,7 +40,7 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 	} else {
 		addCmd = append(addCmd, "-A")
 	}
-	addRes, err := rt.Exec(ctx, containerID, addCmd, core.WorkspacePath)
+	addRes, err := env.Exec(ctx, addCmd, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s add: %w", Name, err)
 	}
@@ -57,7 +57,7 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 	if a.AllowEmpty {
 		commitCmd = append(commitCmd, "--allow-empty")
 	}
-	commitRes, err := rt.Exec(ctx, containerID, commitCmd, core.WorkspacePath)
+	commitRes, err := env.Exec(ctx, commitCmd, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s: %w", Name, err)
 	}
@@ -69,12 +69,12 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 			strings.TrimSpace(commitRes.Stderr))
 	}
 
-	headRes, err := rt.Exec(ctx, containerID,
+	headRes, err := env.Exec(ctx,
 		[]string{"git", "-C", core.WorkspacePath, "rev-parse", "HEAD"}, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s rev-parse: %w", Name, err)
 	}
-	statusRes, err := rt.Exec(ctx, containerID,
+	statusRes, err := env.Exec(ctx,
 		[]string{"git", "-C", core.WorkspacePath, "status", "--porcelain"}, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s status: %w", Name, err)

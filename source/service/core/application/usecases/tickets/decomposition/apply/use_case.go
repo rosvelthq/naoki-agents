@@ -233,7 +233,7 @@ func (u *UseCase) depthOf(ctx context.Context, ticketID string) (int, error) {
 // child by id. Lock key is "project:<id>" so sibling evaluations within
 // the same project serialize — matches the convention in
 // `usecases/jobs/enqueue` so two projects can run in parallel but two
-// children of the same project cannot collide on the eval container.
+// children of the same project cannot collide on the eval environment.
 func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, childID string) (string, error) {
 	payloadBytes, err := json.Marshal(processevaluation.Payload{
 		Tickets: []string{childID},

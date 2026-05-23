@@ -12,14 +12,16 @@ import (
 const systemPrompt = `You are an assistant that drafts NAOKIFILE specifications.
 
 A NAOKIFILE is a YAML document describing how to build a reproducible
-container image for a repository. Your job is to read a small snapshot
+OCI image for a repository. Your job is to read a small snapshot
 of the repo and propose a working NAOKIFILE.
 
 Schema (only these top-level keys are accepted; COMPILER, TAG, IMAGE.NAME,
 IMAGE.BASE, IMAGE.WORKDIR, IMAGE.BUILD and WORKFLOWS.SCRIPTS.SETUP are
 required; BUILD and VERIFY are siblings under IMAGE; BUILD/VERIFY/SCRIPTS
 are flat ordered lists of {RUN: ...} mappings — there is no STEPS wrapper;
-WORKFLOWS.RUNTIME is optional and declares the runtime contract for
+WORKFLOWS.RUNTIME is optional. When CPU, MEMORY, or TIMEOUT are omitted,
+the platform applies defaults (CPU "1", MEMORY "1024Mi", TIMEOUT "30m").
+The block declares the runtime contract for
 SCRIPTS — never for IMAGE.BUILD/VERIFY):
   COMPILER: "1.0"
   TAG: <required human-readable tag matching [a-zA-Z0-9._-]+>

@@ -1,26 +1,34 @@
 package bootstrap
 
 import (
-	"context"
 	"time"
 
 	"naokiagents/service/core/ports/output"
 )
 
-// Session is a running bootstrap container (long-lived shim for Exec). Obtain via [UseCase.Execute]; release with [Session.Close].
+// Session is a running bootstrap environment (long-lived shim for Exec).
+// Obtain via [UseCase.Execute]; release with [Session.Close].
 type Session struct {
-	rt             output.ContainerRuntime
-	containerID    string
+	group          output.EnvironmentsGroup
+	env            output.Environment
 	execWorkingDir string
-	stopGrace      time.Duration
+	stopGrace      time.Duration // retained for API compat
 }
 
-// ContainerID is the opaque runtime id (dispatcher, diagnostics).
-func (s *Session) ContainerID() string {
+// Environment is the booted workspace environment.
+func (s *Session) Environment() output.Environment {
 	if s == nil {
+		return nil
+	}
+	return s.env
+}
+
+// EnvironmentName is the opaque provider id (dispatcher, diagnostics).
+func (s *Session) EnvironmentName() string {
+	if s == nil || s.env == nil {
 		return ""
 	}
-	return s.containerID
+	return s.env.Name()
 }
 
 // ExecWorkingDir is cwd for posix_shell_steps (POSIX /bin/sh only).
@@ -31,15 +39,21 @@ func (s *Session) ExecWorkingDir() string {
 	return s.execWorkingDir
 }
 
-// Close stops and removes the container.
+// Close stops and removes the environment and releases the session group.
 func (s *Session) Close() error {
-	if s == nil || s.containerID == "" {
+	if s == nil {
 		return nil
 	}
-	cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	_ = s.rt.Stop(cleanupCtx, s.containerID, s.stopGrace)
-	_ = s.rt.Remove(cleanupCtx, s.containerID)
-	s.containerID = ""
+	if s.group != nil {
+		err := s.group.Disconnect()
+		s.group = nil
+		s.env = nil
+		return err
+	}
+	if s.env != nil {
+		err := s.env.Disconnect()
+		s.env = nil
+		return err
+	}
 	return nil
 }

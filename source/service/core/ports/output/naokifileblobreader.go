@@ -13,7 +13,7 @@ import (
 // usecase does not care which.
 //
 // The port is intentionally narrow (one method, one file) so an adapter
-// can pick the cheapest path (GitHub content API vs container clone).
+// can pick the cheapest path (GitHub content API vs environment clone).
 //
 // Spec: .context/plan/IP-184/07-virtual-naokifile-and-per-repo-eval.md
 type NaokifileBlobReader interface {

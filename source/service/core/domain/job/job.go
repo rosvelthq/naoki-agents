@@ -1,7 +1,7 @@
 // Package job is the domain for the unit-of-work queue. Jobs are created
 // as a side-effect of business events (plan 02: ticket transitions into
 // TODO enqueues a TicketEvaluationJob) and consumed by workers
-// (plan 03+). The domain has no knowledge of containers, LLMs, HTTP, or
+// (plan 03+). The domain has no knowledge of environments, LLMs, HTTP, or
 // persistence — it exists solely to describe the lifecycle of one piece
 // of asynchronous work.
 //

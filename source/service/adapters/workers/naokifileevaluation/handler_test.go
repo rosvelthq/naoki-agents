@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -62,6 +63,10 @@ func (f *fakeAgent) Execute(_ context.Context, _ naokifileagent.Command) (naokif
 	return f.res, f.err
 }
 
+func testHandler(eval *fakeEvaluator, fin *fakeFinalizer, agent *fakeAgent) *Handler {
+	return New(eval, fin, agent, Config{})
+}
+
 func payloadJSON(t *testing.T, repoID string) []byte {
 	t.Helper()
 	b, err := json.Marshal(orchestration.Payload{RepositoryID: repoID})
@@ -81,7 +86,7 @@ func TestHandle_BlobOrDraftPresent_NoAgentCall(t *testing.T) {
 	}}}
 	fin := &fakeFinalizer{note: "digest sha256:abc"}
 	agent := &fakeAgent{}
-	h := New(eval, fin, agent, Config{})
+	h := testHandler(eval, fin, agent)
 
 	res, err := h.Handle(context.Background(), newJob(payloadJSON(t, "r-1")))
 	if err != nil || res.Status != job.LogStatusSucceeded {
@@ -95,7 +100,7 @@ func TestHandle_BlobOrDraftPresent_NoAgentCall(t *testing.T) {
 func TestHandle_NotFound_AgentSucceeds(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{{err: workspace.ErrNotFound}}}
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}
-	h := New(eval, &fakeFinalizer{}, agent, Config{})
+	h := testHandler(eval, &fakeFinalizer{}, agent)
 
 	res, err := h.Handle(context.Background(), newJob(payloadJSON(t, "r-2")))
 	if err != nil || res.Status != job.LogStatusSucceeded || agent.calls != 1 {
@@ -103,13 +108,24 @@ func TestHandle_NotFound_AgentSucceeds(t *testing.T) {
 	}
 }
 
-func TestHandle_BudgetExhausted_Agent(t *testing.T) {
+func TestHandle_AgentBudgetExhausted(t *testing.T) {
 	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
-	agent := &fakeAgent{res: naokifileagent.Response{Succeeded: false}}
-	h := New(eval, &fakeFinalizer{}, agent, Config{MaxDoneFailures: 2})
+	agent := &fakeAgent{res: naokifileagent.Response{
+		Succeeded:   false,
+		FailureNote: "agent gave up after 10 failed set_naokifile attempts (max 10)",
+	}}
+	h := New(eval, &fakeFinalizer{}, agent, Config{MaxSetFailures: 10})
 
 	res, err := h.Handle(context.Background(), newJob(payloadJSON(t, "r-4")))
-	if err != nil || res.Status != job.LogStatusFailed || !strings.Contains(res.Note, "exhausted") {
+	if err != nil || res.Status != job.LogStatusFailed || !strings.Contains(res.Note, "set_naokifile") {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestHandle_AgentNotConfigured(t *testing.T) {
+	h := New(&fakeEvaluator{}, &fakeFinalizer{}, nil, Config{})
+	res, err := h.Handle(context.Background(), newJob(payloadJSON(t, "r-x")))
+	if err != nil || res.Status != job.LogStatusFailed {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
@@ -117,23 +133,36 @@ func TestHandle_BudgetExhausted_Agent(t *testing.T) {
 func TestHandle_AgentError_IsCrashClass(t *testing.T) {
 	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
 	agent := &fakeAgent{err: errors.New("503 LLM unavailable")}
-	_, err := New(eval, &fakeFinalizer{}, agent, Config{}).Handle(context.Background(), newJob(payloadJSON(t, "r-5")))
+	_, err := testHandler(eval, &fakeFinalizer{}, agent).Handle(context.Background(), newJob(payloadJSON(t, "r-5")))
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestHandle_AgentCloneError_Unworkable(t *testing.T) {
+	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	agent := &fakeAgent{err: fmt.Errorf("%w: clone exit 128: remote: Repository not found",
+		naokifileagent.ErrRepositoryInaccessible)}
+	res, err := testHandler(eval, &fakeFinalizer{}, agent).Handle(context.Background(), newJob(payloadJSON(t, "r-clone")))
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if res.Status != job.LogStatusUnworkable {
+		t.Fatalf("status=%s want UNWORKABLE note=%q", res.Status, res.Note)
 	}
 }
 
 func TestHandle_AwaitingConfiguration_FastPath(t *testing.T) {
 	eval := &fakeEvaluator{fallback: evalReturn{resp: evaluate.Response{Digest: "sha256:abc", Fingerprint: "fp-1"}}}
 	fin := &fakeFinalizer{err: finalize_repo_eval.ErrAwaitingConfiguration}
-	res, err := New(eval, fin, &fakeAgent{}, Config{}).Handle(context.Background(), newJob(payloadJSON(t, "r-1")))
+	res, err := testHandler(eval, fin, &fakeAgent{}).Handle(context.Background(), newJob(payloadJSON(t, "r-1")))
 	if err != nil || res.Status != job.LogStatusFailed {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
 
 func TestHandle_BadPayload(t *testing.T) {
-	res, err := New(&fakeEvaluator{}, &fakeFinalizer{}, &fakeAgent{}, Config{}).
+	res, err := testHandler(&fakeEvaluator{}, &fakeFinalizer{}, &fakeAgent{}).
 		Handle(context.Background(), newJob([]byte("not-json")))
 	if err != nil || res.Status != job.LogStatusFailed {
 		t.Errorf("res=%+v err=%v", res, err)
@@ -172,7 +201,7 @@ func hasKey(shared *[]func(domainlog.Unknown) domainlog.Unknown, key string) boo
 func TestHandle_TracingFields(t *testing.T) {
 	rl := newRecordLogger()
 	eval := &fakeEvaluator{fallback: evalReturn{resp: evaluate.Response{Digest: "sha256:abc"}}}
-	h := New(eval, &fakeFinalizer{note: "ok"}, &fakeAgent{}, Config{}).WithLogger(rl)
+	h := testHandler(eval, &fakeFinalizer{note: "ok"}, &fakeAgent{}).WithLogger(rl)
 	h.Handle(context.Background(), newJob(payloadJSON(t, "repo-trace-1"))) //nolint:errcheck
 	for _, key := range []string{"job_id", "kind"} {
 		if !hasKey(rl.shared, key) {

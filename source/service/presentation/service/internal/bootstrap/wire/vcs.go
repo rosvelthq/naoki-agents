@@ -119,10 +119,10 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 	return nil
 }
 
-func missingJobPrereqs(rt output.ContainerRuntime, reg output.VCSProviderRegistry) []string {
+func missingJobPrereqs(rt output.EnvironmentsProvider, reg output.VCSProviderRegistry) []string {
 	var missing []string
 	if rt == nil {
-		missing = append(missing, "NAOKI_CONTAINER_RUNTIME is not set")
+		missing = append(missing, "NAOKI_ENVIRONMENTS_PROVIDER is not set")
 	}
 	if reg == nil {
 		missing = append(missing, "GitHub App credentials are not configured")

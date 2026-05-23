@@ -14,7 +14,7 @@ func (*Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc
 	return core.ExecuteVirtual(ctx, call, Run)
 }
 
-func Run(_ context.Context, _ output.ContainerRuntime, _ string, raw json.RawMessage) (core.Result, error) {
+func Run(_ context.Context, _ output.Environment, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Summary string `json:"summary"`
 	}

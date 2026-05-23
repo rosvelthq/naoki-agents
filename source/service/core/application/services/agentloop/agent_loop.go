@@ -43,15 +43,15 @@ type ToolOutput struct {
 type StopReason string
 
 const (
-	StopDone              StopReason = "DONE"
-	StopGaveUp            StopReason = "GAVE_UP"
-	StopBudgetTokens      StopReason = "BUDGET_TOKENS"
-	StopBudgetIterations  StopReason = "BUDGET_ITERATIONS"
-	StopBudgetWallClock   StopReason = "BUDGET_WALL_CLOCK"
-	StopStalled           StopReason = "STALLED"
-	StopToolError         StopReason = "TOOL_ERROR"
-	StopProviderError     StopReason = "PROVIDER_ERROR"
-	StopCancelled         StopReason = "CANCELLED"
+	StopDone             StopReason = "DONE"
+	StopGaveUp           StopReason = "GAVE_UP"
+	StopBudgetTokens     StopReason = "BUDGET_TOKENS"
+	StopBudgetIterations StopReason = "BUDGET_ITERATIONS"
+	StopBudgetWallClock  StopReason = "BUDGET_WALL_CLOCK"
+	StopStalled          StopReason = "STALLED"
+	StopToolError        StopReason = "TOOL_ERROR"
+	StopProviderError    StopReason = "PROVIDER_ERROR"
+	StopCancelled        StopReason = "CANCELLED"
 )
 
 type RunResult struct {

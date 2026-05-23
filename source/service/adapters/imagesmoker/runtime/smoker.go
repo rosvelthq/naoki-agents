@@ -1,5 +1,5 @@
 // Package runtime implements [output.ImageSmoker] on top of any
-// [output.ContainerRuntime]. Every primitive the smoker needs —
+// [output.EnvironmentsProvider]. Every primitive the smoker needs —
 // create, copy, exec, stop, remove — already lives on the runtime
 // port, so the same adapter runs against docker locally, mock in
 // tests, and ECS in production once that adapter lands.
@@ -9,12 +9,13 @@ package runtime
 
 import (
 	"archive/tar"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -38,10 +39,9 @@ const (
 	failedSmoke = "SMOKE"
 )
 
-// Smoker satisfies [output.ImageSmoker] by orchestrating a single
-// container against the supplied [output.ContainerRuntime].
+// Smoker satisfies [output.ImageSmoker] via [output.EnvironmentsProvider].
 type Smoker struct {
-	rt          output.ContainerRuntime
+	provider    output.EnvironmentsProvider
 	hostTempDir string
 	networkMode output.NetworkMode
 }
@@ -59,11 +59,11 @@ var _ output.ImageSmoker = (*Smoker)(nil)
 // networkMode controls the smoke container's networking. Defaults to
 // [output.NetworkBridge] when empty; SETUP scripts that need network
 // (npm install etc.) require bridge.
-func New(rt output.ContainerRuntime, hostTempDir string, networkMode output.NetworkMode) *Smoker {
+func New(provider output.EnvironmentsProvider, hostTempDir string, networkMode output.NetworkMode) *Smoker {
 	if networkMode == "" {
 		networkMode = output.NetworkBridge
 	}
-	return &Smoker{rt: rt, hostTempDir: hostTempDir, networkMode: networkMode}
+	return &Smoker{provider: provider, hostTempDir: hostTempDir, networkMode: networkMode}
 }
 
 // Smoke runs SETUP (when present) followed by the smoke entry steps
@@ -107,17 +107,19 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 
 	start := time.Now()
 
-	bootUC := bootstrap.NewUseCase(s.rt)
-	runUC := posix_shell_steps.NewUseCase(s.rt)
+	bootUC := bootstrap.NewUseCase(s.provider)
+	runUC := posix_shell_steps.NewUseCase()
 
 	// Bootstrap with an ephemeral workspace — no host bind mount.
 	wsOut, err := bootUC.Execute(ctx, bootstrap.Command{
 		Image:          pullRef,
 		ReadOnly:       false,
 		Env:            mergeEnv(in.ResolvedEnv, in.ResolvedSecrets),
-		ResourceLimits: parseResources(in.Runtime),
+		ResourceLimits: resourceLimitsFromRuntime(in.Runtime),
 		NetworkMode:    s.networkMode,
-		JobID:          "smoke:" + sanitizeJobID(labelDigest),
+		// JobID is embedded in Docker network/container names (njob-<jobID>-<key>).
+		// Colons are invalid — use a hyphenated prefix, not "smoke:".
+		JobID: "smoke-" + sanitizeJobID(labelDigest),
 		Labels: map[string]string{
 			"naoki.phase":  "smoke",
 			"naoki.digest": labelDigest,
@@ -133,10 +135,9 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	defer func() { _ = sess.Close() }()
 
 	// Inject the repo tar into the ephemeral /workspace volume.
-	// Stage to a temp dir named "workspace" so tarPath + CopyToContainer
-	// lands at the correct container path (/workspace/...).
+	// Inject repo contents into the ephemeral /workspace volume via Exec.
 	if in.RepoTar != nil {
-		if err := s.injectRepoTar(ctx, sess.ContainerID(), in.RepoTar); err != nil {
+		if err := s.injectRepoTar(ctx, sess.Environment(), in.RepoTar); err != nil {
 			return output.SmokeResult{}, wrapInfra("inject repo tar", err)
 		}
 	}
@@ -149,7 +150,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	// smoke. Flip the env var to one of 1/true/yes/on to re-enable when
 	// debugging "why is /app empty inside the container" again.
 	if smokeDiagEnabled() {
-		if probe, err := s.rt.Exec(ctx, sess.ContainerID(), []string{"/bin/sh", "-c", "ls -la " + wsMount + " 2>&1 | head -80"}, "/"); err == nil {
+		if probe, err := sess.Environment().Exec(ctx, []string{"/bin/sh", "-c", "ls -la " + wsMount + " 2>&1 | head -80"}, "/"); err == nil {
 			logBuf.WriteString("[diag] " + wsMount + " on smoke start:\n")
 			logBuf.WriteString(probe.Stdout)
 			logBuf.WriteString(probe.Stderr)
@@ -159,7 +160,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 
 	if len(in.Setup) > 0 {
 		setupOut, err := runUC.Execute(ctx, posix_shell_steps.Command{
-			ContainerID: sess.ContainerID(),
+			Environment: sess.Environment(),
 			WorkingDir:  sess.ExecWorkingDir(),
 			Steps:       in.Setup,
 			Emit: func(so, se string) {
@@ -182,7 +183,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 
 	if len(in.Smoke) > 0 {
 		smokeOut, err := runUC.Execute(ctx, posix_shell_steps.Command{
-			ContainerID: sess.ContainerID(),
+			Environment: sess.Environment(),
 			WorkingDir:  sess.ExecWorkingDir(),
 			Steps:       in.Smoke,
 			Emit: func(so, se string) {
@@ -210,13 +211,9 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	}, nil
 }
 
-// injectRepoTar unpacks the GitHub-style codeload tarball (strip-first) into
-// a staging directory named "workspace", then copies it into the container's
-// /workspace volume via CopyTo. The staging dir is removed immediately after.
-func (s *Smoker) injectRepoTar(ctx context.Context, containerID string, repoTar io.Reader) error {
-	// Use a parent dir whose child is literally named "workspace" so that
-	// tarPath(staging) produces entries like "workspace/..." and
-	// CopyToContainer to "/" places them at /workspace/... in the container.
+// injectRepoTar unpacks the repo tarball into staging, archives it, and
+// streams it into the container /workspace volume via Exec (no host copy).
+func (s *Smoker) injectRepoTar(ctx context.Context, env output.Environment, repoTar io.Reader) error {
 	parent, err := os.MkdirTemp(s.hostTempDir, "naoki-smoke-stage-")
 	if err != nil {
 		return fmt.Errorf("alloc staging dir: %w", err)
@@ -230,10 +227,119 @@ func (s *Smoker) injectRepoTar(ctx context.Context, containerID string, repoTar 
 	if err := untarStripFirst(repoTar, staging); err != nil {
 		return fmt.Errorf("unpack repo tar: %w", err)
 	}
-	if err := s.rt.CopyTo(ctx, containerID, staging, helpers.PlatformWorkspaceMount); err != nil {
-		return fmt.Errorf("copy to container: %w", err)
+	archive, err := tarDir(staging)
+	if err != nil {
+		return fmt.Errorf("archive staging: %w", err)
+	}
+	mount := helpers.PlatformWorkspaceMount
+	if err := writeBase64Tar(ctx, env, mount, archive); err != nil {
+		return err
 	}
 	return nil
+}
+
+const maxSmokeTarChunk = 48 * 1024
+
+func writeBase64Tar(ctx context.Context, env output.Environment, mount string, archive []byte) error {
+	mkdir := fmt.Sprintf("mkdir -p %s", mount)
+	if res, err := env.Exec(ctx, []string{"sh", "-c", mkdir}, "/"); err != nil {
+		return fmt.Errorf("mkdir workspace: %w", err)
+	} else if res.ExitCode != 0 {
+		return fmt.Errorf("mkdir workspace exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	tarPath := mount + "/.naoki-inject.tar"
+	if err := writeBytesChunked(ctx, env, tarPath, archive); err != nil {
+		return err
+	}
+	extract := fmt.Sprintf("tar -xf '%s' -C '%s' && rm -f '%s'", tarPath, mount, tarPath)
+	res, err := env.Exec(ctx, []string{"sh", "-c", extract}, "/")
+	if err != nil {
+		return fmt.Errorf("extract tar: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("extract tar exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
+}
+
+func writeBytesChunked(ctx context.Context, env output.Environment, path string, data []byte) error {
+	if len(data) <= maxSmokeTarChunk {
+		return writeBase64Chunk(ctx, env, path, data, true)
+	}
+	if err := writeBase64Chunk(ctx, env, path, data[:0], true); err != nil {
+		return err
+	}
+	for off := 0; off < len(data); off += maxSmokeTarChunk {
+		end := off + maxSmokeTarChunk
+		if end > len(data) {
+			end = len(data)
+		}
+		if err := writeBase64Chunk(ctx, env, path, data[off:end], false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeBase64Chunk(ctx context.Context, env output.Environment, path string, chunk []byte, truncate bool) error {
+	enc := base64.StdEncoding.EncodeToString(chunk)
+	var script string
+	if truncate {
+		script = fmt.Sprintf("printf '%%s' '%s' | base64 -d > '%s'", enc, path)
+	} else {
+		script = fmt.Sprintf("printf '%%s' '%s' | base64 -d >> '%s'", enc, path)
+	}
+	res, err := env.Exec(ctx, []string{"sh", "-c", script}, "/")
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("write chunk exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
+}
+
+func tarDir(root string) ([]byte, error) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	err := filepath.Walk(root, func(p string, fi os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		hdr, err := tar.FileInfoHeader(fi, "")
+		if err != nil {
+			return err
+		}
+		hdr.Name = filepath.ToSlash(rel)
+		if err := tw.WriteHeader(hdr); err != nil {
+			return err
+		}
+		if fi.Mode().IsRegular() {
+			f, err := os.Open(p)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			if _, err := io.Copy(tw, f); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // wrapInfra prefixes the op tag while preserving the cause via %w —
@@ -262,69 +368,12 @@ func mergeEnv(envs, secrets map[string]string) map[string]string {
 	return out
 }
 
-// parseResources interprets RUNTIME.{CPU,MEMORY} defensively. Parse
-// failures fall back to the runtime's defaults rather than aborting
-// the smoke run; the NAOKIFILE strings are advisory hints.
-func parseResources(rt naokifile.Runtime) output.ResourceLimits {
-	var lim output.ResourceLimits
-	if cpu, ok := parseCPU(rt.CPU); ok {
-		lim.CPUCores = cpu
+func resourceLimitsFromRuntime(rt naokifile.Runtime) output.ResourceLimits {
+	lim := rt.ResolvedLimits()
+	return output.ResourceLimits{
+		CPUCores:    lim.CPUCores,
+		MemoryBytes: lim.MemoryBytes,
 	}
-	if mem, ok := parseMemory(rt.Memory); ok {
-		lim.MemoryBytes = mem
-	}
-	return lim
-}
-
-// parseCPU accepts "1", "1.5", or millicpu like "500m".
-func parseCPU(s string) (float64, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0, false
-	}
-	if strings.HasSuffix(s, "m") {
-		n, err := strconv.ParseFloat(strings.TrimSuffix(s, "m"), 64)
-		if err != nil || n <= 0 {
-			return 0, false
-		}
-		return n / 1000, true
-	}
-	n, err := strconv.ParseFloat(s, 64)
-	if err != nil || n <= 0 {
-		return 0, false
-	}
-	return n, true
-}
-
-// parseMemory accepts plain bytes ("1024") or unit-suffixed strings
-// like "512Mi", "1Gi", "256M". Decimal units (M, G) use 1000-base;
-// binary units (Mi, Gi) use 1024-base.
-func parseMemory(s string) (uint64, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0, false
-	}
-	multipliers := []struct {
-		suffix string
-		mult   uint64
-	}{
-		{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40},
-		{"K", 1_000}, {"M", 1_000_000}, {"G", 1_000_000_000}, {"T", 1_000_000_000_000},
-	}
-	for _, m := range multipliers {
-		if strings.HasSuffix(s, m.suffix) {
-			n, err := strconv.ParseUint(strings.TrimSuffix(s, m.suffix), 10, 64)
-			if err != nil || n == 0 {
-				return 0, false
-			}
-			return n * m.mult, true
-		}
-	}
-	n, err := strconv.ParseUint(s, 10, 64)
-	if err != nil || n == 0 {
-		return 0, false
-	}
-	return n, true
 }
 
 // sanitizeJobID makes a digest like "sha256:abc..." safe to embed in

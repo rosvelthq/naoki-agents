@@ -36,7 +36,7 @@ func main() {
 
 	if deps.Infra.GitHubPushInbox != nil {
 		go func() {
-			workers.StartPushWorker(workerCtx, deps.Infra.ContainerRuntime, deps.Infra.GitHubPushInbox)
+			workers.StartPushWorker(workerCtx, deps.Infra.EnvironmentsProvider, deps.Infra.GitHubPushInbox)
 		}()
 	}
 	if deps.Infra.WorkerPool != nil {

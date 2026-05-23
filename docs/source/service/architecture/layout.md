@@ -52,7 +52,7 @@ Key packages:
 
 Go interfaces. Two subfolders:
 - `input/` — use-case entry points (what HTTP handlers and workers call).
-- `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `ContainerRuntime`, `EventChannel`, and one repository port per aggregate.
+- `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `EnvironmentsProvider`, `EventChannel`, and one repository port per aggregate.
 
 Adding a new external dependency **always** means adding an outbound port here first.
 
@@ -98,10 +98,10 @@ One folder per repository port. All PostgreSQL-backed. Repositories accept and r
 
 The production `JobQueue` adapter. Queue contract: [../reference/job-queue.md](../reference/job-queue.md).
 
-### `adapters/container/`
+### `adapters/environments/`
 
-- `docker/` — local container runtime backed by the Docker daemon (Docker Desktop / colima on macOS, Docker on Linux). The plan target for production is ECS, wired as a sibling adapter against the same port.
-- `mock/` — no-op runtime for local dev / CI without a real container daemon.
+- `docker/` — [output.EnvironmentsProvider] backed by the Docker daemon (Docker Desktop / colima on macOS, Docker on Linux). ECS is the planned production sibling on the same port.
+- `mock/` — in-memory provider for local dev / CI without a real daemon.
 
 ### `adapters/vcsprovider/github/`
 

@@ -1,5 +1,5 @@
 // Package workers is the driving adapter that drains the job queue and
-// runs the periodic container/workspace reaper. It is the single home
+// runs the periodic environment reaper. It is the single home
 // for transport-side concerns of the queue subsystem (polling, claim,
 // dispatch, retry classification, sweep cadence) so the application
 // layer stays free of them.
@@ -13,7 +13,7 @@
 //     based on the [HandlerResult] and crash-class classification.
 //
 //   - [Reaper] is the backstop sweep that removes leaked evaluation
-//     containers and per-job workspace directories. It is not job-driven,
+//     leaked environments and per-job networks. It is not job-driven,
 //     so it does not satisfy the [Handler] contract; it is bundled here
 //     because it is part of the same operational surface (the worker host).
 //

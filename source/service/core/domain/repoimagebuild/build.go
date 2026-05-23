@@ -1,5 +1,5 @@
 // Package repoimagebuild describes the persistent record of one
-// container-image build attempt for a linked repository.
+// OCI image build attempt for a linked repository.
 //
 // One row per (repository, fingerprint): the NAOKIFILE evaluation
 // pipeline upserts here so downstream jobs can look up "the current

@@ -2,7 +2,7 @@
 // EXECUTION [job.Job] into a run of the execution pipeline:
 // process → apply → publish. Mirrors evaluation/handler exactly, with
 // one extra detail: process is allowed to return a terminal-Failed
-// Result (gate failures, container errors) and the handler still
+// Result (gate failures, environment errors) and the handler still
 // runs apply on it so the audit row lands.
 //
 // Spec: .context/plan/IP-184/22-flow-workers/12-execution-worker.md

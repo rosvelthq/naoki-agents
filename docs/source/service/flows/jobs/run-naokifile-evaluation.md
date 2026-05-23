@@ -25,7 +25,7 @@ Enqueue is wired whenever PostgreSQL job queue exists — **not** gated on `NAOK
 
 Same pool semantics as [run-ticket-evaluation.md](./run-ticket-evaluation.md) (`pool.go`: Claim, Complete, Fail, Snooze). NAOKIFILE handler has **no** `IsHandleable` gate.
 
-Worker ID: `{base}-NAOKIFILE_EVALUATION-{n}`. Bootstrap registers **5** goroutines when `vcsRegistry != nil` (`bootstrap.go` ~1021).
+Worker ID: `{base}-NAOKIFILE_EVALUATION-{n}`. Bootstrap registers **5** goroutines when `vcsRegistry != nil` and environments + LLM are wired.
 
 **Bootstrap gates (worker registration)**
 
@@ -33,8 +33,8 @@ Worker ID: `{base}-NAOKIFILE_EVALUATION-{n}`. Bootstrap registers **5** goroutin
 |--------------|-------------------|
 | VCS registry configured | Handler not registered |
 | `NAOKI_JOBS_ENABLED` | **Not required** for this kind |
-| Container runtime | Optional: enables smoke + container agent loop; propose-only path still runs |
-| DeepSeek / mock LLM | Propose loop; agent loop needs DeepSeek agent + runtime |
+| Environments provider + LLM | Required for agent loop (draft path) |
+| Container runtime | Required for agent loop (clone + exploration) |
 
 ## Payload
 
@@ -48,50 +48,44 @@ Driving adapter: `adapters/workers/naokifileevaluation.Handler`.
 flowchart TD
   claim[Claim] --> parse[Unmarshal payload]
   parse --> fast[tryEvaluate: evaluate_repo + smoke]
-  fast -->|terminal| ok[Succeeded]
-  fast -->|repairable fail| loop{agent loop or propose loop}
-  loop --> propose[propose_naokifile]
-  propose --> persist[persist_virtual_draft]
-  persist --> eval[tryEvaluateWithSmoke]
-  eval -->|ok| ok
-  eval -->|smoke tool fail| feedback[FeedbackSmokeFailed]
-  eval -->|build fail| feedback2[FeedbackBuildFailed]
-  feedback --> propose
-  feedback2 --> propose
-  loop -->|budget exhausted| fail[Failed terminal]
+  fast -->|success| ok[Succeeded]
+  fast -->|repairable fail| agentLoop[Hatsu agent loop]
+  agentLoop --> explore[fs tools explore repo]
+  explore --> setTool[set_naokifile tool]
+  setTool -->|pipeline ok| ok
+  setTool -->|retryable failure| agentLoop
+  setTool -->|terminal config| fail[Failed]
+  agentLoop -->|budget exhausted| fail
 ```
 
-### 1. Fast path — `evaluate_repo.UseCase.Execute`
+### 1. Fast path — `evaluate_repo` + `finalize_repo_eval`
 
 - `resolverepofile` → committed `.naoki/NAOKIFILE` blob or `virtual_naokifiles` row.
 - `yaml.Parser` + `buildimage` → digest; upsert `repo_image_builds` **Succeeded**.
 - Optional `SmokeOrchestrator.SmokeAfterBuild` (workflow SETUP/CHECK via `imagesmokerruntime`).
 - **Terminal success** when evaluate + smoke pass.
-- **Repairable** failures (`ErrNotFound`, parse/build strings) → fall through to agent/propose loop.
+- **Repairable** failures (`ErrNotFound`, parse/build strings) → fall through to agent loop.
 - **`ErrAwaitingConfiguration`** (unresolved runtime secrets) → terminal **Failed** (no retry).
 - **`ErrRuntimeUnavailable` / `ErrInfrastructure`** → return `error` → pool **Fail** / retry.
 
-### 2. Container agent loop (optional)
+### 2. Hatsu agent loop — `naokifileagent.UseCase`
 
-When `containerRuntime` + DeepSeek `LLMAgent` wired (`WithAgentLoop`): clone repo, tool loop (`naokifile_write`, `naokifile_edit`, `done`). Replaces propose loop for that deployment. Budget: `DefaultMaxProposeAttempts` (10). Exhaustion → terminal Failed.
+Single draft path when fast path does not succeed:
 
-### 3. Agentic propose loop (default without agent loop)
+1. Bootstrap container, shallow-clone repo to `/workspace`.
+2. Hatsu multi-turn loop with exploration tools (`list_dir`, `read_file`, `grep`, `run`) and **`set_naokifile`**.
+3. **`set_naokifile`** (wide tool): parse/validate YAML → `persist_virtual_draft` → `evaluate_repo` → `finalize_repo_eval` (build, verify, publish, smoke). Returns **SUCCESS** only when the full pipeline passes; otherwise typed retryable feedback (phase + message + smoke log tail).
+4. Budget: `DefaultMaxSetFailures` (10) failed `set_naokifile` calls per job; exhaustion → terminal **Failed**.
 
-Up to 10 iterations:
-
-1. `propose_naokifile.Execute` — LLM draft from repo snapshot + typed `Feedback`.
-2. `ErrInvalidDraft` → feedback, continue (counts toward budget).
-3. Transport/snapshot errors → crash-class → queue retry.
-4. `persist_virtual_draft` → `naokifilerepository/postgresql` (`virtual_naokifiles`).
-5. `tryEvaluateWithSmoke` — on failure `recordFailed` → `repo_image_builds` **Failed** + feedback (`FeedbackBuildFailed` or `FeedbackSmokeFailed`).
-6. Duplicate fingerprint in same job → skip build, re-prompt.
+Legacy `propose_naokifile` worker loop is removed; propose snapshot logic may remain in the codebase for reuse but is not wired for this job kind.
 
 ### Crash vs tool errors
 
 | Outcome | Handler | Pool |
 |---------|---------|------|
-| Tool: invalid draft, build fail, smoke verdict fail | `HandlerResult{Failed}` or loop | Terminal on exhaustion |
-| Crash: LLM down, `ErrRuntimeUnavailable`, persist infra | `return nil, err` | Fail → requeue + backoff |
+| Tool: set_naokifile retryable failure | Hatsu continues | Terminal on exhaustion |
+| Tool: awaiting_configuration | Terminal Failed | No retry |
+| Crash: LLM down, clone infra, persist infra | `return nil, err` | Fail → requeue + backoff |
 | Bad payload / empty repo id | `HandlerResult{Failed}` | Terminal |
 
 ## Adapters
@@ -99,18 +93,20 @@ Up to 10 iterations:
 | Port | Implementation | Used for |
 |------|----------------|----------|
 | `evaluate_repo` | `usecases/workspace/evaluate_repo` | resolve + parse + build |
-| `propose_naokifile` | `usecases/workspace/propose_naokifile` | LLM drafts |
+| `naokifileagent` | `usecases/workspace/naokifileagent` | Hatsu loop + tools |
+| `commit_volatile_naokifile` | `usecases/workspace/commit_volatile_naokifile` | set_naokifile pipeline |
 | `NaokifileParser` | `adapters/naokifileparser/yaml` | parse + fingerprint |
 | `NaokifileRepository` | `repositories/naokifilerepository/postgresql` | virtual drafts |
 | `RepoImageBuildRepository` | `repositories/repoimagebuildrepository/postgresql` | `Upsert` succeeded/failed |
 | Blob reader | `naokifileblobreader/github` | committed NAOKIFILE |
 | Smoke | `workers/naokifileevaluation/smokeorch` | post-build smoke |
+| Agent loop engine | `services/agentloop/engines/hatsu` | multi-turn orchestration |
 
 ## Effects
 
 | Store | Change |
 |-------|--------|
-| `virtual_naokifiles` | Agent/propose drafts |
+| `virtual_naokifiles` | Agent drafts via set_naokifile |
 | `repo_image_builds` | Succeeded or Failed rows per fingerprint |
 | `orc_jobs` | FINISHED / retry per pool rules |
 | OCI / runtime | Image build + optional smoke container |
@@ -122,7 +118,8 @@ Unblocks [run-ticket-evaluation.md](./run-ticket-evaluation.md) `IsHandleable` (
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/naokifileevaluation/handler.go` |
+| Agent use case | `source/service/core/application/usecases/workspace/naokifileagent/use_case.go` |
+| set_naokifile tool | `source/service/core/application/usecases/workspace/naokifileagent/helpers/tools/setnaokifile/` |
 | Enqueue service | `source/service/core/application/services/orchestration/service.go` |
-| Push enqueue | `source/service/core/application/usecases/vcs/webhooks/push/use_case.go` |
-| Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (~920–1022) |
+| Wire | `source/service/presentation/service/internal/bootstrap/wire/workers.go` |
 | Kind | `source/service/core/domain/job/kind.go` |

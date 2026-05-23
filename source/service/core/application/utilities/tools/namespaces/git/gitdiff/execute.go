@@ -15,7 +15,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Ref string `json:"ref"`
 	}
@@ -26,7 +26,7 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 	if a.Ref != "" {
 		cmd = append(cmd, a.Ref)
 	}
-	res, err := rt.Exec(ctx, containerID, cmd, core.WorkspacePath)
+	res, err := env.Exec(ctx, cmd, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s: %w", Name, err)
 	}

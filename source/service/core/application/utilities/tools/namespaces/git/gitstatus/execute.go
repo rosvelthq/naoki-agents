@@ -15,8 +15,8 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, _ json.RawMessage) (core.Result, error) {
-	res, err := rt.Exec(ctx, containerID,
+func Run(ctx context.Context, env output.Environment, _ json.RawMessage) (core.Result, error) {
+	res, err := env.Exec(ctx,
 		[]string{"git", "-C", core.WorkspacePath, "status", "--porcelain"}, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s: %w", Name, err)

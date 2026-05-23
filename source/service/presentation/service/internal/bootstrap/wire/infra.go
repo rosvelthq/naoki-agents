@@ -113,12 +113,12 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	logger := logging.BuildLogger(cfg, db)
 
-	rt, err := buildContainerRuntime(cfg.Runtime.ContainerMode)
+	envProvider, err := buildEnvironmentsProvider(cfg.Environments.ProviderMode)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	d.Infra.ContainerRuntime = rt
+	d.Infra.EnvironmentsProvider = envProvider
 
 	// ── Auth provider ────────────────────────────────────────────
 	auth, err := supabase.New(supabase.Config{BaseURL: cfg.Application.SupabaseURL, APIKey: cfg.Application.PublishableKey})
@@ -160,7 +160,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	parser := yamlparser.New()
-	imgBuilder, err := buildImageBuilder(cfg.Runtime.OCI.ImageBuildImpl, cfg.Runtime.OCI.Registry, cfg.Runtime.OCI.AdvertisedRegistry, cfg.Runtime.OCI.RepositoryPrefix)
+	imgBuilder, err := buildImageBuilder(cfg.Environments.OCI.ImageBuildImpl, cfg.Environments.OCI.Registry, cfg.Environments.OCI.AdvertisedRegistry, cfg.Environments.OCI.RepositoryPrefix)
 	if err != nil {
 		return nil, err
 	}

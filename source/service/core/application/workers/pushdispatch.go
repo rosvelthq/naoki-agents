@@ -43,7 +43,7 @@ func (q *GitHubPushQueue) Dispatch(ctx context.Context, cmd pushevent.Command) e
 
 // StartPushWorker processes GitHub push commands until ctx is cancelled.
 // rt may be nil; real isolation work is added in later tickets.
-func StartPushWorker(ctx context.Context, rt output.ContainerRuntime, ch <-chan pushevent.Command) {
+func StartPushWorker(ctx context.Context, provider output.EnvironmentsProvider, ch <-chan pushevent.Command) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -52,16 +52,16 @@ func StartPushWorker(ctx context.Context, rt output.ContainerRuntime, ch <-chan 
 			if !ok {
 				return
 			}
-			handlePush(ctx, rt, cmd)
+			handlePush(ctx, provider, cmd)
 		}
 	}
 }
 
-func handlePush(ctx context.Context, rt output.ContainerRuntime, cmd pushevent.Command) {
+func handlePush(ctx context.Context, provider output.EnvironmentsProvider, cmd pushevent.Command) {
 	if err := ctx.Err(); err != nil {
 		return
 	}
-	_ = rt
+	_ = provider
 	log.Printf("push worker: repo=%s ref=%s head=%s forced=%v delivery=%s",
 		cmd.RepoFullName, cmd.Ref, cmd.HeadSHA, cmd.Forced, cmd.DeliveryID)
 }

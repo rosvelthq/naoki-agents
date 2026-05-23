@@ -2,20 +2,23 @@ package evaluation
 
 import (
 	"context"
-	"io"
 	"testing"
 	"time"
 
 	"naokiagents/service/core/ports/output"
 )
 
-type fakeRuntime struct {
-	containers []output.ContainerInfo
+type fakeProvider struct {
+	containers []output.ListedEnvironment
 	removed    []string
+	pruned     bool
 }
 
-func (f *fakeRuntime) List(_ context.Context, sel map[string]string) ([]output.ContainerInfo, error) {
-	var out []output.ContainerInfo
+func (f *fakeProvider) NewGroup() output.EnvironmentsGroup { panic("unused") }
+func (f *fakeProvider) Close() error                       { return nil }
+
+func (f *fakeProvider) List(_ context.Context, sel map[string]string) ([]output.ListedEnvironment, error) {
+	var out []output.ListedEnvironment
 	for _, c := range f.containers {
 		ok := true
 		for k, v := range sel {
@@ -30,7 +33,8 @@ func (f *fakeRuntime) List(_ context.Context, sel map[string]string) ([]output.C
 	}
 	return out, nil
 }
-func (f *fakeRuntime) Remove(_ context.Context, id string) error {
+
+func (f *fakeProvider) Remove(_ context.Context, id string) error {
 	f.removed = append(f.removed, id)
 	for i, c := range f.containers {
 		if c.ID == id {
@@ -41,24 +45,14 @@ func (f *fakeRuntime) Remove(_ context.Context, id string) error {
 	return nil
 }
 
-// Unused port methods — panic to flag accidental coupling.
-func (f *fakeRuntime) Create(context.Context, output.ContainerConfig) (string, error) {
-	panic("unused")
-}
-func (f *fakeRuntime) Start(context.Context, string) error { panic("unused") }
-func (f *fakeRuntime) Exec(context.Context, string, []string, string) (output.ExecResult, error) {
-	panic("unused")
-}
-func (f *fakeRuntime) Stop(context.Context, string, time.Duration) error      { panic("unused") }
-func (f *fakeRuntime) CopyTo(context.Context, string, string, string) error   { panic("unused") }
-func (f *fakeRuntime) CopyFrom(context.Context, string, string, string) error { panic("unused") }
-func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
-	panic("unused")
+func (f *fakeProvider) PruneOrphanJobNetworks(context.Context) error {
+	f.pruned = true
+	return nil
 }
 
 func TestReaper_RemovesOldContainers(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	rt := &fakeRuntime{containers: []output.ContainerInfo{
+	p := &fakeProvider{containers: []output.ListedEnvironment{
 		{
 			ID:        "c-old",
 			Labels:    map[string]string{"naoki.phase": "evaluation", "naoki.job_id": "job-old"},
@@ -71,52 +65,54 @@ func TestReaper_RemovesOldContainers(t *testing.T) {
 		},
 	}}
 
-	r := NewReaper(rt, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
+	r := NewReaper(p, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now }
 
 	if err := r.sweepOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.removed) != 1 || rt.removed[0] != "c-old" {
-		t.Errorf("expected c-old reaped, got removed=%v", rt.removed)
+	if len(p.removed) != 1 || p.removed[0] != "c-old" {
+		t.Errorf("expected c-old reaped, got removed=%v", p.removed)
+	}
+	if !p.pruned {
+		t.Error("expected network prune")
 	}
 }
 
 func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
 	now := time.Now()
-	rt := &fakeRuntime{containers: []output.ContainerInfo{
+	p := &fakeProvider{containers: []output.ListedEnvironment{
 		{ID: "c-fresh", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: now},
 	}}
-	r := NewReaper(rt, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
+	r := NewReaper(p, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now.Add(time.Minute) }
 
 	if err := r.sweepOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.removed) != 0 {
-		t.Errorf("fresh container wrongly reaped: %v", rt.removed)
+	if len(p.removed) != 0 {
+		t.Errorf("fresh container wrongly reaped: %v", p.removed)
 	}
 }
 
-func TestReaper_IgnoresNonEvaluationPhase(t *testing.T) {
+func TestReaper_ReapsOldExecutionPhase(t *testing.T) {
 	now := time.Now()
-	rt := &fakeRuntime{containers: []output.ContainerInfo{
-		// Some other workload using the runtime.
-		{ID: "c-other", Labels: map[string]string{"naoki.phase": "execution"}, CreatedAt: now.Add(-time.Hour)},
+	p := &fakeProvider{containers: []output.ListedEnvironment{
+		{ID: "c-exec", Labels: map[string]string{"naoki.phase": "execution"}, CreatedAt: now.Add(-time.Hour)},
 	}}
-	r := NewReaper(rt, ReaperConfig{}, nil)
+	r := NewReaper(p, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now }
 	if err := r.sweepOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(rt.removed) != 0 {
-		t.Errorf("non-evaluation container must be ignored, got removed=%v", rt.removed)
+	if len(p.removed) != 1 || p.removed[0] != "c-exec" {
+		t.Errorf("expected execution container reaped, got removed=%v", p.removed)
 	}
 }
 
 func TestReaper_RunStopsOnContextCancel(t *testing.T) {
-	rt := &fakeRuntime{}
-	r := NewReaper(rt, ReaperConfig{Interval: time.Hour}, nil)
+	p := &fakeProvider{}
+	r := NewReaper(p, ReaperConfig{Interval: time.Hour}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { r.Run(ctx); close(done) }()

@@ -19,9 +19,18 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+type fakeCreateConfig struct {
+	Image       string
+	Mounts      []output.Mount
+	Env         map[string]string
+	Labels      map[string]string
+	NetworkMode output.NetworkMode
+	JobID       string
+}
+
 type fakeRuntime struct {
 	mu            sync.Mutex
-	createCfgs    []output.ContainerConfig
+	createCfgs    []fakeCreateConfig
 	starts        []string
 	execCmds      [][]string
 	stops         []string
@@ -34,7 +43,7 @@ type fakeRuntime struct {
 	nextID        int
 }
 
-func (f *fakeRuntime) Create(_ context.Context, cfg output.ContainerConfig) (string, error) {
+func (f *fakeRuntime) Create(_ context.Context, cfg fakeCreateConfig) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.createErr != nil {
@@ -79,13 +88,102 @@ func (f *fakeRuntime) Remove(_ context.Context, id string) error {
 	f.removes = append(f.removes, id)
 	return nil
 }
-func (f *fakeRuntime) CopyTo(context.Context, string, string, string) error   { return nil }
-func (f *fakeRuntime) CopyFrom(context.Context, string, string, string) error { return nil }
 func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
 	return nil, nil, nil
 }
-func (f *fakeRuntime) List(context.Context, map[string]string) ([]output.ContainerInfo, error) {
+
+type evalEnvironmentsProvider struct{ rt *fakeRuntime }
+
+func (p *evalEnvironmentsProvider) NewGroup() output.EnvironmentsGroup { return &evalGroup{rt: p.rt} }
+func (*evalEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
 	return nil, nil
+}
+func (*evalEnvironmentsProvider) Remove(context.Context, string) error { return nil }
+func (*evalEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error {
+	return nil
+}
+func (*evalEnvironmentsProvider) Close() error { return nil }
+
+type evalGroup struct {
+	rt   *fakeRuntime
+	mu   sync.Mutex
+	envs map[string]*evalEnv
+}
+
+func (g *evalGroup) Boot(ctx context.Context, key string, cfg output.EnvironmentConfig) (output.Environment, error) {
+	labels := cfg.Labels
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	labels["naoki.workspace"] = key
+	id, err := g.rt.Create(ctx, fakeCreateConfig{
+		Image: cfg.Image, Mounts: cfg.Mounts, Env: cfg.Env,
+		Labels: labels, NetworkMode: cfg.NetworkMode, JobID: cfg.JobID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := g.rt.Start(ctx, id); err != nil {
+		return nil, err
+	}
+	env := &evalEnv{rt: g.rt, id: id}
+	g.mu.Lock()
+	if g.envs == nil {
+		g.envs = make(map[string]*evalEnv)
+	}
+	g.envs[key] = env
+	g.mu.Unlock()
+	return env, nil
+}
+
+func (g *evalGroup) Get(key string) (output.Environment, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	env, ok := g.envs[key]
+	if !ok {
+		return nil, fmt.Errorf("not found")
+	}
+	return env, nil
+}
+
+func (g *evalGroup) Environments() map[string]output.Environment {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make(map[string]output.Environment, len(g.envs))
+	for k, v := range g.envs {
+		out[k] = v
+	}
+	return out
+}
+
+func (g *evalGroup) Disconnect() error {
+	g.mu.Lock()
+	envs := make([]*evalEnv, 0, len(g.envs))
+	for _, e := range g.envs {
+		envs = append(envs, e)
+	}
+	g.envs = make(map[string]*evalEnv)
+	g.mu.Unlock()
+	for _, e := range envs {
+		_ = e.Disconnect()
+	}
+	return nil
+}
+
+type evalEnv struct {
+	rt *fakeRuntime
+	id string
+}
+
+func (e *evalEnv) Name() string                     { return e.id }
+func (e *evalEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
+func (e *evalEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *evalEnv) Exec(ctx context.Context, cmd []string, wd string) (output.ExecResult, error) {
+	return e.rt.Exec(ctx, e.id, cmd, wd)
+}
+func (e *evalEnv) Disconnect() error {
+	_ = e.rt.Stop(context.Background(), e.id, time.Second)
+	return e.rt.Remove(context.Background(), e.id)
 }
 
 type fakeVCSRegistry struct {
@@ -374,7 +472,7 @@ func newFixture(t *testing.T) fixture {
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(rt, reg, loop, llm, nil, nil, tk, tr, ln, in, Config{})
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, llm, nil, nil, tk, tr, ln, in, Config{})
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 
@@ -402,7 +500,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Errorf("RepoKeys = %v", res.RepoKeys)
 	}
 
-	// One container per repo, but exactly ONE loop call across all repos.
+	// One environment per repo, but exactly ONE loop call across all repos.
 	if len(f.rt.createCfgs) != 1 {
 		t.Fatalf("create calls = %d", len(f.rt.createCfgs))
 	}
@@ -415,8 +513,8 @@ func TestExecute_HappyPath(t *testing.T) {
 	if len(cfg.Mounts) != 1 || !cfg.Mounts[0].Ephemeral || cfg.Mounts[0].HostPath != "" {
 		t.Errorf("workspace mount must be ephemeral (no HostPath), got: %+v", cfg.Mounts)
 	}
-	if cfg.Mounts[0].ContainerPath != "/workspace" {
-		t.Errorf("workspace container path wrong: %q", cfg.Mounts[0].ContainerPath)
+	if cfg.Mounts[0].Path != "/workspace" {
+		t.Errorf("workspace path wrong: %q", cfg.Mounts[0].Path)
 	}
 	for k, v := range cfg.Env {
 		if strings.Contains(v, "x-access-token") || strings.Contains(strings.ToUpper(k), "TOKEN") {
@@ -448,10 +546,10 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Errorf("expected ensureVCSToolInstalled exec, got: %v", f.rt.execCmds)
 	}
 	if !foundClone {
-		t.Errorf("expected git clone exec inside container, got: %v", f.rt.execCmds)
+		t.Errorf("expected git clone exec inside environment, got: %v", f.rt.execCmds)
 	}
 
-	// Container cleaned up.
+	// Environment cleaned up.
 	if len(f.rt.removes) != 1 {
 		t.Errorf("expected Remove to be called once, got %d", len(f.rt.removes))
 	}
@@ -468,7 +566,7 @@ func TestExecute_NoHostBindMount(t *testing.T) {
 	for _, cfg := range f.rt.createCfgs {
 		for _, m := range cfg.Mounts {
 			if m.HostPath != "" {
-				t.Errorf("host bind mount found in container config: HostPath=%q ContainerPath=%q", m.HostPath, m.ContainerPath)
+				t.Errorf("host bind mount found in create config: HostPath=%q Path=%q", m.HostPath, m.Path)
 			}
 		}
 	}

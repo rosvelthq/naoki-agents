@@ -3,8 +3,6 @@ package applypatch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
 	"path"
 	"strings"
 
@@ -17,7 +15,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Diff string `json:"diff"`
 	}
@@ -27,32 +25,17 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 	if strings.TrimSpace(a.Diff) == "" {
 		return core.Feedback("%s: empty diff", Name)
 	}
-	tmpFile, err := os.CreateTemp("", "tool-applypatch-*.diff")
-	if err != nil {
-		return core.Result{}, fmt.Errorf("%s: create temp file: %w", Name, err)
-	}
-	hostPath := tmpFile.Name()
-	if _, err := tmpFile.WriteString(a.Diff); err != nil {
-		tmpFile.Close()
-		_ = os.Remove(hostPath)
-		return core.Result{}, fmt.Errorf("%s: write temp file: %w", Name, err)
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(hostPath)
-		return core.Result{}, fmt.Errorf("%s: close temp file: %w", Name, err)
-	}
-	defer os.Remove(hostPath)
 
-	containerPatchPath := path.Join(core.WorkspacePath, ".naoki_apply.patch")
-	if err := rt.CopyTo(ctx, containerID, hostPath, containerPatchPath); err != nil {
-		return core.Result{}, fmt.Errorf("%s: copy patch: %w", Name, err)
+	patchPath := path.Join(core.WorkspacePath, ".naoki_apply.patch")
+	if err := core.EnvWriteTemp(ctx, env, patchPath, a.Diff); err != nil {
+		return core.Result{}, err
 	}
 
-	res, err := rt.Exec(ctx, containerID,
-		[]string{"git", "-C", core.WorkspacePath, "apply", "--", containerPatchPath},
+	res, err := env.Exec(ctx,
+		[]string{"git", "-C", core.WorkspacePath, "apply", "--", patchPath},
 		core.WorkspacePath)
 	if err != nil {
-		return core.Result{}, fmt.Errorf("%s: %w", Name, err)
+		return core.Result{}, err
 	}
 	if res.ExitCode != 0 {
 		return core.Feedback("%s: exit %d\nstdout:\n%s\nstderr:\n%s",

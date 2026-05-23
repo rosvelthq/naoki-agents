@@ -33,7 +33,7 @@ Adapter: `adapters/workers/execution.Handler` — **process → apply → publis
 
 - Resolves tracker, VCS links, installation, latest image digest, NAOKIFILE (resolver + parser), runtime env/secrets (`declaredreqs`).
 - **Hatsu agent loop** (`hatsuloop`) on `LLMAgent` — separate from single-turn `LLMClient` used by evaluation/decomposition.
-- Container work via `ContainerRuntime`; image ref from `repo_image_builds` + local registry env when configured.
+- Container work via `EnvironmentsProvider`; image ref from `repo_image_builds` + local registry env when configured.
 - Returns `Result` with `Attempt`, `Outcomes`, PR metadata; may include terminal failure outcomes still passed to apply.
 
 ### 2. Apply — `tickets/execution/apply.UseCase.Execute`

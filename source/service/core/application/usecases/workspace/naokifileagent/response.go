@@ -1,6 +1,17 @@
 package naokifileagent
 
-import "naokiagents/service/core/application/interfaces"
+import (
+	"naokiagents/service/core/application/interfaces"
+	agenthelpers "naokiagents/service/core/application/usecases/workspace/naokifileagent/helpers"
+)
+
+// ErrRepositoryInaccessible marks permanent repository-access failures.
+var ErrRepositoryInaccessible = agenthelpers.ErrRepositoryInaccessible
+
+// IsUnworkable reports whether err is a permanent repository-access failure.
+func IsUnworkable(err error) bool {
+	return agenthelpers.IsUnworkable(err)
+}
 
 // Response reports whether the loop finished with a buildable image.
 type Response struct {
@@ -10,4 +21,6 @@ type Response struct {
 	Note string
 	// Succeeded means build (+ smoke when wired) passed.
 	Succeeded bool
+	// FailureNote is set when Succeeded is false (for orc_job_logs.note).
+	FailureNote string
 }

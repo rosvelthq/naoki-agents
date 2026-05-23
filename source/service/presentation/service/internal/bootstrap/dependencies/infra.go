@@ -12,7 +12,7 @@ import (
 type InfraDeps struct {
 	AuthProvider                 output.AuthProvider
 	PermissionEnforcer           output.PermissionEnforcer
-	ContainerRuntime             output.ContainerRuntime
+	EnvironmentsProvider         output.EnvironmentsProvider
 	VCSRegistry                  output.VCSProviderRegistry
 	VCSWebhookSecret             string
 	VCSInstallSuccessRedirectURL string

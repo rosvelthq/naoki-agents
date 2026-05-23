@@ -39,13 +39,10 @@ func TestWebSearch_WithProvider(t *testing.T) {
 }
 
 func TestHTTPRequest_BlocksInternalBeforeEnvironmentExec(t *testing.T) {
-	rt := &fakeRuntime{
-		exec: func(_ string, _ []string) (output.ExecResult, error) {
-			t.Fatal("exec should not run for blocked URL")
-			return output.ExecResult{}, nil
-		},
-	}
-	out := execTool(t, httprequest.New(testHost(rt)), output.LLMToolCall{
+	out := execTool(t, httprequest.New(testHost(func(_ []string) (output.ExecResult, error) {
+		t.Fatal("exec should not run for blocked URL")
+		return output.ExecResult{}, nil
+	})), output.LLMToolCall{
 		Name:      "http_request",
 		Arguments: json.RawMessage(`{"workspace":"ws","method":"GET","url":"http://localhost:8080"}`),
 	})
@@ -55,21 +52,18 @@ func TestHTTPRequest_BlocksInternalBeforeEnvironmentExec(t *testing.T) {
 }
 
 func TestHTTPRequest_RunsInEnvironment(t *testing.T) {
-	rt := &fakeRuntime{
-		exec: func(_ string, cmd []string) (output.ExecResult, error) {
-			if len(cmd) >= 3 && (cmd[0] == "/bin/sh" || cmd[0] == "sh") {
-				return output.ExecResult{ExitCode: 0, Stdout: "curl\n"}, nil
-			}
-			if len(cmd) == 0 || cmd[0] != "curl" {
-				return output.ExecResult{ExitCode: 127, Stderr: "curl: not found"}, nil
-			}
-			return output.ExecResult{
-				ExitCode: 0,
-				Stdout:   "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nok",
-			}, nil
-		},
-	}
-	out := execTool(t, httprequest.New(testHost(rt)), output.LLMToolCall{
+	out := execTool(t, httprequest.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 3 && (cmd[0] == "/bin/sh" || cmd[0] == "sh") {
+			return output.ExecResult{ExitCode: 0, Stdout: "curl\n"}, nil
+		}
+		if len(cmd) == 0 || cmd[0] != "curl" {
+			return output.ExecResult{ExitCode: 127, Stderr: "curl: not found"}, nil
+		}
+		return output.ExecResult{
+			ExitCode: 0,
+			Stdout:   "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nok",
+		}, nil
+	})), output.LLMToolCall{
 		Name:      "http_request",
 		Arguments: json.RawMessage(`{"workspace":"ws","method":"GET","url":"https://example.com/"}`),
 	})

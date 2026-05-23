@@ -44,7 +44,7 @@ import (
 	commitvolatile "naokiagents/service/core/application/usecases/workspace/commit_volatile_naokifile"
 	evaluaterepouc "naokiagents/service/core/application/usecases/workspace/evaluate_repo"
 	finalizerepoeval "naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
-	naokifileagent "naokiagents/service/core/application/usecases/workspace/naokifileagent"
+	naokifileagentuc "naokiagents/service/core/application/usecases/workspace/naokifileagent"
 	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
 	wsshellsteps "naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	smokerepoimage "naokiagents/service/core/application/usecases/workspace/smoke_image"
@@ -83,7 +83,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	d.Infra.LLM = llm
 
 	// ── NAOKIFILE_EVALUATION worker ─────────────────────────────
-	if vcsReg != nil && d.Infra.ContainerRuntime != nil && llm != nil {
+	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil && llm != nil {
 		blobReader := ghblobreader.NewReader(vcsReg)
 		resolveUC := resolverepofile.NewService(r.VCSRepository, blobReader, r.Naokifile)
 		buildImageUC := buildimage.NewUseCase(s.imgBuilder, logger)
@@ -95,7 +95,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			if netMode == "" {
 				netMode = output.NetworkBridge
 			}
-			imageSmoker = imagesmokerruntime.New(d.Infra.ContainerRuntime, os.TempDir(), netMode)
+			imageSmoker = imagesmokerruntime.New(d.Infra.EnvironmentsProvider, os.TempDir(), netMode)
 		}
 		var smokeOrch finalizerepoeval.SmokeRunner
 		if imageSmoker != nil {
@@ -113,34 +113,40 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				r.ProjectEnv, resolveRuntimeUC,
 				r.RepoImageBuild, smokeImageUC, logger, nil,
 			)
-			if cfg.Runtime.ContainerMode == "docker" && cfg.Runtime.OCI.Registry == "" && !usingLocalRegistry(cfg.Runtime.OCI.ImageBuildImpl) {
+			if cfg.Environments.ProviderMode == "docker" && cfg.Environments.OCI.Registry == "" && !usingLocalRegistry(cfg.Environments.OCI.ImageBuildImpl) {
 				fmt.Fprintln(os.Stderr,
 					"WARNING: docker smoke is wired but NAOKI_OCI_REGISTRY is unset — builds still use "+
-						"the ECS stub (digest without registry); container pulls will fail until "+
+						"the ECS stub (digest without registry); image pulls will fail until "+
 						"a real publisher backs ImageRef.")
 			}
 		}
 		finalizeUC := finalizerepoeval.NewUseCase(r.RepoImageBuild, smokeOrch)
 		persistUC := persistvirtual.New(r.Naokifile)
 		commitUC := commitvolatile.NewUseCase(s.parser, persistUC, evaluateRepoUC, finalizeUC)
-		naokifileLoop := agentloophatsu.New(agentloophatsu.Config{
+		naokiEvalLoop := agentloophatsu.New(agentloophatsu.Config{
 			Model: cfg.Jobs.Eval.Model,
 		}, logger)
-		agentUC := naokifileagent.NewUseCase(
-			d.Infra.ContainerRuntime, r.VCSRepository, vcsReg, r.Naokifile,
-			naokifileLoop, llm, s.parser, d.Infra.WebSearch, d.Infra.WebFetch,
+		naokiAgentUC := naokifileagentuc.NewUseCase(
+			d.Infra.EnvironmentsProvider,
+			r.VCSRepository,
+			vcsReg,
+			r.Naokifile,
+			naokiEvalLoop,
+			llm,
+			s.parser,
+			d.Infra.WebSearch,
+			d.Infra.WebFetch,
 			commitUC,
-			naokifileagent.Config{MaxDoneFailures: naokifileevalworker.DefaultMaxDoneFailures},
+			naokifileagentuc.Config{MaxSetFailures: naokifileevalworker.DefaultMaxSetFailures},
 		)
-		evalHandler := naokifileevalworker.New(evaluateRepoUC, finalizeUC, agentUC, naokifileevalworker.Config{})
+		evalHandler := naokifileevalworker.New(evaluateRepoUC, finalizeUC, naokiAgentUC, naokifileevalworker.Config{})
 		evalHandler.WithLogger(logger)
-		bootUC := wsbootstrap.NewUseCase(d.Infra.ContainerRuntime)
-		shellUC := wsshellsteps.NewUseCase(d.Infra.ContainerRuntime)
+		bootUC := wsbootstrap.NewUseCase(d.Infra.EnvironmentsProvider)
+		shellUC := wsshellsteps.NewUseCase()
 		repoInitH := repoinitworker.New(
 			r.Template, r.VCSInstallation, vcsReg,
 			s.parser, buildImageUC,
 			bootUC, shellUC,
-			d.Infra.ContainerRuntime,
 			r.VCSRepository, r.VCSRepoLink, s.txMgr,
 			s.enqueueNaokifileEval,
 			repoinitworker.Config{},
@@ -156,7 +162,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		reaperW       *evaluationworker.Reaper
 	)
 	if cfg.Jobs.Enabled {
-		reasons := missingJobPrereqs(d.Infra.ContainerRuntime, vcsReg)
+		reasons := missingJobPrereqs(d.Infra.EnvironmentsProvider, vcsReg)
 		if len(reasons) > 0 {
 			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
 		} else {
@@ -165,7 +171,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				Model: cfg.Jobs.Eval.Model,
 			}, logger)
 			evalUC := processevaluation.NewUseCase(
-				d.Infra.ContainerRuntime, vcsReg, evalLoop, llm,
+				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, llm,
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 				processevaluation.Config{EvalImage: cfg.Jobs.Eval.Image, EvalModel: cfg.Jobs.Eval.Model},
@@ -173,7 +179,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			publishUC := publishevaluation.NewUseCase(r.Ticket)
 			applyUC := applyevaluation.NewUseCase(r.Ticket, r.TicketEvent, jobQueue, applyevaluation.Config{})
 			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild).WithLogger(logger), cfg.Jobs.Eval.Workers)
-			reaperW = evaluationworker.NewReaper(d.Infra.ContainerRuntime, evaluationworker.ReaperConfig{}, nil)
+			reaperW = evaluationworker.NewReaper(d.Infra.EnvironmentsProvider, evaluationworker.ReaperConfig{}, nil)
 
 			// DECOMPOSITION
 			decompModel := cfg.Jobs.Decomposition.Model
@@ -199,10 +205,10 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				}, logger)
 
 				imgRefHost, imgRefRepo := executionImageRefBase(
-					cfg.Runtime.OCI.ImageBuildImpl, cfg.Runtime.OCI.Registry, cfg.Runtime.OCI.AdvertisedRegistry, cfg.Runtime.OCI.RepositoryPrefix,
+					cfg.Environments.OCI.ImageBuildImpl, cfg.Environments.OCI.Registry, cfg.Environments.OCI.AdvertisedRegistry, cfg.Environments.OCI.RepositoryPrefix,
 				)
 				procExecUC := processexecution.NewUseCase(
-					d.Infra.ContainerRuntime, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
+					d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 					r.RepoImageBuild, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, llm,
 					d.Infra.WebSearch, d.Infra.WebFetch,
 					processexecution.Config{ImageRefHost: imgRefHost, ImageRefRepo: imgRefRepo},

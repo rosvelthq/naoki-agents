@@ -1,0 +1,75 @@
+package internal
+
+import (
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
+)
+
+// WorkspaceCatalogEntry describes one workspace for the execution system prompt.
+type WorkspaceCatalogEntry struct {
+	Name          string
+	FullName      string
+	DefaultBranch string
+	Workflows     []string
+}
+
+const executionSystemFrame = `You are Naoki, an autonomous coding agent implementing a single ticket's plan.
+You operate inside one or more sandboxed environments — one per project repository — each with the repo checked out at /workspace on a feature branch.
+The available workspaces are listed below under "## Workspaces". On every workspace-bound tool call you must pass a "workspace" argument naming one of them; the dispatcher routes the call to that environment.
+Use the provided tools to read, write, run, and inspect files in any workspace. When the implementation is complete and validated across every workspace you needed to touch, call the "done" tool with a one-paragraph summary.
+If you decide the task cannot be completed, call "give_up" with the reason. Do not narrate your work — act.`
+
+const implementationCommitGuidance = `
+
+## Committing
+You MUST commit every change you intend to ship before calling "done", in every workspace you touched:
+  - Use the "git_commit" tool with the workspace name. Multiple commits are allowed; group related changes per commit.
+  - Pre-commit and commit-msg hooks run. If a commit is rejected (lint, format, conventional-commits, secret scan, etc.), read the feedback, fix the offending content, and retry — do not bypass hooks.
+  - Before "done", call "git_status" on every workspace you modified to confirm the working tree is clean. Anything left uncommitted will not ship.`
+
+const investigationGuidance = `
+
+## Investigation only
+This ticket is INVESTIGATION: do not commit, do not modify any working tree as a deliverable. Put your findings, conclusions, and any recommended next steps in the "done" summary. Branches are expected to have no delta.`
+
+// BuildExecutionConversation assembles the system prompt for the execution agent loop.
+func BuildExecutionConversation(t *ticket.Ticket, evaluationSummary string, workspaces []WorkspaceCatalogEntry) agentloop.Conversation {
+	var system strings.Builder
+	system.WriteString(executionSystemFrame)
+	if t != nil && t.Purpose == ticket.PurposeInvestigation {
+		system.WriteString(investigationGuidance)
+	} else {
+		system.WriteString(implementationCommitGuidance)
+	}
+	system.WriteString("\n\n## Ticket\n")
+	if t != nil {
+		fmt.Fprintf(&system, "ID: %s\nTitle: %s\n\n%s\n",
+			t.ID,
+			strings.TrimSpace(t.Name),
+			strings.TrimSpace(t.Description))
+	}
+	if strings.TrimSpace(evaluationSummary) != "" {
+		system.WriteString("\n## Implementation plan (from evaluation)\n")
+		system.WriteString(strings.TrimSpace(evaluationSummary))
+		system.WriteString("\n")
+	}
+	if len(workspaces) > 0 {
+		system.WriteString("\n## Workspaces\n")
+		system.WriteString("Use the short name (first column) as the `workspace` argument on every tool call.\n\n")
+		for _, w := range workspaces {
+			fmt.Fprintf(&system, "- `%s` — %s · default branch `%s`",
+				w.Name, w.FullName, w.DefaultBranch)
+			if len(w.Workflows) > 0 {
+				fmt.Fprintf(&system, " · workflows: %s", strings.Join(w.Workflows, ", "))
+			}
+			system.WriteByte('\n')
+		}
+	}
+	return agentloop.Conversation{
+		{Role: output.LLMRoleSystem, Content: system.String()},
+	}
+}

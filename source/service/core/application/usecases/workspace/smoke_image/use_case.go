@@ -75,7 +75,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{Status: repoimagebuild.SmokeStatusSkipped}, nil
 	}
 
-	timeout := resolveTimeout(cmd.Naokifile.Workflows.Runtime.Timeout)
+	timeout := resolveTimeout(cmd.Naokifile.Workflows.Runtime)
 
 	in := output.SmokeInput{
 		Digest:          cmd.Digest,
@@ -144,17 +144,10 @@ func stepsOrNil(scripts map[string]naokifile.Script, name string) []naokifile.St
 	return nil
 }
 
-// resolveTimeout maps RUNTIME.TIMEOUT (a Go duration string per the
-// spec) onto a smoke wall-clock cap, falling back to the default and
-// clamping to MaxTimeout.
-func resolveTimeout(raw string) time.Duration {
-	if raw == "" {
-		return DefaultTimeout
-	}
-	d, err := time.ParseDuration(raw)
-	if err != nil || d <= 0 {
-		return DefaultTimeout
-	}
+// resolveTimeout maps WORKFLOWS.RUNTIME.TIMEOUT onto a smoke wall-clock
+// cap (defaults via [naokifile.Runtime.WithDefaults]), clamped to MaxTimeout.
+func resolveTimeout(rt naokifile.Runtime) time.Duration {
+	d := rt.ResolvedTimeout()
 	if d > MaxTimeout {
 		return MaxTimeout
 	}

@@ -43,7 +43,7 @@ The core calls these. The adapter implements them.
 
 | Port | Implementations | Talks to | Purpose |
 |---|---|---|---|
-| `ContainerRuntime` | `adapters/container/docker`, `adapters/container/mock` | Docker daemon, or no-op | Per-job container lifecycle: Create / Start / Exec / Stop / Remove / Logs. Git runs inside containers via `Exec`. |
+| `EnvironmentsProvider` | `adapters/environments/docker`, `adapters/environments/mock` | Docker daemon, or in-memory | Per-job isolated environments: `NewGroup` / `Boot` / `Exec` / `Disconnect`. Git runs inside environments via `Exec`. |
 | `ImageBuilder` | `adapters/imagebuilder/ecs` (ECS-backed) | AWS ECS | Materialize a `naokifile.Image` into an OCI image: Exists / Build / Verify / Publish. Fingerprint-keyed cache. |
 | `EventChannel` | `adapters/eventchannel/supabase` | Supabase Realtime | Domain event bus. Plumbing in place; dispatch not yet wired. |
 

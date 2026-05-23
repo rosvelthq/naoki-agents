@@ -1,3 +1,5 @@
+// Package process runs an EVALUATION job end-to-end: boot per-repo environments,
+// clone, inventory, single LLM evaluation, then disconnect the group.
 package process
 
 import (
@@ -10,7 +12,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/helpers"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
@@ -23,14 +25,14 @@ import (
 // Config is the static configuration for [UseCase]. It is injected once
 // at bootstrap and shared across every Execute call.
 type Config struct {
-	// EvalImage is the OCI reference for the evaluation container image.
+	// EvalImage is the OCI reference for the evaluation environment image.
 	EvalImage string
 
 	// EvalModel is the LLM model passed to the [output.LLMClient]. Empty
 	// means "let the adapter pick its default".
 	EvalModel string
 
-	// CPU, Memory, Disk limits for the evaluation container.
+	// CPU, Memory, Disk limits for the evaluation environment.
 	CPUCores      float64
 	MemoryBytes   uint64
 	DiskSizeBytes uint64
@@ -63,7 +65,7 @@ func (c Config) withDefaults() Config {
 // UseCase orchestrates the evaluation pipeline:
 //
 //  1. Resolve topology (project + linked repos) from the ticket.
-//  2. Spin up one container per repo with an ephemeral workspace.
+//  2. Spin up one environment per repo with an ephemeral workspace.
 //  3. Ensure the VCS tool (git) is installed; clone the repo.
 //  4. Run ONE LLM call across all inventories — a single agent reasons
 //     over the whole project, not one per repo.
@@ -72,7 +74,7 @@ func (c Config) withDefaults() Config {
 // Failure semantics: all-or-none. Any error inside any step returns
 // (Result{}, err) and the worker classifies it (crash → retry, tool → terminal).
 type UseCase struct {
-	runtime       output.ContainerRuntime
+	envProvider   output.EnvironmentsProvider
 	vcs           output.VCSProviderRegistry
 	loop          agentloopsvc.AgentLoop
 	llm           output.LLMClient
@@ -89,7 +91,7 @@ type UseCase struct {
 var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 
 func NewUseCase(
-	runtime output.ContainerRuntime,
+	envProvider output.EnvironmentsProvider,
 	vcs output.VCSProviderRegistry,
 	loop agentloopsvc.AgentLoop,
 	llm output.LLMClient,
@@ -102,7 +104,7 @@ func NewUseCase(
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		runtime:       runtime,
+		envProvider:   envProvider,
 		vcs:           vcs,
 		loop:          loop,
 		llm:           llm,
@@ -137,13 +139,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, fmt.Errorf("ticket not found: %s", cmd.TicketIDs[0])
 	}
 
-	topo, err := resolveTopology(ctx, primary, u.trackers, u.links, u.installations)
+	topo, err := evalhelpers.ResolveTopology(ctx, primary, u.trackers, u.links, u.installations)
 	if err != nil {
 		return Result{}, err
 	}
 
-	inventories, cleanup, err := u.prepareSandboxes(ctx, cmd.JobID, topo.Repos)
-	defer cleanup()
+	if u.envProvider == nil {
+		return Result{}, errors.New("processevaluation: environments provider not configured")
+	}
+	group := u.envProvider.NewGroup()
+	defer func() { _ = group.Disconnect() }()
+
+	inventories, err := u.prepareEnvironments(ctx, cmd.JobID, group, topo.Repos)
 	if err != nil {
 		return Result{}, err
 	}
@@ -167,111 +174,96 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 
 // repoInventory pairs a repo with the inventory text the agent will see.
 type repoInventory struct {
-	Repo      ResolvedRepo
+	Repo      evalhelpers.ResolvedRepo
 	Inventory string
 }
 
-// prepareSandboxes starts one container per repo, ensures git is installed
+// prepareEnvironments starts one environment per repo, ensures git is installed
 // (NAOKIFILE_EVALUATION pattern: Install Git → Clone the repository), clones
 // the repo, runs the inventory script, and returns the gathered inventories.
-// The returned cleanup func always stops and removes containers — call via defer.
-func (u *UseCase) prepareSandboxes(ctx context.Context, jobID string, repos []ResolvedRepo) (
-	[]repoInventory, func(), error,
+// The returned cleanup func always stops and removes environments — call via defer.
+func (u *UseCase) prepareEnvironments(ctx context.Context, jobID string, group output.EnvironmentsGroup, repos []evalhelpers.ResolvedRepo) (
+	[]repoInventory, error,
 ) {
-	var (
-		invs         []repoInventory
-		openSessions []*bootstrap.Session
-	)
-	wsBoot := bootstrap.NewUseCase(u.runtime)
-	wsRun := posix_shell_steps.NewUseCase(u.runtime)
-	cleanup := func() {
-		for _, s := range openSessions {
-			_ = s.Close()
-		}
-	}
+	var invs []repoInventory
+	wsRun := posix_shell_steps.NewUseCase()
 
 	for _, repo := range repos {
 		if err := ctx.Err(); err != nil {
-			return nil, cleanup, err
+			return nil, err
 		}
 
 		provider, err := u.vcs.ForInstallation(ctx, repo.InstallationID)
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: resolve provider: %w", repo.Key(), err)
+			return nil, fmt.Errorf("repo %s: resolve provider: %w", repo.Key(), err)
 		}
 		cloneURL, err := provider.InstallationCloneURL(ctx, repo.Owner, repo.Name)
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: mint clone url: %w", repo.Key(), err)
+			return nil, fmt.Errorf("repo %s: mint clone url: %w", repo.Key(), err)
 		}
 
-		wsBootOut, err := wsBoot.Execute(ctx, bootstrap.Command{
+		key := sanitizeRepoKey(repo.Name)
+		wsEnv, err := group.Boot(ctx, key, output.EnvironmentConfig{
 			Image:       u.cfg.EvalImage,
-			ReadOnly:    false,
+			Mounts:      []output.Mount{{Path: "/workspace", Ephemeral: true}},
+			WorkingDir:  "/workspace",
 			Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
 			NetworkMode: output.NetworkBridge,
 			JobID:       jobID,
-			ResourceLimits: output.ResourceLimits{
+			Resources: output.ResourceLimits{
 				CPUCores:      u.cfg.CPUCores,
 				MemoryBytes:   u.cfg.MemoryBytes,
 				DiskSizeBytes: u.cfg.DiskSizeBytes,
 			},
 			Labels: map[string]string{
-				"naoki.job_id":   jobID,
-				"naoki.repo_key": repo.Key(),
-				"naoki.phase":    "evaluation",
+				"naoki.job_id":    jobID,
+				"naoki.repo_key":  repo.Key(),
+				"naoki.workspace": key,
+				"naoki.phase":     "evaluation",
 			},
-			StopTimeout: 5 * time.Second,
 		})
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: workspace bootstrap: %w", repo.Key(), err)
+			return nil, fmt.Errorf("repo %s: workspace bootstrap: %w", repo.Key(), err)
 		}
-		sess := wsBootOut.Session
-		openSessions = append(openSessions, sess)
-
-		// Ensure the VCS tool is present before cloning. Mirrors the
-		// NAOKIFILE_EVALUATION "Install Git" step: checks first, installs
-		// via the OS package manager only when missing.
-		if err := ensureVCSToolInstalled(ctx, u.runtime, sess.ContainerID()); err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: %w", repo.Key(), err)
+		if err := ensureVCSToolInstalled(ctx, wsEnv); err != nil {
+			return nil, fmt.Errorf("repo %s: %w", repo.Key(), err)
 		}
 
-		// Clone inside the container. The token-bearing URL is passed only as
-		// an exec argument and is never stored in container config or labels.
-		cloneRes, err := u.runtime.Exec(ctx, sess.ContainerID(),
+		cloneRes, err := wsEnv.Exec(ctx,
 			[]string{"git", "clone", "--depth=1", "--branch", repo.DefaultBranch, cloneURL, "/workspace"},
 			"/")
 		if err != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: clone exec: %w", repo.Key(), err)
+			return nil, fmt.Errorf("repo %s: clone exec: %w", repo.Key(), err)
 		}
 		if cloneRes.ExitCode != 0 {
-			return nil, cleanup, fmt.Errorf("repo %s: clone exit %d: %s",
+			return nil, fmt.Errorf("repo %s: clone exit %d: %s",
 				repo.Key(), cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
 		}
 
 		stepOut, runErr := wsRun.Execute(ctx, posix_shell_steps.Command{
-			ContainerID: sess.ContainerID(),
-			WorkingDir:  sess.ExecWorkingDir(),
+			Environment: wsEnv,
+			WorkingDir:  "/workspace",
 			Steps:       []naokifile.Step{{Run: evalScript}},
 		})
 		if runErr != nil {
-			return nil, cleanup, fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
+			return nil, fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
 		}
 		if stepOut.ExitCode != 0 {
-			return nil, cleanup, fmt.Errorf("repo %s: inventory exit %d: %s",
+			return nil, fmt.Errorf("repo %s: inventory exit %d: %s",
 				repo.Key(), stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
 		}
 		invOut := stepOut.CombinedStdout
 		invs = append(invs, repoInventory{Repo: repo, Inventory: invOut})
 	}
-	return invs, cleanup, nil
+	return invs, nil
 }
 
-// ensureVCSToolInstalled checks whether git is present inside the container
+// ensureVCSToolInstalled checks whether git is present inside the environment
 // and installs it via the OS package manager when missing. Covers the major
 // Linux distributions (Alpine apk, Debian/Ubuntu apt-get, Fedora dnf, etc.).
 // Idempotent: exits immediately when git is already available.
-func ensureVCSToolInstalled(ctx context.Context, rt output.ContainerRuntime, containerID string) error {
-	res, err := rt.Exec(ctx, containerID, []string{"/bin/sh", "-c", vcsInstallScript}, "/")
+func ensureVCSToolInstalled(ctx context.Context, env output.Environment) error {
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", vcsInstallScript}, "/")
 	if err != nil {
 		return fmt.Errorf("ensure vcs tool: %w", err)
 	}
@@ -300,7 +292,7 @@ fi`
 func (u *UseCase) runAgent(
 	ctx context.Context,
 	primary *ticket.Ticket,
-	topo ResolvedTopology,
+	topo evalhelpers.ResolvedTopology,
 	inventories []repoInventory,
 	expectedTickets []string,
 ) ([]TicketEvaluation, error) {
@@ -330,7 +322,7 @@ func (u *UseCase) runAgent(
 	if strings.TrimSpace(loopRes.FinalMessage) == "" {
 		return nil, errors.New("llm: empty completion")
 	}
-	evals, err := parseEvaluation(loopRes.FinalMessage, expectedTickets)
+	evals, err := evalhelpers.ParseEvaluation(loopRes.FinalMessage, expectedTickets)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +373,7 @@ func (t *submitEvaluationTool) Execute(_ context.Context, call output.LLMToolCal
 	if body == "" || body == "null" {
 		body = "{}"
 	}
-	if _, err := parseEvaluation(body, t.expectedTickets); err != nil {
+	if _, err := evalhelpers.ParseEvaluation(body, t.expectedTickets); err != nil {
 		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("invalid evaluation payload: %v", err)}, nil
 	}
 	return agentloopsvc.ToolOutput{
@@ -395,7 +387,7 @@ func (t *submitEvaluationTool) Execute(_ context.Context, call output.LLMToolCal
 // each repository's inventory, then the requested JSON shape.
 func buildUserPrompt(
 	primary *ticket.Ticket,
-	topo ResolvedTopology,
+	topo evalhelpers.ResolvedTopology,
 	invs []repoInventory,
 	expectedTickets []string,
 ) string {
@@ -438,7 +430,7 @@ Given the ticket and the repositories listed below, decide:
 When ready, call submit_evaluation with the exact JSON shape requested by the user message.
 Do not answer with plain text.`
 
-// evalScript is the inventory command run inside each repo container.
+// evalScript is the inventory command run inside each repo environment.
 const evalScript = `set -eu
 echo "### tree"
 find /workspace -maxdepth 3 -type f -not -path '*/.git/*' | head -n 200

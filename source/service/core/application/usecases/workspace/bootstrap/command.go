@@ -7,19 +7,19 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command starts a workspace bootstrap container.
+// Command starts a workspace bootstrap environment.
 //
 // When HostWorkspaceHostPath is non-empty, the given host directory is
-// bind-mounted into the container at WorkspaceContainerMount. When it is
-// empty, the runtime provisions ephemeral container-managed storage instead
+// bind-mounted into the environment at WorkspaceMount. When it is
+// empty, the runtime provisions ephemeral environment-managed storage instead
 // (no host filesystem involvement), which is the preferred default for
 // evaluation, execution, and smoke pipelines.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	Image                   string
-	HostWorkspaceHostPath   string // optional; empty → ephemeral workspace
-	WorkspaceContainerMount string // empty defaults to helpers.PlatformWorkspaceMount (/workspace)
+	Image                 string
+	HostWorkspaceHostPath string // optional; empty → ephemeral workspace
+	WorkspaceMount        string // empty defaults to helpers.PlatformWorkspaceMount (/workspace)
 
 	ReadOnly bool
 

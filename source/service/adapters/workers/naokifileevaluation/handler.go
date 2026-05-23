@@ -4,7 +4,8 @@
 //
 // When a NAOKIFILE exists (committed blob or persisted virtual draft)
 // the worker is a thin pipeline: resolve → parse → build → record.
-// Otherwise it runs [naokifileagent.UseCase] until build+smoke succeed or budget exhausts.
+// Otherwise it runs the Hatsu agent loop ([naokifileagent.UseCase]) with
+// exploration tools and the wide set_naokifile tool.
 package naokifileevaluation
 
 import (
@@ -27,17 +28,17 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// DefaultMaxDoneFailures caps failed `done` tool attempts per job.
-const DefaultMaxDoneFailures = 10
+// DefaultMaxSetFailures caps failed set_naokifile tool attempts per agent job.
+const DefaultMaxSetFailures = 10
 
 // Config tunes the handler. Zero values get defaults.
 type Config struct {
-	MaxDoneFailures int
+	MaxSetFailures int
 }
 
 func (c Config) withDefaults() Config {
-	if c.MaxDoneFailures <= 0 {
-		c.MaxDoneFailures = DefaultMaxDoneFailures
+	if c.MaxSetFailures <= 0 {
+		c.MaxSetFailures = DefaultMaxSetFailures
 	}
 	return c
 }
@@ -63,13 +64,8 @@ type Handler struct {
 	log      output.Logger
 }
 
-// New wires the handler. agent must be non-nil.
-func New(
-	eval evaluator,
-	finalize finalizer,
-	agent naokifileAgent,
-	cfg Config,
-) *Handler {
+// New wires the handler. agent must be configured for the draft path.
+func New(eval evaluator, finalize finalizer, agent naokifileAgent, cfg Config) *Handler {
 	return &Handler{
 		evaluate: eval,
 		finalize: finalize,
@@ -107,7 +103,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	if h.agent == nil {
 		return workers.HandlerResult{
 			Status: job.LogStatusFailed,
-			Note:   "agent loop is not configured",
+			Note:   "naokifile agent loop is not configured",
 		}, nil
 	}
 
@@ -144,16 +140,32 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		))
 	}
 
+	return h.runAgentLoop(ctx, pipe, p, j.ID, msSince(tFast))
+}
+
+func (h *Handler) runAgentLoop(
+	ctx context.Context,
+	pipe output.Logger,
+	p orchestration.Payload,
+	jobID string,
+	fastPathMs int64,
+) (workers.HandlerResult, error) {
 	pipe.Log(domainlog.NewInfo("naokifile_eval: entering agent loop",
-		domainlog.Field("fast_path_ms", msSince(tFast)),
+		domainlog.Fields("max_set_failures", h.cfg.MaxSetFailures, "fast_path_ms", fastPathMs),
 	))
 	tAgent := time.Now()
 	agentRes, agentErr := h.agent.Execute(ctx, naokifileagent.Command{
-		JobID: j.ID, RepoID: p.RepositoryID, Log: pipe,
+		JobID: jobID, RepoID: p.RepositoryID, Log: pipe,
 	})
 	if agentErr != nil {
 		if errors.Is(agentErr, finalize_repo_eval.ErrAwaitingConfiguration) {
 			return workers.HandlerResult{Status: job.LogStatusFailed, Note: agentErr.Error()}, nil
+		}
+		if naokifileagent.IsUnworkable(agentErr) {
+			pipe.Log(domainlog.NewWarn("naokifile_eval: repository inaccessible; marking job unworkable",
+				domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
+			))
+			return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: agentErr.Error()}, nil
 		}
 		pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop failed",
 			domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
@@ -166,13 +178,14 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		))
 		return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: agentRes.Note}, nil
 	}
+	failNote := agentRes.FailureNote
+	if failNote == "" {
+		failNote = fmt.Sprintf("agent loop exhausted after %d set_naokifile failures", h.cfg.MaxSetFailures)
+	}
 	pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop budget exhausted",
-		domainlog.Field("duration_ms", msSince(tAgent)),
+		domainlog.Fields("duration_ms", msSince(tAgent), "note", failNote),
 	))
-	return workers.HandlerResult{
-		Status: job.LogStatusFailed,
-		Note:   fmt.Sprintf("agent loop exhausted after %d done failures", h.cfg.MaxDoneFailures),
-	}, nil
+	return workers.HandlerResult{Status: job.LogStatusFailed, Note: failNote}, nil
 }
 
 func (h *Handler) tryEvaluate(ctx context.Context, lg output.Logger, repoID string) (note string, terminal bool, err error) {

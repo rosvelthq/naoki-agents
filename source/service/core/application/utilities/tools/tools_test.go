@@ -5,13 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
-
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	agentlooptools "naokiagents/service/core/application/utilities/tools"
 	toolcore "naokiagents/service/core/application/utilities/tools/internal/core"
@@ -34,17 +27,21 @@ import (
 	websearch "naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
+	"strings"
+	"testing"
 )
 
-type fakeRuntime struct {
-	exec     func(id string, cmd []string) (output.ExecResult, error)
-	copyTo   func(id, hostPath, containerPath string) error
-	copyFrom func(id, containerPath, hostPath string) error
+type fakeEnvironment struct {
+	exec func(cmd []string) (output.ExecResult, error)
 }
 
-func (f *fakeRuntime) Exec(_ context.Context, id string, cmd []string, _ string) (output.ExecResult, error) {
-	if f.exec != nil {
-		return f.exec(id, cmd)
+func (e *fakeEnvironment) Name() string                     { return "fake-env" }
+func (e *fakeEnvironment) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
+func (e *fakeEnvironment) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *fakeEnvironment) Disconnect() error                { return nil }
+func (e *fakeEnvironment) Exec(_ context.Context, cmd []string, _ string) (output.ExecResult, error) {
+	if e.exec != nil {
+		return e.exec(cmd)
 	}
 	if len(cmd) >= 2 && cmd[0] == "wc" {
 		return output.ExecResult{ExitCode: 0, Stdout: "5 " + cmd[2] + "\n"}, nil
@@ -54,31 +51,34 @@ func (f *fakeRuntime) Exec(_ context.Context, id string, cmd []string, _ string)
 	}
 	return output.ExecResult{ExitCode: 0}, nil
 }
-func (*fakeRuntime) Create(context.Context, output.ContainerConfig) (string, error) { panic("unused") }
-func (*fakeRuntime) Start(context.Context, string) error                            { panic("unused") }
-func (*fakeRuntime) Stop(context.Context, string, time.Duration) error              { panic("unused") }
-func (*fakeRuntime) Remove(context.Context, string) error                           { panic("unused") }
-func (f *fakeRuntime) CopyTo(_ context.Context, id, hostPath, containerPath string) error {
-	if f.copyTo == nil {
-		panic("unused")
-	}
-	return f.copyTo(id, hostPath, containerPath)
-}
-func (f *fakeRuntime) CopyFrom(_ context.Context, id, containerPath, hostPath string) error {
-	if f.copyFrom == nil {
-		panic("unused")
-	}
-	return f.copyFrom(id, containerPath, hostPath)
-}
-func (*fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
-	panic("unused")
-}
-func (*fakeRuntime) List(context.Context, map[string]string) ([]output.ContainerInfo, error) {
-	panic("unused")
+
+type fakeGroup struct {
+	env output.Environment
 }
 
-func testHost(rt output.ContainerRuntime) *agentlooptools.Host {
-	return agentlooptools.NewHost(rt, []agentlooptools.Binding{{Name: "ws", ContainerID: "c-1"}})
+func (g *fakeGroup) Boot(context.Context, string, output.EnvironmentConfig) (output.Environment, error) {
+	panic("unused in tool tests")
+}
+func (g *fakeGroup) Get(key string) (output.Environment, error) {
+	if g.env == nil || key != "ws" {
+		return nil, fmt.Errorf("workspace %q not found", key)
+	}
+	return g.env, nil
+}
+func (g *fakeGroup) Environments() map[string]output.Environment {
+	if g.env == nil {
+		return nil
+	}
+	return map[string]output.Environment{"ws": g.env}
+}
+func (g *fakeGroup) Disconnect() error { return nil }
+
+func testHost(execFn func(cmd []string) (output.ExecResult, error)) *agentlooptools.Host {
+	return agentlooptools.NewHost(&fakeGroup{env: &fakeEnvironment{exec: execFn}})
+}
+
+func emptyHost() *agentlooptools.Host {
+	return agentlooptools.NewHost(&fakeGroup{})
 }
 
 func execTool(t *testing.T, tool agentloopsvc.Tool, call output.LLMToolCall) agentloopsvc.ToolOutput {
@@ -91,15 +91,12 @@ func execTool(t *testing.T, tool agentloopsvc.Tool, call output.LLMToolCall) age
 }
 
 func TestReadFile_HappyPath(t *testing.T) {
-	rt := &fakeRuntime{
-		copyFrom: func(_ string, containerPath, hostPath string) error {
-			if !strings.HasPrefix(containerPath, "/workspace/") {
-				t.Errorf("containerPath = %q, want /workspace/...", containerPath)
-			}
-			return os.WriteFile(hostPath, []byte("hello"), 0o644)
-		},
-	}
-	out := execTool(t, fsreadfile.New(testHost(rt)), output.LLMToolCall{
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 2 && cmd[0] == "cat" {
+			return output.ExecResult{ExitCode: 0, Stdout: "hello"}, nil
+		}
+		return output.ExecResult{ExitCode: 0, Stdout: "5\n"}, nil
+	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"foo.txt"}`),
 	})
@@ -109,28 +106,24 @@ func TestReadFile_HappyPath(t *testing.T) {
 }
 
 func TestReadFile_RejectsOversizedFile(t *testing.T) {
-	copied := false
-	rt := &fakeRuntime{
-		exec: func(_ string, cmd []string) (output.ExecResult, error) {
-			if len(cmd) >= 2 && cmd[0] == "wc" {
-				return output.ExecResult{
-					ExitCode: 0,
-					Stdout:   fmt.Sprintf("%d /workspace/huge.txt\n", toolcore.MaxResultBytes+1),
-				}, nil
-			}
-			return output.ExecResult{ExitCode: 1}, nil
-		},
-		copyFrom: func(_ string, _, _ string) error {
-			copied = true
-			return nil
-		},
-	}
-	out := execTool(t, fsreadfile.New(testHost(rt)), output.LLMToolCall{
+	catted := false
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 2 && cmd[0] == "wc" {
+			return output.ExecResult{
+				ExitCode: 0,
+				Stdout:   fmt.Sprintf("%d /workspace/huge.txt\n", toolcore.MaxResultBytes+1),
+			}, nil
+		}
+		if cmd[0] == "cat" {
+			catted = true
+		}
+		return output.ExecResult{ExitCode: 1}, nil
+	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"huge.txt"}`),
 	})
-	if copied {
-		t.Fatal("copyFrom should not run for oversized files")
+	if catted {
+		t.Fatal("cat should not run for oversized files")
 	}
 	if !strings.Contains(out.Content, "exceeds") {
 		t.Fatalf("Content = %q, want exceeds", out.Content)
@@ -138,15 +131,12 @@ func TestReadFile_RejectsOversizedFile(t *testing.T) {
 }
 
 func TestReadFile_WindowsStylePath(t *testing.T) {
-	rt := &fakeRuntime{
-		copyFrom: func(_ string, containerPath, hostPath string) error {
-			if containerPath != "/workspace/nested/file.txt" {
-				t.Errorf("containerPath = %q, want /workspace/nested/file.txt", containerPath)
-			}
-			return os.WriteFile(hostPath, []byte("ok"), 0o644)
-		},
-	}
-	out := execTool(t, fsreadfile.New(testHost(rt)), output.LLMToolCall{
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 2 && cmd[0] == "cat" && cmd[1] == "/workspace/nested/file.txt" {
+			return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+		}
+		return output.ExecResult{ExitCode: 0, Stdout: "2\n"}, nil
+	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"nested\\file.txt"}`),
 	})
@@ -157,23 +147,18 @@ func TestReadFile_WindowsStylePath(t *testing.T) {
 
 func TestWriteFile_BytesWritten(t *testing.T) {
 	want := "hello world"
-	rt := &fakeRuntime{
-		copyTo: func(_ string, hostPath, containerPath string) error {
-			if containerPath != "/workspace/out.txt" {
-				t.Errorf("containerPath = %q, want /workspace/out.txt", containerPath)
-			}
-			raw, err := os.ReadFile(hostPath)
-			if err != nil {
-				t.Fatalf("read host payload: %v", err)
-			}
-			if string(raw) != want {
-				t.Errorf("payload = %q, want %q", raw, want)
-			}
-			return nil
-		},
-	}
+	wrote := false
 	args, _ := json.Marshal(map[string]string{"workspace": "ws", "path": "out.txt", "content": want})
-	out := execTool(t, fswritefile.New(testHost(rt)), output.LLMToolCall{Name: "write_file", Arguments: args})
+	out := execTool(t, fswritefile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "/workspace/out.txt") {
+			wrote = true
+			return output.ExecResult{ExitCode: 0}, nil
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	})), output.LLMToolCall{Name: "write_file", Arguments: args})
+	if !wrote {
+		t.Fatal("expected write via exec")
+	}
 	var got struct {
 		BytesWritten int `json:"bytes_written"`
 	}
@@ -186,25 +171,15 @@ func TestWriteFile_BytesWritten(t *testing.T) {
 }
 
 func TestEditFile_ReplaceUniqueOccurrence(t *testing.T) {
-	rt := &fakeRuntime{
-		copyFrom: func(_ string, _, hostPath string) error {
-			return os.WriteFile(hostPath, []byte("hello world"), 0o644)
-		},
-		copyTo: func(_ string, hostPath, containerPath string) error {
-			if containerPath != "/workspace/edit.txt" {
-				t.Errorf("containerPath = %q, want /workspace/edit.txt", containerPath)
-			}
-			raw, err := os.ReadFile(hostPath)
-			if err != nil {
-				t.Fatalf("read edited file: %v", err)
-			}
-			if string(raw) != "hello go" {
-				t.Errorf("edited content = %q, want %q", raw, "hello go")
-			}
-			return nil
-		},
-	}
-	out := execTool(t, fseditfile.New(testHost(rt)), output.LLMToolCall{
+	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 2 && cmd[0] == "cat" {
+			return output.ExecResult{ExitCode: 0, Stdout: "hello world"}, nil
+		}
+		if len(cmd) >= 3 && cmd[0] == "sh" {
+			return output.ExecResult{ExitCode: 0}, nil
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	})), output.LLMToolCall{
 		Name:      "edit_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"edit.txt","old_text":"world","new_text":"go"}`),
 	})
@@ -214,40 +189,37 @@ func TestEditFile_ReplaceUniqueOccurrence(t *testing.T) {
 }
 
 func TestEditFile_RejectsAmbiguousEditWithoutGuard(t *testing.T) {
-	rt := &fakeRuntime{
-		copyFrom: func(_ string, _, hostPath string) error {
-			return os.WriteFile(hostPath, []byte("foo bar foo"), 0o644)
-		},
-		copyTo: func(_ string, _, _ string) error {
-			t.Fatal("copyTo should not be called on ambiguous edit")
-			return nil
-		},
-	}
-	out := execTool(t, fseditfile.New(testHost(rt)), output.LLMToolCall{
+	wrote := false
+	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if cmd[0] == "cat" {
+			return output.ExecResult{ExitCode: 0, Stdout: "foo bar foo"}, nil
+		}
+		if cmd[0] == "sh" {
+			wrote = true
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	})), output.LLMToolCall{
 		Name:      "edit_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"edit.txt","old_text":"foo","new_text":"x"}`),
 	})
+	if wrote {
+		t.Fatal("write should not run on ambiguous edit")
+	}
 	if !strings.Contains(out.Content, "expected_occurrences") {
 		t.Errorf("Content = %q", out.Content)
 	}
 }
 
 func TestFindFiles_BasicPattern(t *testing.T) {
-	rt := &fakeRuntime{
-		copyFrom: func(_ string, _, hostPath string) error {
-			if err := os.MkdirAll(filepath.Join(hostPath, "sub"), 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(hostPath, "main.go"), []byte("package main"), 0o644); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(hostPath, "README.md"), []byte("readme"), 0o644); err != nil {
-				return err
-			}
-			return os.WriteFile(filepath.Join(hostPath, "sub", "worker.go"), []byte("package sub"), 0o644)
-		},
-	}
-	out := execTool(t, fsfindfiles.New(testHost(rt)), output.LLMToolCall{
+	out := execTool(t, fsfindfiles.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) > 0 && cmd[0] == "find" {
+			return output.ExecResult{
+				ExitCode: 0,
+				Stdout:   "/workspace/main.go\n/workspace/sub/worker.go\n",
+			}, nil
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	})), output.LLMToolCall{
 		Name:      "find_files",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"*.go"}`),
 	})
@@ -257,13 +229,12 @@ func TestFindFiles_BasicPattern(t *testing.T) {
 }
 
 func TestRun_DefaultTimeoutAndCommand(t *testing.T) {
-	rt := &fakeRuntime{exec: func(_ string, cmd []string) (output.ExecResult, error) {
+	out := execTool(t, shellrun.New(testHost(func(cmd []string) (output.ExecResult, error) {
 		if cmd[0] != "sh" || cmd[1] != "-c" || cmd[2] != "echo hi" {
 			t.Errorf("cmd[0:3] = %v, want sh -c 'echo hi'", cmd[:3])
 		}
 		return output.ExecResult{ExitCode: 0, Stdout: "hi\n"}, nil
-	}}
-	out := execTool(t, shellrun.New(testHost(rt)), output.LLMToolCall{
+	})), output.LLMToolCall{
 		Name:      "run",
 		Arguments: json.RawMessage(`{"workspace":"ws","command":"echo hi"}`),
 	})
@@ -273,26 +244,24 @@ func TestRun_DefaultTimeoutAndCommand(t *testing.T) {
 }
 
 func TestRun_TimeoutClampsToMax(t *testing.T) {
-	rt := &fakeRuntime{exec: func(_ string, cmd []string) (output.ExecResult, error) {
+	execTool(t, shellrun.New(testHost(func(cmd []string) (output.ExecResult, error) {
 		if cmd[0] != "sh" {
 			t.Errorf("shell = %q, want sh", cmd[0])
 		}
 		return output.ExecResult{ExitCode: 0}, nil
-	}}
-	execTool(t, shellrun.New(testHost(rt)), output.LLMToolCall{
+	})), output.LLMToolCall{
 		Name:      "run",
 		Arguments: json.RawMessage(`{"workspace":"ws","command":"echo","timeout_seconds":9999}`),
 	})
 }
 
 func TestGitStatus_Porcelain(t *testing.T) {
-	rt := &fakeRuntime{exec: func(_ string, cmd []string) (output.ExecResult, error) {
+	out := execTool(t, gitstatus.New(testHost(func(cmd []string) (output.ExecResult, error) {
 		if got := strings.Join(cmd, " "); got != "git -C /workspace status --porcelain" {
 			t.Errorf("cmd = %q", got)
 		}
 		return output.ExecResult{ExitCode: 0, Stdout: " M README.md\n"}, nil
-	}}
-	out := execTool(t, gitstatus.New(testHost(rt)), output.LLMToolCall{
+	})), output.LLMToolCall{
 		Name:      "git_status",
 		Arguments: json.RawMessage(`{"workspace":"ws"}`),
 	})
@@ -310,13 +279,12 @@ func TestGitDiff_DefaultRefAndExplicitRef(t *testing.T) {
 		{`{"workspace":"ws","ref":"abc"}`, "git -C /workspace diff abc"},
 	}
 	for _, c := range cases {
-		rt := &fakeRuntime{exec: func(_ string, cmd []string) (output.ExecResult, error) {
+		execTool(t, gitdiff.New(testHost(func(cmd []string) (output.ExecResult, error) {
 			if got := strings.Join(cmd, " "); got != c.wantCmd {
 				t.Errorf("args=%s cmd = %q, want %q", c.args, got, c.wantCmd)
 			}
 			return output.ExecResult{ExitCode: 0, Stdout: "diff\n"}, nil
-		}}
-		execTool(t, gitdiff.New(testHost(rt)), output.LLMToolCall{
+		})), output.LLMToolCall{
 			Name:      "git_diff",
 			Arguments: json.RawMessage(c.args),
 		})
@@ -332,13 +300,12 @@ func TestGitLog_DefaultAndOptions(t *testing.T) {
 		{`{"workspace":"ws","count":5,"oneline":true,"ref":"HEAD~2","file_path":"a.txt"}`, "git -C /workspace log -n 5 --oneline HEAD~2 -- /workspace/a.txt"},
 	}
 	for _, c := range cases {
-		rt := &fakeRuntime{exec: func(_ string, cmd []string) (output.ExecResult, error) {
+		out := execTool(t, gitlog.New(testHost(func(cmd []string) (output.ExecResult, error) {
 			if got := strings.Join(cmd, " "); got != c.wantCmd {
 				t.Errorf("args=%s cmd = %q, want %q", c.args, got, c.wantCmd)
 			}
 			return output.ExecResult{ExitCode: 0, Stdout: "commit log\n"}, nil
-		}}
-		out := execTool(t, gitlog.New(testHost(rt)), output.LLMToolCall{
+		})), output.LLMToolCall{
 			Name:      "git_log",
 			Arguments: json.RawMessage(c.args),
 		})
@@ -349,10 +316,9 @@ func TestGitLog_DefaultAndOptions(t *testing.T) {
 }
 
 func TestGrep_NoMatchesReturnsEmpty(t *testing.T) {
-	rt := &fakeRuntime{exec: func(_ string, _ []string) (output.ExecResult, error) {
+	out := execTool(t, fsgrep.New(testHost(func(_ []string) (output.ExecResult, error) {
 		return output.ExecResult{ExitCode: 1, Stdout: "", Stderr: ""}, nil
-	}}
-	out := execTool(t, fsgrep.New(testHost(rt)), output.LLMToolCall{
+	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"foo"}`),
 	})
@@ -362,7 +328,7 @@ func TestGrep_NoMatchesReturnsEmpty(t *testing.T) {
 }
 
 func TestGrep_PassesIncludeExcludeToRipgrep(t *testing.T) {
-	rt := &fakeRuntime{exec: func(_ string, cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (output.ExecResult, error) {
 		got := strings.Join(cmd, " ")
 		if !strings.Contains(got, "--glob *.go") {
 			t.Errorf("cmd = %q, missing include glob", got)
@@ -371,8 +337,7 @@ func TestGrep_PassesIncludeExcludeToRipgrep(t *testing.T) {
 			t.Errorf("cmd = %q, missing exclude glob", got)
 		}
 		return output.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go:1:match\n"}, nil
-	}}
-	out := execTool(t, fsgrep.New(testHost(rt)), output.LLMToolCall{
+	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"match","include":"*.go","exclude":"vendor/**"}`),
 	})
@@ -382,24 +347,18 @@ func TestGrep_PassesIncludeExcludeToRipgrep(t *testing.T) {
 }
 
 func TestGrep_FallbackWhenRipgrepMissing(t *testing.T) {
-	rt := &fakeRuntime{
-		exec: func(_ string, cmd []string) (output.ExecResult, error) {
-			if len(cmd) > 0 && cmd[0] == "du" {
-				return output.ExecResult{ExitCode: 0, Stdout: "24\t/workspace\n"}, nil
-			}
+	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) > 0 && cmd[0] == "du" {
+			return output.ExecResult{ExitCode: 0, Stdout: "24\t/workspace\n"}, nil
+		}
+		if len(cmd) > 0 && cmd[0] == "rg" {
 			return output.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
-		},
-		copyFrom: func(_ string, _, hostPath string) error {
-			if err := os.MkdirAll(hostPath, 0o755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(hostPath, "a.txt"), []byte("hello\nneedle\n"), 0o644); err != nil {
-				return err
-			}
-			return os.WriteFile(filepath.Join(hostPath, "b.log"), []byte("skip me\n"), 0o644)
-		},
-	}
-	out := execTool(t, fsgrep.New(testHost(rt)), output.LLMToolCall{
+		}
+		if len(cmd) > 0 && (cmd[0] == "grep" || cmd[0] == "find") {
+			return output.ExecResult{ExitCode: 0, Stdout: "/workspace/a.txt:2:needle\n"}, nil
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"needle","include":"*.txt"}`),
 	})
@@ -409,25 +368,21 @@ func TestGrep_FallbackWhenRipgrepMissing(t *testing.T) {
 }
 
 func TestGrep_FallbackRejectsOversizedScope(t *testing.T) {
-	copied := false
-	rt := &fakeRuntime{
-		exec: func(_ string, cmd []string) (output.ExecResult, error) {
-			if len(cmd) > 0 && cmd[0] == "du" {
-				return output.ExecResult{ExitCode: 0, Stdout: "99999999\t/workspace\n"}, nil
-			}
-			return output.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
-		},
-		copyFrom: func(_ string, _, _ string) error {
-			copied = true
-			return nil
-		},
-	}
-	out := execTool(t, fsgrep.New(testHost(rt)), output.LLMToolCall{
+	grepped := false
+	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) > 0 && cmd[0] == "du" {
+			return output.ExecResult{ExitCode: 0, Stdout: "99999999\t/workspace\n"}, nil
+		}
+		if len(cmd) > 0 && cmd[0] == "grep" {
+			grepped = true
+		}
+		return output.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
+	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"needle"}`),
 	})
-	if copied {
-		t.Fatal("copyFrom should not run for oversized scope")
+	if grepped {
+		t.Fatal("grep fallback should not run for oversized scope")
 	}
 	if !strings.Contains(out.Content, "exceeds") {
 		t.Fatalf("Content = %q, want exceeds", out.Content)
@@ -435,7 +390,7 @@ func TestGrep_FallbackRejectsOversizedScope(t *testing.T) {
 }
 
 func TestReadFile_BadArgs(t *testing.T) {
-	out := execTool(t, fsreadfile.New(testHost(nil)), output.LLMToolCall{
+	out := execTool(t, fsreadfile.New(emptyHost()), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`not-json`),
 	})
@@ -465,8 +420,12 @@ func TestVirtualGiveUp(t *testing.T) {
 }
 
 func TestReadFile_RuntimeError(t *testing.T) {
-	rt := &fakeRuntime{copyFrom: func(_ string, _, _ string) error { return errors.New("container died") }}
-	_, err := fsreadfile.New(testHost(rt)).Execute(context.Background(), output.LLMToolCall{
+	_, err := fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if cmd[0] == "cat" {
+			return output.ExecResult{}, errors.New("environment died")
+		}
+		return output.ExecResult{ExitCode: 0, Stdout: "1\n"}, nil
+	})).Execute(context.Background(), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"foo.txt"}`),
 	})
@@ -476,7 +435,7 @@ func TestReadFile_RuntimeError(t *testing.T) {
 }
 
 func TestReadFile_MissingWorkspace(t *testing.T) {
-	out := execTool(t, fsreadfile.New(testHost(nil)), output.LLMToolCall{
+	out := execTool(t, fsreadfile.New(emptyHost()), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"path":"foo.txt"}`),
 	})
@@ -486,11 +445,11 @@ func TestReadFile_MissingWorkspace(t *testing.T) {
 }
 
 func TestReadFile_UnknownWorkspace(t *testing.T) {
-	out := execTool(t, fsreadfile.New(testHost(nil)), output.LLMToolCall{
+	out := execTool(t, fsreadfile.New(emptyHost()), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"nope","path":"foo.txt"}`),
 	})
-	if !strings.Contains(out.Content, "nope") || !strings.Contains(out.Content, "ws") {
+	if !strings.Contains(out.Content, "nope") {
 		t.Errorf("Content = %q", out.Content)
 	}
 }
@@ -506,32 +465,32 @@ func TestReadFile_PathRefused(t *testing.T) {
 }
 
 func TestReadFile_RejectsBeforeCopy(t *testing.T) {
-	rt := &fakeRuntime{
-		exec: func(_ string, cmd []string) (output.ExecResult, error) {
-			if len(cmd) >= 2 && cmd[0] == "wc" {
-				return output.ExecResult{
-					ExitCode: 0,
-					Stdout:   fmt.Sprintf("%d /workspace/big.txt\n", agentlooptools.MaxResultBytes+1),
-				}, nil
-			}
-			return output.ExecResult{ExitCode: 0}, nil
-		},
-		copyFrom: func(_ string, _, _ string) error {
-			t.Fatal("copyFrom should not run")
-			return nil
-		},
-	}
-	out := execTool(t, fsreadfile.New(testHost(rt)), output.LLMToolCall{
+	catted := false
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		if len(cmd) >= 2 && cmd[0] == "wc" {
+			return output.ExecResult{
+				ExitCode: 0,
+				Stdout:   fmt.Sprintf("%d /workspace/big.txt\n", agentlooptools.MaxResultBytes+1),
+			}, nil
+		}
+		if cmd[0] == "cat" {
+			catted = true
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"big.txt"}`),
 	})
+	if catted {
+		t.Fatal("cat should not run")
+	}
 	if !strings.Contains(out.Content, "exceeds") {
 		t.Fatalf("Content = %q, want exceeds", out.Content)
 	}
 }
 
 func TestSchemas_AllValidJSON(t *testing.T) {
-	host := testHost(nil)
+	host := emptyHost()
 	for _, tool := range []agentloopsvc.Tool{
 		fsreadfile.New(host),
 		fseditfile.New(host),

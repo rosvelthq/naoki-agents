@@ -3,47 +3,31 @@ package httprequest
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"strings"
 	"testing"
-	"time"
 
 	"naokiagents/service/core/ports/output"
 )
 
-type fakeRuntime struct {
+type fakeEnvironment struct {
 	execCalls int
 	exec      func(cmd []string) (output.ExecResult, error)
-	copyTo    func(hostPath, containerPath string) error
 }
 
-func (f *fakeRuntime) Exec(_ context.Context, _ string, cmd []string, _ string) (output.ExecResult, error) {
+func (f *fakeEnvironment) Name() string                     { return "fake" }
+func (f *fakeEnvironment) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
+func (f *fakeEnvironment) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (f *fakeEnvironment) Disconnect() error                { return nil }
+func (f *fakeEnvironment) Exec(_ context.Context, cmd []string, _ string) (output.ExecResult, error) {
 	f.execCalls++
 	if f.exec != nil {
 		return f.exec(cmd)
 	}
 	return output.ExecResult{ExitCode: 1}, nil
 }
-func (*fakeRuntime) Create(context.Context, output.ContainerConfig) (string, error) { panic("unused") }
-func (*fakeRuntime) Start(context.Context, string) error                            { panic("unused") }
-func (*fakeRuntime) Stop(context.Context, string, time.Duration) error              { panic("unused") }
-func (*fakeRuntime) Remove(context.Context, string) error                           { panic("unused") }
-func (f *fakeRuntime) CopyTo(_ context.Context, _ string, hostPath, containerPath string) error {
-	if f.copyTo != nil {
-		return f.copyTo(hostPath, containerPath)
-	}
-	return nil
-}
-func (*fakeRuntime) CopyFrom(context.Context, string, string, string) error { panic("unused") }
-func (*fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
-	panic("unused")
-}
-func (*fakeRuntime) List(context.Context, map[string]string) ([]output.ContainerInfo, error) {
-	panic("unused")
-}
 
 func TestRun_DetectsCurlThenRequests(t *testing.T) {
-	rt := &fakeRuntime{
+	env := &fakeEnvironment{
 		exec: func(cmd []string) (output.ExecResult, error) {
 			if len(cmd) >= 3 && (cmd[0] == "/bin/sh" || cmd[0] == "sh") {
 				return output.ExecResult{ExitCode: 0, Stdout: "curl\n"}, nil
@@ -57,8 +41,8 @@ func TestRun_DetectsCurlThenRequests(t *testing.T) {
 			return output.ExecResult{ExitCode: 127}, nil
 		},
 	}
-	res, err := Run(context.Background(), rt, "c-1", json.RawMessage(`{
-		"workspace":"ws","method":"GET","url":"https://example.com/api"
+	res, err := Run(context.Background(), env, json.RawMessage(`{
+		"method":"GET","url":"https://example.com/api"
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -66,13 +50,13 @@ func TestRun_DetectsCurlThenRequests(t *testing.T) {
 	if !strings.Contains(res.Content, "Status: 200") {
 		t.Fatalf("Content = %q", res.Content)
 	}
-	if rt.execCalls != 2 {
-		t.Fatalf("exec calls = %d, want detect + request", rt.execCalls)
+	if env.execCalls != 2 {
+		t.Fatalf("exec calls = %d, want detect + request", env.execCalls)
 	}
 }
 
 func TestRun_NoClientInEnvironment(t *testing.T) {
-	rt := &fakeRuntime{
+	env := &fakeEnvironment{
 		exec: func(cmd []string) (output.ExecResult, error) {
 			if len(cmd) >= 2 && (cmd[0] == "/bin/sh" || cmd[0] == "sh" || cmd[0] == "cmd") {
 				return output.ExecResult{ExitCode: 1}, nil
@@ -81,8 +65,8 @@ func TestRun_NoClientInEnvironment(t *testing.T) {
 			return output.ExecResult{}, nil
 		},
 	}
-	res, err := Run(context.Background(), rt, "c-1", json.RawMessage(`{
-		"workspace":"ws","method":"GET","url":"https://example.com/"
+	res, err := Run(context.Background(), env, json.RawMessage(`{
+		"method":"GET","url":"https://example.com/"
 	}`))
 	if err != nil {
 		t.Fatal(err)
@@ -93,14 +77,14 @@ func TestRun_NoClientInEnvironment(t *testing.T) {
 }
 
 func TestRun_BlocksPrivateURLBeforeExec(t *testing.T) {
-	rt := &fakeRuntime{
+	env := &fakeEnvironment{
 		exec: func([]string) (output.ExecResult, error) {
 			t.Fatal("exec should not run")
 			return output.ExecResult{}, nil
 		},
 	}
-	res, err := Run(context.Background(), rt, "c-1", json.RawMessage(`{
-		"workspace":"ws","method":"GET","url":"http://127.0.0.1:8080"
+	res, err := Run(context.Background(), env, json.RawMessage(`{
+		"method":"GET","url":"http://127.0.0.1:8080"
 	}`))
 	if err != nil {
 		t.Fatal(err)

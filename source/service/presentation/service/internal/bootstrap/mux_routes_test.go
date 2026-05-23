@@ -79,13 +79,13 @@ func minimalDepsForMux() *dependencies.Dependencies {
 			VCSOAuthRedirectURL:          "http://localhost/oauth",
 		},
 		UseCases: dependencies.UseCaseDeps{
-			StartVCSInstall:         &startinstall.UseCase{},
-			CompleteVCSInstall:      &completeinstall.UseCase{},
-			StartVCSOAuth:             &startoauth.UseCase{},
-			CompleteVCSOAuth:          &completeoauth.UseCase{},
-			VCSInstallationWebhook:    &installevent.UseCase{},
-			VCSPullRequestWebhook:     &pullrequestevent.UseCase{},
-			VCSPushWebhook:            &pushevent.UseCase{},
+			StartVCSInstall:        &startinstall.UseCase{},
+			CompleteVCSInstall:     &completeinstall.UseCase{},
+			StartVCSOAuth:          &startoauth.UseCase{},
+			CompleteVCSOAuth:       &completeoauth.UseCase{},
+			VCSInstallationWebhook: &installevent.UseCase{},
+			VCSPullRequestWebhook:  &pullrequestevent.UseCase{},
+			VCSPushWebhook:         &pushevent.UseCase{},
 		},
 	}
 }

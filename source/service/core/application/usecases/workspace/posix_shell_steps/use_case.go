@@ -7,28 +7,22 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	domainlog "naokiagents/service/core/domain/log"
-	"naokiagents/service/core/ports/output"
 )
 
-// UseCase runs sequential POSIX shell steps via [output.ContainerRuntime.Exec] (/bin/sh -c …).
-type UseCase struct {
-	rt output.ContainerRuntime
-}
+// UseCase runs sequential POSIX shell steps via [output.Environment.Exec] (/bin/sh -c …).
+type UseCase struct{}
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-// NewUseCase binds to rt.
-func NewUseCase(rt output.ContainerRuntime) *UseCase {
-	return &UseCase{rt: rt}
+// NewUseCase returns a stateless shell-steps runner.
+func NewUseCase() *UseCase {
+	return &UseCase{}
 }
 
 // Execute runs Steps. Tool failure: nonzero ExitCode, nil error. Infra failure: (_, err).
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if u == nil || u.rt == nil {
-		return Response{}, fmt.Errorf("posix_shell_steps: nil runtime")
-	}
-	if strings.TrimSpace(cmd.ContainerID) == "" {
-		return Response{}, fmt.Errorf("posix_shell_steps: ContainerID is required")
+	if cmd.Environment == nil {
+		return Response{}, fmt.Errorf("posix_shell_steps: Environment is required")
 	}
 	if strings.TrimSpace(cmd.WorkingDir) == "" {
 		return Response{}, fmt.Errorf("posix_shell_steps: WorkingDir is required")
@@ -37,7 +31,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var combined strings.Builder
 	for i := range cmd.Steps {
 		step := cmd.Steps[i]
-		ex, execErr := u.rt.Exec(ctx, cmd.ContainerID, []string{"/bin/sh", "-c", step.Run}, cmd.WorkingDir)
+		ex, execErr := cmd.Environment.Exec(ctx, []string{"/bin/sh", "-c", step.Run}, cmd.WorkingDir)
 		combined.WriteString(ex.Stdout)
 		if cmd.Emit != nil {
 			cmd.Emit(ex.Stdout, ex.Stderr)
@@ -75,7 +69,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 // redact replaces every value in values with "[redacted]" in s.
-// Called once with SecretValues and once with EnvValues.
 func redact(values map[string]string, s string) string {
 	if len(values) == 0 || s == "" {
 		return s

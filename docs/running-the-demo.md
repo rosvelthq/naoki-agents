@@ -54,7 +54,7 @@ GITHUB_OAUTH_REDIRECT_URL=http://localhost:5173/integrations/github/oauth-callba
 GITHUB_OAUTH_STATE_SECRET=<32-byte random>
 
 # --- Evaluation loop (required) ---
-NAOKI_CONTAINER_RUNTIME=docker
+NAOKI_ENVIRONMENTS_PROVIDER=docker
 NAOKI_JOBS_ENABLED=true
 
 # --- LLM (recommended) ---
@@ -234,7 +234,7 @@ yet — they are follow-up work, not bugs:
 
 | Symptom | Likely cause |
 |---|---|
-| `evaluation worker disabled: NAOKI_CONTAINER_RUNTIME is not set` | set it to `docker` or `mock`. |
+| `evaluation worker disabled: NAOKI_ENVIRONMENTS_PROVIDER is not set` | set it to `docker` or `mock`. |
 | `evaluation worker disabled: GitHub App credentials are not configured` | `GITHUB_APP_ID` or `GITHUB_PRIVATE_KEY_PATH` missing. |
 | Job stuck in `QUEUED` | No worker claiming — check the startup logs for `evaluation worker starting`. |
 | Job goes straight to `FAILED` | Check `last_error` on the jobs row — usual culprits: Docker daemon unreachable, private repo without a valid installation token, DeepSeek key invalid. |

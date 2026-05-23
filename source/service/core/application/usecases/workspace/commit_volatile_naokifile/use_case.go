@@ -26,10 +26,10 @@ type finalizer interface {
 
 // UseCase is the agent-loop build step: persist draft → evaluate → record + smoke.
 type UseCase struct {
-	parser    output.NaokifileParser
-	persist   persister
-	evaluate  evaluator
-	finalize  finalizer
+	parser   output.NaokifileParser
+	persist  persister
+	evaluate evaluator
+	finalize finalizer
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

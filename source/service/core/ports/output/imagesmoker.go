@@ -96,6 +96,6 @@ type SmokeResult struct {
 }
 
 // Smoker adapters reuse [ErrRuntimeUnavailable] (declared in
-// containerruntime.go) to signal "runtime backend unreachable" — the
+// environments.go) to signal "runtime backend unreachable" — the
 // worker promotes that to crash-class so the queue retries the whole
 // job rather than burning the agentic budget on infra hiccups.

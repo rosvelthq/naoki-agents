@@ -11,7 +11,7 @@ import (
 )
 
 // RunFunc executes a workspace-bound tool after the workspace is resolved.
-type RunFunc func(ctx context.Context, rt output.ContainerRuntime, containerID string, args json.RawMessage) (Result, error)
+type RunFunc func(ctx context.Context, env output.Environment, args json.RawMessage) (Result, error)
 
 func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call output.LLMToolCall, run RunFunc) (agentloopsvc.ToolOutput, error) {
 	args := call.Arguments
@@ -29,12 +29,12 @@ func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call outp
 		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%s: missing required `workspace` argument; available: %s",
 			toolName, strings.Join(names, ", "))}, nil
 	}
-	containerID, ok := host.ResolveWorkspace(env.Workspace)
+	environment, ok := host.ResolveWorkspace(env.Workspace)
 	if !ok {
 		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%s: unknown workspace %q; available: %s",
 			toolName, env.Workspace, strings.Join(names, ", "))}, nil
 	}
-	res, err := run(ctx, host.Runtime(), containerID, args)
+	res, err := run(ctx, environment, args)
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err
 	}
@@ -46,7 +46,7 @@ func ExecuteVirtual(ctx context.Context, call output.LLMToolCall, run RunFunc) (
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
-	res, err := run(ctx, nil, "", args)
+	res, err := run(ctx, nil, args)
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err
 	}

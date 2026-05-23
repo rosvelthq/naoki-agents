@@ -16,7 +16,7 @@ func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: Name,
 		Description: "Send an HTTP request from inside a workspace (curl/wget/PowerShell). " +
-			"Runs in the environment container, not on Naoki. Localhost/private targets are blocked.",
+			"Runs in the workspace container. SSRF guard: localhost and private-network URLs are rejected before exec.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

@@ -8,7 +8,7 @@ import (
 	wshelpers "naokiagents/service/core/application/usecases/workspace/helpers"
 )
 
-// WorkspacePath is the in-container directory the agent operates in.
+// WorkspacePath is the in-environment directory the agent operates in.
 const WorkspacePath = wshelpers.PlatformWorkspaceMount
 
 // ResolveWorkspacePath rejects paths that escape WorkspacePath.

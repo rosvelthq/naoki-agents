@@ -79,9 +79,9 @@ type Runtime struct {
 	CPU string `json:"cpu,omitempty"`
 	// Memory is an opaque scheduler hint with unit suffix (e.g. "1024Mi").
 	Memory string `json:"memory,omitempty"`
-	// Timeout is a Go-style duration string (e.g. "30m"). Empty means
-	// "no NAOKIFILE-supplied cap"; the runtime adapter still applies
-	// platform-imposed bounds.
+	// Timeout is a Go-style duration string (e.g. "30m"). Empty means the
+	// platform default ([DefaultRuntimeTimeout], currently 30m) via
+	// [Runtime.WithDefaults].
 	Timeout string `json:"timeout,omitempty"`
 	// Envs are environment variables injected into the job process.
 	// Values may contain ${VAR} / ${VAR:-default} substrings; resolution

@@ -5,7 +5,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command runs the container agent loop for one repository.
+// Command runs the environment agent loop for one repository.
 type Command struct {
 	interfaces.UseCaseBaseCommand
 

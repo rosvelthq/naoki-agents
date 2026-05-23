@@ -29,10 +29,10 @@ DECOMPOSITION and SEND_EMAIL do not use containers; this reaper does not apply t
 
 ### sweepOnce
 
-1. `ContainerRuntime.List(ctx, labels{"naoki.phase": "evaluation"})`
+1. `EnvironmentsProvider.List(ctx, labels{"naoki.phase": "evaluation"})`
 2. For each container:
    - Age &lt; `ReapAge` (default **10m**) → warn log only (“still alive — watching”)
-   - Age ≥ `ReapAge` → warn “reaping leaked”, then `ContainerRuntime.Remove(containerID)` (ignore `ErrContainerNotFound`)
+   - Age ≥ `ReapAge` → warn “reaping leaked”, then `EnvironmentsProvider.Remove(containerID)` (ignore `ErrEnvironmentNotFound`)
 
 Labels include `naoki.job_id` for correlation. Sweeps are idempotent; single goroutine, no per-job state.
 

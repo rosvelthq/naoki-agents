@@ -39,7 +39,7 @@ const (
 	// non-retryable error.
 	StoppedReasonProviderError StoppedReason = "PROVIDER_ERROR"
 
-	// StoppedReasonSetupFailed — workspace clone, container start, or
+	// StoppedReasonSetupFailed — workspace clone, environment boot, or
 	// other pre-loop setup failed.
 	StoppedReasonSetupFailed StoppedReason = "SETUP_FAILED"
 

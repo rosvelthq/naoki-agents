@@ -297,7 +297,7 @@ func TestExecute_ValidateFailureReturnsErrInvalidDraft(t *testing.T) {
 	parser := &fakeParser{
 		parseFn: func(_ context.Context, text []byte) (naokifile.ParseResult, error) {
 			n := validNaokifile()
-			n.Image.Name = "" // makes Validate fail
+			n.Image.Build.Steps = nil // NormalizeDraft does not invent BUILD steps
 			return naokifile.ParseResult{Naokifile: n, NormalizedBytes: text}, nil
 		},
 	}
@@ -306,7 +306,7 @@ func TestExecute_ValidateFailureReturnsErrInvalidDraft(t *testing.T) {
 	if !errors.Is(err, ErrInvalidDraft) {
 		t.Fatalf("err = %v, want ErrInvalidDraft", err)
 	}
-	if !strings.Contains(err.Error(), "IMAGE.NAME") {
+	if !strings.Contains(err.Error(), "BUILD") {
 		t.Errorf("validation detail missing from err: %v", err)
 	}
 }

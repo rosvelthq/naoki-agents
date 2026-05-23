@@ -22,14 +22,10 @@ import (
 // a full TEST suite.
 const DefaultSmokeEntry = "CHECK"
 
-// DefaultTimeout is the wall-clock cap when neither the platform nor
-// the NAOKIFILE specify one. Five minutes is enough for SETUP plus a
-// CHECK pass on most projects.
-const DefaultTimeout = 5 * time.Minute
-
 // MaxTimeout caps RUNTIME.TIMEOUT at the smoker layer so a hostile
-// or sloppy NAOKIFILE cannot tie up a worker indefinitely.
-const MaxTimeout = 10 * time.Minute
+// or sloppy NAOKIFILE cannot tie up a worker indefinitely. Must be
+// >= [naokifile.DefaultRuntimeTimeout] (30m).
+const MaxTimeout = 30 * time.Minute
 
 // Command is built by the worker after build_image succeeds; tests
 // build it directly.

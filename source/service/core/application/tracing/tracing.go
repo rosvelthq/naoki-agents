@@ -5,7 +5,7 @@
 // Two field groups are kept distinct so log sinks can route them separately:
 //   - Labels (via [WithLabels]): low-cardinality indexed fields — "context", "phase".
 //   - Body fields (via [WithFields]): high-cardinality free-form fields — "job_id",
-//     "ticket_id", "container_id", etc.
+//     "ticket_id", "environment_id", etc.
 //
 // Both are applied to the logger by [LoggerFromContext] via a single [output.Logger.With]
 // modifier that places labels under the "labels" namespace and body fields under "fields".

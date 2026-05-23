@@ -58,8 +58,8 @@ func (c Config) threshold() int {
 
 // UseCase orchestrates the code-review process step.
 type UseCase struct {
-	vcs     output.VCSProviderRegistry
-	tickets output.TicketRepository
+	vcs       output.VCSProviderRegistry
+	tickets   output.TicketRepository
 	loop      agentloopsvc.AgentLoop
 	llm       output.LLMClient
 	webSearch output.WebSearchProvider

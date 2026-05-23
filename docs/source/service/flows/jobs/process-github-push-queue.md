@@ -33,7 +33,7 @@ When `dispatch == nil`, push is logged as no-op after enqueue attempt.
 
 1. Read `pushevent.Command` from inbox.
 2. `handlePush(ctx, rt, cmd)` — logs `repo`, `ref`, `head`, `forced`, `deliveryID`.
-3. `ContainerRuntime` parameter is **unused** (`_ = rt`).
+3. `EnvironmentsProvider` parameter is **unused** (`_ = rt`).
 
 No clone, no ticket updates, no job enqueue in the worker today.
 

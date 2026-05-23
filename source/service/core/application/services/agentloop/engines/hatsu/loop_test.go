@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,24 +42,6 @@ func (f *fakeAgent) ModelLimits(string) output.ModelLimits { return output.Model
 
 func (f *fakeAgent) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
 	return output.LLMCompleteResult{}, nil
-}
-
-type fakeRuntime struct{}
-
-func (fakeRuntime) Exec(_ context.Context, _ string, _ []string, _ string) (output.ExecResult, error) {
-	return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
-}
-func (fakeRuntime) Create(context.Context, output.ContainerConfig) (string, error) { return "", nil }
-func (fakeRuntime) Start(context.Context, string) error                           { return nil }
-func (fakeRuntime) Stop(context.Context, string, time.Duration) error               { return nil }
-func (fakeRuntime) Remove(context.Context, string) error                          { return nil }
-func (fakeRuntime) CopyTo(context.Context, string, string, string) error            { return nil }
-func (fakeRuntime) CopyFrom(context.Context, string, string, string) error        { return nil }
-func (fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadCloser, error) {
-	return nil, nil, nil
-}
-func (fakeRuntime) List(context.Context, map[string]string) ([]output.ContainerInfo, error) {
-	return nil, nil
 }
 
 type fakeTool struct {
@@ -254,23 +235,23 @@ func TestRun_StallSpinningStopsLoop(t *testing.T) {
 	reader := &fakeTool{name: "read_file"}
 	agent := &fakeAgent{responses: []output.LLMSendResponse{
 		{
-			ToolCalls: []output.LLMToolCall{{ID: "c1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			ToolCalls:    []output.LLMToolCall{{ID: "c1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
 			FinishReason: output.FinishToolUse,
 		},
 		{
-			ToolCalls: []output.LLMToolCall{{ID: "c2", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			ToolCalls:    []output.LLMToolCall{{ID: "c2", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
 			FinishReason: output.FinishToolUse,
 		},
 		{
-			ToolCalls: []output.LLMToolCall{{ID: "c3", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			ToolCalls:    []output.LLMToolCall{{ID: "c3", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
 			FinishReason: output.FinishToolUse,
 		},
 		{
-			ToolCalls: []output.LLMToolCall{{ID: "c4", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			ToolCalls:    []output.LLMToolCall{{ID: "c4", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
 			FinishReason: output.FinishToolUse,
 		},
 		{
-			ToolCalls: []output.LLMToolCall{{ID: "c5", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+			ToolCalls:    []output.LLMToolCall{{ID: "c5", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
 			FinishReason: output.FinishToolUse,
 		},
 	}}

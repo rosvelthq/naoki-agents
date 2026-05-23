@@ -64,7 +64,6 @@ type Handler struct {
 	buildImage       *build_image.UseCase
 	bootstrap        *bootstrap.UseCase
 	shellSteps       *posix_shell_steps.UseCase
-	runtime          output.ContainerRuntime
 	repos            output.VCSRepositoryRepository
 	links            output.VCSRepositoryLinkRepository
 	txMgr            output.TxManager
@@ -81,7 +80,6 @@ func New(
 	buildImage *build_image.UseCase,
 	bootstrap *bootstrap.UseCase,
 	shellSteps *posix_shell_steps.UseCase,
-	runtime output.ContainerRuntime,
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
@@ -97,7 +95,6 @@ func New(
 		buildImage:       buildImage,
 		bootstrap:        bootstrap,
 		shellSteps:       shellSteps,
-		runtime:          runtime,
 		repos:            repos,
 		links:            links,
 		txMgr:            txMgr,
@@ -155,11 +152,12 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		return workers.HandlerResult{}, fmt.Errorf("build image: %w", err)
 	}
 
+	rtLim := nf.Workflows.Runtime.ResolvedLimits()
 	bootOut, err := h.bootstrap.Execute(ctx, bootstrap.Command{
 		Image: buildOut.ImageRef,
 		ResourceLimits: output.ResourceLimits{
-			CPUCores:      h.cfg.CPUCores,
-			MemoryBytes:   h.cfg.MemoryBytes,
+			CPUCores:      rtLim.CPUCores,
+			MemoryBytes:   rtLim.MemoryBytes,
 			DiskSizeBytes: h.cfg.DiskSizeBytes,
 		},
 		NetworkMode: output.NetworkBridge,
@@ -171,12 +169,12 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		},
 	})
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("bootstrap container: %w", err)
+		return workers.HandlerResult{}, fmt.Errorf("bootstrap environment: %w", err)
 	}
 	sess := bootOut.Session
 	defer sess.Close()
 
-	containerID := sess.ContainerID()
+	wsEnv := sess.Environment()
 	workdir := sess.ExecWorkingDir()
 
 	if len(tmpl.Installation) > 0 {
@@ -189,7 +187,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			steps[i] = naokifile.Step{Run: run}
 		}
 		stepOut, stepErr := h.shellSteps.Execute(ctx, posix_shell_steps.Command{
-			ContainerID: containerID,
+			Environment: wsEnv,
 			WorkingDir:  workdir,
 			Steps:       steps,
 			Logger:      h.log,
@@ -208,7 +206,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	if setup, ok := nf.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, setupCancel := context.WithTimeout(ctx, h.cfg.SetupTimeout)
 		stepOut, stepErr := h.shellSteps.Execute(setupCtx, posix_shell_steps.Command{
-			ContainerID: containerID,
+			Environment: wsEnv,
 			WorkingDir:  workdir,
 			Steps:       setup.Steps,
 			Logger:      h.log,
@@ -226,7 +224,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	}
 
 	encoded := base64.StdEncoding.EncodeToString([]byte(tmpl.Naokifile))
-	writeRes, err := h.runtime.Exec(ctx, containerID,
+	writeRes, err := wsEnv.Exec(ctx,
 		[]string{"/bin/sh", "-c", fmt.Sprintf(
 			"mkdir -p .naoki && echo %s | base64 -d > .naoki/NAOKIFILE", encoded,
 		)},
@@ -272,7 +270,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	gitEnv := "GIT_AUTHOR_NAME=Naoki GIT_AUTHOR_EMAIL=naoki-setup@example.com GIT_COMMITTER_NAME=Naoki GIT_COMMITTER_EMAIL=naoki-setup@example.com"
 
-	if res, err := h.runtime.Exec(ctx, containerID,
+	if res, err := wsEnv.Exec(ctx,
 		[]string{"git", "-C", workdir, "init", "-b", "main"},
 		workdir,
 	); err != nil {
@@ -284,7 +282,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}, nil
 	}
 
-	if res, err := h.runtime.Exec(ctx, containerID,
+	if res, err := wsEnv.Exec(ctx,
 		[]string{"git", "-C", workdir, "remote", "add", "origin", cloneURL},
 		workdir,
 	); err != nil {
@@ -296,7 +294,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}, nil
 	}
 
-	if res, err := h.runtime.Exec(ctx, containerID,
+	if res, err := wsEnv.Exec(ctx,
 		[]string{"git", "-C", workdir, "add", "-A"},
 		workdir,
 	); err != nil {
@@ -308,7 +306,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}, nil
 	}
 
-	commitRes, err := h.runtime.Exec(ctx, containerID,
+	commitRes, err := wsEnv.Exec(ctx,
 		[]string{"/bin/sh", "-c", fmt.Sprintf(
 			"%s git -C %s commit -m 'Initial commit from Naoki template'",
 			gitEnv, workdir,
@@ -325,7 +323,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		}, nil
 	}
 
-	pushRes, err := h.runtime.Exec(ctx, containerID,
+	pushRes, err := wsEnv.Exec(ctx,
 		[]string{"/bin/sh", "-c", fmt.Sprintf(
 			"%s git -C %s push --force origin main", gitEnv, workdir,
 		)},

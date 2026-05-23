@@ -8,9 +8,8 @@ import (
 )
 
 type (
-	Binding = workspaces.Binding
-	Host    = workspaces.Host
-	Tool    = agentloopsvc.Tool
+	Host = workspaces.Host
+	Tool = agentloopsvc.Tool
 )
 
 const (
@@ -19,9 +18,9 @@ const (
 	TruncationSentinel = core.TruncationSentinel
 )
 
-// NewHost binds workspace names to container IDs for workspace-bound tools.
-func NewHost(runtime output.ContainerRuntime, bindings []Binding) *Host {
-	return workspaces.New(runtime, bindings)
+// NewHost routes workspace-bound tools through an environments group.
+func NewHost(group output.EnvironmentsGroup) *Host {
+	return workspaces.New(group)
 }
 
 // TruncateContent trims tool output to MaxResultBytes.

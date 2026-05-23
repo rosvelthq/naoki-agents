@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +17,7 @@ import (
 
 const httpResponseLimit = 100 * 1024
 
-const containerBodyPath = "/tmp/.naoki_http_body"
+const envBodyPath = "/tmp/.naoki_http_body"
 
 // POSIX: pick the first HTTP client available in PATH (method gates wget).
 const posixDetectScript = `
@@ -44,7 +43,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Method         string            `json:"method"`
 		URL            string            `json:"url"`
@@ -77,7 +76,7 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 		timeout = maxTimeoutSeconds
 	}
 
-	bodyPath, cleanup, err := stageBody(ctx, rt, containerID, a.Body)
+	bodyPath, cleanup, err := stageBody(ctx, env, a.Body)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s: stage body: %w", Name, err)
 	}
@@ -88,7 +87,7 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
-	client, err := detectHTTPClient(ctx, rt, containerID, method)
+	client, err := detectHTTPClient(ctx, env, method)
 	if err != nil {
 		return core.Feedback("%s: %v", Name, err)
 	}
@@ -101,7 +100,7 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 		return core.Feedback("%s: %s cannot perform %s requests", Name, client, method)
 	}
 
-	res, err := rt.Exec(ctx, containerID, cmd, core.WorkspacePath)
+	res, err := env.Exec(ctx, cmd, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, fmt.Errorf("%s: %w", Name, err)
 	}
@@ -117,14 +116,14 @@ func Run(ctx context.Context, rt output.ContainerRuntime, containerID string, ra
 	return core.Result{Content: truncateResponse(content)}, nil
 }
 
-func detectHTTPClient(ctx context.Context, rt output.ContainerRuntime, containerID, method string) (string, error) {
+func detectHTTPClient(ctx context.Context, env output.Environment, method string) (string, error) {
 	probes := [][]string{
 		{"/bin/sh", "-c", posixDetectScript, "sh", method},
 		{"sh", "-c", posixDetectScript, "sh", method},
 		{"cmd", "/C", windowsDetectBatch},
 	}
 	for _, cmd := range probes {
-		res, err := rt.Exec(ctx, containerID, cmd, core.WorkspacePath)
+		res, err := env.Exec(ctx, cmd, core.WorkspacePath)
 		if err != nil {
 			continue
 		}
@@ -153,32 +152,16 @@ func buildHTTPCommand(client, method, url string, headers map[string]string, bod
 	}
 }
 
-func stageBody(ctx context.Context, rt output.ContainerRuntime, containerID, body string) (path string, cleanup func(), err error) {
+func stageBody(ctx context.Context, env output.Environment, body string) (path string, cleanup func(), err error) {
 	if strings.TrimSpace(body) == "" {
 		return "", nil, nil
 	}
-	tmp, err := os.CreateTemp("", "tool-http-*")
-	if err != nil {
+	if err := core.EnvWriteTemp(ctx, env, envBodyPath, body); err != nil {
 		return "", nil, err
 	}
-	hostPath := tmp.Name()
-	if _, err := tmp.WriteString(body); err != nil {
-		tmp.Close()
-		os.Remove(hostPath)
-		return "", nil, err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(hostPath)
-		return "", nil, err
-	}
-	if err := rt.CopyTo(ctx, containerID, hostPath, containerBodyPath); err != nil {
-		os.Remove(hostPath)
-		return "", nil, err
-	}
-	os.Remove(hostPath)
-	return containerBodyPath, func() {
-		_, _ = rt.Exec(context.Background(), containerID,
-			[]string{"rm", "-f", containerBodyPath}, core.WorkspacePath)
+	return envBodyPath, func() {
+		_, _ = env.Exec(context.Background(),
+			[]string{"rm", "-f", envBodyPath}, core.WorkspacePath)
 	}, nil
 }
 

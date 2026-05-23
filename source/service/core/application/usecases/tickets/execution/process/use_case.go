@@ -1,3 +1,5 @@
+// Package process runs the EXECUTION pre-loop step (setup, agent loop, diff).
+// Spec: .context/plan/IP-184/22-flow-workers/08-execution-process.md
 package process
 
 import (
@@ -17,7 +19,7 @@ import (
 	resolveenv "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/tracing"
-	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	exechelpers "naokiagents/service/core/application/usecases/tickets/execution/process/helpers"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	agentlooptools "naokiagents/service/core/application/utilities/tools"
 	fsapplypatch "naokiagents/service/core/application/utilities/tools/namespaces/fs/applypatch"
@@ -56,7 +58,7 @@ type Config struct {
 	ImageRefHost string
 	ImageRefRepo string
 
-	// CPU, Memory, Disk caps for the execution container.
+	// CPU, Memory, Disk caps for the execution environment.
 	CPUCores      float64
 	MemoryBytes   uint64
 	DiskSizeBytes uint64
@@ -90,10 +92,10 @@ func (c Config) withDefaults() Config {
 }
 
 // UseCase orchestrates the EXECUTION pre-loop phase: pre-flight,
-// container, SETUP, loop, diff capture. The agentic loop is
+// environment, SETUP, loop, diff capture. The agentic loop is
 // injected — this package has no LLM dependency.
 type UseCase struct {
-	runtime       output.ContainerRuntime
+	envProvider   output.EnvironmentsProvider
 	vcs           output.VCSProviderRegistry
 	tickets       output.TicketRepository
 	trackers      output.TicketTrackerRepository
@@ -108,7 +110,6 @@ type UseCase struct {
 	llm           output.LLMClient
 	webSearch     output.WebSearchProvider
 	webFetch      output.WebFetchProvider
-	bootUC        *bootstrap.UseCase
 	shellUC       *posix_shell_steps.UseCase
 	log           output.Logger
 	cfg           Config
@@ -120,7 +121,7 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 // NewUseCase wires every collaborator. All ports are required.
 // log may be nil (falls back to slog.Default).
 func NewUseCase(
-	runtime output.ContainerRuntime,
+	envProvider output.EnvironmentsProvider,
 	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
@@ -138,7 +139,7 @@ func NewUseCase(
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		runtime:       runtime,
+		envProvider:   envProvider,
 		vcs:           vcs,
 		tickets:       tickets,
 		trackers:      trackers,
@@ -153,8 +154,7 @@ func NewUseCase(
 		llm:           llm,
 		webSearch:     webSearch,
 		webFetch:      webFetch,
-		bootUC:        bootstrap.NewUseCase(runtime),
-		shellUC:       posix_shell_steps.NewUseCase(runtime),
+		shellUC:       posix_shell_steps.NewUseCase(),
 		log:           output.Discard,
 		cfg:           cfg.withDefaults(),
 		now:           time.Now,
@@ -178,7 +178,7 @@ type resolved struct {
 }
 
 // workspaceEnv is the per-repo bundle preflight produces — one entry
-// per project repo. The runtime brings up one container per workspace
+// per project repo. The runtime brings up one environment per workspace
 // and the agent acts on any of them via the `workspace` tool argument.
 type workspaceEnv struct {
 	repo            vcs.Repository
@@ -225,7 +225,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, err
 	}
 
-	finished, err := u.runWithContainers(ctx, cmd, r, att)
+	finished, err := u.runWithEnvironments(ctx, cmd, r, att)
 	if err != nil {
 		return Result{}, err
 	}
@@ -440,45 +440,41 @@ func (u *UseCase) branchName(ticketID string) string {
 	return fmt.Sprintf("naoki/exec/%s/1", ticketID)
 }
 
-// workspaceSession bundles a bootstrapped container with the
+// workspaceSession bundles a bootstrapped environment with the
 // workspaceEnv it was started for. The session must be Close()'d.
 type workspaceSession struct {
 	env         workspaceEnv
-	session     *bootstrap.Session
-	containerID string
+	environment output.Environment
 	branchName  string
 	baseSHA     string
 }
 
-// runWithContainers brings up one container per workspace, runs the
+// runWithEnvironments brings up one environment per workspace, runs the
 // agentic loop across all of them, then captures + pushes per workspace.
 // Bootstrap or setup failure on any workspace fails the whole attempt;
 // per-workspace push failures only downgrade that workspace's outcome.
-func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolved,
+func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resolved,
 	att ticketexecution.Attempt,
 ) (Result, error) {
 	purpose := r.ticket.Purpose
 	branchName := u.branchName(cmd.TicketID)
 
-	sessions, err := u.bootstrapWorkspaces(ctx, cmd, r, att, branchName)
+	if u.envProvider == nil {
+		return u.failAttempt(att, ticketexecution.StoppedReasonSetupFailed,
+			"environments provider not configured", purpose, nil)
+	}
+	group := u.envProvider.NewGroup()
+	defer func() { _ = group.Disconnect() }()
+
+	sessions, err := u.bootstrapEnvironments(ctx, cmd, group, r, branchName)
 	if err != nil {
 		return u.failAttempt(att, ticketexecution.StoppedReasonSetupFailed,
 			err.Error(), purpose, nil)
 	}
-	defer func() {
-		for _, s := range sessions {
-			_ = s.session.Close()
-		}
-	}()
 
-	bindings := make([]agentlooptools.Binding, 0, len(sessions))
-	catalog := make([]workspaceCatalogEntry, 0, len(sessions))
+	catalog := make([]exechelpers.WorkspaceCatalogEntry, 0, len(sessions))
 	for _, s := range sessions {
-		bindings = append(bindings, agentlooptools.Binding{
-			Name:        s.env.shortName,
-			ContainerID: s.containerID,
-		})
-		catalog = append(catalog, workspaceCatalogEntry{
+		catalog = append(catalog, exechelpers.WorkspaceCatalogEntry{
 			Name:          s.env.shortName,
 			FullName:      s.env.repo.FullName,
 			DefaultBranch: s.env.branch,
@@ -486,9 +482,9 @@ func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolve
 		})
 	}
 
-	host := agentlooptools.NewHost(u.runtime, bindings)
+	host := agentlooptools.NewHost(group)
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
-		Conversation: buildExecutionConversation(r.ticket, "", catalog),
+		Conversation: exechelpers.BuildExecutionConversation(r.ticket, "", catalog),
 		Tools: []agentloopsvc.Tool{
 			fsreadfile.New(host),
 			fseditfile.New(host),
@@ -528,7 +524,7 @@ func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolve
 	outcomes := make([]ticketexecution.WorkspaceOutcome, 0, len(sessions))
 	finalMessage := loopRes.FinalMessage
 	for _, s := range sessions {
-		diff, headSHA := u.captureDiff(ctx, s.containerID, s.baseSHA)
+		diff, headSHA := u.captureDiff(ctx, s.environment, s.baseSHA)
 		o := ticketexecution.WorkspaceOutcome{
 			AttemptID:    att.ID,
 			RepositoryID: s.env.repo.ID,
@@ -545,7 +541,7 @@ func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolve
 		// attempt: changes left uncommitted will not ship.
 		if att.Status == ticketexecution.StatusSucceeded &&
 			purpose != ticket.PurposeInvestigation {
-			if dirty, sample := u.workspaceDirtySample(ctx, s.containerID); dirty {
+			if dirty, sample := u.workspaceDirtySample(ctx, s.environment); dirty {
 				u.log.Log(domainlog.NewWarn("execution succeeded with uncommitted workspace changes",
 					domainlog.Fields("job_id", att.JobID, "ticket_id", att.TicketID,
 						"workspace", s.env.shortName, "head_sha", o.HeadSHA, "base_sha", o.BaseSHA, "sample", sample)))
@@ -563,7 +559,7 @@ func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolve
 		// stop the others — record the failure in the FinalMessage and
 		// leave that outcome's pr_number unset (publish will skip it).
 		if att.Status == ticketexecution.StatusSucceeded && o.HasDelta() {
-			if perr := u.pushBranch(ctx, s.containerID, s.branchName); perr != nil {
+			if perr := u.pushBranch(ctx, s.environment, s.branchName); perr != nil {
 				u.log.Log(domainlog.NewWarn("execution push failed",
 					domainlog.Fields("workspace", s.env.shortName, "branch", s.branchName, "err", perr)))
 				note := fmt.Sprintf("push failed for %s: %v", s.env.shortName, perr)
@@ -599,11 +595,11 @@ func (u *UseCase) runWithContainers(ctx context.Context, cmd Command, r *resolve
 	}, nil
 }
 
-// bootstrapWorkspaces brings up one container per workspaceEnv in parallel.
+// bootstrapEnvironments brings up one environment per workspaceEnv in parallel.
 // On any failure all successfully-opened sessions are closed and the first
 // error is returned with a workspace-prefixed message.
-func (u *UseCase) bootstrapWorkspaces(ctx context.Context, cmd Command, r *resolved,
-	att ticketexecution.Attempt, branchName string,
+func (u *UseCase) bootstrapEnvironments(ctx context.Context, cmd Command, group output.EnvironmentsGroup, r *resolved,
+	branchName string,
 ) ([]*workspaceSession, error) {
 	type result struct {
 		sess *workspaceSession
@@ -616,7 +612,7 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, cmd Command, r *resol
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sess, err := u.bootstrapOne(ctx, cmd, env, branchName)
+			sess, err := u.bootstrapOneEnv(ctx, cmd, group, env, branchName)
 			results[i] = result{sess: sess, err: err}
 		}()
 	}
@@ -633,20 +629,17 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, cmd Command, r *resol
 		}
 	}
 	if firstErr != nil {
-		for _, s := range opened {
-			_ = s.session.Close()
-		}
+		_ = group.Disconnect()
 		return nil, firstErr
 	}
-	_ = att
 	return opened, nil
 }
 
-// bootstrapOne starts the container for a single workspace, clones the repo,
+// bootstrapOneEnv starts the environment for a single workspace, clones the repo,
 // creates (or checks out from remote) the feature branch, reads the base SHA,
 // and runs SETUP if the naokifile declares one. On any failure the session is
 // closed before the error is returned.
-func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEnv, branchName string) (*workspaceSession, error) {
+func (u *UseCase) bootstrapOneEnv(ctx context.Context, cmd Command, group output.EnvironmentsGroup, env workspaceEnv, branchName string) (*workspaceSession, error) {
 	repoKey := env.owner + "/" + env.name
 
 	cloneURL, err := env.provider.InstallationCloneURL(ctx, env.owner, env.name)
@@ -654,17 +647,22 @@ func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEn
 		return nil, fmt.Errorf("%s: mint clone url: %w", repoKey, err)
 	}
 
-	containerEnv := make(map[string]string, len(env.env.EnvValues)+len(env.env.SecretValues))
-	maps.Copy(containerEnv, env.env.EnvValues)
-	maps.Copy(containerEnv, env.env.SecretValues)
+	envVars := make(map[string]string, len(env.env.EnvValues)+len(env.env.SecretValues))
+	maps.Copy(envVars, env.env.EnvValues)
+	maps.Copy(envVars, env.env.SecretValues)
 
-	bootOut, err := u.bootUC.Execute(ctx, bootstrap.Command{
-		Image:    u.imageRef(env.build.Digest),
-		ReadOnly: false,
-		Env:      containerEnv,
-		ResourceLimits: output.ResourceLimits{
-			CPUCores:      u.cfg.CPUCores,
-			MemoryBytes:   u.cfg.MemoryBytes,
+	rtLim := env.naoki.Workflows.Runtime.ResolvedLimits()
+	wsEnv, err := group.Boot(ctx, env.shortName, output.EnvironmentConfig{
+		Image: u.imageRef(env.build.Digest),
+		Mounts: []output.Mount{{
+			Path:      agentlooptools.WorkspacePath,
+			Ephemeral: true,
+		}},
+		WorkingDir: agentlooptools.WorkspacePath,
+		Env:        envVars,
+		Resources: output.ResourceLimits{
+			CPUCores:      rtLim.CPUCores,
+			MemoryBytes:   rtLim.MemoryBytes,
 			DiskSizeBytes: u.cfg.DiskSizeBytes,
 		},
 		NetworkMode: output.NetworkBridge,
@@ -679,51 +677,42 @@ func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEn
 	if err != nil {
 		return nil, fmt.Errorf("%s: workspace bootstrap: %w", repoKey, err)
 	}
-	sess := bootOut.Session
-	containerID := sess.ContainerID()
-
 	// Built NAOKIFILE images set WORKDIR under /workspace (e.g. /workspace/repo),
 	// leaving the mount non-empty. git clone refuses a non-empty destination.
-	if res, err := u.runtime.Exec(ctx, containerID,
+	if res, err := wsEnv.Exec(ctx,
 		[]string{"/bin/sh", "-c", "rm -rf /workspace/* /workspace/.[!.]* /workspace/..?* 2>/dev/null || true"},
 		"/",
 	); err != nil {
-		_ = sess.Close()
 		return nil, fmt.Errorf("%s: clear workspace mount: %w", repoKey, err)
 	} else if res.ExitCode != 0 {
-		_ = sess.Close()
 		return nil, fmt.Errorf("%s: clear workspace mount exit %d: %s",
 			repoKey, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 
-	cloneRes, err := u.runtime.Exec(ctx, containerID,
+	cloneRes, err := wsEnv.Exec(ctx,
 		[]string{"git", "clone", "--depth=1", "--branch", env.branch, cloneURL, agentlooptools.WorkspacePath},
 		"/")
 	if err != nil {
-		_ = sess.Close()
 		return nil, fmt.Errorf("%s: clone: %w", repoKey, err)
 	}
 	if cloneRes.ExitCode != 0 {
-		_ = sess.Close()
 		return nil, fmt.Errorf("%s: clone exit %d: %s", repoKey, cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
 	}
 
-	if err := u.checkoutBranch(ctx, containerID, repoKey, branchName); err != nil {
-		_ = sess.Close()
+	if err := u.checkoutBranch(ctx, wsEnv, repoKey, branchName); err != nil {
 		return nil, err
 	}
 
-	baseSHA, err := u.headSHA(ctx, containerID)
+	baseSHA, err := u.headSHA(ctx, wsEnv)
 	if err != nil {
-		_ = sess.Close()
 		return nil, fmt.Errorf("%s: read base sha: %w", repoKey, err)
 	}
 
 	if setup, ok := env.naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
-		setupCtx, cancel := context.WithTimeout(ctx, u.cfg.SetupTimeout)
+		setupCtx, cancel := context.WithTimeout(ctx, env.naoki.Workflows.Runtime.ResolvedTimeout())
 		stepOut, setupErr := u.shellUC.Execute(setupCtx, posix_shell_steps.Command{
-			ContainerID:  containerID,
-			WorkingDir:   sess.ExecWorkingDir(),
+			Environment:  wsEnv,
+			WorkingDir:   agentlooptools.WorkspacePath,
 			Steps:        setup.Steps,
 			Logger:       tracing.LoggerFromContext(ctx, u.log),
 			SecretValues: env.env.SecretValues,
@@ -731,19 +720,16 @@ func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEn
 		})
 		cancel()
 		if setupErr != nil {
-			_ = sess.Close()
 			return nil, fmt.Errorf("%s: setup: %w", repoKey, setupErr)
 		}
 		if stepOut.ExitCode != 0 {
-			_ = sess.Close()
 			return nil, fmt.Errorf("%s: setup exit %d: %s", repoKey, stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
 		}
 	}
 
 	return &workspaceSession{
 		env:         env,
-		session:     sess,
-		containerID: containerID,
+		environment: wsEnv,
 		branchName:  branchName,
 		baseSHA:     baseSHA,
 	}, nil
@@ -752,8 +738,8 @@ func (u *UseCase) bootstrapOne(ctx context.Context, cmd Command, env workspaceEn
 // checkoutBranch tries `git checkout -b branchName`. If that fails (non-zero
 // exit), the branch likely exists on the remote from a prior aborted attempt;
 // we fetch it with --depth=1 and check out from FETCH_HEAD.
-func (u *UseCase) checkoutBranch(ctx context.Context, containerID, repoKey, branchName string) error {
-	coRes, err := u.runtime.Exec(ctx, containerID,
+func (u *UseCase) checkoutBranch(ctx context.Context, env output.Environment, repoKey, branchName string) error {
+	coRes, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "checkout", "-b", branchName},
 		agentlooptools.WorkspacePath)
 	if err != nil {
@@ -764,7 +750,7 @@ func (u *UseCase) checkoutBranch(ctx context.Context, containerID, repoKey, bran
 	}
 
 	// Branch exists on the remote; fetch the tip and check out from FETCH_HEAD.
-	fetchRes, err := u.runtime.Exec(ctx, containerID,
+	fetchRes, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "fetch", "--depth=1", "origin", branchName},
 		agentlooptools.WorkspacePath)
 	if err != nil {
@@ -776,7 +762,7 @@ func (u *UseCase) checkoutBranch(ctx context.Context, containerID, repoKey, bran
 			repoKey, branchName, coRes.ExitCode, strings.TrimSpace(coRes.Stderr))
 	}
 
-	co2, err := u.runtime.Exec(ctx, containerID,
+	co2, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "checkout", "-b", branchName, "FETCH_HEAD"},
 		agentlooptools.WorkspacePath)
 	if err != nil {
@@ -820,8 +806,8 @@ func workflowNames(nf naokifile.Naokifile) []string {
 // any output and returns the (possibly trimmed) output for inclusion in
 // logs / worklog notes. Errors are swallowed: this is a smell-detector,
 // not a precondition.
-func (u *UseCase) workspaceDirtySample(ctx context.Context, containerID string) (bool, string) {
-	res, err := u.runtime.Exec(ctx, containerID,
+func (u *UseCase) workspaceDirtySample(ctx context.Context, env output.Environment) (bool, string) {
+	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "status", "--porcelain"}, agentlooptools.WorkspacePath)
 	if err != nil || res.ExitCode != 0 {
 		return false, ""
@@ -837,11 +823,11 @@ func (u *UseCase) workspaceDirtySample(ctx context.Context, containerID string) 
 	return true, out
 }
 
-// The container's mounted workspace was cloned with an
+// The environment's mounted workspace was cloned with an
 // installation-token credential URL; reuse that config rather than
 // minting a fresh token here.
-func (u *UseCase) pushBranch(ctx context.Context, containerID, branch string) error {
-	res, err := u.runtime.Exec(ctx, containerID,
+func (u *UseCase) pushBranch(ctx context.Context, env output.Environment, branch string) error {
+	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "push", "--set-upstream", "origin", branch},
 		agentlooptools.WorkspacePath)
 	if err != nil {
@@ -876,15 +862,15 @@ func (u *UseCase) failAttempt(att ticketexecution.Attempt,
 // captureDiff stages everything and emits a unified diff against
 // baseSHA, plus the resulting HEAD SHA. Errors here are swallowed:
 // missing diff bytes are not worth failing an otherwise-completed run.
-func (u *UseCase) captureDiff(ctx context.Context, containerID, baseSHA string) (diff, headSHA string) {
-	_, _ = u.runtime.Exec(ctx, containerID,
+func (u *UseCase) captureDiff(ctx context.Context, env output.Environment, baseSHA string) (diff, headSHA string) {
+	_, _ = env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "add", "-A"}, agentlooptools.WorkspacePath)
-	res, err := u.runtime.Exec(ctx, containerID,
+	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "diff", "--staged", baseSHA}, agentlooptools.WorkspacePath)
 	if err == nil && res.ExitCode == 0 {
 		diff = res.Stdout
 	}
-	headRes, err := u.runtime.Exec(ctx, containerID,
+	headRes, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "rev-parse", "HEAD"}, agentlooptools.WorkspacePath)
 	if err == nil && headRes.ExitCode == 0 {
 		headSHA = strings.TrimSpace(headRes.Stdout)
@@ -892,8 +878,8 @@ func (u *UseCase) captureDiff(ctx context.Context, containerID, baseSHA string) 
 	return diff, headSHA
 }
 
-func (u *UseCase) headSHA(ctx context.Context, containerID string) (string, error) {
-	res, err := u.runtime.Exec(ctx, containerID,
+func (u *UseCase) headSHA(ctx context.Context, env output.Environment) (string, error) {
+	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "rev-parse", "HEAD"}, agentlooptools.WorkspacePath)
 	if err != nil {
 		return "", err

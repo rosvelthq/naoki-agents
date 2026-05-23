@@ -56,7 +56,7 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `NAOKI_JOBS_ENABLED` | `false` | When false, HTTP-only — no job workers or container runtime init for jobs. |
-| `NAOKI_CONTAINER_RUNTIME` | empty | `docker`, `mock`, or empty (disables job runtime). |
+| `NAOKI_ENVIRONMENTS_PROVIDER` | empty | `docker`, `mock`, or empty (disables job runtime). |
 | `NAOKI_EVAL_MODEL` | `deepseek-v4-pro` | Evaluation / fallback model name. |
 | `NAOKI_EVAL_IMAGE` | adapter default | OCI image for evaluation containers. |
 | `NAOKI_EVAL_WORKERS` | `3` | |
@@ -69,7 +69,7 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 | `NAOKI_CODE_REVIEW_*` | see defaults in config | Workers, model, threshold, auto-merge. |
 | `NAOKI_GITHUB_PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
 
-`DOCKER_HOST` is read by the Docker SDK when using `NAOKI_CONTAINER_RUNTIME=docker` (optional; Docker Desktop usually needs no override).
+`DOCKER_HOST` is read by the Docker SDK when using `NAOKI_ENVIRONMENTS_PROVIDER=docker` (optional; Docker Desktop usually needs no override).
 
 ## Project secrets
 

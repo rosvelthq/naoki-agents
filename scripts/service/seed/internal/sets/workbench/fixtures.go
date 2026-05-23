@@ -584,16 +584,19 @@ func sydneyTenant() Tenant {
 		OrgName:      "Sydney",
 		TrackerName:  "Sydney Tracker",
 		TrackerAlias: "syd",
-		Projects: []Project{
-			sydneyBookmarkManager(),
+		Projects:     []Project{
+			// TODO: Re-enable (really complex NAOKIFILE job)
+			// sydneyBookmarkManager(),
 		},
 	}
 }
 
 func sydneyBookmarkManager() Project {
 	return Project{
-		Name:  "Bookmark Manager",
-		Repos: []Repo{repoBookmark},
+		Name: "Bookmark Manager",
+		// TODO: Re-enable (really complex NAOKIFILE job)
+		// Repos: []Repo{repoBookmark},
+		Repos: []Repo{},
 		Tickets: []Ticket{
 			{
 				Key: "bkm-table-create", Name: "Create users_billing migration in nsb-bookmark-manager (Laravel)",

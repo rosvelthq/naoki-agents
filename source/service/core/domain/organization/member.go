@@ -7,4 +7,5 @@ type Member struct {
 	IsOrganizationOwner bool
 	RoleID              *string // nil for owners
 	Status              string  // ACTIVE | INVITED | DISABLED
+	Email               string
 }

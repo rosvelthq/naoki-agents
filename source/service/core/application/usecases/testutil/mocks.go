@@ -68,8 +68,9 @@ func (m *MockTxManager) Begin(ctx context.Context) (context.Context, output.Tx, 
 }
 
 type MockAccountRepository struct {
-	CreateFn func(ctx context.Context, account auth.Account) error
-	ExistsFn func(ctx context.Context, id string) (bool, error)
+	CreateFn              func(ctx context.Context, account auth.Account) error
+	ExistsFn              func(ctx context.Context, id string) (bool, error)
+	GetEmailsByAccountIDsFn func(ctx context.Context, accountIDs []string) (map[string]string, error)
 }
 
 func (m *MockAccountRepository) Create(ctx context.Context, account auth.Account) error {
@@ -80,6 +81,12 @@ func (m *MockAccountRepository) Exists(ctx context.Context, id string) (bool, er
 		return m.ExistsFn(ctx, id)
 	}
 	return false, nil
+}
+func (m *MockAccountRepository) GetEmailsByAccountIDs(ctx context.Context, accountIDs []string) (map[string]string, error) {
+	if m.GetEmailsByAccountIDsFn != nil {
+		return m.GetEmailsByAccountIDsFn(ctx, accountIDs)
+	}
+	return map[string]string{}, nil
 }
 
 type MockOrganizationRepository struct {

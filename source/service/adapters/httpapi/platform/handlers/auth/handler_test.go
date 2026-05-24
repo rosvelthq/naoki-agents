@@ -74,6 +74,9 @@ type fakeAccountRepo struct{}
 
 func (fakeAccountRepo) Create(_ context.Context, _ domainauth.Account) error { return nil }
 func (fakeAccountRepo) Exists(_ context.Context, _ string) (bool, error)     { return true, nil }
+func (fakeAccountRepo) GetEmailsByAccountIDs(_ context.Context, _ []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
 
 type fakeOrgRepo struct{}
 
@@ -525,4 +528,7 @@ func (p *provisioningAccountRepo) Create(_ context.Context, _ domainauth.Account
 }
 func (p *provisioningAccountRepo) Exists(_ context.Context, _ string) (bool, error) {
 	return false, nil
+}
+func (p *provisioningAccountRepo) GetEmailsByAccountIDs(_ context.Context, _ []string) (map[string]string, error) {
+	return map[string]string{}, nil
 }

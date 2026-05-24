@@ -208,7 +208,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		})
 	}
 
-	d.UseCases.ListOrgMembers = listorgmembers.NewUseCase(r.Organization)
+	d.UseCases.ListOrgMembers = listorgmembers.NewUseCase(r.Organization, r.Account)
 	var inviteQueue output.JobQueue
 	if emailSender != nil {
 		inviteQueue = jobQueueAll

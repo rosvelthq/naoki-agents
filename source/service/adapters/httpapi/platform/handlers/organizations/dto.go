@@ -36,6 +36,7 @@ type MemberDTO struct {
 	IsOrganizationOwner bool   `json:"isOrganizationOwner"`
 	RoleID              string `json:"roleId,omitempty"`
 	Status              string `json:"status"`
+	Email               string `json:"email"`
 }
 
 type ListMembersResponse struct {
@@ -73,6 +74,7 @@ func toMemberDTO(m organization.Member) MemberDTO {
 		OrganizationID:      m.OrganizationID,
 		IsOrganizationOwner: m.IsOrganizationOwner,
 		Status:              m.Status,
+		Email:               m.Email,
 	}
 	if m.RoleID != nil {
 		dto.RoleID = *m.RoleID

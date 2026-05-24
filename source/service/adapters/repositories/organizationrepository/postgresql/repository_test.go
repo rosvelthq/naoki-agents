@@ -146,3 +146,77 @@ func TestAddMember_DBError(t *testing.T) {
 		t.Fatal("expected error, got nil")
 	}
 }
+
+// ListMembers
+
+func TestListMembers_Success(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	r := repo.NewRepository(pg.New(db))
+
+	roleID := "role-1"
+	mock.ExpectQuery("SELECT om.id, om.account_id, om.organization_id, om.is_organization_owner, om.role_id, om.status").
+		WithArgs("org-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "account_id", "organization_id", "is_organization_owner", "role_id", "status"}).
+			AddRow("mem-1", "a-1", "org-1", true, nil, "ACTIVE").
+			AddRow("mem-2", "a-2", "org-1", false, roleID, "ACTIVE"))
+
+	members, err := r.ListMembers(context.Background(), "org-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(members) != 2 {
+		t.Fatalf("expected 2 members, got %d", len(members))
+	}
+	if members[1].RoleID == nil || *members[1].RoleID != "role-1" {
+		t.Errorf("members[1].RoleID = %v, want %q", members[1].RoleID, "role-1")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestListMembers_Empty(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	r := repo.NewRepository(pg.New(db))
+
+	mock.ExpectQuery("SELECT om.id, om.account_id, om.organization_id, om.is_organization_owner, om.role_id, om.status").
+		WithArgs("org-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "account_id", "organization_id", "is_organization_owner", "role_id", "status"}))
+
+	members, err := r.ListMembers(context.Background(), "org-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(members) != 0 {
+		t.Fatalf("expected 0 members, got %d", len(members))
+	}
+}
+
+func TestListMembers_DBError(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	r := repo.NewRepository(pg.New(db))
+
+	mock.ExpectQuery("SELECT om.id, om.account_id, om.organization_id, om.is_organization_owner, om.role_id, om.status").
+		WithArgs("org-1").
+		WillReturnError(errors.New("db error"))
+
+	_, err = r.ListMembers(context.Background(), "org-1")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+}

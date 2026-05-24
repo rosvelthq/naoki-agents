@@ -9,10 +9,10 @@ import (
 
 func (r *Repository) ListMembers(ctx context.Context, organizationID string) ([]organization.Member, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, account_id, organization_id, is_organization_owner, role_id, status
-		 FROM org_members
-		 WHERE organization_id = $1
-		 ORDER BY is_organization_owner DESC, account_id ASC`,
+		`SELECT om.id, om.account_id, om.organization_id, om.is_organization_owner, om.role_id, om.status
+		 FROM org_members om
+		 WHERE om.organization_id = $1
+		 ORDER BY om.is_organization_owner DESC, om.account_id ASC`,
 		organizationID,
 	)
 	if err != nil {

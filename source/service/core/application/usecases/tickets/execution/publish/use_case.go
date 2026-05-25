@@ -61,6 +61,7 @@ type Response struct {
 // surfaces ProviderError so the worker classifies the job UNWORKABLE.
 // Already-opened PRs from earlier iterations of the loop persist; the
 // next attempt opens any missing ones.
+//
 type UseCase struct {
 	tickets output.TicketRepository
 	vcs     output.VCSProviderRegistry
@@ -116,6 +117,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("tracker comment: %w", err)
 	}
 	resp.CommentID = commentID
+
 	return resp, nil
 }
 

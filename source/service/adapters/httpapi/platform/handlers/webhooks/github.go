@@ -157,6 +157,7 @@ func (h *Handler) dispatchPullRequest(r *http.Request, ev *gh.PullRequestEvent, 
 		BaseBranch:     pr.GetBase().GetRef(),
 		SenderLogin:    ev.GetSender().GetLogin(),
 		DeliveryID:     deliveryID,
+		Merged:         pr.GetMerged(),
 	}
 	_, err := h.pullRequestEvent.Execute(r.Context(), cmd)
 	return err
@@ -234,6 +235,7 @@ func (h *Handler) dispatchIssueComment(r *http.Request, ev *gh.IssueCommentEvent
 		InstallationID: installationIDFromEvent(ev.GetInstallation()),
 		RepoFullName:   repo.GetFullName(),
 		IssueNumber:    issue.GetNumber(),
+		IsPullRequest:  issue.GetPullRequestLinks() != nil,
 		CommentID:      comment.GetID(),
 		CommentBody:    comment.GetBody(),
 		CommenterLogin: comment.GetUser().GetLogin(),

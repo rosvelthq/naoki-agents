@@ -65,6 +65,9 @@ func (*stubProvider) CreateIssueComment(context.Context, string, string, int, st
 func (*stubProvider) CreateRepository(context.Context, string, vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
 }
+func (*stubProvider) GetPR(_ context.Context, _, _ string, _ int) (*vcs.PullRequest, error) {
+	panic("unused")
+}
 func (*stubProvider) InstallationCloneURL(context.Context, string, string) (string, error) {
 	panic("unused")
 }

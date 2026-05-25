@@ -80,6 +80,11 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 			return fmt.Errorf("tenant %s: %w", t.Email, err)
 		}
 	}
+	for _, m := range extraMembers() {
+		if err := applyExtraMember(ctx, deps, m); err != nil {
+			return fmt.Errorf("member %s: %w", m.Email, err)
+		}
+	}
 	return nil
 }
 

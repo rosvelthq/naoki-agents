@@ -34,23 +34,35 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		purpose = string(t.Purpose)
 	}
 
+	var agentic any
+	if t.Agentic != nil {
+		agentic = string(*t.Agentic)
+	}
+
+	substatus := t.Substatus
+	if substatus == "" {
+		substatus = string(t.Status)
+	}
+
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE tkt_tickets SET
 			status = $1,
 			substatus = $2,
-			name = $3,
-			description = $4,
-			priority = $5,
-			confidence = $6,
-			complexity = $7,
-			creator_account_id = $8,
-			assigned_agent_id = $9,
-			due_date = $10,
-			purpose = $11,
-			updated_at = $12
-		 WHERE id = $13`,
+			agentic = $3,
+			name = $4,
+			description = $5,
+			priority = $6,
+			confidence = $7,
+			complexity = $8,
+			creator_account_id = $9,
+			assigned_agent_id = $10,
+			due_date = $11,
+			purpose = $12,
+			updated_at = $13
+		 WHERE id = $14`,
 		string(t.Status),
-		t.Substatus,
+		substatus,
+		agentic,
 		t.Name,
 		t.Description,
 		t.Priority,

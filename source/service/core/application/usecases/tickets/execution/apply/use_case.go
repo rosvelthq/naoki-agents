@@ -26,6 +26,11 @@ import (
 )
 
 // UseCase orchestrates the writes described in the package doc.
+//
+// Outbound side-effects are no longer triggered here: the ticket's
+// move into IN_REVIEW (or BLOCKED, or back to TO_DO) is what signals
+// the orchestrator to enqueue an OUTBOUND_CHECK job, which the worker
+// resolves into a (template, args) call against OutboundNotifier.
 type UseCase struct {
 	tickets output.TicketRepository
 	events  output.TicketEventRepository
@@ -113,7 +118,7 @@ func statusFor(s ticketexecution.Status) ticketevent.Status {
 }
 
 // transitionTicket maps the attempt status onto a ticket-status branch.
-// Succeeded targets StatusReviewing (a "PR opens in publish" semantic);
+// Succeeded targets StatusInReview (a "PR opens in publish" semantic);
 // GaveUp → Blocked (agent cannot make progress); Failed/Aborted → Todo
 // (transient; ticket is retryable).
 func (u *UseCase) transitionTicket(ctx context.Context, att ticketexecution.Attempt) error {
@@ -146,12 +151,12 @@ func (u *UseCase) transitionTicket(ctx context.Context, att ticketexecution.Atte
 func targetStatus(s ticketexecution.Status) ticket.Status {
 	switch s {
 	case ticketexecution.StatusSucceeded:
-		return ticket.StatusReviewing
+		return ticket.StatusInReview
 	case ticketexecution.StatusGaveUp:
 		return ticket.StatusBlocked
 	case ticketexecution.StatusFailed,
 		ticketexecution.StatusAborted:
-		return ticket.StatusTodo
+		return ticket.StatusToDo
 	default:
 		return ""
 	}
@@ -163,8 +168,8 @@ func transitionPath(from, to ticket.Status) []ticket.Status {
 	if from.CanTransitionTo(to) {
 		return []ticket.Status{to}
 	}
-	if to == ticket.StatusReviewing && from.CanTransitionTo(ticket.StatusDoing) {
-		return []ticket.Status{ticket.StatusDoing, ticket.StatusReviewing}
+	if to == ticket.StatusInReview && from.CanTransitionTo(ticket.StatusInProgress) {
+		return []ticket.Status{ticket.StatusInProgress, ticket.StatusInReview}
 	}
 	return []ticket.Status{to}
 }

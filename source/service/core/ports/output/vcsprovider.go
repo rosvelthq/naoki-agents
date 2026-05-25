@@ -26,6 +26,7 @@ type VCSProvider interface {
 	GetLatestCommit(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error)
 
 	// Pull Requests
+	GetPR(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error)
 	CreatePR(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error)
 	UpdatePR(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error
 	MergePR(ctx context.Context, owner, repo string, prNumber int, method vcs.MergeMethod) error

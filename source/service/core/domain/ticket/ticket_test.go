@@ -55,17 +55,17 @@ func TestNewTicket(t *testing.T) {
 func TestTicket_TransitionTo(t *testing.T) {
 	t.Run("valid transition", func(t *testing.T) {
 		tk := &ticket.Ticket{ID: "t-1", TicketTrackerID: "tr-1", Status: ticket.StatusBacklog}
-		evt, err := tk.TransitionTo(ticket.StatusTodo)
+		evt, err := tk.TransitionTo(ticket.StatusToDo)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if evt == nil {
 			t.Fatal("expected event, got nil")
 		}
-		if tk.Status != ticket.StatusTodo {
-			t.Errorf("Status = %q, want %q", tk.Status, ticket.StatusTodo)
+		if tk.Status != ticket.StatusToDo {
+			t.Errorf("Status = %q, want %q", tk.Status, ticket.StatusToDo)
 		}
-		if evt.OldStatus != ticket.StatusBacklog || evt.NewStatus != ticket.StatusTodo {
+		if evt.OldStatus != ticket.StatusBacklog || evt.NewStatus != ticket.StatusToDo {
 			t.Errorf("event statuses = %q→%q, want BACKLOG→TODO", evt.OldStatus, evt.NewStatus)
 		}
 	})
@@ -79,8 +79,8 @@ func TestTicket_TransitionTo(t *testing.T) {
 	})
 
 	t.Run("same status noop", func(t *testing.T) {
-		tk := &ticket.Ticket{Status: ticket.StatusTodo}
-		evt, err := tk.TransitionTo(ticket.StatusTodo)
+		tk := &ticket.Ticket{Status: ticket.StatusToDo}
+		evt, err := tk.TransitionTo(ticket.StatusToDo)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

@@ -61,7 +61,7 @@ func osakaHoursLogger() Project {
 instructions, and an architecture sketch — to be written once the stack is
 picked. For now: a one-paragraph summary of what this service is, and a
 placeholder section for run instructions.`,
-				Status: "TODO", Priority: 1, AssignedAgentID: agent,
+				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
 				Complexity: "SIMPLE", Confidence: 92,
 				Labels: []string{"docs"},
 			},
@@ -70,7 +70,7 @@ placeholder section for run instructions.`,
 				Description: `rosvelthq/nsb-hourslogger-frontend currently ships only
 ` + "`# nsb-hourslogger-frontend`" + `. Replace it with a project overview and a
 placeholder run-instructions section, mirroring the backend README change.`,
-				Status: "TODO", Priority: 1, AssignedAgentID: agent,
+				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
 				Complexity: "SIMPLE", Confidence: 92,
 				Labels: []string{"docs"},
 			},
@@ -83,7 +83,7 @@ nothing is scaffolded yet.
 
 Deliver a short ADR-style note documenting the choice and the reasoning.
 Expected to land as an L2 decision (propose, await approval).`,
-				Status: "TODO", Priority: 2, AssignedAgentID: agent,
+				Status: "TO_DO", Priority: 2, AssignedAgentID: agent,
 				Complexity: "STANDARD", Confidence: 50,
 				Labels: []string{"decision", "backend"},
 			},
@@ -94,7 +94,7 @@ all viable for the planned timesheet UI. No existing code constrains the
 choice.
 
 Produce an ADR-style note. Expected L2 (decision + approval).`,
-				Status: "TODO", Priority: 2, AssignedAgentID: agent,
+				Status: "TO_DO", Priority: 2, AssignedAgentID: agent,
 				Complexity: "STANDARD", Confidence: 55,
 				Labels: []string{"decision", "frontend"},
 			},
@@ -144,7 +144,7 @@ priority is given between the two axes.
 
 Expected outcome: low confidence — the LLM evaluator should flag this as
 ambiguous and route it to BLOCKED.`,
-				Status: "TODO", Priority: 1, AssignedAgentID: agent,
+				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
 				Complexity: "STANDARD", Confidence: 30,
 				Labels: []string{"ambiguous"},
 			},
@@ -180,7 +180,7 @@ func osakaPersonalWiki() Project {
 				Description: `Initial scaffold for rosvelthq/nsb-personal-wiki: pick a small
 framework (e.g. Astro / Next), generate the project, and add static index,
 edit-page, and view-page routes. README updated with run instructions.`,
-				Status: "TODO", Priority: 1, AssignedAgentID: agent,
+				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
 				Complexity: "SIMPLE", Confidence: 90,
 				Labels: []string{"setup", "frontend"},
 			},
@@ -232,7 +232,7 @@ func vancouverMicroservices() Project {
 (nsb-mcrs-billing-service) that returns 200 OK with a JSON body confirming
 the service is up. The endpoint should be unauthenticated, reachable by the
 load balancer, and covered by a basic test.`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 				Complexity: "SIMPLE", Confidence: 92,
 				Labels: []string{"feature", "backend"},
 			},
@@ -250,7 +250,7 @@ frontend). Includes the dual-write phase, pilot cutover, and final retirement
 of any per-service ad-hoc auth.
 
 Expected to break into sub-tickets per service.`,
-				Status: "TODO", Priority: 3,
+				Status: "TO_DO", Priority: 3,
 				Complexity: "COMPLEX", Confidence: 60,
 			},
 			{
@@ -261,7 +261,7 @@ Java/Spring service is the system of record; nsb-mcrs-billing-service
 (Django) and the auth service publish events that get consumed;
 nsb-mcrs-frontend (currently empty) will gain the settings UI. Cross-cuts
 domain, transport, and persistence layers.`,
-				Status: "TODO", Priority: 3,
+				Status: "TO_DO", Priority: 3,
 				Complexity: "COMPLEX", Confidence: 60,
 			},
 			{
@@ -281,7 +281,7 @@ install.`,
 mcrs service (C#, Python, Java, plus the future JS frontend), ship to a
 central collector, and stand up Grafana dashboards for the core SLOs (request
 latency, error rate, queue depth). Each runtime has its own SDK to wire in.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 				Complexity: "COMPLEX", Confidence: 65,
 			},
 		},
@@ -303,7 +303,7 @@ framework.
 
 Cross-cuts protocol, persistence, UI state, and reconnection — expected to
 require sub-division into transport, persistence, and UI tickets.`,
-				Status: "TODO", Priority: 3,
+				Status: "TO_DO", Priority: 3,
 				Complexity: "COMPLEX", Confidence: 60,
 			},
 			{
@@ -351,7 +351,7 @@ documentation now; turns into the auth/ package once the stack is picked.
 
 Note: any future ticket that touches the auth middleware will need this to be
 in place first.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "kbn-auth-rate", Name: "Design rate limiting at the nsb-kanban-backend auth boundary",
@@ -361,7 +361,7 @@ auth module of nsb-kanban-backend.
 NOTE: design overlap with the auth-module design ticket — both target the
 same auth middleware surface. The dependency analyzer should surface this as
 a high-confidence blocker.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "kbn-mig-board-archived", Name: "Add an archived flag to the Board entity in nsb-kanban-backend",
@@ -371,7 +371,7 @@ the first migration in the project's migrations directory.
 
 Backfill any existing rows with false before flipping the NOT NULL
 constraint.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "kbn-mig-board-color", Name: "Add a color field to the Board entity in nsb-kanban-backend",
@@ -380,7 +380,7 @@ constraint.`,
 NOTE: concurrent schema work with the board-archived ticket. Both target the
 same Board entity in the same migrations window — analyzer should flag the
 migration overlap.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "kbn-archived-ui", Name: "Wire the boards.archived field into nsb-kanban-frontend settings",
@@ -397,7 +397,7 @@ analyzer should pick up the textual reference and create a BLOCKED_BY link.`,
 				Description: `Adopt the hook-based API the backend is exposing in
 #kbn-circular-b. Must wait until the backend refactor lands so the new hook
 surface is stable.`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 			},
 			{
 				Key: "kbn-circular-b", Name: "Refactor nsb-kanban-backend events — depends on nsb-kanban-frontend's typed events",
@@ -405,7 +405,7 @@ surface is stable.`,
 #kbn-circular-a. Cannot land until the frontend's typed events are merged.
 Together with #kbn-circular-a this forms a circular dependency the analyzer
 must detect.`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 			},
 		},
 	}
@@ -421,7 +421,7 @@ func alajuelaTodoList() Project {
 				Description: `Bring per-user accounts to nsb-todolist-app. Email + password
 to start, plus session management. Currently the planned UX has todos in
 browser localStorage with no concept of an account.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "todo-sync", Name: "Sync todos across devices in nsb-todolist-app",
@@ -462,7 +462,7 @@ func shanghaiPersonalNotes() Project {
 				Key: "nts-l0-readme-typo", Name: "Fix typo 'verison' → 'version' in nsb-notes-app README",
 				Description: `Single-character README fix. No behaviour change, no design
 choice. Expected classification: L0 (trivial — execute without comment).`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 				Complexity: "SIMPLE", Confidence: 95,
 			},
 			{
@@ -473,7 +473,7 @@ reasoning in a short ADR note.
 
 Expected classification: L1 (tactical — execute, log a KindDecision
 comment).`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 				Complexity: "SIMPLE", Confidence: 80,
 			},
 			{
@@ -486,7 +486,7 @@ architecture.
 Expected classification: L2 (strategic — propose, block until human
 approval). The project-level directive 'no-new-deps-without-approval' should
 reinforce this.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 				Complexity: "STANDARD", Confidence: 65,
 			},
 			{
@@ -497,7 +497,7 @@ choice breaks every integration.
 
 Expected classification: L2 (strategic — propose with rationale, block until
 human approval).`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 				Complexity: "STANDARD", Confidence: 65,
 			},
 			{
@@ -508,7 +508,7 @@ paths exist (weaker hashing, looser auth) but trade off security.
 
 Expected classification: L3 (escalation — block, post a KindBlocker comment
 with the contradiction analysis).`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 				Complexity: "STANDARD", Confidence: 30,
 			},
 			{
@@ -517,7 +517,7 @@ with the contradiction analysis).`,
 project-level directive 'use-testify' (CONVENTION) already documents the
 standardisation across the wider codebase. The precedent lookup should drop
 this from L1 to L0 (apply the existing convention without re-litigating).`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 				Complexity: "SIMPLE", Confidence: 80,
 			},
 		},
@@ -551,7 +551,7 @@ that handles OCR + storage end-to-end.
 
 Build-vs-buy decision — analyzer should classify as L2 and propose with a
 migration plan.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 				Complexity: "STANDARD", Confidence: 50,
 			},
 			{
@@ -604,7 +604,7 @@ func sydneyBookmarkManager() Project {
 a users_billing table with columns user_id (FK to users), tier (string),
 trial_ends_at (timestamptz, nullable). No Eloquent model or controller wiring
 yet — this ticket is just the schema.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "bkm-table-use", Name: "Wire trial-end notifications in nsb-bookmark-manager using users_billing",
@@ -632,7 +632,7 @@ the OAuth callback ticket if one is in scope.`,
 app/Services/Billing/InvoiceService.php (the directory does not exist yet —
 this ticket creates it under the existing app/ tree). Side-effect-free;
 pure-method refactor with PHPUnit coverage in tests/Unit/Billing/.`,
-				Status: "TODO", Priority: 1,
+				Status: "TO_DO", Priority: 1,
 			},
 			{
 				Key: "bkm-overlap-b", Name: "Add multi-currency support to nsb-bookmark-manager invoicing",
@@ -641,7 +641,7 @@ app/Services/Billing/InvoiceService.php and
 app/Services/Billing/InvoiceFormatter.php under the existing app/ tree. File
 overlap with the rounding refactor (same to-be-created InvoiceService.php) —
 analyzer should infer a soft blocker (file overlap signal, no textual cue).`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "bkm-temporal", Name: "Roll out a new search index in nsb-bookmark-manager, then migrate consumers",
@@ -650,7 +650,7 @@ a chosen driver) under a new app/Search/ directory, then migrate existing
 consumers (controllers under the existing app/Http/Controllers/) to use it.
 Body uses 'first … then …' temporal ordering — the analyzer should infer a
 sequential blocker between the two implied units of work.`,
-				Status: "TODO", Priority: 2,
+				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "bkm-explicit-key", Name: "Implement OAuth callback handler in nsb-bookmark-manager — depends on bkm-table-create",

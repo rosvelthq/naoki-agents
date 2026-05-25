@@ -147,7 +147,7 @@ func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { p
 func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue, *UseCase) {
 	agentID := agent.FullstackAgentID
 	ft := &fakeTickets{t: &ticket.Ticket{
-		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusTodo,
+		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusToDo,
 		AssignedAgentID: &agentID,
 	}}
 	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}

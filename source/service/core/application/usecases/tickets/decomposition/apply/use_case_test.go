@@ -175,6 +175,13 @@ func (f *fakeDecompositions) Append(_ context.Context, e ticketevent.Event) (str
 	return e.ID, nil
 }
 
+func (f *fakeDecompositions) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
+	return nil, nil
+}
+func (f *fakeDecompositions) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
+	return 0, nil
+}
+
 type fakeQueue struct {
 	enqueues []job.Job
 }
@@ -219,7 +226,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	parent := &ticket.Ticket{
 		ID:              "p-1",
 		TicketTrackerID: "tt-1",
-		Status:          ticket.StatusTodo,
+		Status:          ticket.StatusToDo,
 		Name:            "parent",
 		Description:     "parent body",
 		Priority:        7,
@@ -288,7 +295,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		if c.AssignedAgentID == nil || *c.AssignedAgentID != "agent-naoki" {
 			t.Errorf("child %d: agent = %v", i, c.AssignedAgentID)
 		}
-		if c.Status != ticket.StatusTodo {
+		if c.Status != ticket.StatusToDo {
 			t.Errorf("child %d: status = %q, want TODO", i, c.Status)
 		}
 	}

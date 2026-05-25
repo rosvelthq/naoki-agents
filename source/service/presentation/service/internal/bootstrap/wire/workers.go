@@ -13,6 +13,8 @@ import (
 	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
 	llmmock "naokiagents/service/adapters/llmclient/mock"
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
+	outboundemail "naokiagents/service/adapters/outbound/email"
+	outboundticket "naokiagents/service/adapters/outbound/ticket"
 	pkgworkers "naokiagents/service/adapters/workers"
 	codereviewworker "naokiagents/service/adapters/workers/codereview"
 	decompositionworker "naokiagents/service/adapters/workers/decomposition"
@@ -21,11 +23,15 @@ import (
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
+	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
+	notifiersvc "naokiagents/service/core/application/services/notifier"
+	ticketnotifier "naokiagents/service/core/application/services/notifier/ticket"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	transitionticket "naokiagents/service/core/application/services/tickets"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
@@ -156,6 +162,40 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		pool.Register(evalHandler, 5)
 	}
 
+	// ── Outbound notifier (composite + scope planners) ──
+	{
+		channels := []notifiersvc.Channel{
+			{Label: "ticket", Impl: outboundticket.New(r.Ticket)},
+		}
+		if s.emailSender != nil {
+			channels = append(channels, notifiersvc.Channel{
+				Label: "email",
+				Impl:  outboundemail.New(s.emailSender, cfg.SMTP.OutboundNotifyFrom),
+			})
+		}
+
+		ticketAudience := ticketnotifier.NewAudienceResolver(
+			r.Ticket, r.TicketTracker, r.ProjectMember,
+			d.Infra.PermissionEnforcer, r.Account,
+			ticketnotifier.AudienceConfig{FallbackEmail: cfg.SMTP.OutboundNotifyTo},
+		)
+
+		notifierSvc := notifiersvc.NewService(channels,
+			map[outbound.ScopeKind]notifiersvc.AudienceResolver{
+				outbound.ScopeTicket: ticketAudience,
+			},
+			map[outbound.ScopeKind]notifiersvc.AuditRecorder{
+				outbound.ScopeTicket: ticketnotifier.NewAuditRecorder(r.TicketEvent),
+			},
+		)
+		d.Services.Notifier = notifierSvc
+
+		planners := map[outbound.ScopeKind]output.OutboundScopePlanner{
+			outbound.ScopeTicket: ticketnotifier.NewPlanner(r.Ticket, cfg.Application.BaseURL),
+		}
+		pool.Register(outboundcheckworker.New(notifierSvc, planners), 1)
+	}
+
 	// ── EVALUATION / DECOMPOSITION / EXECUTION / CODE_REVIEW ────
 	var (
 		enqueueEvalUC *enqueue.UseCase
@@ -238,7 +278,10 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	}
 
 	// ── Transition ticket service ───────────────────────────────
-	d.Services.TicketTransition = transitionticket.NewService(r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC)
+	d.Services.TicketTransition = transitionticket.NewService(
+		r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC,
+		r.OrgSubStatus, jobQueue,
+	)
 
 	// ── Final worker state ──────────────────────────────────────
 	d.Infra.WorkerPool = pool

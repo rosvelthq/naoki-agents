@@ -2960,7 +2960,7 @@ components:
           type: string
         status:
           type: string
-          enum: [BACKLOG, TODO, DOING, REVIEWING, BLOCKED, DONE, CANCELLED]
+          enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
         priority:
           type: integer
         confidence:
@@ -2990,7 +2990,7 @@ components:
           type: string
         status:
           type: string
-          enum: [BACKLOG, TODO, DOING, REVIEWING, BLOCKED, DONE, CANCELLED]
+          enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
         priority:
           type: integer
         confidence:
@@ -3055,7 +3055,7 @@ components:
       properties:
         status:
           type: string
-          enum: [BACKLOG, TODO, DOING, REVIEWING, BLOCKED, DONE, CANCELLED]
+          enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
 
     # ── Labels & relations ────────────────────────────────────────
     AddLabelRequest:

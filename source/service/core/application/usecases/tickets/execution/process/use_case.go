@@ -34,8 +34,11 @@ import (
 	gitlog "naokiagents/service/core/application/utilities/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/utilities/tools/namespaces/git/gitstatus"
 	shellrun "naokiagents/service/core/application/utilities/tools/namespaces/shell/run"
+	virtualaskclarification "naokiagents/service/core/application/utilities/tools/namespaces/virtual/askclarification"
 	virtualdone "naokiagents/service/core/application/utilities/tools/namespaces/virtual/done"
 	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
+	virtualreportblocked "naokiagents/service/core/application/utilities/tools/namespaces/virtual/reportblocked"
+	virtualreportproblem "naokiagents/service/core/application/utilities/tools/namespaces/virtual/reportproblem"
 	webhttprequest "naokiagents/service/core/application/utilities/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
@@ -423,7 +426,7 @@ func (u *UseCase) openAttempt(ctx context.Context, cmd Command) (ticketexecution
 		return att, fmt.Errorf("get ticket for DOING transition: %w", err)
 	}
 	if t != nil {
-		if event, err := t.TransitionTo(ticket.StatusDoing); err != nil {
+		if event, err := t.TransitionTo(ticket.StatusInProgress); err != nil {
 			return att, fmt.Errorf("ticket %s: transition to DOING: %w", cmd.TicketID, err)
 		} else if event != nil {
 			if err := u.tickets.Update(ctx, *t); err != nil {
@@ -503,6 +506,9 @@ func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resol
 			webfetch.New(u.webFetch),
 			virtualdone.New(),
 			virtualgiveup.New(),
+			virtualaskclarification.New(),
+			virtualreportblocked.New(),
+			virtualreportproblem.New(),
 		},
 		LLMClient: u.llm,
 	})
@@ -895,7 +901,10 @@ func statusForReason(r ticketexecution.StoppedReason) ticketexecution.Status {
 	switch r {
 	case ticketexecution.StoppedReasonDone:
 		return ticketexecution.StatusSucceeded
-	case ticketexecution.StoppedReasonGaveUp:
+	case ticketexecution.StoppedReasonGaveUp,
+		ticketexecution.StoppedReasonNeedsClarification,
+		ticketexecution.StoppedReasonBlockedExternal,
+		ticketexecution.StoppedReasonCriticalProblem:
 		return ticketexecution.StatusGaveUp
 	case ticketexecution.StoppedReasonCancelled:
 		return ticketexecution.StatusAborted

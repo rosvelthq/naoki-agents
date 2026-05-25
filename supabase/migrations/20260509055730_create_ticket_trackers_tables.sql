@@ -36,9 +36,11 @@ CREATE TABLE tkt_tickets (
     id                 UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_tracker_id  UUID    NOT NULL REFERENCES tkt_trackers (id) ON DELETE CASCADE,
     status             TEXT    NOT NULL DEFAULT 'BACKLOG' CHECK (
-        status IN ('BACKLOG', 'TODO', 'DOING', 'REVIEWING', 'BLOCKED', 'DONE', 'CANCELLED')
+        status IN ('BACKLOG', 'TO_DO', 'IN_PROGRESS', 'IN_REVIEW',
+                   'BLOCKED', 'DONE', 'DELIVERED', 'CANCELLED')
     ),
     substatus          TEXT    NOT NULL DEFAULT '',
+    agentic            TEXT    NULL,
     name               TEXT    NOT NULL,
     description        TEXT    NOT NULL DEFAULT '',
     priority           INTEGER NOT NULL DEFAULT 1,
@@ -55,7 +57,20 @@ CREATE TABLE tkt_tickets (
     purpose            TEXT    NULL
         CHECK (purpose IN ('IMPLEMENTATION', 'INVESTIGATION')),
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT tkt_tickets_agentic_check CHECK (
+        (status = 'BACKLOG'     AND agentic IS NULL) OR
+        (status = 'TO_DO'       AND (agentic IS NULL OR agentic IN
+            ('QUEUED','RETURNED','REEVALUATING','EVALUATING','EVALUATED'))) OR
+        (status = 'IN_PROGRESS' AND (agentic IS NULL OR agentic = 'RUNNING')) OR
+        (status = 'IN_REVIEW'   AND (agentic IS NULL OR agentic IN
+            ('QUEUED','REVIEWING','REVIEWED'))) OR
+        (status = 'BLOCKED'     AND (agentic IS NULL OR agentic IN
+            ('AMBIGUOUS','COMPLEX','DECOMPOSING','UNWORKABLE'))) OR
+        (status = 'DONE'        AND (agentic IS NULL OR agentic = 'AUTOMATIC')) OR
+        (status = 'DELIVERED'   AND (agentic IS NULL OR agentic = 'AUTOMATIC')) OR
+        (status = 'CANCELLED'   AND agentic IS NULL)
+    )
 );
 
 CREATE INDEX idx_tkt_tickets_tracker ON tkt_tickets (ticket_tracker_id);
@@ -134,9 +149,7 @@ ALTER TABLE tkt_messages ENABLE ROW LEVEL SECURITY;
 CREATE TABLE tkt_events (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_id   UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
-    kind        TEXT        NOT NULL CHECK (kind IN (
-        'EVALUATED', 'EXECUTED', 'DECOMPOSED', 'PREVIEW_BOOTED', 'STATUS_UPDATED'
-    )),
+    kind        TEXT        NOT NULL,
     status      TEXT        NOT NULL CHECK (status IN ('SUCCEEDED', 'FAILED', 'INFO')),
     payload     JSONB       NOT NULL DEFAULT '{}'::jsonb,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()

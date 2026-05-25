@@ -16,6 +16,7 @@ func ticketFromScannable(
 	assignedAgent sql.NullString,
 	due sql.NullTime,
 	purpose sql.NullString,
+	agentic sql.NullString,
 	createdAt, updatedAt time.Time,
 ) *ticket.Ticket {
 	tk := &ticket.Ticket{
@@ -29,6 +30,10 @@ func ticketFromScannable(
 		Purpose:         ticket.PurposeImplementation,
 		CreatedAt:       createdAt,
 		UpdatedAt:       updatedAt,
+	}
+	if agentic.Valid && agentic.String != "" {
+		ag := ticket.Agentic(agentic.String)
+		tk.Agentic = &ag
 	}
 	if confidence.Valid {
 		c := int(confidence.Int64)

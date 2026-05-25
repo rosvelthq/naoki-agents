@@ -96,6 +96,13 @@ func (f *fakeEvaluations) Append(_ context.Context, e ticketevent.Event) (string
 	return id, nil
 }
 
+func (f *fakeEvaluations) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
+	return nil, nil
+}
+func (f *fakeEvaluations) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
+	return 0, nil
+}
+
 type fakeQueue struct {
 	mu       sync.Mutex
 	enqueues []job.Job
@@ -142,7 +149,7 @@ func cmd(complexity ticket.ComplexityTier, confidence int) Command {
 }
 
 func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusTodo)
+	ft, fe, fq, uc := seed(ticket.StatusToDo)
 	resp, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 85))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -153,7 +160,7 @@ func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
 	if ft.updated.Confidence == nil || *ft.updated.Confidence != 85 {
 		t.Fatalf("ticket confidence not updated")
 	}
-	if ft.updated.Status != ticket.StatusTodo {
+	if ft.updated.Status != ticket.StatusToDo {
 		t.Errorf("status changed unexpectedly: %s", ft.updated.Status)
 	}
 	if len(fe.rows) != 1 || fe.rows[0].Verdict != ticket.VerdictMediumOrLower {
@@ -168,39 +175,48 @@ func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
 }
 
 func TestExecute_Complex_BlocksAndEnqueuesDecomposition(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusTodo)
+	ft, fe, fq, uc := seed(ticket.StatusToDo)
 	if _, err := uc.Execute(context.Background(), cmd(ticket.ComplexityComplex, 90)); err != nil {
 		t.Fatal(err)
 	}
 	if ft.updated.Status != ticket.StatusBlocked {
 		t.Errorf("expected Blocked, got %s", ft.updated.Status)
 	}
+	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticComplex {
+		t.Errorf("expected agentic COMPLEX, got %v", ft.updated.Agentic)
+	}
 	if fe.rows[0].Verdict != ticket.VerdictComplex {
 		t.Errorf("verdict wrong: %s", fe.rows[0].Verdict)
 	}
-	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindDecomposition {
-		t.Errorf("expected DECOMPOSITION enqueue, got %+v", fq.enqueues)
+	if len(fq.enqueues) != 2 {
+		t.Fatalf("expected OUTBOUND_CHECK + DECOMPOSITION, got %+v", fq.enqueues)
+	}
+	if fq.enqueues[0].Kind != job.KindOutboundCheck || fq.enqueues[1].Kind != job.KindDecomposition {
+		t.Errorf("enqueue kinds: %+v", fq.enqueues)
 	}
 }
 
 func TestExecute_LowConfidence_AmbiguousBlocksNoEnqueue(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusTodo)
+	ft, fe, fq, uc := seed(ticket.StatusToDo)
 	if _, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 30)); err != nil {
 		t.Fatal(err)
 	}
 	if ft.updated.Status != ticket.StatusBlocked {
 		t.Errorf("low confidence must block, got %s", ft.updated.Status)
 	}
+	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticAmbiguous {
+		t.Errorf("expected agentic AMBIGUOUS, got %v", ft.updated.Agentic)
+	}
 	if fe.rows[0].Verdict != ticket.VerdictAmbiguous {
 		t.Errorf("verdict wrong: %s", fe.rows[0].Verdict)
 	}
-	if len(fq.enqueues) != 0 {
-		t.Errorf("ambiguous must not enqueue follow-up: %+v", fq.enqueues)
+	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindOutboundCheck {
+		t.Errorf("ambiguous must enqueue outbound only: %+v", fq.enqueues)
 	}
 }
 
 func TestExecute_TicketNotFound(t *testing.T) {
-	ft, _, _, uc := seed(ticket.StatusTodo)
+	ft, _, _, uc := seed(ticket.StatusToDo)
 	ft.t = nil
 	_, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 80))
 	if err == nil {
@@ -209,7 +225,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 }
 
 func TestExecute_NoTicketsInResult(t *testing.T) {
-	_, _, _, uc := seed(ticket.StatusTodo)
+	_, _, _, uc := seed(ticket.StatusToDo)
 	_, err := uc.Execute(context.Background(), Command{JobID: "j", Result: processevaluation.Result{JobID: "j"}})
 	if err == nil {
 		t.Fatal("expected error on empty result")
@@ -217,7 +233,7 @@ func TestExecute_NoTicketsInResult(t *testing.T) {
 }
 
 func TestExecute_PropagatesGetError(t *testing.T) {
-	ft, _, _, uc := seed(ticket.StatusTodo)
+	ft, _, _, uc := seed(ticket.StatusToDo)
 	ft.err = errors.New("db down")
 	_, err := uc.Execute(context.Background(), cmd(ticket.ComplexityStandard, 80))
 	if err == nil {

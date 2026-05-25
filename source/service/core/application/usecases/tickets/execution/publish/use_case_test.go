@@ -188,6 +188,9 @@ func (*fakeProvider) TarballAt(context.Context, string, string, string) (io.Read
 func (*fakeProvider) CreateRepository(context.Context, string, vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
 }
+func (*fakeProvider) GetPR(_ context.Context, _, _ string, _ int) (*vcs.PullRequest, error) {
+	panic("unused")
+}
 
 type fakeRegistry struct {
 	provider output.VCSProvider

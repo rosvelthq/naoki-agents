@@ -56,9 +56,9 @@ func TestHTTPAPI_Tickets_L1_Transition_ForwardChain(t *testing.T) {
 	name := fmt.Sprintf("ticket-fwd-%d", time.Now().UnixNano())
 	ticketID := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, name, "d")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TODO")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "DOING")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "REVIEWING")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TO_DO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "IN_PROGRESS")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "IN_REVIEW")
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "DONE")
 
 	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/tickets/"+ticketID, nil, sess.AccessToken, orgID)
@@ -81,13 +81,13 @@ func TestHTTPAPI_Tickets_L1_Transition_BlockedLoop(t *testing.T) {
 	name := fmt.Sprintf("ticket-blk-%d", time.Now().UnixNano())
 	ticketID := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, name, "d")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TODO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TO_DO")
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "BLOCKED")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TODO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TO_DO")
 
 	res := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/tickets/"+ticketID, nil, sess.AccessToken, orgID)
 	got := httpclient.DecodeJSON[ticketDTO](t, httpclient.ReadBody(t, res))
-	if res.StatusCode != http.StatusOK || got.Status != "TODO" {
+	if res.StatusCode != http.StatusOK || got.Status != "TO_DO" {
 		t.Fatalf("final GET: status=%d %+v", res.StatusCode, got)
 	}
 }
@@ -105,16 +105,16 @@ func TestHTTPAPI_Tickets_L1_Transition_NoopSameStatus(t *testing.T) {
 	name := fmt.Sprintf("ticket-noop-%d", time.Now().UnixNano())
 	ticketID := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, name, "d")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TODO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TO_DO")
 
-	body := `{"status":"TODO"}`
+	body := `{"status":"TO_DO"}`
 	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/transition", strings.NewReader(body), sess.AccessToken, orgID)
 	b := httpclient.ReadBody(t, res)
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("noop transition: status = %d, body = %s", res.StatusCode, b)
 	}
 	out := httpclient.DecodeJSON[ticketSummaryDTO](t, b)
-	if out.ID != ticketID || out.Status != "TODO" {
+	if out.ID != ticketID || out.Status != "TO_DO" {
 		t.Fatalf("noop response = %+v, want id=%s status=TODO", out, ticketID)
 	}
 }
@@ -129,7 +129,7 @@ func TestHTTPAPI_Tickets_L4_TransitionUnknownTicket(t *testing.T) {
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("trx-404-%d", time.Now().UnixNano()))
 
 	unknown := "77777777-7777-4777-8777-777777777777"
-	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+unknown+"/transition", strings.NewReader(`{"status":"TODO"}`), sess.AccessToken, orgID)
+	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+unknown+"/transition", strings.NewReader(`{"status":"TO_DO"}`), sess.AccessToken, orgID)
 	b := httpclient.ReadBody(t, res)
 	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown ticket transition: status = %d, body = %s", res.StatusCode, b)

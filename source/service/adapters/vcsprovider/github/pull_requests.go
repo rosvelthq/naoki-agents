@@ -9,6 +9,14 @@ import (
 	gh "github.com/google/go-github/v68/github"
 )
 
+func (p *Provider) GetPR(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error) {
+	pr, _, err := p.client.PullRequests.Get(ctx, owner, repo, prNumber)
+	if err != nil {
+		return nil, fmt.Errorf("get PR #%d on %s/%s: %w", prNumber, owner, repo, err)
+	}
+	return mapPullRequest(pr), nil
+}
+
 func (p *Provider) CreatePR(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error) {
 	pr, _, err := p.client.PullRequests.Create(ctx, owner, repo, &gh.NewPullRequest{
 		Title: gh.Ptr(input.Title),

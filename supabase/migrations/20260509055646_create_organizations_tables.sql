@@ -77,3 +77,19 @@ CREATE TABLE invite_tokens (
 );
 
 ALTER TABLE invite_tokens ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE org_sub_statuses (
+    organization_id UUID        NOT NULL REFERENCES org_organizations (id) ON DELETE CASCADE,
+    status          TEXT        NOT NULL CHECK (
+        status IN ('BACKLOG', 'TO_DO', 'IN_PROGRESS', 'IN_REVIEW',
+                   'BLOCKED', 'DONE', 'DELIVERED', 'CANCELLED')
+    ),
+    label           TEXT        NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, status, label)
+);
+
+CREATE INDEX idx_org_sub_statuses_org_status
+    ON org_sub_statuses (organization_id, status);
+
+ALTER TABLE org_sub_statuses ENABLE ROW LEVEL SECURITY;

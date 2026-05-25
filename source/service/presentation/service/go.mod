@@ -39,11 +39,13 @@ require (
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
+	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/txmanager/postgresql v0.0.0
 	naokiagents/service/adapters/vcsprovider/github v0.0.0
-	naokiagents/service/adapters/workers v0.0.0
 	naokiagents/service/adapters/webfetch/readability v0.0.0
 	naokiagents/service/adapters/websearch/tavily v0.0.0
+	naokiagents/service/adapters/workers v0.0.0
 	naokiagents/service/core/application v0.0.0
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
@@ -133,11 +135,13 @@ replace (
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql => ../../adapters/repositories/vcsrepositorylinkrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql => ../../adapters/repositories/vcsrepositoryrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql => ../../adapters/repositories/vcsuseridentityrepository/postgresql
+	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql
+	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/txmanager/postgresql => ../../adapters/txmanager/postgresql
 	naokiagents/service/adapters/vcsprovider/github => ../../adapters/vcsprovider/github
-	naokiagents/service/adapters/workers => ../../adapters/workers
 	naokiagents/service/adapters/webfetch/readability => ../../adapters/webfetch/readability
 	naokiagents/service/adapters/websearch/tavily => ../../adapters/websearch/tavily
+	naokiagents/service/adapters/workers => ../../adapters/workers
 	naokiagents/service/core/application => ../../core/application
 	naokiagents/service/core/domain => ../../core/domain
 	naokiagents/service/core/ports => ../../core/ports

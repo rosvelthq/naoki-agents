@@ -21,7 +21,7 @@ func (r *Repository) GetEmailsByAccountIDs(ctx context.Context, accountIDs []str
 		`SELECT ia.id, au.email
 		 FROM idn_accounts ia
 		 JOIN auth.users au ON au.id = ia.rid
-		 WHERE ia.id IN (%s)`,
+		 WHERE ia.id IN (%s) AND COALESCE(au.email, '') <> ''`,
 		strings.Join(placeholders, ","),
 	)
 

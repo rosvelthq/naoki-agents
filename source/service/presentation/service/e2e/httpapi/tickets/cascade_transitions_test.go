@@ -48,18 +48,18 @@ func TestHTTPAPI_Tickets_CascadeUnblock_BlockerDone(t *testing.T) {
 	idB := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, fmt.Sprintf("blocker-%d", time.Now().UnixNano()), "blocker")
 	idA := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, fmt.Sprintf("blocked-%d", time.Now().UnixNano()), "blocked")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "TODO")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idA, "TODO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "TO_DO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idA, "TO_DO")
 
 	addRelation(t, srv.URL, sess.AccessToken, orgID, idA, idB, "BLOCKED_BY")
 
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, idA, "BLOCKED")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "DOING")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "REVIEWING")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "IN_PROGRESS")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "IN_REVIEW")
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "DONE")
 
-	if got := getTicketStatus(t, srv.URL, sess.AccessToken, orgID, idA); got != "TODO" {
+	if got := getTicketStatus(t, srv.URL, sess.AccessToken, orgID, idA); got != "TO_DO" {
 		t.Fatalf("dependent A after blocker DONE: status = %q, want TODO", got)
 	}
 	if got := getTicketStatus(t, srv.URL, sess.AccessToken, orgID, idB); got != "DONE" {
@@ -79,8 +79,8 @@ func TestHTTPAPI_Tickets_CascadeDownstreamBlock_DependentFollows(t *testing.T) {
 	idX := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, fmt.Sprintf("blocker-x-%d", time.Now().UnixNano()), "x")
 	idY := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, fmt.Sprintf("dep-y-%d", time.Now().UnixNano()), "y")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idX, "TODO")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idY, "TODO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idX, "TO_DO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idY, "TO_DO")
 
 	addRelation(t, srv.URL, sess.AccessToken, orgID, idY, idX, "BLOCKED_BY")
 
@@ -110,18 +110,18 @@ func TestHTTPAPI_Tickets_CascadeParentDone_LastChildCompletesParent(t *testing.T
 	addRelation(t, srv.URL, sess.AccessToken, orgID, idC1, idP, "CHILD_OF")
 	addRelation(t, srv.URL, sess.AccessToken, orgID, idC2, idP, "CHILD_OF")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idP, "TODO")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idP, "DOING")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idP, "REVIEWING")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idP, "TO_DO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idP, "IN_PROGRESS")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idP, "IN_REVIEW")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "TODO")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "DOING")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "REVIEWING")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "TO_DO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "IN_PROGRESS")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "IN_REVIEW")
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC1, "DONE")
 
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "TODO")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "DOING")
-	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "REVIEWING")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "TO_DO")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "IN_PROGRESS")
+	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "IN_REVIEW")
 
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, idC2, "DONE")
 

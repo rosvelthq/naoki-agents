@@ -1,28 +1,34 @@
 package ticket
 
-import "fmt"
+import (
+	"fmt"
+
+	"naokiagents/service/core/domain/utilities/maps"
+)
 
 // Status represents the lifecycle state of a ticket.
 type Status string
 
 const (
-	StatusBacklog   Status = "BACKLOG"
-	StatusTodo      Status = "TODO"
-	StatusDoing     Status = "DOING"
-	StatusReviewing Status = "REVIEWING"
-	StatusBlocked   Status = "BLOCKED"
-	StatusDone      Status = "DONE"
-	StatusCancelled Status = "CANCELLED"
+	StatusBacklog    Status = "BACKLOG"
+	StatusToDo       Status = "TO_DO"
+	StatusInProgress Status = "IN_PROGRESS"
+	StatusInReview   Status = "IN_REVIEW"
+	StatusBlocked    Status = "BLOCKED"
+	StatusDone       Status = "DONE"
+	StatusDelivered  Status = "DELIVERED"
+	StatusCancelled  Status = "CANCELLED"
 )
 
 var validTransitions = map[Status][]Status{
-	StatusBacklog:   {StatusTodo, StatusCancelled},
-	StatusTodo:      {StatusDoing, StatusBlocked, StatusCancelled},
-	StatusDoing:     {StatusReviewing, StatusBlocked, StatusCancelled, StatusTodo},
-	StatusReviewing: {StatusDoing, StatusDone, StatusBlocked, StatusCancelled},
-	StatusBlocked:   {StatusTodo},
-	StatusDone:      {},
-	StatusCancelled: {StatusTodo},
+	StatusBacklog:    {StatusToDo, StatusCancelled},
+	StatusToDo:       {StatusInProgress, StatusBlocked, StatusCancelled},
+	StatusInProgress: {StatusInReview, StatusBlocked, StatusCancelled, StatusToDo},
+	StatusInReview:   {StatusInProgress, StatusDone, StatusBlocked, StatusCancelled},
+	StatusBlocked:    {StatusToDo},
+	StatusDone:       {StatusDelivered},
+	StatusDelivered:  {},
+	StatusCancelled:  {StatusToDo},
 }
 
 func (s Status) String() string {
@@ -30,14 +36,15 @@ func (s Status) String() string {
 }
 
 // IsProcessable returns true for statuses where the ticket can be picked up
-// for processing (backlog and todo).
+// for processing (backlog and to_do).
 func (s Status) IsProcessable() bool {
-	return s == StatusBacklog || s == StatusTodo
+	return s == StatusBacklog || s == StatusToDo
 }
 
-// IsFinal returns true for terminal statuses (done, cancelled).
+// IsFinal returns true for terminal statuses (delivered, cancelled).
+// DONE is not final: tickets can move from DONE to DELIVERED.
 func (s Status) IsFinal() bool {
-	return s == StatusDone || s == StatusCancelled
+	return s == StatusDelivered || s == StatusCancelled
 }
 
 // IsBlocked returns true when the ticket is in blocked state.
@@ -47,16 +54,7 @@ func (s Status) IsBlocked() bool {
 
 // CanTransitionTo checks whether transitioning from s to next is allowed.
 func (s Status) CanTransitionTo(next Status) bool {
-	targets, ok := validTransitions[s]
-	if !ok {
-		return false
-	}
-	for _, t := range targets {
-		if t == next {
-			return true
-		}
-	}
-	return false
+	return maps.KeyHasItem(validTransitions, s, next)
 }
 
 // ValidateTransition returns nil if the transition is allowed or a no-op

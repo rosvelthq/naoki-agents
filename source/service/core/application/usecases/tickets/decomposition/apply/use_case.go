@@ -134,7 +134,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if err != nil {
 			return resp, fmt.Errorf("construct child %d: %w", i, err)
 		}
-		child.Status = ticket.StatusTodo
+		child.Status = ticket.StatusToDo
 		child.Priority = parent.Priority
 		if parent.AssignedAgentID != nil {
 			agent := *parent.AssignedAgentID

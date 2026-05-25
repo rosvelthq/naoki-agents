@@ -1,6 +1,9 @@
 // Package ticketevent is the append-only structured event log of a
 // ticket. Each row is one outcome of a worker run (or a manual move),
 // with `Payload` being a JSON document whose shape is dictated by `Kind`.
+//
+// `Kind` is an open set validated in Go (no SQL CHECK), mirroring how
+// orc_jobs.kind is handled.
 package ticketevent
 
 import (
@@ -15,7 +18,14 @@ const (
 	KindExecuted      Kind = "EXECUTED"
 	KindDecomposed    Kind = "DECOMPOSED"
 	KindPreviewBooted Kind = "PREVIEW_BOOTED"
-	KindStatusUpdated Kind = "STATUS_UPDATED"
+
+	// KindMoved replaces KindStatusUpdated. Emitted on every (status,
+	// substatus, agentic) move. Payload carries from/to/actor/reason.
+	KindMoved Kind = "MOVED"
+
+	// KindOutboundPing is emitted by the outbound service after a
+	// successful Notify call. Payload carries step/template/attempt.
+	KindOutboundPing Kind = "OUTBOUND_PING"
 )
 
 type Status string

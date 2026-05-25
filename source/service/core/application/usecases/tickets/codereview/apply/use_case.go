@@ -133,7 +133,7 @@ func verdictToStatus(v codereview.Verdict) ticket.Status {
 	case codereview.VerdictApprove:
 		return ticket.StatusDone
 	case codereview.VerdictReject:
-		return ticket.StatusDoing
+		return ticket.StatusInProgress
 	default:
 		return ""
 	}

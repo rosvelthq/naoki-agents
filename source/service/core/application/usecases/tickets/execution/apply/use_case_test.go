@@ -103,6 +103,13 @@ func (f *fakeExecutions) Append(_ context.Context, e ticketevent.Event) (string,
 	return p.Attempt.ID, nil
 }
 
+func (f *fakeExecutions) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
+	return nil, nil
+}
+func (f *fakeExecutions) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
+	return 0, nil
+}
+
 func seed(status ticket.Status) (*fakeTickets, *fakeExecutions, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
 	fe := &fakeExecutions{}
@@ -146,7 +153,7 @@ func cmd(att ticketexecution.Attempt) Command {
 }
 
 func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {
-	ft, fe, uc := seed(ticket.StatusTodo)
+	ft, fe, uc := seed(ticket.StatusToDo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	resp, err := uc.Execute(context.Background(), cmd(att))
 	if err != nil {
@@ -155,7 +162,7 @@ func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {
 	if len(fe.updates) != 1 || fe.updates[0].ID != "att-1" {
 		t.Fatalf("execution row not updated: %+v", fe.updates)
 	}
-	if ft.t.Status != ticket.StatusReviewing {
+	if ft.t.Status != ticket.StatusInReview {
 		t.Errorf("ticket status = %s, want Reviewing", ft.t.Status)
 	}
 	if resp.AttemptID != "att-1" {
@@ -164,18 +171,18 @@ func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {
 }
 
 func TestExecute_Succeeded_FromDoing_DirectTransition(t *testing.T) {
-	ft, _, uc := seed(ticket.StatusDoing)
+	ft, _, uc := seed(ticket.StatusInProgress)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	if ft.t.Status != ticket.StatusReviewing {
+	if ft.t.Status != ticket.StatusInReview {
 		t.Errorf("status = %s, want Reviewing", ft.t.Status)
 	}
 }
 
 func TestExecute_GaveUp_BlocksTicket(t *testing.T) {
-	ft, _, uc := seed(ticket.StatusTodo)
+	ft, _, uc := seed(ticket.StatusToDo)
 	att := attempt(ticketexecution.StatusGaveUp, ticketexecution.StoppedReasonGaveUp)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
@@ -186,29 +193,29 @@ func TestExecute_GaveUp_BlocksTicket(t *testing.T) {
 }
 
 func TestExecute_Failed_ReturnsTodo(t *testing.T) {
-	ft, _, uc := seed(ticket.StatusDoing)
+	ft, _, uc := seed(ticket.StatusInProgress)
 	att := attempt(ticketexecution.StatusFailed, ticketexecution.StoppedReasonProviderError)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	if ft.t.Status != ticket.StatusTodo {
+	if ft.t.Status != ticket.StatusToDo {
 		t.Errorf("status = %s, want Todo", ft.t.Status)
 	}
 }
 
 func TestExecute_Aborted_ReturnsTodo(t *testing.T) {
-	ft, _, uc := seed(ticket.StatusDoing)
+	ft, _, uc := seed(ticket.StatusInProgress)
 	att := attempt(ticketexecution.StatusAborted, ticketexecution.StoppedReasonCancelled)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	if ft.t.Status != ticket.StatusTodo {
+	if ft.t.Status != ticket.StatusToDo {
 		t.Errorf("status = %s, want Todo", ft.t.Status)
 	}
 }
 
 func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
-	ft, fe, uc := seed(ticket.StatusTodo)
+	ft, fe, uc := seed(ticket.StatusToDo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
@@ -217,7 +224,7 @@ func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatalf("replay: %v", err)
 	}
-	if ft.t.Status != ticket.StatusReviewing {
+	if ft.t.Status != ticket.StatusInReview {
 		t.Errorf("status drifted on replay: %s", ft.t.Status)
 	}
 	if len(ft.updates) != 1 {
@@ -229,7 +236,7 @@ func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
 }
 
 func TestExecute_RejectsNonTerminalStatus(t *testing.T) {
-	_, _, uc := seed(ticket.StatusTodo)
+	_, _, uc := seed(ticket.StatusToDo)
 	att := attempt(ticketexecution.StatusRunning, "")
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
 		t.Fatal("expected error on non-terminal status")
@@ -237,7 +244,7 @@ func TestExecute_RejectsNonTerminalStatus(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingIDs(t *testing.T) {
-	_, _, uc := seed(ticket.StatusTodo)
+	_, _, uc := seed(ticket.StatusToDo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	att.TicketID = ""
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
@@ -246,10 +253,11 @@ func TestExecute_RejectsMissingIDs(t *testing.T) {
 }
 
 func TestExecute_GetTicketError_Propagates(t *testing.T) {
-	ft, _, uc := seed(ticket.StatusTodo)
+	ft, _, uc := seed(ticket.StatusToDo)
 	ft.getErr = errors.New("db down")
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
 		t.Fatal("expected propagated get error")
 	}
 }
+

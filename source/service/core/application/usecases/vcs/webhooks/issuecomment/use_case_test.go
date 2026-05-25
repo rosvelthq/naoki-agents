@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
+	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
 	"naokiagents/service/core/domain/vcs"
 )
 

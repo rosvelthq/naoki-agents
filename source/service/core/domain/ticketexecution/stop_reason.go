@@ -50,6 +50,18 @@ const (
 	// StoppedReasonCancelled — the run was cancelled (user-initiated
 	// or system shutdown).
 	StoppedReasonCancelled StoppedReason = "CANCELLED"
+
+	// StoppedReasonNeedsClarification — the agent needs clarification from
+	// a human before it can continue. Pairs with StatusGaveUp.
+	StoppedReasonNeedsClarification StoppedReason = "needs_clarification"
+
+	// StoppedReasonBlockedExternal — the agent is blocked by an external
+	// dependency requiring human action. Pairs with StatusGaveUp.
+	StoppedReasonBlockedExternal StoppedReason = "blocked_external"
+
+	// StoppedReasonCriticalProblem — the agent detected a critical problem
+	// requiring immediate human attention. Pairs with StatusGaveUp.
+	StoppedReasonCriticalProblem StoppedReason = "critical_problem"
 )
 
 // IsValid reports whether r is a recognised stop reason.
@@ -60,7 +72,8 @@ func (r StoppedReason) IsValid() bool {
 		StoppedReasonStalled,
 		StoppedReasonToolError, StoppedReasonProviderError,
 		StoppedReasonSetupFailed, StoppedReasonNoRepoImage,
-		StoppedReasonCancelled:
+		StoppedReasonCancelled,
+		StoppedReasonNeedsClarification, StoppedReasonBlockedExternal, StoppedReasonCriticalProblem:
 		return true
 	}
 	return false

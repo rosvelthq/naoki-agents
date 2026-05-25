@@ -11,7 +11,7 @@
 //   - EVALUATION (ticket) — one per ticket that satisfies the workable rule
 //     used by source/service/core/application/usecases/jobs/enqueue:
 //
-//     ticket.status = 'TODO'
+//     ticket.status = 'TO_DO'
 //     AND ticket.assigned_agent_id = FullstackAgentID
 //     AND tracker → first project of the org has ≥ 1 vcs_repository_links
 //     AND no QUEUED / RUNNING EVALUATION job already exists for the ticket.
@@ -225,7 +225,7 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 		SELECT t.id::text, tt.project_id::text
 		FROM tkt_tickets t
 		JOIN tkt_trackers tt ON tt.id = t.ticket_tracker_id
-		WHERE t.status = 'TODO'
+		WHERE t.status = 'TO_DO'
 		  AND t.assigned_agent_id = $1::uuid
 		  AND EXISTS (
 		      SELECT 1 FROM vcs_links vrl

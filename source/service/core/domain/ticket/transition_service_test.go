@@ -81,7 +81,7 @@ func (r *stubRepo) ListBlockedBy(_ context.Context, ticketID string) ([]ticket.R
 func TestTransitionService_CascadeUnblock_Single(t *testing.T) {
 	repo := newStubRepo()
 	// A blocks B. A transitions to DONE → B should unblock to TODO.
-	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "B", ToTicketID: "A", Type: ticket.RelationBlockedBy},
@@ -94,19 +94,19 @@ func TestTransitionService_CascadeUnblock_Single(t *testing.T) {
 	}
 
 	b := repo.tickets["B"]
-	if b.Status != ticket.StatusTodo {
+	if b.Status != ticket.StatusToDo {
 		t.Errorf("B.Status = %q, want TODO", b.Status)
 	}
 
 	// Should have 2 StatusChanged: A→DONE, B→TODO.
-	if len(result.StatusChanged) != 2 {
-		t.Fatalf("StatusChanged len = %d, want 2", len(result.StatusChanged))
+	if len(result.Moves) != 2 {
+		t.Fatalf("StatusChanged len = %d, want 2", len(result.Moves))
 	}
-	if result.StatusChanged[0].TicketID != "A" || result.StatusChanged[0].NewStatus != ticket.StatusDone {
-		t.Errorf("StatusChanged[0] = %+v, want A→DONE", result.StatusChanged[0])
+	if result.Moves[0].TicketID != "A" || result.Moves[0].To.Status != ticket.StatusDone {
+		t.Errorf("StatusChanged[0] = %+v, want A→DONE", result.Moves[0])
 	}
-	if result.StatusChanged[1].TicketID != "B" || result.StatusChanged[1].NewStatus != ticket.StatusTodo {
-		t.Errorf("StatusChanged[1] = %+v, want B→TODO", result.StatusChanged[1])
+	if result.Moves[1].TicketID != "B" || result.Moves[1].To.Status != ticket.StatusToDo {
+		t.Errorf("StatusChanged[1] = %+v, want B→TODO", result.Moves[1])
 	}
 
 	if len(result.UnblockedEvents) != 1 {
@@ -120,9 +120,9 @@ func TestTransitionService_CascadeUnblock_Single(t *testing.T) {
 func TestTransitionService_CascadeUnblock_StillBlocked(t *testing.T) {
 	repo := newStubRepo()
 	// A and C both block B. A → DONE, but C is still DOING → B stays BLOCKED.
-	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
-	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusDoing})
+	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusInProgress})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "B", ToTicketID: "A", Type: ticket.RelationBlockedBy},
 		{ID: "r-2", FromTicketID: "B", ToTicketID: "C", Type: ticket.RelationBlockedBy},
@@ -138,15 +138,15 @@ func TestTransitionService_CascadeUnblock_StillBlocked(t *testing.T) {
 	if b.Status != ticket.StatusBlocked {
 		t.Errorf("B.Status = %q, want BLOCKED", b.Status)
 	}
-	if len(result.StatusChanged) != 1 {
-		t.Errorf("StatusChanged len = %d, want 1 (only A)", len(result.StatusChanged))
+	if len(result.Moves) != 1 {
+		t.Errorf("StatusChanged len = %d, want 1 (only A)", len(result.Moves))
 	}
 }
 
 func TestTransitionService_CascadeUnblock_MultiLevel(t *testing.T) {
 	repo := newStubRepo()
 	// A blocks B, B blocks C. A → DONE → B unblocks. C stays BLOCKED (B not DONE).
-	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
 	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusBlocked})
 	repo.relations = []ticket.Relation{
@@ -161,7 +161,7 @@ func TestTransitionService_CascadeUnblock_MultiLevel(t *testing.T) {
 	}
 
 	b := repo.tickets["B"]
-	if b.Status != ticket.StatusTodo {
+	if b.Status != ticket.StatusToDo {
 		t.Errorf("B.Status = %q, want TODO", b.Status)
 	}
 	c := repo.tickets["C"]
@@ -175,8 +175,8 @@ func TestTransitionService_CascadeUnblock_MultiLevel(t *testing.T) {
 func TestTransitionService_DownstreamBlock_SingleDependent(t *testing.T) {
 	repo := newStubRepo()
 	// X blocks Y (Y BLOCKED_BY X). X → BLOCKED → Y → BLOCKED.
-	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusTodo})
-	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusTodo})
+	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
 	}
@@ -190,16 +190,16 @@ func TestTransitionService_DownstreamBlock_SingleDependent(t *testing.T) {
 	if repo.tickets["Y"].Status != ticket.StatusBlocked {
 		t.Errorf("Y.Status = %q, want BLOCKED", repo.tickets["Y"].Status)
 	}
-	if len(result.StatusChanged) != 2 {
-		t.Fatalf("StatusChanged len = %d, want 2 (X+Y)", len(result.StatusChanged))
+	if len(result.Moves) != 2 {
+		t.Fatalf("StatusChanged len = %d, want 2 (X+Y)", len(result.Moves))
 	}
 }
 
 func TestTransitionService_DownstreamBlock_SkipsWhenOtherBlockerNotDone(t *testing.T) {
 	repo := newStubRepo()
-	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusTodo})
-	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusTodo})
-	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusDoing})
+	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusInProgress})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
 		{ID: "r-2", FromTicketID: "Y", ToTicketID: "Z", Type: ticket.RelationBlockedBy},
@@ -211,15 +211,15 @@ func TestTransitionService_DownstreamBlock_SkipsWhenOtherBlockerNotDone(t *testi
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if repo.tickets["Y"].Status != ticket.StatusTodo {
+	if repo.tickets["Y"].Status != ticket.StatusToDo {
 		t.Errorf("Y.Status = %q, want TODO (Z still not DONE)", repo.tickets["Y"].Status)
 	}
 }
 
 func TestTransitionService_DownstreamBlock_WhenOtherBlockersDone(t *testing.T) {
 	repo := newStubRepo()
-	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusTodo})
-	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusTodo})
+	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusDone})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
@@ -239,9 +239,9 @@ func TestTransitionService_DownstreamBlock_WhenOtherBlockersDone(t *testing.T) {
 
 func TestTransitionService_DownstreamBlock_Chain(t *testing.T) {
 	repo := newStubRepo()
-	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusTodo})
-	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusTodo})
-	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusTodo})
+	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusToDo})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
 		{ID: "r-2", FromTicketID: "Z", ToTicketID: "Y", Type: ticket.RelationBlockedBy},
@@ -266,9 +266,9 @@ func TestTransitionService_DownstreamBlock_Chain(t *testing.T) {
 func TestTransitionService_ParentDone_LastChild(t *testing.T) {
 	repo := newStubRepo()
 	// Parent P with children C1 (DONE) and C2 (REVIEWING). C2 → DONE → P should become DONE.
-	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "C1", Status: ticket.StatusDone})
-	repo.addTicket(ticket.Ticket{ID: "C2", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "C2", Status: ticket.StatusInReview})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "C1", ToTicketID: "P", Type: ticket.RelationChildOf},
 		{ID: "r-2", FromTicketID: "C2", ToTicketID: "P", Type: ticket.RelationChildOf},
@@ -285,17 +285,17 @@ func TestTransitionService_ParentDone_LastChild(t *testing.T) {
 		t.Errorf("P.Status = %q, want DONE", p.Status)
 	}
 	// C2→DONE + P→DONE
-	if len(result.StatusChanged) != 2 {
-		t.Fatalf("StatusChanged len = %d, want 2", len(result.StatusChanged))
+	if len(result.Moves) != 2 {
+		t.Fatalf("StatusChanged len = %d, want 2", len(result.Moves))
 	}
 }
 
 func TestTransitionService_ParentDone_NotLast(t *testing.T) {
 	repo := newStubRepo()
 	// Parent P with children C1 (DOING) and C2 (REVIEWING). C2 → DONE → P stays.
-	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusReviewing})
-	repo.addTicket(ticket.Ticket{ID: "C1", Status: ticket.StatusDoing})
-	repo.addTicket(ticket.Ticket{ID: "C2", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusInReview})
+	repo.addTicket(ticket.Ticket{ID: "C1", Status: ticket.StatusInProgress})
+	repo.addTicket(ticket.Ticket{ID: "C2", Status: ticket.StatusInReview})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "C1", ToTicketID: "P", Type: ticket.RelationChildOf},
 		{ID: "r-2", FromTicketID: "C2", ToTicketID: "P", Type: ticket.RelationChildOf},
@@ -308,20 +308,20 @@ func TestTransitionService_ParentDone_NotLast(t *testing.T) {
 	}
 
 	p := repo.tickets["P"]
-	if p.Status != ticket.StatusReviewing {
+	if p.Status != ticket.StatusInReview {
 		t.Errorf("P.Status = %q, want DOING", p.Status)
 	}
-	if len(result.StatusChanged) != 1 {
-		t.Errorf("StatusChanged len = %d, want 1 (only C2)", len(result.StatusChanged))
+	if len(result.Moves) != 1 {
+		t.Errorf("StatusChanged len = %d, want 1 (only C2)", len(result.Moves))
 	}
 }
 
 func TestTransitionService_ParentDone_Recursive(t *testing.T) {
 	repo := newStubRepo()
 	// G → P (only child) → C (only child). C → DONE → P → DONE → G → DONE.
-	repo.addTicket(ticket.Ticket{ID: "G", Status: ticket.StatusReviewing})
-	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusReviewing})
-	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "G", Status: ticket.StatusInReview})
+	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusInReview})
+	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusInReview})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "C", ToTicketID: "P", Type: ticket.RelationChildOf},
 		{ID: "r-2", FromTicketID: "P", ToTicketID: "G", Type: ticket.RelationChildOf},
@@ -340,8 +340,8 @@ func TestTransitionService_ParentDone_Recursive(t *testing.T) {
 		t.Errorf("G.Status = %q, want DONE", repo.tickets["G"].Status)
 	}
 	// C→DONE, P→DONE, G→DONE
-	if len(result.StatusChanged) != 3 {
-		t.Errorf("StatusChanged len = %d, want 3", len(result.StatusChanged))
+	if len(result.Moves) != 3 {
+		t.Errorf("StatusChanged len = %d, want 3", len(result.Moves))
 	}
 }
 
@@ -349,15 +349,15 @@ func TestTransitionService_ParentDone_Recursive(t *testing.T) {
 
 func TestTransitionService_NoCascades(t *testing.T) {
 	repo := newStubRepo()
-	repo.addTicket(ticket.Ticket{ID: "t-1", Status: ticket.StatusReviewing})
+	repo.addTicket(ticket.Ticket{ID: "t-1", Status: ticket.StatusInReview})
 
 	svc := ticket.NewTransitionService(repo)
 	result, err := svc.TransitionWithCascade(context.Background(), "t-1", ticket.StatusDone)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(result.StatusChanged) != 1 {
-		t.Errorf("StatusChanged len = %d, want 1", len(result.StatusChanged))
+	if len(result.Moves) != 1 {
+		t.Errorf("StatusChanged len = %d, want 1", len(result.Moves))
 	}
 	if len(result.BlockedEvents) != 0 {
 		t.Errorf("BlockedEvents len = %d, want 0", len(result.BlockedEvents))
@@ -377,9 +377,9 @@ func TestTransitionService_DepthLimit(t *testing.T) {
 	ids := make([]string, depth+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("t-%d", i)
-		status := ticket.StatusReviewing
+		status := ticket.StatusInReview
 		if i == 0 {
-			status = ticket.StatusReviewing // leaf, will transition to DONE
+			status = ticket.StatusInReview // leaf, will transition to DONE
 		}
 		repo.addTicket(ticket.Ticket{ID: ids[i], Status: status})
 	}
@@ -406,7 +406,7 @@ func TestTransitionService_DepthLimit(t *testing.T) {
 	}
 	// Tickets beyond depth 10 should remain REVIEWING.
 	for i := 11; i <= depth; i++ {
-		if repo.tickets[ids[i]].Status != ticket.StatusReviewing {
+		if repo.tickets[ids[i]].Status != ticket.StatusInReview {
 			t.Errorf("%s.Status = %q, want REVIEWING (beyond depth limit)", ids[i], repo.tickets[ids[i]].Status)
 		}
 	}

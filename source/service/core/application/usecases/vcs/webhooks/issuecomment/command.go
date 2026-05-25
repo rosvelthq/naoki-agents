@@ -14,6 +14,10 @@ type Command struct {
 	InstallationID string
 	RepoFullName   string
 	IssueNumber    int
+	// IsPullRequest is true when the comment was made on a pull request
+	// (not a plain issue). When true, IssueNumber is the PR number and
+	// the use case will fetch the PR's head branch to resolve the ticket.
+	IsPullRequest  bool
 	CommentID      int64
 	CommentBody    string
 	CommenterLogin string

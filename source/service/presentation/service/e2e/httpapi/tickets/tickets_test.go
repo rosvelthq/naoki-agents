@@ -148,14 +148,14 @@ func TestHTTPAPI_Tickets_L1_CRUDListTransitionDelete(t *testing.T) {
 		t.Fatalf("GET after patch: status=%d %+v", resGet2.StatusCode, got2)
 	}
 
-	transBody := `{"status":"TODO"}`
+	transBody := `{"status":"TO_DO"}`
 	resTrans := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/transition", strings.NewReader(transBody), sess.AccessToken, orgID)
 	bodyTrans := httpclient.ReadBody(t, resTrans)
 	if resTrans.StatusCode != http.StatusOK {
 		t.Fatalf("POST transition status = %d, body = %s", resTrans.StatusCode, bodyTrans)
 	}
 	trans := httpclient.DecodeJSON[ticketSummaryDTO](t, bodyTrans)
-	if trans.Status != "TODO" {
+	if trans.Status != "TO_DO" {
 		t.Fatalf("transition response status = %q, want TODO", trans.Status)
 	}
 
@@ -321,7 +321,7 @@ func TestHTTPAPI_Tickets_L4_TransitionInvalidStatus(t *testing.T) {
 	ticketID := httpclient.DecodeJSON[ticketSummaryDTO](t, httpclient.ReadBody(t, resC)).ID
 
 	// BACKLOG cannot transition directly to DOING.
-	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/transition", strings.NewReader(`{"status":"DOING"}`), sess.AccessToken, orgID)
+	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/transition", strings.NewReader(`{"status":"IN_PROGRESS"}`), sess.AccessToken, orgID)
 	if res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid transition: status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
 	}

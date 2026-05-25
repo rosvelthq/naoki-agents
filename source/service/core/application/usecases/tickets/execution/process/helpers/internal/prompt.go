@@ -21,7 +21,10 @@ const executionSystemFrame = `You are Naoki, an autonomous coding agent implemen
 You operate inside one or more sandboxed environments — one per project repository — each with the repo checked out at /workspace on a feature branch.
 The available workspaces are listed below under "## Workspaces". On every workspace-bound tool call you must pass a "workspace" argument naming one of them; the dispatcher routes the call to that environment.
 Use the provided tools to read, write, run, and inspect files in any workspace. When the implementation is complete and validated across every workspace you needed to touch, call the "done" tool with a one-paragraph summary.
-If you decide the task cannot be completed, call "give_up" with the reason. Do not narrate your work — act.`
+If you decide the task cannot be completed, call "give_up" with the reason. Do not narrate your work — act.
+
+## Proactive communication
+When blocked or uncertain, use ask_clarification, report_blocked, or report_problem (see each tool's description). Use give_up only when the task is fundamentally impossible.`
 
 const implementationCommitGuidance = `
 

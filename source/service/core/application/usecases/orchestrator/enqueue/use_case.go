@@ -109,7 +109,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 // isWorkable applies the plan-02 rule: ticket is in TODO AND assigned to
 // the Naoki agent.
 func (u *UseCase) isWorkable(t *ticket.Ticket) bool {
-	if t.Status != ticket.StatusTodo {
+	if t.Status != ticket.StatusToDo {
 		return false
 	}
 	if t.AssignedAgentID == nil || *t.AssignedAgentID != u.cfg.NaokiAgentID {

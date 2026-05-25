@@ -67,6 +67,26 @@ type Relation struct {
 	Type    string
 }
 
+// ExtraMember is a collaborator account joined to existing workbench orgs
+// (and their projects) after the owner Tenant rows are applied.
+type ExtraMember struct {
+	Email    string
+	OrgRoles []ExtraOrgRole
+}
+
+// ExtraOrgRole is org membership plus project roles under that org.
+type ExtraOrgRole struct {
+	OrgName  string
+	Projects []ExtraProjectRole
+}
+
+// ExtraProjectRole assigns a prj_roles.name (admin | member | viewer) on a
+// project. Project names are globally unique in the workbench fixtures.
+type ExtraProjectRole struct {
+	ProjectName string
+	Role        string
+}
+
 // Directive is a project directive (used by IP-193 to test precedent
 // lookup). ApplyRulesJSON is raw JSON — empty defaults to "{}".
 type Directive struct {

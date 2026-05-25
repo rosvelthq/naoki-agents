@@ -4,22 +4,24 @@
  */
 const TICKET_STATUSES = [
   "BACKLOG",
-  "TODO",
-  "DOING",
-  "REVIEWING",
+  "TO_DO",
+  "IN_PROGRESS",
+  "IN_REVIEW",
   "BLOCKED",
   "DONE",
+  "DELIVERED",
   "CANCELLED",
 ] as const;
 
 const VALID_NEXT: Record<string, readonly string[]> = {
-  BACKLOG: ["TODO", "CANCELLED"],
-  TODO: ["DOING", "BLOCKED", "CANCELLED"],
-  DOING: ["REVIEWING", "BLOCKED", "CANCELLED", "TODO"],
-  REVIEWING: ["DOING", "DONE", "BLOCKED", "CANCELLED"],
-  BLOCKED: ["TODO"],
-  DONE: [],
-  CANCELLED: ["TODO"],
+  BACKLOG: ["TO_DO", "CANCELLED"],
+  TO_DO: ["IN_PROGRESS", "BLOCKED", "CANCELLED"],
+  IN_PROGRESS: ["IN_REVIEW", "BLOCKED", "CANCELLED", "TO_DO"],
+  IN_REVIEW: ["IN_PROGRESS", "DONE", "BLOCKED", "CANCELLED"],
+  BLOCKED: ["TO_DO"],
+  DONE: ["DELIVERED"],
+  DELIVERED: [],
+  CANCELLED: ["TO_DO"],
 };
 
 /** Normalize status strings from the API for display and select values. */

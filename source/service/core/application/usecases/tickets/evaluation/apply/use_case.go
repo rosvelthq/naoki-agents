@@ -22,6 +22,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
@@ -119,8 +120,18 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 	t.Confidence = &confidence
 
 	if verdict == ticket.VerdictAmbiguous || verdict == ticket.VerdictComplex {
-		if _, err := t.TransitionTo(ticket.StatusBlocked); err != nil {
-			return "", "", fmt.Errorf("ticket %s: transition to Blocked: %w", e.TicketID, err)
+		ag := ticket.AgenticAmbiguous
+		if verdict == ticket.VerdictComplex {
+			ag = ticket.AgenticComplex
+		}
+		if _, err := t.Move(ticket.Move{
+			Status:    ticket.StatusBlocked,
+			Substatus: string(ticket.StatusBlocked),
+			Agentic:   &ag,
+			Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "evaluation"},
+			Reason:    "evaluation verdict " + string(verdict),
+		}); err != nil {
+			return "", "", fmt.Errorf("ticket %s: move to blocked: %w", e.TicketID, err)
 		}
 	}
 
@@ -159,6 +170,12 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", fmt.Errorf("append evaluation event for %s: %w", e.TicketID, err)
 	}
 
+	if t.Status == ticket.StatusBlocked && u.queue != nil {
+		if err := enqueueOutboundCheck(ctx, u.queue, e.TicketID); err != nil {
+			return "", "", fmt.Errorf("enqueue outbound check: %w", err)
+		}
+	}
+
 	switch verdict {
 	case ticket.VerdictComplex:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)
@@ -169,6 +186,21 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", err
 	}
 	return evalID, nextJobID, nil
+}
+
+func enqueueOutboundCheck(ctx context.Context, q output.JobQueue, ticketID string) error {
+	scope := outbound.Scope{Kind: outbound.ScopeTicket, Value: ticketID}
+	payload := job.MarshalOutboundCheckPayload(job.OutboundCheckPayload{Scope: scope})
+	idem := fmt.Sprintf("outbound:%s:%s", scope.Kind, scope.Value)
+	j, err := job.New(job.KindOutboundCheck, payload, idem)
+	if err != nil {
+		return fmt.Errorf("construct outbound check job: %w", err)
+	}
+	j.LockKey = idem
+	if _, err := q.Enqueue(ctx, *j); err != nil {
+		return fmt.Errorf("enqueue: %w", err)
+	}
+	return nil
 }
 
 // enqueueFollowUp writes a minimal-payload job referencing the evaluation

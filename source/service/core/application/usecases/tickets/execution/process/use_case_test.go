@@ -233,6 +233,9 @@ func (*bfProvider) TarballAt(_ context.Context, _, _, _ string) (io.ReadCloser, 
 func (*bfProvider) CreateRepository(_ context.Context, _ string, _ vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
 }
+func (*bfProvider) GetPR(_ context.Context, _, _ string, _ int) (*vcs.PullRequest, error) {
+	panic("unused")
+}
 
 // --- helpers ---
 

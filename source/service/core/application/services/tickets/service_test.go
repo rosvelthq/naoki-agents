@@ -33,16 +33,16 @@ func TestTransition_HappyPath(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusTodo)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resp.Status != "TODO" {
-		t.Errorf("Status = %q, want %q", resp.Status, "TODO")
+	if resp.Status != "TO_DO" {
+		t.Errorf("Status = %q, want %q", resp.Status, "TO_DO")
 	}
-	if current.Status != ticket.StatusTodo {
-		t.Errorf("persisted Status = %q, want %q", current.Status, ticket.StatusTodo)
+	if current.Status != ticket.StatusToDo {
+		t.Errorf("persisted Status = %q, want %q", current.Status, ticket.StatusToDo)
 	}
 }
 
@@ -58,7 +58,7 @@ func TestTransition_ToBlocked(t *testing.T) {
 			return &ticket.Ticket{
 				ID:              "t-1",
 				TicketTrackerID: "tracker-1",
-				Status:          ticket.StatusDoing,
+				Status:          ticket.StatusInProgress,
 			}, nil
 		},
 		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
@@ -71,7 +71,7 @@ func TestTransition_ToBlocked(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
 	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusBlocked)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -115,8 +115,8 @@ func TestTransition_FromBlocked(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusTodo)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -145,14 +145,14 @@ func TestTransition_NoBlockingEvents(t *testing.T) {
 			return &ticket.Ticket{
 				ID:              "t-1",
 				TicketTrackerID: "tracker-1",
-				Status:          ticket.StatusTodo,
+				Status:          ticket.StatusToDo,
 			}, nil
 		},
 		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusDoing)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusInProgress)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,8 +180,8 @@ func TestTransition_InvalidTransition(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil)
-	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusDoing)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusInProgress)
 	if err == nil {
 		t.Fatal("expected error for invalid transition, got nil")
 	}
@@ -199,8 +199,8 @@ func TestTransition_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil)
-	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusTodo)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

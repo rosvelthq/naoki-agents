@@ -265,6 +265,9 @@ func (*fakeProvider) TarballAt(context.Context, string, string, string) (io.Read
 func (*fakeProvider) CreateRepository(context.Context, string, vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
 }
+func (*fakeProvider) GetPR(_ context.Context, _, _ string, _ int) (*vcs.PullRequest, error) {
+	panic("unused")
+}
 
 type llmStub struct {
 	mu       sync.Mutex
@@ -459,7 +462,7 @@ func newFixture(t *testing.T) fixture {
 	loop := &loopStub{}
 
 	tk := &fakeTickets{t: &ticket.Ticket{
-		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusTodo,
+		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusToDo,
 		Name:        "Add todos",
 		Description: "Build a CRUD app for todos.",
 	}}

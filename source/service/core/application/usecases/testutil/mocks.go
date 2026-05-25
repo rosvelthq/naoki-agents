@@ -68,8 +68,8 @@ func (m *MockTxManager) Begin(ctx context.Context) (context.Context, output.Tx, 
 }
 
 type MockAccountRepository struct {
-	CreateFn              func(ctx context.Context, account auth.Account) error
-	ExistsFn              func(ctx context.Context, id string) (bool, error)
+	CreateFn                func(ctx context.Context, account auth.Account) error
+	ExistsFn                func(ctx context.Context, id string) (bool, error)
 	GetEmailsByAccountIDsFn func(ctx context.Context, accountIDs []string) (map[string]string, error)
 }
 
@@ -477,6 +477,7 @@ type MockVCSProvider struct {
 	CreateBranchFn         func(ctx context.Context, owner, repo, branchName, fromSHA string) error
 	DeleteBranchFn         func(ctx context.Context, owner, repo, branchName string) error
 	GetLatestCommitFn      func(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error)
+	GetPRFn                func(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error)
 	CreatePRFn             func(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error)
 	UpdatePRFn             func(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error
 	MergePRFn              func(ctx context.Context, owner, repo string, prNumber int, method vcs.MergeMethod) error
@@ -511,6 +512,9 @@ func (m *MockVCSProvider) DeleteBranch(ctx context.Context, owner, repo, branchN
 }
 func (m *MockVCSProvider) GetLatestCommit(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error) {
 	return m.GetLatestCommitFn(ctx, owner, repo, branch)
+}
+func (m *MockVCSProvider) GetPR(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error) {
+	return m.GetPRFn(ctx, owner, repo, prNumber)
 }
 func (m *MockVCSProvider) CreatePR(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error) {
 	return m.CreatePRFn(ctx, owner, repo, input)

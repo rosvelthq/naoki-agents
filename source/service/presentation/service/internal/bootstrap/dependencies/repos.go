@@ -6,6 +6,7 @@ type Repos struct {
 	Account            output.AccountRepository
 	Organization       output.OrganizationRepository
 	OrgRole            output.OrgRoleRepository
+	OrgSubStatus       output.OrgSubStatusRepository
 	ProjectMember      output.ProjectMemberRepository
 	ProjectRole        output.ProjectRoleRepository
 	InviteToken        output.InviteTokenRepository

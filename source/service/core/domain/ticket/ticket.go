@@ -25,10 +25,15 @@ type Ticket struct {
 	ID              string
 	TicketTrackerID string
 	Status          Status
-	Substatus       string
-	Name            string
-	Description     string
-	Priority        int
+	// Substatus is either equal to Status.String() (builtin) or a label
+	// registered in org_sub_statuses for the ticket's organization.
+	Substatus string
+	// Agentic is the orthogonal "what is the agent doing" tag.
+	// nil means "no agent activity for this status".
+	Agentic     *Agentic
+	Name        string
+	Description string
+	Priority    int
 	// Confidence and Complexity are set by AI / internal jobs (not via user-facing create/update).
 	// They are returned in API responses for display.
 	Confidence       *int
@@ -65,14 +70,16 @@ func NewTicket(ticketTrackerID, name, description string) (*Ticket, error) {
 		Name:            name,
 		Description:     description,
 		Status:          StatusBacklog,
+		Substatus:       string(StatusBacklog),
 		Priority:        1,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}, nil
 }
 
-// TransitionTo validates and applies a status transition, returning the
-// domain event. Returns (nil, nil) if the status is unchanged.
+// TransitionTo is a legacy helper that applies a status-only transition
+// (substatus defaults to the new status string, agentic stays nil) under
+// a synthetic BOT actor. Prefer Move for new code.
 func (t *Ticket) TransitionTo(next Status) (*TicketStatusChanged, error) {
 	if err := t.Status.ValidateTransition(next); err != nil {
 		return nil, err
@@ -82,12 +89,55 @@ func (t *Ticket) TransitionTo(next Status) (*TicketStatusChanged, error) {
 	}
 	old := t.Status
 	t.Status = next
+	t.Substatus = string(next)
+	t.Agentic = nil
 	t.UpdatedAt = time.Now()
 	return &TicketStatusChanged{
 		TicketID:        t.ID,
 		TicketTrackerID: t.TicketTrackerID,
 		OldStatus:       old,
 		NewStatus:       next,
+		OccurredAt:      t.UpdatedAt,
+	}, nil
+}
+
+// Move validates and applies a (status, substatus, agentic) transition,
+// returning the domain event. Returns (nil, nil) if the move is a no-op
+// (same triple). Substatus org-defined validation must be performed by
+// the caller (it requires a repository); Move only validates status and
+// agentic invariants.
+func (t *Ticket) Move(m Move) (*TicketMoved, error) {
+	if err := t.Status.ValidateTransition(m.Status); err != nil {
+		return nil, err
+	}
+	var ag Agentic
+	if m.Agentic != nil {
+		ag = *m.Agentic
+	}
+	if !m.Status.AllowsAgentic(ag) {
+		return nil, fmt.Errorf("agentic %q not allowed in status %q", ag, m.Status)
+	}
+	if m.Substatus == "" {
+		// Default: builtin substatus equals the status string.
+		m.Substatus = string(m.Status)
+	}
+	if t.Status == m.Status &&
+		t.Substatus == m.Substatus &&
+		agenticEq(t.Agentic, m.Agentic) {
+		return nil, nil
+	}
+	from := MoveSnapshot{Status: t.Status, Substatus: t.Substatus, Agentic: t.Agentic}
+	t.Status = m.Status
+	t.Substatus = m.Substatus
+	t.Agentic = m.Agentic
+	t.UpdatedAt = time.Now()
+	return &TicketMoved{
+		TicketID:        t.ID,
+		TicketTrackerID: t.TicketTrackerID,
+		From:            from,
+		To:              MoveSnapshot{Status: t.Status, Substatus: t.Substatus, Agentic: t.Agentic},
+		Actor:           m.Actor,
+		Reason:          m.Reason,
 		OccurredAt:      t.UpdatedAt,
 	}, nil
 }

@@ -23,6 +23,7 @@ import (
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
+	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
@@ -150,6 +151,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.TicketEvent = tkteventrepo.NewRepository(pg)
 	r.ProjectEnv = projectenvrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
+	r.OrgSubStatus = orgsubstatusrepo.NewRepository(pg)
 
 	if cfg.Secrets.ProjectKey != "" {
 		v, err := projectsecretvault.New(pg, cfg.Secrets.ProjectKey, cfg.Secrets.ProjectKeyID)

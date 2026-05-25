@@ -10,7 +10,7 @@ missing the jobs the workers should be picking up.
 | Kind | Detection rule | Idempotency / lock keys |
 | --- | --- | --- |
 | `NAOKIFILE_EVALUATION` | every `vcs_repository_links.repository_id` that has no `succeeded` `repo_image_builds` row and no `QUEUED`/`RUNNING` job already in flight | `idempotency_key = repo:<repo>:naokifile-evaluation`, `lock_key = repo:<repo>` |
-| `EVALUATION` | every `tickets` row with `status='TODO'`, `assigned_agent_id = FullstackAgentID`, whose tracker→first-project has ≥ 1 link, and no `QUEUED`/`RUNNING` evaluation job already in flight | `idempotency_key = ticket:<id>:evaluation`, `lock_key = project:<id>` |
+| `EVALUATION` | every `tickets` row with `status='TO_DO'`, `assigned_agent_id = FullstackAgentID`, whose tracker→first-project has ≥ 1 link, and no `QUEUED`/`RUNNING` evaluation job already in flight | `idempotency_key = ticket:<id>:tickets_evaluation`, `lock_key = project:<id>` |
 
 Both shapes match the live use cases byte-for-byte:
 

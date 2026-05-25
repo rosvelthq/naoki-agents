@@ -12,11 +12,12 @@ func TestStatus_String(t *testing.T) {
 		want   string
 	}{
 		{ticket.StatusBacklog, "BACKLOG"},
-		{ticket.StatusTodo, "TODO"},
-		{ticket.StatusDoing, "DOING"},
-		{ticket.StatusReviewing, "REVIEWING"},
+		{ticket.StatusToDo, "TO_DO"},
+		{ticket.StatusInProgress, "IN_PROGRESS"},
+		{ticket.StatusInReview, "IN_REVIEW"},
 		{ticket.StatusBlocked, "BLOCKED"},
 		{ticket.StatusDone, "DONE"},
+		{ticket.StatusDelivered, "DELIVERED"},
 		{ticket.StatusCancelled, "CANCELLED"},
 	}
 	for _, tt := range tests {
@@ -28,13 +29,14 @@ func TestStatus_String(t *testing.T) {
 
 func TestStatus_IsProcessable(t *testing.T) {
 	processable := map[ticket.Status]bool{
-		ticket.StatusBacklog:   true,
-		ticket.StatusTodo:      true,
-		ticket.StatusDoing:     false,
-		ticket.StatusReviewing: false,
-		ticket.StatusBlocked:   false,
-		ticket.StatusDone:      false,
-		ticket.StatusCancelled: false,
+		ticket.StatusBacklog:    true,
+		ticket.StatusToDo:       true,
+		ticket.StatusInProgress: false,
+		ticket.StatusInReview:   false,
+		ticket.StatusBlocked:    false,
+		ticket.StatusDone:       false,
+		ticket.StatusDelivered:  false,
+		ticket.StatusCancelled:  false,
 	}
 	for s, want := range processable {
 		if got := s.IsProcessable(); got != want {
@@ -45,13 +47,14 @@ func TestStatus_IsProcessable(t *testing.T) {
 
 func TestStatus_IsFinal(t *testing.T) {
 	final := map[ticket.Status]bool{
-		ticket.StatusBacklog:   false,
-		ticket.StatusTodo:      false,
-		ticket.StatusDoing:     false,
-		ticket.StatusReviewing: false,
-		ticket.StatusBlocked:   false,
-		ticket.StatusDone:      true,
-		ticket.StatusCancelled: true,
+		ticket.StatusBacklog:    false,
+		ticket.StatusToDo:       false,
+		ticket.StatusInProgress: false,
+		ticket.StatusInReview:   false,
+		ticket.StatusBlocked:    false,
+		ticket.StatusDone:       false, // DONE → DELIVERED allowed; DONE is not terminal
+		ticket.StatusDelivered:  true,
+		ticket.StatusCancelled:  true,
 	}
 	for s, want := range final {
 		if got := s.IsFinal(); got != want {
@@ -74,26 +77,28 @@ func TestStatus_CanTransitionTo_ValidTransitions(t *testing.T) {
 		from, to ticket.Status
 	}{
 		// backlog
-		{ticket.StatusBacklog, ticket.StatusTodo},
+		{ticket.StatusBacklog, ticket.StatusToDo},
 		{ticket.StatusBacklog, ticket.StatusCancelled},
-		// todo
-		{ticket.StatusTodo, ticket.StatusDoing},
-		{ticket.StatusTodo, ticket.StatusBlocked},
-		{ticket.StatusTodo, ticket.StatusCancelled},
-		// doing
-		{ticket.StatusDoing, ticket.StatusReviewing},
-		{ticket.StatusDoing, ticket.StatusBlocked},
-		{ticket.StatusDoing, ticket.StatusCancelled},
-		{ticket.StatusDoing, ticket.StatusTodo},
-		// reviewing
-		{ticket.StatusReviewing, ticket.StatusDoing},
-		{ticket.StatusReviewing, ticket.StatusDone},
-		{ticket.StatusReviewing, ticket.StatusBlocked},
-		{ticket.StatusReviewing, ticket.StatusCancelled},
+		// to_do
+		{ticket.StatusToDo, ticket.StatusInProgress},
+		{ticket.StatusToDo, ticket.StatusBlocked},
+		{ticket.StatusToDo, ticket.StatusCancelled},
+		// in_progress
+		{ticket.StatusInProgress, ticket.StatusInReview},
+		{ticket.StatusInProgress, ticket.StatusBlocked},
+		{ticket.StatusInProgress, ticket.StatusCancelled},
+		{ticket.StatusInProgress, ticket.StatusToDo},
+		// in_review
+		{ticket.StatusInReview, ticket.StatusInProgress},
+		{ticket.StatusInReview, ticket.StatusDone},
+		{ticket.StatusInReview, ticket.StatusBlocked},
+		{ticket.StatusInReview, ticket.StatusCancelled},
 		// blocked
-		{ticket.StatusBlocked, ticket.StatusTodo},
+		{ticket.StatusBlocked, ticket.StatusToDo},
+		// done → delivered
+		{ticket.StatusDone, ticket.StatusDelivered},
 		// cancelled → reopen
-		{ticket.StatusCancelled, ticket.StatusTodo},
+		{ticket.StatusCancelled, ticket.StatusToDo},
 	}
 	for _, tt := range valid {
 		if !tt.from.CanTransitionTo(tt.to) {
@@ -107,32 +112,35 @@ func TestStatus_CanTransitionTo_InvalidTransitions(t *testing.T) {
 		from, to ticket.Status
 	}{
 		// backlog cannot skip
-		{ticket.StatusBacklog, ticket.StatusDoing},
+		{ticket.StatusBacklog, ticket.StatusInProgress},
 		{ticket.StatusBacklog, ticket.StatusDone},
 		{ticket.StatusBacklog, ticket.StatusBlocked},
-		{ticket.StatusBacklog, ticket.StatusReviewing},
-		// todo cannot go directly to done or reviewing
-		{ticket.StatusTodo, ticket.StatusDone},
-		{ticket.StatusTodo, ticket.StatusReviewing},
-		// doing cannot go directly to done
-		{ticket.StatusDoing, ticket.StatusDone},
-		// reviewing cannot go to backlog
-		{ticket.StatusReviewing, ticket.StatusBacklog},
-		{ticket.StatusReviewing, ticket.StatusTodo},
-		// blocked can only go to todo
-		{ticket.StatusBlocked, ticket.StatusDoing},
+		{ticket.StatusBacklog, ticket.StatusInReview},
+		// to_do cannot go directly to done or in_review
+		{ticket.StatusToDo, ticket.StatusDone},
+		{ticket.StatusToDo, ticket.StatusInReview},
+		// in_progress cannot go directly to done
+		{ticket.StatusInProgress, ticket.StatusDone},
+		// in_review cannot go to backlog or to_do
+		{ticket.StatusInReview, ticket.StatusBacklog},
+		{ticket.StatusInReview, ticket.StatusToDo},
+		// blocked can only go to to_do
+		{ticket.StatusBlocked, ticket.StatusInProgress},
 		{ticket.StatusBlocked, ticket.StatusDone},
 		{ticket.StatusBlocked, ticket.StatusCancelled},
-		{ticket.StatusBlocked, ticket.StatusReviewing},
-		// done is terminal
+		{ticket.StatusBlocked, ticket.StatusInReview},
+		// done can only go to delivered
 		{ticket.StatusDone, ticket.StatusBacklog},
-		{ticket.StatusDone, ticket.StatusTodo},
-		{ticket.StatusDone, ticket.StatusDoing},
-		{ticket.StatusDone, ticket.StatusReviewing},
+		{ticket.StatusDone, ticket.StatusToDo},
+		{ticket.StatusDone, ticket.StatusInProgress},
+		{ticket.StatusDone, ticket.StatusInReview},
 		{ticket.StatusDone, ticket.StatusBlocked},
 		{ticket.StatusDone, ticket.StatusCancelled},
-		// cancelled can only reopen to todo
-		{ticket.StatusCancelled, ticket.StatusDoing},
+		// delivered is terminal
+		{ticket.StatusDelivered, ticket.StatusBacklog},
+		{ticket.StatusDelivered, ticket.StatusDone},
+		// cancelled can only reopen to to_do
+		{ticket.StatusCancelled, ticket.StatusInProgress},
 		{ticket.StatusCancelled, ticket.StatusDone},
 		{ticket.StatusCancelled, ticket.StatusBlocked},
 	}
@@ -152,25 +160,26 @@ func TestStatus_ValidateTransition_SameStatus(t *testing.T) {
 }
 
 func TestStatus_ValidateTransition_Valid(t *testing.T) {
-	if err := ticket.StatusBacklog.ValidateTransition(ticket.StatusTodo); err != nil {
+	if err := ticket.StatusBacklog.ValidateTransition(ticket.StatusToDo); err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
 }
 
 func TestStatus_ValidateTransition_Invalid(t *testing.T) {
-	if err := ticket.StatusDone.ValidateTransition(ticket.StatusDoing); err == nil {
-		t.Error("expected error for DONE → DOING, got nil")
+	if err := ticket.StatusDelivered.ValidateTransition(ticket.StatusInProgress); err == nil {
+		t.Error("expected error for DELIVERED → IN_PROGRESS, got nil")
 	}
 }
 
 func allStatuses() []ticket.Status {
 	return []ticket.Status{
 		ticket.StatusBacklog,
-		ticket.StatusTodo,
-		ticket.StatusDoing,
-		ticket.StatusReviewing,
+		ticket.StatusToDo,
+		ticket.StatusInProgress,
+		ticket.StatusInReview,
 		ticket.StatusBlocked,
 		ticket.StatusDone,
+		ticket.StatusDelivered,
 		ticket.StatusCancelled,
 	}
 }

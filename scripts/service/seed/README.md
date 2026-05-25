@@ -50,6 +50,14 @@ package — seeding is explicit and out-of-band.
     - `sydney@example.com` / `Sydney` — IP-194 proactive blocker inference.
       Project "Bookmark Manager" (`nsb-bookmark-manager`, 7 tickets with
       hidden / inferred dependencies). Tickets are unlinked.
+  - **Ten extra collaborators** (city-named emails, password = email) join
+    existing orgs as non-owner `org_members` and are assigned on
+    `prj_members` with `admin` / `member` / `viewer` roles. Several users
+    span two orgs (e.g. `nara@example.com` in Osaka + Vancouver,
+    `minhang@example.com` in Shanghai + Osaka). Osaka-area: `sakai`, `kobe`,
+    `nara`; Metro Vancouver: `burnaby`, `richmond`, `bondi`; Alajuela
+    province: `atenas`, `grecia`, `richmond`; Shanghai districts: `pudong`,
+    `minhang`, `bondi`.
 
 Run `go run -C scripts/service/seed . --list` to enumerate registered sets.
 

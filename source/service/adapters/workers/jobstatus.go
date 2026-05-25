@@ -29,9 +29,12 @@ func FromExecutionAttempt(
 		return job.LogStatusFailed, fmt.Sprintf("apply: %v", applyErr)
 	}
 
-	// Agent gave up — external / non-controllable; do not auto-retry.
+	// Agent gave up or hit a human-wait stop reason — external / non-controllable; do not auto-retry.
 	if att.Status == ticketexecution.StatusGaveUp ||
-		att.StoppedReason == ticketexecution.StoppedReasonGaveUp {
+		att.StoppedReason == ticketexecution.StoppedReasonGaveUp ||
+		att.StoppedReason == ticketexecution.StoppedReasonNeedsClarification ||
+		att.StoppedReason == ticketexecution.StoppedReasonBlockedExternal ||
+		att.StoppedReason == ticketexecution.StoppedReasonCriticalProblem {
 		note := fmt.Sprintf("agent gave up: %s", att.StoppedReason)
 		if pubErr != nil {
 			note += fmt.Sprintf("; publish: %v", pubErr)

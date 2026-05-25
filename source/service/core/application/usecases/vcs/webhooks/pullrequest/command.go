@@ -23,4 +23,6 @@ type Command struct {
 	BaseBranch     string
 	SenderLogin    string
 	DeliveryID     string
+	// Merged is true when Action == "closed" and the PR was merged (not just closed).
+	Merged bool
 }

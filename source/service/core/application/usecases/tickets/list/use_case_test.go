@@ -21,7 +21,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		ListByTrackerFn: func(_ context.Context, trackerID string, _, _ int) ([]ticket.Ticket, int, error) {
 			return []ticket.Ticket{
 				{ID: "t-1", Name: "First", Status: ticket.StatusBacklog, Priority: 1},
-				{ID: "t-2", Name: "Second", Status: ticket.StatusDoing, Priority: 3},
+				{ID: "t-2", Name: "Second", Status: ticket.StatusInProgress, Priority: 3},
 			}, 2, nil
 		},
 	}

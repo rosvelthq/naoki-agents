@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/jackc/pgx/v5 v5.9.1
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
+	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
 	naokiagents/service/adapters/environments/docker v0.0.0
 	naokiagents/service/adapters/environments/mock v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
@@ -100,6 +101,7 @@ require (
 
 replace (
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
+	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
 	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp

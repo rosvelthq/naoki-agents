@@ -218,7 +218,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			)
 			publishUC := publishevaluation.NewUseCase(r.Ticket)
 			applyUC := applyevaluation.NewUseCase(r.Ticket, r.TicketEvent, jobQueue, applyevaluation.Config{})
-			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild).WithLogger(logger), cfg.Jobs.Eval.Workers)
+			pool.Register(evaluationworker.New(evalUC, applyUC, publishUC, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild, d.Services.Broadcast).WithLogger(logger), cfg.Jobs.Eval.Workers)
 			reaperW = evaluationworker.NewReaper(d.Infra.EnvironmentsProvider, evaluationworker.ReaperConfig{}, nil)
 
 			// DECOMPOSITION
@@ -255,7 +255,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				).WithLogger(logger)
 				applyExecUC := applyexecution.NewUseCase(r.Ticket, r.TicketEvent)
 				publishExecUC := publishexecution.NewUseCase(r.Ticket, vcsReg, jobQueue)
-				pool.Register(executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger), cfg.Jobs.Execution.Workers)
+				pool.Register(executionworker.New(procExecUC, applyExecUC, publishExecUC, r.Ticket, d.Services.Broadcast).WithLogger(logger), cfg.Jobs.Execution.Workers)
 
 				// CODE_REVIEW
 				if llm != nil && vcsReg != nil {

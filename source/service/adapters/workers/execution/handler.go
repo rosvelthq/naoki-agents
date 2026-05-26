@@ -13,6 +13,8 @@ import (
 	"fmt"
 
 	"naokiagents/service/adapters/workers"
+	exechelpers "naokiagents/service/core/application/usecases/tickets/execution/helpers"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/tracing"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
@@ -26,18 +28,28 @@ import (
 
 // Handler runs the EXECUTION pipeline for a single claimed job.
 type Handler struct {
-	process *processexecution.UseCase
-	apply   *applyexecution.UseCase
-	publish *publishexecution.UseCase
-	log     output.Logger
+	process      *processexecution.UseCase
+	apply        *applyexecution.UseCase
+	publish      *publishexecution.UseCase
+	tickets      output.TicketRepository
+	log          output.Logger
+	broadcastSvc interfaces.BroadcastService
 }
 
 func New(
 	process *processexecution.UseCase,
 	apply *applyexecution.UseCase,
 	publish *publishexecution.UseCase,
+	tickets output.TicketRepository,
+	broadcastSvc interfaces.BroadcastService,
 ) *Handler {
-	return &Handler{process: process, apply: apply, publish: publish}
+	return &Handler{
+		process:      process,
+		apply:        apply,
+		publish:      publish,
+		tickets:      tickets,
+		broadcastSvc: broadcastSvc,
+	}
 }
 
 // WithLogger sets the base logger for correlation output.
@@ -110,8 +122,36 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	}
 	if applyErr == nil {
 		_, pubErr = h.publish.Execute(ctx, publishexecution.Command{JobID: j.ID, Result: result})
+		if pubErr == nil {
+			h.notifyExecuted(ctx, j.ID, payload.Tickets[0], pipe)
+		}
 	}
 
 	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)
 	return workers.HandlerResult{Status: status, Note: note}, nil
+}
+
+// notifyExecuted broadcasts TicketExecuted on the ticket_tracker channel.
+// A Realtime outage must never abort a committed job transition.
+func (h *Handler) notifyExecuted(ctx context.Context, jobID, ticketID string, log output.Logger) {
+	if h.broadcastSvc == nil {
+		return
+	}
+	t, err := h.tickets.GetByID(ctx, ticketID)
+	if err != nil {
+		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast lookup ticket %s: %v", ticketID, err)))
+		return
+	}
+	if t == nil {
+		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast ticket %s not found", ticketID)))
+		return
+	}
+	if t.TicketTrackerID == "" {
+		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast ticket %s has no tracker", ticketID)))
+		return
+	}
+	msg := exechelpers.TicketExecuted{Tracker: t.TicketTrackerID, Ticket: ticketID, Job: jobID}
+	if err := h.broadcastSvc.Publish(ctx, msg); err != nil {
+		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast TicketExecuted %s: %v", ticketID, err)))
+	}
 }

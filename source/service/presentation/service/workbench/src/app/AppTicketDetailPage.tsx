@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { nameField } from "@/lib/resourceName";
+import { useTrackerBroadcastChannel } from "@/lib/useTrackerBroadcastChannel";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import { canonicalTicketStatus, statusSelectOptions } from "@/lib/ticketWorkflow";
 import { AGENTS } from "@/lib/agents";
@@ -46,15 +47,19 @@ export function AppTicketDetailPage() {
   const [crumbProjectName, setCrumbProjectName] = useState<string | null>(null);
   const [crumbTrackerName, setCrumbTrackerName] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      setDescEditing(false);
-      setLoading(true);
+  const loadTicket = useCallback(
+    async (opts?: { quiet?: boolean }) => {
+      const quiet = opts?.quiet === true;
+      if (!quiet) {
+        setDescEditing(false);
+        setLoading(true);
+      }
       setError(null);
       if (!bearerToken.trim() || !organizationId.trim()) {
         setError("Sign in and set organization id first.");
-        setLoading(false);
+        if (!quiet) {
+          setLoading(false);
+        }
         return;
       }
       const path = `/v1/tickets/${encodeURIComponent(ticketId)}`;
@@ -67,30 +72,46 @@ export function AppTicketDetailPage() {
         organizationId,
         withOrgHeader: true,
       });
-      if (cancelled) {
-        return;
-      }
       if (!res.ok) {
         setError(apiErrorMessage(res));
         setTicket(null);
-        setLoading(false);
+        if (!quiet) {
+          setLoading(false);
+        }
         return;
       }
       if (!isTicketDetail(res.json)) {
         setError("Unexpected ticket response.");
-        setLoading(false);
+        if (!quiet) {
+          setLoading(false);
+        }
         return;
       }
       setTicket(res.json);
       setNewName(res.json.name);
       setTransitionStatus(canonicalTicketStatus(res.json.status));
       setAssigneeDraft(res.json.assignedAgentId ?? "");
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [ticketId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+      if (!quiet) {
+        setLoading(false);
+      }
+    },
+    [ticketId, useProxy, apiBaseUrl, bearerToken, organizationId],
+  );
+
+  useEffect(() => {
+    void loadTicket();
+  }, [loadTicket]);
+
+  useTrackerBroadcastChannel({
+    trackerId,
+    accessToken: bearerToken,
+    enabled: Boolean(bearerToken.trim() && organizationId.trim() && trackerId.trim()),
+    onBroadcast: (data) => {
+      if (data.ticket_id === ticketId) {
+        void loadTicket({ quiet: true });
+      }
+    },
+  });
 
   useEffect(() => {
     let cancelled = false;

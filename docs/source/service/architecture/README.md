@@ -15,7 +15,7 @@
 │    authprovider/supabase/             │  Supabase auth adapter
 │    llmclient/*/                       │  LLM provider adapters
 │    jobqueue/*/                        │  Job queue adapters
-│    eventchannel/supabase/             │  Event bus adapter
+│    broadcastpublisher/supabase/        │  Realtime broadcast adapter
 │    txmanager/postgresql/              │  Transaction coordinator
 │    installstatesigner/hmac/           │  HMAC state signer
 ├───────────────────────────────────────┤

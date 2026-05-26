@@ -29,7 +29,7 @@ source/
       vcsprovider/  # VCS integrations (GitHub App)
       jobqueue/     # Queue backends (SQLite, mock)
       repositories/ # PostgreSQL repository implementations
-      eventchannel/ # Event bus (Supabase Realtime)
+      broadcastpublisher/ # Realtime broadcast (Supabase)
       authprovider/ # Auth integrations
       txmanager/    # Transaction managers
     infrastructure/ # Shared infra utilities

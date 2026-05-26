@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"naokiagents/service/adapters/authprovider/supabase"
+	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
+	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
@@ -128,6 +130,20 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 	d.Infra.AuthProvider = auth
 
+	// ── Broadcast publisher (Supabase Realtime) ───────────────────
+	// Best-effort: if the secret key is absent BroadcastPublisher stays nil.
+	if cfg.Application.PublishableKey != "" && cfg.Application.SecretKey != "" {
+		pub, err := supabasebroadcastpublisher.New(supabasebroadcastpublisher.Config{
+			SupabaseURL:    cfg.Application.SupabaseURL,
+			PublishableKey: cfg.Application.PublishableKey,
+			SecretKey:      cfg.Application.SecretKey,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "broadcast publisher init failed; realtime broadcast disabled: %v\n", err)
+		} else {
+			d.Infra.BroadcastPublisher = pub
+		}
+	}
 	pg := postgresql.New(db)
 	txMgr := pgtx.NewTxManager(pg)
 
@@ -142,6 +158,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.Project = projectrepo.NewRepository(pg)
 	r.TicketTracker = trackerrepo.NewRepository(pg)
 	r.Ticket = ticketrepo.NewRepository(pg)
+	d.Services.Broadcast = broadcastsvc.New(d.Infra.BroadcastPublisher)
 	r.VCSInstallation = installrepo.NewRepository(pg)
 	r.VCSUserIdentity = identityrepo.NewRepository(pg)
 	r.VCSRepository = reporepo.NewRepository(pg)

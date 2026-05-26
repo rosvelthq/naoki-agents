@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/workers"
+	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/helpers"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/tracing"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
@@ -26,14 +28,15 @@ import (
 
 // Handler runs the EVALUATION pipeline for a single claimed job.
 type Handler struct {
-	process     *processevaluation.UseCase
-	apply       *applyevaluation.UseCase
-	publish     *publishevaluation.UseCase
-	log         output.Logger
-	tickets     output.TicketRepository
-	trackers    output.TicketTrackerRepository
-	links       output.VCSRepositoryLinkRepository
-	imageBuilds output.RepoImageBuildRepository
+	process      *processevaluation.UseCase
+	apply        *applyevaluation.UseCase
+	publish      *publishevaluation.UseCase
+	log          output.Logger
+	broadcastSvc interfaces.BroadcastService
+	tickets      output.TicketRepository
+	trackers     output.TicketTrackerRepository
+	links        output.VCSRepositoryLinkRepository
+	imageBuilds  output.RepoImageBuildRepository
 }
 
 func New(
@@ -44,15 +47,17 @@ func New(
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
 	imageBuilds output.RepoImageBuildRepository,
+	broadcastSvc interfaces.BroadcastService,
 ) *Handler {
 	return &Handler{
-		process:     process,
-		apply:       apply,
-		publish:     publish,
-		tickets:     tickets,
-		trackers:    trackers,
-		links:       links,
-		imageBuilds: imageBuilds,
+		process:      process,
+		apply:        apply,
+		publish:      publish,
+		tickets:      tickets,
+		trackers:     trackers,
+		links:        links,
+		imageBuilds:  imageBuilds,
+		broadcastSvc: broadcastSvc,
 	}
 }
 
@@ -163,8 +168,38 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	}
 	if applyErr == nil {
 		_, pubErr = h.publish.Execute(ctx, publishevaluation.Command{JobID: j.ID, Result: result})
+		if pubErr == nil {
+			h.notifyEvaluated(ctx, j.ID, payload.Tickets, pipe)
+		}
 	}
 
 	status, note := workers.FromEvaluationErrors(applyErr, pubErr)
 	return workers.HandlerResult{Status: status, Note: note}, nil
+}
+
+// notifyEvaluated broadcasts TicketEvaluated best-effort for each ticket.
+// A Realtime outage must never abort a committed job transition.
+func (h *Handler) notifyEvaluated(ctx context.Context, jobID string, ticketIDs []string, log output.Logger) {
+	if h.broadcastSvc == nil {
+		return
+	}
+	for _, id := range ticketIDs {
+		t, err := h.tickets.GetByID(ctx, id)
+		if err != nil {
+			log.Log(domainlog.NewWarn(fmt.Sprintf("evaluation: broadcast lookup ticket %s: %v", id, err)))
+			continue
+		}
+		if t == nil {
+			log.Log(domainlog.NewWarn(fmt.Sprintf("evaluation: broadcast ticket %s not found", id)))
+			continue
+		}
+		if t.TicketTrackerID == "" {
+			log.Log(domainlog.NewWarn(fmt.Sprintf("evaluation: broadcast ticket %s has no tracker", id)))
+			continue
+		}
+		msg := evalhelpers.TicketEvaluated{Tracker: t.TicketTrackerID, Ticket: id, Job: jobID}
+		if err := h.broadcastSvc.Publish(ctx, msg); err != nil {
+			log.Log(domainlog.NewWarn(fmt.Sprintf("evaluation: broadcast TicketEvaluated %s: %v", id, err)))
+		}
+	}
 }

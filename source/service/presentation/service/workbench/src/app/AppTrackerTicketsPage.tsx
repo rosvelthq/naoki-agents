@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { nameField } from "@/lib/resourceName";
+import { useTrackerBroadcastChannel } from "@/lib/useTrackerBroadcastChannel";
 import type { Chunk, TicketSummaryRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
@@ -103,6 +104,15 @@ export function AppTrackerTicketsPage() {
   useEffect(() => {
     void loadTickets();
   }, [loadTickets]);
+
+  useTrackerBroadcastChannel({
+    trackerId,
+    accessToken: bearerToken,
+    enabled: Boolean(bearerToken.trim() && organizationId.trim() && trackerId.trim()),
+    onBroadcast: () => {
+      void loadTickets({ quiet: true });
+    },
+  });
 
   useEffect(() => {
     let cancelled = false;

@@ -27,7 +27,7 @@ source/service/
 │   ├── container/           outbound container runtime (docker, mock)
 │   ├── txmanager/postgresql/outbound transaction manager
 │   ├── installstatesigner/  outbound HMAC signer for OAuth state
-│   └── eventchannel/        outbound event bus (supabase realtime)
+│   └── broadcastpublisher/ outbound realtime broadcasts (supabase)
 │
 ├── infrastructure/
 │   └── postgresql/          shared Postgres client
@@ -52,7 +52,7 @@ Key packages:
 
 Go interfaces. Two subfolders:
 - `input/` — use-case entry points (what HTTP handlers and workers call).
-- `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `EnvironmentsProvider`, `EventChannel`, and one repository port per aggregate.
+- `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `EnvironmentsProvider`, `BroadcastPublisher`, and one repository port per aggregate.
 
 Adding a new external dependency **always** means adding an outbound port here first.
 
@@ -123,7 +123,7 @@ Single interface: `WithTx(ctx, fn)`. Used when a use case needs two writes to la
 
 Signs and verifies the `state` parameter in GitHub install and OAuth flows. HMAC, short TTL, separate secret from the webhook secret.
 
-### `adapters/eventchannel/supabase/`
+### `adapters/broadcastpublisher/supabase/`
 
 Domain event bus backed by Supabase Realtime. Plumbing is in place; event dispatch is not yet wired into use cases.
 

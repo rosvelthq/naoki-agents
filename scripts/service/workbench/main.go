@@ -89,6 +89,12 @@ func presentationRunEnv(repoRoot, dotenvPath string) (map[string]string, error) 
 			env["VITE_PROXY_TARGET"] = origin
 		}
 	}
+	if env["SUPABASE_URL"] != "" {
+		env["VITE_SUPABASE_URL"] = env["SUPABASE_URL"]
+	}
+	if env["SUPABASE_PUBLISHABLE_KEY"] != "" {
+		env["VITE_SUPABASE_PUBLISHABLE_KEY"] = env["SUPABASE_PUBLISHABLE_KEY"]
+	}
 	return env, nil
 }
 

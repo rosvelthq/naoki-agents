@@ -48,7 +48,7 @@ func hasKey(shared *[]func(domainlog.Unknown) domainlog.Unknown, key string) boo
 
 // TestHandle_Kind locks the queue kind.
 func TestHandle_Kind(t *testing.T) {
-	h := New(nil, nil, nil)
+	h := New(nil, nil, nil, nil, nil)
 	if h.Kind() != job.KindExecution {
 		t.Errorf("Kind() = %q, want %q", h.Kind(), job.KindExecution)
 	}
@@ -57,7 +57,7 @@ func TestHandle_Kind(t *testing.T) {
 // TestHandle_BadPayloadIsTerminalFailed: malformed JSON must land Failed
 // with a "payload:" prefix so retrying cannot loop.
 func TestHandle_BadPayloadIsTerminalFailed(t *testing.T) {
-	h := New(nil, nil, nil)
+	h := New(nil, nil, nil, nil, nil)
 	res, err := h.Handle(context.Background(), job.Job{
 		ID: "j-1", Kind: job.KindExecution, Payload: []byte("not-json"),
 	})
@@ -76,7 +76,7 @@ func TestHandle_BadPayloadIsTerminalFailed(t *testing.T) {
 // correlation logger before any use case is invoked.
 func TestHandle_TracingFields(t *testing.T) {
 	rl := newRecordLogger()
-	h := New(nil, nil, nil).WithLogger(rl)
+	h := New(nil, nil, nil, nil, nil).WithLogger(rl)
 
 	// Bad payload triggers early return; no nil use-case panic.
 	h.Handle(context.Background(), job.Job{ //nolint:errcheck
@@ -93,7 +93,7 @@ func TestHandle_TracingFields(t *testing.T) {
 // TestHandle_RejectsMultipleTickets: EXECUTION operates on a single
 // ticket; the worker must surface a payload error for any other shape.
 func TestHandle_RejectsMultipleTickets(t *testing.T) {
-	h := New(nil, nil, nil)
+	h := New(nil, nil, nil, nil, nil)
 	res, err := h.Handle(context.Background(), job.Job{
 		ID: "j", Kind: job.KindExecution,
 		Payload: []byte(`{"tickets":["a","b"]}`),

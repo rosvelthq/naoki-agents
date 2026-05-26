@@ -24,6 +24,7 @@ type InfraDeps struct {
 	LLM                output.LLMClient
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
+	BroadcastPublisher output.BroadcastPublisher
 	GitHubPushInbox    <-chan pushevent.Command
 	DispatchGitHubPush func(context.Context, pushevent.Command) error
 }

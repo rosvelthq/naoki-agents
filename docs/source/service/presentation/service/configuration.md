@@ -20,8 +20,8 @@ Config structs: [`internal/bootstrap/config/`](../../../../../source/service/pre
 |----------|---------|-------|
 | `DATABASE_URL` | local Supabase Postgres | **Per environment.** |
 | `SUPABASE_URL` | `http://127.0.0.1:54321` | Auth API base. |
-| `SUPABASE_PUBLISHABLE_KEY` | — | **Required** to boot the API. |
-| `SUPABASE_SECRET_KEY` | — | Service role key when needed. |
+| `SUPABASE_PUBLISHABLE_KEY` | — | **Required** to boot the API. Workbench/browser client only. |
+| `SUPABASE_SECRET_KEY` | — | **Required for Realtime broadcast publish** (`BroadcastPublisher`). Use `SERVICE_ROLE_KEY` from `supabase status -o env` (`sb_secret_…`). Empty → workers never emit events. Do not rely on legacy anon JWT in `SUPABASE_PUBLISHABLE_KEY` for server publish — the broadcast adapter sends the secret as both `Authorization` and `apikey`. |
 
 ## GitHub App
 

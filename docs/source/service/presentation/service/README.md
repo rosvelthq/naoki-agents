@@ -10,7 +10,14 @@ Go entrypoint and HTTP integration tests for the platform API.
 | Handlers | [`source/service/adapters/httpapi/platform/handlers/`](../../../../../source/service/adapters/httpapi/platform/handlers/) |
 | OpenAPI 3.1 (machine-readable, colocated with handlers) | [`source/service/adapters/httpapi/platform/docs/openapi.yaml`](../../../../../source/service/adapters/httpapi/platform/docs/openapi.yaml) |
 | E2E test code | [`source/service/presentation/service/e2e/`](../../../../../source/service/presentation/service/e2e/) |
-| Developer workbench (optional UI) | [`source/service/presentation/service/workbench/`](../../../../../source/service/presentation/service/workbench/) — `npm install` then `npm run dev` |
+| Developer workbench (optional UI) | [`source/service/presentation/service/workbench/`](../../../../../source/service/presentation/service/workbench/) — prefer `go run -C scripts/service/workbench .` (merges `.env` + Supabase status into `VITE_SUPABASE_*` for Realtime); or `npm install` + `npm run dev` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` set manually |
+
+### Workbench Realtime (tracker board)
+
+1. API `.env`: `SUPABASE_SECRET_KEY` set (service role) so workers publish broadcasts.
+2. DB: apply migrations including `20260523000001_*` and `20260526194153_fix_tracker_broadcast_rls_org_owner.sql`.
+3. Start workbench via `go run -C scripts/service/workbench .` (not bare `npm run dev` unless `VITE_SUPABASE_*` are set).
+4. Sign in with OTP; open a tracker page. Ticket rows refresh when evaluation/execution jobs finish with successful **publish** (broadcast is skipped if VCS publish fails).
 
 ## Documentation in this folder
 

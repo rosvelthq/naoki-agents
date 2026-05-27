@@ -1,18 +1,24 @@
-import { useEffect, useRef } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-
 import {
-  BROADCAST_KIND_TICKET_EVALUATED,
-  BROADCAST_KIND_TICKET_EXECUTED,
-  parseTrackerTicketJobBroadcast,
-  type BroadcastTicketJobEnvelopeData,
+  BROADCAST_KIND_TICKET_CREATED,
+  BROADCAST_KIND_TICKET_DELETED,
+  BROADCAST_KIND_TICKET_RELATION_CHANGED,
+  BROADCAST_KIND_TICKET_STATUS_CHANGED,
+  parseBroadcastEnvelope,
+  type TicketCreatedBroadcastData,
+  type TicketDeletedBroadcastData,
+  type TicketRelationChangedBroadcastData,
+  type TicketStatusChangedBroadcastData,
 } from "@/lib/broadcastEvents";
-import { getSupabaseBrowserClient } from "@/lib/supabaseWorkbench";
+import { useBroadcastChannel } from "@/lib/useBroadcastChannel";
 
 export type TrackerBroadcastHandler = (
-  data: BroadcastTicketJobEnvelopeData,
+  kind: string,
+  data:
+    | TicketCreatedBroadcastData
+    | TicketDeletedBroadcastData
+    | TicketStatusChangedBroadcastData
+    | TicketRelationChangedBroadcastData,
   broadcastId: string,
-  kind: typeof BROADCAST_KIND_TICKET_EVALUATED | typeof BROADCAST_KIND_TICKET_EXECUTED,
 ) => void;
 
 export type UseTrackerBroadcastChannelOptions = {
@@ -22,63 +28,52 @@ export type UseTrackerBroadcastChannelOptions = {
   onBroadcast: TrackerBroadcastHandler;
 };
 
+const TRACKER_BROADCAST_KINDS = [
+  BROADCAST_KIND_TICKET_CREATED,
+  BROADCAST_KIND_TICKET_DELETED,
+  BROADCAST_KIND_TICKET_STATUS_CHANGED,
+  BROADCAST_KIND_TICKET_RELATION_CHANGED,
+] as const;
+
 export function useTrackerBroadcastChannel({
   trackerId,
   accessToken,
   enabled = true,
   onBroadcast,
 }: UseTrackerBroadcastChannelOptions): void {
-  const onBroadcastRef = useRef(onBroadcast);
-  onBroadcastRef.current = onBroadcast;
-
-  useEffect(() => {
-    const id = trackerId.trim();
-    const token = accessToken.trim();
-    if (!enabled || !id || !token) {
-      return;
-    }
-
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) {
-      return;
-    }
-
-    let channel: RealtimeChannel | null = null;
-    let cancelled = false;
-
-    void (async () => {
-      await supabase.realtime.setAuth(token);
-      if (cancelled) {
+  useBroadcastChannel({
+    channelName: `tracker:${trackerId.trim()}`,
+    accessToken,
+    enabled,
+    kinds: TRACKER_BROADCAST_KINDS,
+    onBroadcast: (kind, raw) => {
+      if (kind === BROADCAST_KIND_TICKET_CREATED) {
+        const parsed = parseBroadcastEnvelope<TicketCreatedBroadcastData>(raw, kind);
+        if (parsed) {
+          onBroadcast(kind, parsed.data, parsed.broadcastId);
+        }
         return;
       }
-
-      const channelName = `tracker:${id}`;
-      channel = supabase.channel(channelName, { config: { private: true } });
-      if (cancelled) {
-        void supabase.removeChannel(channel);
-        channel = null;
+      if (kind === BROADCAST_KIND_TICKET_DELETED) {
+        const parsed = parseBroadcastEnvelope<TicketDeletedBroadcastData>(raw, kind);
+        if (parsed) {
+          onBroadcast(kind, parsed.data, parsed.broadcastId);
+        }
         return;
       }
-
-      const forward =
-        (kind: typeof BROADCAST_KIND_TICKET_EVALUATED | typeof BROADCAST_KIND_TICKET_EXECUTED) => (raw: unknown) => {
-          const parsed = parseTrackerTicketJobBroadcast(raw);
-          if (parsed) {
-            onBroadcastRef.current(parsed.data, parsed.broadcastId, kind);
-          }
-        };
-
-      channel
-        .on("broadcast", { event: BROADCAST_KIND_TICKET_EVALUATED }, forward(BROADCAST_KIND_TICKET_EVALUATED))
-        .on("broadcast", { event: BROADCAST_KIND_TICKET_EXECUTED }, forward(BROADCAST_KIND_TICKET_EXECUTED))
-        .subscribe();
-    })();
-
-    return () => {
-      cancelled = true;
-      if (channel) {
-        void supabase.removeChannel(channel);
+      if (kind === BROADCAST_KIND_TICKET_STATUS_CHANGED) {
+        const parsed = parseBroadcastEnvelope<TicketStatusChangedBroadcastData>(raw, kind);
+        if (parsed) {
+          onBroadcast(kind, parsed.data, parsed.broadcastId);
+        }
+        return;
       }
-    };
-  }, [trackerId, accessToken, enabled]);
+      if (kind === BROADCAST_KIND_TICKET_RELATION_CHANGED) {
+        const parsed = parseBroadcastEnvelope<TicketRelationChangedBroadcastData>(raw, kind);
+        if (parsed) {
+          onBroadcast(kind, parsed.data, parsed.broadcastId);
+        }
+      }
+    },
+  });
 }

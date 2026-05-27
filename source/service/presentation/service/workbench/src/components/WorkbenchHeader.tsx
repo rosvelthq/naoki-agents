@@ -2,7 +2,9 @@ import { FormEvent, Fragment, useEffect, useMemo, useRef, useState, type ReactNo
 
 import { parseAuthSession } from "@/app/parseSession";
 import { apiErrorMessage, apiFetch, requestOtp, verifyOtp } from "@/lib/api";
+import { getSupabaseBrowserClient } from "@/lib/supabaseWorkbench";
 import { Button } from "@/components/ui/button";
+import { WorkbenchSeedEmailCombobox } from "@/components/WorkbenchSeedEmailCombobox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
@@ -54,10 +56,11 @@ export function WorkbenchHeader() {
   const [addCloseOnSuccess, setAddCloseOnSuccess] = useState(true);
   const addCloseOnSuccessRef = useRef(true);
   const [authMessage, setAuthMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-  const [busy, setBusy] = useState<"in" | "up" | "otpSend" | "otpVerify" | null>(null);
+  const [busy, setBusy] = useState<"in" | "up" | "otpSend" | "otpVerify" | "imp" | null>(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [manualBearer, setManualBearer] = useState("");
+  const [impersonateEmail, setImpersonateEmail] = useState("");
   const [otpStage, setOtpStage] = useState<"request" | "verify">("request");
   const [otpEmail, setOtpEmail] = useState("");
   const [otpRequestEmail, setOtpRequestEmail] = useState("");
@@ -387,6 +390,74 @@ export function WorkbenchHeader() {
 
   const bearerSubmitReady = manualBearer.trim().length > 0;
 
+  const impersonateTargetEmail = impersonateEmail.trim();
+  const impersonateReady = impersonateTargetEmail.includes("@");
+
+  async function impersonateLogin(emailRaw: string) {
+    const email = emailRaw.trim();
+    if (!email.includes("@")) {
+      setAuthMessage({ kind: "err", text: "Enter a valid email (password = email for seeded users)." });
+      return;
+    }
+    setBusy("imp");
+    setAuthMessage(null);
+    const password = email;
+
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (!error && data.session?.access_token && data.user?.id) {
+        void supabase.auth.signOut();
+        setSessionFromAuth({
+          accessToken: data.session.access_token,
+          refreshToken: data.session.refresh_token ?? "",
+          userId: data.user.id,
+          userEmail: data.user.email ?? email,
+        });
+        setAuthMessage({ kind: "ok", text: "Signed in via Supabase (password = email)." });
+        setBusy(null);
+        if (addCloseOnSuccessRef.current) {
+          setAddOpen(false);
+        }
+        return;
+      }
+    }
+
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "POST",
+      path: "/v1/auth/login",
+      withOrgHeader: false,
+      body: { email, password },
+      rawHeaders,
+    });
+    setBusy(null);
+    if (!res.ok) {
+      const hint = getSupabaseBrowserClient() ? "" : " Configure VITE_SUPABASE_URL + VITE_SUPABASE_PUBLISHABLE_KEY to try Supabase auth first.";
+      setAuthMessage({ kind: "err", text: `${apiErrorMessage(res)}${hint}` });
+      return;
+    }
+    const parsed = parseAuthSession(res.json);
+    if (!parsed) {
+      setAuthMessage({ kind: "err", text: "Unexpected login response shape." });
+      return;
+    }
+    setSessionFromAuth({ ...parsed, userEmail: parsed.userEmail || email });
+    setAuthMessage({ kind: "ok", text: "Signed in via API (password = email)." });
+    if (addCloseOnSuccessRef.current) {
+      setAddOpen(false);
+    }
+  }
+
+  async function signInAsImpersonatedSeedUser() {
+    if (!impersonateTargetEmail.includes("@")) {
+      setAuthMessage({ kind: "err", text: "Enter an email (password = email for seeded users)." });
+      return;
+    }
+    await impersonateLogin(impersonateTargetEmail);
+  }
+
   function addBearerAccount(event: FormEvent) {
     event.preventDefault();
     if (!manualBearer.trim()) {
@@ -623,24 +694,27 @@ export function WorkbenchHeader() {
       {addOpen ? (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true">
           <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
-            <Tabs defaultValue="password" className="flex min-h-0 flex-1 flex-col gap-0">
+            <Tabs defaultValue="impersonate" className="flex min-h-0 flex-col gap-0">
               <div className="flex shrink-0 flex-col gap-3 border-b border-border/60 px-5 pt-5 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <h2 id="add-account-title" className="text-lg font-semibold text-ink">
                   Add account
                 </h2>
-                <TabsList className="grid w-full min-w-0 grid-cols-3 p-0.5 sm:max-w-[min(100%,20rem)] sm:shrink-0">
-                  <TabsTrigger value="password" className="min-w-0">
+                <TabsList className="grid w-full min-w-0 grid-cols-2 gap-0.5 p-0.5 sm:grid-cols-4 sm:gap-0.5 sm:max-w-[min(100%,24rem)] sm:shrink-0">
+                  <TabsTrigger value="impersonate" className="min-w-0 text-xs sm:text-sm">
+                    Impersonate
+                  </TabsTrigger>
+                  <TabsTrigger value="password" className="min-w-0 text-xs sm:text-sm">
                     Password
                   </TabsTrigger>
-                  <TabsTrigger value="otp" className="min-w-0">
+                  <TabsTrigger value="otp" className="min-w-0 text-xs sm:text-sm">
                     OTP
                   </TabsTrigger>
-                  <TabsTrigger value="bearer" className="min-w-0">
+                  <TabsTrigger value="bearer" className="min-w-0 text-xs sm:text-sm">
                     Bearer
                   </TabsTrigger>
                 </TabsList>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto px-5 py-4">
+              <div className="min-h-0 max-h-[min(70vh,calc(92vh-9rem))] overflow-y-auto px-5 py-4">
                 <div className="flex flex-col">
                   {authMessage ? (
                     <div
@@ -653,7 +727,35 @@ export function WorkbenchHeader() {
                       {authMessage.text}
                     </div>
                   ) : null}
-                  <div className="flex h-40 w-full">
+                  <div className="flex w-full flex-col">
+                    <TabsContent value="impersonate" className="mt-0 outline-none" tabIndex={-1}>
+                      <div className="flex flex-col gap-3">
+                        <label className="block space-y-1.5" htmlFor="impersonate-email">
+                          <span className="text-xs text-ink-secondary">Account email</span>
+                          <WorkbenchSeedEmailCombobox
+                            id="impersonate-email"
+                            value={impersonateEmail}
+                            onChange={setImpersonateEmail}
+                            onPickAccount={(email) => {
+                              void impersonateLogin(email);
+                            }}
+                            disabled={busy !== null}
+                          />
+                          <span className="text-[11px] text-ink-muted">
+                            Not in the list? Type the full email.
+                          </span>
+                        </label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="w-fit"
+                          onClick={() => void signInAsImpersonatedSeedUser()}
+                          disabled={busy !== null || !impersonateReady}
+                        >
+                          {busy === "imp" ? "Signing in…" : "Sign in"}
+                        </Button>
+                      </div>
+                    </TabsContent>
                     <TabsContent value="password" className="mt-0 outline-none" tabIndex={-1}>
                       <p className="text-xs font-medium text-ink-secondary">Sign with password</p>
                       <div className="mt-3 flex flex-col justify-between flex-1">
@@ -772,7 +874,7 @@ export function WorkbenchHeader() {
                         </div>
                       </div>
                     </TabsContent>
-                    <TabsContent value="bearer" className="mt-0 flex-1 outline-none" tabIndex={-1}>
+                    <TabsContent value="bearer" className="mt-0 outline-none" tabIndex={-1}>
                       <form className="flex flex-col gap-2" onSubmit={addBearerAccount}>
                         <p className="text-xs font-medium text-ink-secondary">Impersonate with Bearer token</p>
                         <textarea

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"naokiagents/service/adapters/workers"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
 )
@@ -19,10 +19,14 @@ func New(mailer output.EmailSender) *Handler {
 
 func (h *Handler) Kind() job.Kind { return job.KindSendEmail }
 
-func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
+
+func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	p, err := job.UnmarshalEmailPayload(j.Payload)
 	if err != nil {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusUnworkable,
 			Note:   "bad payload: " + err.Error(),
 		}, nil
@@ -37,13 +41,13 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	}
 
 	if err := h.mailer.Send(ctx, msg); err != nil {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("SMTP send to %s: %v", p.To, err),
 		}, nil
 	}
 
-	return workers.HandlerResult{
+	return interfaces.WorkerHandlerResult{
 		Status: job.LogStatusSucceeded,
 		Note:   "sent to " + p.To,
 	}, nil

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { apiFetch, apiErrorMessage } from "@/lib/api";
+import { useProjectBroadcastChannel } from "@/lib/useProjectBroadcastChannel";
 import type { Chunk, GetProjectPayload, InstallationRow, RepoLinkRow, TemplateRow, TrackerRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
@@ -82,8 +83,11 @@ export function AppProjectDetailPage() {
 
   const env = { useProxy, apiBaseUrl, bearerToken, organizationId };
 
-  const loadRepoLinks = useCallback(async () => {
-    setRepoLinksBusy(true);
+  const loadRepoLinks = useCallback(async (opts?: { quiet?: boolean }) => {
+    const quiet = opts?.quiet === true;
+    if (!quiet) {
+      setRepoLinksBusy(true);
+    }
     try {
       const res = await apiFetch({
         ...env,
@@ -96,10 +100,21 @@ export function AppProjectDetailPage() {
         setRepoLinks(o?.links ?? []);
       }
     } finally {
-      setRepoLinksBusy(false);
+      if (!quiet) {
+        setRepoLinksBusy(false);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  useProjectBroadcastChannel({
+    projectId,
+    accessToken: bearerToken,
+    enabled: Boolean(bearerToken.trim() && organizationId.trim() && projectId.trim()),
+    onBroadcast: () => {
+      void loadRepoLinks({ quiet: true });
+    },
+  });
 
   const loadInstallations = useCallback(async () => {
     setInstallationsBusy(true);
@@ -326,7 +341,7 @@ export function AppProjectDetailPage() {
       <section className="wb-card wb-card-pad">
         <div className="flex items-center justify-between">
           <h4 className="text-sm font-semibold text-ink-secondary">Repository links</h4>
-          <button type="button" className="wb-button" disabled={repoLinksBusy} onClick={loadRepoLinks}>
+          <button type="button" className="wb-button" disabled={repoLinksBusy} onClick={() => void loadRepoLinks()}>
             {repoLinksBusy ? "Loading…" : "Refresh"}
           </button>
         </div>

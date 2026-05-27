@@ -30,7 +30,7 @@ func (n *Notifier) Execute(ctx context.Context, scope outbound.Scope, template o
 	if err != nil {
 		return fmt.Errorf("ticket notifier: %w", err)
 	}
-	_, err = n.tickets.CreateMessage(ctx, domainticket.Message{
+	_, _, err = n.tickets.CreateMessage(ctx, domainticket.Message{
 		ThreadID: thread.ID,
 		Author:   domainticket.AuthorAgent,
 		Message:  text,

@@ -44,8 +44,13 @@ func (e *Engine) Run(ctx context.Context, in agentloop.RunInput) (agentloop.RunR
 		stall:       newStallDetector(cfg.StallThreshold, cfg.NoProgressThreshold),
 		tokenBudget: cfg.MaxTokens,
 		logger:      e.logger,
+		events:      in.Events,
 	}
-	return state.runLoop(ctx), nil
+	result := state.runLoop(ctx)
+	if in.Events != nil && in.Events.OnFinished != nil {
+		in.Events.OnFinished(ctx, result)
+	}
+	return result, nil
 }
 
 func indexTools(tools []agentloop.Tool) map[string]agentloop.Tool {
@@ -73,6 +78,7 @@ type loopState struct {
 	stall       *stallDetector
 	tokenBudget int
 	logger      output.Logger
+	events      *agentloop.RunEvents
 
 	iterations  int
 	totalTokens int

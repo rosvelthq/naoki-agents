@@ -1,6 +1,8 @@
 package process
 
-import "naokiagents/service/core/application/interfaces"
+import (
+	"naokiagents/service/core/application/interfaces"
+)
 
 // Command is decoded from job.Payload by the driving adapter (reuses the
 // evaluation Payload shape — Tickets[0] is the target, SummaryRef points

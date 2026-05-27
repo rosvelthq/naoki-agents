@@ -3,13 +3,27 @@ import { Link, useParams } from "react-router-dom";
 
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { nameField } from "@/lib/resourceName";
+import {
+  BROADCAST_KIND_TICKET_STATUS_CHANGED,
+  type TicketStatusChangedBroadcastData,
+} from "@/lib/broadcastEvents";
+import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 import { useTrackerBroadcastChannel } from "@/lib/useTrackerBroadcastChannel";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import { canonicalTicketStatus, statusSelectOptions } from "@/lib/ticketWorkflow";
 import { AGENTS } from "@/lib/agents";
 import type { TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
+import { TicketJobBroadcastPanel } from "@/app/TicketJobBroadcastPanel";
 import { TicketRelationsSection } from "@/app/TicketRelationsSection";
+import {
+  BROADCAST_KIND_TICKET_JOB_FINISHED,
+  type BroadcastTicketJobEnvelopeData,
+} from "@/lib/broadcastEvents";
+import {
+  isTicketJobBroadcastKind,
+  useTicketJobBroadcastFeed,
+} from "@/lib/useTicketJobBroadcastFeed";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
 function isTicketDetail(json: unknown): json is TicketDetail {
@@ -102,14 +116,53 @@ export function AppTicketDetailPage() {
     void loadTicket();
   }, [loadTicket]);
 
+  const broadcastEnabled = Boolean(bearerToken.trim() && organizationId.trim() && trackerId.trim());
+  const { entries: jobBroadcastEntries, runningJob, ingest: ingestJobBroadcast, clear: clearJobBroadcast } =
+    useTicketJobBroadcastFeed();
+
   useTrackerBroadcastChannel({
     trackerId,
     accessToken: bearerToken,
-    enabled: Boolean(bearerToken.trim() && organizationId.trim() && trackerId.trim()),
-    onBroadcast: (data) => {
-      if (data.ticket_id === ticketId) {
+    enabled: broadcastEnabled,
+    onBroadcast: (_kind, data) => {
+      const id =
+        "ticketId" in data ? data.ticketId : "ticket_id" in data ? data.ticket_id : undefined;
+      if (id === ticketId) {
         void loadTicket({ quiet: true });
       }
+    },
+  });
+
+  useTicketBroadcastChannel({
+    ticketId,
+    accessToken: bearerToken,
+    enabled: broadcastEnabled && Boolean(ticketId.trim()),
+    onBroadcast: (kind, data, broadcastId) => {
+      if (isTicketJobBroadcastKind(kind)) {
+        const jobData = data as BroadcastTicketJobEnvelopeData;
+        if (ingestJobBroadcast(kind, jobData, broadcastId)) {
+          if (kind === BROADCAST_KIND_TICKET_JOB_FINISHED) {
+            void loadTicket({ quiet: true });
+          }
+        }
+        return;
+      }
+      if (kind === BROADCAST_KIND_TICKET_STATUS_CHANGED) {
+        const statusData = data as TicketStatusChangedBroadcastData;
+        setTicket((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: statusData.status,
+                assignedAgentId: statusData.assigned_agent_id ?? undefined,
+              }
+            : prev,
+        );
+        setTransitionStatus(canonicalTicketStatus(statusData.status));
+        setAssigneeDraft(statusData.assigned_agent_id ?? "");
+        return;
+      }
+      void loadTicket({ quiet: true });
     },
   });
 
@@ -671,6 +724,12 @@ export function AppTicketDetailPage() {
           )}
         </div>
       </article>
+
+      <TicketJobBroadcastPanel
+        entries={jobBroadcastEntries}
+        runningJob={runningJob}
+        onClear={clearJobBroadcast}
+      />
 
       <TicketRelationsSection
         ticketId={ticketId}

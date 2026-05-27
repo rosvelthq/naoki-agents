@@ -6,8 +6,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -70,7 +72,7 @@ func (f *fakeTickets) ListMessages(_ context.Context, threadID string, _, _ int)
 	return msgs, len(msgs), nil
 }
 
-func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, error) {
+func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.createMsgs++
@@ -79,7 +81,7 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 	}
 	m.ID = "msg-new"
 	f.messages[m.ThreadID] = append(f.messages[m.ThreadID], m)
-	return m.ID, nil
+	return m.ID, time.Time{}, nil
 }
 
 // Unused methods panic to catch accidental coupling.
@@ -98,7 +100,11 @@ func (f *fakeTickets) AddRelation(context.Context, ticket.Relation) (string, err
 	panic("unused")
 }
 func (f *fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
-func (f *fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
+func (f *fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (f *fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (f *fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (f *fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -132,7 +138,7 @@ func seedFixture() (*fakeTickets, Command) {
 
 func TestExecute_CreatesThreadAndMessage(t *testing.T) {
 	ft, cmd := seedFixture()
-	uc := NewUseCase(ft)
+	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 	if _, err := uc.Execute(context.Background(), cmd); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -156,7 +162,7 @@ func TestExecute_CreatesThreadAndMessage(t *testing.T) {
 
 func TestExecute_Idempotent(t *testing.T) {
 	ft, cmd := seedFixture()
-	uc := NewUseCase(ft)
+	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 
 	if _, err := uc.Execute(context.Background(), cmd); err != nil {
 		t.Fatalf("first execute: %v", err)
@@ -175,7 +181,7 @@ func TestExecute_Idempotent(t *testing.T) {
 func TestExecute_ReusesExistingSystemThread(t *testing.T) {
 	ft, cmd := seedFixture()
 	ft.threads = []ticket.Thread{{ID: "th-existing", TicketID: "tk-1", Type: ticket.ThreadSystem}}
-	uc := NewUseCase(ft)
+	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 
 	if _, err := uc.Execute(context.Background(), cmd); err != nil {
 		t.Fatalf("execute: %v", err)
@@ -191,7 +197,7 @@ func TestExecute_ReusesExistingSystemThread(t *testing.T) {
 func TestExecute_MissingTicket(t *testing.T) {
 	ft, cmd := seedFixture()
 	ft.ticket = nil
-	uc := NewUseCase(ft)
+	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), cmd)
 	if err == nil {
 		t.Fatal("expected error when ticket is gone")
@@ -204,7 +210,7 @@ func TestExecute_MissingTicket(t *testing.T) {
 func TestExecute_NoTicketsInResult(t *testing.T) {
 	ft, cmd := seedFixture()
 	cmd.Result.Tickets = nil
-	uc := NewUseCase(ft)
+	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), cmd)
 	if err == nil {
 		t.Fatal("expected error when Tickets is empty")
@@ -214,7 +220,7 @@ func TestExecute_NoTicketsInResult(t *testing.T) {
 func TestExecute_GetByIDError(t *testing.T) {
 	ft, cmd := seedFixture()
 	ft.getErr = errors.New("boom")
-	uc := NewUseCase(ft)
+	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 	if _, err := uc.Execute(context.Background(), cmd); err == nil {
 		t.Error("expected error to bubble")
 	}

@@ -63,6 +63,7 @@ import (
 	linkrepo "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	unlinkrepo "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
 	installevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
 	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
 	prreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
@@ -134,6 +135,7 @@ type UseCaseDeps struct {
 	ListVCSInstallations               *listinsts.UseCase
 	ListVCSInstallationRepos           *listinstrepos.UseCase
 	LinkVCSRepository                  *linkrepo.UseCase
+	UnlinkVCSRepository                *unlinkrepo.UseCase
 	ListVCSRepositoryLinks             *listrepolinks.UseCase
 	InitializeVCSRepository            *initializerepo.UseCase
 	VCSInstallationWebhook             *installevent.UseCase

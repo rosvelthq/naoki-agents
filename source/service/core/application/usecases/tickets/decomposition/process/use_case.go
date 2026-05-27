@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -28,8 +30,9 @@ type Config struct {
 // (malformed JSON, out-of-range children). The driving worker classifies
 // crash- vs non-crash-class.
 type UseCase struct {
-	llm     output.LLMClient
-	tickets output.TicketRepository
+	llm       output.LLMClient
+	broadcast interfaces.BroadcastService
+	tickets   output.TicketRepository
 	cfg     Config
 }
 
@@ -37,12 +40,14 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 
 func NewUseCase(
 	llm output.LLMClient,
+	broadcast interfaces.BroadcastService,
 	tickets output.TicketRepository,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		llm:     llm,
-		tickets: tickets,
+		llm:       llm,
+		broadcast: broadcast,
+		tickets:   tickets,
 		cfg:     cfg,
 	}
 }
@@ -55,6 +60,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, errors.New("processdecomposition: TicketID is required")
 	}
 
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition), Action: broadcastutil.ActionLoadingContext,
+	})
 	parent, err := u.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
 		return Result{}, fmt.Errorf("get parent ticket: %w", err)
@@ -70,6 +78,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 	var eval *ticket.Evaluation
 
 	user := buildUserPrompt(parent, eval)
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition), Action: broadcastutil.ActionEnteringAgentLoop,
+	})
 	resp, err := u.llm.Complete(ctx, []output.LLMMessage{
 		{Role: output.LLMRoleSystem, Content: systemPrompt},
 		{Role: output.LLMRoleUser, Content: user},

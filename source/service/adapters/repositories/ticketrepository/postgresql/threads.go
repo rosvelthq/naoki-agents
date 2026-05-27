@@ -2,6 +2,8 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"naokiagents/service/core/domain/ticket"
@@ -17,6 +19,21 @@ func (r *Repository) CreateThread(ctx context.Context, t ticket.Thread) (string,
 		return "", fmt.Errorf("insert thread: %w", err)
 	}
 	return id, nil
+}
+
+func (r *Repository) GetThreadByID(ctx context.Context, id string) (*ticket.Thread, error) {
+	var th ticket.Thread
+	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT id, ticket_id, type, created_at FROM tkt_threads WHERE id = $1`,
+		id,
+	).Scan(&th.ID, &th.TicketID, &th.Type, &th.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get thread: %w", err)
+	}
+	return &th, nil
 }
 
 func (r *Repository) ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error) {

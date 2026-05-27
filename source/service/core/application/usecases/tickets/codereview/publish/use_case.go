@@ -22,7 +22,9 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/codereview"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -32,13 +34,14 @@ import (
 type UseCase struct {
 	tickets   output.TicketRepository
 	vcs       output.VCSProviderRegistry
+	broadcast interfaces.BroadcastService
 	autoMerge bool
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-func NewUseCase(tickets output.TicketRepository, vcs output.VCSProviderRegistry, autoMerge bool) *UseCase {
-	return &UseCase{tickets: tickets, vcs: vcs, autoMerge: autoMerge}
+func NewUseCase(tickets output.TicketRepository, vcs output.VCSProviderRegistry, broadcast interfaces.BroadcastService, autoMerge bool) *UseCase {
+	return &UseCase{tickets: tickets, vcs: vcs, broadcast: broadcast, autoMerge: autoMerge}
 }
 
 type Command struct {
@@ -58,6 +61,13 @@ type Response struct {
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
+	if cmd.Result.TicketID != "" {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: []string{cmd.Result.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
+			Action: broadcastutil.ActionPublishingResult,
+		})
+	}
+
 	if cmd.Result.PRNumber > 0 && cmd.Result.InstallationID != "" {
 		if err := u.postVCSReview(ctx, cmd.Result); err != nil {
 			return Response{}, err
@@ -119,7 +129,7 @@ func (u *UseCase) postTrackerComment(ctx context.Context, jobID string, result p
 		}
 	}
 	body := FormatTrackerComment(jobID, result)
-	id, err := u.tickets.CreateMessage(ctx, ticket.Message{
+	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
 		ThreadID: thread.ID,
 		Author:   ticket.AuthorAgent,
 		Message:  body,

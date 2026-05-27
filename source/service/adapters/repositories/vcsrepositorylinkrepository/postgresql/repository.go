@@ -110,6 +110,25 @@ func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string
 	return out, nil
 }
 
+func (r *Repository) GetByID(ctx context.Context, id string) (*vcs.RepositoryLink, error) {
+	var link vcs.RepositoryLink
+	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at
+		 FROM vcs_links WHERE id = $1`,
+		id,
+	).Scan(
+		&link.ID, &link.ProjectID, &link.RepositoryID, &link.DefaultBranch,
+		&link.CreatedByUserID, &link.CreatedAt, &link.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get repository link: %w", err)
+	}
+	return &link, nil
+}
+
 func (r *Repository) Remove(ctx context.Context, id string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`DELETE FROM vcs_links WHERE id = $1`, id,

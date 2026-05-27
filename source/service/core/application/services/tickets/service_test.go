@@ -6,6 +6,7 @@ import (
 
 	transitionticket "naokiagents/service/core/application/services/tickets"
 	"naokiagents/service/core/application/usecases/testutil"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 )
@@ -33,7 +34,7 @@ func TestTransition_HappyPath(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -71,7 +72,7 @@ func TestTransition_ToBlocked(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusBlocked)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -115,7 +116,7 @@ func TestTransition_FromBlocked(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -151,7 +152,7 @@ func TestTransition_NoBlockingEvents(t *testing.T) {
 		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusInProgress)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -180,7 +181,7 @@ func TestTransition_InvalidTransition(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusInProgress)
 	if err == nil {
 		t.Fatal("expected error for invalid transition, got nil")
@@ -199,7 +200,7 @@ func TestTransition_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil)
+	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
 	if err == nil {
 		t.Fatal("expected error, got nil")

@@ -235,7 +235,7 @@ func TestRun_DefaultTimeoutAndCommand(t *testing.T) {
 		}
 		return output.ExecResult{ExitCode: 0, Stdout: "hi\n"}, nil
 	})), output.LLMToolCall{
-		Name:      "run",
+		Name:      shellrun.Name,
 		Arguments: json.RawMessage(`{"workspace":"ws","command":"echo hi"}`),
 	})
 	if !strings.Contains(out.Content, `"exit":0`) {
@@ -250,7 +250,7 @@ func TestRun_TimeoutClampsToMax(t *testing.T) {
 		}
 		return output.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
-		Name:      "run",
+		Name:      shellrun.Name,
 		Arguments: json.RawMessage(`{"workspace":"ws","command":"echo","timeout_seconds":9999}`),
 	})
 }

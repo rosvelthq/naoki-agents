@@ -13,7 +13,6 @@ import (
 	"fmt"
 
 	"naokiagents/service/adapters/workers"
-	exechelpers "naokiagents/service/core/application/usecases/tickets/execution/helpers"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/tracing"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
@@ -28,27 +27,21 @@ import (
 
 // Handler runs the EXECUTION pipeline for a single claimed job.
 type Handler struct {
-	process      *processexecution.UseCase
-	apply        *applyexecution.UseCase
-	publish      *publishexecution.UseCase
-	tickets      output.TicketRepository
-	log          output.Logger
-	broadcastSvc interfaces.BroadcastService
+	process *processexecution.UseCase
+	apply   *applyexecution.UseCase
+	publish *publishexecution.UseCase
+	log     output.Logger
 }
 
 func New(
 	process *processexecution.UseCase,
 	apply *applyexecution.UseCase,
 	publish *publishexecution.UseCase,
-	tickets output.TicketRepository,
-	broadcastSvc interfaces.BroadcastService,
 ) *Handler {
 	return &Handler{
-		process:      process,
-		apply:        apply,
-		publish:      publish,
-		tickets:      tickets,
-		broadcastSvc: broadcastSvc,
+		process: process,
+		apply:   apply,
+		publish: publish,
 	}
 }
 
@@ -67,20 +60,24 @@ func (h *Handler) svcLog() output.Logger {
 	return output.Discard
 }
 
-var _ workers.Handler = (*Handler)(nil)
+var _ interfaces.WorkerHandler = (*Handler)(nil)
 
 // Kind reports the queue kind this handler serves.
 func (Handler) Kind() job.Kind { return job.KindExecution }
+
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
 
 // Handle executes process → apply → publish:
 //
 //   - bad payload     → terminal Failed; a malformed queue row cannot be
 //     fixed by retrying.
 //   - process error   → return (zero, err); pool decides retry vs Failed
-//     via [workers.IsCrashClass].
+//     via [interfaces.IsWorkerCrashClass].
 //   - apply or publish error → classified by [workers.FromExecutionAttempt]
 //     against the strict P1 matrix (FAILED / UNWORKABLE).
-func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	ctx = tracing.WithLabels(ctx, "context", "job", "phase", "claim")
 	ctx = tracing.WithFields(ctx,
 		"job_id", j.ID,
@@ -91,67 +88,35 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	pipe.Log(domainlog.NewDebug("execution: job claimed"))
 
 	payload, err := processevaluation.DecodePayload(j.Payload)
+
 	if err != nil {
-		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 	if len(payload.Tickets) != 1 {
-		return workers.HandlerResult{Status: job.LogStatusFailed,
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed,
 			Note: fmt.Sprintf("payload: execution requires exactly one ticket, got %d", len(payload.Tickets))}, nil
 	}
 
-	result, err := h.process.Execute(ctx, processexecution.Command{
-		JobID:         j.ID,
-		TicketID:      payload.Tickets[0],
-		EvaluationRef: payload.SummaryRef,
-	})
+	procCmd := processexecution.Command{
+		JobID: j.ID, TicketID: payload.Tickets[0], EvaluationRef: payload.SummaryRef,
+	}
+	result, err := h.process.Execute(ctx, procCmd)
 	if err != nil {
-		return workers.HandlerResult{}, err
+		return interfaces.WorkerHandlerResult{}, err
 	}
 
-	// No repo image yet — requeue without writing an attempt row so the
-	// job stays live until NAOKIFILE_EVALUATION succeeds.
 	if result.Attempt.StoppedReason == ticketexecution.StoppedReasonNoRepoImage {
 		pipe.Log(domainlog.NewInfo("execution: no repo image — requeueing"))
-		return workers.HandlerResult{}, workers.ErrBlocked
+		return interfaces.WorkerHandlerResult{}, workers.ErrBlocked
 	}
 
 	var applyErr, pubErr error
 	if _, applyErr = h.apply.Execute(ctx, applyexecution.Command{JobID: j.ID, Result: result}); applyErr != nil {
-		// apply errors are always terminal FAILED — no re-run (would
-		// duplicate the CODE_REVIEW enqueue); fall through to mapper.
 	}
 	if applyErr == nil {
 		_, pubErr = h.publish.Execute(ctx, publishexecution.Command{JobID: j.ID, Result: result})
-		if pubErr == nil {
-			h.notifyExecuted(ctx, j.ID, payload.Tickets[0], pipe)
-		}
 	}
 
 	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)
-	return workers.HandlerResult{Status: status, Note: note}, nil
-}
-
-// notifyExecuted broadcasts TicketExecuted on the ticket_tracker channel.
-// A Realtime outage must never abort a committed job transition.
-func (h *Handler) notifyExecuted(ctx context.Context, jobID, ticketID string, log output.Logger) {
-	if h.broadcastSvc == nil {
-		return
-	}
-	t, err := h.tickets.GetByID(ctx, ticketID)
-	if err != nil {
-		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast lookup ticket %s: %v", ticketID, err)))
-		return
-	}
-	if t == nil {
-		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast ticket %s not found", ticketID)))
-		return
-	}
-	if t.TicketTrackerID == "" {
-		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast ticket %s has no tracker", ticketID)))
-		return
-	}
-	msg := exechelpers.TicketExecuted{Tracker: t.TicketTrackerID, Ticket: ticketID, Job: jobID}
-	if err := h.broadcastSvc.Publish(ctx, msg); err != nil {
-		log.Log(domainlog.NewWarn(fmt.Sprintf("execution: broadcast TicketExecuted %s: %v", ticketID, err)))
-	}
+	return interfaces.WorkerHandlerResult{Status: status, Note: note}, nil
 }

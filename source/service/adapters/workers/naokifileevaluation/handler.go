@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/adapters/workers"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/tracing"
@@ -88,20 +88,24 @@ func (h *Handler) svcLog() output.Logger {
 	return output.Discard
 }
 
-var _ workers.Handler = (*Handler)(nil)
+var _ interfaces.WorkerHandler = (*Handler)(nil)
 
 func (Handler) Kind() job.Kind { return job.KindNaokifileEvaluation }
 
-func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
+
+func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	var p orchestration.Payload
 	if err := json.Unmarshal(j.Payload, &p); err != nil {
-		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 	if p.RepositoryID == "" {
-		return workers.HandlerResult{Status: job.LogStatusFailed, Note: "payload: empty repository_id"}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: "payload: empty repository_id"}, nil
 	}
 	if h.agent == nil {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   "naokifile agent loop is not configured",
 		}, nil
@@ -123,17 +127,17 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		pipe.Log(domainlog.NewInfo("naokifile_eval: completed via fast path",
 			domainlog.Field("duration_ms", msSince(tFast)),
 		))
-		return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: note}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded, Note: note}, nil
 	}
 	if err != nil {
 		if errors.Is(err, finalize_repo_eval.ErrAwaitingConfiguration) {
-			return workers.HandlerResult{Status: job.LogStatusFailed, Note: err.Error()}, nil
+			return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: err.Error()}, nil
 		}
 		if errors.Is(err, output.ErrRuntimeUnavailable) || errors.Is(err, output.ErrInfrastructure) {
-			return workers.HandlerResult{}, err
+			return interfaces.WorkerHandlerResult{}, err
 		}
 		if !naokifileEvalFastPathRepairable(err) {
-			return workers.HandlerResult{}, err
+			return interfaces.WorkerHandlerResult{}, err
 		}
 		pipe.Log(domainlog.NewInfo("naokifile_eval: fast path failed, falling through to agent loop",
 			domainlog.Fields("err", err, "duration_ms", msSince(tFast)),
@@ -149,7 +153,7 @@ func (h *Handler) runAgentLoop(
 	p orchestration.Payload,
 	jobID string,
 	fastPathMs int64,
-) (workers.HandlerResult, error) {
+) (interfaces.WorkerHandlerResult, error) {
 	pipe.Log(domainlog.NewInfo("naokifile_eval: entering agent loop",
 		domainlog.Fields("max_set_failures", h.cfg.MaxSetFailures, "fast_path_ms", fastPathMs),
 	))
@@ -159,24 +163,24 @@ func (h *Handler) runAgentLoop(
 	})
 	if agentErr != nil {
 		if errors.Is(agentErr, finalize_repo_eval.ErrAwaitingConfiguration) {
-			return workers.HandlerResult{Status: job.LogStatusFailed, Note: agentErr.Error()}, nil
+			return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: agentErr.Error()}, nil
 		}
 		if naokifileagent.IsUnworkable(agentErr) {
 			pipe.Log(domainlog.NewWarn("naokifile_eval: repository inaccessible; marking job unworkable",
 				domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
 			))
-			return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: agentErr.Error()}, nil
+			return interfaces.WorkerHandlerResult{Status: job.LogStatusUnworkable, Note: agentErr.Error()}, nil
 		}
 		pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop failed",
 			domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
 		))
-		return workers.HandlerResult{}, agentErr
+		return interfaces.WorkerHandlerResult{}, agentErr
 	}
 	if agentRes.Succeeded {
 		pipe.Log(domainlog.NewInfo("naokifile_eval: agent loop succeeded",
 			domainlog.Field("duration_ms", msSince(tAgent)),
 		))
-		return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: agentRes.Note}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded, Note: agentRes.Note}, nil
 	}
 	failNote := agentRes.FailureNote
 	if failNote == "" {
@@ -185,7 +189,7 @@ func (h *Handler) runAgentLoop(
 	pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop budget exhausted",
 		domainlog.Fields("duration_ms", msSince(tAgent), "note", failNote),
 	))
-	return workers.HandlerResult{Status: job.LogStatusFailed, Note: failNote}, nil
+	return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: failNote}, nil
 }
 
 func (h *Handler) tryEvaluate(ctx context.Context, lg output.Logger, repoID string) (note string, terminal bool, err error) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
@@ -346,7 +347,11 @@ func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error
 	panic("unused")
 }
 func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
-func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
+func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error                  { panic("unused") }
+func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -359,7 +364,7 @@ func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
-func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, error) {
+func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
@@ -410,7 +415,10 @@ func (f *fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.Reposi
 	return f.items, nil
 }
 func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
-func (*fakeLinks) Remove(context.Context, string) error                       { panic("unused") }
+func (*fakeLinks) GetByID(context.Context, string) (*vcs.RepositoryLink, error) {
+	return nil, nil
+}
+func (*fakeLinks) Remove(context.Context, string) error { panic("unused") }
 func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
 	panic("unused")
 }
@@ -475,14 +483,18 @@ func newFixture(t *testing.T) fixture {
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, llm, nil, nil, tk, tr, ln, in, Config{})
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, Config{})
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
+}
+
+func (f fixture) command(jobID string, ticketIDs ...string) Command {
+	return Command{JobID: jobID, TicketIDs: ticketIDs}
 }
 
 func TestExecute_HappyPath(t *testing.T) {
 	f := newFixture(t)
 
-	res, err := f.uc.Execute(context.Background(), Command{JobID: "job-1", TicketIDs: []string{"t-1"}})
+	res, err := f.uc.Execute(context.Background(), f.command("job-1", "t-1"))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -562,7 +574,7 @@ func TestExecute_HappyPath(t *testing.T) {
 // used for the workspace, so that reintroducing one would cause test failure.
 func TestExecute_NoHostBindMount(t *testing.T) {
 	f := newFixture(t)
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "job-nbm", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(context.Background(), f.command("job-nbm", "t-1"))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -583,7 +595,7 @@ func TestExecute_AllOrNone_CloneFails(t *testing.T) {
 		{ExitCode: 128, Stderr: "fatal: repository not found"},
 	}
 
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "job-2", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(context.Background(), f.command("job-2", "t-1"))
 	if err == nil {
 		t.Fatal("expected error when any repo fails")
 	}
@@ -603,7 +615,7 @@ func TestExecute_AllOrNone_VCSInstallFails(t *testing.T) {
 		{ExitCode: 1, Stderr: "no supported package manager"},
 	}
 
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "job-3", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(context.Background(), f.command("job-3", "t-1"))
 	if err == nil {
 		t.Fatal("expected error when vcs install fails")
 	}
@@ -617,7 +629,7 @@ func TestExecute_AllOrNone_VCSInstallFails(t *testing.T) {
 
 func TestExecute_RejectsInvalidTicketCount(t *testing.T) {
 	f := newFixture(t)
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "j"})
+	_, err := f.uc.Execute(context.Background(), f.command("j"))
 	if err == nil {
 		t.Fatal("expected error on empty TicketIDs")
 	}
@@ -626,7 +638,7 @@ func TestExecute_RejectsInvalidTicketCount(t *testing.T) {
 func TestExecute_CreateFailureIsCrashClass(t *testing.T) {
 	f := newFixture(t)
 	f.rt.createErr = output.ErrRuntimeUnavailable
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "j3", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(context.Background(), f.command("j3", "t-1"))
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -644,7 +656,7 @@ func TestExecute_CancelBetweenRepos(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := f.uc.Execute(ctx, Command{JobID: "j4", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(ctx, f.command("j4", "t-1"))
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("expected context.Canceled, got %v", err)
 	}
@@ -653,7 +665,7 @@ func TestExecute_CancelBetweenRepos(t *testing.T) {
 func TestExecute_TicketNotFound(t *testing.T) {
 	f := newFixture(t)
 	f.ticketsRepo.t = nil
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "j", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(context.Background(), f.command("j", "t-1"))
 	if err == nil {
 		t.Fatal("expected ticket-not-found error")
 	}
@@ -662,7 +674,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 func TestExecute_LLMReturnsBadJSON_BubbleAsToolError(t *testing.T) {
 	f := newFixture(t)
 	f.loop.response = "no JSON here"
-	_, err := f.uc.Execute(context.Background(), Command{JobID: "j5", TicketIDs: []string{"t-1"}})
+	_, err := f.uc.Execute(context.Background(), f.command("j5", "t-1"))
 	if err == nil {
 		t.Fatal("expected parse error")
 	}

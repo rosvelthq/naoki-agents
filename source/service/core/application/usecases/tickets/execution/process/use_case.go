@@ -21,6 +21,8 @@ import (
 	"naokiagents/service/core/application/tracing"
 	exechelpers "naokiagents/service/core/application/usecases/tickets/execution/process/helpers"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	ticketloop "naokiagents/service/core/application/utilities/agentloop/ticketloop"
 	agentlooptools "naokiagents/service/core/application/utilities/tools"
 	fsapplypatch "naokiagents/service/core/application/utilities/tools/namespaces/fs/applypatch"
 	fseditfile "naokiagents/service/core/application/utilities/tools/namespaces/fs/editfile"
@@ -43,6 +45,7 @@ import (
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
@@ -110,6 +113,7 @@ type UseCase struct {
 	envResolver   resolveenv.Service
 	projectEnvs   output.ProjectEnvRepository
 	loop          agentloopsvc.AgentLoop
+	broadcast     interfaces.BroadcastService
 	llm           output.LLMClient
 	webSearch     output.WebSearchProvider
 	webFetch      output.WebFetchProvider
@@ -136,6 +140,7 @@ func NewUseCase(
 	envResolver resolveenv.Service,
 	projectEnvs output.ProjectEnvRepository,
 	loop agentloopsvc.AgentLoop,
+	broadcast interfaces.BroadcastService,
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
@@ -154,6 +159,7 @@ func NewUseCase(
 		envResolver:   envResolver,
 		projectEnvs:   projectEnvs,
 		loop:          loop,
+		broadcast:     broadcast,
 		llm:           llm,
 		webSearch:     webSearch,
 		webFetch:      webFetch,
@@ -165,6 +171,7 @@ func NewUseCase(
 }
 
 // WithLogger sets the logger used for structured output. Returns the receiver for chaining.
+// TODO: remove this sht
 func (u *UseCase) WithLogger(l output.Logger) *UseCase {
 	if l != nil {
 		u.log = l
@@ -220,9 +227,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 			domainlog.Fields("job_id", cmd.JobID, "ticket_id", cmd.TicketID, "reason", gateErr.Reason, "note", gateErr.Note)))
 		return u.terminalGate(ctx, cmd, r, gateErr)
 	}
-
 	// Insert RUNNING row before any side effects so a crash is
 	// recoverable by the reaper.
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionOpeningAttempt,
+	})
 	att, err := u.openAttempt(ctx, cmd)
 	if err != nil {
 		return Result{}, err
@@ -241,6 +250,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 //   - (r, gateErr, nil) when a gate failed (terminal Failed run);
 //   - (r, nil, err) for infra failures.
 func (u *UseCase) preflight(ctx context.Context, cmd Command) (*resolved, *gateFailure, error) {
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionResolvingWorkspaces,
+	})
 	tk, err := u.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get ticket: %w", err)
@@ -485,7 +497,16 @@ func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resol
 		})
 	}
 
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionEnteringAgentLoop,
+	})
 	host := agentlooptools.NewHost(group)
+	if u.loop == nil {
+		outcomes := outcomesAtBase(att.ID, sessions, branchName)
+		return u.failAttempt(att, ticketexecution.StoppedReasonProviderError,
+			"agent loop is not configured", purpose, outcomes)
+	}
+	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: exechelpers.BuildExecutionConversation(r.ticket, "", catalog),
 		Tools: []agentloopsvc.Tool{
@@ -511,6 +532,7 @@ func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resol
 			virtualreportproblem.New(),
 		},
 		LLMClient: u.llm,
+		Events:    &loopEvents,
 	})
 	if err != nil {
 		outcomes := outcomesAtBase(att.ID, sessions, branchName)
@@ -529,6 +551,10 @@ func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resol
 
 	outcomes := make([]ticketexecution.WorkspaceOutcome, 0, len(sessions))
 	finalMessage := loopRes.FinalMessage
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionCapturingChanges,
+	})
+	var pushedPhase bool
 	for _, s := range sessions {
 		diff, headSHA := u.captureDiff(ctx, s.environment, s.baseSHA)
 		o := ticketexecution.WorkspaceOutcome{
@@ -565,6 +591,12 @@ func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resol
 		// stop the others — record the failure in the FinalMessage and
 		// leave that outcome's pr_number unset (publish will skip it).
 		if att.Status == ticketexecution.StatusSucceeded && o.HasDelta() {
+			if !pushedPhase {
+				_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+					TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionPushingChanges,
+				})
+				pushedPhase = true
+			}
 			if perr := u.pushBranch(ctx, s.environment, s.branchName); perr != nil {
 				u.log.Log(domainlog.NewWarn("execution push failed",
 					domainlog.Fields("workspace", s.env.shortName, "branch", s.branchName, "err", perr)))
@@ -607,6 +639,9 @@ func (u *UseCase) runWithEnvironments(ctx context.Context, cmd Command, r *resol
 func (u *UseCase) bootstrapEnvironments(ctx context.Context, cmd Command, group output.EnvironmentsGroup, r *resolved,
 	branchName string,
 ) ([]*workspaceSession, error) {
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionBootingWorkspaces,
+	})
 	type result struct {
 		sess *workspaceSession
 		err  error
@@ -946,3 +981,4 @@ func newAttemptID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
+

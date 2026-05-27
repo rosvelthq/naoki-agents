@@ -8,6 +8,7 @@ import (
 	"time"
 
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
@@ -89,7 +90,11 @@ func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Labe
 func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
-func (*fakeTickets) RemoveRelation(context.Context, string) error                    { panic("unused") }
+func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
 func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
 func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
@@ -99,7 +104,9 @@ func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
-func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, error) { panic("unused") }
+func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
+	panic("unused")
+}
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
@@ -149,6 +156,9 @@ func (*fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, 
 }
 func (*fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
 	panic("unused")
+}
+func (*fakeLinks) GetByID(context.Context, string) (*vcs.RepositoryLink, error) {
+	return nil, nil
 }
 func (*fakeLinks) Remove(context.Context, string) error { panic("unused") }
 func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
@@ -237,7 +247,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	lk := &fakeLinks{}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, lk, fd, fq, Config{})
+	uc := NewUseCase(ft, tr, lk, fd, fq, broadcastutil.NoopBroadcast, Config{})
 	return ft, fd, fq, uc
 }
 
@@ -461,7 +471,11 @@ func (*depthTickets) ListLabels(context.Context, string, int, int) ([]ticket.Lab
 func (*depthTickets) AddRelation(context.Context, ticket.Relation) (string, error) {
 	panic("unused")
 }
+func (*depthTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
 func (*depthTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*depthTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*depthTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) {
 	panic("unused")
 }
@@ -475,7 +489,9 @@ func (*depthTickets) CreateThread(context.Context, ticket.Thread) (string, error
 func (*depthTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
-func (*depthTickets) CreateMessage(context.Context, ticket.Message) (string, error) { panic("unused") }
+func (*depthTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
+	panic("unused")
+}
 func (*depthTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }

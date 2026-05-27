@@ -18,6 +18,35 @@ type RunInput struct {
 	Tools        []Tool
 	LLMClient    output.LLMClient
 	Options      RunOptions
+	Events       *RunEvents
+}
+
+type RunEvents struct {
+	OnTurn       func(ctx context.Context, ev TurnEvent)
+	OnToolCall   func(ctx context.Context, ev ToolCallEvent)
+	OnToolResult func(ctx context.Context, ev ToolResultEvent)
+	OnFinished   func(ctx context.Context, result RunResult)
+}
+
+// TurnEvent is one LLM SendMessage attempt (success or failure).
+type TurnEvent struct {
+	Iteration int
+	Response  *output.LLMSendResponse // nil when Err != nil
+	Err       error
+}
+
+type ToolCallEvent struct {
+	Iteration int
+	Call      output.LLMToolCall
+	Tool      Tool // nil for unknown tool names
+}
+
+type ToolResultEvent struct {
+	Iteration int
+	Call      output.LLMToolCall
+	Tool      Tool // nil for unknown tool names
+	Output    ToolOutput
+	Err       error // only Tool.Execute failures; nil for unknown tool
 }
 
 type RunOptions struct {
@@ -32,12 +61,23 @@ type RunOptions struct {
 type Tool interface {
 	Schema() output.ToolSchema
 	Execute(ctx context.Context, call output.LLMToolCall) (ToolOutput, error)
+	ToHumanString(call output.LLMToolCall) string
 }
 
 type ToolOutput struct {
 	Content    string
 	Abort      bool
 	StopReason StopReason
+}
+
+func (o ToolOutput) ToHumanString() string {
+	if o.StopReason != "" {
+		return string(o.StopReason)
+	}
+	if o.Abort {
+		return "aborted"
+	}
+	return "ok"
 }
 
 type StopReason string

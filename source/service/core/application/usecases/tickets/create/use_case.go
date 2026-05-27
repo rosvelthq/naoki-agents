@@ -4,21 +4,24 @@ import (
 	"context"
 	"fmt"
 	"naokiagents/service/core/application/interfaces"
+	createbroadcast "naokiagents/service/core/application/usecases/tickets/create/helpers"
 
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
 
 type UseCase struct {
-	trackers output.TicketTrackerRepository
-	tickets  output.TicketRepository
+	trackers  output.TicketTrackerRepository
+	tickets   output.TicketRepository
+	broadcast interfaces.BroadcastService
 }
 
 func NewUseCase(
 	trackers output.TicketTrackerRepository,
 	tickets output.TicketRepository,
+	broadcast interfaces.BroadcastService,
 ) *UseCase {
-	return &UseCase{trackers: trackers, tickets: tickets}
+	return &UseCase{trackers: trackers, tickets: tickets, broadcast: broadcast}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -45,6 +48,11 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("create ticket: %w", err)
 	}
+
+	_ = h.broadcast.Publish(ctx, createbroadcast.TicketCreated{
+		Tracker:  tracker.ID,
+		TicketID: id,
+	})
 
 	return Response{
 		ID:          id,

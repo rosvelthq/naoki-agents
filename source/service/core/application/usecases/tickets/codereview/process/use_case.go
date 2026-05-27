@@ -26,15 +26,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	ticketloop "naokiagents/service/core/application/utilities/agentloop/ticketloop"
 	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	"naokiagents/service/core/domain/codereview"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -61,6 +65,7 @@ type UseCase struct {
 	vcs       output.VCSProviderRegistry
 	tickets   output.TicketRepository
 	loop      agentloopsvc.AgentLoop
+	broadcast interfaces.BroadcastService
 	llm       output.LLMClient
 	webSearch output.WebSearchProvider
 	webFetch  output.WebFetchProvider
@@ -73,13 +78,14 @@ func NewUseCase(
 	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,
 	loop agentloopsvc.AgentLoop,
+	broadcast interfaces.BroadcastService,
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		vcs: vcs, tickets: tickets, loop: loop, llm: llm,
+		vcs: vcs, tickets: tickets, loop: loop, broadcast: broadcast, llm: llm,
 		webSearch: webSearch, webFetch: webFetch, cfg: cfg,
 	}
 }
@@ -111,6 +117,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 	if u.loop == nil {
 		return Result{}, errors.New("agent loop is not configured")
 	}
+	if cmd.TicketID != "" {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview), Action: broadcastutil.ActionLoadingPullRequest,
+		})
+	}
 	cache := &prFilesCache{
 		provider: provider,
 		owner:    owner,
@@ -118,6 +129,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		prNumber: cmd.PRNumber,
 	}
 	state := &reviewSubmitState{}
+	if cmd.TicketID != "" {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview), Action: broadcastutil.ActionEnteringAgentLoop,
+		})
+	}
+	var ticketIDs []string
+	if cmd.TicketID != "" {
+		ticketIDs = []string{cmd.TicketID}
+	}
+	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, ticketIDs, cmd.JobID, string(job.KindCodeReview))
 	loopResult, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: systemPrompt},
@@ -132,6 +153,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 			virtualgiveup.New(),
 		},
 		LLMClient: u.llm,
+		Events:    &loopEvents,
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("llm loop: %w", err)
@@ -192,6 +214,10 @@ func (*listPRFilesTool) Schema() output.ToolSchema {
 	}
 }
 
+func (*listPRFilesTool) ToHumanString(_ output.LLMToolCall) string {
+	return "list_pr_files"
+}
+
 func (t *listPRFilesTool) Execute(ctx context.Context, _ output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	files, err := t.cache.Files(ctx)
 	if err != nil {
@@ -229,6 +255,19 @@ func (*readPRPatchTool) Schema() output.ToolSchema {
 			"additionalProperties":false
 		}`),
 	}
+}
+
+func (*readPRPatchTool) ToHumanString(call output.LLMToolCall) string {
+	var args struct {
+		Filename string `json:"filename"`
+	}
+	if err := json.Unmarshal(call.Arguments, &args); err != nil {
+		return "read_pr_patch"
+	}
+	if base := filepath.Base(strings.TrimSpace(args.Filename)); base != "" && base != "." {
+		return "read_pr_patch: " + base
+	}
+	return "read_pr_patch"
 }
 
 func (t *readPRPatchTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
@@ -283,6 +322,10 @@ func (*submitReviewTool) Schema() output.ToolSchema {
 			"additionalProperties":false
 		}`),
 	}
+}
+
+func (*submitReviewTool) ToHumanString(_ output.LLMToolCall) string {
+	return "submit_review"
 }
 
 func (t *submitReviewTool) Execute(_ context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
@@ -363,3 +406,4 @@ func splitFullName(full string) (owner, name string, err error) {
 	}
 	return "", "", fmt.Errorf("invalid full name %q (want owner/name)", strings.TrimSpace(full))
 }
+

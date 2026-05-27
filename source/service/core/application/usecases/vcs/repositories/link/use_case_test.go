@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/usecases/testutil"
-	"naokiagents/service/core/application/usecases/vcs/repositories/link"
+	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
 )
@@ -108,7 +109,7 @@ func newFixture() *fixture {
 		},
 	}
 	f.enqueue = &fakeEnqueue{}
-	f.useCase = linkrepository.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue)
+	f.useCase = linkrepository.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast)
 	return f
 }
 

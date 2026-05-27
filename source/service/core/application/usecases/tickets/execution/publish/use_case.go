@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -63,9 +64,10 @@ type Response struct {
 // next attempt opens any missing ones.
 //
 type UseCase struct {
-	tickets output.TicketRepository
-	vcs     output.VCSProviderRegistry
-	queue   output.JobQueue
+	tickets   output.TicketRepository
+	vcs       output.VCSProviderRegistry
+	queue     output.JobQueue
+	broadcast interfaces.BroadcastService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -74,8 +76,9 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	vcs output.VCSProviderRegistry,
 	queue output.JobQueue,
+	broadcast interfaces.BroadcastService,
 ) *UseCase {
-	return &UseCase{tickets: tickets, vcs: vcs, queue: queue}
+	return &UseCase{tickets: tickets, vcs: vcs, queue: queue, broadcast: broadcast}
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -86,6 +89,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if att.TicketID == "" {
 		return Response{}, errors.New("publishexecution: result attempt has no TicketID")
 	}
+
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{att.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution),
+		Action: broadcastutil.ActionPublishingResult,
+	})
 
 	t, err := u.tickets.GetByID(ctx, att.TicketID)
 	if err != nil {
@@ -221,7 +229,7 @@ func (u *UseCase) postTrackerComment(ctx context.Context, att ticketexecution.At
 		refs[i] = PRRef{RepoKey: p.RepoKey, Number: p.Number, URL: p.URL}
 	}
 	body := FormatTrackerComment(att, finalMessage, refs)
-	id, err := u.tickets.CreateMessage(ctx, ticket.Message{
+	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
 		ThreadID:  thread.ID,
 		AccountID: nil,
 		Author:    ticket.AuthorAgent,

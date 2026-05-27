@@ -14,9 +14,12 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/helpers"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	ticketloop "naokiagents/service/core/application/utilities/agentloop/ticketloop"
 	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -77,6 +80,7 @@ type UseCase struct {
 	envProvider   output.EnvironmentsProvider
 	vcs           output.VCSProviderRegistry
 	loop          agentloopsvc.AgentLoop
+	broadcast     interfaces.BroadcastService
 	llm           output.LLMClient
 	webSearch     output.WebSearchProvider
 	webFetch      output.WebFetchProvider
@@ -94,6 +98,7 @@ func NewUseCase(
 	envProvider output.EnvironmentsProvider,
 	vcs output.VCSProviderRegistry,
 	loop agentloopsvc.AgentLoop,
+	broadcast interfaces.BroadcastService,
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
@@ -107,6 +112,7 @@ func NewUseCase(
 		envProvider:   envProvider,
 		vcs:           vcs,
 		loop:          loop,
+		broadcast:     broadcast,
 		llm:           llm,
 		webSearch:     webSearch,
 		webFetch:      webFetch,
@@ -139,6 +145,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		return Result{}, fmt.Errorf("ticket not found: %s", cmd.TicketIDs[0])
 	}
 
+	if len(cmd.TicketIDs) > 0 {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: cmd.TicketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation), Action: broadcastutil.ActionResolvingTopology,
+		})
+	}
+
 	topo, err := evalhelpers.ResolveTopology(ctx, primary, u.trackers, u.links, u.installations)
 	if err != nil {
 		return Result{}, err
@@ -150,12 +162,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 	group := u.envProvider.NewGroup()
 	defer func() { _ = group.Disconnect() }()
 
-	inventories, err := u.prepareEnvironments(ctx, cmd.JobID, group, topo.Repos)
+	inventories, err := u.prepareEnvironments(ctx, cmd, group, topo.Repos)
 	if err != nil {
 		return Result{}, err
 	}
 
-	evals, err := u.runAgent(ctx, primary, topo, inventories, cmd.TicketIDs)
+	if len(cmd.TicketIDs) > 0 {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: cmd.TicketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation), Action: broadcastutil.ActionEnteringAgentLoop,
+		})
+	}
+	evals, err := u.runAgent(ctx, primary, topo, inventories, cmd)
 	if err != nil {
 		return Result{}, err
 	}
@@ -182,9 +199,14 @@ type repoInventory struct {
 // (NAOKIFILE_EVALUATION pattern: Install Git → Clone the repository), clones
 // the repo, runs the inventory script, and returns the gathered inventories.
 // The returned cleanup func always stops and removes environments — call via defer.
-func (u *UseCase) prepareEnvironments(ctx context.Context, jobID string, group output.EnvironmentsGroup, repos []evalhelpers.ResolvedRepo) (
+func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group output.EnvironmentsGroup, repos []evalhelpers.ResolvedRepo) (
 	[]repoInventory, error,
 ) {
+	if len(cmd.TicketIDs) > 0 {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: cmd.TicketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation), Action: broadcastutil.ActionPreparingWorkspaces,
+		})
+	}
 	var invs []repoInventory
 	wsRun := posix_shell_steps.NewUseCase()
 
@@ -209,14 +231,14 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, jobID string, group o
 			WorkingDir:  "/workspace",
 			Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
 			NetworkMode: output.NetworkBridge,
-			JobID:       jobID,
+			JobID:       cmd.JobID,
 			Resources: output.ResourceLimits{
 				CPUCores:      u.cfg.CPUCores,
 				MemoryBytes:   u.cfg.MemoryBytes,
 				DiskSizeBytes: u.cfg.DiskSizeBytes,
 			},
 			Labels: map[string]string{
-				"naoki.job_id":    jobID,
+				"naoki.job_id":    cmd.JobID,
 				"naoki.repo_key":  repo.Key(),
 				"naoki.workspace": key,
 				"naoki.phase":     "evaluation",
@@ -294,12 +316,14 @@ func (u *UseCase) runAgent(
 	primary *ticket.Ticket,
 	topo evalhelpers.ResolvedTopology,
 	inventories []repoInventory,
-	expectedTickets []string,
+	cmd Command,
 ) ([]TicketEvaluation, error) {
+	expectedTickets := cmd.TicketIDs
 	user := buildUserPrompt(primary, topo, inventories, expectedTickets)
 	if u.loop == nil {
 		return nil, errors.New("agent loop is not configured")
 	}
+	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: systemPrompt},
@@ -312,6 +336,7 @@ func (u *UseCase) runAgent(
 			virtualgiveup.New(),
 		},
 		LLMClient: u.llm,
+		Events:    &loopEvents,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("llm: %w", err)
@@ -366,6 +391,10 @@ func (*submitEvaluationTool) Schema() output.ToolSchema {
 			"additionalProperties": false
 		}`),
 	}
+}
+
+func (*submitEvaluationTool) ToHumanString(_ output.LLMToolCall) string {
+	return "submit_evaluation"
 }
 
 func (t *submitEvaluationTool) Execute(_ context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {

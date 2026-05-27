@@ -1449,6 +1449,28 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Project not found in this organization. }
 
+  /v1/projects/{projectId}/repository-links/{linkId}:
+    delete:
+      operationId: deleteRepositoryLink
+      summary: Remove a repository link from a project
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - name: linkId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Link removed.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Project or link not found. }
+
   /v1/projects/{projectId}/repositories/initialize:
     post:
       operationId: initializeRepository

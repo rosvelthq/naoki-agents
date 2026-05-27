@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 )
@@ -26,7 +27,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, tickets)
+	uc := createticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:      "a-1",
 		OrganizationID: "org-1",
@@ -52,7 +53,7 @@ func TestExecute_TrackerNotFound(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{})
+	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:      "a-1",
 		OrganizationID: "org-1",
@@ -72,7 +73,7 @@ func TestExecute_TrackerOrgMismatch(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{})
+	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:      "a-1",
 		OrganizationID: "org-1",
@@ -92,7 +93,7 @@ func TestExecute_ValidationFails(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{})
+	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:      "a-1",
 		OrganizationID: "org-1",
@@ -117,7 +118,7 @@ func TestExecute_CreateFails(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, tickets)
+	uc := createticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:      "a-1",
 		OrganizationID: "org-1",

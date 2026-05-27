@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
@@ -33,12 +34,13 @@ type Config struct{}
 
 // UseCase orchestrates the writes described in the package doc.
 type UseCase struct {
-	tickets  output.TicketRepository
-	trackers output.TicketTrackerRepository
-	links    output.VCSRepositoryLinkRepository
-	events   output.TicketEventRepository
-	queue    output.JobQueue
-	cfg      Config
+	tickets   output.TicketRepository
+	trackers  output.TicketTrackerRepository
+	links     output.VCSRepositoryLinkRepository
+	events    output.TicketEventRepository
+	queue     output.JobQueue
+	broadcast interfaces.BroadcastService
+	cfg       Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -49,15 +51,17 @@ func NewUseCase(
 	links output.VCSRepositoryLinkRepository,
 	events output.TicketEventRepository,
 	queue output.JobQueue,
+	broadcast interfaces.BroadcastService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets:  tickets,
-		trackers: trackers,
-		links:    links,
-		events:   events,
-		queue:    queue,
-		cfg:      cfg,
+		tickets:   tickets,
+		trackers:  trackers,
+		links:     links,
+		events:    events,
+		queue:     queue,
+		broadcast: broadcast,
+		cfg:       cfg,
 	}
 }
 
@@ -88,6 +92,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if len(cmd.Result.Children) == 0 {
 		return resp, fmt.Errorf("applydecomposition: result has no children")
 	}
+
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{cmd.Result.ParentID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition),
+		Action: broadcastutil.ActionApplyingResults,
+	})
 
 	parent, err := u.tickets.GetByID(ctx, cmd.Result.ParentID)
 	if err != nil {

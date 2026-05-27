@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
 )
@@ -87,14 +88,17 @@ var _ output.JobQueue = (*fakeQueue)(nil)
 // stubHandler records calls and lets tests control the return.
 type stubHandler struct {
 	kind   job.Kind
-	result HandlerResult
+	result interfaces.WorkerHandlerResult
 	err    error
 	calls  atomic.Int32
 	onCall func(j job.Job)
 }
 
 func (h *stubHandler) Kind() job.Kind { return h.kind }
-func (h *stubHandler) Handle(_ context.Context, j job.Job) (HandlerResult, error) {
+func (h *stubHandler) IsHandleable(_ context.Context, _ job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
+func (h *stubHandler) Handle(_ context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	h.calls.Add(1)
 	if h.onCall != nil {
 		h.onCall(j)
@@ -107,7 +111,7 @@ func TestPool_DispatchesBasedOnKind(t *testing.T) {
 		{ID: "j-1", Kind: job.KindEvaluation},
 	}}
 
-	evalHandler := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.LogStatusSucceeded}}
+	evalHandler := &stubHandler{kind: job.KindEvaluation, result: interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}}
 	execHandler := &stubHandler{kind: job.KindExecution}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -141,8 +145,8 @@ func TestPool_IsolatesKindBacklog(t *testing.T) {
 		{ID: "x-1", Kind: job.KindExecution},
 	}}
 
-	slow := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.LogStatusSucceeded}}
-	fast := &stubHandler{kind: job.KindExecution, result: HandlerResult{Status: job.LogStatusSucceeded}}
+	slow := &stubHandler{kind: job.KindEvaluation, result: interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}}
+	fast := &stubHandler{kind: job.KindExecution, result: interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// Cancel once the execution job has been served — proves the fast
@@ -164,7 +168,7 @@ func TestPool_IsolatesKindBacklog(t *testing.T) {
 
 func TestPool_HonorsHandlerResultFailed(t *testing.T) {
 	q := &fakeQueue{jobs: []job.Job{{ID: "j-2", Kind: job.KindEvaluation}}}
-	h := &stubHandler{kind: job.KindEvaluation, result: HandlerResult{Status: job.LogStatusFailed, Note: "apply: rejected"}}
+	h := &stubHandler{kind: job.KindEvaluation, result: interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: "apply: rejected"}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }

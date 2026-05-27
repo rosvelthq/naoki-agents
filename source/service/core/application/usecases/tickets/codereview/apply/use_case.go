@@ -14,6 +14,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -23,9 +24,10 @@ import (
 
 // UseCase orchestrates the apply step for a CODE_REVIEW job.
 type UseCase struct {
-	tickets output.TicketRepository
-	events  output.TicketEventRepository
-	queue   output.JobQueue
+	tickets   output.TicketRepository
+	events    output.TicketEventRepository
+	queue     output.JobQueue
+	broadcast interfaces.BroadcastService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -34,8 +36,9 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	events output.TicketEventRepository,
 	queue output.JobQueue,
+	broadcast interfaces.BroadcastService,
 ) *UseCase {
-	return &UseCase{tickets: tickets, events: events, queue: queue}
+	return &UseCase{tickets: tickets, events: events, queue: queue, broadcast: broadcast}
 }
 
 type Command struct {
@@ -58,6 +61,13 @@ type Response struct {
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
+
+	if cmd.Result.TicketID != "" {
+		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+			TicketIDs: []string{cmd.Result.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
+			Action: broadcastutil.ActionApplyingResults,
+		})
+	}
 
 	review := codereview.Review{
 		TicketID:  cmd.Result.TicketID,

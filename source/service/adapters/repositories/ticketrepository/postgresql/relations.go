@@ -2,6 +2,8 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/lib/pq"
@@ -39,6 +41,22 @@ func (r *Repository) LinkChildren(ctx context.Context, parentID string, childIDs
 		return fmt.Errorf("link children: %w", err)
 	}
 	return nil
+}
+
+func (r *Repository) GetRelationByID(ctx context.Context, id string) (*ticket.Relation, error) {
+	var rel ticket.Relation
+	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		 FROM tkt_relations WHERE id = $1`,
+		id,
+	).Scan(&rel.ID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get relation: %w", err)
+	}
+	return &rel, nil
 }
 
 func (r *Repository) RemoveRelation(ctx context.Context, id string) error {

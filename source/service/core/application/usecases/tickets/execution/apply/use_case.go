@@ -19,6 +19,8 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -32,8 +34,9 @@ import (
 // the orchestrator to enqueue an OUTBOUND_CHECK job, which the worker
 // resolves into a (template, args) call against OutboundNotifier.
 type UseCase struct {
-	tickets output.TicketRepository
-	events  output.TicketEventRepository
+	tickets   output.TicketRepository
+	events    output.TicketEventRepository
+	broadcast interfaces.BroadcastService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -41,8 +44,9 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 func NewUseCase(
 	tickets output.TicketRepository,
 	events output.TicketEventRepository,
+	broadcast interfaces.BroadcastService,
 ) *UseCase {
-	return &UseCase{tickets: tickets, events: events}
+	return &UseCase{tickets: tickets, events: events, broadcast: broadcast}
 }
 
 type Command struct {
@@ -79,6 +83,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if !att.Status.IsTerminal() {
 		return resp, fmt.Errorf("applyexecution: attempt status %q is not terminal", att.Status)
 	}
+
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{att.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution),
+		Action: broadcastutil.ActionApplyingResults,
+	})
 
 	payload, err := json.Marshal(executionPayload{
 		Attempt:        att,

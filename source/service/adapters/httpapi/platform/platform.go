@@ -78,6 +78,7 @@ import (
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
 	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
 	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
 	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
@@ -216,6 +217,7 @@ func NewUserOAuthDeps(
 	listInsts *listuserinstallations.UseCase,
 	listRepos *listinstallationrepositories.UseCase,
 	linkRepo *linkrepository.UseCase,
+	unlinkRepo *unlinkrepository.UseCase,
 	listLinks *listrepositorylinks.UseCase,
 	oauthCallbackRedirectURL string,
 ) UserOAuthDeps {
@@ -225,6 +227,7 @@ func NewUserOAuthDeps(
 		ListUserInstallations:        listInsts,
 		ListInstallationRepositories: listRepos,
 		LinkRepository:               linkRepo,
+		UnlinkRepository:             unlinkRepo,
 		ListRepositoryLinks:          listLinks,
 		OAuthCallbackRedirectURL:     oauthCallbackRedirectURL,
 	}

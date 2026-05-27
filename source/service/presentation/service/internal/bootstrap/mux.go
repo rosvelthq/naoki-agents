@@ -74,7 +74,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 			integrationsHandler.WithUserOAuth(platform.NewUserOAuthDeps(
 				uc.StartVCSOAuth, uc.CompleteVCSOAuth,
 				uc.ListVCSInstallations, uc.ListVCSInstallationRepos,
-				uc.LinkVCSRepository, uc.ListVCSRepositoryLinks,
+				uc.LinkVCSRepository, uc.UnlinkVCSRepository, uc.ListVCSRepositoryLinks,
 				d.Infra.VCSOAuthRedirectURL,
 			))
 		}

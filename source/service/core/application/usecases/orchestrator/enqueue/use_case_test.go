@@ -40,7 +40,11 @@ func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error
 	panic("unused")
 }
 func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
-func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
+func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -53,7 +57,7 @@ func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
-func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, error) {
+func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
@@ -104,7 +108,10 @@ func (*fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.Reposito
 	panic("unused")
 }
 func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
-func (*fakeLinks) Remove(context.Context, string) error                       { panic("unused") }
+func (*fakeLinks) GetByID(context.Context, string) (*vcs.RepositoryLink, error) {
+	return nil, nil
+}
+func (*fakeLinks) Remove(context.Context, string) error { panic("unused") }
 func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
 	panic("unused")
 }

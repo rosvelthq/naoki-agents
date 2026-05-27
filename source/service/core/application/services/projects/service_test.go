@@ -60,6 +60,9 @@ func (f *fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink
 func (f *fakeLinks) ListByProjectWithRepo(_ context.Context, _ string) ([]vcs.RepositoryLinkWithRepo, error) {
 	return f.rows, nil
 }
+func (f *fakeLinks) GetByID(context.Context, string) (*vcs.RepositoryLink, error) {
+	return nil, nil
+}
 func (f *fakeLinks) Remove(context.Context, string) error { return nil }
 func (f *fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
 	return false, nil

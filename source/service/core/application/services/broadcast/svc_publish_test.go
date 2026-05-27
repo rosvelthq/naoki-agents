@@ -13,11 +13,10 @@ import (
 func TestPublish_ForwardsChannelsAndEnvelope(t *testing.T) {
 	pub := &fakePublisher{}
 	svc := New(pub)
-	raw := []byte(`{"ticket_id":"tid-1","job_id":"j-1"}`)
 	_ = svc.Publish(context.Background(), testBroadcastEnvelope{
 		channels: []string{"tracker:trk-abc"},
-		kind:     broadcastenvelope.KindTicketEvaluated,
-		data:     raw,
+		kind:     broadcastenvelope.KindTicketJobUpdate,
+		data:     []byte(`{"jobId":"j-1","jobKind":"TICKETS_EVALUATION","action":"entering_agent_loop"}`),
 	})
 
 	if len(pub.calls) != 1 {
@@ -27,7 +26,7 @@ func TestPublish_ForwardsChannelsAndEnvelope(t *testing.T) {
 		t.Errorf("channel = %q, want tracker:trk-abc", pub.calls[0].channel)
 	}
 	env := pub.calls[0].envelope
-	if env.Kind != broadcastenvelope.KindTicketEvaluated {
+	if env.Kind != broadcastenvelope.KindTicketJobUpdate {
 		t.Errorf("Kind = %q", env.Kind)
 	}
 	if len(env.ID) != 32 || !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(env.ID) {
@@ -40,7 +39,7 @@ func TestPublish_ForwardsChannelsAndEnvelope(t *testing.T) {
 	if err := json.Unmarshal(env.Data, &data); err != nil {
 		t.Fatal(err)
 	}
-	if data["ticket_id"] != "tid-1" || data["job_id"] != "j-1" {
+	if data["jobId"] != "j-1" {
 		t.Errorf("data = %v", data)
 	}
 }
@@ -51,7 +50,7 @@ func TestPublish_UsesProvidedID(t *testing.T) {
 	_ = svc.Publish(context.Background(), testBroadcastEnvelope{
 		channels: []string{"tracker:trk-1"},
 		id:       "custom-broadcast-id",
-		kind:     broadcastenvelope.KindTicketEvaluated,
+		kind:     broadcastenvelope.KindTicketJobClaimed,
 		data:     []byte(`{}`),
 	})
 	if pub.calls[0].envelope.ID != "custom-broadcast-id" {
@@ -64,8 +63,8 @@ func TestPublish_FanOutMultipleChannels(t *testing.T) {
 	svc := New(pub)
 	_ = svc.Publish(context.Background(), testBroadcastEnvelope{
 		channels: []string{"tracker:trk-1", "ticket:t-1"},
-		kind:     broadcastenvelope.KindTicketEvaluated,
-		data:     []byte(`{"ticket_id":"t-1","job_id":"j-1"}`),
+		kind:     broadcastenvelope.KindTicketJobUpdate,
+		data:     []byte(`{"jobId":"j-1","jobKind":"TICKETS_EVALUATION","action":"applying_results"}`),
 	})
 	if len(pub.calls) != 2 {
 		t.Fatalf("calls = %d, want 2", len(pub.calls))
@@ -85,7 +84,7 @@ func TestPublish_PropagatesAdapterError(t *testing.T) {
 	svc := New(pub)
 	err := svc.Publish(context.Background(), testBroadcastEnvelope{
 		channels: []string{"tracker:trk-1"},
-		kind:     broadcastenvelope.KindTicketExecuted,
+		kind:     broadcastenvelope.KindTicketJobFinished,
 		data:     []byte(`{}`),
 	})
 	if err == nil {

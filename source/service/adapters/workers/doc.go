@@ -6,18 +6,15 @@
 //
 // Two top-level types live here:
 //
-//   - [Pool] is a generic worker pool over [output.JobQueue]. N goroutines
-//     each call Claim with the union of registered handler kinds and
-//     dispatch the resulting [job.Job] to the matching [Handler]. The
-//     pool — not the handler — owns the terminal Complete/Fail decision
-//     based on the [HandlerResult] and crash-class classification.
+//   - [Pool] runs over [output.JobQueue]; each registered handler kinds gets
+//     its own goroutine group. Dispatch and terminal Complete/Fail are owned
+//     by the pool (see core/application/interfaces WorkerHandler and
+//     IsWorkerCrashClass).
 //
 //   - [Reaper] is the backstop sweep that removes leaked evaluation
-//     leaked environments and per-job networks. It is not job-driven,
-//     so it does not satisfy the [Handler] contract; it is bundled here
-//     because it is part of the same operational surface (the worker host).
+//     environments and per-job networks. It is not job-driven; it is bundled
+//     here as part of the same operational surface (the worker host).
 //
-// Adding a new job kind = constructing a [Handler] (typically via
-// [HandlerFunc] capturing the relevant use cases) and calling
-// [Pool.Register] in the composition root. No changes here required.
+// Adding a new job kind: implement interfaces.WorkerHandler, then
+// [Pool.Register] from the composition root.
 package workers

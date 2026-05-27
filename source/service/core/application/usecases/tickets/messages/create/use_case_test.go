@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/usecases/testutil"
 	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 )
 
 func TestExecute_HappyPath(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{
-		CreateMessageFn: func(_ context.Context, m ticket.Message) (string, error) {
+		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
+			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+		},
+		CreateMessageFn: func(_ context.Context, m ticket.Message) (string, time.Time, error) {
 			if m.ThreadID != "thread-1" {
 				t.Errorf("ThreadID = %q, want %q", m.ThreadID, "thread-1")
 			}
@@ -22,11 +27,11 @@ func TestExecute_HappyPath(t *testing.T) {
 			if m.Author != ticket.AuthorUser {
 				t.Errorf("Author = %q, want %q", m.Author, ticket.AuthorUser)
 			}
-			return "msg-1", nil
+			return "msg-1", time.Date(2026, 5, 26, 12, 0, 0, 0, time.UTC), nil
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",
@@ -42,12 +47,12 @@ func TestExecute_HappyPath(t *testing.T) {
 
 func TestExecute_RepoError(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{
-		CreateMessageFn: func(_ context.Context, _ ticket.Message) (string, error) {
-			return "", errors.New("db error")
+		CreateMessageFn: func(_ context.Context, _ ticket.Message) (string, time.Time, error) {
+			return "", time.Time{}, errors.New("db error")
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",

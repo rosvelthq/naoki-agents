@@ -5,7 +5,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-const Name = "run"
+const Name = "shell_run"
 
 const (
 	defaultTimeoutSeconds = 60

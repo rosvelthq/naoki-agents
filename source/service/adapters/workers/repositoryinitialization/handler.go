@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"naokiagents/service/adapters/workers"
+	"naokiagents/service/core/application/interfaces"
 	orchestration "naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
@@ -104,44 +104,44 @@ func New(
 	}
 }
 
-var _ workers.Handler = (*Handler)(nil)
+var _ interfaces.WorkerHandler = (*Handler)(nil)
 
 func (h *Handler) Kind() job.Kind { return job.KindRepositoryInitialization }
 
 // IsHandleable verifies the payload is decodable. Projects support N repos.
-func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (workers.ReadyResult, error) {
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
 	if _, err := DecodePayload(j.Payload); err != nil {
-		return workers.Unworkable("bad payload: " + err.Error())
+		return interfaces.WorkerReadyResult{Pass: false, Reason: "bad payload: " + err.Error(), BlockKind: interfaces.WorkerBlockCritical}, nil
 	}
-	return workers.ReadyResult{Pass: true}, nil
+	return interfaces.WorkerReadyResult{Pass: true}, nil
 }
 
 // Handle executes the full repository initialization pipeline.
-func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	p, err := DecodePayload(j.Payload)
 	if err != nil {
-		return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: "bad payload: " + err.Error()}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusUnworkable, Note: "bad payload: " + err.Error()}, nil
 	}
 
 	tmpl, err := h.templates.GetByID(ctx, p.TemplateID)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("get template: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("get template: %w", err)
 	}
 	if tmpl == nil {
-		return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: "template not found: " + p.TemplateID}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusUnworkable, Note: "template not found: " + p.TemplateID}, nil
 	}
 
 	inst, err := h.installations.GetByID(ctx, p.InstallationID)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("get installation: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("get installation: %w", err)
 	}
 	if inst == nil {
-		return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: "installation not found: " + p.InstallationID}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusUnworkable, Note: "installation not found: " + p.InstallationID}, nil
 	}
 
 	parseResult, err := h.parser.Parse(ctx, []byte(tmpl.Naokifile))
 	if err != nil {
-		return workers.HandlerResult{Status: job.LogStatusUnworkable, Note: "parse naokifile: " + err.Error()}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusUnworkable, Note: "parse naokifile: " + err.Error()}, nil
 	}
 	nf := parseResult.Naokifile
 
@@ -149,7 +149,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	defer buildCancel()
 	buildOut, err := h.buildImage.Execute(buildCtx, build_image.Command{Naokifile: nf})
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("build image: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("build image: %w", err)
 	}
 
 	rtLim := nf.Workflows.Runtime.ResolvedLimits()
@@ -169,7 +169,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		},
 	})
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("bootstrap environment: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("bootstrap environment: %w", err)
 	}
 	sess := bootOut.Session
 	defer sess.Close()
@@ -193,10 +193,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 			Logger:      h.log,
 		})
 		if stepErr != nil {
-			return workers.HandlerResult{}, fmt.Errorf("installation steps: %w", stepErr)
+			return interfaces.WorkerHandlerResult{}, fmt.Errorf("installation steps: %w", stepErr)
 		}
 		if stepOut.ExitCode != 0 {
-			return workers.HandlerResult{
+			return interfaces.WorkerHandlerResult{
 				Status: job.LogStatusFailed,
 				Note:   fmt.Sprintf("installation step exit %d: %s", stepOut.ExitCode, stepOut.LastStderr),
 			}, nil
@@ -213,10 +213,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		})
 		setupCancel()
 		if stepErr != nil {
-			return workers.HandlerResult{}, fmt.Errorf("setup: %w", stepErr)
+			return interfaces.WorkerHandlerResult{}, fmt.Errorf("setup: %w", stepErr)
 		}
 		if stepOut.ExitCode != 0 {
-			return workers.HandlerResult{
+			return interfaces.WorkerHandlerResult{
 				Status: job.LogStatusFailed,
 				Note:   fmt.Sprintf("setup exit %d: %s", stepOut.ExitCode, stepOut.LastStderr),
 			}, nil
@@ -231,10 +231,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		workdir,
 	)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("write naokifile: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("write naokifile: %w", err)
 	}
 	if writeRes.ExitCode != 0 {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("write naokifile exit %d: %s", writeRes.ExitCode, writeRes.Stderr),
 		}, nil
@@ -246,7 +246,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	}
 	provider, err := h.providerRegistry.ForInstallation(ctx, inst.InstallationRID)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("get provider: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("get provider: %w", err)
 	}
 	created, err := provider.CreateRepository(ctx, owner, vcs.CreateRepoInput{
 		Name:        p.RepositoryName,
@@ -255,17 +255,17 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 	})
 	if err != nil {
 		if errors.Is(err, vcs.ErrRepoNameConflict) {
-			return workers.HandlerResult{
+			return interfaces.WorkerHandlerResult{
 				Status: job.LogStatusFailed,
 				Note:   "repository name already exists under this account",
 			}, nil
 		}
-		return workers.HandlerResult{}, fmt.Errorf("create repository: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("create repository: %w", err)
 	}
 
 	cloneURL, err := provider.InstallationCloneURL(ctx, owner, p.RepositoryName)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("mint clone url: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("mint clone url: %w", err)
 	}
 
 	gitEnv := "GIT_AUTHOR_NAME=Naoki GIT_AUTHOR_EMAIL=naoki-setup@example.com GIT_COMMITTER_NAME=Naoki GIT_COMMITTER_EMAIL=naoki-setup@example.com"
@@ -274,9 +274,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		[]string{"git", "-C", workdir, "init", "-b", "main"},
 		workdir,
 	); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("git init: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("git init: %w", err)
 	} else if res.ExitCode != 0 {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("git init exit %d: %s", res.ExitCode, res.Stderr),
 		}, nil
@@ -286,9 +286,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		[]string{"git", "-C", workdir, "remote", "add", "origin", cloneURL},
 		workdir,
 	); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("git remote add: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("git remote add: %w", err)
 	} else if res.ExitCode != 0 {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("git remote add exit %d: %s", res.ExitCode, res.Stderr),
 		}, nil
@@ -298,9 +298,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		[]string{"git", "-C", workdir, "add", "-A"},
 		workdir,
 	); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("git add: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("git add: %w", err)
 	} else if res.ExitCode != 0 {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("git add exit %d: %s", res.ExitCode, res.Stderr),
 		}, nil
@@ -314,10 +314,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		workdir,
 	)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("git commit: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("git commit: %w", err)
 	}
 	if commitRes.ExitCode != 0 {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("git commit exit %d: %s", commitRes.ExitCode, commitRes.Stderr),
 		}, nil
@@ -330,10 +330,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		workdir,
 	)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("git push: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("git push: %w", err)
 	}
 	if pushRes.ExitCode != 0 {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("git push exit %d: %s", pushRes.ExitCode, pushRes.Stderr),
 		}, nil
@@ -341,7 +341,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	txCtx, tx, err := h.txMgr.Begin(ctx)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("begin tx: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -351,7 +351,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		FullName:       created.FullName,
 	})
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("upsert repository: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("upsert repository: %w", err)
 	}
 
 	if _, err := h.links.Create(txCtx, vcs.RepositoryLink{
@@ -360,18 +360,18 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 		DefaultBranch:   "main",
 		CreatedByUserID: p.UserID,
 	}); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("create link: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("create link: %w", err)
 	}
 
 	if _, err := h.enqueueEval.EnqueueEvaluation(txCtx, repo.ID, ""); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("commit tx: %w", err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("commit tx: %w", err)
 	}
 
-	return workers.HandlerResult{
+	return interfaces.WorkerHandlerResult{
 		Status: job.LogStatusSucceeded,
 		Note:   fmt.Sprintf("initialized %s", created.FullName),
 	}, nil

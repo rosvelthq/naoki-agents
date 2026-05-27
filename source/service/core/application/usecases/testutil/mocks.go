@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/invite"
@@ -248,14 +249,16 @@ type MockTicketRepository struct {
 	ListLabelsFn     func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error)
 	AddRelationFn    func(ctx context.Context, r ticket.Relation) (string, error)
 	LinkChildrenFn   func(ctx context.Context, parentID string, childIDs []string) error
-	RemoveRelationFn func(ctx context.Context, id string) error
-	ListRelationsFn  func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
+	GetRelationByIDFn func(ctx context.Context, id string) (*ticket.Relation, error)
+	RemoveRelationFn  func(ctx context.Context, id string) error
+	ListRelationsFn   func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
 	ListChildrenFn   func(ctx context.Context, parentID string) ([]ticket.Relation, error)
 	ListBlockersFn   func(ctx context.Context, ticketID string) ([]ticket.Relation, error)
 	ListBlockedByFn  func(ctx context.Context, ticketID string) ([]ticket.Relation, error)
 	CreateThreadFn   func(ctx context.Context, t ticket.Thread) (string, error)
+	GetThreadByIDFn  func(ctx context.Context, id string) (*ticket.Thread, error)
 	ListThreadsFn    func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
-	CreateMessageFn  func(ctx context.Context, m ticket.Message) (string, error)
+	CreateMessageFn  func(ctx context.Context, m ticket.Message) (string, time.Time, error)
 	ListMessagesFn   func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
 }
 
@@ -289,6 +292,12 @@ func (m *MockTicketRepository) AddRelation(ctx context.Context, r ticket.Relatio
 func (m *MockTicketRepository) LinkChildren(ctx context.Context, parentID string, childIDs []string) error {
 	return m.LinkChildrenFn(ctx, parentID, childIDs)
 }
+func (m *MockTicketRepository) GetRelationByID(ctx context.Context, id string) (*ticket.Relation, error) {
+	if m.GetRelationByIDFn == nil {
+		return nil, nil
+	}
+	return m.GetRelationByIDFn(ctx, id)
+}
 func (m *MockTicketRepository) RemoveRelation(ctx context.Context, id string) error {
 	return m.RemoveRelationFn(ctx, id)
 }
@@ -310,10 +319,16 @@ func (m *MockTicketRepository) ListBlockedBy(ctx context.Context, ticketID strin
 func (m *MockTicketRepository) CreateThread(ctx context.Context, t ticket.Thread) (string, error) {
 	return m.CreateThreadFn(ctx, t)
 }
+func (m *MockTicketRepository) GetThreadByID(ctx context.Context, id string) (*ticket.Thread, error) {
+	if m.GetThreadByIDFn == nil {
+		return nil, nil
+	}
+	return m.GetThreadByIDFn(ctx, id)
+}
 func (m *MockTicketRepository) ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error) {
 	return m.ListThreadsFn(ctx, ticketID, offset, limit)
 }
-func (m *MockTicketRepository) CreateMessage(ctx context.Context, msg ticket.Message) (string, error) {
+func (m *MockTicketRepository) CreateMessage(ctx context.Context, msg ticket.Message) (string, time.Time, error) {
 	return m.CreateMessageFn(ctx, msg)
 }
 func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
@@ -419,6 +434,7 @@ type MockVCSRepositoryLinkRepository struct {
 	ListByProjectFn                func(ctx context.Context, projectID string) ([]vcs.RepositoryLink, error)
 	ListByProjectWithRepoFn        func(ctx context.Context, projectID string) ([]vcs.RepositoryLinkWithRepo, error)
 	RemoveFn                       func(ctx context.Context, id string) error
+	GetByIDFn                      func(ctx context.Context, id string) (*vcs.RepositoryLink, error)
 	ExistsByProjectAndRepositoryFn func(ctx context.Context, projectID, repositoryID string) (bool, error)
 	GetProjectIDByRepositoryIDFn   func(ctx context.Context, repositoryID string) (string, error)
 }
@@ -431,6 +447,12 @@ func (m *MockVCSRepositoryLinkRepository) ListByProject(ctx context.Context, pro
 }
 func (m *MockVCSRepositoryLinkRepository) ListByProjectWithRepo(ctx context.Context, projectID string) ([]vcs.RepositoryLinkWithRepo, error) {
 	return m.ListByProjectWithRepoFn(ctx, projectID)
+}
+func (m *MockVCSRepositoryLinkRepository) GetByID(ctx context.Context, id string) (*vcs.RepositoryLink, error) {
+	if m.GetByIDFn == nil {
+		return nil, nil
+	}
+	return m.GetByIDFn(ctx, id)
 }
 func (m *MockVCSRepositoryLinkRepository) Remove(ctx context.Context, id string) error {
 	return m.RemoveFn(ctx, id)

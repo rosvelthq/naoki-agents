@@ -119,7 +119,7 @@ func (sd *stallDetector) isProductive(tc output.LLMToolCall) bool {
 			sd.filesWritten[path] = true
 		}
 		return true
-	case "run":
+	case "shell_run":
 		return true
 	default:
 		return true

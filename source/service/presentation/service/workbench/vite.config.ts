@@ -3,12 +3,21 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
+import { workbenchPgDevPlugin } from "./vite-plugin-workbench-pg";
+
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  /** Same folder as presentation service `.env` (DATABASE_URL for local Supabase DB). */
+  const envDir = path.resolve(__dirname, "..");
+  const env = loadEnv(mode, envDir, "");
   const proxyTarget = env.VITE_PROXY_TARGET || "http://127.0.0.1:8080";
+  const workbenchPgUrl =
+    env.WORKBENCH_DATABASE_URL?.trim() ||
+    env.DATABASE_URL?.trim() ||
+    "";
 
   return {
-    plugins: [react(), tailwindcss()],
+    envDir,
+    plugins: [react(), tailwindcss(), workbenchPgDevPlugin(workbenchPgUrl || undefined)],
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "src"),

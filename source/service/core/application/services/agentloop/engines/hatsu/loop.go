@@ -33,6 +33,7 @@ func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
 
 		resp, err := s.callLLM(ctx)
 		if err != nil {
+			s.emitTurn(ctx, nil, err)
 			s.logger.Log(domainlog.NewError("agentloop: llm call failed",
 				domainlog.Fields("iteration", s.iterations, "tokens", s.totalTokens, "err", err)))
 			s.lastContent = fmt.Sprintf("llm call failed at iteration %d: %v", s.iterations, err)
@@ -44,6 +45,7 @@ func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
 			}
 			return s.result(agentloop.StopProviderError)
 		}
+		s.emitTurn(ctx, &resp, nil)
 		s.totalTokens += resp.Usage.TotalTokens
 		s.totalCost += resp.Usage.CostUSD
 

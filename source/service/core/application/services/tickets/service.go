@@ -3,7 +3,10 @@ package tickets
 import (
 	"context"
 	"fmt"
+	"log"
 
+	"naokiagents/service/core/application/interfaces"
+	ticketbroadcast "naokiagents/service/core/application/services/tickets/helpers"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
@@ -25,6 +28,7 @@ type service struct {
 	tx             output.TxManager
 	enqueueEval    *enqueue.UseCase
 	jobs           output.JobQueue
+	broadcast      interfaces.BroadcastService
 	outboundEnable bool
 }
 
@@ -43,6 +47,7 @@ func NewService(
 	enqueueEval *enqueue.UseCase,
 	subStatuses output.OrgSubStatusRepository,
 	jobs output.JobQueue,
+	broadcast interfaces.BroadcastService,
 ) Service {
 	return &service{
 		trackers:       trackers,
@@ -52,6 +57,7 @@ func NewService(
 		tx:             tx,
 		enqueueEval:    enqueueEval,
 		jobs:           jobs,
+		broadcast:      broadcast,
 		outboundEnable: jobs != nil,
 	}
 }
@@ -130,6 +136,8 @@ func (s *service) Move(ctx context.Context, orgID, ticketID string, m ticket.Mov
 		}
 	}
 
+	s.publishStatusChanges(ctx, result)
+
 	return &TransitionResult{
 		ID:              t.ID,
 		Name:            t.Name,
@@ -173,4 +181,31 @@ func (s *service) enqueueOutboundCheck(ctx context.Context, ticketID string) err
 		return fmt.Errorf("enqueue: %w", err)
 	}
 	return nil
+}
+
+func (s *service) publishStatusChanges(ctx context.Context, result *ticket.TransitionResult) {
+	if result == nil || len(result.Moves) == 0 {
+		return
+	}
+	for _, moved := range result.Moves {
+		tkt, err := s.tickets.GetByID(ctx, moved.TicketID)
+		if err != nil {
+			log.Printf("tickets broadcast: get ticket %s: %v", moved.TicketID, err)
+			continue
+		}
+		if tkt == nil {
+			continue
+		}
+		env := ticketbroadcast.TicketStatusChanged{
+			Tracker:         moved.TicketTrackerID,
+			TicketID:        moved.TicketID,
+			Status:          string(moved.To.Status),
+			SubStatus:       moved.To.Substatus,
+			Agentic:         moved.To.Agentic,
+			AssignedAgentID: tkt.AssignedAgentID,
+		}
+		if err := s.broadcast.Publish(ctx, env); err != nil {
+			log.Printf("tickets broadcast: TICKET_STATUS_CHANGED %s: %v", moved.TicketID, err)
+		}
+	}
 }

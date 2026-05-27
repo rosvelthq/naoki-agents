@@ -4,17 +4,23 @@ import (
 	"context"
 	"fmt"
 	"naokiagents/service/core/application/interfaces"
+	deletebroadcast "naokiagents/service/core/application/usecases/tickets/delete/helpers"
 
 	"naokiagents/service/core/ports/output"
 )
 
 type UseCase struct {
-	trackers output.TicketTrackerRepository
-	tickets  output.TicketRepository
+	trackers  output.TicketTrackerRepository
+	tickets   output.TicketRepository
+	broadcast interfaces.BroadcastService
 }
 
-func NewUseCase(trackers output.TicketTrackerRepository, tickets output.TicketRepository) *UseCase {
-	return &UseCase{trackers: trackers, tickets: tickets}
+func NewUseCase(
+	trackers output.TicketTrackerRepository,
+	tickets output.TicketRepository,
+	broadcast interfaces.BroadcastService,
+) *UseCase {
+	return &UseCase{trackers: trackers, tickets: tickets, broadcast: broadcast}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -39,5 +45,11 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := h.tickets.Delete(ctx, cmd.TicketID); err != nil {
 		return Response{}, fmt.Errorf("delete ticket: %w", err)
 	}
+
+	_ = h.broadcast.Publish(ctx, deletebroadcast.TicketDeleted{
+		Tracker:  tracker.ID,
+		TicketID: cmd.TicketID,
+	})
+
 	return Response{}, nil
 }

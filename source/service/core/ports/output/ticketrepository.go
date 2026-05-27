@@ -2,6 +2,7 @@ package output
 
 import (
 	"context"
+	"time"
 
 	"naokiagents/service/core/domain/ticket"
 )
@@ -24,6 +25,7 @@ type TicketRepository interface {
 	// transaction, used by the DECOMPOSITION worker to atomically link
 	// all children produced by one decomposition run.
 	LinkChildren(ctx context.Context, parentID string, childIDs []string) error
+	GetRelationByID(ctx context.Context, id string) (*ticket.Relation, error)
 	RemoveRelation(ctx context.Context, id string) error
 	ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
 	ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error)
@@ -32,9 +34,10 @@ type TicketRepository interface {
 
 	// Threads
 	CreateThread(ctx context.Context, t ticket.Thread) (string, error)
+	GetThreadByID(ctx context.Context, id string) (*ticket.Thread, error)
 	ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
 
 	// Messages
-	CreateMessage(ctx context.Context, m ticket.Message) (string, error)
+	CreateMessage(ctx context.Context, m ticket.Message) (id string, createdAt time.Time, err error)
 	ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
 }

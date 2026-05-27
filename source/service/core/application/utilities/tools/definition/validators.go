@@ -1,10 +1,18 @@
 package definition
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+)
+
+var snakeCaseToolName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 
 func (d ToolDefinition) Validate() error {
 	if d.Name == "" {
 		return fmt.Errorf("tool name is required")
+	}
+	if !snakeCaseToolName.MatchString(d.Name) {
+		return fmt.Errorf("tool name %q must be snake_case", d.Name)
 	}
 	return d.Parameters.Validate()
 }

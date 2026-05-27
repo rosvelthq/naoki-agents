@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 )
@@ -32,7 +33,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := addrelation.NewUseCase(trackers, tickets)
+	uc := addrelation.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), addrelation.Command{
 		OrganizationID: "org-1",
 		FromTicketID:   "t-1",
@@ -74,7 +75,7 @@ func TestExecute_ChildOf_EmitsDecomposedEvent(t *testing.T) {
 		},
 	}
 
-	uc := addrelation.NewUseCase(trackers, tickets)
+	uc := addrelation.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), addrelation.Command{
 		OrganizationID: "org-1",
 		FromTicketID:   "child-1",
@@ -117,7 +118,7 @@ func TestExecute_RepoError(t *testing.T) {
 		},
 	}
 
-	uc := addrelation.NewUseCase(trackers, tickets)
+	uc := addrelation.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), addrelation.Command{
 		OrganizationID: "org-1",
 		FromTicketID:   "t-1",

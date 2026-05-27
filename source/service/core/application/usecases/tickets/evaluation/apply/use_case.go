@@ -21,6 +21,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
@@ -38,10 +39,11 @@ type Config struct {
 
 // UseCase orchestrates the four writes described in the package doc.
 type UseCase struct {
-	tickets output.TicketRepository
-	events  output.TicketEventRepository
-	queue   output.JobQueue
-	cfg     Config
+	tickets   output.TicketRepository
+	events    output.TicketEventRepository
+	queue     output.JobQueue
+	broadcast interfaces.BroadcastService
+	cfg       Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -50,13 +52,15 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	events output.TicketEventRepository,
 	queue output.JobQueue,
+	broadcast interfaces.BroadcastService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets: tickets,
-		events:  events,
-		queue:   queue,
-		cfg:     cfg,
+		tickets:   tickets,
+		events:    events,
+		queue:     queue,
+		broadcast: broadcast,
+		cfg:       cfg,
 	}
 }
 
@@ -86,6 +90,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if len(cmd.Result.Tickets) == 0 {
 		return resp, fmt.Errorf("applyevaluation: result has no ticket evaluations")
 	}
+
+	ticketIDs := make([]string, len(cmd.Result.Tickets))
+	for i, e := range cmd.Result.Tickets {
+		ticketIDs[i] = e.TicketID
+	}
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: ticketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation),
+		Action: broadcastutil.ActionApplyingResults,
+	})
 
 	for _, e := range cmd.Result.Tickets {
 		evalID, nextJobID, err := u.applyOne(ctx, cmd.JobID, e)

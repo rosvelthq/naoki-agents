@@ -17,6 +17,7 @@ import (
 	linkrepo "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	unlinkrepo "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
 	installevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
 	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
 	prreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
@@ -86,7 +87,8 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		d.UseCases.CompleteVCSOAuth = completeoauth.NewUseCase(oauthSigner, userClient, r.VCSUserIdentity)
 		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(r.VCSUserIdentity, userClient)
 		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(r.VCSUserIdentity, userClient)
-		d.UseCases.LinkVCSRepository = linkrepo.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, s.enqueueNaokifileEval)
+		d.UseCases.LinkVCSRepository = linkrepo.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, s.enqueueNaokifileEval, d.Services.Broadcast)
+		d.UseCases.UnlinkVCSRepository = unlinkrepo.NewUseCase(r.Project, r.VCSRepoLink, d.Services.Broadcast)
 		d.UseCases.ListVCSRepositoryLinks = listrepolinks.NewUseCase(r.Project, r.VCSRepoLink, r.VCSInstallation)
 		d.Infra.VCSOAuthRedirectURL = oauthRedirect
 	}

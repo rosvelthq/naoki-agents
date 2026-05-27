@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 )
@@ -34,7 +35,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := deleteticket.NewUseCase(trackers, tickets)
+	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "ticket-1",
@@ -56,7 +57,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	uc := deleteticket.NewUseCase(trackers, tickets)
+	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "nonexistent",
@@ -86,7 +87,7 @@ func TestExecute_DeleteFails(t *testing.T) {
 		},
 	}
 
-	uc := deleteticket.NewUseCase(trackers, tickets)
+	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "ticket-1",

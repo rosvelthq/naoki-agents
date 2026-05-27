@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
@@ -57,7 +58,7 @@ func (c PoolConfig) withDefaults() PoolConfig {
 }
 
 // Pool drains [output.JobQueue] with a dedicated goroutine group per
-// registered [Handler]. Each group calls Claim filtered to its own kind,
+// registered [interfaces.WorkerHandler]. Each group calls Claim filtered to its own kind,
 // so a backlog of slow-kind jobs can't block fast-kind progress.
 type Pool struct {
 	queue    output.JobQueue
@@ -71,7 +72,7 @@ type Pool struct {
 }
 
 type handlerEntry struct {
-	h    Handler
+	h    interfaces.WorkerHandler
 	size int
 }
 
@@ -91,7 +92,7 @@ func NewPool(queue output.JobQueue, cfg PoolConfig, logger output.Logger) *Pool 
 
 // Register adds a handler with `size` dedicated goroutines. Size ≤ 0
 // defaults to 1.
-func (p *Pool) Register(h Handler, size int) {
+func (p *Pool) Register(h interfaces.WorkerHandler, size int) {
 	if size <= 0 {
 		size = 1
 	}
@@ -137,7 +138,7 @@ func (p *Pool) describeKinds() []string {
 	return out
 }
 
-func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h Handler) {
+func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h interfaces.WorkerHandler) {
 	kinds := []job.Kind{kind}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -161,39 +162,37 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h Handl
 	}
 }
 
-func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handler) {
+func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interfaces.WorkerHandler) {
 	logger := p.logger.With(domainlog.Fields(
 		"worker", workerID, "job_id", j.ID, "kind", string(j.Kind), "attempt", j.Attempt))
 
 	logger.Log(domainlog.NewInfo("job claimed"))
 
-	// Pre-check: if handler implements IsHandleable, check readiness before Handle.
-	if ih, ok := h.(IsHandleable); ok {
-		rr, err := ih.IsHandleable(ctx, j)
-		if err != nil {
-			logger.Log(domainlog.NewWarn("IsHandleable returned error; marking job Failed",
-				domainlog.Field("err", err.Error())))
-			_ = p.queue.Complete(ctx, j.ID, job.LogStatusFailed, err.Error(), nil)
-			return
-		}
-		if !rr.Pass {
-			switch rr.BlockKind {
-			case BlockMinor:
-				claimableAt := time.Now().Add(rr.SnoozeDuration)
-				logger.Log(domainlog.NewInfo("job snoozed",
-					domainlog.Fields("reason", rr.Reason, "claimable_at", claimableAt)))
-				if err := p.queue.Snooze(ctx, j.ID, rr.Reason, claimableAt); err != nil {
-					logTerminalWriteErr(logger, "queue.Snooze returned error", ctx, err)
-				}
-				return
-			case BlockCritical:
-				logger.Log(domainlog.NewWarn("job marked unworkable",
-					domainlog.Field("reason", rr.Reason)))
-				if err := p.queue.Complete(ctx, j.ID, job.LogStatusUnworkable, rr.Reason, nil); err != nil {
-					logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
-				}
-				return
+	// Pre-check: check readiness before Handle.
+	rr, err := h.IsHandleable(ctx, j)
+	if err != nil {
+		logger.Log(domainlog.NewWarn("IsHandleable returned error; marking job Failed",
+			domainlog.Field("err", err.Error())))
+		_ = p.queue.Complete(ctx, j.ID, job.LogStatusFailed, err.Error(), nil)
+		return
+	}
+	if !rr.Pass {
+		switch rr.BlockKind {
+		case interfaces.WorkerBlockMinor:
+			claimableAt := time.Now().Add(rr.SnoozeDuration)
+			logger.Log(domainlog.NewInfo("job snoozed",
+				domainlog.Fields("reason", rr.Reason, "claimable_at", claimableAt)))
+			if err := p.queue.Snooze(ctx, j.ID, rr.Reason, claimableAt); err != nil {
+				logTerminalWriteErr(logger, "queue.Snooze returned error", ctx, err)
 			}
+			return
+		case interfaces.WorkerBlockCritical:
+			logger.Log(domainlog.NewWarn("job marked unworkable",
+				domainlog.Field("reason", rr.Reason)))
+			if err := p.queue.Complete(ctx, j.ID, job.LogStatusUnworkable, rr.Reason, nil); err != nil {
+				logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
+			}
+			return
 		}
 	}
 
@@ -218,7 +217,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handle
 			}
 			return
 		}
-		if IsCrashClass(runErr) {
+		if interfaces.IsWorkerCrashClass(runErr) {
 			logger.Log(domainlog.NewWarn("crash-class failure; job will be retried",
 				domainlog.Field("err", runErr)))
 			if err := p.queue.Fail(ctx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
@@ -234,12 +233,12 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handle
 		return
 	}
 
-	// No error → handler returned a HandlerResult.
+	// No error → handler returned WorkerHandlerResult.
 	logStatus := result.Status
 	switch logStatus {
 	case job.LogStatusSucceeded, job.LogStatusFailed, job.LogStatusUnworkable:
 	default:
-		logger.Log(domainlog.NewError("handler returned invalid HandlerResult.Status; recording Failed",
+		logger.Log(domainlog.NewError("handler returned invalid WorkerHandlerResult.Status; recording Failed",
 			domainlog.Field("status", string(logStatus))))
 		_ = p.queue.Complete(ctx, j.ID, job.LogStatusFailed,
 			fmt.Sprintf("invalid handler result status %q", logStatus), nil)
@@ -259,6 +258,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h Handle
 
 // logTerminalWriteErr logs a failed terminal write at Error level during
 // normal operation, but at Debug when the context is already cancelled.
+
 func logTerminalWriteErr(logger output.Logger, msg string, ctx context.Context, err error) {
 	if ctx.Err() != nil {
 		logger.Log(domainlog.NewDebug(msg, domainlog.Fields("err", err.Error(), "ctx_err", ctx.Err())))

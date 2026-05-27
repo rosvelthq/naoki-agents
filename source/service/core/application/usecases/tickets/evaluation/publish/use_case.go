@@ -7,6 +7,8 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -28,13 +30,14 @@ type Response struct {
 // UseCase posts the evaluation comment on the ticket's SYSTEM thread.
 // Idempotent on the embedded marker.
 type UseCase struct {
-	tickets output.TicketRepository
+	tickets   output.TicketRepository
+	broadcast interfaces.BroadcastService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
-func NewUseCase(tickets output.TicketRepository) *UseCase {
-	return &UseCase{tickets: tickets}
+func NewUseCase(tickets output.TicketRepository, broadcast interfaces.BroadcastService) *UseCase {
+	return &UseCase{tickets: tickets, broadcast: broadcast}
 }
 
 // Execute posts the formatted evaluation comment on the ticket. It is
@@ -47,6 +50,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// v1 posts against a single ticket. Plural is reserved for follow-up
 	// evaluations after a CodeReview blocker.
 	ticketID := cmd.Result.Tickets[0].TicketID
+
+	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
+		TicketIDs: []string{ticketID}, JobID: cmd.JobID, JobKind: string(job.KindEvaluation),
+		Action: broadcastutil.ActionPublishingResult,
+	})
 
 	t, err := u.tickets.GetByID(ctx, ticketID)
 	if err != nil {
@@ -78,7 +86,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Author:    ticket.AuthorAgent,
 		Message:   body,
 	}
-	if _, err := u.tickets.CreateMessage(ctx, msg); err != nil {
+	if _, _, err := u.tickets.CreateMessage(ctx, msg); err != nil {
 		return Response{}, fmt.Errorf("create message: %w", err)
 	}
 	return Response{}, nil

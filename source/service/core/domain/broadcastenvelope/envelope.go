@@ -4,8 +4,17 @@ package broadcastenvelope
 import "encoding/json"
 
 const (
-	KindTicketEvaluated = "TICKET_EVALUATED"
-	KindTicketExecuted  = "TICKET_EXECUTED"
+	KindTicketJobClaimed       = "TICKET_JOB_CLAIMED"
+	KindTicketJobUpdate        = "TICKET_JOB_UPDATE"
+	KindTicketJobFinished      = "TICKET_JOB_FINISHED"
+	KindRepositoryLinkCreated  = "REPOSITORY_LINK_CREATED"
+	KindRepositoryLinkDeleted  = "REPOSITORY_LINK_DELETED"
+	KindTicketCreated          = "TICKET_CREATED"
+	KindTicketDeleted          = "TICKET_DELETED"
+	KindTicketStatusChanged    = "TICKET_STATUS_CHANGED"
+	KindTicketRelationChanged  = "TICKET_RELATION_CHANGED"
+	KindMessageUpsert          = "MESSAGE_UPSERT"
+	KindTicketEventAppended    = "TICKET_EVENT_APPENDED"
 )
 
 // Envelope is the JSON object sent as the Realtime broadcast body (Supabase "payload").

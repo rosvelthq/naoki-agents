@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Chunk, TicketMessage, TicketThread } from "@/app/types";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
+import {
+  BROADCAST_KIND_MESSAGE_UPSERT,
+  type MessageUpsertBroadcastData,
+} from "@/lib/broadcastEvents";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
+import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 
 /** Mirrors `source/service/core/domain/ticket/thread.go` — send these exact strings to the API. */
 export const TICKET_THREAD_TYPES = [
@@ -118,6 +123,8 @@ export function TicketDiscussionSection({
   const useCustomThreadType = newThreadPreset === "__CUSTOM__";
 
   const authed = bearerToken.trim() !== "" && organizationId.trim() !== "";
+  const selectedThreadIdRef = useRef(selectedThreadId);
+  selectedThreadIdRef.current = selectedThreadId;
 
   const loadThreads = useCallback(
     async (opts?: { silent?: boolean }): Promise<TicketThread[] | null> => {
@@ -196,6 +203,23 @@ export function TicketDiscussionSection({
   useEffect(() => {
     void loadThreads();
   }, [loadThreads]);
+
+  useTicketBroadcastChannel({
+    ticketId,
+    accessToken: bearerToken,
+    enabled: authed && Boolean(ticketId.trim()),
+    onBroadcast: (kind, data) => {
+      if (kind !== BROADCAST_KIND_MESSAGE_UPSERT) {
+        return;
+      }
+      const msg = data as MessageUpsertBroadcastData;
+      const threadId = selectedThreadIdRef.current;
+      if (threadId && msg.thread_id === threadId) {
+        void loadMessagesForThread(threadId);
+      }
+      void loadThreads({ silent: true });
+    },
+  });
 
   useEffect(() => {
     if (threads.length === 0) {

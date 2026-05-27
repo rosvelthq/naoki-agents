@@ -11,6 +11,7 @@ import (
 
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
@@ -346,6 +347,7 @@ func environmentConfigToCreate(cfg output.EnvironmentConfig) bfCreateConfig {
 func testUseCase(rt *bfRuntime) *UseCase {
 	return &UseCase{
 		envProvider: &bfEnvironmentsProvider{rt: rt},
+		broadcast:   broadcastutil.NoopBroadcast,
 		shellUC:     posix_shell_steps.NewUseCase(),
 		cfg:         Config{}.withDefaults(),
 		log:         output.Discard,

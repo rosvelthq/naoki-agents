@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	orchestration "naokiagents/service/core/application/services/orchestration"
+	linkbroadcast "naokiagents/service/core/application/usecases/vcs/repositories/link/helpers"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -33,6 +34,7 @@ type UseCase struct {
 	links                      output.VCSRepositoryLinkRepository
 	txMgr                      output.TxManager
 	enqueueNaokifileEvaluation orchestration.Service
+	broadcast                  interfaces.BroadcastService
 }
 
 func NewUseCase(
@@ -44,6 +46,7 @@ func NewUseCase(
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
 	enqueueNaokifileEvaluation orchestration.Service,
+	broadcast interfaces.BroadcastService,
 ) *UseCase {
 	return &UseCase{
 		identities:                 identities,
@@ -54,6 +57,7 @@ func NewUseCase(
 		links:                      links,
 		txMgr:                      txMgr,
 		enqueueNaokifileEvaluation: enqueueNaokifileEvaluation,
+		broadcast:                  broadcast,
 	}
 }
 
@@ -175,6 +179,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := tx.Commit(); err != nil {
 		return Response{}, fmt.Errorf("commit tx: %w", err)
 	}
+
+	_ = u.broadcast.Publish(ctx, linkbroadcast.RepositoryLinkCreated{
+		ProjectID:    cmd.ProjectID,
+		RepositoryID: repo.ID,
+	})
 
 	return Response{
 		LinkID:         id,

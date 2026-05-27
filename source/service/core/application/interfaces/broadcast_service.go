@@ -4,7 +4,7 @@ import "context"
 
 // BroadcastService publishes envelopes to realtime channels.
 type BroadcastService interface {
-	Publish(ctx context.Context, envelope BroadcastEnvelope) error
+	Publish(ctx context.Context, envelopes ...BroadcastEnvelope) error
 }
 
 // BroadcastEnvelope is one outbound broadcast. Add variants by implementing

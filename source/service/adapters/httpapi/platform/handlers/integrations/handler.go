@@ -9,6 +9,7 @@ import (
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
 )
 
 // Handler hosts the integrations endpoints. The GitHub App install flow and
@@ -26,6 +27,7 @@ type Handler struct {
 	listUserInstallations        *listuserinstallations.UseCase
 	listInstallationRepositories *listinstallationrepositories.UseCase
 	linkRepository               *linkrepository.UseCase
+	unlinkRepository             *unlinkrepository.UseCase
 	listRepositoryLinks          *listrepositorylinks.UseCase
 
 	// oauthCallbackRedirectURL is the frontend URL that GitHub should
@@ -57,6 +59,7 @@ type UserOAuthDeps struct {
 	ListUserInstallations        *listuserinstallations.UseCase
 	ListInstallationRepositories *listinstallationrepositories.UseCase
 	LinkRepository               *linkrepository.UseCase
+	UnlinkRepository             *unlinkrepository.UseCase
 	ListRepositoryLinks          *listrepositorylinks.UseCase
 	OAuthCallbackRedirectURL     string
 }
@@ -69,6 +72,7 @@ func (h *Handler) WithUserOAuth(deps UserOAuthDeps) *Handler {
 	h.listUserInstallations = deps.ListUserInstallations
 	h.listInstallationRepositories = deps.ListInstallationRepositories
 	h.linkRepository = deps.LinkRepository
+	h.unlinkRepository = deps.UnlinkRepository
 	h.listRepositoryLinks = deps.ListRepositoryLinks
 	h.oauthCallbackRedirectURL = deps.OAuthCallbackRedirectURL
 	return h

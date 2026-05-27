@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/httprequest"
+	"naokiagents/service/core/application/utilities/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
@@ -35,6 +36,16 @@ func TestWebSearch_WithProvider(t *testing.T) {
 	}
 	if res.Content == "" {
 		t.Fatal("expected content")
+	}
+}
+
+func TestWebFetch_RejectsNonHTTPURL(t *testing.T) {
+	res, err := webfetch.Run(context.Background(), nil, json.RawMessage(`{"url":"file:///workspace/.naoki/NAOKIFILE"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Content, "http or https") {
+		t.Fatalf("Content = %q", res.Content)
 	}
 }
 

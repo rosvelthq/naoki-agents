@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 
-	"naokiagents/service/adapters/workers"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/ports/output"
@@ -23,16 +23,20 @@ func New(notifier output.OutboundNotifier, planners map[outbound.ScopeKind]outpu
 
 func (h *Handler) Kind() job.Kind { return job.KindOutboundCheck }
 
-func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
+
+func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	p, err := job.UnmarshalOutboundCheckPayload(j.Payload)
 	if err != nil {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusUnworkable,
 			Note:   "bad payload: " + err.Error(),
 		}, nil
 	}
 	if p.Scope.Kind == "" || p.Scope.Value == "" {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusUnworkable,
 			Note:   "missing scope kind or value",
 		}, nil
@@ -40,7 +44,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	pl, ok := h.planners[p.Scope.Kind]
 	if !ok {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusUnworkable,
 			Note:   fmt.Sprintf("unsupported scope kind %q", p.Scope.Kind),
 		}, nil
@@ -48,20 +52,20 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult,
 
 	plan, err := pl.Plan(ctx, p.Scope)
 	if err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("outboundcheck: plan %s/%s: %w", p.Scope.Kind, p.Scope.Value, err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("outboundcheck: plan %s/%s: %w", p.Scope.Kind, p.Scope.Value, err)
 	}
 	if plan.Stale {
-		return workers.HandlerResult{
+		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusSucceeded,
 			Note:   fmt.Sprintf("stale: %s/%s", p.Scope.Kind, p.Scope.Value),
 		}, nil
 	}
 
 	if err := h.notifier.Execute(ctx, p.Scope, plan.Template, plan.Payload); err != nil {
-		return workers.HandlerResult{}, fmt.Errorf("outboundcheck: execute %s/%s: %w", p.Scope.Kind, p.Scope.Value, err)
+		return interfaces.WorkerHandlerResult{}, fmt.Errorf("outboundcheck: execute %s/%s: %w", p.Scope.Kind, p.Scope.Value, err)
 	}
 
-	return workers.HandlerResult{
+	return interfaces.WorkerHandlerResult{
 		Status: job.LogStatusSucceeded,
 		Note:   fmt.Sprintf("notified %s/%s template=%s", p.Scope.Kind, p.Scope.Value, plan.Template),
 	}, nil

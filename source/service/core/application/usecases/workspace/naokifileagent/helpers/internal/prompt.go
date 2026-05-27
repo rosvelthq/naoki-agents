@@ -46,7 +46,7 @@ Use tools with "workspace":"`)
 	b.WriteString(workspace)
 	b.WriteString(`" for repository access.
 - list_dir, read_file, grep — explore the repo
-- run — quick checks in /workspace
+- shell_run — quick checks in /workspace
 - set_naokifile — submit full NAOKIFILE YAML; tool persists, builds, verifies, smokes, and publishes
 - give_up — only when the repo is truly impossible
 

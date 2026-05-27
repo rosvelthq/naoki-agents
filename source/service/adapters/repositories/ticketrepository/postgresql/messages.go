@@ -4,25 +4,27 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"naokiagents/service/core/domain/ticket"
 )
 
-func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (string, error) {
+func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (string, time.Time, error) {
 	var account any
 	if m.AccountID != nil {
 		account = *m.AccountID
 	}
 	var id string
+	var createdAt time.Time
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO tkt_messages (ticket_thread_id, account_id, author, message, created_at)
-		 VALUES ($1, $2, $3, $4, now()) RETURNING id`,
+		 VALUES ($1, $2, $3, $4, now()) RETURNING id, created_at`,
 		m.ThreadID, account, string(m.Author), m.Message,
-	).Scan(&id)
+	).Scan(&id, &createdAt)
 	if err != nil {
-		return "", fmt.Errorf("insert message: %w", err)
+		return "", time.Time{}, fmt.Errorf("insert message: %w", err)
 	}
-	return id, nil
+	return id, createdAt, nil
 }
 
 func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {

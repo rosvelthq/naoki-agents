@@ -17,11 +17,10 @@ import (
 	"context"
 	"fmt"
 
+	"naokiagents/service/core/application/interfaces"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	"naokiagents/service/core/domain/job"
-
-	"naokiagents/service/adapters/workers"
 )
 
 // Handler runs the DECOMPOSITION pipeline for a single claimed job.
@@ -30,54 +29,46 @@ type Handler struct {
 	apply   *applydecomposition.UseCase
 }
 
-func New(process *processdecomposition.UseCase, apply *applydecomposition.UseCase) *Handler {
-	return &Handler{process: process, apply: apply}
+func New(
+	process *processdecomposition.UseCase,
+	apply *applydecomposition.UseCase,
+) *Handler {
+	return &Handler{
+		process: process,
+		apply:   apply,
+	}
 }
 
-var _ workers.Handler = (*Handler)(nil)
+var _ interfaces.WorkerHandler = (*Handler)(nil)
 
 // Kind reports the queue kind this handler serves.
 func (Handler) Kind() job.Kind { return job.KindDecomposition }
 
-// Handle executes process → apply, mapping each failure to a result the
-// pool can persist:
-//
-//   - bad payload         → terminal Failed ("payload: …"); a malformed
-//     queue row cannot be fixed by retrying.
-//   - process failure     → return (zero, err); pool decides retry vs
-//     Failed via [workers.IsCrashClass] (LLM transport errors retry,
-//     model-output validation errors land terminal Failed).
-//   - apply failure       → terminal Failed ("apply: …"). Re-running
-//     would risk duplicate child tickets / duplicate enqueues since
-//     neither side has compensation.
-//   - depth exceeded      → terminal Succeeded ("depth_exceeded"). The
-//     audit row records the refusal; the queue row is not Failed
-//     because nothing is *broken* — the agent simply cannot decompose
-//     further.
-func (h *Handler) Handle(ctx context.Context, j job.Job) (workers.HandlerResult, error) {
+func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
+
+func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	payload, err := processdecomposition.DecodePayload(j.Payload)
+
 	if err != nil {
-		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 
-	result, err := h.process.Execute(ctx, processdecomposition.Command{
-		JobID:         j.ID,
-		TicketID:      payload.TicketID,
-		EvaluationRef: payload.EvaluationRef,
-	})
+	procCmd := processdecomposition.Command{
+		JobID: j.ID, TicketID: payload.TicketID, EvaluationRef: payload.EvaluationRef,
+	}
+	result, err := h.process.Execute(ctx, procCmd)
 	if err != nil {
-		// Crash-class (LLM transport) is retried by the pool. Model
-		// validation failures (bad JSON, out-of-range count) are not
-		// crash-class — pool will land them as Failed.
-		return workers.HandlerResult{}, err
+		return interfaces.WorkerHandlerResult{}, err
 	}
 
 	resp, err := h.apply.Execute(ctx, applydecomposition.Command{JobID: j.ID, Result: result})
 	if err != nil {
-		return workers.HandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("apply: %v", err)}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("apply: %v", err)}, nil
 	}
 	if resp.DepthExceeded {
-		return workers.HandlerResult{Status: job.LogStatusSucceeded, Note: applydecomposition.DepthExceededNote}, nil
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded, Note: applydecomposition.DepthExceededNote}, nil
 	}
-	return workers.HandlerResult{Status: job.LogStatusSucceeded}, nil
+	return interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}, nil
 }

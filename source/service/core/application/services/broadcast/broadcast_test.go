@@ -33,7 +33,7 @@ func TestNew_NilPublisher_PublishIsNoop(t *testing.T) {
 	svc := New(nil)
 	in := testBroadcastEnvelope{
 		channels: []string{"tracker:trk-1"},
-		kind:     broadcastenvelope.KindTicketEvaluated,
+		kind:     broadcastenvelope.KindTicketJobClaimed,
 		data:     []byte(`{"ticket_id":"t-1","job_id":"j-1"}`),
 	}
 	if err := svc.Publish(context.Background(), in); err != nil {

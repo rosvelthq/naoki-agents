@@ -24,6 +24,8 @@ import (
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
@@ -336,7 +338,8 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		Complete:                     completeuseroauth.NewUseCase(oauthSigner, userClient, idents),
 		ListUserInstallations:        listuserinstallations.NewUseCase(idents, userClient),
 		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
-		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopEnqueueNaokifile{}),
+		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopEnqueueNaokifile{}, broadcastutil.NoopBroadcast),
+		UnlinkRepository:             unlinkrepository.NewUseCase(projs, links, broadcastutil.NoopBroadcast),
 		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links, insts),
 		OAuthCallbackRedirectURL:     "http://localhost:5173/integrations/github/oauth/callback",
 	}

@@ -24,6 +24,9 @@ type VCSRepositoryLinkRepository interface {
 	// listing endpoints that expose repo identity.
 	ListByProjectWithRepo(ctx context.Context, projectID string) ([]vcs.RepositoryLinkWithRepo, error)
 
+	// GetByID returns one link row, or (nil, nil) when not found.
+	GetByID(ctx context.Context, id string) (*vcs.RepositoryLink, error)
+
 	// Remove deletes a link by id. Tenant scoping is enforced upstream.
 	Remove(ctx context.Context, id string) error
 

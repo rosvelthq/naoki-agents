@@ -11,6 +11,7 @@ import (
 	"time"
 
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/domain/vcs"
@@ -60,7 +61,7 @@ func (f *fakeTickets) ListMessages(_ context.Context, threadID string, _, _ int)
 	msgs := f.messages[threadID]
 	return msgs, len(msgs), nil
 }
-func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, error) {
+func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.createMsgs++
@@ -69,7 +70,7 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 	}
 	m.ID = "msg-new"
 	f.messages[m.ThreadID] = append(f.messages[m.ThreadID], m)
-	return m.ID, nil
+	return m.ID, time.Time{}, nil
 }
 
 // Unused TicketRepository methods.
@@ -88,7 +89,11 @@ func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error
 	panic("unused")
 }
 func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
-func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
+func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -210,7 +215,7 @@ func seed() (*fakeTickets, *fakeProvider, *fakeRegistry, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", Name: "Add feature"}}
 	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
 	fr := &fakeRegistry{provider: fp}
-	uc := NewUseCase(ft, fr, nil)
+	uc := NewUseCase(ft, fr, nil, broadcastutil.NoopBroadcast)
 	return ft, fp, fr, uc
 }
 
@@ -438,7 +443,7 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	reg := &multiRegistry{providers: map[string]output.VCSProvider{
 		"inst-a": provA, "inst-b": provB, "inst-c": provC,
 	}}
-	uc := NewUseCase(ft, reg, nil)
+	uc := NewUseCase(ft, reg, nil, broadcastutil.NoopBroadcast)
 
 	outA := ticketexecution.WorkspaceOutcome{ID: "ow-a", AttemptID: "att-1", RepositoryID: "repo-a",
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "aaa", HeadSHA: "bbb"}

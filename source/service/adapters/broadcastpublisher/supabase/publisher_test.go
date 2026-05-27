@@ -160,12 +160,12 @@ func TestPublish_BodyContainsSupabaseTopicEqualToChannel(t *testing.T) {
 func TestPublish_BodyUsesSameKindAsEnvelopeAndSupabaseEventField(t *testing.T) {
 	body := captureBody(t, func(p *Publisher) {
 		env := anyEnvelope("j-1")
-		env.Kind = broadcastenvelope.KindTicketEvaluated
+		env.Kind = broadcastenvelope.KindTicketJobUpdate
 		_ = p.Publish(context.Background(), "ticket:t-1", env)
 	})
 
-	if body.Entries[0].Kind != broadcastenvelope.KindTicketEvaluated {
-		t.Errorf("broadcast kind filter = %q, want %q", body.Entries[0].Kind, broadcastenvelope.KindTicketEvaluated)
+	if body.Entries[0].Kind != broadcastenvelope.KindTicketJobUpdate {
+		t.Errorf("broadcast kind filter = %q, want %q", body.Entries[0].Kind, broadcastenvelope.KindTicketJobUpdate)
 	}
 }
 
@@ -290,7 +290,7 @@ func anyEnvelope(jobID string) broadcastenvelope.Envelope {
 	return broadcastenvelope.Envelope{
 		Channels: []string{"ticket:t-1"},
 		ID:       "broadcast-test-envelope-id",
-		Kind:     broadcastenvelope.KindTicketEvaluated,
+		Kind:     broadcastenvelope.KindTicketJobUpdate,
 		Data:     json.RawMessage(`{"job_id":"` + jobID + `"}`),
 	}
 }

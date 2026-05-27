@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"naokiagents/service/core/application/interfaces"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"time"
 
 	"naokiagents/service/core/domain/ticket"
@@ -11,12 +12,17 @@ import (
 )
 
 type UseCase struct {
-	trackers output.TicketTrackerRepository
-	tickets  output.TicketRepository
+	trackers  output.TicketTrackerRepository
+	tickets   output.TicketRepository
+	broadcast interfaces.BroadcastService
 }
 
-func NewUseCase(trackers output.TicketTrackerRepository, tickets output.TicketRepository) *UseCase {
-	return &UseCase{trackers: trackers, tickets: tickets}
+func NewUseCase(
+	trackers output.TicketTrackerRepository,
+	tickets output.TicketRepository,
+	broadcast interfaces.BroadcastService,
+) *UseCase {
+	return &UseCase{trackers: trackers, tickets: tickets, broadcast: broadcast}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -49,6 +55,15 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	resp := &Response{ID: id}
+
+	_ = h.broadcast.Publish(ctx, broadcastutil.TicketRelationChanged{
+		Tracker:      trk.ID,
+		TicketID:     cmd.FromTicketID,
+		Action:       "ADDED",
+		RelationType: string(rel.Type),
+		RelationID:   id,
+		PeerTicketID: cmd.ToTicketID,
+	})
 
 	if rel.Type == ticket.RelationChildOf {
 		children, err := h.tickets.ListChildren(ctx, rel.ToTicketID)

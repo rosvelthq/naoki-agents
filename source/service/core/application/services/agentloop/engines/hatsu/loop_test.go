@@ -3,6 +3,7 @@ package hatsu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -54,6 +55,10 @@ type fakeTool struct {
 
 func (f *fakeTool) Schema() output.ToolSchema {
 	return output.ToolSchema{Name: f.name}
+}
+
+func (f *fakeTool) ToHumanString(_ output.LLMToolCall) string {
+	return f.name
 }
 
 func (f *fakeTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloop.ToolOutput, error) {
@@ -330,5 +335,87 @@ func TestRun_AllReadOnlyBatchExecutesConcurrently(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed >= 2*delay {
 		t.Fatalf("expected concurrent timing, got elapsed=%v", elapsed)
+	}
+}
+
+func TestRun_EmitsRunEvents(t *testing.T) {
+	var turns, toolCalls, toolResults int
+	var finished bool
+	events := &agentloop.RunEvents{
+		OnTurn: func(_ context.Context, ev agentloop.TurnEvent) {
+			turns++
+			if ev.Iteration < 1 {
+				t.Errorf("turn iteration = %d, want >= 1", ev.Iteration)
+			}
+			if ev.Err != nil {
+				t.Errorf("unexpected turn error: %v", ev.Err)
+			}
+			if ev.Response == nil {
+				t.Error("expected response on success turn")
+			}
+		},
+		OnToolCall: func(_ context.Context, ev agentloop.ToolCallEvent) {
+			toolCalls++
+			if ev.Call.Name != "done" {
+				t.Errorf("tool = %q", ev.Call.Name)
+			}
+		},
+		OnToolResult: func(_ context.Context, ev agentloop.ToolResultEvent) {
+			toolResults++
+			if ev.Err != nil {
+				t.Errorf("unexpected tool err: %v", ev.Err)
+			}
+		},
+		OnFinished: func(_ context.Context, res agentloop.RunResult) {
+			finished = true
+			if res.StopReason != agentloop.StopDone {
+				t.Errorf("finished reason = %q", res.StopReason)
+			}
+		},
+	}
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		ToolCalls: []output.LLMToolCall{{
+			ID: "c1", Name: "done",
+			Arguments: json.RawMessage(`{"summary":"ok"}`),
+		}},
+		FinishReason: output.FinishToolUse,
+	}}}
+	in := newRunInput(agent, virtualdone.New(), virtualgiveup.New())
+	in.Events = events
+	e := New(Config{MaxIterations: 5}, nil)
+	if _, err := e.Run(context.Background(), in); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if turns != 1 || toolCalls != 1 || toolResults != 1 {
+		t.Fatalf("turns=%d toolCalls=%d toolResults=%d", turns, toolCalls, toolResults)
+	}
+	if !finished {
+		t.Fatal("OnFinished not called")
+	}
+}
+
+func TestRun_OnTurnLLMError(t *testing.T) {
+	var turnErr error
+	events := &agentloop.RunEvents{
+		OnTurn: func(_ context.Context, ev agentloop.TurnEvent) {
+			turnErr = ev.Err
+			if ev.Response != nil {
+				t.Error("expected nil response on error turn")
+			}
+		},
+	}
+	agent := &fakeAgent{errs: []error{errors.New("provider down")}}
+	in := newRunInput(agent)
+	in.Events = events
+	e := New(Config{}, nil)
+	res, err := e.Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if turnErr == nil {
+		t.Fatal("expected OnTurn with error")
+	}
+	if res.StopReason != agentloop.StopProviderError {
+		t.Fatalf("StopReason = %q", res.StopReason)
 	}
 }

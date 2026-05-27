@@ -5,8 +5,10 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -57,7 +59,11 @@ func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error
 	panic("unused")
 }
 func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
-func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
+func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error                  { panic("unused") }
+func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -70,7 +76,9 @@ func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
-func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, error) { panic("unused") }
+func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
+	panic("unused")
+}
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
@@ -85,15 +93,13 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 		Name:        "rewrite the auth module",
 		Description: "the current auth code is tangled and needs splitting",
 	}}
-	return process.NewUseCase(llm, tk, process.Config{}), llm
+	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, process.Config{}), llm
 }
 
 func mustExecute(t *testing.T, uc *process.UseCase) process.Result {
 	t.Helper()
 	res, err := uc.Execute(context.Background(), process.Command{
-		JobID:         "job-1",
-		TicketID:      "tkt-1",
-		EvaluationRef: "eval-1",
+		JobID: "job-1", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -154,7 +160,7 @@ func TestExecute_HappyPath(t *testing.T) {
 func TestExecute_MalformedJSON(t *testing.T) {
 	uc, _ := newFixture(t, "I'm not even going to try", nil)
 	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+		JobID:     "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err == nil {
 		t.Fatal("expected parse error, got nil")
@@ -170,7 +176,7 @@ func TestExecute_TooFewChildren(t *testing.T) {
 	]}`
 	uc, _ := newFixture(t, body, nil)
 	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+		JobID:     "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err == nil || !strings.Contains(err.Error(), "outside [2,10]") {
 		t.Fatalf("err = %v, want out-of-range", err)
@@ -190,7 +196,7 @@ func TestExecute_TooManyChildren(t *testing.T) {
 	sb.WriteString(`]}`)
 	uc, _ := newFixture(t, sb.String(), nil)
 	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+		JobID:     "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err == nil || !strings.Contains(err.Error(), "outside [2,10]") {
 		t.Fatalf("err = %v, want out-of-range", err)
@@ -204,7 +210,7 @@ func TestExecute_DuplicateTitle(t *testing.T) {
 	]}`
 	uc, _ := newFixture(t, body, nil)
 	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+		JobID:     "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err == nil || !strings.Contains(err.Error(), "duplicate child title") {
 		t.Fatalf("err = %v, want duplicate-title error", err)
@@ -214,7 +220,7 @@ func TestExecute_DuplicateTitle(t *testing.T) {
 func TestExecute_LLMError(t *testing.T) {
 	uc, _ := newFixture(t, "", errors.New("boom"))
 	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+		JobID:     "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err == nil || !strings.Contains(err.Error(), "llm") {
 		t.Fatalf("err = %v, want llm error", err)
@@ -224,7 +230,7 @@ func TestExecute_LLMError(t *testing.T) {
 func TestExecute_EmptyCompletion(t *testing.T) {
 	uc, _ := newFixture(t, "   \n", nil)
 	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+		JobID:     "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
 	if err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("err = %v, want empty-completion error", err)

@@ -13,40 +13,42 @@ import (
 	"naokiagents/service/core/domain/broadcastenvelope"
 )
 
-func (s *service) Publish(ctx context.Context, in interfaces.BroadcastEnvelope) error {
+func (s *service) Publish(ctx context.Context, envelopes ...interfaces.BroadcastEnvelope) error {
 	if s.pub == nil {
 		return nil
 	}
-	channels := in.Channels()
-	if len(channels) == 0 {
-		return fmt.Errorf("broadcast: envelope %T has no channels", in)
-	}
-	for _, ch := range channels {
-		if strings.TrimSpace(ch) == "" {
-			return fmt.Errorf("broadcast: empty channel")
+	for _, in := range envelopes {
+		channels := in.Channels()
+		if len(channels) == 0 {
+			return fmt.Errorf("broadcast: envelope %T has no channels", in)
 		}
-	}
+		for _, ch := range channels {
+			if strings.TrimSpace(ch) == "" {
+				return fmt.Errorf("broadcast: empty channel")
+			}
+		}
 
-	id := strings.TrimSpace(in.ID())
-	if id == "" {
-		id = newBroadcastEnvelopeID()
-	}
+		id := strings.TrimSpace(in.ID())
+		if id == "" {
+			id = newBroadcastEnvelopeID()
+		}
 
-	data := in.Data()
-	if len(bytes.TrimSpace(data)) == 0 || string(data) == "null" {
-		data = []byte(`{}`)
-	}
+		data := in.Data()
+		if len(bytes.TrimSpace(data)) == 0 || string(data) == "null" {
+			data = []byte(`{}`)
+		}
 
-	out := broadcastenvelope.Envelope{
-		Channels: append([]string(nil), channels...),
-		ID:       id,
-		Kind:     in.Kind(),
-		Data:     json.RawMessage(append(json.RawMessage(nil), data...)),
-	}
+		out := broadcastenvelope.Envelope{
+			Channels: append([]string(nil), channels...),
+			ID:       id,
+			Kind:     in.Kind(),
+			Data:     json.RawMessage(append(json.RawMessage(nil), data...)),
+		}
 
-	for _, channel := range channels {
-		if err := s.pub.Publish(ctx, channel, out); err != nil {
-			return err
+		for _, channel := range channels {
+			if err := s.pub.Publish(ctx, channel, out); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

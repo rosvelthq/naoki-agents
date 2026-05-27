@@ -9,6 +9,7 @@ import (
 	"time"
 
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -51,7 +52,11 @@ func (*fakeTickets) AddRelation(context.Context, ticket.Relation) (string, error
 	panic("unused")
 }
 func (*fakeTickets) LinkChildren(context.Context, string, []string) error { panic("unused") }
-func (*fakeTickets) RemoveRelation(context.Context, string) error         { panic("unused") }
+func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused")
+}
+func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
 }
@@ -64,7 +69,7 @@ func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error)
 func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
 	panic("unused")
 }
-func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, error) {
+func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
@@ -131,7 +136,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
 	fe := &fakeEvaluations{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, fe, fq, Config{})
+	uc := NewUseCase(ft, fe, fq, broadcastutil.NoopBroadcast, Config{})
 	return ft, fe, fq, uc
 }
 

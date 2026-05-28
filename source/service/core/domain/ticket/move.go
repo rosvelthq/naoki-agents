@@ -2,7 +2,7 @@ package ticket
 
 import "time"
 
-// ActorKind tags the origin of a Move.
+// ActorKind tags the origin of a MoveCommand.
 type ActorKind string
 
 const (
@@ -11,15 +11,14 @@ const (
 	ActorBot      ActorKind = "BOT"
 )
 
-// Actor identifies who triggered a Move.
+// Actor identifies who triggered a MoveCommand.
 type Actor struct {
 	Kind ActorKind
 	Name string
 }
 
-// Move is the input to TransitionService.MoveWithCascade. It captures
-// the new (status, substatus, agentic) triple plus actor and reason.
-type Move struct {
+// MoveCommand captures the new (status, substatus, agentic) triple plus actor and reason.
+type MoveCommand struct {
 	Status    Status
 	Substatus string
 	Agentic   *Agentic

@@ -3,6 +3,7 @@ package apply
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 )
 
 // --- fake tickets ---
@@ -42,8 +44,37 @@ func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, err
 		cp := *f.parent
 		return &cp, nil
 	}
+	for _, c := range f.created {
+		if c.ID == id {
+			cp := c
+			return &cp, nil
+		}
+	}
 	return nil, nil
 }
+
+type fakeTicketMove struct {
+	ft *fakeTickets
+}
+
+func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+	t, err := m.ft.GetByID(context.Background(), ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, errors.New("ticket not found")
+	}
+	if _, err := t.ApplyMove(move); err != nil {
+		return nil, err
+	}
+	if err := m.ft.Update(context.Background(), *t); err != nil {
+		return nil, err
+	}
+	return &ticketmove.MoveResult{ID: t.ID, Status: string(t.Status), Substatus: t.Substatus}, nil
+}
+
+var _ ticketmove.TicketMoveService = fakeTicketMove{}
 
 func (f *fakeTickets) Update(_ context.Context, t ticket.Ticket) error {
 	cp := t
@@ -247,7 +278,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	lk := &fakeLinks{}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, lk, fd, fq, broadcastutil.NoopBroadcast, Config{})
+	uc := NewUseCase(ft, tr, lk, fd, fq, broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fd, fq, uc
 }
 

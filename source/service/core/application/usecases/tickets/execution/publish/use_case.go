@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
@@ -64,21 +65,32 @@ type Response struct {
 // next attempt opens any missing ones.
 //
 type UseCase struct {
-	tickets   output.TicketRepository
-	vcs       output.VCSProviderRegistry
-	queue     output.JobQueue
+	tickets    output.TicketRepository
+	trackers   output.TicketTrackerRepository
+	vcs        output.VCSProviderRegistry
+	queue      output.JobQueue
 	broadcast interfaces.BroadcastService
+	ticketMove     ticketmove.TicketMoveService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
 	vcs output.VCSProviderRegistry,
 	queue output.JobQueue,
 	broadcast interfaces.BroadcastService,
+	ticketMove ticketmove.TicketMoveService,
 ) *UseCase {
-	return &UseCase{tickets: tickets, vcs: vcs, queue: queue, broadcast: broadcast}
+	return &UseCase{
+		tickets:    tickets,
+		trackers:   trackers,
+		vcs:        vcs,
+		queue:      queue,
+		broadcast:  broadcast,
+		ticketMove:      ticketMove,
+	}
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -118,6 +130,25 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, err
 		}
 		resp.EnqueuedCodeReviewIDs = crIDs
+		if len(crIDs) > 0 && u.ticketMove != nil {
+			tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+			if err != nil {
+				return Response{}, fmt.Errorf("get tracker: %w", err)
+			}
+			if tracker == nil {
+				return Response{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+			}
+			queued := ticket.AgenticQueued
+			if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, att.TicketID, ticket.MoveCommand{
+				Status:    ticket.StatusInReview,
+				Substatus: string(ticket.StatusInReview),
+				Agentic:   &queued,
+				Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)},
+				Reason:    "code review job enqueued",
+			}); err != nil {
+				return Response{}, fmt.Errorf("ticket %s: move code review queued: %w", att.TicketID, err)
+			}
+		}
 	}
 
 	commentID, err := u.postTrackerComment(ctx, att, cmd.Result.FinalMessage, resp.PRs)

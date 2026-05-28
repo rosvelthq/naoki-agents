@@ -20,10 +20,11 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
@@ -39,10 +40,12 @@ type Config struct {
 
 // UseCase orchestrates the four writes described in the package doc.
 type UseCase struct {
-	tickets   output.TicketRepository
-	events    output.TicketEventRepository
-	queue     output.JobQueue
+	tickets    output.TicketRepository
+	trackers   output.TicketTrackerRepository
+	events     output.TicketEventRepository
+	queue      output.JobQueue
 	broadcast interfaces.BroadcastService
+	ticketMove     ticketmove.TicketMoveService
 	cfg       Config
 }
 
@@ -50,17 +53,21 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
 	events output.TicketEventRepository,
 	queue output.JobQueue,
 	broadcast interfaces.BroadcastService,
+	ticketMove ticketmove.TicketMoveService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets:   tickets,
-		events:    events,
-		queue:     queue,
-		broadcast: broadcast,
-		cfg:       cfg,
+		tickets:    tickets,
+		trackers:   trackers,
+		events:     events,
+		queue:      queue,
+		broadcast:  broadcast,
+		ticketMove:      ticketMove,
+		cfg:        cfg,
 	}
 }
 
@@ -125,6 +132,15 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", fmt.Errorf("ticket %s not found", e.TicketID)
 	}
 
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return "", "", fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return "", "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	orgID := tracker.OrganizationID
+
 	verdict := ticket.DeriveVerdict(e.Complexity, e.Confidence, u.cfg.AmbiguityThreshold)
 
 	complexity := e.Complexity
@@ -132,24 +148,46 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 	t.Complexity = &complexity
 	t.Confidence = &confidence
 
+	if err := u.tickets.Update(ctx, *t); err != nil {
+		return "", "", fmt.Errorf("update ticket %s: %w", e.TicketID, err)
+	}
+
+	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindEvaluation)}
 	if verdict == ticket.VerdictAmbiguous || verdict == ticket.VerdictComplex {
 		ag := ticket.AgenticAmbiguous
 		if verdict == ticket.VerdictComplex {
 			ag = ticket.AgenticComplex
 		}
-		if _, err := t.Move(ticket.Move{
-			Status:    ticket.StatusBlocked,
-			Substatus: string(ticket.StatusBlocked),
-			Agentic:   &ag,
-			Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "evaluation"},
-			Reason:    "evaluation verdict " + string(verdict),
+		if u.ticketMove != nil {
+			if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
+				Status:    ticket.StatusBlocked,
+				Substatus: string(ticket.StatusBlocked),
+				Agentic:   &ag,
+				Actor:     botActor,
+				Reason:    "evaluation verdict " + string(verdict),
+			}); err != nil {
+				return "", "", fmt.Errorf("ticket %s: move to blocked: %w", e.TicketID, err)
+			}
+		}
+	} else if t.Status == ticket.StatusToDo && u.ticketMove != nil {
+		evaluated := ticket.AgenticEvaluated
+		if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
+			Status:    ticket.StatusToDo,
+			Substatus: string(ticket.StatusToDo),
+			Agentic:   &evaluated,
+			Actor:     botActor,
+			Reason:    "evaluation job finished",
 		}); err != nil {
-			return "", "", fmt.Errorf("ticket %s: move to blocked: %w", e.TicketID, err)
+			return "", "", fmt.Errorf("ticket %s: move evaluated: %w", e.TicketID, err)
 		}
 	}
 
-	if err := u.tickets.Update(ctx, *t); err != nil {
-		return "", "", fmt.Errorf("update ticket %s: %w", e.TicketID, err)
+	t, err = u.tickets.GetByID(ctx, e.TicketID)
+	if err != nil {
+		return "", "", fmt.Errorf("get ticket %s after move: %w", e.TicketID, err)
+	}
+	if t == nil {
+		return "", "", fmt.Errorf("ticket %s not found", e.TicketID)
 	}
 
 	srcRef := jobID
@@ -183,12 +221,6 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 		return "", "", fmt.Errorf("append evaluation event for %s: %w", e.TicketID, err)
 	}
 
-	if t.Status == ticket.StatusBlocked && u.queue != nil {
-		if err := enqueueOutboundCheck(ctx, u.queue, e.TicketID); err != nil {
-			return "", "", fmt.Errorf("enqueue outbound check: %w", err)
-		}
-	}
-
 	switch verdict {
 	case ticket.VerdictComplex:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)
@@ -201,27 +233,12 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 	return evalID, nextJobID, nil
 }
 
-func enqueueOutboundCheck(ctx context.Context, q output.JobQueue, ticketID string) error {
-	scope := outbound.Scope{Kind: outbound.ScopeTicket, Value: ticketID}
-	payload := job.MarshalOutboundCheckPayload(job.OutboundCheckPayload{Scope: scope})
-	idem := fmt.Sprintf("outbound:%s:%s", scope.Kind, scope.Value)
-	j, err := job.New(job.KindOutboundCheck, payload, idem)
-	if err != nil {
-		return fmt.Errorf("construct outbound check job: %w", err)
-	}
-	j.LockKey = idem
-	if _, err := q.Enqueue(ctx, *j); err != nil {
-		return fmt.Errorf("enqueue: %w", err)
-	}
-	return nil
-}
-
 // enqueueFollowUp writes a minimal-payload job referencing the evaluation
 // event id. The downstream worker may use the ref to locate the prior
 // evaluation's payload.
 func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, evaluationID string) (string, error) {
 	ref := evaluationID
-	payloadBytes, err := json.Marshal(processevaluation.Payload{
+	payloadBytes, err := json.Marshal(evalpayload.Payload{
 		Tickets:    []string{ticketID},
 		SummaryRef: &ref,
 	})

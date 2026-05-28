@@ -1,55 +1,25 @@
-package ticket
+package ticketmove
 
 import (
 	"context"
 	"fmt"
 	"time"
+
+	"naokiagents/service/core/domain/ticket"
 )
 
 const maxCascadeDepth = 10
 
-// TransitionRepository is the narrow interface the transition service needs.
-type TransitionRepository interface {
-	GetByID(ctx context.Context, id string) (*Ticket, error)
-	Update(ctx context.Context, t Ticket) error
-	ListRelations(ctx context.Context, ticketID string) ([]Relation, error)
-	ListChildren(ctx context.Context, parentID string) ([]Relation, error)
-	ListBlockers(ctx context.Context, ticketID string) ([]Relation, error)
-	ListBlockedBy(ctx context.Context, ticketID string) ([]Relation, error)
+const relationPageSize = 100
+
+// cascadeResult holds moves and side-effect events from a move and its cascades.
+type cascadeResult struct {
+	Moves           []ticket.TicketMoved
+	BlockedEvents   []ticket.TicketBlocked
+	UnblockedEvents []ticket.TicketUnblocked
 }
 
-// TransitionResult holds events generated during a transition and its cascades.
-type TransitionResult struct {
-	Moves           []TicketMoved
-	BlockedEvents   []TicketBlocked
-	UnblockedEvents []TicketUnblocked
-}
-
-// TransitionService orchestrates ticket transitions with cascading side-effects.
-type TransitionService struct {
-	tickets TransitionRepository
-}
-
-func NewTransitionService(tickets TransitionRepository) *TransitionService {
-	return &TransitionService{tickets: tickets}
-}
-
-// TransitionWithCascade is a legacy entrypoint kept for callers that only
-// care about the status axis. It synthesizes a BOT-driven Move with default
-// (builtin) substatus and nil agentic, and delegates to MoveWithCascade.
-func (s *TransitionService) TransitionWithCascade(ctx context.Context, ticketID string, next Status) (*TransitionResult, error) {
-	return s.MoveWithCascade(ctx, ticketID, Move{
-		Status:    next,
-		Substatus: string(next),
-		Actor:     Actor{Kind: ActorBot, Name: "transition"},
-		Reason:    "transition",
-	})
-}
-
-// MoveWithCascade applies a Move to a ticket and triggers cascading
-// unblocks (when DONE), downstream blocks (when BLOCKED) and parent
-// completions. Returns the full set of moves and side-effect events.
-func (s *TransitionService) MoveWithCascade(ctx context.Context, ticketID string, m Move) (*TransitionResult, error) {
+func (s *ticketMoveService) moveWithCascade(ctx context.Context, ticketID string, m ticket.MoveCommand) (*cascadeResult, error) {
 	t, err := s.tickets.GetByID(ctx, ticketID)
 	if err != nil {
 		return nil, fmt.Errorf("get ticket: %w", err)
@@ -59,14 +29,13 @@ func (s *TransitionService) MoveWithCascade(ctx context.Context, ticketID string
 	}
 
 	oldStatus := t.Status
-	moved, err := t.Move(m)
+	moved, err := t.ApplyMove(m)
 	if err != nil {
 		return nil, fmt.Errorf("move: %w", err)
 	}
 
-	result := &TransitionResult{}
+	result := &cascadeResult{}
 
-	// Noop — same triple.
 	if moved == nil {
 		return result, nil
 	}
@@ -76,21 +45,20 @@ func (s *TransitionService) MoveWithCascade(ctx context.Context, ticketID string
 	}
 	result.Moves = append(result.Moves, *moved)
 
-	// Blocking events.
 	now := time.Now()
 	switch {
-	case m.Status == StatusBlocked:
+	case m.Status == ticket.StatusBlocked:
 		if err := s.emitTicketBlockedEvents(ctx, ticketID, result, now); err != nil {
 			return nil, err
 		}
 
-	case oldStatus == StatusBlocked:
+	case oldStatus == ticket.StatusBlocked:
 		blockers, err := s.tickets.ListBlockers(ctx, ticketID)
 		if err != nil {
 			return nil, fmt.Errorf("list blockers: %w", err)
 		}
 		for _, b := range blockers {
-			result.UnblockedEvents = append(result.UnblockedEvents, TicketUnblocked{
+			result.UnblockedEvents = append(result.UnblockedEvents, ticket.TicketUnblocked{
 				TicketID:          ticketID,
 				ResolvedBlockerID: b.ToTicketID,
 				OccurredAt:        now,
@@ -98,16 +66,13 @@ func (s *TransitionService) MoveWithCascade(ctx context.Context, ticketID string
 		}
 	}
 
-	// When the subject becomes BLOCKED, dependents that list it as their only
-	// unresolved blocker (all other blockers are DONE) transition to BLOCKED.
-	if m.Status == StatusBlocked {
+	if m.Status == ticket.StatusBlocked {
 		if err := s.cascadeDownstreamBlock(ctx, ticketID, result, now, 0); err != nil {
 			return nil, fmt.Errorf("cascade downstream block: %w", err)
 		}
 	}
 
-	// Cascades only trigger when transitioning to DONE.
-	if m.Status == StatusDone {
+	if m.Status == ticket.StatusDone {
 		if err := s.cascadeUnblock(ctx, ticketID, result); err != nil {
 			return nil, fmt.Errorf("cascade unblock: %w", err)
 		}
@@ -119,13 +84,13 @@ func (s *TransitionService) MoveWithCascade(ctx context.Context, ticketID string
 	return result, nil
 }
 
-func (s *TransitionService) emitTicketBlockedEvents(ctx context.Context, blockedTicketID string, result *TransitionResult, now time.Time) error {
+func (s *ticketMoveService) emitTicketBlockedEvents(ctx context.Context, blockedTicketID string, result *cascadeResult, now time.Time) error {
 	blockers, err := s.tickets.ListBlockers(ctx, blockedTicketID)
 	if err != nil {
 		return fmt.Errorf("list blockers: %w", err)
 	}
 	for _, b := range blockers {
-		result.BlockedEvents = append(result.BlockedEvents, TicketBlocked{
+		result.BlockedEvents = append(result.BlockedEvents, ticket.TicketBlocked{
 			TicketID:   blockedTicketID,
 			BlockerID:  b.ToTicketID,
 			OccurredAt: now,
@@ -134,10 +99,7 @@ func (s *TransitionService) emitTicketBlockedEvents(ctx context.Context, blocked
 	return nil
 }
 
-// cascadeDownstreamBlock runs when blockerID becomes BLOCKED. For each dependent Y
-// with a BLOCKED_BY edge to blockerID, if every other blocker of Y is DONE,
-// transitions Y to BLOCKED and recurses.
-func (s *TransitionService) cascadeDownstreamBlock(ctx context.Context, blockerID string, result *TransitionResult, now time.Time, depth int) error {
+func (s *ticketMoveService) cascadeDownstreamBlock(ctx context.Context, blockerID string, result *cascadeResult, now time.Time, depth int) error {
 	if depth >= maxCascadeDepth {
 		return nil
 	}
@@ -145,10 +107,10 @@ func (s *TransitionService) cascadeDownstreamBlock(ctx context.Context, blockerI
 	if err != nil {
 		return fmt.Errorf("list blocked by: %w", err)
 	}
-	cascadeMove := Move{
-		Status:    StatusBlocked,
-		Substatus: string(StatusBlocked),
-		Actor:     Actor{Kind: ActorBot, Name: "cascade"},
+	cascadeMove := ticket.MoveCommand{
+		Status:    ticket.StatusBlocked,
+		Substatus: string(ticket.StatusBlocked),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "cascade"},
 		Reason:    "downstream block cascade",
 	}
 	for _, rel := range deps {
@@ -160,7 +122,7 @@ func (s *TransitionService) cascadeDownstreamBlock(ctx context.Context, blockerI
 		if dep == nil {
 			continue
 		}
-		if dep.Status == StatusBlocked || dep.Status == StatusDone || dep.Status == StatusCancelled {
+		if dep.Status == ticket.StatusBlocked || dep.Status == ticket.StatusDone || dep.Status == ticket.StatusCancelled {
 			continue
 		}
 		ok, err := s.otherBlockersAllDoneExcept(ctx, depID, blockerID)
@@ -170,7 +132,7 @@ func (s *TransitionService) cascadeDownstreamBlock(ctx context.Context, blockerI
 		if !ok {
 			continue
 		}
-		moved, err := dep.Move(cascadeMove)
+		moved, err := dep.ApplyMove(cascadeMove)
 		if err != nil {
 			continue
 		}
@@ -191,7 +153,7 @@ func (s *TransitionService) cascadeDownstreamBlock(ctx context.Context, blockerI
 	return nil
 }
 
-func (s *TransitionService) otherBlockersAllDoneExcept(ctx context.Context, depID, exceptBlockerID string) (bool, error) {
+func (s *ticketMoveService) otherBlockersAllDoneExcept(ctx context.Context, depID, exceptBlockerID string) (bool, error) {
 	all, err := s.tickets.ListBlockers(ctx, depID)
 	if err != nil {
 		return false, fmt.Errorf("list blockers: %w", err)
@@ -204,26 +166,24 @@ func (s *TransitionService) otherBlockersAllDoneExcept(ctx context.Context, depI
 		if err != nil {
 			return false, fmt.Errorf("get blocker %s: %w", b.ToTicketID, err)
 		}
-		if other == nil || other.Status != StatusDone {
+		if other == nil || other.Status != ticket.StatusDone {
 			return false, nil
 		}
 	}
 	return true, nil
 }
 
-// cascadeUnblock finds tickets blocked by ticketID and transitions them to
-// TO_DO if all their blockers are now DONE.
-func (s *TransitionService) cascadeUnblock(ctx context.Context, ticketID string, result *TransitionResult) error {
+func (s *ticketMoveService) cascadeUnblock(ctx context.Context, ticketID string, result *cascadeResult) error {
 	blocked, err := s.tickets.ListBlockedBy(ctx, ticketID)
 	if err != nil {
 		return fmt.Errorf("list blocked by: %w", err)
 	}
 
 	now := time.Now()
-	cascadeMove := Move{
-		Status:    StatusToDo,
-		Substatus: string(StatusToDo),
-		Actor:     Actor{Kind: ActorBot, Name: "cascade"},
+	cascadeMove := ticket.MoveCommand{
+		Status:    ticket.StatusToDo,
+		Substatus: string(ticket.StatusToDo),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "cascade"},
 		Reason:    "blockers resolved",
 	}
 	for _, rel := range blocked {
@@ -233,7 +193,7 @@ func (s *TransitionService) cascadeUnblock(ctx context.Context, ticketID string,
 		if err != nil {
 			return fmt.Errorf("get blocked ticket %s: %w", blockedID, err)
 		}
-		if blockedTicket == nil || blockedTicket.Status != StatusBlocked {
+		if blockedTicket == nil || blockedTicket.Status != ticket.StatusBlocked {
 			continue
 		}
 
@@ -248,7 +208,7 @@ func (s *TransitionService) cascadeUnblock(ctx context.Context, ticketID string,
 			if err != nil {
 				return fmt.Errorf("get blocker %s: %w", b.ToTicketID, err)
 			}
-			if blocker == nil || blocker.Status != StatusDone {
+			if blocker == nil || blocker.Status != ticket.StatusDone {
 				allDone = false
 				break
 			}
@@ -257,7 +217,7 @@ func (s *TransitionService) cascadeUnblock(ctx context.Context, ticketID string,
 			continue
 		}
 
-		moved, err := blockedTicket.Move(cascadeMove)
+		moved, err := blockedTicket.ApplyMove(cascadeMove)
 		if err != nil {
 			return fmt.Errorf("move blocked ticket %s: %w", blockedID, err)
 		}
@@ -267,7 +227,7 @@ func (s *TransitionService) cascadeUnblock(ctx context.Context, ticketID string,
 			}
 			result.Moves = append(result.Moves, *moved)
 			for _, b := range allBlockers {
-				result.UnblockedEvents = append(result.UnblockedEvents, TicketUnblocked{
+				result.UnblockedEvents = append(result.UnblockedEvents, ticket.TicketUnblocked{
 					TicketID:          blockedID,
 					ResolvedBlockerID: b.ToTicketID,
 					OccurredAt:        now,
@@ -278,22 +238,19 @@ func (s *TransitionService) cascadeUnblock(ctx context.Context, ticketID string,
 	return nil
 }
 
-// cascadeParentDone checks if all siblings of ticketID are DONE and, if so,
-// transitions the parent to DONE. Recurses up to maxCascadeDepth.
-func (s *TransitionService) cascadeParentDone(ctx context.Context, ticketID string, result *TransitionResult, depth int) error {
+func (s *ticketMoveService) cascadeParentDone(ctx context.Context, ticketID string, result *cascadeResult, depth int) error {
 	if depth >= maxCascadeDepth {
 		return nil
 	}
 
-	rels, err := s.tickets.ListRelations(ctx, ticketID)
+	rels, err := s.listAllRelations(ctx, ticketID)
 	if err != nil {
 		return fmt.Errorf("list relations: %w", err)
 	}
 
-	// Find parent: CHILD_OF where FromTicketID == ticketID.
 	var parentID string
 	for _, r := range rels {
-		if r.Type == RelationChildOf && r.FromTicketID == ticketID {
+		if r.Type == ticket.RelationChildOf && r.FromTicketID == ticketID {
 			parentID = r.ToTicketID
 			break
 		}
@@ -312,7 +269,7 @@ func (s *TransitionService) cascadeParentDone(ctx context.Context, ticketID stri
 		if err != nil {
 			return fmt.Errorf("get child %s: %w", c.FromTicketID, err)
 		}
-		if child == nil || child.Status != StatusDone {
+		if child == nil || child.Status != ticket.StatusDone {
 			return nil
 		}
 	}
@@ -325,15 +282,14 @@ func (s *TransitionService) cascadeParentDone(ctx context.Context, ticketID stri
 		return nil
 	}
 
-	cascadeMove := Move{
-		Status:    StatusDone,
-		Substatus: string(StatusDone),
-		Actor:     Actor{Kind: ActorBot, Name: "cascade"},
+	cascadeMove := ticket.MoveCommand{
+		Status:    ticket.StatusDone,
+		Substatus: string(ticket.StatusDone),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "cascade"},
 		Reason:    "all children done",
 	}
-	moved, err := parent.Move(cascadeMove)
+	moved, err := parent.ApplyMove(cascadeMove)
 	if err != nil {
-		// Parent may not be in a state that allows → DONE; that's fine.
 		return nil
 	}
 	if moved == nil {
@@ -346,4 +302,21 @@ func (s *TransitionService) cascadeParentDone(ctx context.Context, ticketID stri
 	result.Moves = append(result.Moves, *moved)
 
 	return s.cascadeParentDone(ctx, parentID, result, depth+1)
+}
+
+func (s *ticketMoveService) listAllRelations(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
+	var all []ticket.Relation
+	offset := 0
+	for {
+		batch, total, err := s.tickets.ListRelations(ctx, ticketID, offset, relationPageSize)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, batch...)
+		if len(all) >= total || len(batch) == 0 {
+			break
+		}
+		offset += len(batch)
+	}
+	return all, nil
 }

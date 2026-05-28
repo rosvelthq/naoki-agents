@@ -41,6 +41,8 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Name:            t.Name,
 		Description:     t.Description,
 		Status:          string(t.Status),
+		Substatus:       t.Substatus,
+		Agentic:         t.Agentic,
 		Priority:        t.Priority,
 		Confidence:      t.Confidence,
 		Complexity:      t.Complexity,

@@ -29,7 +29,7 @@ import (
 	notifiersvc "naokiagents/service/core/application/services/notifier"
 	ticketnotifier "naokiagents/service/core/application/services/notifier/ticket"
 	declaredreqs "naokiagents/service/core/application/services/projects"
-	transitionticket "naokiagents/service/core/application/services/tickets"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
@@ -44,6 +44,7 @@ import (
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	publishexecution "naokiagents/service/core/application/usecases/tickets/execution/publish"
+	updateticket "naokiagents/service/core/application/usecases/tickets/update"
 	wsbootstrap "naokiagents/service/core/application/usecases/workspace/bootstrap"
 	buildimage "naokiagents/service/core/application/usecases/workspace/build_image"
 	commitvolatile "naokiagents/service/core/application/usecases/workspace/commit_volatile_naokifile"
@@ -197,17 +198,26 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		pool.Register(outboundcheckworker.New(notifierSvc, planners), 1)
 	}
 
-	// ── EVALUATION / DECOMPOSITION / EXECUTION / CODE_REVIEW ────
+	// ── Ticket move service (workers + UpdateTicket) ──
 	var (
 		enqueueEvalUC *enqueue.UseCase
 		reaperW       *evaluationworker.Reaper
 	)
 	if cfg.Jobs.Enabled {
+		enqueueEvalUC = enqueue.NewUseCase(r.Ticket, r.TicketTracker, r.VCSRepoLink, jobQueue, enqueue.Config{})
+	}
+	d.Services.TicketMove = ticketmove.NewTicketMoveService(
+		r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC,
+		r.OrgSubStatus, jobQueue, d.Services.Broadcast,
+	)
+	d.UseCases.UpdateTicket = updateticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.TicketMove)
+
+	// ── EVALUATION / DECOMPOSITION / EXECUTION / CODE_REVIEW ────
+	if cfg.Jobs.Enabled {
 		reasons := missingJobPrereqs(d.Infra.EnvironmentsProvider, vcsReg)
 		if len(reasons) > 0 {
 			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
 		} else {
-			enqueueEvalUC = enqueue.NewUseCase(r.Ticket, r.TicketTracker, r.VCSRepoLink, jobQueue, enqueue.Config{})
 			evalLoop := agentloophatsu.New(agentloophatsu.Config{
 				Model: cfg.Jobs.Eval.Model,
 			}, logger)
@@ -215,10 +225,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, llm,
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
+				d.Services.TicketMove,
 				processevaluation.Config{EvalImage: cfg.Jobs.Eval.Image, EvalModel: cfg.Jobs.Eval.Model},
 			)
 			publishUC := publishevaluation.NewUseCase(r.Ticket, d.Services.Broadcast)
-			applyUC := applyevaluation.NewUseCase(r.Ticket, r.TicketEvent, jobQueue, d.Services.Broadcast, applyevaluation.Config{})
+			applyUC := applyevaluation.NewUseCase(
+				r.Ticket, r.TicketTracker, r.TicketEvent, jobQueue, d.Services.Broadcast,
+				d.Services.TicketMove, applyevaluation.Config{},
+			)
 			pool.Register(
 				broadcastdecorators.WithTicketJobBroadcast(
 					evaluationworker.New(evalUC, applyUC, publishUC, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild).WithLogger(logger),
@@ -234,7 +248,10 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				decompModel = cfg.Jobs.Eval.Model
 			}
 			decompProcUC := processdecomposition.NewUseCase(llm, d.Services.Broadcast, r.Ticket, processdecomposition.Config{Model: decompModel})
-			decompApplyUC := applydecomposition.NewUseCase(r.Ticket, r.TicketTracker, r.VCSRepoLink, r.TicketEvent, jobQueue, d.Services.Broadcast, applydecomposition.Config{})
+			decompApplyUC := applydecomposition.NewUseCase(
+				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.TicketEvent, jobQueue, d.Services.Broadcast,
+				d.Services.TicketMove, applydecomposition.Config{},
+			)
 			pool.Register(
 				broadcastdecorators.WithTicketJobBroadcast(
 					decompositionworker.New(decompProcUC, decompApplyUC),
@@ -264,10 +281,15 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 					r.RepoImageBuild, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
 					d.Infra.WebSearch, d.Infra.WebFetch,
+					d.Services.TicketMove,
 					processexecution.Config{ImageRefHost: imgRefHost, ImageRefRepo: imgRefRepo},
 				).WithLogger(logger)
-				applyExecUC := applyexecution.NewUseCase(r.Ticket, r.TicketEvent, d.Services.Broadcast)
-				publishExecUC := publishexecution.NewUseCase(r.Ticket, vcsReg, jobQueue, d.Services.Broadcast)
+				applyExecUC := applyexecution.NewUseCase(
+					r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.Broadcast, d.Services.TicketMove,
+				)
+				publishExecUC := publishexecution.NewUseCase(
+					r.Ticket, r.TicketTracker, vcsReg, jobQueue, d.Services.Broadcast, d.Services.TicketMove,
+				)
 				pool.Register(
 					broadcastdecorators.WithTicketJobBroadcast(
 						executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger),
@@ -285,11 +307,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					crLoop := agentloophatsu.New(agentloophatsu.Config{
 						Model: crModel,
 					}, logger)
-					procCRUC := processcodereview.NewUseCase(vcsReg, r.Ticket, crLoop, d.Services.Broadcast, llm,
-						d.Infra.WebSearch, d.Infra.WebFetch,
+					procCRUC := processcodereview.NewUseCase(
+						vcsReg, r.Ticket, r.TicketTracker, crLoop, d.Services.Broadcast, llm,
+						d.Infra.WebSearch, d.Infra.WebFetch, d.Services.TicketMove,
 						processcodereview.Config{Model: crModel, Threshold: cfg.Jobs.CodeReview.Threshold},
 					)
-					applyCRUC := applycodereview.NewUseCase(r.Ticket, r.TicketEvent, jobQueue, d.Services.Broadcast)
+					applyCRUC := applycodereview.NewUseCase(
+						r.Ticket, r.TicketTracker, r.TicketEvent, jobQueue, d.Services.Broadcast, d.Services.TicketMove,
+					)
 					publishCRUC := publishcodereview.NewUseCase(r.Ticket, vcsReg, d.Services.Broadcast, cfg.Jobs.CodeReview.AutoMerge)
 					pool.Register(
 						broadcastdecorators.WithTicketJobBroadcast(
@@ -302,12 +327,6 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			}
 		}
 	}
-
-	// ── Transition ticket service ───────────────────────────────
-	d.Services.TicketTransition = transitionticket.NewService(
-		r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC,
-		r.OrgSubStatus, jobQueue, d.Services.Broadcast,
-	)
 
 	// ── Final worker state ──────────────────────────────────────
 	d.Infra.WorkerPool = pool

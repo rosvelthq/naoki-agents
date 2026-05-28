@@ -79,7 +79,7 @@ func NewTicket(ticketTrackerID, name, description string) (*Ticket, error) {
 
 // TransitionTo is a legacy helper that applies a status-only transition
 // (substatus defaults to the new status string, agentic stays nil) under
-// a synthetic BOT actor. Prefer Move for new code.
+// a synthetic BOT actor. Prefer ApplyMove with MoveCommand for new code.
 func (t *Ticket) TransitionTo(next Status) (*TicketStatusChanged, error) {
 	if err := t.Status.ValidateTransition(next); err != nil {
 		return nil, err
@@ -101,12 +101,12 @@ func (t *Ticket) TransitionTo(next Status) (*TicketStatusChanged, error) {
 	}, nil
 }
 
-// Move validates and applies a (status, substatus, agentic) transition,
+// ApplyMove validates and applies a (status, substatus, agentic) transition,
 // returning the domain event. Returns (nil, nil) if the move is a no-op
 // (same triple). Substatus org-defined validation must be performed by
-// the caller (it requires a repository); Move only validates status and
+// the caller (it requires a repository); ApplyMove only validates status and
 // agentic invariants.
-func (t *Ticket) Move(m Move) (*TicketMoved, error) {
+func (t *Ticket) ApplyMove(m MoveCommand) (*TicketMoved, error) {
 	if err := t.Status.ValidateTransition(m.Status); err != nil {
 		return nil, err
 	}
@@ -115,7 +115,7 @@ func (t *Ticket) Move(m Move) (*TicketMoved, error) {
 		ag = *m.Agentic
 	}
 	if !m.Status.AllowsAgentic(ag) {
-		return nil, fmt.Errorf("agentic %q not allowed in status %q", ag, m.Status)
+		return nil, AgenticNotAllowedError{Agentic: ag, Status: m.Status}
 	}
 	if m.Substatus == "" {
 		// Default: builtin substatus equals the status string.

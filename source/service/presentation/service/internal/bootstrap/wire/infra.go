@@ -89,7 +89,6 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
-	updateticket "naokiagents/service/core/application/usecases/tickets/update"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
@@ -275,7 +274,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.CreateTicket = createticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.Broadcast)
 	d.UseCases.GetTicket = getticket.NewUseCase(r.TicketTracker, r.Ticket)
 	d.UseCases.ListTickets = listtickets.NewUseCase(r.TicketTracker, r.Ticket)
-	d.UseCases.UpdateTicket = updateticket.NewUseCase(r.TicketTracker, r.Ticket)
+	// UpdateTicket receives TicketMove in WireWorkers after the service is built.
 	d.UseCases.DeleteTicket = deleteticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.Broadcast)
 
 	d.UseCases.AddTicketLabel = addlabel.NewUseCase(r.TicketTracker, r.Ticket)

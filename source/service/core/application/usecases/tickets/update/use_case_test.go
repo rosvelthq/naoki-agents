@@ -36,7 +36,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := updateticket.NewUseCase(trackers, tickets)
+	uc := updateticket.NewUseCase(trackers, tickets, nil)
 	name := "New name"
 	resp, err := uc.Execute(context.Background(), updateticket.Command{
 		OrganizationID: "org-1",
@@ -66,7 +66,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	uc := updateticket.NewUseCase(trackers, tickets)
+	uc := updateticket.NewUseCase(trackers, tickets, nil)
 	_, err := uc.Execute(context.Background(), updateticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "nonexistent",
@@ -100,7 +100,7 @@ func TestExecute_NoChanges(t *testing.T) {
 		},
 	}
 
-	uc := updateticket.NewUseCase(trackers, tickets)
+	uc := updateticket.NewUseCase(trackers, tickets, nil)
 	resp, err := uc.Execute(context.Background(), updateticket.Command{
 		OrganizationID: "org-1",
 		TicketID:       "ticket-1",
@@ -137,7 +137,7 @@ func TestExecute_UpdateFails(t *testing.T) {
 		},
 	}
 
-	uc := updateticket.NewUseCase(trackers, tickets)
+	uc := updateticket.NewUseCase(trackers, tickets, nil)
 	name := "New name"
 	_, err := uc.Execute(context.Background(), updateticket.Command{
 		OrganizationID: "org-1",

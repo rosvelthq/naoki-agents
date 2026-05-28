@@ -10,6 +10,7 @@ import {
 import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 import { useTrackerBroadcastChannel } from "@/lib/useTrackerBroadcastChannel";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
+import { TicketStateBadge } from "@/components/TicketStateBadge";
 import { canonicalTicketStatus, statusSelectOptions } from "@/lib/ticketWorkflow";
 import { AGENTS } from "@/lib/agents";
 import type { TicketDetail } from "@/app/types";
@@ -154,6 +155,8 @@ export function AppTicketDetailPage() {
             ? {
                 ...prev,
                 status: statusData.status,
+                subStatus: statusData.sub_status,
+                agentic: statusData.agentic,
                 assignedAgentId: statusData.assigned_agent_id ?? undefined,
               }
             : prev,
@@ -545,18 +548,13 @@ export function AppTicketDetailPage() {
             </div>
 
             <aside className="w-full shrink-0 rounded-xl border border-border/50 bg-surface-secondary/60 px-4 py-3 lg:w-auto lg:max-w-none lg:self-start">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                  Status
-                </span>
-                <span
-                  className="rounded bg-mint-200/90 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-mint-900"
-                  title="Current status"
-                >
-                  {canonicalTicketStatus(ticket.status)}
-                </span>
-              </div>
-              <div className="mt-2 flex flex-wrap items-stretch gap-2">
+              <TicketStateBadge
+                layout="stack"
+                status={ticket.status}
+                subStatus={ticket.subStatus}
+                agentic={ticket.agentic}
+              />
+              <div className="mt-3 flex flex-wrap items-stretch gap-2">
                 <label htmlFor="ticket-status" className="sr-only">
                   Move ticket to status
                 </label>

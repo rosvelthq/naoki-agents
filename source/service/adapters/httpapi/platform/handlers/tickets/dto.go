@@ -15,6 +15,14 @@ func ComplexityString(ct *ticket.ComplexityTier) *string {
 	return &s
 }
 
+func AgenticString(ag *ticket.Agentic) *string {
+	if ag == nil {
+		return nil
+	}
+	s := string(*ag)
+	return &s
+}
+
 type CreateTicketRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -69,6 +77,8 @@ type TicketDTO struct {
 	Name            string     `json:"name"`
 	Description     string     `json:"description"`
 	Status          string     `json:"status"`
+	Substatus       string     `json:"subStatus"`
+	Agentic         *string    `json:"agentic,omitempty"`
 	Priority        int        `json:"priority"`
 	Confidence      *int       `json:"confidence,omitempty"`
 	Complexity      *string    `json:"complexity,omitempty"`
@@ -82,6 +92,8 @@ type TicketSummaryDTO struct {
 	ID         string  `json:"id"`
 	Name       string  `json:"name"`
 	Status     string  `json:"status"`
+	Substatus  string  `json:"subStatus"`
+	Agentic    *string `json:"agentic,omitempty"`
 	Priority   int     `json:"priority"`
 	Confidence *int    `json:"confidence,omitempty"`
 	Complexity *string `json:"complexity,omitempty"`

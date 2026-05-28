@@ -1,17 +1,54 @@
-package tickets_test
+package ticketmove_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
-	transitionticket "naokiagents/service/core/application/services/tickets"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/application/usecases/testutil"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	"naokiagents/service/core/domain/agent"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
+	"naokiagents/service/core/domain/vcs"
 )
 
-func TestTransition_HappyPath(t *testing.T) {
+type stubJobQueue struct{}
+
+func (stubJobQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
+	j.ID = "job-1"
+	return j, nil
+}
+func (stubJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (stubJobQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (stubJobQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
+func (stubJobQueue) Cancel(context.Context, string) error                  { panic("unused") }
+func (stubJobQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+	panic("unused")
+}
+func (stubJobQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (stubJobQueue) Snooze(context.Context, string, string, time.Time) error {
+	panic("unused")
+}
+
+func moveStatus(sm ticketmove.TicketMoveService, orgID, ticketID string, next ticket.Status) (*ticketmove.MoveResult, error) {
+	return sm.Move(context.Background(), orgID, ticketID, ticket.MoveCommand{
+		Status:    next,
+		Substatus: string(next),
+		Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
+		Reason:    "transition",
+	})
+}
+
+func TestMove_HappyPath(t *testing.T) {
 	current := &ticket.Ticket{
 		ID:              "t-1",
 		TicketTrackerID: "tracker-1",
@@ -34,8 +71,8 @@ func TestTransition_HappyPath(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	resp, err := moveStatus(sm, "org-1", "t-1", ticket.StatusToDo)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -47,7 +84,7 @@ func TestTransition_HappyPath(t *testing.T) {
 	}
 }
 
-func TestTransition_ToBlocked(t *testing.T) {
+func TestMove_ToBlocked(t *testing.T) {
 	listBlockersCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
@@ -72,8 +109,8 @@ func TestTransition_ToBlocked(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusBlocked)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	resp, err := moveStatus(sm, "org-1", "t-1", ticket.StatusBlocked)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -92,7 +129,7 @@ func TestTransition_ToBlocked(t *testing.T) {
 	}
 }
 
-func TestTransition_FromBlocked(t *testing.T) {
+func TestMove_FromBlocked(t *testing.T) {
 	listBlockersCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
@@ -116,8 +153,8 @@ func TestTransition_FromBlocked(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	resp, err := moveStatus(sm, "org-1", "t-1", ticket.StatusToDo)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -135,7 +172,7 @@ func TestTransition_FromBlocked(t *testing.T) {
 	}
 }
 
-func TestTransition_NoBlockingEvents(t *testing.T) {
+func TestMove_NoBlockingEvents(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
@@ -152,8 +189,8 @@ func TestTransition_NoBlockingEvents(t *testing.T) {
 		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	resp, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusInProgress)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	resp, err := moveStatus(sm, "org-1", "t-1", ticket.StatusInProgress)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -165,7 +202,7 @@ func TestTransition_NoBlockingEvents(t *testing.T) {
 	}
 }
 
-func TestTransition_InvalidTransition(t *testing.T) {
+func TestMove_Invalid(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
@@ -181,14 +218,14 @@ func TestTransition_InvalidTransition(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusInProgress)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	_, err := moveStatus(sm, "org-1", "t-1", ticket.StatusInProgress)
 	if err == nil {
-		t.Fatal("expected error for invalid transition, got nil")
+		t.Fatal("expected error for invalid move, got nil")
 	}
 }
 
-func TestTransition_TicketNotFound(t *testing.T) {
+func TestMove_TicketNotFound(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
@@ -200,9 +237,93 @@ func TestTransition_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	sm := transitionticket.NewService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	_, err := sm.Transition(context.Background(), "org-1", "t-1", ticket.StatusToDo)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	_, err := moveStatus(sm, "org-1", "t-1", ticket.StatusToDo)
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestMove_ToDoWithNaokiAgent_SetsQueued(t *testing.T) {
+	naoki := agent.FullstackAgentID
+	current := &ticket.Ticket{
+		ID:              "t-1",
+		TicketTrackerID: "tracker-1",
+		Name:            "Task",
+		Status:          ticket.StatusBacklog,
+		AssignedAgentID: &naoki,
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+			cp := *current
+			return &cp, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			current = &tk
+			return nil
+		},
+	}
+
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	if _, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+		Status: ticket.StatusToDo, Substatus: string(ticket.StatusToDo),
+		Actor: ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
+	}); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if current.Agentic == nil || *current.Agentic != ticket.AgenticQueued {
+		t.Errorf("agentic = %v, want QUEUED", current.Agentic)
+	}
+}
+
+func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
+	naoki := agent.FullstackAgentID
+	evaluated := ticket.AgenticEvaluated
+	current := &ticket.Ticket{
+		ID:              "t-1",
+		TicketTrackerID: "tracker-1",
+		Name:            "Task",
+		Status:          ticket.StatusToDo,
+		Substatus:       string(ticket.StatusToDo),
+		AssignedAgentID: &naoki,
+		Agentic:         &evaluated,
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1", ProjectID: "proj-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+			cp := *current
+			return &cp, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			current = &tk
+			return nil
+		},
+	}
+	links := &testutil.MockVCSRepositoryLinkRepository{
+		ListByProjectFn: func(_ context.Context, _ string) ([]vcs.RepositoryLink, error) {
+			return []vcs.RepositoryLink{{ID: "link-1"}}, nil
+		},
+	}
+	fq := stubJobQueue{}
+	enqueueUC := enqueue.NewUseCase(tickets, trackers, links, fq, enqueue.Config{})
+
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, enqueueUC, nil, fq, broadcastutil.NoopBroadcast)
+	if _, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+		Status: ticket.StatusToDo, Substatus: string(ticket.StatusToDo),
+		Actor: ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
+	}); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if current.Agentic == nil || *current.Agentic != ticket.AgenticReevaluating {
+		t.Errorf("agentic = %v, want REEVALUATING", current.Agentic)
 	}
 }

@@ -1,10 +1,6 @@
 package ticket
 
-import (
-	"fmt"
-
-	"naokiagents/service/core/domain/utilities/maps"
-)
+import "naokiagents/service/core/domain/utilities/maps"
 
 // Status represents the lifecycle state of a ticket.
 type Status string
@@ -64,7 +60,7 @@ func (s Status) ValidateTransition(next Status) error {
 		return nil
 	}
 	if !s.CanTransitionTo(next) {
-		return fmt.Errorf("invalid transition from %q to %q", s, next)
+		return InvalidTransitionError{From: s, To: next}
 	}
 	return nil
 }

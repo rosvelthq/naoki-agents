@@ -8,11 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/usecases/testutil"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
+	"naokiagents/service/core/domain/tickettracker"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 )
 
 type fakeTickets struct {
@@ -33,9 +36,33 @@ func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, err
 }
 func (f *fakeTickets) Update(_ context.Context, t ticket.Ticket) error {
 	cp := t
+	f.t = &cp
 	f.updated = &cp
 	return nil
 }
+
+type fakeTicketMove struct {
+	ft *fakeTickets
+}
+
+func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+	t, err := m.ft.GetByID(context.Background(), ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, errors.New("ticket not found")
+	}
+	if _, err := t.ApplyMove(move); err != nil {
+		return nil, err
+	}
+	if err := m.ft.Update(context.Background(), *t); err != nil {
+		return nil, err
+	}
+	return &ticketmove.MoveResult{ID: t.ID, Status: string(t.Status), Substatus: t.Substatus}, nil
+}
+
+var _ ticketmove.TicketMoveService = fakeTicketMove{}
 
 // Unused methods.
 func (*fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { panic("unused") }
@@ -136,7 +163,12 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
 	fe := &fakeEvaluations{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, fe, fq, broadcastutil.NoopBroadcast, Config{})
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+		},
+	}
+	uc := NewUseCase(ft, trackers, fe, fq, broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fe, fq, uc
 }
 
@@ -168,6 +200,9 @@ func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
 	if ft.updated.Status != ticket.StatusToDo {
 		t.Errorf("status changed unexpectedly: %s", ft.updated.Status)
 	}
+	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticEvaluated {
+		t.Errorf("expected agentic EVALUATED, got %v", ft.updated.Agentic)
+	}
 	if len(fe.rows) != 1 || fe.rows[0].Verdict != ticket.VerdictMediumOrLower {
 		t.Fatalf("evaluation row wrong: %+v", fe.rows)
 	}
@@ -193,11 +228,8 @@ func TestExecute_Complex_BlocksAndEnqueuesDecomposition(t *testing.T) {
 	if fe.rows[0].Verdict != ticket.VerdictComplex {
 		t.Errorf("verdict wrong: %s", fe.rows[0].Verdict)
 	}
-	if len(fq.enqueues) != 2 {
-		t.Fatalf("expected OUTBOUND_CHECK + DECOMPOSITION, got %+v", fq.enqueues)
-	}
-	if fq.enqueues[0].Kind != job.KindOutboundCheck || fq.enqueues[1].Kind != job.KindDecomposition {
-		t.Errorf("enqueue kinds: %+v", fq.enqueues)
+	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindDecomposition {
+		t.Fatalf("expected DECOMPOSITION only (outbound via ticketmove), got %+v", fq.enqueues)
 	}
 }
 
@@ -215,8 +247,8 @@ func TestExecute_LowConfidence_AmbiguousBlocksNoEnqueue(t *testing.T) {
 	if fe.rows[0].Verdict != ticket.VerdictAmbiguous {
 		t.Errorf("verdict wrong: %s", fe.rows[0].Verdict)
 	}
-	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindOutboundCheck {
-		t.Errorf("ambiguous must enqueue outbound only: %+v", fq.enqueues)
+	if len(fq.enqueues) != 0 {
+		t.Errorf("ambiguous must not enqueue from apply (outbound via ticketmove): %+v", fq.enqueues)
 	}
 }
 

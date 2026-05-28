@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	"naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/project"
@@ -181,7 +181,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 
 	// Payload carries ONLY ticket UUIDs — topology is resolved at run time.
-	var p processevaluation.Payload
+	var p evalpayload.Payload
 	if err := json.Unmarshal(fq.enqueues[0].Payload, &p); err != nil {
 		t.Fatalf("payload: %v", err)
 	}

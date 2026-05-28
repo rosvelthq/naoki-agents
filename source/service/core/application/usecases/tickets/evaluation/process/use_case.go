@@ -12,6 +12,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/helpers"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
@@ -88,6 +89,7 @@ type UseCase struct {
 	trackers      output.TicketTrackerRepository
 	links         output.VCSRepositoryLinkRepository
 	installations output.VCSInstallationRepository
+	ticketMove         ticketmove.TicketMoveService
 	cfg           Config
 	now           func() time.Time
 }
@@ -106,6 +108,7 @@ func NewUseCase(
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
+	ticketMove ticketmove.TicketMoveService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
@@ -120,6 +123,7 @@ func NewUseCase(
 		trackers:      trackers,
 		links:         links,
 		installations: installations,
+		ticketMove:         ticketMove,
 		cfg:           cfg.withDefaults(),
 		now:           time.Now,
 	}
@@ -143,6 +147,26 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 	}
 	if primary == nil {
 		return Result{}, fmt.Errorf("ticket not found: %s", cmd.TicketIDs[0])
+	}
+
+	if u.ticketMove != nil {
+		tracker, err := u.trackers.GetByID(ctx, primary.TicketTrackerID)
+		if err != nil {
+			return Result{}, fmt.Errorf("get tracker: %w", err)
+		}
+		if tracker == nil {
+			return Result{}, fmt.Errorf("tracker not found: %s", primary.TicketTrackerID)
+		}
+		evaluating := ticket.AgenticEvaluating
+		if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, primary.ID, ticket.MoveCommand{
+			Status:    ticket.StatusToDo,
+			Substatus: string(ticket.StatusToDo),
+			Agentic:   &evaluating,
+			Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindEvaluation)},
+			Reason:    "evaluation job started",
+		}); err != nil {
+			return Result{}, fmt.Errorf("ticket %s: move evaluating: %w", primary.ID, err)
+		}
 	}
 
 	if len(cmd.TicketIDs) > 0 {

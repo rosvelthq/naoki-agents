@@ -1,4 +1,4 @@
-// Package apply persists the CODE_REVIEW verdict and transitions the ticket.
+// Package apply persists the CODE_REVIEW verdict and moves the ticket.
 //
 //   - Append one row to `code_reviews` (audit).
 //   - APPROVE: ticket Reviewing → Done.
@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
@@ -24,21 +25,32 @@ import (
 
 // UseCase orchestrates the apply step for a CODE_REVIEW job.
 type UseCase struct {
-	tickets   output.TicketRepository
-	events    output.TicketEventRepository
-	queue     output.JobQueue
+	tickets    output.TicketRepository
+	trackers   output.TicketTrackerRepository
+	events     output.TicketEventRepository
+	queue      output.JobQueue
 	broadcast interfaces.BroadcastService
+	ticketMove     ticketmove.TicketMoveService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
 	events output.TicketEventRepository,
 	queue output.JobQueue,
 	broadcast interfaces.BroadcastService,
+	ticketMove ticketmove.TicketMoveService,
 ) *UseCase {
-	return &UseCase{tickets: tickets, events: events, queue: queue, broadcast: broadcast}
+	return &UseCase{
+		tickets:    tickets,
+		trackers:   trackers,
+		events:     events,
+		queue:      queue,
+		broadcast:  broadcast,
+		ticketMove:      ticketMove,
+	}
 }
 
 type Command struct {
@@ -98,7 +110,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	resp.ReviewID = reviewID
 
 	if cmd.Result.TicketID != "" {
-		if err := u.transitionTicket(ctx, cmd.Result); err != nil {
+		if err := u.applyAgenticMoves(ctx, cmd.Result); err != nil {
 			return resp, err
 		}
 	}
@@ -115,7 +127,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return resp, nil
 }
 
-func (u *UseCase) transitionTicket(ctx context.Context, result processcodereview.Result) error {
+func (u *UseCase) applyAgenticMoves(ctx context.Context, result processcodereview.Result) error {
+	if u.ticketMove == nil {
+		return nil
+	}
 	t, err := u.tickets.GetByID(ctx, result.TicketID)
 	if err != nil {
 		return fmt.Errorf("get ticket %s: %w", result.TicketID, err)
@@ -123,17 +138,46 @@ func (u *UseCase) transitionTicket(ctx context.Context, result processcodereview
 	if t == nil {
 		return fmt.Errorf("ticket %s not found", result.TicketID)
 	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	orgID := tracker.OrganizationID
+	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)}
+
+	reviewed := ticket.AgenticReviewed
+	if _, err := u.ticketMove.Move(ctx, orgID, result.TicketID, ticket.MoveCommand{
+		Status:    ticket.StatusInReview,
+		Substatus: string(ticket.StatusInReview),
+		Agentic:   &reviewed,
+		Actor:     botActor,
+		Reason:    "code review job finished",
+	}); err != nil {
+		return fmt.Errorf("ticket %s: move reviewed: %w", result.TicketID, err)
+	}
 
 	target := verdictToStatus(result.Verdict)
-	if target == "" || t.Status == target {
+	if target == "" {
 		return nil
 	}
-	if _, err := t.TransitionTo(target); err != nil {
-		return fmt.Errorf("ticket %s: transition %s→%s: %w",
-			result.TicketID, t.Status, target, err)
+	final := ticket.MoveCommand{
+		Status:    target,
+		Substatus: string(target),
+		Actor:     botActor,
+		Reason:    "code review verdict " + string(result.Verdict),
 	}
-	if err := u.tickets.Update(ctx, *t); err != nil {
-		return fmt.Errorf("update ticket %s: %w", result.TicketID, err)
+	switch result.Verdict {
+	case codereview.VerdictApprove:
+		automatic := ticket.AgenticAutomatic
+		final.Agentic = &automatic
+	case codereview.VerdictReject:
+		final.Agentic = nil
+	}
+	if _, err := u.ticketMove.Move(ctx, orgID, result.TicketID, final); err != nil {
+		return fmt.Errorf("ticket %s: move after review: %w", result.TicketID, err)
 	}
 	return nil
 }

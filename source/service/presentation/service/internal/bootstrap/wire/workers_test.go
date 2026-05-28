@@ -20,4 +20,10 @@ func TestWireWorkers_MinimalConfigDoesNotPanic(t *testing.T) {
 	if deps.Infra.WorkerPool == nil {
 		t.Fatal("expected worker pool")
 	}
+	if deps.Services.TicketMove == nil {
+		t.Fatal("expected TicketMove service")
+	}
+	if deps.UseCases.UpdateTicket == nil {
+		t.Fatal("expected UpdateTicket use case")
+	}
 }

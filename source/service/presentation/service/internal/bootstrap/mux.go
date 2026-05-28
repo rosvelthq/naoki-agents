@@ -30,7 +30,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	}
 	ticketsHandler := platform.NewTicketsHandler(
 		uc.ListTicketTrackers, uc.GetTicketTracker, uc.DeleteTicketTracker,
-		uc.CreateTicket, uc.GetTicket, uc.ListTickets, uc.UpdateTicket, uc.DeleteTicket, d.Services.TicketTransition,
+		uc.CreateTicket, uc.GetTicket, uc.ListTickets, uc.UpdateTicket, uc.DeleteTicket, d.Services.TicketMove,
 		uc.AddTicketLabel, uc.RemoveTicketLabel, uc.ListTicketLabels,
 		uc.AddTicketRelation, uc.RemoveTicketRelation, uc.ListTicketRelations,
 		uc.CreateTicketThread, uc.ListTicketThreads,

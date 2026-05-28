@@ -16,6 +16,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/tracing"
@@ -118,6 +119,7 @@ type UseCase struct {
 	webSearch     output.WebSearchProvider
 	webFetch      output.WebFetchProvider
 	shellUC       *posix_shell_steps.UseCase
+	ticketMove         ticketmove.TicketMoveService
 	log           output.Logger
 	cfg           Config
 	now           func() time.Time
@@ -144,6 +146,7 @@ func NewUseCase(
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
+	ticketMove ticketmove.TicketMoveService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
@@ -163,6 +166,7 @@ func NewUseCase(
 		llm:           llm,
 		webSearch:     webSearch,
 		webFetch:      webFetch,
+		ticketMove:         ticketMove,
 		shellUC:       posix_shell_steps.NewUseCase(),
 		log:           output.Discard,
 		cfg:           cfg.withDefaults(),
@@ -437,13 +441,23 @@ func (u *UseCase) openAttempt(ctx context.Context, cmd Command) (ticketexecution
 	if err != nil {
 		return att, fmt.Errorf("get ticket for DOING transition: %w", err)
 	}
-	if t != nil {
-		if event, err := t.TransitionTo(ticket.StatusInProgress); err != nil {
-			return att, fmt.Errorf("ticket %s: transition to DOING: %w", cmd.TicketID, err)
-		} else if event != nil {
-			if err := u.tickets.Update(ctx, *t); err != nil {
-				return att, fmt.Errorf("update ticket %s to DOING: %w", cmd.TicketID, err)
-			}
+	if t != nil && u.ticketMove != nil {
+		tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+		if err != nil {
+			return att, fmt.Errorf("get tracker: %w", err)
+		}
+		if tracker == nil {
+			return att, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+		}
+		running := ticket.AgenticRunning
+		if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, cmd.TicketID, ticket.MoveCommand{
+			Status:    ticket.StatusInProgress,
+			Substatus: string(ticket.StatusInProgress),
+			Agentic:   &running,
+			Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)},
+			Reason:    "execution job started",
+		}); err != nil {
+			return att, fmt.Errorf("ticket %s: move running: %w", cmd.TicketID, err)
 		}
 	}
 	return att, nil

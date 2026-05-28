@@ -36,6 +36,8 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 			ID:         t.ID,
 			Name:       t.Name,
 			Status:     t.Status,
+			Substatus:  t.Substatus,
+			Agentic:    AgenticString(t.Agentic),
 			Priority:   t.Priority,
 			Confidence: t.Confidence,
 			Complexity: ComplexityString(t.Complexity),

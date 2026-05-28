@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	"naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -26,7 +26,7 @@ type Config struct {
 // UseCase wires the "transition → enqueue" flow. The payload it writes
 // carries only the ticket UUID; the worker resolves the full topology
 // (project, repos, installations) from the domain at Execute time so the
-// queue row stays minimal — see [processevaluation.Payload] for the why.
+// queue row stays minimal — see [evalpayload.Payload] for the why.
 //
 // Repo-link existence is still verified here so a ticket on a project
 // with no linked repos does not pollute the queue with a doomed job.
@@ -86,7 +86,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{Enqueued: false}, nil
 	}
 
-	payloadBytes, err := json.Marshal(processevaluation.Payload{Tickets: []string{t.ID}})
+	payloadBytes, err := json.Marshal(evalpayload.Payload{Tickets: []string{t.ID}})
 	if err != nil {
 		return Response{}, fmt.Errorf("marshal payload: %w", err)
 	}

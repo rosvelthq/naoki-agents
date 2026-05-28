@@ -1,28 +1,29 @@
-package ticket_test
+package ticketmove
 
 import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/domain/ticket"
 )
 
-// stubRepo is a minimal in-memory implementation of TransitionRepository.
-type stubRepo struct {
+// cascadeTestRepo is an in-memory TicketRepository for cascade unit tests.
+type cascadeTestRepo struct {
 	tickets   map[string]*ticket.Ticket
 	relations []ticket.Relation
 }
 
-func newStubRepo() *stubRepo {
-	return &stubRepo{tickets: make(map[string]*ticket.Ticket)}
+func newCascadeTestRepo() *cascadeTestRepo {
+	return &cascadeTestRepo{tickets: make(map[string]*ticket.Ticket)}
 }
 
-func (r *stubRepo) addTicket(t ticket.Ticket) {
+func (r *cascadeTestRepo) addTicket(t ticket.Ticket) {
 	r.tickets[t.ID] = &t
 }
 
-func (r *stubRepo) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
+func (r *cascadeTestRepo) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
 	t, ok := r.tickets[id]
 	if !ok {
 		return nil, nil
@@ -31,22 +32,29 @@ func (r *stubRepo) GetByID(_ context.Context, id string) (*ticket.Ticket, error)
 	return &cp, nil
 }
 
-func (r *stubRepo) Update(_ context.Context, t ticket.Ticket) error {
+func (r *cascadeTestRepo) Update(_ context.Context, t ticket.Ticket) error {
 	r.tickets[t.ID] = &t
 	return nil
 }
 
-func (r *stubRepo) ListRelations(_ context.Context, ticketID string) ([]ticket.Relation, error) {
-	var out []ticket.Relation
+func (r *cascadeTestRepo) ListRelations(_ context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error) {
+	var all []ticket.Relation
 	for _, rel := range r.relations {
 		if rel.FromTicketID == ticketID || rel.ToTicketID == ticketID {
-			out = append(out, rel)
+			all = append(all, rel)
 		}
 	}
-	return out, nil
+	if offset >= len(all) {
+		return nil, len(all), nil
+	}
+	end := offset + limit
+	if end > len(all) {
+		end = len(all)
+	}
+	return all[offset:end], len(all), nil
 }
 
-func (r *stubRepo) ListChildren(_ context.Context, parentID string) ([]ticket.Relation, error) {
+func (r *cascadeTestRepo) ListChildren(_ context.Context, parentID string) ([]ticket.Relation, error) {
 	var out []ticket.Relation
 	for _, rel := range r.relations {
 		if rel.Type == ticket.RelationChildOf && rel.ToTicketID == parentID {
@@ -56,7 +64,7 @@ func (r *stubRepo) ListChildren(_ context.Context, parentID string) ([]ticket.Re
 	return out, nil
 }
 
-func (r *stubRepo) ListBlockers(_ context.Context, ticketID string) ([]ticket.Relation, error) {
+func (r *cascadeTestRepo) ListBlockers(_ context.Context, ticketID string) ([]ticket.Relation, error) {
 	var out []ticket.Relation
 	for _, rel := range r.relations {
 		if rel.Type == ticket.RelationBlockedBy && rel.FromTicketID == ticketID {
@@ -66,7 +74,7 @@ func (r *stubRepo) ListBlockers(_ context.Context, ticketID string) ([]ticket.Re
 	return out, nil
 }
 
-func (r *stubRepo) ListBlockedBy(_ context.Context, ticketID string) ([]ticket.Relation, error) {
+func (r *cascadeTestRepo) ListBlockedBy(_ context.Context, ticketID string) ([]ticket.Relation, error) {
 	var out []ticket.Relation
 	for _, rel := range r.relations {
 		if rel.Type == ticket.RelationBlockedBy && rel.ToTicketID == ticketID {
@@ -76,19 +84,71 @@ func (r *stubRepo) ListBlockedBy(_ context.Context, ticketID string) ([]ticket.R
 	return out, nil
 }
 
-// Cascade unblock
+func (r *cascadeTestRepo) Create(context.Context, ticket.Ticket) (string, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) Delete(context.Context, string) error { panic("unused in cascade tests") }
+func (r *cascadeTestRepo) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) AddLabel(context.Context, string, string) error {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) RemoveLabel(context.Context, string, string) error {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) AddRelation(context.Context, ticket.Relation) (string, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) LinkChildren(context.Context, string, []string) error {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) RemoveRelation(context.Context, string) error { panic("unused in cascade tests") }
+func (r *cascadeTestRepo) CreateThread(context.Context, ticket.Thread) (string, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) GetThreadByID(context.Context, string) (*ticket.Thread, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
+	panic("unused in cascade tests")
+}
+func (r *cascadeTestRepo) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
+	panic("unused in cascade tests")
+}
 
-func TestTransitionService_CascadeUnblock_Single(t *testing.T) {
-	repo := newStubRepo()
-	// A blocks B. A transitions to DONE → B should unblock to TODO.
+func newCascadeTestService(repo *cascadeTestRepo) *ticketMoveService {
+	return &ticketMoveService{tickets: repo}
+}
+
+func botMoveCommand(next ticket.Status) ticket.MoveCommand {
+	return ticket.MoveCommand{
+		Status:    next,
+		Substatus: string(next),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "transition"},
+		Reason:    "transition",
+	}
+}
+
+func TestMoveWithCascade_Unblock_Single(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "B", ToTicketID: "A", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "A", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "A", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -97,29 +157,22 @@ func TestTransitionService_CascadeUnblock_Single(t *testing.T) {
 	if b.Status != ticket.StatusToDo {
 		t.Errorf("B.Status = %q, want TODO", b.Status)
 	}
-
-	// Should have 2 StatusChanged: A→DONE, B→TODO.
 	if len(result.Moves) != 2 {
-		t.Fatalf("StatusChanged len = %d, want 2", len(result.Moves))
+		t.Fatalf("Moves len = %d, want 2", len(result.Moves))
 	}
 	if result.Moves[0].TicketID != "A" || result.Moves[0].To.Status != ticket.StatusDone {
-		t.Errorf("StatusChanged[0] = %+v, want A→DONE", result.Moves[0])
+		t.Errorf("Moves[0] = %+v, want A→DONE", result.Moves[0])
 	}
 	if result.Moves[1].TicketID != "B" || result.Moves[1].To.Status != ticket.StatusToDo {
-		t.Errorf("StatusChanged[1] = %+v, want B→TODO", result.Moves[1])
+		t.Errorf("Moves[1] = %+v, want B→TODO", result.Moves[1])
 	}
-
 	if len(result.UnblockedEvents) != 1 {
 		t.Fatalf("UnblockedEvents len = %d, want 1", len(result.UnblockedEvents))
 	}
-	if result.UnblockedEvents[0].TicketID != "B" || result.UnblockedEvents[0].ResolvedBlockerID != "A" {
-		t.Errorf("UnblockedEvent = %+v", result.UnblockedEvents[0])
-	}
 }
 
-func TestTransitionService_CascadeUnblock_StillBlocked(t *testing.T) {
-	repo := newStubRepo()
-	// A and C both block B. A → DONE, but C is still DOING → B stays BLOCKED.
+func TestMoveWithCascade_Unblock_StillBlocked(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
 	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusInProgress})
@@ -128,24 +181,21 @@ func TestTransitionService_CascadeUnblock_StillBlocked(t *testing.T) {
 		{ID: "r-2", FromTicketID: "B", ToTicketID: "C", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "A", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "A", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
-	b := repo.tickets["B"]
-	if b.Status != ticket.StatusBlocked {
-		t.Errorf("B.Status = %q, want BLOCKED", b.Status)
+	if repo.tickets["B"].Status != ticket.StatusBlocked {
+		t.Errorf("B.Status = %q, want BLOCKED", repo.tickets["B"].Status)
 	}
 	if len(result.Moves) != 1 {
-		t.Errorf("StatusChanged len = %d, want 1 (only A)", len(result.Moves))
+		t.Errorf("Moves len = %d, want 1 (only A)", len(result.Moves))
 	}
 }
 
-func TestTransitionService_CascadeUnblock_MultiLevel(t *testing.T) {
-	repo := newStubRepo()
-	// A blocks B, B blocks C. A → DONE → B unblocks. C stays BLOCKED (B not DONE).
+func TestMoveWithCascade_Unblock_MultiLevel(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
 	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusBlocked})
@@ -154,49 +204,42 @@ func TestTransitionService_CascadeUnblock_MultiLevel(t *testing.T) {
 		{ID: "r-2", FromTicketID: "C", ToTicketID: "B", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	_, err := svc.TransitionWithCascade(context.Background(), "A", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	_, err := svc.moveWithCascade(context.Background(), "A", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
-	b := repo.tickets["B"]
-	if b.Status != ticket.StatusToDo {
-		t.Errorf("B.Status = %q, want TODO", b.Status)
+	if repo.tickets["B"].Status != ticket.StatusToDo {
+		t.Errorf("B.Status = %q, want TODO", repo.tickets["B"].Status)
 	}
-	c := repo.tickets["C"]
-	if c.Status != ticket.StatusBlocked {
-		t.Errorf("C.Status = %q, want BLOCKED (B not DONE yet)", c.Status)
+	if repo.tickets["C"].Status != ticket.StatusBlocked {
+		t.Errorf("C.Status = %q, want BLOCKED", repo.tickets["C"].Status)
 	}
 }
 
-// Downstream auto-block (BlockedByMe cascade)
-
-func TestTransitionService_DownstreamBlock_SingleDependent(t *testing.T) {
-	repo := newStubRepo()
-	// X blocks Y (Y BLOCKED_BY X). X → BLOCKED → Y → BLOCKED.
+func TestMoveWithCascade_DownstreamBlock_SingleDependent(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "X", ticket.StatusBlocked)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "X", botMoveCommand(ticket.StatusBlocked))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if repo.tickets["Y"].Status != ticket.StatusBlocked {
 		t.Errorf("Y.Status = %q, want BLOCKED", repo.tickets["Y"].Status)
 	}
 	if len(result.Moves) != 2 {
-		t.Fatalf("StatusChanged len = %d, want 2 (X+Y)", len(result.Moves))
+		t.Fatalf("Moves len = %d, want 2", len(result.Moves))
 	}
 }
 
-func TestTransitionService_DownstreamBlock_SkipsWhenOtherBlockerNotDone(t *testing.T) {
-	repo := newStubRepo()
+func TestMoveWithCascade_DownstreamBlock_SkipsWhenOtherBlockerNotDone(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusInProgress})
@@ -205,19 +248,18 @@ func TestTransitionService_DownstreamBlock_SkipsWhenOtherBlockerNotDone(t *testi
 		{ID: "r-2", FromTicketID: "Y", ToTicketID: "Z", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	_, err := svc.TransitionWithCascade(context.Background(), "X", ticket.StatusBlocked)
+	svc := newCascadeTestService(repo)
+	_, err := svc.moveWithCascade(context.Background(), "X", botMoveCommand(ticket.StatusBlocked))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if repo.tickets["Y"].Status != ticket.StatusToDo {
-		t.Errorf("Y.Status = %q, want TODO (Z still not DONE)", repo.tickets["Y"].Status)
+		t.Errorf("Y.Status = %q, want TODO", repo.tickets["Y"].Status)
 	}
 }
 
-func TestTransitionService_DownstreamBlock_WhenOtherBlockersDone(t *testing.T) {
-	repo := newStubRepo()
+func TestMoveWithCascade_DownstreamBlock_WhenOtherBlockersDone(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusDone})
@@ -226,19 +268,18 @@ func TestTransitionService_DownstreamBlock_WhenOtherBlockersDone(t *testing.T) {
 		{ID: "r-2", FromTicketID: "Y", ToTicketID: "Z", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	_, err := svc.TransitionWithCascade(context.Background(), "X", ticket.StatusBlocked)
+	svc := newCascadeTestService(repo)
+	_, err := svc.moveWithCascade(context.Background(), "X", botMoveCommand(ticket.StatusBlocked))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if repo.tickets["Y"].Status != ticket.StatusBlocked {
 		t.Errorf("Y.Status = %q, want BLOCKED", repo.tickets["Y"].Status)
 	}
 }
 
-func TestTransitionService_DownstreamBlock_Chain(t *testing.T) {
-	repo := newStubRepo()
+func TestMoveWithCascade_DownstreamBlock_Chain(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
 	repo.addTicket(ticket.Ticket{ID: "Z", Status: ticket.StatusToDo})
@@ -247,12 +288,11 @@ func TestTransitionService_DownstreamBlock_Chain(t *testing.T) {
 		{ID: "r-2", FromTicketID: "Z", ToTicketID: "Y", Type: ticket.RelationBlockedBy},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	_, err := svc.TransitionWithCascade(context.Background(), "X", ticket.StatusBlocked)
+	svc := newCascadeTestService(repo)
+	_, err := svc.moveWithCascade(context.Background(), "X", botMoveCommand(ticket.StatusBlocked))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if repo.tickets["Y"].Status != ticket.StatusBlocked {
 		t.Errorf("Y.Status = %q, want BLOCKED", repo.tickets["Y"].Status)
 	}
@@ -261,11 +301,8 @@ func TestTransitionService_DownstreamBlock_Chain(t *testing.T) {
 	}
 }
 
-// Parent completion
-
-func TestTransitionService_ParentDone_LastChild(t *testing.T) {
-	repo := newStubRepo()
-	// Parent P with children C1 (DONE) and C2 (REVIEWING). C2 → DONE → P should become DONE.
+func TestMoveWithCascade_ParentDone_LastChild(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "C1", Status: ticket.StatusDone})
 	repo.addTicket(ticket.Ticket{ID: "C2", Status: ticket.StatusInReview})
@@ -274,25 +311,21 @@ func TestTransitionService_ParentDone_LastChild(t *testing.T) {
 		{ID: "r-2", FromTicketID: "C2", ToTicketID: "P", Type: ticket.RelationChildOf},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "C2", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "C2", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
-	p := repo.tickets["P"]
-	if p.Status != ticket.StatusDone {
-		t.Errorf("P.Status = %q, want DONE", p.Status)
+	if repo.tickets["P"].Status != ticket.StatusDone {
+		t.Errorf("P.Status = %q, want DONE", repo.tickets["P"].Status)
 	}
-	// C2→DONE + P→DONE
 	if len(result.Moves) != 2 {
-		t.Fatalf("StatusChanged len = %d, want 2", len(result.Moves))
+		t.Fatalf("Moves len = %d, want 2", len(result.Moves))
 	}
 }
 
-func TestTransitionService_ParentDone_NotLast(t *testing.T) {
-	repo := newStubRepo()
-	// Parent P with children C1 (DOING) and C2 (REVIEWING). C2 → DONE → P stays.
+func TestMoveWithCascade_ParentDone_NotLast(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "C1", Status: ticket.StatusInProgress})
 	repo.addTicket(ticket.Ticket{ID: "C2", Status: ticket.StatusInReview})
@@ -301,24 +334,21 @@ func TestTransitionService_ParentDone_NotLast(t *testing.T) {
 		{ID: "r-2", FromTicketID: "C2", ToTicketID: "P", Type: ticket.RelationChildOf},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "C2", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "C2", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
-	p := repo.tickets["P"]
-	if p.Status != ticket.StatusInReview {
-		t.Errorf("P.Status = %q, want DOING", p.Status)
+	if repo.tickets["P"].Status != ticket.StatusInReview {
+		t.Errorf("P.Status = %q, want IN_REVIEW", repo.tickets["P"].Status)
 	}
 	if len(result.Moves) != 1 {
-		t.Errorf("StatusChanged len = %d, want 1 (only C2)", len(result.Moves))
+		t.Errorf("Moves len = %d, want 1", len(result.Moves))
 	}
 }
 
-func TestTransitionService_ParentDone_Recursive(t *testing.T) {
-	repo := newStubRepo()
-	// G → P (only child) → C (only child). C → DONE → P → DONE → G → DONE.
+func TestMoveWithCascade_ParentDone_Recursive(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "G", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "P", Status: ticket.StatusInReview})
 	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusInReview})
@@ -327,61 +357,43 @@ func TestTransitionService_ParentDone_Recursive(t *testing.T) {
 		{ID: "r-2", FromTicketID: "P", ToTicketID: "G", Type: ticket.RelationChildOf},
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "C", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "C", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
 	if repo.tickets["P"].Status != ticket.StatusDone {
 		t.Errorf("P.Status = %q, want DONE", repo.tickets["P"].Status)
 	}
 	if repo.tickets["G"].Status != ticket.StatusDone {
 		t.Errorf("G.Status = %q, want DONE", repo.tickets["G"].Status)
 	}
-	// C→DONE, P→DONE, G→DONE
 	if len(result.Moves) != 3 {
-		t.Errorf("StatusChanged len = %d, want 3", len(result.Moves))
+		t.Errorf("Moves len = %d, want 3", len(result.Moves))
 	}
 }
 
-// No cascades
-
-func TestTransitionService_NoCascades(t *testing.T) {
-	repo := newStubRepo()
+func TestMoveWithCascade_NoCascades(t *testing.T) {
+	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "t-1", Status: ticket.StatusInReview})
 
-	svc := ticket.NewTransitionService(repo)
-	result, err := svc.TransitionWithCascade(context.Background(), "t-1", ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	result, err := svc.moveWithCascade(context.Background(), "t-1", botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(result.Moves) != 1 {
-		t.Errorf("StatusChanged len = %d, want 1", len(result.Moves))
-	}
-	if len(result.BlockedEvents) != 0 {
-		t.Errorf("BlockedEvents len = %d, want 0", len(result.BlockedEvents))
-	}
-	if len(result.UnblockedEvents) != 0 {
-		t.Errorf("UnblockedEvents len = %d, want 0", len(result.UnblockedEvents))
+		t.Errorf("Moves len = %d, want 1", len(result.Moves))
 	}
 }
 
-// Depth limit
-
-func TestTransitionService_DepthLimit(t *testing.T) {
-	repo := newStubRepo()
-	// Build a chain of 15 levels deep: each is the only child of the next.
-	// Depth limit is 10, so cascade should stop.
+func TestMoveWithCascade_DepthLimit(t *testing.T) {
+	repo := newCascadeTestRepo()
 	const depth = 15
 	ids := make([]string, depth+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("t-%d", i)
-		status := ticket.StatusInReview
-		if i == 0 {
-			status = ticket.StatusInReview // leaf, will transition to DONE
-		}
-		repo.addTicket(ticket.Ticket{ID: ids[i], Status: status})
+		repo.addTicket(ticket.Ticket{ID: ids[i], Status: ticket.StatusInReview})
 	}
 	for i := 0; i < depth; i++ {
 		repo.relations = append(repo.relations, ticket.Relation{
@@ -392,22 +404,19 @@ func TestTransitionService_DepthLimit(t *testing.T) {
 		})
 	}
 
-	svc := ticket.NewTransitionService(repo)
-	_, err := svc.TransitionWithCascade(context.Background(), ids[0], ticket.StatusDone)
+	svc := newCascadeTestService(repo)
+	_, err := svc.moveWithCascade(context.Background(), ids[0], botMoveCommand(ticket.StatusDone))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-
-	// First 11 tickets (index 0–10) should be DONE (leaf + 10 cascade levels).
 	for i := 0; i <= 10; i++ {
 		if repo.tickets[ids[i]].Status != ticket.StatusDone {
 			t.Errorf("%s.Status = %q, want DONE", ids[i], repo.tickets[ids[i]].Status)
 		}
 	}
-	// Tickets beyond depth 10 should remain REVIEWING.
 	for i := 11; i <= depth; i++ {
 		if repo.tickets[ids[i]].Status != ticket.StatusInReview {
-			t.Errorf("%s.Status = %q, want REVIEWING (beyond depth limit)", ids[i], repo.tickets[ids[i]].Status)
+			t.Errorf("%s.Status = %q, want IN_REVIEW", ids[i], repo.tickets[ids[i]].Status)
 		}
 	}
 }

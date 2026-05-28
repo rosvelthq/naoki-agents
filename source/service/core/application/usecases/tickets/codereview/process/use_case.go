@@ -32,6 +32,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	ticketloop "naokiagents/service/core/application/utilities/agentloop/ticketloop"
 	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
@@ -39,6 +40,7 @@ import (
 	"naokiagents/service/core/application/utilities/tools/namespaces/web/websearch"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -62,9 +64,11 @@ func (c Config) threshold() int {
 
 // UseCase orchestrates the code-review process step.
 type UseCase struct {
-	vcs       output.VCSProviderRegistry
-	tickets   output.TicketRepository
-	loop      agentloopsvc.AgentLoop
+	vcs        output.VCSProviderRegistry
+	tickets    output.TicketRepository
+	trackers output.TicketTrackerRepository
+	ticketMove    ticketmove.TicketMoveService
+	loop     agentloopsvc.AgentLoop
 	broadcast interfaces.BroadcastService
 	llm       output.LLMClient
 	webSearch output.WebSearchProvider
@@ -77,15 +81,18 @@ var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
 func NewUseCase(
 	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
+	ticketMove ticketmove.TicketMoveService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		vcs: vcs, tickets: tickets, loop: loop, broadcast: broadcast, llm: llm,
+		vcs: vcs, tickets: tickets, trackers: trackers, ticketMove: ticketMove,
+		loop: loop, broadcast: broadcast, llm: llm,
 		webSearch: webSearch, webFetch: webFetch, cfg: cfg,
 	}
 }
@@ -111,6 +118,25 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		if t != nil {
 			ticketName = t.Name
 			ticketDesc = t.Description
+			if u.ticketMove != nil {
+				tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+				if err != nil {
+					return Result{}, fmt.Errorf("get tracker: %w", err)
+				}
+				if tracker == nil {
+					return Result{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+				}
+				reviewing := ticket.AgenticReviewing
+				if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, cmd.TicketID, ticket.MoveCommand{
+					Status:    ticket.StatusInReview,
+					Substatus: string(ticket.StatusInReview),
+					Agentic:   &reviewing,
+					Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)},
+					Reason:    "code review job started",
+				}); err != nil {
+					return Result{}, fmt.Errorf("ticket %s: move reviewing: %w", cmd.TicketID, err)
+				}
+			}
 		}
 	}
 

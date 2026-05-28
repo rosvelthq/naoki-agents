@@ -39,11 +39,11 @@ DONE        → (terminal)
 CANCELLED   → TODO       (a cancelled ticket can be resurrected)
 ```
 
-Any transition not in this list returns an error. The use case layer never bypasses `Status.CanTransitionTo` — status changes always go through `TransitionService`.
+Any transition not in this list returns an error. Application code never bypasses `Status.CanTransitionTo` — persisted status changes go through `ticketmove.TicketMoveService.Move`, which applies `ticket.Ticket.ApplyMove` for each step.
 
 ## Cascade rules on status change
 
-Triggered automatically by `TransitionService.TransitionWithCascade`:
+Triggered automatically inside `ticketmove` (`moveWithCascade` in `core/application/services/ticketmove/svc_cascade.go`) on every successful `TicketMoveService.Move`:
 
 | Trigger | Cascade |
 |---|---|
@@ -55,7 +55,7 @@ Triggered automatically by `TransitionService.TransitionWithCascade`:
 
 **Atomicity:** all cascade writes happen in the same database transaction as the triggering transition. A failed cascade rolls back the whole thing.
 
-**Events:** each transition emits the appropriate domain event (`TicketStatusChanged`, `TicketBlocked`, `TicketUnblocked`) for later dispatch.
+**Events:** each applied step records `TicketMoved` (and `TicketBlocked` / `TicketUnblocked` where applicable) for broadcast and downstream handling.
 
 ## Evaluation is append-only
 

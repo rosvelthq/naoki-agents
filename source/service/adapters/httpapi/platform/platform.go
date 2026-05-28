@@ -16,7 +16,7 @@ import (
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 	declaredreqs "naokiagents/service/core/application/services/projects"
-	transitionticket "naokiagents/service/core/application/services/tickets"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	loginaccount "naokiagents/service/core/application/usecases/identity/login"
 	registeraccount "naokiagents/service/core/application/usecases/identity/register"
 	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
@@ -149,7 +149,7 @@ func NewTicketsHandler(
 	listT *listtickets.UseCase,
 	updT *updateticket.UseCase,
 	delT *deleteticket.UseCase,
-	transT transitionticket.Service,
+	ticketMove ticketmove.TicketMoveService,
 	al *addlabel.UseCase,
 	rl *removelabel.UseCase,
 	ll *listlabels.UseCase,
@@ -164,7 +164,7 @@ func NewTicketsHandler(
 	trackerRepo output.TicketTrackerRepository,
 	ticketRepo output.TicketRepository,
 ) *TicketsHandler {
-	return ticketspkg.NewHandler(lt, gt, dt, ct, getT, listT, updT, delT, transT, al, rl, ll, ar, rr, lr, cth, lth, cm, lm, enf, trackerRepo, ticketRepo)
+	return ticketspkg.NewHandler(lt, gt, dt, ct, getT, listT, updT, delT, ticketMove, al, rl, ll, ar, rr, lr, cth, lth, cm, lm, enf, trackerRepo, ticketRepo)
 }
 
 func AuthMiddleware(provider output.AuthProvider) func(http.Handler) http.Handler {

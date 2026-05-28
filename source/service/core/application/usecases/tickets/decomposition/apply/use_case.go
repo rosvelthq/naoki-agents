@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
@@ -38,9 +40,10 @@ type UseCase struct {
 	trackers  output.TicketTrackerRepository
 	links     output.VCSRepositoryLinkRepository
 	events    output.TicketEventRepository
-	queue     output.JobQueue
-	broadcast interfaces.BroadcastService
-	cfg       Config
+	queue      output.JobQueue
+	broadcast  interfaces.BroadcastService
+	ticketMove      ticketmove.TicketMoveService
+	cfg        Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -52,16 +55,18 @@ func NewUseCase(
 	events output.TicketEventRepository,
 	queue output.JobQueue,
 	broadcast interfaces.BroadcastService,
+	ticketMove      ticketmove.TicketMoveService,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets:   tickets,
-		trackers:  trackers,
-		links:     links,
-		events:    events,
-		queue:     queue,
-		broadcast: broadcast,
-		cfg:       cfg,
+		tickets:    tickets,
+		trackers:   trackers,
+		links:      links,
+		events:     events,
+		queue:      queue,
+		broadcast:  broadcast,
+		ticketMove:      ticketMove,
+		cfg:        cfg,
 	}
 }
 
@@ -144,14 +149,34 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return resp, fmt.Errorf("construct child %d: %w", i, err)
 		}
 		child.Status = ticket.StatusToDo
+		child.Substatus = string(ticket.StatusToDo)
 		child.Priority = parent.Priority
 		if parent.AssignedAgentID != nil {
-			agent := *parent.AssignedAgentID
-			child.AssignedAgentID = &agent
+			agentID := *parent.AssignedAgentID
+			child.AssignedAgentID = &agentID
 		}
 		id, err := u.tickets.Create(ctx, *child)
 		if err != nil {
 			return resp, fmt.Errorf("create child %d: %w", i, err)
+		}
+		if u.ticketMove != nil && child.AssignedAgentID != nil && *child.AssignedAgentID == agent.FullstackAgentID {
+			tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
+			if err != nil {
+				return resp, fmt.Errorf("get tracker: %w", err)
+			}
+			if tracker == nil {
+				return resp, fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
+			}
+			queued := ticket.AgenticQueued
+			if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, id, ticket.MoveCommand{
+				Status:    ticket.StatusToDo,
+				Substatus: string(ticket.StatusToDo),
+				Agentic:   &queued,
+				Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindDecomposition)},
+				Reason:    "child ticket created for decomposition",
+			}); err != nil {
+				return resp, fmt.Errorf("child %s: move queued: %w", id, err)
+			}
 		}
 		for _, label := range c.Labels {
 			if err := u.tickets.AddLabel(ctx, id, label); err != nil {
@@ -181,12 +206,25 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, fmt.Errorf("append ticket_decomposition event: %w", err)
 	}
 
-	// 5. Transition parent → BLOCKED (parent waits for children).
-	if _, err := parent.TransitionTo(ticket.StatusBlocked); err != nil {
-		return resp, fmt.Errorf("transition parent to Blocked: %w", err)
-	}
-	if err := u.tickets.Update(ctx, *parent); err != nil {
-		return resp, fmt.Errorf("update parent: %w", err)
+	// 5. Move parent → BLOCKED + DECOMPOSING (parent waits for children).
+	if u.ticketMove != nil {
+		tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
+		if err != nil {
+			return resp, fmt.Errorf("get tracker: %w", err)
+		}
+		if tracker == nil {
+			return resp, fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
+		}
+		decomposing := ticket.AgenticDecomposing
+		if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, parent.ID, ticket.MoveCommand{
+			Status:    ticket.StatusBlocked,
+			Substatus: string(ticket.StatusBlocked),
+			Agentic:   &decomposing,
+			Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindDecomposition)},
+			Reason:    "decomposition waiting on children",
+		}); err != nil {
+			return resp, fmt.Errorf("transition parent to Blocked: %w", err)
+		}
 	}
 
 	// 6. Enqueue one EVALUATION job per child. Each child re-enters the

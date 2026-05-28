@@ -32,6 +32,8 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 		Name:            resp.Name,
 		Description:     resp.Description,
 		Status:          resp.Status,
+		Substatus:       resp.Substatus,
+		Agentic:         AgenticString(resp.Agentic),
 		Priority:        resp.Priority,
 		Confidence:      resp.Confidence,
 		Complexity:      ComplexityString(resp.Complexity),

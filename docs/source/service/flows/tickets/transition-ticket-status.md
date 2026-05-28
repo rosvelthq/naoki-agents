@@ -22,19 +22,25 @@ Workbench drag-and-drop or API-driven status change. This is the only HTTP path 
 
 1. `projectIDByTicket` → `forbid(..., "tickets", "transition")`.
 2. Decode `TransitionRequest`; require non-empty `status`.
-3. `transitionTicket.Transition(ctx, orgID, ticketID, ticket.Status(status))` — application **service**, not a thin use case.
-4. On error: log + `400` with message.
+3. `ticketMove.Move(ctx, orgID, ticketID, ticket.MoveCommand{...})` — builds command with `Substatus = status`, `Actor` identity, `Reason = "transition"`.
+4. On error: log; map `ErrTicketNotFound` → `404`, `ErrInvalidMove` → `400` (message), infra → `500` sanitized.
 5. `200 OK` + `TicketSummaryDTO` (cascade events are not exposed on the wire today).
 
-## Service `core/application/services/tickets.Transition`
+## Service `ticketmove.TicketMoveService.Move`
+
+Path: `core/application/services/ticketmove/` (`svc_move.go`, `svc_cascade.go`).
 
 1. `TicketRepository.GetByID` — ticket must exist.
 2. `TicketTrackerRepository.GetByID` — tracker `OrganizationID` must match `orgID`.
-3. `TxManager.Begin` when configured (production bootstrap passes `tx`).
-4. `ticket.TransitionService.TransitionWithCascade(txCtx, ticketID, next)` — domain rules, `TicketRepository.Update`, blocking/unblocking cascades (`transition_service.go`).
-5. Reload ticket after transition.
-6. **Enqueue branch:** if `enqueueEval != nil` and `t.Status == StatusTodo`, call `orchestrator/enqueue.Execute(txCtx, { TicketID })`.
-7. `tx.Commit` on success; deferred rollback on failure.
+3. Org substatus validation when substatus differs from builtin default.
+4. Naoki on `TODO` without explicit agentic → set `agentic = QUEUED` on the command.
+5. `TxManager.Begin` when configured (production bootstrap passes `tx`).
+6. `moveWithCascade(txCtx, ticketID, cmd)` — `Ticket.ApplyMove` per step, `TicketRepository.Update`, blocking/unblocking/parent-done cascades (`svc_cascade.go`).
+7. Reload ticket after transition.
+8. **Enqueue branch:** if `enqueueEval != nil` and `t.Status == StatusTodo`, call `orchestrator/enqueue.Execute(txCtx, { TicketID })`; may apply a follow-up `ApplyMove` for `agentic = REEVALUATING` when re-enqueueing.
+9. **Outbound:** when job queue is wired, enqueue `OUTBOUND_CHECK` (idempotent per ticket) inside the same tx.
+10. `tx.Commit` on success; deferred rollback on failure.
+11. Post-commit: broadcast `TICKET_STATUS_CHANGED` per move in the cascade result.
 
 ### Enqueue (same transaction)
 
@@ -49,23 +55,26 @@ If enqueue fails, the whole transaction rolls back and status change is not comm
 
 ## Adapters
 
-- `output.TicketRepository` — get/update via transition repo adapter
+- `output.TicketRepository` — get/update (cascades use the same repo)
 - `output.TicketTrackerRepository.GetByID`
+- `output.OrgSubStatusRepository` (optional substatus registry)
 - `output.TxManager` — begin/commit
 - `output.VCSRepositoryLinkRepository.ListByProject` (enqueue)
-- `output.JobQueue.Enqueue` (enqueue)
+- `output.JobQueue.Enqueue` (enqueue + outbound)
+- `interfaces.BroadcastService` (post-commit)
 
 ## Effects
 
 - Ticket status row(s) updated; possible cascade updates on related tickets.
 - Optional `job` row for evaluation (linked doc above).
+- Optional `OUTBOUND_CHECK` job row (deduped per ticket).
 - No direct LLM or Git calls in this HTTP handler.
 
 ## Response
 
 `200 OK` — ticket summary after transition.
 
-`400` invalid transition or enqueue failure; `404` ticket/tracker resolution failed; `403` missing `tickets:transition`.
+`400` invalid transition / substatus / agentic; `404` ticket not found or not in org scope; `403` missing `tickets:transition`; `500` infrastructure failure (sanitized message).
 
 ## Code index
 
@@ -73,7 +82,7 @@ If enqueue fails, the whole transaction rolls back and status change is not comm
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/transition_ticket.go` |
-| Service | `core/application/services/tickets/service.go` |
-| Domain transition | `core/domain/ticket/transition_service.go` |
+| Service | `core/application/services/ticketmove/` |
+| Domain apply | `core/domain/ticket/ticket.go` (`ApplyMove`), `core/domain/ticket/move.go` (`MoveCommand`) |
 | Enqueue | `core/application/usecases/orchestrator/enqueue/use_case.go` |
 | Job doc | `../jobs/run-ticket-evaluation.md` |

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/job"
@@ -34,19 +35,29 @@ import (
 // the orchestrator to enqueue an OUTBOUND_CHECK job, which the worker
 // resolves into a (template, args) call against OutboundNotifier.
 type UseCase struct {
-	tickets   output.TicketRepository
-	events    output.TicketEventRepository
+	tickets    output.TicketRepository
+	trackers   output.TicketTrackerRepository
+	events     output.TicketEventRepository
 	broadcast interfaces.BroadcastService
+	moveSvc ticketmove.TicketMoveService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
 	events output.TicketEventRepository,
 	broadcast interfaces.BroadcastService,
+	moveSvc ticketmove.TicketMoveService,
 ) *UseCase {
-	return &UseCase{tickets: tickets, events: events, broadcast: broadcast}
+	return &UseCase{
+		tickets:   tickets,
+		trackers:  trackers,
+		events:    events,
+		broadcast: broadcast,
+		moveSvc:   moveSvc,
+	}
 }
 
 type Command struct {
@@ -109,7 +120,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	resp.AttemptID = id
 
-	if err := u.transitionTicket(ctx, att); err != nil {
+	if err := u.moveTicket(ctx, att); err != nil {
 		return resp, err
 	}
 
@@ -126,11 +137,14 @@ func statusFor(s ticketexecution.Status) ticketevent.Status {
 	}
 }
 
-// transitionTicket maps the attempt status onto a ticket-status branch.
+// moveTicket maps the attempt status onto a ticket-status branch.
 // Succeeded targets StatusInReview (a "PR opens in publish" semantic);
 // GaveUp → Blocked (agent cannot make progress); Failed/Aborted → Todo
 // (transient; ticket is retryable).
-func (u *UseCase) transitionTicket(ctx context.Context, att ticketexecution.Attempt) error {
+func (u *UseCase) moveTicket(ctx context.Context, att ticketexecution.Attempt) error {
+	if u.moveSvc == nil {
+		return nil
+	}
 	t, err := u.tickets.GetByID(ctx, att.TicketID)
 	if err != nil {
 		return fmt.Errorf("get ticket %s: %w", att.TicketID, err)
@@ -139,19 +153,51 @@ func (u *UseCase) transitionTicket(ctx context.Context, att ticketexecution.Atte
 		return fmt.Errorf("ticket %s not found", att.TicketID)
 	}
 
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	orgID := tracker.OrganizationID
+
 	target := targetStatus(att.Status)
 	if target == "" || t.Status == target {
 		return nil
 	}
 
-	for _, hop := range transitionPath(t.Status, target) {
-		if _, err := t.TransitionTo(hop); err != nil {
-			return fmt.Errorf("ticket %s: transition %s→%s: %w",
-				att.TicketID, t.Status, hop, err)
+	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)}
+	hops := transitionPath(t.Status, target)
+	for i, hop := range hops {
+		move := ticket.MoveCommand{
+			Status:    hop,
+			Substatus: string(hop),
+			Actor:     botActor,
+			Reason:    "execution apply",
 		}
-	}
-	if err := u.tickets.Update(ctx, *t); err != nil {
-		return fmt.Errorf("update ticket %s: %w", att.TicketID, err)
+		if i == len(hops)-1 {
+			switch target {
+			case ticket.StatusInReview:
+				// agentic set when CODE_REVIEW is enqueued in publish
+			case ticket.StatusBlocked:
+				unworkable := ticket.AgenticUnworkable
+				move.Agentic = &unworkable
+			case ticket.StatusToDo:
+				returned := ticket.AgenticReturned
+				move.Agentic = &returned
+			}
+		}
+		if _, err := u.moveSvc.Move(ctx, orgID, att.TicketID, move); err != nil {
+			return fmt.Errorf("ticket %s: move %s: %w", att.TicketID, hop, err)
+		}
+		t, err = u.tickets.GetByID(ctx, att.TicketID)
+		if err != nil {
+			return fmt.Errorf("get ticket %s after move: %w", att.TicketID, err)
+		}
+		if t == nil {
+			return fmt.Errorf("ticket %s not found", att.TicketID)
+		}
 	}
 	return nil
 }

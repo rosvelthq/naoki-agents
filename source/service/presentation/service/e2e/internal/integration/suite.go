@@ -14,6 +14,7 @@ import (
 // Run is for TestMain: os.Exit(integration.Run(m)).
 // Waits until Auth responds at SUPABASE_URL (or default local) unless WAIT_SUPABASE_AUTH=1.
 func Run(m *testing.M) int {
+	loadPresentationEnvForTests()
 	if os.Getenv("WAIT_SUPABASE_AUTH") != "1" {
 		waitForSupabaseAuthReady()
 	}

@@ -13,6 +13,8 @@ type Response struct {
 	Name            string
 	Description     string
 	Status          string
+	Substatus       string
+	Agentic         *ticket.Agentic
 	Priority        int
 	Confidence      *int
 	Complexity      *ticket.ComplexityTier

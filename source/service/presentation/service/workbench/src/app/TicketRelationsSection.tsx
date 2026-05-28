@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Chunk, TicketRelation, TicketSummaryRow } from "@/app/types";
+import { TicketStateBadge } from "@/components/TicketStateBadge";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 
 /** Mirrors `source/service/core/domain/ticket/relation.go`. */
@@ -35,10 +36,18 @@ function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
     }
     const t = raw as Record<string, unknown>;
     if (typeof t.id === "string" && typeof t.name === "string") {
+      const status = typeof t.status === "string" ? t.status : "";
       items.push({
         id: t.id,
         name: t.name,
-        status: typeof t.status === "string" ? t.status : "",
+        status,
+        subStatus: typeof t.subStatus === "string" ? t.subStatus : status,
+        agentic:
+          typeof t.agentic === "string"
+            ? t.agentic
+            : t.agentic === null
+              ? null
+              : undefined,
         priority: typeof t.priority === "number" ? t.priority : 0,
       });
     }
@@ -494,9 +503,14 @@ export function TicketRelationsSection({
                       >
                         <span className="text-sm font-medium text-ink">{t.name}</span>
                         <span className="font-mono text-[10px] text-ink-subtle">{t.id}</span>
-                        <span className="text-[10px] text-ink-muted">
-                          {t.status} · priority {t.priority}
+                        <span className="mt-0.5">
+                          <TicketStateBadge
+                            status={t.status}
+                            subStatus={t.subStatus}
+                            agentic={t.agentic}
+                          />
                         </span>
+                        <span className="text-[10px] text-ink-muted">priority {t.priority}</span>
                       </button>
                     </li>
                   ))}

@@ -49,6 +49,8 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		ID:         resp.ID,
 		Name:       resp.Name,
 		Status:     resp.Status,
+		Substatus:  resp.Substatus,
+		Agentic:    AgenticString(resp.Agentic),
 		Priority:   resp.Priority,
 		Confidence: resp.Confidence,
 		Complexity: ComplexityString(resp.Complexity),

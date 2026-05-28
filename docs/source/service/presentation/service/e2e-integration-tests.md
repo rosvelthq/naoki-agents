@@ -21,6 +21,7 @@ Tests exercise the real stack (HTTP + Postgres + Supabase Auth), not mocks. Code
 | `trackers/trackers_test.go` | Ticket trackers; L4/L5 |
 | `tickets/tickets_test.go` | Tickets CRUD, list, transition, pagination; L4/L5 |
 | `tickets/transitions_extended_test.go` | Extended transitions, noop, unknown ticket |
+| `tickets/ticket_move_test.go` | Assign Naoki → `agentic=QUEUED`; outbound job idempotency on multi-transition |
 | `tickets/labels_test.go`, `relations_test.go`, `threads_messages_test.go` | Subresources + L4 |
 | `security/middleware_test.go` | Org (L3), auth on org routes (L2) |
 | `security/pagination_test.go` | L5 on projects + ticket lists |
@@ -47,7 +48,15 @@ Tests exercise the real stack (HTTP + Postgres + Supabase Auth), not mocks. Code
 
 ## Run
 
-From the `presentation/service` Go module (`source/service/presentation/service`):
+**Preferred (repo root):** starts Supabase, loads `.env`, runs all integration tests:
+
+```bash
+go run -C scripts/service/e2e .
+```
+
+Same command as CI ([`service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml)).
+
+Manual run from `source/service/presentation/service` (Supabase + env vars must already be set):
 
 ```bash
 go test -tags=integration -v ./e2e/...

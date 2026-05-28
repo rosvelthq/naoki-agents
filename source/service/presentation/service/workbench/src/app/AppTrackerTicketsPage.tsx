@@ -5,6 +5,8 @@ import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { nameField } from "@/lib/resourceName";
 import { useTrackerBroadcastChannel } from "@/lib/useTrackerBroadcastChannel";
 import type { Chunk, TicketSummaryRow } from "@/app/types";
+import { displayAgentic, displaySubStatus } from "@/lib/ticketStateDisplay";
+import { canonicalTicketStatus } from "@/lib/ticketWorkflow";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
 function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
@@ -22,10 +24,18 @@ function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
     }
     const t = raw as Record<string, unknown>;
     if (typeof t.id === "string" && typeof t.name === "string") {
+      const status = typeof t.status === "string" ? t.status : "";
       items.push({
         id: t.id,
         name: t.name,
-        status: typeof t.status === "string" ? t.status : "",
+        status,
+        subStatus: typeof t.subStatus === "string" ? t.subStatus : status,
+        agentic:
+          typeof t.agentic === "string"
+            ? t.agentic
+            : t.agentic === null
+              ? null
+              : undefined,
         priority: typeof t.priority === "number" ? t.priority : 0,
       });
     }
@@ -289,6 +299,8 @@ export function AppTrackerTicketsPage() {
               <tr>
                 <th className="px-4 py-2">Name</th>
                 <th className="px-4 py-2">Status</th>
+                <th className="px-4 py-2">Sub-status</th>
+                <th className="px-4 py-2">Agentic</th>
                 <th className="px-4 py-2">Priority</th>
                 <th className="px-4 py-2" />
               </tr>
@@ -297,7 +309,15 @@ export function AppTrackerTicketsPage() {
               {chunk.items.map((row) => (
                 <tr key={row.id}>
                   <td className="px-4 py-2 font-medium text-ink">{row.name}</td>
-                  <td className="px-4 py-2 text-ink-secondary">{row.status}</td>
+                  <td className="px-4 py-2">
+                    <span className="rounded bg-mint-200/90 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-mint-900">
+                      {canonicalTicketStatus(row.status)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-2 text-ink-secondary">
+                    {displaySubStatus(row.status, row.subStatus)}
+                  </td>
+                  <td className="px-4 py-2 text-ink-secondary">{displayAgentic(row.agentic)}</td>
                   <td className="px-4 py-2 text-ink-secondary">{row.priority}</td>
                   <td className="px-4 py-2 text-right">
                     <Link

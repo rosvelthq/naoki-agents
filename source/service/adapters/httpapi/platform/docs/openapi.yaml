@@ -2972,9 +2972,29 @@ components:
       enum: [SIMPLE, STANDARD, COMPLEX]
       description: Coarse size estimate (AI / internal; read-only in API responses).
 
+    AgenticTier:
+      type: string
+      enum:
+        - QUEUED
+        - RUNNING
+        - RETURNED
+        - REEVALUATING
+        - EVALUATING
+        - EVALUATED
+        - REVIEWING
+        - REVIEWED
+        - AMBIGUOUS
+        - COMPLEX
+        - DECOMPOSING
+        - UNWORKABLE
+        - AUTOMATIC
+      description: >
+        Orthogonal agent-activity tag for the current status (Naoki pipeline).
+        Omitted when unset.
+
     TicketSummary:
       type: object
-      required: [id, name, status, priority]
+      required: [id, name, status, subStatus, priority]
       properties:
         id:
           type: string
@@ -2983,6 +3003,17 @@ components:
         status:
           type: string
           enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
+        subStatus:
+          type: string
+          description: >
+            Builtin substatus equals status; may be an org-defined label from
+            org_sub_statuses for the current status.
+        agentic:
+          readOnly: true
+          description: Agent activity tag; omitted when unset.
+          oneOf:
+            - $ref: "#/components/schemas/AgenticTier"
+            - type: "null"
         priority:
           type: integer
         confidence:
@@ -3002,7 +3033,7 @@ components:
 
     Ticket:
       type: object
-      required: [id, name, description, status, priority, createdAt, updatedAt]
+      required: [id, name, description, status, subStatus, priority, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -3013,6 +3044,17 @@ components:
         status:
           type: string
           enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
+        subStatus:
+          type: string
+          description: >
+            Builtin substatus equals status; may be an org-defined label from
+            org_sub_statuses for the current status.
+        agentic:
+          readOnly: true
+          description: Agent activity tag; omitted when unset.
+          oneOf:
+            - $ref: "#/components/schemas/AgenticTier"
+            - type: "null"
         priority:
           type: integer
         confidence:

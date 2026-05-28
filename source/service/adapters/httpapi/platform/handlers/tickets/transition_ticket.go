@@ -1,11 +1,14 @@
 package tickets
 
 import (
+	"errors"
 	"log"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	domainticket "naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
 )
 
 func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
@@ -30,10 +33,25 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orgID := h.organizationID(r)
-	resp, err := h.transitionTicket.Transition(r.Context(), orgID, id, domainticket.Status(req.Status))
+	next := domainticket.Status(req.Status)
+	resp, err := h.ticketMove.Move(r.Context(), orgID, id, domainticket.MoveCommand{
+		Status:    next,
+		Substatus: string(next),
+		Actor:     domainticket.Actor{Kind: domainticket.ActorIdentity, Name: "transition"},
+		Reason:    "transition",
+	})
 	if err != nil {
 		log.Printf("tickets transition: org_id=%s ticket_id=%s target_status=%q err=%v", orgID, id, req.Status, err)
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		switch {
+		case errors.Is(err, ticketmove.ErrTicketNotFound):
+			httputil.WriteError(w, http.StatusNotFound, "ticket not found")
+		case errors.Is(err, ticketmove.ErrInvalidMove):
+			httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, output.ErrInfrastructure):
+			httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
+		default:
+			httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
+		}
 		return
 	}
 
@@ -41,6 +59,8 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 		ID:         resp.ID,
 		Name:       resp.Name,
 		Status:     resp.Status,
+		Substatus:  resp.Substatus,
+		Agentic:    AgenticString(resp.Agentic),
 		Priority:   resp.Priority,
 		Confidence: resp.Confidence,
 		Complexity: ComplexityString(resp.Complexity),

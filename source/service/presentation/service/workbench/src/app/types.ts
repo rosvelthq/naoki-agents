@@ -16,6 +16,8 @@ export type TicketSummaryRow = {
   id: string;
   name: string;
   status: string;
+  subStatus: string;
+  agentic?: string | null;
   priority: number;
 };
 
@@ -24,6 +26,8 @@ export type TicketDetail = {
   name: string;
   description: string;
   status: string;
+  subStatus: string;
+  agentic?: string | null;
   priority: number;
   /** ISO timestamps from the API (optional for older mocks). */
   createdAt?: string;

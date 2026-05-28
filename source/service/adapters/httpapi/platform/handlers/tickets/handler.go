@@ -8,7 +8,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	transitionticket "naokiagents/service/core/application/services/tickets"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	createticket "naokiagents/service/core/application/usecases/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/get"
@@ -42,7 +42,7 @@ type Handler struct {
 	listTickets      *listtickets.UseCase
 	updateTicket     *updateticket.UseCase
 	deleteTicket     *deleteticket.UseCase
-	transitionTicket transitionticket.Service
+	ticketMove ticketmove.TicketMoveService
 
 	// Labels
 	addLabel    *addlabel.UseCase
@@ -77,7 +77,7 @@ func NewHandler(
 	listT *listtickets.UseCase,
 	updT *updateticket.UseCase,
 	delT *deleteticket.UseCase,
-	transT transitionticket.Service,
+	ticketMove ticketmove.TicketMoveService,
 	al *addlabel.UseCase,
 	rl *removelabel.UseCase,
 	ll *listlabels.UseCase,
@@ -101,7 +101,7 @@ func NewHandler(
 		listTickets:      listT,
 		updateTicket:     updT,
 		deleteTicket:     delT,
-		transitionTicket: transT,
+		ticketMove: ticketMove,
 		addLabel:         al,
 		removeLabel:      rl,
 		listLabels:       ll,

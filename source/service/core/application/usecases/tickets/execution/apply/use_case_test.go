@@ -8,11 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/usecases/testutil"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/domain/tickettracker"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
 )
 
 type fakeTickets struct {
@@ -115,10 +118,38 @@ func (f *fakeExecutions) CountByKindSince(context.Context, string, ticketevent.K
 	return 0, nil
 }
 
+type fakeTicketMove struct {
+	ft *fakeTickets
+}
+
+func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+	t, err := m.ft.GetByID(context.Background(), ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, errors.New("ticket not found")
+	}
+	if _, err := t.ApplyMove(move); err != nil {
+		return nil, err
+	}
+	if err := m.ft.Update(context.Background(), *t); err != nil {
+		return nil, err
+	}
+	return &ticketmove.MoveResult{ID: t.ID, Status: string(t.Status), Substatus: t.Substatus}, nil
+}
+
+var _ ticketmove.TicketMoveService = fakeTicketMove{}
+
 func seed(status ticket.Status) (*fakeTickets, *fakeExecutions, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}
 	fe := &fakeExecutions{}
-	uc := NewUseCase(ft, fe, broadcastutil.NoopBroadcast)
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+		},
+	}
+	uc := NewUseCase(ft, trackers, fe, broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
 	return ft, fe, uc
 }
 
@@ -195,6 +226,9 @@ func TestExecute_GaveUp_BlocksTicket(t *testing.T) {
 	if ft.t.Status != ticket.StatusBlocked {
 		t.Errorf("status = %s, want Blocked", ft.t.Status)
 	}
+	if ft.t.Agentic == nil || *ft.t.Agentic != ticket.AgenticUnworkable {
+		t.Errorf("expected agentic UNWORKABLE, got %v", ft.t.Agentic)
+	}
 }
 
 func TestExecute_Failed_ReturnsTodo(t *testing.T) {
@@ -205,6 +239,9 @@ func TestExecute_Failed_ReturnsTodo(t *testing.T) {
 	}
 	if ft.t.Status != ticket.StatusToDo {
 		t.Errorf("status = %s, want Todo", ft.t.Status)
+	}
+	if ft.t.Agentic == nil || *ft.t.Agentic != ticket.AgenticReturned {
+		t.Errorf("expected agentic RETURNED, got %v", ft.t.Agentic)
 	}
 }
 
@@ -220,7 +257,7 @@ func TestExecute_Aborted_ReturnsTodo(t *testing.T) {
 }
 
 func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
-	ft, fe, uc := seed(ticket.StatusToDo)
+	ft, fe, uc := seed(ticket.StatusInProgress)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)

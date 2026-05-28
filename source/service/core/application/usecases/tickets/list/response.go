@@ -9,6 +9,8 @@ type TicketSummary struct {
 	ID         string
 	Name       string
 	Status     string
+	Substatus  string
+	Agentic    *ticket.Agentic
 	Priority   int
 	Confidence *int
 	Complexity *ticket.ComplexityTier

@@ -42,7 +42,7 @@ source/service/
 ## `core/domain/`
 
 Key packages:
-- `ticket/` — `Ticket`, `Status`, `Complexity`, `Confidence`, `Relation`, `Thread`, `Message`, `Label`, `Evaluation`, and the `TransitionService` that runs cascade rules.
+- `ticket/` — `Ticket`, `Status`, `Complexity`, `Confidence`, `Relation`, `Thread`, `Message`, `Label`, `Evaluation`, `MoveCommand`, and `Ticket.ApplyMove` for status/agentic invariants. Cascade propagation lives in `services/ticketmove`.
 - `project/` — `Project`, `Directive`.
 - `organization/`, `auth/`, `agent/`, `tickettracker/`.
 - `vcs/` — `Installation`, `UserIdentity`.

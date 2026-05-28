@@ -215,7 +215,7 @@ func seed() (*fakeTickets, *fakeProvider, *fakeRegistry, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", Name: "Add feature"}}
 	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
 	fr := &fakeRegistry{provider: fp}
-	uc := NewUseCase(ft, fr, nil, broadcastutil.NoopBroadcast)
+	uc := NewUseCase(ft, nil, fr, nil, broadcastutil.NoopBroadcast, nil)
 	return ft, fp, fr, uc
 }
 
@@ -443,7 +443,7 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	reg := &multiRegistry{providers: map[string]output.VCSProvider{
 		"inst-a": provA, "inst-b": provB, "inst-c": provC,
 	}}
-	uc := NewUseCase(ft, reg, nil, broadcastutil.NoopBroadcast)
+	uc := NewUseCase(ft, nil, reg, nil, broadcastutil.NoopBroadcast, nil)
 
 	outA := ticketexecution.WorkspaceOutcome{ID: "ow-a", AttemptID: "att-1", RepositoryID: "repo-a",
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "aaa", HeadSHA: "bbb"}

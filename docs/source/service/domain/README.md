@@ -48,7 +48,7 @@ Terminal statuses: `DONE`, `CANCELLED`. No transitions out.
 
 ### Cascade transition rules
 
-The `TransitionService` (domain service, `core/domain/ticket/transition_service.go`) runs **every** status change through cascade logic. This is the most non-obvious part of the domain.
+`ticketmove.TicketMoveService` (`core/application/services/ticketmove/`) runs **every** persisted status change through cascade logic. For each step it calls `ticket.Ticket.ApplyMove` (domain invariants) then `TicketRepository.Update`; cascades live in `svc_cascade.go`, not in a separate domain service.
 
 **When a ticket becomes DONE:**
 1. Find all tickets that are `BLOCKED_BY` this ticket.
@@ -62,7 +62,7 @@ The `TransitionService` (domain service, `core/domain/ticket/transition_service.
 **When a ticket leaves BLOCKED:**
 1. Check remaining blockers. If none are `BLOCKED` or active, allow the transition.
 
-This means you **never** manually manage cascades — call `TransitionTicket` use case and the domain handles the rest.
+This means you **never** manually manage cascades — call `TicketMoveService.Move` (HTTP transition handler, workers, and ticket use cases all use this) and the service handles the rest.
 
 **Depth cap.** Parent and dependent chains are walked up to **depth 10** to guard against cycles in malformed relations. Exceeding the cap returns an error and rolls back the whole transition transaction.
 
@@ -121,5 +121,5 @@ Events are emitted by domain operations and propagate through the system. Curren
 
 - **No imports** from adapters, infrastructure, or presentation — domain is the innermost layer.
 - New business invariants belong in domain value objects or services, not use cases.
-- Status transitions must go through `Status.CanTransitionTo()` and `TransitionService` — never set status directly in a use case.
+- Status transitions must go through `TicketMoveService.Move` (which uses `ApplyMove` + `Status.CanTransitionTo()`) — never set `ticket.Status` directly in a use case except when creating a new ticket row.
 - Domain events are defined here; dispatching them is the application layer's job.

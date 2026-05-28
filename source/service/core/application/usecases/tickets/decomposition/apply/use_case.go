@@ -9,7 +9,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
-	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"

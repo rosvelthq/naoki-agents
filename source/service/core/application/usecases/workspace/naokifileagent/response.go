@@ -2,7 +2,7 @@ package naokifileagent
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	agenthelpers "naokiagents/service/core/application/usecases/workspace/naokifileagent/helpers"
+	agenthelpers "naokiagents/service/core/application/usecases/workspace/naokifileagent/library"
 )
 
 // ErrRepositoryInaccessible marks permanent repository-access failures.

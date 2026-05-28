@@ -22,7 +22,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
-	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"

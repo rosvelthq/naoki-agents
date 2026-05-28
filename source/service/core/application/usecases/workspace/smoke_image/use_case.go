@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	wshelpers "naokiagents/service/core/application/usecases/workspace/helpers"
+	wshelpers "naokiagents/service/core/application/usecases/workspace/library"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"

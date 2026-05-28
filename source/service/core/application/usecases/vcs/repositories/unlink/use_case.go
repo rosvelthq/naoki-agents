@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
-	unlinkbroadcast "naokiagents/service/core/application/usecases/vcs/repositories/unlink/helpers"
+	unlinkbroadcast "naokiagents/service/core/application/usecases/vcs/repositories/unlink/library"
 	"naokiagents/service/core/ports/output"
 )
 

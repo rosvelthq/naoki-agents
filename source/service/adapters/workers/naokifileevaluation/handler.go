@@ -19,7 +19,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/application/services/workspace"
-	"naokiagents/service/core/application/tracing"
+	"naokiagents/service/core/application/library/tracing"
 	evaluate "naokiagents/service/core/application/usecases/workspace/evaluate_repo"
 	"naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
 	naokifileagent "naokiagents/service/core/application/usecases/workspace/naokifileagent"

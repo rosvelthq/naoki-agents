@@ -8,7 +8,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
-	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/ticket"
 )
 

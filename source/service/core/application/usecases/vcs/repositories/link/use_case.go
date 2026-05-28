@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	orchestration "naokiagents/service/core/application/services/orchestration"
-	linkbroadcast "naokiagents/service/core/application/usecases/vcs/repositories/link/helpers"
+	linkbroadcast "naokiagents/service/core/application/usecases/vcs/repositories/link/library"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	messagebroadcast "naokiagents/service/core/application/usecases/tickets/messages/create/helpers"
+	messagebroadcast "naokiagents/service/core/application/usecases/tickets/messages/create/library"
 
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"

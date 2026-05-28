@@ -14,7 +14,7 @@ import (
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/tracing"
+	"naokiagents/service/core/application/library/tracing"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"

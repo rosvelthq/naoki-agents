@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
-	"naokiagents/service/core/application/usecases/workspace/helpers"
+	"naokiagents/service/core/application/usecases/workspace/library"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"

@@ -85,5 +85,5 @@ Idempotency: installation upsert convergent on `(provider, installation_rid)`; d
 - Handler: `handlers/webhooks/github.go`, `handler.go`
 - Push use case: `usecases/vcs/webhooks/push/use_case.go`
 - Installation: `usecases/vcs/webhooks/installation/use_case.go`
-- Queue: `core/application/workers/pushdispatch.go`
+- Queue: `core/application/library/pushdispatch/pushdispatch.go`
 - Bootstrap: `internal/bootstrap/bootstrap.go` (wires `NewWebhooksHandler`, `pushevent.NewUseCase(pushQ, …)`)

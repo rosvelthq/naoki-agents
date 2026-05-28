@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"naokiagents/service/core/application/interfaces"
-	deletebroadcast "naokiagents/service/core/application/usecases/tickets/delete/helpers"
+	deletebroadcast "naokiagents/service/core/application/usecases/tickets/delete/library"
 
 	"naokiagents/service/core/ports/output"
 )

@@ -55,7 +55,7 @@ NAOKIFILE rebuild on push is **not** delegated to this worker — it runs in `pu
 
 | Area | Path |
 |------|------|
-| Queue + worker | `source/service/core/application/workers/pushdispatch.go` |
+| Queue + worker | `source/service/core/application/library/pushdispatch/pushdispatch.go` |
 | Producer use case | `source/service/core/application/usecases/vcs/webhooks/push/use_case.go` |
 | Bootstrap / env | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (`GitHubPushQueueSize`, `githubPushQueueSizeFromEnv`) |
 | Main | `source/service/presentation/service/main.go` |

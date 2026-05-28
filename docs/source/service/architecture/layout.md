@@ -10,10 +10,10 @@ source/service/
 │   ├── domain/         pure business rules, no I/O
 │   ├── ports/          Go interfaces (input and output)
 │   ├── application/
-│   │   ├── usecases/   one package per <domain>/<verb>, grouped by module
-│   │   ├── services/   cross-module coordination and reusable domain logic
 │   │   ├── interfaces/ contract types shared across use cases
-│   │   └── workers/    (legacy; workers live in adapters/workers)
+│   │   ├── services/   cross-module coordination and reusable domain logic
+│   │   ├── usecases/   one package per <domain>/<verb>, grouped by module
+│   │   └── library/    shared mechanics (tools, broadcast, tracing, pushdispatch, …)
 │   └── jobs/           job payload contracts shared by use cases + workers
 │
 ├── adapters/
@@ -35,9 +35,10 @@ source/service/
 ├── presentation/
 │   └── service/             composition root: main.go + bootstrap wiring
 │
-├── manifests/               deployment manifests (future)
-└── shared/                  cross-cutting helpers (retry, classify)
+└── manifests/               deployment manifests (future)
 ```
+
+There is no `source/service/shared/` package today. LLM HTTP retry lives in `adapters/llmclient/retry/`.
 
 ## `core/domain/`
 
@@ -81,6 +82,18 @@ Cross-module coordination or reusable domain logic called by multiple consumers:
 - `services/orchestration` — job dispatcher + claim loop.
 
 Services sit between use cases and ports. They exist to share logic that would otherwise cause usecase→usecase coupling across module boundaries.
+
+### `core/application/library/`
+
+Shared application mechanics with no inbound `Execute` entry point:
+
+- `library/tools/` — agent-loop tool catalog and namespaces
+- `library/broadcast/` — broadcast envelopes and job decorators
+- `library/agentloop/` — ticket-loop wiring around tools
+- `library/tracing/` — context log fields (`WithFields`, `LoggerFromContext`)
+- `library/pushdispatch/` — in-memory GitHub push queue (wired from presentation)
+
+Private helpers for a single use case or service live under `usecases/.../library/` or `services/.../library/`, not here.
 
 ### `adapters/httpapi/platform/`
 
@@ -139,10 +152,6 @@ The composition root. This is the **only** place that knows the concrete type of
 - `internal/bootstrap/bootstrap.go` — DI wiring.
 - `internal/bootstrap/config.go` — env loading.
 - `e2e/` — integration tests (its own module).
-
-### `shared/`
-
-Cross-cutting helpers: exponential backoff retry, crash-class error classification. No domain knowledge.
 
 ## Multi-module layout
 

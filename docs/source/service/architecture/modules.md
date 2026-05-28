@@ -56,7 +56,7 @@ core/application/
 │   │                    threads/*, messages/*, evaluation/*, execution/*, decomposition/*, codereview/*
 │   ├── vcs/             installations/*, oauth/*, repositories/*, webhooks/*
 │   ├── workspace/       build_image, smoke_image, persist_virtual_draft, evaluate_repo,
-│   │                    propose_naokifile, bootstrap, helpers, posix_shell_steps
+│   │                    propose_naokifile, bootstrap, library, posix_shell_steps
 │   └── orchestrator/    enqueue, listbyticket
 └── services/
     ├── projects/        RuntimeResolver + declared-requirements aggregation

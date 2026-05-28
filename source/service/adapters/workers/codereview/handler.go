@@ -16,7 +16,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/tracing"
+	"naokiagents/service/core/application/library/tracing"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/codereview/publish"

@@ -2,7 +2,7 @@ package process
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/helpers"
+	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
 )
 
 // Command is decoded from job.Payload by the driving adapter so the

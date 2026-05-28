@@ -15,7 +15,7 @@ import (
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
-	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"

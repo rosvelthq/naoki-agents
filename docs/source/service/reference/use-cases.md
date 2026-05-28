@@ -71,7 +71,7 @@ The three-step pipeline orchestrated by the `evaluation` worker.
 | `tickets/execution/process` | Build the runtime environment, bootstrap a container, run POSIX shell steps. |
 | `tickets/execution/apply` | Persist execution result + transition the ticket. |
 | `tickets/execution/publish` | Comment back on the ticket with the result. |
-| `utilities/tools` | Agent-loop tool catalog and dispatcher (execution, evaluation, …). |
+| `library/tools` | Agent-loop tool catalog and dispatcher (execution, evaluation, …). |
 
 ### tickets/codereview/
 
@@ -123,7 +123,7 @@ The three-step pipeline orchestrated by the `evaluation` worker.
 | `workspace/propose_naokifile` | Single LLM completion that drafts a NAOKIFILE for a repository. |
 | `workspace/bootstrap` | Create and start a POSIX workspace container. |
 | `workspace/posix_shell_steps` | Run NAOKIFILE-style RUN strings inside a bootstrapped container. |
-| `workspace/helpers` | Shared constants and pure helpers for workspace use cases. |
+| `workspace/library` | Shared constants and pure helpers for workspace use cases. |
 
 ## orchestrator/
 

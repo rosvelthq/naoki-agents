@@ -24,7 +24,7 @@ import (
 	prreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
 	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
 	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
-	"naokiagents/service/core/application/workers"
+	"naokiagents/service/core/application/library/pushdispatch"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
@@ -38,7 +38,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 	// Webhooks are independent of install/OAuth state signers.
 	d.Infra.VCSWebhookSecret = cfg.GitHub.App.WebhookSecret
 	if cfg.GitHub.App.WebhookSecret != "" {
-		pushQ, inbox := workers.NewGitHubPushQueue(cfg.GitHub.PushQueueSize)
+		pushQ, inbox := pushdispatch.NewGitHubPushQueue(cfg.GitHub.PushQueueSize)
 		d.Infra.GitHubPushInbox = inbox
 		d.Infra.DispatchGitHubPush = pushQ.Dispatch
 

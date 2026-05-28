@@ -10,7 +10,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
-	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"

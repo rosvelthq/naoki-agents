@@ -12,7 +12,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform"
 	resolveforrepo "naokiagents/service/core/application/services/workspace"
-	"naokiagents/service/core/application/workers"
+	"naokiagents/service/core/application/library/pushdispatch"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 )
@@ -36,7 +36,7 @@ func main() {
 
 	if deps.Infra.GitHubPushInbox != nil {
 		go func() {
-			workers.StartPushWorker(workerCtx, deps.Infra.EnvironmentsProvider, deps.Infra.GitHubPushInbox)
+			pushdispatch.StartPushWorker(workerCtx, deps.Infra.EnvironmentsProvider, deps.Infra.GitHubPushInbox)
 		}()
 	}
 	if deps.Infra.WorkerPool != nil {

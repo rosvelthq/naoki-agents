@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
-	wshelpers "naokiagents/service/core/application/usecases/workspace/helpers"
+	wshelpers "naokiagents/service/core/application/usecases/workspace/library"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"

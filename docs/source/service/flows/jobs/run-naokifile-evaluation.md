@@ -119,7 +119,7 @@ Unblocks [run-ticket-evaluation.md](./run-ticket-evaluation.md) `IsHandleable` (
 |------|------|
 | Handler | `source/service/adapters/workers/naokifileevaluation/handler.go` |
 | Agent use case | `source/service/core/application/usecases/workspace/naokifileagent/use_case.go` |
-| set_naokifile tool | `source/service/core/application/usecases/workspace/naokifileagent/helpers/tools/setnaokifile/` |
+| set_naokifile tool | `source/service/core/application/usecases/workspace/naokifileagent/library/tools/setnaokifile/` |
 | Enqueue service | `source/service/core/application/services/orchestration/service.go` |
 | Wire | `source/service/presentation/service/internal/bootstrap/wire/workers.go` |
 | Kind | `source/service/core/domain/job/kind.go` |

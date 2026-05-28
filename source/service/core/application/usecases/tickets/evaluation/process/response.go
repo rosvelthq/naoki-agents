@@ -2,7 +2,7 @@ package process
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/helpers"
+	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
 )
 
 // TicketEvaluation is the structured per-ticket output of the agent loop.

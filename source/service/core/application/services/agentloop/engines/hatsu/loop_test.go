@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/services/agentloop"
-	virtualdone "naokiagents/service/core/application/utilities/tools/namespaces/virtual/done"
-	virtualgiveup "naokiagents/service/core/application/utilities/tools/namespaces/virtual/giveup"
+	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
+	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
 )

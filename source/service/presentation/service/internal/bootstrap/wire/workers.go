@@ -54,7 +54,7 @@ import (
 	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
 	wsshellsteps "naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	smokerepoimage "naokiagents/service/core/application/usecases/workspace/smoke_image"
-	broadcastdecorators "naokiagents/service/core/application/utilities/broadcast/decorators"
+	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/ports/output"
 )

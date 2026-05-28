@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
-	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
 )

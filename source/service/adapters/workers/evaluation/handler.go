@@ -16,6 +16,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/tracing"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
+	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
 	"naokiagents/service/core/domain/job"
@@ -80,7 +81,7 @@ func (Handler) Kind() job.Kind { return job.KindEvaluation }
 // has a succeeded image build (i.e. NAOKIFILE_EVALUATION completed). Without
 // a valid NAOKIFILE per repo the evaluation sandbox can't be prepared.
 func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
-	payload, err := processevaluation.DecodePayload(j.Payload)
+	payload, err := evalpayload.DecodePayload(j.Payload)
 	if err != nil {
 		return interfaces.WorkerReadyResult{
 			Pass: false, Reason: fmt.Sprintf("decode payload: %v", err), BlockKind: interfaces.WorkerBlockCritical,
@@ -154,7 +155,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	pipe := tracing.LoggerFromContext(ctx, h.svcLog())
 	pipe.Log(domainlog.NewDebug("evaluation: job claimed"))
 
-	payload, err := processevaluation.DecodePayload(j.Payload)
+	payload, err := evalpayload.DecodePayload(j.Payload)
 	ticketIDs := []string(nil)
 	if err == nil {
 		ticketIDs = payload.Tickets

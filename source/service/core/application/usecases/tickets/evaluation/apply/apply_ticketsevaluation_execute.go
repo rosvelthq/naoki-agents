@@ -1,16 +1,3 @@
-// Package apply persists the structured outcome of an
-// EVALUATION job onto the ticket aggregate and enqueues the next step
-// in the flow described by flows.en.md §Ticket Evaluation Flow §3.
-//
-// It is the seam between "the agent decided X" and "the system reflects
-// X". It writes:
-//
-//   - tickets.complexity / tickets.confidence (so the UI shows the latest
-//     scoring on the ticket itself);
-//   - tickets.status when the verdict requires Blocked;
-//   - one append-only row in `tkt_events` (Kind=EVALUATION);
-//   - one follow-up job in the queue when applicable
-//     (DECOMPOSITION for COMPLEX, EXECUTION for MEDIUM_OR_LOWER).
 package apply
 
 import (
@@ -19,79 +6,14 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/interfaces"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	"naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
-	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
-	"naokiagents/service/core/ports/output"
 )
-
-// Config tunes the use case. Zero values pick reasonable defaults.
-type Config struct {
-	// AmbiguityThreshold is the confidence floor below which the
-	// derived verdict is AMBIGUOUS regardless of complexity. Zero
-	// selects [ticket.DefaultAmbiguityThreshold].
-	AmbiguityThreshold int
-}
-
-// UseCase orchestrates the four writes described in the package doc.
-type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	events     output.TicketEventRepository
-	queue      output.JobQueue
-	broadcast interfaces.BroadcastService
-	ticketMove     ticketmove.TicketMoveService
-	cfg       Config
-}
-
-var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
-
-func NewUseCase(
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	events output.TicketEventRepository,
-	queue output.JobQueue,
-	broadcast interfaces.BroadcastService,
-	ticketMove ticketmove.TicketMoveService,
-	cfg Config,
-) *UseCase {
-	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		events:     events,
-		queue:      queue,
-		broadcast:  broadcast,
-		ticketMove:      ticketMove,
-		cfg:        cfg,
-	}
-}
-
-// Command forwards the worker's Result — re-running the LLM call
-// here would be wasteful.
-type Command struct {
-	interfaces.UseCaseBaseCommand
-	JobID  string
-	Result processevaluation.Result
-}
-
-type Response struct {
-	interfaces.UseCaseBaseResult
-
-	// EvaluationIDs is one entry per ticket processed (same order as
-	// Result.Tickets). Each is a tkt_events row id.
-	EvaluationIDs []string
-
-	// EnqueuedJobIDs lists the follow-up jobs created (DECOMPOSITION /
-	// EXECUTION). May be shorter than EvaluationIDs when verdicts include
-	// AMBIGUOUS (no enqueue).
-	EnqueuedJobIDs []string
-}
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response

@@ -1,5 +1,3 @@
-// Package process runs an EVALUATION job end-to-end: boot per-repo environments,
-// clone, inventory, single LLM evaluation, then disconnect the group.
 package process
 
 import (
@@ -8,126 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
-	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	evalhelpers "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
-	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
-	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
+	proclib "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
+	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
-
-// Config is the static configuration for [UseCase]. It is injected once
-// at bootstrap and shared across every Execute call.
-type Config struct {
-	// EvalImage is the OCI reference for the evaluation environment image.
-	EvalImage string
-
-	// EvalModel is the LLM model passed to the [output.LLMClient]. Empty
-	// means "let the adapter pick its default".
-	EvalModel string
-
-	// CPU, Memory, Disk limits for the evaluation environment.
-	CPUCores      float64
-	MemoryBytes   uint64
-	DiskSizeBytes uint64
-}
-
-// Default* constants are the plan-04 baseline; bootstrap may override.
-const (
-	DefaultEvalImage     = "docker.io/library/alpine:3.20"
-	DefaultCPUCores      = 1.0
-	DefaultMemoryBytes   = 1 << 30 // 1 GiB
-	DefaultDiskSizeBytes = 2 << 30 // 2 GiB
-)
-
-func (c Config) withDefaults() Config {
-	if c.EvalImage == "" {
-		c.EvalImage = DefaultEvalImage
-	}
-	if c.CPUCores == 0 {
-		c.CPUCores = DefaultCPUCores
-	}
-	if c.MemoryBytes == 0 {
-		c.MemoryBytes = DefaultMemoryBytes
-	}
-	if c.DiskSizeBytes == 0 {
-		c.DiskSizeBytes = DefaultDiskSizeBytes
-	}
-	return c
-}
-
-// UseCase orchestrates the evaluation pipeline:
-//
-//  1. Resolve topology (project + linked repos) from the ticket.
-//  2. Spin up one environment per repo with an ephemeral workspace.
-//  3. Ensure the VCS tool (git) is installed; clone the repo.
-//  4. Run ONE LLM call across all inventories — a single agent reasons
-//     over the whole project, not one per repo.
-//  5. Parse the structured response into per-ticket evaluations.
-//
-// Failure semantics: all-or-none. Any error inside any step returns
-// (Result{}, err) and the worker classifies it (crash → retry, tool → terminal).
-type UseCase struct {
-	envProvider   output.EnvironmentsProvider
-	vcs           output.VCSProviderRegistry
-	loop          agentloopsvc.AgentLoop
-	broadcast     interfaces.BroadcastService
-	llm           output.LLMClient
-	webSearch     output.WebSearchProvider
-	webFetch      output.WebFetchProvider
-	tickets       output.TicketRepository
-	trackers      output.TicketTrackerRepository
-	links         output.VCSRepositoryLinkRepository
-	installations output.VCSInstallationRepository
-	ticketMove         ticketmove.TicketMoveService
-	cfg           Config
-	now           func() time.Time
-}
-
-var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
-
-func NewUseCase(
-	envProvider output.EnvironmentsProvider,
-	vcs output.VCSProviderRegistry,
-	loop agentloopsvc.AgentLoop,
-	broadcast interfaces.BroadcastService,
-	llm output.LLMClient,
-	webSearch output.WebSearchProvider,
-	webFetch output.WebFetchProvider,
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	links output.VCSRepositoryLinkRepository,
-	installations output.VCSInstallationRepository,
-	ticketMove ticketmove.TicketMoveService,
-	cfg Config,
-) *UseCase {
-	return &UseCase{
-		envProvider:   envProvider,
-		vcs:           vcs,
-		loop:          loop,
-		broadcast:     broadcast,
-		llm:           llm,
-		webSearch:     webSearch,
-		webFetch:      webFetch,
-		tickets:       tickets,
-		trackers:      trackers,
-		links:         links,
-		installations: installations,
-		ticketMove:         ticketMove,
-		cfg:           cfg.withDefaults(),
-		now:           time.Now,
-	}
-}
 
 // Execute is the entry point. See type doc for the pipeline.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
@@ -175,7 +67,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		})
 	}
 
-	topo, err := evalhelpers.ResolveTopology(ctx, primary, u.trackers, u.links, u.installations)
+	topo, err := proclib.ResolveTopology(ctx, primary, u.trackers, u.links, u.installations)
 	if err != nil {
 		return Result{}, err
 	}
@@ -215,7 +107,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 
 // repoInventory pairs a repo with the inventory text the agent will see.
 type repoInventory struct {
-	Repo      evalhelpers.ResolvedRepo
+	Repo      proclib.ResolvedRepo
 	Inventory string
 }
 
@@ -223,7 +115,7 @@ type repoInventory struct {
 // (NAOKIFILE_EVALUATION pattern: Install Git → Clone the repository), clones
 // the repo, runs the inventory script, and returns the gathered inventories.
 // The returned cleanup func always stops and removes environments — call via defer.
-func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group output.EnvironmentsGroup, repos []evalhelpers.ResolvedRepo) (
+func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group output.EnvironmentsGroup, repos []proclib.ResolvedRepo) (
 	[]repoInventory, error,
 ) {
 	if len(cmd.TicketIDs) > 0 {
@@ -338,7 +230,7 @@ fi`
 func (u *UseCase) runAgent(
 	ctx context.Context,
 	primary *ticket.Ticket,
-	topo evalhelpers.ResolvedTopology,
+	topo proclib.ResolvedTopology,
 	inventories []repoInventory,
 	cmd Command,
 ) ([]TicketEvaluation, error) {
@@ -371,7 +263,7 @@ func (u *UseCase) runAgent(
 	if strings.TrimSpace(loopRes.FinalMessage) == "" {
 		return nil, errors.New("llm: empty completion")
 	}
-	evals, err := evalhelpers.ParseEvaluation(loopRes.FinalMessage, expectedTickets)
+	evals, err := proclib.ParseEvaluation(loopRes.FinalMessage, expectedTickets)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +318,7 @@ func (t *submitEvaluationTool) Execute(_ context.Context, call output.LLMToolCal
 	if body == "" || body == "null" {
 		body = "{}"
 	}
-	if _, err := evalhelpers.ParseEvaluation(body, t.expectedTickets); err != nil {
+	if _, err := proclib.ParseEvaluation(body, t.expectedTickets); err != nil {
 		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("invalid evaluation payload: %v", err)}, nil
 	}
 	return agentloopsvc.ToolOutput{
@@ -440,7 +332,7 @@ func (t *submitEvaluationTool) Execute(_ context.Context, call output.LLMToolCal
 // each repository's inventory, then the requested JSON shape.
 func buildUserPrompt(
 	primary *ticket.Ticket,
-	topo evalhelpers.ResolvedTopology,
+	topo proclib.ResolvedTopology,
 	invs []repoInventory,
 	expectedTickets []string,
 ) string {

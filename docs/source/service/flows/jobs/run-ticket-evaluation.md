@@ -16,27 +16,32 @@ A row in `orc_jobs` with `kind = 'TICKETS_EVALUATION'` and `status = 'QUEUED'`. 
 
 HTTP encolador: [transition-ticket-status.md](../tickets/transition-ticket-status.md) — enqueue runs inside the transition transaction when `enqueueEvalUC` is non-nil and `NAOKI_JOBS_ENABLED` prerequisites are met.
 
-**Payload** (`processevaluation.Payload`): JSON `{"tickets":["<uuid>", ...]}`. The worker resolves tracker, project, VCS links, and installations at runtime.
+**Payload** (`evaluation/library/payload`):
+
+```json
+{"tickets":["<uuid>", ...], "summary_ref": "<tkt_events.id optional>"}
+```
+
+The worker resolves tracker, project, VCS links, and installations at runtime. `DecodePayload` lives in the tree library — the handler does **not** import `evaluation/process`.
 
 ## Pool: claim → optional gate → Handle → terminal write
 
 `adapters/workers/pool.go` runs one goroutine group per registered kind (`Register(handler, size)`).
 
 1. **Claim** — `postgresql.Repository.Claim(workerID, []job.Kind{TICKETS_EVALUATION})` promotes the oldest eligible `QUEUED` row to `RUNNING`, inserts `orc_job_logs` with `locked_by` / `locked_key`, respects `claimable_at`, `expires_at`, and lock-key exclusion (no second `RUNNING` log with the same `lock_key`).
-2. **IsHandleable** (evaluation handler only) — Before `Handle`, checks every repo linked to the ticket’s project has a **succeeded** `repo_image_builds` row (NAOKIFILE pipeline complete). Missing build → `Snooze` 30s (`BlockMinor`). Bad payload / missing ticket → `UNWORKABLE`. DB errors → job marked `Failed`.
+2. **IsHandleable** (evaluation handler only) — Before `Handle`, checks every repo linked to the ticket's project has a **succeeded** `repo_image_builds` row (NAOKIFILE pipeline complete). Missing build → `Snooze` 30s (`BlockMinor`). Bad payload / missing ticket → `UNWORKABLE`. DB errors → job marked `Failed`.
 3. **Handle** — see phases below.
 4. **Terminal write**
    - `Handle` returns `(HandlerResult, nil)` → `queue.Complete(jobID, result.Status, result.Note, nil)` → `orc_jobs.status = FINISHED`.
    - `Handle` returns error + `IsCrashClass` (runtime unavailable, resource exhausted, infrastructure) → `queue.Fail` → back to `QUEUED`, `attempt++`, `claimable_at` +5m; exhausted `max_attempts` → `FINISHED`.
    - Non–crash-class error from process → `Complete(FAILED, err)`.
-   - Legacy `ErrBlocked` → `Snooze` 5m (execution uses this; evaluation uses `IsHandleable` instead).
-   - `context.Canceled` mid-run → no terminal write (assume `Cancel` already finished the row).
+   - Apply/publish errors → `evaluation/library/joboutcome` via `workers.FromEvaluationErrors` (FAILED or UNWORKABLE; not retried).
 
 Worker ID format: `{WorkerID}-TICKETS_EVALUATION-{n}` (default base `naoki-worker`).
 
 ## Handle phases
 
-Driving adapter: `adapters/workers/evaluation.Handler`.
+Driving adapter: `adapters/workers/evaluation.Handler` — **process → apply → publish**.
 
 ```mermaid
 flowchart LR
@@ -48,19 +53,25 @@ flowchart LR
   pub --> done[HandlerResult]
 ```
 
-### 1. Process — `tickets/evaluation/process.UseCase.Execute`
+### 1. Process — `tickets/evaluation/process`
+
+Scaffold: `process_ticketsevaluation_*.go` + `process/library/` (topology, parser, ticket evaluation types).
 
 - Loads tickets, tracker, project links, latest succeeded image per repo.
 - Prepares workspace (container runtime): clone/install, runs LLM in eval image (`NAOKI_EVAL_IMAGE`, `NAOKI_EVAL_MODEL`).
 - Returns `processevaluation.Result` (per-ticket complexity, confidence, summary ref). Failure without crash-class → pool may retry only if crash-class; otherwise handler maps to terminal result on apply/publish path.
 
-### 2. Apply — `tickets/evaluation/apply.UseCase.Execute`
+### 2. Apply — `tickets/evaluation/apply`
+
+Scaffold: `apply_ticketsevaluation_*.go`.
 
 - Per ticket: updates `tickets.complexity` / `confidence`, may set `BLOCKED` for COMPLEX verdict, appends `tkt_events` (`Kind=EVALUATION`).
 - Enqueues follow-up: `DECOMPOSITION` (COMPLEX) or `TICKETS_EXECUTION` (MEDIUM_OR_LOWER) via `JobQueue.Enqueue`. AMBIGUOUS → no follow-up.
-- Apply/publish errors are **not** retried (`workers.FromEvaluationErrors` → `FAILED` or `UNWORKABLE` on the log row).
+- EXECUTION enqueue uses `execution/library/payload`; DECOMPOSITION uses `evaluation/library/payload`.
 
-### 3. Publish — `tickets/evaluation/publish.UseCase.Execute`
+### 3. Publish — `tickets/evaluation/publish`
+
+Scaffold: `publish_ticketsevaluation_*.go` + `publish/library/` (formatter, markers).
 
 - Optional tracker-facing commentary from evaluation result (when configured).
 
@@ -92,6 +103,8 @@ Requires DeepSeek or mock LLM, PostgreSQL job queue, ticket/repos/trackers/image
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/evaluation/handler.go` |
+| Payload decode | `source/service/core/application/usecases/tickets/evaluation/library/payload/` |
+| Job log status | `source/service/core/application/usecases/tickets/evaluation/library/joboutcome/` |
 | Reaper (containers) | `source/service/adapters/workers/evaluation/reaper.go` |
 | Pool | `source/service/adapters/workers/pool.go` |
 | Claim / Complete / Fail | `source/service/adapters/jobqueue/postgresql/{claim,complete,fail,snooze}.go` |

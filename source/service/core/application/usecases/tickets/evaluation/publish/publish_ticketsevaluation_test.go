@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	publishlib "naokiagents/service/core/application/usecases/tickets/evaluation/publish/library"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -155,7 +156,7 @@ func TestExecute_CreatesThreadAndMessage(t *testing.T) {
 	if msg.AccountID != nil {
 		t.Errorf("AccountID must be nil for bot posts; got %q", *msg.AccountID)
 	}
-	if !HasMarkerForJob(msg.Message, "job-1") {
+	if !publishlib.HasMarkerForJob(msg.Message, "job-1") {
 		t.Errorf("marker missing from body:\n%s", msg.Message)
 	}
 }

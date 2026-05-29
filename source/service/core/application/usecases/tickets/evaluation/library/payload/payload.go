@@ -1,7 +1,6 @@
-// Package evalpayload is the shared JSON shape for TICKETS_EVALUATION job
-// payloads. It lives outside process so enqueue and other packages can
-// marshal without importing the process use case (avoids import cycles).
-package evalpayload
+// Package payload is the JSON shape for TICKETS_EVALUATION job payloads.
+// Shared by the worker adapter and enqueue paths.
+package payload
 
 import (
 	"encoding/json"

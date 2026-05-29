@@ -22,6 +22,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
+	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
@@ -238,10 +239,20 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 // evaluation's payload.
 func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, evaluationID string) (string, error) {
 	ref := evaluationID
-	payloadBytes, err := json.Marshal(evalpayload.Payload{
-		Tickets:    []string{ticketID},
-		SummaryRef: &ref,
-	})
+	var payloadBytes []byte
+	var err error
+	switch kind {
+	case job.KindExecution:
+		payloadBytes, err = json.Marshal(executionpayload.Payload{
+			TicketID:      ticketID,
+			EvaluationRef: &ref,
+		})
+	default:
+		payloadBytes, err = json.Marshal(evalpayload.Payload{
+			Tickets:    []string{ticketID},
+			SummaryRef: &ref,
+		})
+	}
 	if err != nil {
 		return "", fmt.Errorf("marshal %s payload: %w", kind, err)
 	}

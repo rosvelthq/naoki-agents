@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 
 	dockerruntime "naokiagents/service/adapters/environments/docker"
@@ -16,14 +17,20 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func buildEnvironmentsProvider(mode string) (output.EnvironmentsProvider, error) {
-	switch strings.TrimSpace(strings.ToLower(mode)) {
+func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig) (output.EnvironmentsProvider, error) {
+	switch strings.TrimSpace(strings.ToLower(envCfg.ProviderMode)) {
 	case "":
 		return nil, nil
 	case "docker":
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		p, err := dockerruntime.NewProvider(ctx, dockerruntime.Config{})
+		host, repo := executionImageRefBase(
+			envCfg.OCI.ImageBuildImpl, envCfg.OCI.Registry, envCfg.OCI.AdvertisedRegistry, envCfg.OCI.RepositoryPrefix,
+		)
+		p, err := dockerruntime.NewProvider(ctx, dockerruntime.Config{
+			ImageRefHost: host,
+			ImageRefRepo: repo,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("docker environments provider: %w", err)
 		}
@@ -31,7 +38,7 @@ func buildEnvironmentsProvider(mode string) (output.EnvironmentsProvider, error)
 	case "mock":
 		return environmentmock.NewProvider(), nil
 	default:
-		return nil, fmt.Errorf("unsupported NAOKI_ENVIRONMENTS_PROVIDER %q (want docker, mock, or empty)", mode)
+		return nil, fmt.Errorf("unsupported NAOKI_ENVIRONMENTS_PROVIDER %q (want docker, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 

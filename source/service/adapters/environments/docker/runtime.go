@@ -74,7 +74,8 @@ func (r *Runtime) Create(ctx context.Context, cfg containerConfig) (string, erro
 		return "", output.ErrJobIDRequiredForBridge
 	}
 
-	if err := r.pullImage(ctx, cfg.Image); err != nil {
+	pullRef := resolvePullRef(r.cfg.ImageRefHost, r.cfg.ImageRefRepo, cfg.Image)
+	if err := r.pullImage(ctx, pullRef); err != nil {
 		return "", err
 	}
 
@@ -93,7 +94,7 @@ func (r *Runtime) Create(ctx context.Context, cfg containerConfig) (string, erro
 	setResourceLimits(hostCfg, cfg.Resources)
 
 	containerCfg := &container.Config{
-		Image:        cfg.Image,
+		Image:        pullRef,
 		Env:          envSlice,
 		WorkingDir:   cfg.WorkingDir,
 		Labels:       mergedLabels(r.cfg.Labels, cfg.Labels),

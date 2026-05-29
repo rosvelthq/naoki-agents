@@ -274,15 +274,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					Model: execModel, MaxTokens: cfg.Jobs.Execution.MaxTokens, MaxIterations: cfg.Jobs.Execution.MaxIterations,
 				}, logger)
 
-				imgRefHost, imgRefRepo := executionImageRefBase(
-					cfg.Environments.OCI.ImageBuildImpl, cfg.Environments.OCI.Registry, cfg.Environments.OCI.AdvertisedRegistry, cfg.Environments.OCI.RepositoryPrefix,
-				)
 				procExecUC := processexecution.NewUseCase(
 					d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-					r.RepoImageBuild, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
+					r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
 					d.Infra.WebSearch, d.Infra.WebFetch,
+					wsshellsteps.NewUseCase(),
 					d.Services.TicketMove,
-					processexecution.Config{ImageRefHost: imgRefHost, ImageRefRepo: imgRefRepo},
 				).WithLogger(logger)
 				applyExecUC := applyexecution.NewUseCase(
 					r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.Broadcast, d.Services.TicketMove,
@@ -292,7 +289,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				)
 				pool.Register(
 					broadcastdecorators.WithTicketJobBroadcast(
-						executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger),
+						executionworker.New(procExecUC, applyExecUC, publishExecUC, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild).WithLogger(logger),
 						d.Services.Broadcast,
 					),
 					cfg.Jobs.Execution.Workers,

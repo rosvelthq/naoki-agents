@@ -216,6 +216,10 @@ func (f *fakeDecompositions) Append(_ context.Context, e ticketevent.Event) (str
 	return e.ID, nil
 }
 
+func (f *fakeDecompositions) GetByID(context.Context, string) (*ticketevent.Event, error) {
+	return nil, nil
+}
+
 func (f *fakeDecompositions) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
 	return nil, nil
 }

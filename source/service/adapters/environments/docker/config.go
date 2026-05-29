@@ -18,6 +18,10 @@ type Config struct {
 	// TargetPlatform pins the OCI platform passed to image pulls
 	// (e.g. "linux/amd64"). Empty uses the daemon's host platform.
 	TargetPlatform string
+	// ImageRefHost and ImageRefRepo format digest-only refs from repo builds
+	// into pullable OCI references (host/repo@sha256:…). Empty leaves Image as-is.
+	ImageRefHost string
+	ImageRefRepo string
 }
 
 const defaultBridgeNetwork = "bridge"

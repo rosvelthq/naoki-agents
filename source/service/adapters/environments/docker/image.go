@@ -10,6 +10,16 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+func resolvePullRef(host, repo, image string) string {
+	if image == "" || host == "" || repo == "" {
+		return image
+	}
+	if strings.Contains(image, "/") || strings.Contains(image, "@") {
+		return image
+	}
+	return host + "/" + repo + "@" + image
+}
+
 // pullImage requests the daemon to pull ref and drains the progress stream.
 // "no such image" / pull 404 maps to [output.ErrImageNotFound]; other
 // failures bubble up unchanged.

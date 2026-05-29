@@ -14,7 +14,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
@@ -194,8 +194,8 @@ func verdictToStatus(v codereview.Verdict) ticket.Status {
 }
 
 func (u *UseCase) enqueueExecution(ctx context.Context, ticketID, attemptID string) (string, error) {
-	payloadBytes, err := json.Marshal(processevaluation.Payload{
-		Tickets: []string{ticketID},
+	payloadBytes, err := json.Marshal(executionpayload.Payload{
+		TicketID: ticketID,
 	})
 	if err != nil {
 		return "", fmt.Errorf("marshal EXECUTION payload: %w", err)

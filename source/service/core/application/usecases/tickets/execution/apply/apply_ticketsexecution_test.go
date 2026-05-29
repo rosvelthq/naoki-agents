@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -90,6 +91,7 @@ type fakeExecutions struct {
 	mu       sync.Mutex
 	updates  []ticketexecution.Attempt
 	outcomes []ticketexecution.WorkspaceOutcome
+	events   []ticketevent.Event
 	updErr   error
 }
 
@@ -108,10 +110,30 @@ func (f *fakeExecutions) Append(_ context.Context, e ticketevent.Event) (string,
 	_ = json.Unmarshal(e.Payload, &p)
 	f.updates = append(f.updates, p.Attempt)
 	f.outcomes = append(f.outcomes, p.Workspaces...)
-	return p.Attempt.ID, nil
+	id := e.ID
+	if id == "" {
+		id = p.Attempt.ID
+	}
+	stored := e
+	stored.ID = id
+	f.events = append(f.events, stored)
+	return id, nil
 }
 
-func (f *fakeExecutions) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
+func (f *fakeExecutions) GetByID(context.Context, string) (*ticketevent.Event, error) {
+	return nil, nil
+}
+
+func (f *fakeExecutions) LastByKind(_ context.Context, ticketID string, kind ticketevent.Kind) (*ticketevent.Event, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.events) - 1; i >= 0; i-- {
+		ev := f.events[i]
+		if ev.TicketID == ticketID && ev.Kind == kind {
+			cp := ev
+			return &cp, nil
+		}
+	}
 	return nil, nil
 }
 func (f *fakeExecutions) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
@@ -183,7 +205,7 @@ func cmd(att ticketexecution.Attempt) Command {
 	return Command{JobID: "job-X", Result: processexecution.Result{
 		JobID: "job-X", Attempt: att,
 		Outcomes:      []ticketexecution.WorkspaceOutcome{outcome()},
-		PublishRoutes: []processexecution.WorkspacePublishRoute{{RepoKey: "acme/repo", BaseBranch: "main", InstallationID: "inst-1"}},
+		PublishRoutes: []processexecution.WorkspacePublishRoute{{RepositoryID: "repo-1", RepoKey: "acme/repo", BaseBranch: "main", InstallationID: "inst-1"}},
 		FinalMessage:  "all good",
 	}}
 }
@@ -245,6 +267,35 @@ func TestExecute_Failed_ReturnsTodo(t *testing.T) {
 	}
 }
 
+func TestExecute_Failed_FromInReview_TransitionsToTodo(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusInReview)
+	att := attempt(ticketexecution.StatusFailed, ticketexecution.StoppedReasonProviderError)
+	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
+		t.Fatal(err)
+	}
+	if ft.t.Status != ticket.StatusToDo {
+		t.Errorf("status = %s, want Todo", ft.t.Status)
+	}
+	if ft.t.Agentic == nil || *ft.t.Agentic != ticket.AgenticReturned {
+		t.Errorf("expected agentic RETURNED, got %v", ft.t.Agentic)
+	}
+}
+
+func TestExecute_RequiresMoveSvc(t *testing.T) {
+	ft, fe, _ := seed(ticket.StatusToDo)
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+		},
+	}
+	uc := NewUseCase(ft, trackers, fe, broadcastutil.NoopBroadcast, nil)
+	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
+	_, err := uc.Execute(context.Background(), cmd(att))
+	if err == nil || !strings.Contains(err.Error(), "TicketMoveService is required") {
+		t.Fatalf("err = %v, want moveSvc required", err)
+	}
+}
+
 func TestExecute_Aborted_ReturnsTodo(t *testing.T) {
 	ft, _, uc := seed(ticket.StatusInProgress)
 	att := attempt(ticketexecution.StatusAborted, ticketexecution.StoppedReasonCancelled)
@@ -272,8 +323,17 @@ func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
 	if len(ft.updates) != 1 {
 		t.Errorf("ticket Update called %d times on replay, want 1", len(ft.updates))
 	}
-	if len(fe.updates) != 2 {
-		t.Errorf("execution Update called %d times, want 2 (idempotent)", len(fe.updates))
+	if len(fe.updates) != 1 {
+		t.Errorf("execution Update called %d times on replay, want 1", len(fe.updates))
+	}
+}
+
+func TestExecute_RejectsMissingAttemptID(t *testing.T) {
+	_, _, uc := seed(ticket.StatusToDo)
+	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
+	att.ID = ""
+	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
+		t.Fatal("expected error for empty attempt ID")
 	}
 }
 

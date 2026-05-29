@@ -128,6 +128,10 @@ func (f *fakeEvaluations) Append(_ context.Context, e ticketevent.Event) (string
 	return id, nil
 }
 
+func (f *fakeEvaluations) GetByID(context.Context, string) (*ticketevent.Event, error) {
+	return nil, nil
+}
+
 func (f *fakeEvaluations) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
 	return nil, nil
 }

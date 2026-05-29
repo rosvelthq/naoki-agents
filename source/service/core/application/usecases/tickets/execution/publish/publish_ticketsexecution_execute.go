@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/interfaces"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	execreponame "naokiagents/service/core/application/usecases/tickets/execution/library/reponame"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
@@ -18,80 +18,6 @@ import (
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
-
-type Command struct {
-	interfaces.UseCaseBaseCommand
-
-	// JobID is log context only — the marker keys off the attempt ID,
-	// which is durable across retries.
-	JobID string
-
-	// Result.Attempt + Outcomes + PublishRoutes carry everything publish needs.
-	Result processexecution.Result
-}
-
-// PublishedPR records one PR opened (or pre-existing) for an outcome.
-type PublishedPR struct {
-	RepoKey   string
-	Number    int
-	URL       string
-	OutcomeID string
-}
-
-type Response struct {
-	interfaces.UseCaseBaseResult
-
-	// PRs is the per-repo set of opened-or-updated PRs, in outcome
-	// order. Empty when no outcome had a delta.
-	PRs []PublishedPR
-
-	// CommentID is the SYSTEM-thread comment posted to the tracker.
-	// Empty when an existing-marker comment was reused.
-	CommentID string
-
-	// EnqueuedCodeReviewIDs is the CODE_REVIEW job enqueued for each
-	// PR opened (one per PR). Empty when execution did not succeed or
-	// no PRs were opened.
-	EnqueuedCodeReviewIDs []string
-}
-
-// UseCase opens one PR per delta-bearing workspace outcome, posts a
-// single tracker comment summarizing the attempt, and enqueues one
-// CODE_REVIEW job per opened PR.
-//
-// Bail-fast policy: a per-repo provider failure aborts publish and
-// surfaces ProviderError so the worker classifies the job UNWORKABLE.
-// Already-opened PRs from earlier iterations of the loop persist; the
-// next attempt opens any missing ones.
-//
-type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	vcs        output.VCSProviderRegistry
-	queue      output.JobQueue
-	broadcast interfaces.BroadcastService
-	ticketMove     ticketmove.TicketMoveService
-}
-
-var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
-
-func NewUseCase(
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	vcs output.VCSProviderRegistry,
-	queue output.JobQueue,
-	broadcast interfaces.BroadcastService,
-	ticketMove ticketmove.TicketMoveService,
-) *UseCase {
-	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		vcs:        vcs,
-		queue:      queue,
-		broadcast:  broadcast,
-		ticketMove:      ticketMove,
-	}
-}
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	att := cmd.Result.Attempt
@@ -123,30 +49,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 		resp.PRs = opened
 
-		// Enqueue one CODE_REVIEW job per opened PR. Each payload embeds
-		// the full VCS routing so the review worker needs no extra lookups.
 		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Result, opened)
 		if err != nil {
 			return Response{}, err
 		}
 		resp.EnqueuedCodeReviewIDs = crIDs
-		if len(crIDs) > 0 && u.ticketMove != nil {
-			tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
-			if err != nil {
-				return Response{}, fmt.Errorf("get tracker: %w", err)
-			}
-			if tracker == nil {
-				return Response{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
-			}
-			queued := ticket.AgenticQueued
-			if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, att.TicketID, ticket.MoveCommand{
-				Status:    ticket.StatusInReview,
-				Substatus: string(ticket.StatusInReview),
-				Agentic:   &queued,
-				Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)},
-				Reason:    "code review job enqueued",
-			}); err != nil {
-				return Response{}, fmt.Errorf("ticket %s: move code review queued: %w", att.TicketID, err)
+		if len(crIDs) > 0 {
+			if err := u.markCodeReviewQueued(ctx, t, att.TicketID); err != nil {
+				return Response{}, err
 			}
 		}
 	}
@@ -160,28 +70,45 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return resp, nil
 }
 
-// openPRs iterates each outcome with a delta and opens (or updates)
-// the PR for that workspace. Bails on the first provider failure to
-// avoid a partial-publish state where some repos shipped and others
-// did not.
-func (u *UseCase) openPRs(ctx context.Context, r processexecution.Result, ticketTitle string) ([]PublishedPR, error) {
-	if len(r.Outcomes) != len(r.PublishRoutes) {
-		return nil, fmt.Errorf("publishexecution: outcomes/routes length mismatch (%d vs %d)",
-			len(r.Outcomes), len(r.PublishRoutes))
+func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ticketID string) error {
+	if u.ticketMove == nil {
+		return fmt.Errorf("publishexecution: TicketMoveService is required")
 	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	queued := ticket.AgenticQueued
+	if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, ticketID, ticket.MoveCommand{
+		Status:    ticket.StatusInReview,
+		Substatus: string(ticket.StatusInReview),
+		Agentic:   &queued,
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)},
+		Reason:    "code review job enqueued",
+	}); err != nil {
+		return fmt.Errorf("ticket %s: move code review queued: %w", ticketID, err)
+	}
+	return nil
+}
+
+func (u *UseCase) openPRs(ctx context.Context, r processexecution.Result, ticketTitle string) ([]PublishedPR, error) {
+	routeByRepo := publishlib.RoutesByRepository(r)
 	var opened []PublishedPR
-	for i := range r.Outcomes {
-		o := r.Outcomes[i]
+	for _, o := range r.Outcomes {
 		if !o.HasDelta() {
 			continue
 		}
-		route := r.PublishRoutes[i]
+		route, ok := routeByRepo[o.RepositoryID]
+		if !ok {
+			return opened, fmt.Errorf("publishexecution: no publish route for repository %s", o.RepositoryID)
+		}
 		num, url, err := u.openOrUpdatePR(ctx, route, o, r.Attempt, ticketTitle, r.FinalMessage)
 		if err != nil {
 			return opened, fmt.Errorf("open PR for %s: %w", route.RepoKey, err)
 		}
-		// PR number is stamped onto the tkt_events EXECUTED payload via
-		// apply (in the new flow); no separate per-workspace row to update.
 		opened = append(opened, PublishedPR{
 			RepoKey:   route.RepoKey,
 			Number:    num,
@@ -192,8 +119,6 @@ func (u *UseCase) openPRs(ctx context.Context, r processexecution.Result, ticket
 	return opened, nil
 }
 
-// openOrUpdatePR opens a draft PR or updates the existing one keyed off
-// the outcome's PRNumber.
 func (u *UseCase) openOrUpdatePR(
 	ctx context.Context,
 	route processexecution.WorkspacePublishRoute,
@@ -204,7 +129,7 @@ func (u *UseCase) openOrUpdatePR(
 	if route.RepoKey == "" || route.InstallationID == "" {
 		return 0, "", errors.New("publishexecution: route missing RepoKey or InstallationID")
 	}
-	owner, name, err := splitFullName(route.RepoKey)
+	owner, name, err := execreponame.SplitFullName(route.RepoKey)
 	if err != nil {
 		return 0, "", err
 	}
@@ -214,7 +139,7 @@ func (u *UseCase) openOrUpdatePR(
 		return 0, "", fmt.Errorf("resolve vcs provider: %w", err)
 	}
 
-	body := FormatPR(att, o, ticketTitle, finalMessage)
+	body := publishlib.FormatPR(att, o, ticketTitle, finalMessage)
 	title := fmt.Sprintf("[naoki] %s", strings.TrimSpace(ticketTitle))
 
 	if o.PRNumber != nil && *o.PRNumber > 0 {
@@ -239,8 +164,6 @@ func (u *UseCase) openOrUpdatePR(
 	return pr.Number, pr.HTMLURL, nil
 }
 
-// postTrackerComment posts a SYSTEM-thread comment. Idempotent on the
-// attempt-ID marker.
 func (u *UseCase) postTrackerComment(ctx context.Context, att ticketexecution.Attempt, finalMessage string, prs []PublishedPR) (string, error) {
 	thread, err := u.findOrCreateSystemThread(ctx, att.TicketID)
 	if err != nil {
@@ -251,15 +174,15 @@ func (u *UseCase) postTrackerComment(ctx context.Context, att ticketexecution.At
 		return "", fmt.Errorf("list messages: %w", err)
 	}
 	for _, m := range existing {
-		if HasMarkerForAttempt(m.Message, att.ID) {
+		if publishlib.HasMarkerForAttempt(m.Message, att.ID) {
 			return "", nil
 		}
 	}
-	refs := make([]PRRef, len(prs))
+	refs := make([]publishlib.PRRef, len(prs))
 	for i, p := range prs {
-		refs[i] = PRRef{RepoKey: p.RepoKey, Number: p.Number, URL: p.URL}
+		refs[i] = publishlib.PRRef{RepoKey: p.RepoKey, Number: p.Number, URL: p.URL}
 	}
-	body := FormatTrackerComment(att, finalMessage, refs)
+	body := publishlib.FormatTrackerComment(att, finalMessage, refs)
 	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
 		ThreadID:  thread.ID,
 		AccountID: nil,
@@ -272,7 +195,6 @@ func (u *UseCase) postTrackerComment(ctx context.Context, att ticketexecution.At
 	return id, nil
 }
 
-// findOrCreateSystemThread mirrors the evaluation/publish helper.
 func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string) (ticket.Thread, error) {
 	threads, _, err := u.tickets.ListThreads(ctx, ticketID, 0, 100)
 	if err != nil {
@@ -292,10 +214,6 @@ func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string)
 	return newThread, nil
 }
 
-// enqueueCodeReviews creates one CODE_REVIEW job per opened PR. The payload
-// embeds all VCS routing so the review worker can fetch the diff without
-// any additional DB lookups. Idempotency key: attempt:<id>:code_review:pr:<n>
-// — unique per (attempt, PR) so fan-out across N repos is safe.
 func (u *UseCase) enqueueCodeReviews(
 	ctx context.Context,
 	att ticketexecution.Attempt,
@@ -305,23 +223,22 @@ func (u *UseCase) enqueueCodeReviews(
 	if u.queue == nil || len(opened) == 0 {
 		return nil, nil
 	}
-	// Build a route index keyed by OutcomeID for O(1) lookup.
-	routeByOutcome := make(map[string]processexecution.WorkspacePublishRoute, len(r.Outcomes))
-	for i, o := range r.Outcomes {
-		if i < len(r.PublishRoutes) {
-			routeByOutcome[o.ID] = r.PublishRoutes[i]
-		}
-	}
+	routeByRepoID := publishlib.RoutesByRepository(r)
+	routeByRepoKey := publishlib.RoutesByRepoKey(r)
 
 	var ids []string
 	for _, pr := range opened {
-		route, ok := routeByOutcome[pr.OutcomeID]
+		route, ok := routeByRepoKey[pr.RepoKey]
 		if !ok {
-			// Fallback: use PR's own RepoKey if route lookup fails.
-			route = processexecution.WorkspacePublishRoute{
-				RepoKey:        pr.RepoKey,
-				InstallationID: "",
+			for _, o := range r.Outcomes {
+				if o.ID == pr.OutcomeID {
+					route, ok = routeByRepoID[o.RepositoryID]
+					break
+				}
 			}
+		}
+		if !ok || route.InstallationID == "" {
+			return ids, fmt.Errorf("missing VCS route for PR %d (repo %s)", pr.Number, pr.RepoKey)
 		}
 		payloadBytes, err := json.Marshal(processcodereview.Payload{
 			InstallationID: route.InstallationID,
@@ -345,16 +262,4 @@ func (u *UseCase) enqueueCodeReviews(
 		ids = append(ids, stored.ID)
 	}
 	return ids, nil
-}
-
-func splitFullName(full string) (owner, name string, err error) {
-	for i := 0; i < len(full); i++ {
-		if full[i] == '/' {
-			if i == 0 || i == len(full)-1 {
-				return "", "", fmt.Errorf("invalid full name %q (want owner/name)", full)
-			}
-			return full[:i], full[i+1:], nil
-		}
-	}
-	return "", "", fmt.Errorf("invalid full name %q (want owner/name)", full)
 }

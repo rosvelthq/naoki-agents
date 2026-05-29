@@ -1,4 +1,4 @@
-package internal
+package library
 
 import (
 	"strings"
@@ -8,9 +8,17 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// TestExecutionPrompt_ContainsProactiveTools verifies that the system prompt
-// includes descriptions for all three proactive communication tools. Without
-// these descriptions the model cannot discover and use the tools.
+func TestExecutionPrompt_IncludesEvaluationSummary(t *testing.T) {
+	tk := &ticket.Ticket{ID: "t-1", Name: "Fix bug", Description: "details"}
+	conv := BuildExecutionConversation(tk, "Step 1: add tests\nStep 2: ship", nil)
+	if !strings.Contains(conv[0].Content, "Implementation plan (from evaluation)") {
+		t.Fatal("missing evaluation section")
+	}
+	if !strings.Contains(conv[0].Content, "Step 1: add tests") {
+		t.Fatal("missing summary text")
+	}
+}
+
 func TestExecutionPrompt_ContainsProactiveTools(t *testing.T) {
 	tk := &ticket.Ticket{
 		ID:          "t-1",
@@ -32,7 +40,6 @@ func TestExecutionPrompt_ContainsProactiveTools(t *testing.T) {
 	}
 }
 
-// TestReportProblemTool_SeverityGuidance verifies severity values live on the tool schema.
 func TestReportProblemTool_SeverityGuidance(t *testing.T) {
 	desc := (&reportproblem.Tool{}).Schema().Description
 	for _, sev := range []string{"low", "medium", "high", "critical"} {
@@ -42,8 +49,6 @@ func TestReportProblemTool_SeverityGuidance(t *testing.T) {
 	}
 }
 
-// TestExecutionPrompt_InvestigationTicket_ContainsTools verifies that
-// investigation tickets also carry the proactive tool descriptions.
 func TestExecutionPrompt_InvestigationTicket_ContainsTools(t *testing.T) {
 	tk := &ticket.Ticket{
 		ID:      "t-2",

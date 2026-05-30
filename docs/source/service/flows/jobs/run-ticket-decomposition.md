@@ -13,7 +13,13 @@ Splits a COMPLEX parent ticket into child tickets via one LLM call, persists dec
 | TICKETS_EVALUATION apply (COMPLEX verdict) | `tickets/evaluation/apply.applyOne` → `JobQueue.Enqueue` |
 | `scripts/service/jobsgen` | Tickets with COMPLEX evaluation and no in-flight decomposition |
 
-**Payload** (`processdecomposition.DecodePayload`): `ticket_id`, `evaluation_ref` (links to parent evaluation event).
+**Payload** (`decomposition/library/payload`):
+
+```json
+{"ticket_id":"<uuid>","evaluation_ref":"<tkt_events.id>"}
+```
+
+The worker decodes via the tree library — it does **not** import `decomposition/process` for payload.
 
 Lock key: typically per-project serialization (set at enqueue time in apply).
 
@@ -30,18 +36,13 @@ Same contract as [run-ticket-evaluation.md](./run-ticket-evaluation.md#pool-clai
 
 Adapter: `adapters/workers/decomposition.Handler` — **process → apply** only.
 
-### 1. Process — `tickets/decomposition/process.UseCase.Execute`
+### 1. Process — `tickets/decomposition/process`
 
-- Loads parent ticket and evaluation context.
-- Single LLM call (`NAOKI_DECOMPOSITION_MODEL`, falls back to `NAOKI_EVAL_MODEL`) produces structured child specs.
-- Returns `Result` with `ParentID`, `Children`, optional depth-exceeded marker.
+Scaffold: `process_ticketsdecomposition_*.go` + `process/library/` (parser, prompts).
 
-### 2. Apply — `tickets/decomposition/apply.UseCase.Execute`
+### 2. Apply — `tickets/decomposition/apply`
 
-- Enforces `MaxDecompositionDepth` (2); may return `DepthExceeded` without creating children.
-- Transactional writes: child `tickets` rows, parent/child relations, `ticket_decompositions` attempt, `tkt_events` (`KindDecomposed`).
-- For each child: enqueues `TICKETS_EVALUATION` with minimal payload (`tickets: [childId]`).
-- Uses `TicketRepository` transactional helpers, `VCSRepositoryLinkRepository`, `TicketEventRepository`, `JobQueue`.
+Scaffold: `apply_ticketsdecomposition_*.go`.
 
 No publish use case (no tracker comment on split in v1).
 
@@ -50,7 +51,7 @@ No publish use case (no tracker comment on split in v1).
 `bootstrap.go` inside the same `JobsEnabled` + evaluation prereqs block as TICKETS_EVALUATION:
 
 - `processdecomposition.NewUseCase(llm, tickets, Config{Model: decompModel})`
-- `applydecomposition.NewUseCase(tickets, trackers, repoLinks, tktEvents, jobQueue, ...)`
+- `applydecomposition.NewUseCase(tickets, trackers, tktEvents, jobQueue, ...)`
 - `pool.Register(decompositionworker.New(decompProcUC, decompApplyUC), cfg.DecompositionWorkers)` (`NAOKI_DECOMPOSITION_WORKERS`, default 1).
 
 Disabled when evaluation worker is disabled (shared gate).
@@ -68,7 +69,9 @@ Disabled when evaluation worker is disabled (shared gate).
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/decomposition/handler.go` |
+| Payload decode | `source/service/core/application/usecases/tickets/decomposition/library/payload/` |
+| Job log status | `source/service/core/application/usecases/tickets/decomposition/library/joboutcome/` |
 | Process / Apply | `source/service/core/application/usecases/tickets/decomposition/{process,apply}/` |
-| Evaluation apply (enqueue) | `source/service/core/application/usecases/tickets/evaluation/apply/use_case.go` |
+| Evaluation apply (enqueue parent) | `source/service/core/application/usecases/tickets/evaluation/apply/` |
 | Pool / queue | `source/service/adapters/workers/pool.go`, `adapters/jobqueue/postgresql/` |
 | Bootstrap | `bootstrap.go` (~1039–1060) |

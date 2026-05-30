@@ -252,7 +252,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			}
 			decompProcUC := processdecomposition.NewUseCase(llm, d.Services.Broadcast, r.Ticket, processdecomposition.Config{Model: decompModel})
 			decompApplyUC := applydecomposition.NewUseCase(
-				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.TicketEvent, jobQueue, d.Services.Broadcast,
+				r.Ticket, r.TicketTracker, r.TicketEvent, jobQueue, d.Services.Broadcast,
 				d.Services.TicketMove, applydecomposition.Config{},
 			)
 			pool.Register(

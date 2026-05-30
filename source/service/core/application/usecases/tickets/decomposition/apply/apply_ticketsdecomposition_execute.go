@@ -6,69 +6,14 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/interfaces"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
 	"naokiagents/service/core/domain/ticketevent"
-	"naokiagents/service/core/ports/output"
 )
-
-// MaxDecompositionDepth caps how many ancestor decompositions a ticket
-// may have. With cap=2 the chain root → children → grandchildren is
-// allowed, but a decomposition whose parent is itself a grandchild is
-// refused — past two levels suggests the agent is not converging on a
-// concrete plan. Open question 1 (.context/plan/IP-184/22-flow-workers/13).
-const MaxDecompositionDepth = 2
-
-// DepthExceededNote is the value written to ticket_decompositions.reasoning
-// (and surfaced on Response.DepthExceeded) when a decomposition is
-// refused for crossing MaxDecompositionDepth.
-const DepthExceededNote = "decomposition_depth_exceeded"
-
-// Config tunes the use case. Reserved for future knobs (e.g.
-// per-tracker depth overrides); zero value is the production default.
-type Config struct{}
-
-// UseCase orchestrates the writes described in the package doc.
-type UseCase struct {
-	tickets   output.TicketRepository
-	trackers  output.TicketTrackerRepository
-	links     output.VCSRepositoryLinkRepository
-	events    output.TicketEventRepository
-	queue      output.JobQueue
-	broadcast  interfaces.BroadcastService
-	ticketMove      ticketmove.TicketMoveService
-	cfg        Config
-}
-
-var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
-
-func NewUseCase(
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	links output.VCSRepositoryLinkRepository,
-	events output.TicketEventRepository,
-	queue output.JobQueue,
-	broadcast interfaces.BroadcastService,
-	ticketMove      ticketmove.TicketMoveService,
-	cfg Config,
-) *UseCase {
-	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		links:      links,
-		events:     events,
-		queue:      queue,
-		broadcast:  broadcast,
-		ticketMove:      ticketMove,
-		cfg:        cfg,
-	}
-}
 
 // appendDecomposition writes a DECOMPOSED row to tkt_events with the
 // ticketdecomposition.Attempt as JSON payload, returning the new event id.

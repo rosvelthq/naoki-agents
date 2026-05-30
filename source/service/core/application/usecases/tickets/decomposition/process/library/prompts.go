@@ -1,4 +1,4 @@
-package process
+package library
 
 import (
 	"fmt"
@@ -7,9 +7,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// systemPrompt frames the decomposition task. Held as a constant so it
-// shows up verbatim in code review and is exercised by the parser tests.
-const systemPrompt = `You are Naoki, an agent that splits a complex ticket into smaller, independently shippable child tickets.
+const SystemPrompt = `You are Naoki, an agent that splits a complex ticket into smaller, independently shippable child tickets.
 Given the parent ticket and the prior evaluation summary that classified it COMPLEX, decide:
 1. How many child tickets are needed (between 2 and 10).
 2. A clear, action-oriented title for each child (≤ 200 characters, no duplicates).
@@ -17,9 +15,7 @@ Given the parent ticket and the prior evaluation summary that classified it COMP
 4. Optional labels for each child (≤ 8).
 Respond with ONLY the JSON object described in the user message — no prose before or after.`
 
-// buildUserPrompt assembles the human-side message: parent ticket,
-// originating evaluation, then the JSON shape we want back.
-func buildUserPrompt(parent *ticket.Ticket, eval *ticket.Evaluation) string {
+func BuildUserPrompt(parent *ticket.Ticket, eval *ticket.Evaluation) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "## Parent ticket\n\nID: %s\nName: %s\n\nDescription:\n%s\n\n",

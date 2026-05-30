@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	proclib "naokiagents/service/core/application/usecases/tickets/decomposition/process/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -186,7 +187,7 @@ func TestExecute_TooFewChildren(t *testing.T) {
 func TestExecute_TooManyChildren(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString(`{"summary":"s","reasoning":"r","children":[`)
-	for i := 0; i < process.MaxChildren+1; i++ {
+	for i := 0; i < proclib.MaxChildren+1; i++ {
 		if i > 0 {
 			sb.WriteString(",")
 		}
@@ -245,32 +246,6 @@ func TestExecute_MissingFields(t *testing.T) {
 	}
 	for i, c := range cases {
 		if _, err := uc.Execute(context.Background(), c); err == nil {
-			t.Errorf("case %d: expected error", i)
-		}
-	}
-}
-
-// --- payload tests ---
-
-func TestDecodePayload_OK(t *testing.T) {
-	p, err := process.DecodePayload([]byte(`{"ticket_id":"t","evaluation_ref":"e"}`))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if p.TicketID != "t" || p.EvaluationRef != "e" {
-		t.Errorf("got %+v", p)
-	}
-}
-
-func TestDecodePayload_Errors(t *testing.T) {
-	cases := []string{
-		`not json`,
-		`{}`,
-		`{"ticket_id":"t"}`,
-		`{"evaluation_ref":"e"}`,
-	}
-	for i, raw := range cases {
-		if _, err := process.DecodePayload([]byte(raw)); err == nil {
 			t.Errorf("case %d: expected error", i)
 		}
 	}

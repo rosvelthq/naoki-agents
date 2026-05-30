@@ -12,12 +12,10 @@ import (
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
-	"naokiagents/service/core/domain/vcs"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 )
 
@@ -160,46 +158,6 @@ func (*fakeTrackers) ListByProject(context.Context, string, int, int) ([]tickett
 }
 func (*fakeTrackers) Delete(context.Context, string) error { panic("unused") }
 
-type fakeProjects struct {
-	projects []project.Summary
-}
-
-func (f *fakeProjects) List(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
-	return f.projects, len(f.projects), nil
-}
-func (*fakeProjects) Create(context.Context, project.Project) (string, error) { panic("unused") }
-func (*fakeProjects) GetByID(context.Context, string, string) (*project.Project, error) {
-	panic("unused")
-}
-func (*fakeProjects) Delete(context.Context, string, string) error { panic("unused") }
-func (*fakeProjects) UpsertDirectives(context.Context, []project.Directive) error {
-	panic("unused")
-}
-func (*fakeProjects) ListDirectives(context.Context, string, *project.DirectiveKind, int, int) ([]project.Directive, int, error) {
-	panic("unused")
-}
-func (*fakeProjects) RemoveDirective(context.Context, string, string) error { panic("unused") }
-
-type fakeLinks struct{}
-
-func (*fakeLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
-func (*fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
-	panic("unused")
-}
-func (*fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
-	panic("unused")
-}
-func (*fakeLinks) GetByID(context.Context, string) (*vcs.RepositoryLink, error) {
-	return nil, nil
-}
-func (*fakeLinks) Remove(context.Context, string) error { panic("unused") }
-func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) (bool, error) {
-	panic("unused")
-}
-func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
-	panic("unused")
-}
-
 // --- fake decompositions repo + queue ---
 
 type fakeDecompositions struct {
@@ -277,10 +235,9 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	}
 	ft := &fakeTickets{parent: parent}
 	tr := &fakeTrackers{tracker: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "proj-1", OrganizationID: "org-1"}}
-	lk := &fakeLinks{}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, lk, fd, fq, broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, tr, fd, fq, broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fd, fq, uc
 }
 

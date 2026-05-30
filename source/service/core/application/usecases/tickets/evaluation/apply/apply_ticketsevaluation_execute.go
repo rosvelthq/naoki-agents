@@ -1,16 +1,3 @@
-// Package apply persists the structured outcome of an
-// EVALUATION job onto the ticket aggregate and enqueues the next step
-// in the flow described by flows.en.md §Ticket Evaluation Flow §3.
-//
-// It is the seam between "the agent decided X" and "the system reflects
-// X". It writes:
-//
-//   - tickets.complexity / tickets.confidence (so the UI shows the latest
-//     scoring on the ticket itself);
-//   - tickets.status when the verdict requires Blocked;
-//   - one append-only row in `tkt_events` (Kind=EVALUATION);
-//   - one follow-up job in the queue when applicable
-//     (DECOMPOSITION for COMPLEX, EXECUTION for MEDIUM_OR_LOWER).
 package apply
 
 import (
@@ -19,87 +6,23 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/interfaces"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	"naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/jobenqueue"
+	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
-	"naokiagents/service/core/ports/output"
 )
-
-// Config tunes the use case. Zero values pick reasonable defaults.
-type Config struct {
-	// AmbiguityThreshold is the confidence floor below which the
-	// derived verdict is AMBIGUOUS regardless of complexity. Zero
-	// selects [ticket.DefaultAmbiguityThreshold].
-	AmbiguityThreshold int
-}
-
-// UseCase orchestrates the four writes described in the package doc.
-type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	events     output.TicketEventRepository
-	queue      output.JobQueue
-	broadcast interfaces.BroadcastService
-	ticketMove     ticketmove.TicketMoveService
-	cfg       Config
-}
-
-var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
-
-func NewUseCase(
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	events output.TicketEventRepository,
-	queue output.JobQueue,
-	broadcast interfaces.BroadcastService,
-	ticketMove ticketmove.TicketMoveService,
-	cfg Config,
-) *UseCase {
-	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		events:     events,
-		queue:      queue,
-		broadcast:  broadcast,
-		ticketMove:      ticketMove,
-		cfg:        cfg,
-	}
-}
-
-// Command forwards the worker's Result — re-running the LLM call
-// here would be wasteful.
-type Command struct {
-	interfaces.UseCaseBaseCommand
-	JobID  string
-	Result processevaluation.Result
-}
-
-type Response struct {
-	interfaces.UseCaseBaseResult
-
-	// EvaluationIDs is one entry per ticket processed (same order as
-	// Result.Tickets). Each is a tkt_events row id.
-	EvaluationIDs []string
-
-	// EnqueuedJobIDs lists the follow-up jobs created (DECOMPOSITION /
-	// EXECUTION). May be shorter than EvaluationIDs when verdicts include
-	// AMBIGUOUS (no enqueue).
-	EnqueuedJobIDs []string
-}
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
-	if len(cmd.Result.Tickets) == 0 {
+	if len(cmd.Response.Tickets) == 0 {
 		return resp, fmt.Errorf("applyevaluation: result has no ticket evaluations")
 	}
 
-	ticketIDs := make([]string, len(cmd.Result.Tickets))
-	for i, e := range cmd.Result.Tickets {
+	ticketIDs := make([]string, len(cmd.Response.Tickets))
+	for i, e := range cmd.Response.Tickets {
 		ticketIDs[i] = e.TicketID
 	}
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
@@ -107,7 +30,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Action: broadcastutil.ActionApplyingResults,
 	})
 
-	for _, e := range cmd.Result.Tickets {
+	for _, e := range cmd.Response.Tickets {
 		evalID, nextJobID, err := u.applyOne(ctx, cmd.JobID, e)
 		if err != nil {
 			return resp, err
@@ -238,10 +161,19 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 // evaluation's payload.
 func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, evaluationID string) (string, error) {
 	ref := evaluationID
-	payloadBytes, err := json.Marshal(evalpayload.Payload{
-		Tickets:    []string{ticketID},
-		SummaryRef: &ref,
-	})
+	var (
+		payloadBytes []byte
+		err          error
+	)
+	switch kind {
+	case job.KindExecution:
+		payloadBytes, err = jobenqueue.Execution{TicketID: ticketID, EvaluationRef: &ref}.PayloadBytes()
+	default:
+		payloadBytes, err = json.Marshal(evalpayload.Payload{
+			Tickets:    []string{ticketID},
+			SummaryRef: &ref,
+		})
+	}
 	if err != nil {
 		return "", fmt.Errorf("marshal %s payload: %w", kind, err)
 	}

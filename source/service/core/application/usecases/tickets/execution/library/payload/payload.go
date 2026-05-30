@@ -1,5 +1,5 @@
 // Package payload is the JSON shape for TICKETS_EXECUTION job payloads.
-// Shared by the worker adapter and enqueue paths (mirrors evaluation/evalpayload).
+// Shared by the worker adapter and enqueue paths (mirrors evaluation/library/payload).
 package payload
 
 import (
@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/evalpayload"
+	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 )
 
 // Payload is written into job.Job.Payload for execution jobs.

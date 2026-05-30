@@ -1,12 +1,19 @@
-package publish
+package library
 
 import (
 	"fmt"
 	"sort"
 	"strings"
 
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	evalprocess "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
 )
+
+// FormatInput is the pure data needed to render an evaluation system-thread post.
+type FormatInput struct {
+	JobID    string
+	Tickets  []evalprocess.TicketEvaluation
+	RepoKeys []string
+}
 
 // MarkerPrefix is the HTML comment leading every plan-04 evaluation post.
 // It carries the job ID so de-duplication can be done with a substring
@@ -34,22 +41,17 @@ func HasMarkerForJob(body, jobID string) bool {
 // to GitHub later.
 const maxSummaryChars = 6000
 
-// Format turns an evaluation Result into the canonical post markdown.
-//
-// The output reflects the structured ticket-level outputs of plan-04:
-// complexity, confidence, summary. The list of inspected repos is shown
-// as supporting context — repos are not first-class in the evaluation
-// vocabulary anymore.
-func Format(ticketTitle string, r processevaluation.Result) string {
+// Format turns evaluation output into the canonical post markdown.
+func Format(ticketTitle string, in FormatInput) string {
 	var b strings.Builder
-	b.WriteString(Marker(r.JobID))
+	b.WriteString(Marker(in.JobID))
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "### Naoki Evaluation — %s\n\n", strings.TrimSpace(ticketTitle))
 
-	if len(r.Tickets) == 0 {
+	if len(in.Tickets) == 0 {
 		b.WriteString("_No ticket evaluation was produced._\n\n")
 	}
-	for _, t := range r.Tickets {
+	for _, t := range in.Tickets {
 		fmt.Fprintf(&b, "**Complexity:** %s &nbsp;&nbsp; **Confidence:** %d/100\n\n",
 			t.Complexity, t.Confidence)
 		b.WriteString("**Summary**\n\n")
@@ -62,9 +64,9 @@ func Format(ticketTitle string, r processevaluation.Result) string {
 		}
 	}
 
-	if len(r.RepoKeys) > 0 {
+	if len(in.RepoKeys) > 0 {
 		b.WriteString("**Repositories inspected**\n\n")
-		keys := append([]string(nil), r.RepoKeys...)
+		keys := append([]string(nil), in.RepoKeys...)
 		sort.Strings(keys)
 		for _, k := range keys {
 			fmt.Fprintf(&b, "- %s\n", k)
@@ -72,7 +74,7 @@ func Format(ticketTitle string, r processevaluation.Result) string {
 		b.WriteByte('\n')
 	}
 
-	fmt.Fprintf(&b, "_Posted by naoki[bot] • job %s_\n", r.JobID)
+	fmt.Fprintf(&b, "_Posted by naoki[bot] • job %s_\n", in.JobID)
 	return b.String()
 }
 

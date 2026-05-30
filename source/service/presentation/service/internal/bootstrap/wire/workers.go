@@ -228,7 +228,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, llm,
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-				d.Services.TicketMove,
+				d.Services.TicketMove, nil,
 				processevaluation.Config{EvalImage: cfg.Jobs.Eval.Image, EvalModel: cfg.Jobs.Eval.Model},
 			)
 			publishUC := publishevaluation.NewUseCase(r.Ticket, d.Services.Broadcast)

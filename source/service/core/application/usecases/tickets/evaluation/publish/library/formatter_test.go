@@ -1,10 +1,10 @@
-package publish
+package library
 
 import (
 	"strings"
 	"testing"
 
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	evalprocess "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -32,15 +32,15 @@ func TestHasMarkerForJob(t *testing.T) {
 }
 
 func TestFormat_Golden(t *testing.T) {
-	r := processevaluation.Result{
+	in := FormatInput{
 		JobID:    "job-1",
 		RepoKeys: []string{"octocat/hello"},
-		Tickets: []processevaluation.TicketEvaluation{{
+		Tickets: []evalprocess.TicketEvaluation{{
 			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 85,
 			Summary: "1. Add CRUD endpoints\n2. Wire up the UI",
 		}},
 	}
-	got := Format("Make the thing", r)
+	got := Format("Make the thing", in)
 
 	wantSubstrings := []string{
 		Marker("job-1"),
@@ -63,14 +63,14 @@ func TestFormat_Golden(t *testing.T) {
 }
 
 func TestFormat_RepoKeysSorted(t *testing.T) {
-	r := processevaluation.Result{
+	in := FormatInput{
 		JobID:    "job-2",
 		RepoKeys: []string{"zz/last", "aa/first"},
-		Tickets: []processevaluation.TicketEvaluation{{
+		Tickets: []evalprocess.TicketEvaluation{{
 			TicketID: "tk-1", Complexity: ticket.ComplexitySimple, Confidence: 90, Summary: "x",
 		}},
 	}
-	got := Format("T", r)
+	got := Format("T", in)
 	if strings.Index(got, "aa/first") > strings.Index(got, "zz/last") {
 		t.Errorf("repos must be sorted; got: %s", got)
 	}
@@ -78,13 +78,13 @@ func TestFormat_RepoKeysSorted(t *testing.T) {
 
 func TestFormat_TruncatesOversizedSummary(t *testing.T) {
 	huge := strings.Repeat("a", maxSummaryChars+200)
-	r := processevaluation.Result{
+	in := FormatInput{
 		JobID: "job-4",
-		Tickets: []processevaluation.TicketEvaluation{{
+		Tickets: []evalprocess.TicketEvaluation{{
 			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 80, Summary: huge,
 		}},
 	}
-	got := Format("T", r)
+	got := Format("T", in)
 	if !strings.Contains(got, "…") {
 		t.Error("expected truncation ellipsis")
 	}
@@ -94,8 +94,8 @@ func TestFormat_TruncatesOversizedSummary(t *testing.T) {
 }
 
 func TestFormat_NoTicketsNotes(t *testing.T) {
-	r := processevaluation.Result{JobID: "job-5"}
-	got := Format("T", r)
+	in := FormatInput{JobID: "job-5"}
+	got := Format("T", in)
 	if !strings.Contains(got, "No ticket evaluation") {
 		t.Errorf("empty-tickets should emit explicit notice; got: %s", got)
 	}

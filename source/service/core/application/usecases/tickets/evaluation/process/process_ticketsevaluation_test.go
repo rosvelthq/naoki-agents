@@ -13,6 +13,7 @@ import (
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	proclib "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
@@ -483,7 +484,7 @@ func newFixture(t *testing.T) fixture {
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, Config{})
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, nil, Config{})
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 
@@ -685,9 +686,9 @@ func TestExecute_LLMReturnsBadJSON_BubbleAsToolError(t *testing.T) {
 
 func TestSystemPromptGolden(t *testing.T) {
 	const want = "You are Naoki, an agent evaluating a code repository."
-	if !strings.HasPrefix(systemPrompt, want) {
+	if !strings.HasPrefix(proclib.SystemPrompt, want) {
 		t.Errorf("system prompt drift; got prefix %q",
-			systemPrompt[:minInt(len(systemPrompt), len(want)+20)])
+			proclib.SystemPrompt[:minInt(len(proclib.SystemPrompt), len(want)+20)])
 	}
 }
 

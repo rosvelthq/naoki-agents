@@ -176,7 +176,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 func cmd(complexity ticket.ComplexityTier, confidence int) Command {
 	return Command{
 		JobID: "job-X",
-		Result: processevaluation.Result{
+		Response: processevaluation.Response{
 			JobID: "job-X",
 			Tickets: []processevaluation.TicketEvaluation{{
 				TicketID: "t-1", Complexity: complexity, Confidence: confidence,
@@ -209,6 +209,19 @@ func TestExecute_MediumOrLower_EnqueuesExecution(t *testing.T) {
 	}
 	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindExecution {
 		t.Fatalf("expected one EXECUTION enqueue, got %+v", fq.enqueues)
+	}
+	var execPayload map[string]any
+	if err := json.Unmarshal(fq.enqueues[0].Payload, &execPayload); err != nil {
+		t.Fatalf("unmarshal execution payload: %v", err)
+	}
+	if execPayload["ticket_id"] != "t-1" {
+		t.Fatalf("ticket_id = %v, want t-1", execPayload["ticket_id"])
+	}
+	if execPayload["evaluation_ref"] != "eval-1" {
+		t.Fatalf("evaluation_ref = %v, want eval-1", execPayload["evaluation_ref"])
+	}
+	if _, ok := execPayload["tickets"]; ok {
+		t.Fatal("execution payload must not use legacy tickets[] shape")
 	}
 	if len(resp.EnqueuedJobIDs) != 1 || resp.EnqueuedJobIDs[0] != "queued-1" {
 		t.Errorf("response missing enqueued id: %+v", resp)
@@ -264,7 +277,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 
 func TestExecute_NoTicketsInResult(t *testing.T) {
 	_, _, _, uc := seed(ticket.StatusToDo)
-	_, err := uc.Execute(context.Background(), Command{JobID: "j", Result: processevaluation.Result{JobID: "j"}})
+	_, err := uc.Execute(context.Background(), Command{JobID: "j", Response: processevaluation.Response{JobID: "j"}})
 	if err == nil {
 		t.Fatal("expected error on empty result")
 	}

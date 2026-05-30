@@ -8,8 +8,9 @@ import (
 	"testing"
 	"time"
 
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	publishlib "naokiagents/service/core/application/usecases/tickets/evaluation/publish/library"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -124,7 +125,7 @@ func seedFixture() (*fakeTickets, Command) {
 	}
 	cmd := Command{
 		JobID: "job-1",
-		Result: processevaluation.Result{
+		Response: processevaluation.Response{
 			JobID:    "job-1",
 			RepoKeys: []string{"octocat/hello"},
 			Tickets: []processevaluation.TicketEvaluation{{
@@ -155,7 +156,7 @@ func TestExecute_CreatesThreadAndMessage(t *testing.T) {
 	if msg.AccountID != nil {
 		t.Errorf("AccountID must be nil for bot posts; got %q", *msg.AccountID)
 	}
-	if !HasMarkerForJob(msg.Message, "job-1") {
+	if !publishlib.HasMarkerForJob(msg.Message, "job-1") {
 		t.Errorf("marker missing from body:\n%s", msg.Message)
 	}
 }
@@ -207,9 +208,9 @@ func TestExecute_MissingTicket(t *testing.T) {
 	}
 }
 
-func TestExecute_NoTicketsInResult(t *testing.T) {
+func TestExecute_NoTicketsInResponse(t *testing.T) {
 	ft, cmd := seedFixture()
-	cmd.Result.Tickets = nil
+	cmd.Response.Tickets = nil
 	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), cmd)
 	if err == nil {

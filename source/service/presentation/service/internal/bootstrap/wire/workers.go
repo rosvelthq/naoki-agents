@@ -27,6 +27,7 @@ import (
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
+	jobreadiness "naokiagents/service/core/application/services/jobreadiness"
 	ticketnotifier "naokiagents/service/core/application/services/notifier/ticket"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
@@ -218,6 +219,8 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		if len(reasons) > 0 {
 			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
 		} else {
+			imageReadiness := jobreadiness.New(r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild)
+
 			evalLoop := agentloophatsu.New(agentloophatsu.Config{
 				Model: cfg.Jobs.Eval.Model,
 			}, logger)
@@ -235,7 +238,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			)
 			pool.Register(
 				broadcastdecorators.WithTicketJobBroadcast(
-					evaluationworker.New(evalUC, applyUC, publishUC, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild).WithLogger(logger),
+					evaluationworker.New(evalUC, applyUC, publishUC, imageReadiness).WithLogger(logger),
 					d.Services.Broadcast,
 				),
 				cfg.Jobs.Eval.Workers,
@@ -274,13 +277,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					Model: execModel, MaxTokens: cfg.Jobs.Execution.MaxTokens, MaxIterations: cfg.Jobs.Execution.MaxIterations,
 				}, logger)
 
-				imgRefHost, imgRefRepo := executionImageRefBase(
+				imgRefHost, imgRefRepo := ociImageRefBase(
 					cfg.Environments.OCI.ImageBuildImpl, cfg.Environments.OCI.Registry, cfg.Environments.OCI.AdvertisedRegistry, cfg.Environments.OCI.RepositoryPrefix,
 				)
 				procExecUC := processexecution.NewUseCase(
 					d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-					r.RepoImageBuild, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
+					r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
 					d.Infra.WebSearch, d.Infra.WebFetch,
+					wsshellsteps.NewUseCase(),
 					d.Services.TicketMove,
 					processexecution.Config{ImageRefHost: imgRefHost, ImageRefRepo: imgRefRepo},
 				).WithLogger(logger)
@@ -292,7 +296,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				)
 				pool.Register(
 					broadcastdecorators.WithTicketJobBroadcast(
-						executionworker.New(procExecUC, applyExecUC, publishExecUC).WithLogger(logger),
+						executionworker.New(procExecUC, applyExecUC, publishExecUC, imageReadiness).WithLogger(logger),
 						d.Services.Broadcast,
 					),
 					cfg.Jobs.Execution.Workers,

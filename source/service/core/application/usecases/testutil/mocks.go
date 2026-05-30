@@ -12,10 +12,22 @@ import (
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/template"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
+
+// TicketEventGetByIDNoop embed in partial TicketEventRepository test fakes.
+type TicketEventGetByIDNoop struct{}
+
+func (TicketEventGetByIDNoop) GetByID(context.Context, string) (*ticketevent.Event, error) {
+	return nil, nil
+}
+
+func (TicketEventGetByIDNoop) FindExecutedByAttemptID(context.Context, string, string) (*ticketevent.Event, error) {
+	return nil, nil
+}
 
 // ErrTest is a sentinel used to simulate repository failures in tests.
 var ErrTest = errors.New("test error")

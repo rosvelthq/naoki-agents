@@ -1,0 +1,52 @@
+// Package publish moves the apply-side state of a completed EXECUTION
+// attempt out into the world: opens pull requests, posts a tracker comment,
+// and enqueues CODE_REVIEW jobs per opened PR.
+//
+// Idempotency: the per-attempt marker `<!-- naoki-execution:<attemptID> -->`
+// is embedded in both the PR body and the tracker comment.
+//
+// TicketMoveService is required when CODE_REVIEW jobs are enqueued (sets
+// agentic=queued on IN_REVIEW). Wire must inject it; nil returns an error
+// from markCodeReviewQueued when CODE_REVIEW jobs are enqueued (sets
+// agentic=queued on IN_REVIEW). GaveUp/Failed paths only post tracker
+// comments and do not require ticketMove.
+//
+// Flow: docs/source/service/flows/jobs/run-ticket-execution.md
+package publish
+
+import (
+	"naokiagents/service/core/application/interfaces"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/ports/output"
+)
+
+type UseCase struct {
+	tickets    output.TicketRepository
+	trackers   output.TicketTrackerRepository
+	vcs        output.VCSProviderRegistry
+	queue      output.JobQueue
+	broadcast  interfaces.BroadcastService
+	ticketMove ticketmove.TicketMoveService
+}
+
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+// NewUseCase wires publish. ticketMove must be non-nil when CODE_REVIEW
+// jobs are enqueued (see package doc).
+func NewUseCase(
+	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
+	vcs output.VCSProviderRegistry,
+	queue output.JobQueue,
+	broadcast interfaces.BroadcastService,
+	ticketMove ticketmove.TicketMoveService,
+) *UseCase {
+	return &UseCase{
+		tickets:    tickets,
+		trackers:   trackers,
+		vcs:        vcs,
+		queue:      queue,
+		broadcast:  broadcast,
+		ticketMove: ticketMove,
+	}
+}

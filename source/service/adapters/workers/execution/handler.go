@@ -1,22 +1,19 @@
-// Package execution is the driving adapter that turns a queued
-// EXECUTION [job.Job] into a run of the execution pipeline:
-// process → apply → publish. Mirrors evaluation/handler exactly, with
-// one extra detail: process is allowed to return a terminal-Failed
-// Result (gate failures, environment errors) and the handler still
-// runs apply on it so the audit row lands.
+// Package execution is the driving adapter for TICKETS_EXECUTION:
+// process → apply → publish.
 //
-// Spec: .context/plan/IP-184/22-flow-workers/12-execution-worker.md
+// Spec: docs/source/service/flows/jobs/run-ticket-execution.md
 package execution
 
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/tracing"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
+	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	publishexecution "naokiagents/service/core/application/usecases/tickets/execution/publish"
 	"naokiagents/service/core/domain/job"
@@ -27,21 +24,24 @@ import (
 
 // Handler runs the EXECUTION pipeline for a single claimed job.
 type Handler struct {
-	process *processexecution.UseCase
-	apply   *applyexecution.UseCase
-	publish *publishexecution.UseCase
-	log     output.Logger
+	process   *processexecution.UseCase
+	apply     *applyexecution.UseCase
+	publish   *publishexecution.UseCase
+	log       output.Logger
+	readiness interfaces.JobReadinessService
 }
 
 func New(
 	process *processexecution.UseCase,
 	apply *applyexecution.UseCase,
 	publish *publishexecution.UseCase,
+	readiness interfaces.JobReadinessService,
 ) *Handler {
 	return &Handler{
-		process: process,
-		apply:   apply,
-		publish: publish,
+		process:   process,
+		apply:     apply,
+		publish:   publish,
+		readiness: readiness,
 	}
 }
 
@@ -62,21 +62,27 @@ func (h *Handler) svcLog() output.Logger {
 
 var _ interfaces.WorkerHandler = (*Handler)(nil)
 
-// Kind reports the queue kind this handler serves.
+// imageBuildSnooze matches pool.go ErrBlocked snooze for NO_REPO_IMAGE races.
+const imageBuildSnooze = 5 * time.Minute
+
 func (Handler) Kind() job.Kind { return job.KindExecution }
 
 func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
-	return interfaces.WorkerReadyResult{Pass: true}, nil
+	payload, err := executionpayload.DecodePayload(j.Payload)
+	if err != nil {
+		return interfaces.WorkerReadyResult{
+			Pass: false, Reason: fmt.Sprintf("decode payload: %v", err), BlockKind: interfaces.WorkerBlockCritical,
+		}, nil
+	}
+	if payload.TicketID == "" {
+		return interfaces.WorkerReadyResult{Pass: false, Reason: "payload has no ticket_id", BlockKind: interfaces.WorkerBlockCritical}, nil
+	}
+	return h.readiness.ForTicketImageBuilds(ctx, payload.TicketID, interfaces.ImageBuildReadyOpts{
+		PendingSnooze: imageBuildSnooze,
+	})
 }
 
-// Handle executes process → apply → publish:
-//
-//   - bad payload     → terminal Failed; a malformed queue row cannot be
-//     fixed by retrying.
-//   - process error   → return (zero, err); pool decides retry vs Failed
-//     via [interfaces.IsWorkerCrashClass].
-//   - apply or publish error → classified by [workers.FromExecutionAttempt]
-//     against the strict P1 matrix (FAILED / UNWORKABLE).
+// Handle executes process → apply → publish.
 func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	ctx = tracing.WithLabels(ctx, "context", "job", "phase", "claim")
 	ctx = tracing.WithFields(ctx,
@@ -87,18 +93,16 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	pipe := tracing.LoggerFromContext(ctx, h.svcLog())
 	pipe.Log(domainlog.NewDebug("execution: job claimed"))
 
-	payload, err := processevaluation.DecodePayload(j.Payload)
-
+	payload, err := executionpayload.DecodePayload(j.Payload)
 	if err != nil {
 		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
-	if len(payload.Tickets) != 1 {
-		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed,
-			Note: fmt.Sprintf("payload: execution requires exactly one ticket, got %d", len(payload.Tickets))}, nil
+	if payload.TicketID == "" {
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: "payload: ticket_id is required"}, nil
 	}
 
 	procCmd := processexecution.Command{
-		JobID: j.ID, TicketID: payload.Tickets[0], EvaluationRef: payload.SummaryRef,
+		JobID: j.ID, TicketID: payload.TicketID, EvaluationRef: payload.EvaluationRef,
 	}
 	result, err := h.process.Execute(ctx, procCmd)
 	if err != nil {
@@ -112,9 +116,12 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 
 	var applyErr, pubErr error
 	if _, applyErr = h.apply.Execute(ctx, applyexecution.Command{JobID: j.ID, Result: result}); applyErr != nil {
+		pipe.Log(domainlog.NewWarn("execution: apply failed", domainlog.Fields("err", applyErr)))
 	}
 	if applyErr == nil {
-		_, pubErr = h.publish.Execute(ctx, publishexecution.Command{JobID: j.ID, Result: result})
+		if _, pubErr = h.publish.Execute(ctx, publishexecution.Command{JobID: j.ID, Result: result}); pubErr != nil {
+			pipe.Log(domainlog.NewWarn("execution: publish failed", domainlog.Fields("err", pubErr)))
+		}
 	}
 
 	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)

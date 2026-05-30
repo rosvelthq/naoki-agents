@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,9 +12,15 @@ import (
 	"time"
 
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/usecases/testutil"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -211,11 +218,72 @@ func (r *fakeRegistry) ForInstallation(_ context.Context, id string) (output.VCS
 	return r.provider, nil
 }
 
+type noopTicketMove struct{}
+
+func (noopTicketMove) Move(context.Context, string, string, ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+	return &ticketmove.MoveResult{}, nil
+}
+
+type recordingTicketMove struct {
+	mu    sync.Mutex
+	moves []ticket.MoveCommand
+}
+
+func (m *recordingTicketMove) Move(_ context.Context, _, _ string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.moves = append(m.moves, move)
+	return &ticketmove.MoveResult{}, nil
+}
+
+type fakeQueue struct {
+	mu       sync.Mutex
+	enqueued []job.Job
+}
+
+func (f *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	j.ID = fmt.Sprintf("cr-job-%d", len(f.enqueued)+1)
+	f.enqueued = append(f.enqueued, j)
+	return j, nil
+}
+
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                   { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error {
+	panic("unused")
+}
+
+func seedWithQueue(ticketMove ticketmove.TicketMoveService) (*fakeTickets, *fakeProvider, *fakeRegistry, *fakeQueue, *UseCase) {
+	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Name: "Add feature"}}
+	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
+	fr := &fakeRegistry{provider: fp}
+	fq := &fakeQueue{}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+		},
+	}
+	uc := NewUseCase(ft, trackers, fr, fq, broadcastutil.NoopBroadcast, ticketMove)
+	return ft, fp, fr, fq, uc
+}
+
 func seed() (*fakeTickets, *fakeProvider, *fakeRegistry, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", Name: "Add feature"}}
 	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
 	fr := &fakeRegistry{provider: fp}
-	uc := NewUseCase(ft, nil, fr, nil, broadcastutil.NoopBroadcast, nil)
+	uc := NewUseCase(ft, nil, fr, nil, broadcastutil.NoopBroadcast, noopTicketMove{})
 	return ft, fp, fr, uc
 }
 
@@ -254,6 +322,7 @@ func makeCmdWithOutcomes(att ticketexecution.Attempt, outcomes []ticketexecution
 	routes := make([]processexecution.WorkspacePublishRoute, len(outcomes))
 	for i := range outcomes {
 		routes[i] = processexecution.WorkspacePublishRoute{
+			RepositoryID:   outcomes[i].RepositoryID,
 			RepoKey:        "acme/repo",
 			BaseBranch:     "main",
 			InstallationID: "inst-1",
@@ -284,7 +353,7 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 	if cr.HeadBranch != "naoki/exec/t-1/1" || cr.BaseBranch != "main" {
 		t.Errorf("PR branches wrong: %+v", cr)
 	}
-	if !strings.Contains(cr.Body, Marker("att-1")) {
+	if !strings.Contains(cr.Body, publishlib.Marker("att-1")) {
 		t.Errorf("PR body missing marker:\n%s", cr.Body)
 	}
 	if !strings.HasPrefix(cr.Title, "[naoki] ") {
@@ -294,7 +363,7 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 		t.Errorf("CreateMessage calls = %d, want 1", ft.createMsgs)
 	}
 	msg := ft.messages["th-new"][0]
-	if !HasMarkerForAttempt(msg.Message, "att-1") {
+	if !publishlib.HasMarkerForAttempt(msg.Message, "att-1") {
 		t.Errorf("tracker comment missing marker:\n%s", msg.Message)
 	}
 	if !strings.Contains(msg.Message, "https://github.com/acme/repo/pull/7") {
@@ -443,7 +512,7 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	reg := &multiRegistry{providers: map[string]output.VCSProvider{
 		"inst-a": provA, "inst-b": provB, "inst-c": provC,
 	}}
-	uc := NewUseCase(ft, nil, reg, nil, broadcastutil.NoopBroadcast, nil)
+	uc := NewUseCase(ft, nil, reg, nil, broadcastutil.NoopBroadcast, noopTicketMove{})
 
 	outA := ticketexecution.WorkspaceOutcome{ID: "ow-a", AttemptID: "att-1", RepositoryID: "repo-a",
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "aaa", HeadSHA: "bbb"}
@@ -457,9 +526,9 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 		Attempt:  att,
 		Outcomes: []ticketexecution.WorkspaceOutcome{outA, outB, outC},
 		PublishRoutes: []processexecution.WorkspacePublishRoute{
-			{RepoKey: "acme/repo-a", BaseBranch: "main", InstallationID: "inst-a"},
-			{RepoKey: "acme/repo-b", BaseBranch: "main", InstallationID: "inst-b"},
-			{RepoKey: "acme/repo-c", BaseBranch: "main", InstallationID: "inst-c"},
+			{RepositoryID: "repo-a", RepoKey: "acme/repo-a", BaseBranch: "main", InstallationID: "inst-a"},
+			{RepositoryID: "repo-b", RepoKey: "acme/repo-b", BaseBranch: "main", InstallationID: "inst-b"},
+			{RepositoryID: "repo-c", RepoKey: "acme/repo-c", BaseBranch: "main", InstallationID: "inst-c"},
 		},
 		FinalMessage: "all good",
 	}}
@@ -506,5 +575,75 @@ func TestExecute_NoDeltaOutcomes_NoPRsOpened(t *testing.T) {
 	}
 	if len(fp.creates) != 0 {
 		t.Errorf("CreatePR called %d times, want 0", len(fp.creates))
+	}
+}
+
+func TestExecute_RequiresTicketMoveWhenCodeReviewEnqueued(t *testing.T) {
+	_, _, _, _, uc := seedWithQueue(nil)
+	_, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
+	if err == nil || !strings.Contains(err.Error(), "TicketMoveService is required") {
+		t.Fatalf("err = %v, want ticketMove required when CODE_REVIEW enqueued", err)
+	}
+}
+
+func TestExecute_GaveUp_AllowsNilTicketMove(t *testing.T) {
+	ft, _, _, _ := seed()
+	uc := NewUseCase(ft, nil, nil, nil, broadcastutil.NoopBroadcast, nil)
+	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusGaveUp)))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(resp.PRs) != 0 {
+		t.Errorf("PRs = %+v, want none", resp.PRs)
+	}
+	if ft.createMsgs != 1 {
+		t.Errorf("CreateMessage calls = %d, want 1", ft.createMsgs)
+	}
+}
+
+func TestExecute_EnqueuesCodeReviewPerPR(t *testing.T) {
+	_, _, _, fq, uc := seedWithQueue(&recordingTicketMove{})
+	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(fq.enqueued) != 1 {
+		t.Fatalf("enqueued jobs = %d, want 1", len(fq.enqueued))
+	}
+	if fq.enqueued[0].Kind != job.KindCodeReview {
+		t.Fatalf("kind = %q, want CODE_REVIEW", fq.enqueued[0].Kind)
+	}
+	if fq.enqueued[0].Idempotency != "attempt:att-1:code_review:pr:7" {
+		t.Fatalf("idempotency = %q", fq.enqueued[0].Idempotency)
+	}
+	var payload processcodereview.Payload
+	if err := json.Unmarshal(fq.enqueued[0].Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.InstallationID != "inst-1" || payload.RepoFullName != "acme/repo" || payload.PRNumber != 7 {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if payload.TicketID != "t-1" || payload.AttemptID != "att-1" {
+		t.Fatalf("ticket context = %+v", payload)
+	}
+	if len(resp.EnqueuedCodeReviewIDs) != 1 || resp.EnqueuedCodeReviewIDs[0] != "cr-job-1" {
+		t.Fatalf("response job ids = %+v", resp.EnqueuedCodeReviewIDs)
+	}
+}
+
+func TestExecute_MarksAgenticQueuedWhenCodeReviewEnqueued(t *testing.T) {
+	move := &recordingTicketMove{}
+	_, _, _, _, uc := seedWithQueue(move)
+	if _, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded))); err != nil {
+		t.Fatal(err)
+	}
+	if len(move.moves) != 1 {
+		t.Fatalf("moves = %d, want 1", len(move.moves))
+	}
+	if move.moves[0].Status != ticket.StatusInReview {
+		t.Fatalf("status = %q, want IN_REVIEW", move.moves[0].Status)
+	}
+	if move.moves[0].Agentic == nil || *move.moves[0].Agentic != ticket.AgenticQueued {
+		t.Fatalf("agentic = %v, want QUEUED", move.moves[0].Agentic)
 	}
 }

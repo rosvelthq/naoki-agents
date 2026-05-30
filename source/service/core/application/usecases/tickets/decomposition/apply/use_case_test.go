@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/usecases/testutil"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
@@ -202,6 +203,7 @@ func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, e
 // --- fake decompositions repo + queue ---
 
 type fakeDecompositions struct {
+	testutil.TicketEventGetByIDNoop
 	rows   []ticketdecomposition.Attempt
 	events []ticketevent.Event
 }

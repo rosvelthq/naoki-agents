@@ -6,20 +6,16 @@ import (
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
-// Result is everything apply (Phase EF) and publish (Phase EG) need to
-// persist the attempt and open PRs. The Attempt row was already
-// inserted in StatusRunning by the process step; apply transitions it
-// to a terminal status using the same ID and writes the per-repo
-// outcomes into the child table.
+// Result is everything apply and publish need to persist the attempt and
+// open PRs. The Attempt is synthesized in process; apply writes it as JSON
+// on tkt_events (Kind=EXECUTED) together with Outcomes.
 type Result struct {
 	interfaces.UseCaseBaseResult
 
-	// JobID echoes the originating job for downstream handlers.
 	JobID string
 
-	// Attempt is the ticket_executions row produced by this run. Loop-
-	// level only (status, counters, cost, timing). Per-repo outputs
-	// (branch, SHAs, diff, PR) live on Outcomes.
+	// Attempt is the in-memory execution run (loop-level counters and status).
+	// Durable storage: tkt_events EXECUTED payload (L-EXEC-02).
 	Attempt ticketexecution.Attempt
 
 	// Outcomes is the per-repo result bundle, one entry per project
@@ -43,16 +39,10 @@ type Result struct {
 	TicketPurpose ticket.Purpose
 }
 
-// WorkspacePublishRoute is the VCS routing for one workspace outcome —
-// what publish needs to open the PR against the right repo. Lives on
-// process.Result rather than on the outcome (a domain entity) because
-// installation identifiers and base branches are runtime concerns.
+// WorkspacePublishRoute is the VCS routing for one workspace outcome.
 type WorkspacePublishRoute struct {
-	// RepoKey is the "owner/name" full name used in PR URLs and logs.
-	RepoKey string
-	// BaseBranch is the repo's default branch — the PR's base.
-	BaseBranch string
-	// InstallationID is the provider-native installation id used to
-	// mint a [output.VCSProvider] for this repo.
+	RepositoryID   string
+	RepoKey        string
+	BaseBranch     string
 	InstallationID string
 }

@@ -1,77 +1,98 @@
 # Job TICKETS_EXECUTION
 
-Runs the agentic implementation loop for a single ticket in a repo image, records an execution attempt, updates ticket state, opens PRs, and enqueues [CODE_REVIEW](./run-code-review.md) jobs from the publish phase. Enqueued from [TICKETS_EVALUATION](./run-ticket-evaluation.md) apply; requires a succeeded [NAOKIFILE_EVALUATION](./run-naokifile-evaluation.md) build.
+Runs the agentic implementation loop for a single ticket in repo image(s), records an execution attempt on `tkt_events`, updates ticket state, opens PRs, and enqueues [CODE_REVIEW](./run-code-review.md) jobs from the publish phase. Enqueued from [TICKETS_EVALUATION](./run-ticket-evaluation.md) apply (MEDIUM_OR_LOWER verdict).
 
 ## Entry
 
-`orc_jobs.kind = 'TICKETS_EXECUTION'`. Pool claim per kind; no `IsHandleable` on this handler.
+`orc_jobs.kind = 'TICKETS_EXECUTION'`. Pool claim per kind.
 
 **Who enqueues**
 
 | Trigger | Source |
 |---------|--------|
 | TICKETS_EVALUATION apply (MEDIUM_OR_LOWER) | `evaluation/apply` |
+| CODE_REVIEW apply (REJECT retry) | `codereview/apply` |
 | `scripts/service/jobsgen` | Backfill |
 
-**Payload**: same shape as evaluation — `processevaluation.Payload` with **exactly one** ticket UUID in `tickets`. Handler rejects `len(tickets) != 1`.
+**Payload** (`execution/library/payload`):
 
-Requires succeeded `repo_image_builds` for linked repos (process may return `StoppedReasonNoRepoImage`).
+```json
+{ "ticket_id": "<uuid>", "evaluation_ref": "<tkt_events.id optional>" }
+```
+
+Legacy jobs may still use the evaluation shape `{ "tickets": ["<uuid>"], "summary_ref": "..." }` — decoded by `execution/library/payload.DecodePayload`.
+
+**IsHandleable:** blocks until every linked repo has a succeeded `repo_image_build` (parity with evaluation). Project with no linked repos → `WorkerBlockCritical` (UNWORKABLE). Pending image → snooze **5 minutes**. Process may still return `StoppedReasonNoRepoImage` for race windows; handler maps that to `ErrBlocked` → same 5-minute snooze.
 
 ## Pool lifecycle
 
 Standard pool (`pool.go`):
 
 - **process** crash-class → `Fail` (retry).
-- **No repo image** — handler returns `workers.ErrBlocked` → legacy path → `Snooze` 5 minutes (no attempt row written in process).
-- **apply / publish** — terminal classification via `workers.FromExecutionAttempt` (FAILED / UNWORKABLE); apply failure must not retry (would duplicate CODE_REVIEW enqueues).
+- **No repo image** — `workers.ErrBlocked` or IsHandleable minor block → snooze **5 minutes**.
+- **apply / publish** — terminal classification via `execution/library/joboutcome` (FAILED / UNWORKABLE / SUCCEEDED).
 
 ## Handle phases
 
 Adapter: `adapters/workers/execution.Handler` — **process → apply → publish**.
 
-### 1. Process — `tickets/execution/process.UseCase.Execute`
+### 1. Process — `tickets/execution/process`
 
-- Resolves tracker, VCS links, installation, latest image digest, NAOKIFILE (resolver + parser), runtime env/secrets (`declaredreqs`).
-- **Hatsu agent loop** (`hatsuloop`) on `LLMAgent` — separate from single-turn `LLMClient` used by evaluation/decomposition.
-- Container work via `EnvironmentsProvider`; image ref from `repo_image_builds` + local registry env when configured.
-- Returns `Result` with `Attempt`, `Outcomes`, PR metadata; may include terminal failure outcomes still passed to apply.
+Single use case package (`command.go`, `response.go`, `use_case.go`, `use_case_test.go`). Orchestrates preflight → begin run → workspaces → agent loop → capture/push.
 
-### 2. Apply — `tickets/execution/apply.UseCase.Execute`
+- Hatsu agent loop on `LLMAgent`; container work via `EnvironmentsProvider`.
+- Evaluation summary loaded from `tkt_events` when `evaluation_ref` is set.
+- Prompt helpers: `process/library/`.
 
-- Persists `ticket_executions` attempt row, updates ticket status from outcomes.
-- Appends execution-related `tkt_events`.
-- Does **not** enqueue CODE_REVIEW (PR numbers known only after publish).
+### 2. Apply — `tickets/execution/apply`
 
-### 3. Publish — `tickets/execution/publish.UseCase.Execute`
+Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 
-- VCS operations to open/update PRs (`VCSProviderRegistry`).
-- `enqueueCodeReviews`: one `CODE_REVIEW` job per opened PR (`JobQueue.Enqueue` with PR-scoped payload).
+- Appends `tkt_events` row (`Kind=EXECUTED`) with attempt + workspace outcomes JSON.
+- Transitions ticket **first** via **TicketMoveService** (required; nil `moveSvc` fails Execute): Succeeded → IN_REVIEW; GaveUp → BLOCKED; Failed/Aborted → TO_DO (including multi-hop from IN_REVIEW when a retry fails after code review).
+- Then appends the EXECUTED row; replay with the same attempt ID reuses the existing row (no duplicate).
+- Does **not** enqueue CODE_REVIEW.
+
+### 3. Publish — `tickets/execution/publish`
+
+Scaffold: `publish_ticketsexecution_*.go` + `library/` (formatters, route indexes).
+
+- Opens PRs per delta outcome (routes matched by `repository_id`).
+- Enqueues one `CODE_REVIEW` job per PR.
+- Sets `agentic=queued` when review jobs are enqueued (**TicketMoveService** required only in that branch; nil `ticketMove` is OK for GaveUp/Failed comment-only publish).
+
+## Investigation tickets
+
+Same job kind (`TICKETS_EXECUTION`) — no separate queue kind. Set `tickets.purpose = INVESTIGATION` on the ticket. The agent prompt forbids commits/deltas; `execution/library/joboutcome` allows SUCCEEDED without PR/diff. Workspaces still require linked repos and succeeded image builds (same as implementation tickets).
 
 ## Bootstrap registration
 
-Inside evaluation jobs block, **only if** `deepseekagent` (LLMAgent) initializes successfully (`NAOKI_DEEPSEEK_API_KEY`):
+`presentation/service/internal/bootstrap/wire/workers.go` (when LLMAgent + jobs enabled):
 
-- `processexecution.NewUseCase(containerRuntime, vcsRegistry, ..., hatsuloop, Config{ImageRefHost, ImageRefRepo})`
+- `processexecution.NewUseCase(...)` — includes `TicketEvent` repo for evaluation summary
 - `applyexecution`, `publishexecution`
-- `pool.Register(executionworker.New(...), cfg.ExecutionWorkers)` (`NAOKI_EXECUTION_WORKERS`)
-
-If LLM agent missing, EXECUTION and CODE_REVIEW workers are not registered.
+- `executionworker.New(..., Ticket, TicketTracker, VCSRepoLink, RepoImageBuild)`
 
 ## Effects
 
 | Target | Change |
 |--------|--------|
-| `ticket_executions` | attempt rows |
-| `tickets` / `tkt_events` | status + audit |
+| `tkt_events` | EXECUTED rows (attempt JSON + workspaces) |
+| `tickets` / agentic | status moves + audit |
 | VCS | branches, PRs |
 | `orc_jobs` | CODE_REVIEW per PR |
+
+**Note:** there is no `ticket_executions` table — attempt data lives in `tkt_events` payload (L-EXEC-02).
 
 ## Code index
 
 | Area | Path |
 |------|------|
-| Handler | `source/service/adapters/workers/execution/handler.go` |
-| Process / Apply / Publish | `source/service/core/application/usecases/tickets/execution/{process,apply,publish}/` |
-| Publish enqueue CR | `execution/publish/use_case.go` (`enqueueCodeReviews`) |
-| Bootstrap | `bootstrap.go` (~1062–1124) |
-| Execution status mapper | `source/service/adapters/workers/jobstatus.go` (`FromExecutionAttempt`) |
+| Handler | `adapters/workers/execution/handler.go` |
+| Payload | `usecases/tickets/execution/library/payload/` |
+| Process | `usecases/tickets/execution/process/` (`process_ticketsexecution_*.go` + `library/`) |
+| Apply | `usecases/tickets/execution/apply/` (`apply_ticketsexecution_*.go` + `library/transitions.go`) |
+| Publish | `usecases/tickets/execution/publish/` (`publish_ticketsexecution_*.go` + `library/`) |
+| Job log matrix | `usecases/tickets/execution/library/joboutcome/` |
+| Worker delegate | `adapters/workers/jobstatus.go` (`FromExecutionAttempt`) |
+| Wire | `presentation/service/internal/bootstrap/wire/workers.go` |

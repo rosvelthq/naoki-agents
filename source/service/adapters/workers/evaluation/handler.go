@@ -20,39 +20,29 @@ import (
 	publishevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/publish"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
-	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
 
 // Handler runs the EVALUATION pipeline for a single claimed job.
 type Handler struct {
-	process     *processevaluation.UseCase
-	apply       *applyevaluation.UseCase
-	publish     *publishevaluation.UseCase
-	log         output.Logger
-	tickets     output.TicketRepository
-	trackers    output.TicketTrackerRepository
-	links       output.VCSRepositoryLinkRepository
-	imageBuilds output.RepoImageBuildRepository
+	process   *processevaluation.UseCase
+	apply     *applyevaluation.UseCase
+	publish   *publishevaluation.UseCase
+	log       output.Logger
+	readiness interfaces.JobReadinessService
 }
 
 func New(
 	process *processevaluation.UseCase,
 	apply *applyevaluation.UseCase,
 	publish *publishevaluation.UseCase,
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	links output.VCSRepositoryLinkRepository,
-	imageBuilds output.RepoImageBuildRepository,
+	readiness interfaces.JobReadinessService,
 ) *Handler {
 	return &Handler{
-		process:     process,
-		apply:       apply,
-		publish:     publish,
-		tickets:     tickets,
-		trackers:    trackers,
-		links:       links,
-		imageBuilds: imageBuilds,
+		process:   process,
+		apply:     apply,
+		publish:   publish,
+		readiness: readiness,
 	}
 }
 
@@ -86,55 +76,12 @@ func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.Worke
 			Pass: false, Reason: fmt.Sprintf("decode payload: %v", err), BlockKind: interfaces.WorkerBlockCritical,
 		}, nil
 	}
-	ticketIDs := payload.Tickets
-	if len(ticketIDs) == 0 {
+	if len(payload.Tickets) == 0 {
 		return interfaces.WorkerReadyResult{Pass: false, Reason: "payload has no tickets", BlockKind: interfaces.WorkerBlockCritical}, nil
 	}
-
-	primary, err := h.tickets.GetByID(ctx, ticketIDs[0])
-	if err != nil {
-		return interfaces.WorkerReadyResult{}, err
-	}
-	if primary == nil {
-		return interfaces.WorkerReadyResult{
-			Pass: false, Reason: fmt.Sprintf("ticket %s not found", ticketIDs[0]), BlockKind: interfaces.WorkerBlockCritical,
-		}, nil
-	}
-
-	tracker, err := h.trackers.GetByID(ctx, primary.TicketTrackerID)
-	if err != nil {
-		return interfaces.WorkerReadyResult{}, err
-	}
-	if tracker == nil {
-		return interfaces.WorkerReadyResult{
-			Pass: false, Reason: fmt.Sprintf("tracker %s not found", primary.TicketTrackerID), BlockKind: interfaces.WorkerBlockCritical,
-		}, nil
-	}
-
-	repoLinks, err := h.links.ListByProjectWithRepo(ctx, tracker.ProjectID)
-	if err != nil {
-		return interfaces.WorkerReadyResult{}, err
-	}
-	if len(repoLinks) == 0 {
-		return interfaces.WorkerReadyResult{Pass: false, Reason: "project has no linked repositories", BlockKind: interfaces.WorkerBlockCritical}, nil
-	}
-
-	for _, row := range repoLinks {
-		build, err := h.imageBuilds.GetLatest(ctx, row.Repository.ID)
-		if err != nil {
-			return interfaces.WorkerReadyResult{}, err
-		}
-		if build == nil || build.Status != repoimagebuild.StatusSucceeded || build.Digest == "" {
-			return interfaces.WorkerReadyResult{
-				Pass:           false,
-				Reason:         fmt.Sprintf("no succeeded image build for repo %s", row.Repository.FullName),
-				BlockKind:      interfaces.WorkerBlockMinor,
-				SnoozeDuration: 30 * time.Second,
-			}, nil
-		}
-	}
-
-	return interfaces.WorkerReadyResult{Pass: true}, nil
+	return h.readiness.ForTicketImageBuilds(ctx, payload.Tickets[0], interfaces.ImageBuildReadyOpts{
+		PendingSnooze: 30 * time.Second,
+	})
 }
 
 // Handle executes process → apply → publish, mapping each failure to a

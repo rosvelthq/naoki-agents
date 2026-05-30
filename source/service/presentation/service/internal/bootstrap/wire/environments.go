@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 
 	dockerruntime "naokiagents/service/adapters/environments/docker"
@@ -16,8 +17,8 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func buildEnvironmentsProvider(mode string) (output.EnvironmentsProvider, error) {
-	switch strings.TrimSpace(strings.ToLower(mode)) {
+func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig) (output.EnvironmentsProvider, error) {
+	switch strings.TrimSpace(strings.ToLower(envCfg.ProviderMode)) {
 	case "":
 		return nil, nil
 	case "docker":
@@ -31,7 +32,7 @@ func buildEnvironmentsProvider(mode string) (output.EnvironmentsProvider, error)
 	case "mock":
 		return environmentmock.NewProvider(), nil
 	default:
-		return nil, fmt.Errorf("unsupported NAOKI_ENVIRONMENTS_PROVIDER %q (want docker, mock, or empty)", mode)
+		return nil, fmt.Errorf("unsupported NAOKI_ENVIRONMENTS_PROVIDER %q (want docker, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 
@@ -96,7 +97,7 @@ func ociRegistryPlainHTTP(host string, forcePlain bool) bool {
 	}
 }
 
-func executionImageRefBase(impl, registry, advertised, prefix string) (string, string) {
+func ociImageRefBase(impl, registry, advertised, prefix string) (string, string) {
 	if !usingLocalRegistry(impl) {
 		return "", ""
 	}

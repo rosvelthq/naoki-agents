@@ -2,12 +2,11 @@ package ticketexecution
 
 import "time"
 
-// Attempt is one row in `ticket_executions`. Loop-level only — per-repo
-// branch / SHAs / diff / PR live on the sibling [WorkspaceOutcome].
+// Attempt is one execution run (loop-level). Per-repo branch/SHAs/diff
+// live on [WorkspaceOutcome].
 //
-// Created in StatusRunning at the start of process so the row exists if
-// the worker crashes; apply (or the reaper) flips it to a terminal
-// Status. Append-only otherwise.
+// Durable persistence today: JSON inside tkt_events (Kind=EXECUTED), not
+// a dedicated Postgres table.
 type Attempt struct {
 	ID             string
 	TicketID       string
@@ -21,14 +20,8 @@ type Attempt struct {
 	CompletedAt    *time.Time
 }
 
-// WorkspaceOutcome is one row in `ticket_execution_workspaces` — what an
-// attempt produced for a single repo: the branch checked out, the SHAs
-// before and after the loop, the captured diff, and (after publish) the
-// PR opened against that repo.
-//
-// HeadSHA is always populated; an unchanged tree is encoded as
-// HeadSHA == BaseSHA. PRNumber is set only after publish opens the PR
-// for this workspace.
+// WorkspaceOutcome is the per-repo result of an attempt (branch, SHAs,
+// diff). Stored alongside Attempt in the tkt_events EXECUTED payload.
 type WorkspaceOutcome struct {
 	ID           string
 	AttemptID    string

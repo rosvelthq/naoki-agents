@@ -106,6 +106,7 @@ func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Me
 // fakeEvaluations records appended tkt_events rows, decoding the
 // payload back into ticket.Evaluation for test convenience.
 type fakeEvaluations struct {
+	testutil.TicketEventGetByIDNoop
 	mu       sync.Mutex
 	rows     []ticket.Evaluation
 	events   []ticketevent.Event

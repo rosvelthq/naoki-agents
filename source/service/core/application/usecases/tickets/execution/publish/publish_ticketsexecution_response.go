@@ -1,0 +1,21 @@
+package publish
+
+import (
+	"naokiagents/service/core/application/interfaces"
+)
+
+type Response struct {
+	interfaces.UseCaseBaseResult
+
+	PRs                   []PublishedPR
+	CommentID             string
+	EnqueuedCodeReviewIDs []string
+}
+
+// PublishedPR records one PR opened (or pre-existing) for an outcome.
+type PublishedPR struct {
+	RepoKey   string
+	Number    int
+	URL       string
+	OutcomeID string
+}

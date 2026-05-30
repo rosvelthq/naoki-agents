@@ -3,12 +3,14 @@ package wire
 import (
 	"testing"
 
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
+
 	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 )
 
 func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
-	rt, err := buildEnvironmentsProvider("")
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +20,7 @@ func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
 }
 
 func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
-	rt, err := buildEnvironmentsProvider("mock")
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "mock"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +30,7 @@ func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
 }
 
 func TestBuildEnvironmentsProvider_Unsupported(t *testing.T) {
-	_, err := buildEnvironmentsProvider("podman")
+	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "podman"})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -67,14 +69,14 @@ func TestOCIRegistryPlainHTTP_Localhost(t *testing.T) {
 }
 
 func TestExecutionImageRefBase_LocalRegistry(t *testing.T) {
-	host, repo := executionImageRefBase("localregistry", "127.0.0.1:5051", "", "acme")
+	host, repo := ociImageRefBase("localregistry", "127.0.0.1:5051", "", "acme")
 	if host != "127.0.0.1:5051" || repo != "acme/naoki-build" {
 		t.Fatalf("host=%q repo=%q", host, repo)
 	}
 }
 
 func TestExecutionImageRefBase_ECSUnset(t *testing.T) {
-	host, repo := executionImageRefBase("", "", "", "")
+	host, repo := ociImageRefBase("", "", "", "")
 	if host != "" || repo != "" {
 		t.Fatalf("host=%q repo=%q", host, repo)
 	}

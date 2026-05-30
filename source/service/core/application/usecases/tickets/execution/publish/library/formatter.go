@@ -1,20 +1,17 @@
-package publish
+package library
 
 import (
 	"fmt"
 	"strings"
 
+	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
-// MarkerPrefix is the HTML comment leading every execution post. Carries
-// the attempt ID (not the job ID) because the attempt row is the durable
-// identity for an EXECUTION run; replays of the same job key off the
-// same attempt.
+// MarkerPrefix is the HTML comment leading every execution post.
 const MarkerPrefix = "<!-- naoki-execution:"
 
-// Marker returns the full marker comment for an attempt. Always the
-// first line of a rendered post so it survives truncation.
+// Marker returns the full marker comment for an attempt.
 func Marker(attemptID string) string {
 	return fmt.Sprintf("%s%s -->", MarkerPrefix, attemptID)
 }
@@ -24,19 +21,14 @@ func HasMarker(body string) bool {
 	return strings.Contains(body, MarkerPrefix)
 }
 
-// HasMarkerForAttempt reports whether body carries the specific
-// attempt's marker.
+// HasMarkerForAttempt reports whether body carries the specific attempt's marker.
 func HasMarkerForAttempt(body, attemptID string) bool {
 	return strings.Contains(body, Marker(attemptID))
 }
 
-// maxMessageChars caps the rendered FinalMessage so an oversize agent
-// answer cannot blow past comment-size limits.
 const maxMessageChars = 60_000
 
-// FormatPR renders the PR body for a Succeeded attempt's workspace
-// outcome. The outcome is currently unused in the body; reserved for
-// per-repo footers in Plan 04.
+// FormatPR renders the PR body for a Succeeded attempt's workspace outcome.
 func FormatPR(att ticketexecution.Attempt, _ ticketexecution.WorkspaceOutcome, ticketTitle, finalMessage string) string {
 	var b strings.Builder
 	b.WriteString(Marker(att.ID))
@@ -54,17 +46,14 @@ func FormatPR(att ticketexecution.Attempt, _ ticketexecution.WorkspaceOutcome, t
 	return b.String()
 }
 
-// PRRef is the minimal shape FormatTrackerComment needs to render a
-// pull-request bullet — repo full name + number + URL.
+// PRRef is the minimal shape FormatTrackerComment needs to render a PR bullet.
 type PRRef struct {
 	RepoKey string
 	Number  int
 	URL     string
 }
 
-// FormatTrackerComment renders the SYSTEM-thread comment body. Used for
-// every attempt, regardless of verdict. Lists every PR opened (one
-// bullet per repo) or notes none.
+// FormatTrackerComment renders the SYSTEM-thread comment body.
 func FormatTrackerComment(att ticketexecution.Attempt, finalMessage string, prs []PRRef) string {
 	var b strings.Builder
 	b.WriteString(Marker(att.ID))
@@ -102,4 +91,26 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// RoutesByRepository indexes publish routes by repository id.
+func RoutesByRepository(r processexecution.Result) map[string]processexecution.WorkspacePublishRoute {
+	out := make(map[string]processexecution.WorkspacePublishRoute, len(r.PublishRoutes))
+	for _, route := range r.PublishRoutes {
+		if route.RepositoryID != "" {
+			out[route.RepositoryID] = route
+		}
+	}
+	return out
+}
+
+// RoutesByRepoKey indexes publish routes by repo full name.
+func RoutesByRepoKey(r processexecution.Result) map[string]processexecution.WorkspacePublishRoute {
+	out := make(map[string]processexecution.WorkspacePublishRoute, len(r.PublishRoutes))
+	for _, route := range r.PublishRoutes {
+		if route.RepoKey != "" {
+			out[route.RepoKey] = route
+		}
+	}
+	return out
 }

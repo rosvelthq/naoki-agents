@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	repoinitpayload "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/library/payload"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -36,17 +37,6 @@ func NewUseCase(
 		hostedVCSProvider:     hostedVCSProvider,
 		hostedVCSInstallation: hostedVCSInstallation,
 	}
-}
-
-// payload is the JSON shape stored on the REPOSITORY_INITIALIZATION job.
-type payload struct {
-	InstallationID string `json:"installation_id"`
-	TemplateID     string `json:"template_id"`
-	RepositoryName string `json:"repository_name"`
-	Description    string `json:"description"`
-	Private        bool   `json:"private"`
-	ProjectID      string `json:"project_id"`
-	UserID         string `json:"user_id"`
 }
 
 // Execute validates the command and enqueues a REPOSITORY_INITIALIZATION job.
@@ -105,7 +95,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
-	payloadBytes, err := json.Marshal(payload{
+	payloadBytes, err := json.Marshal(repoinitpayload.Payload{
 		InstallationID: installationID,
 		TemplateID:     cmd.TemplateID,
 		RepositoryName: repositoryName,

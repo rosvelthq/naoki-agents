@@ -26,6 +26,7 @@ import (
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
+	repoinitprocess "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/process"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
 	jobreadiness "naokiagents/service/core/application/services/jobreadiness"
@@ -155,16 +156,16 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		evalHandler.WithLogger(logger)
 		bootUC := wsbootstrap.NewUseCase(d.Infra.EnvironmentsProvider)
 		shellUC := wsshellsteps.NewUseCase()
-		repoInitH := repoinitworker.New(
+		repoInitProc := repoinitprocess.NewUseCase(
 			r.Template, r.VCSInstallation, vcsReg,
 			s.parser, buildImageUC,
 			bootUC, shellUC,
 			r.VCSRepository, r.VCSRepoLink, s.txMgr,
 			s.enqueueNaokifileEval,
-			repoinitworker.Config{},
+			repoinitprocess.Config{},
 			logger,
 		)
-		pool.Register(repoInitH, 1)
+		pool.Register(repoinitworker.New(repoInitProc), 1)
 		pool.Register(evalHandler, 5)
 	}
 

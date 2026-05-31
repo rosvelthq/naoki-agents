@@ -38,11 +38,11 @@ Worker ID: `{base}-NAOKIFILE_EVALUATION-{n}`. Bootstrap registers **5** goroutin
 
 ## Payload
 
-JSON: `{"repository_id":"<uuid>"}` (`orchestration.Payload`).
+JSON: `{"repository_id":"<uuid>"}` (`naokifileevaluation/library/payload.Payload`; type alias `orchestration.Payload` for enqueue).
 
 ## Handle phases
 
-Driving adapter: `adapters/workers/naokifileevaluation.Handler`.
+Driving adapter: `adapters/workers/naokifileevaluation.Handler` (thin; delegates to `usecases/workspace/naokifileevaluation/process`).
 
 ```mermaid
 flowchart TD
@@ -118,6 +118,8 @@ Unblocks [run-ticket-evaluation.md](./run-ticket-evaluation.md) `IsHandleable` (
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/naokifileevaluation/handler.go` |
+| Process use case | `source/service/core/application/usecases/workspace/naokifileevaluation/process/` |
+| Job payload | `source/service/core/application/usecases/workspace/naokifileevaluation/library/payload/` |
 | Agent use case | `source/service/core/application/usecases/workspace/naokifileagent/use_case.go` |
 | set_naokifile tool | `source/service/core/application/usecases/workspace/naokifileagent/library/tools/setnaokifile/` |
 | Enqueue service | `source/service/core/application/services/orchestration/service.go` |

@@ -22,6 +22,7 @@ import (
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
+	naokifileevalprocess "naokiagents/service/core/application/usecases/workspace/naokifileevaluation/process"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
@@ -150,10 +151,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			d.Infra.WebSearch,
 			d.Infra.WebFetch,
 			commitUC,
-			naokifileagentuc.Config{MaxSetFailures: naokifileevalworker.DefaultMaxSetFailures},
+			naokifileagentuc.Config{MaxSetFailures: naokifileagentuc.DefaultMaxSetFailures},
 		)
-		evalHandler := naokifileevalworker.New(evaluateRepoUC, finalizeUC, naokiAgentUC, naokifileevalworker.Config{})
-		evalHandler.WithLogger(logger)
+		evalProc := naokifileevalprocess.NewUseCase(
+			evaluateRepoUC, finalizeUC, naokiAgentUC, logger,
+		)
+		evalHandler := naokifileevalworker.New(evalProc)
 		bootUC := wsbootstrap.NewUseCase(d.Infra.EnvironmentsProvider)
 		shellUC := wsshellsteps.NewUseCase()
 		repoInitProc := repoinitprocess.NewUseCase(

@@ -32,7 +32,7 @@ File: `handlers/integrations/link_repository.go`
    - `VCSRepositoryRepository.Upsert` — repo row under installation
    - `VCSRepositoryLinkRepository.ExistsByProjectAndRepository` — `ErrAlreadyLinked` if duplicate
    - `VCSRepositoryLinkRepository.Create` — project link with default branch snapshot
-   - `orchestration.Service.EnqueueEvaluation(txCtx, repo.ID, "")` — NAOKIFILE job
+   - `jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{RepositoryID: repo.ID})` — NAOKIFILE job
 6. `Commit`.
 
 ## Adapters
@@ -46,7 +46,7 @@ File: `handlers/integrations/link_repository.go`
 | `VCSRepositoryRepository` | `Upsert` |
 | `VCSRepositoryLinkRepository` | `ExistsByProjectAndRepository`, `Create` |
 | `TxManager` | `Begin` / commit |
-| `orchestration.Service` | `EnqueueEvaluation` |
+| `JobDispatchService` | `Enqueue` → `library/jobenqueue/naokifileevaluation.JobRequest` |
 
 ## Effects
 

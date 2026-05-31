@@ -62,7 +62,7 @@ If `dispatch` nil, push is validated and logged synchronously (no-op).
 | Event | Ports |
 |-------|-------|
 | installation | `VCSInstallationRepository.Upsert` |
-| push (eval) | `VCSInstallationRepository.GetByInstallationRID`, `VCSRepositoryRepository.GetByInstallationAndRID`, `orchestration.Service.EnqueueEvaluation` |
+| push (eval) | `VCSInstallationRepository.GetByInstallationRID`, `VCSRepositoryRepository.GetByInstallationAndRID`, `JobDispatchService.Enqueue` (`naokifileevaluation.JobRequest`, suffix = head SHA) |
 | push (queue) | `workers.GitHubPushQueue.Dispatch` |
 
 ## Effects

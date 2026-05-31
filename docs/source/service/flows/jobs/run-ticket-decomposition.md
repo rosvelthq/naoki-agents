@@ -10,7 +10,7 @@ Splits a COMPLEX parent ticket into child tickets via one LLM call, persists dec
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EVALUATION apply (COMPLEX verdict) | `tickets/evaluation/apply.applyOne` → `JobQueue.Enqueue` |
+| TICKETS_EVALUATION apply (COMPLEX verdict) | `tickets/evaluation/apply` → `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest` per child) |
 | `scripts/service/jobsgen` | Tickets with COMPLEX evaluation and no in-flight decomposition |
 
 **Payload** (`decomposition/library/payload`):

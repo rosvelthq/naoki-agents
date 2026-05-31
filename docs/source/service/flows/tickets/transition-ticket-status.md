@@ -49,7 +49,7 @@ Path: `core/application/services/ticketmove/` (`svc_move.go`, `svc_cascade.go`).
 - Skips silently (`Enqueued: false`) unless ticket is **TODO** and `assignedAgentId` is the Naoki fullstack agent ID.
 - Requires at least one VCS repo link on the project (`VCSRepositoryLinkRepository.ListByProject`).
 - Builds `job.KindEvaluation` with idempotency key `ticket:{id}:tickets_evaluation` (`enqueue.idempotency` lowercases `KindEvaluation`), `LockKey` `project:{projectId}`.
-- `JobQueue.Enqueue` inserts the queue row.
+- `JobDispatchService.Enqueue` with `library/jobenqueue/ticketsevaluation.JobRequest` inserts the queue row.
 
 If enqueue fails, the whole transaction rolls back and status change is not committed.
 
@@ -60,7 +60,7 @@ If enqueue fails, the whole transaction rolls back and status change is not comm
 - `output.OrgSubStatusRepository` (optional substatus registry)
 - `output.TxManager` — begin/commit
 - `output.VCSRepositoryLinkRepository.ListByProject` (enqueue)
-- `output.JobQueue.Enqueue` (enqueue + outbound)
+- `JobDispatchService` via `orchestrator/enqueue` (evaluation) and `services/ticketmove` (`outboundcheck.JobRequest`)
 - `interfaces.BroadcastService` (post-commit)
 
 ## Effects

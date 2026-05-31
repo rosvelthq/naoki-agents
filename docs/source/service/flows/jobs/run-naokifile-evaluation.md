@@ -14,7 +14,7 @@ Resolves a linked repository's NAOKIFILE (committed blob, virtual draft, or agen
 | [create-repository-from-template.md](../vcs/repositories/create-repository-from-template.md) | After repo + link | `"create"` |
 | [receive-github-webhook.md](../vcs/webhooks/receive-github-webhook.md) | Default-branch `push` on known linked repo | head SHA |
 
-`orchestration.Service.EnqueueEvaluation(ctx, repositoryID, suffix)` → `job.New(KindNaokifileEvaluation, {"repository_id":...}, idempotency)`.
+`JobDispatchService.Enqueue(ctx, naokifileevaluation.JobRequest{RepositoryID, IdempotencySuffix: suffix})` — payload built in `library/jobenqueue/naokifileevaluation`.
 
 - Idempotency: `repo:{repositoryId}:naokifile-evaluation` + optional `:{suffix}`.
 - `LockKey`: `repo:{repositoryId}` (one RUNNING eval per repo).
@@ -38,7 +38,7 @@ Worker ID: `{base}-NAOKIFILE_EVALUATION-{n}`. Bootstrap registers **5** goroutin
 
 ## Payload
 
-JSON: `{"repository_id":"<uuid>"}` (`naokifileevaluation/library/payload.Payload`; type alias `orchestration.Payload` for enqueue).
+JSON: `{"repository_id":"<uuid>"}` — encode via `library/jobenqueue/naokifileevaluation`; decode in `naokifileevaluation/library/payload`.
 
 ## Handle phases
 
@@ -122,6 +122,6 @@ Unblocks [run-ticket-evaluation.md](./run-ticket-evaluation.md) `IsHandleable` (
 | Job payload | `source/service/core/application/usecases/workspace/naokifileevaluation/library/payload/` |
 | Agent use case | `source/service/core/application/usecases/workspace/naokifileagent/use_case.go` |
 | set_naokifile tool | `source/service/core/application/usecases/workspace/naokifileagent/library/tools/setnaokifile/` |
-| Enqueue service | `source/service/core/application/services/orchestration/service.go` |
+| Enqueue | `services/jobdispatch/`, `library/jobenqueue/naokifileevaluation/` |
 | Wire | `source/service/presentation/service/internal/bootstrap/wire/workers.go` |
 | Kind | `source/service/core/domain/job/kind.go` |

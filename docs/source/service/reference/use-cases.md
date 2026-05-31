@@ -129,7 +129,7 @@ The three-step pipeline orchestrated by the `evaluation` worker.
 
 | Package | Purpose |
 |---|---|
-| `orchestrator/enqueue` | Generic enqueue — wraps `JobQueue.Enqueue`, used by other use cases that need to queue inside a transaction. |
+| `orchestrator/enqueue` | Workable-rule gate + `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest`); used on transition into TODO. |
 | `orchestrator/listbyticket` | Read-model for `GET /v1/jobs?ticket_id=…`. |
 
 ## Services
@@ -140,7 +140,8 @@ These live under `core/application/services/`. They coordinate across modules or
 |---|---|
 | `services/projects` | Runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation (diff NAOKIFILE declarations against configured envs/secrets). |
 | `services/tickets` | Ticket lifecycle state machine — transitions between BACKLOG/TODO/DOING/REVIEWING/DONE. Called by every ticket mutation. |
-| `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence) and NAOKIFILE_EVALUATION job enqueue (idempotency-key + lock-key ownership). |
+| `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence). |
+| `services/jobdispatch` | `JobDispatchService.Enqueue` — persists `library/jobenqueue/<kind>/JobRequest` rows via `output.JobQueue`. |
 
 ## Conventions
 

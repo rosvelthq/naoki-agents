@@ -29,11 +29,9 @@ Creates an invite token for an email address and returns a shareable link. The r
 3. Generate 32 random bytes → hex token; build `invite.InviteToken` (7-day expiry, `Used: false`).
 4. Transaction: `tokens.Create` → `INSERT INTO invite_tokens`; commit.
 5. Build `inviteURL = callbackURL + token` (`ORGANIZATION_INVITATION_CALLBACK`, default `http://localhost:5173/invites?token=`).
-6. **Email (conditional):** if `queue != nil` (wired when `SMTP_HOST` is set in bootstrap):
-   - Build `job.EmailPayload` (to, from `demo-32dd57da900e2dfe@example.com`, subject, HTML/text with link).
-   - `job.New(job.KindSendEmail, …, idemKey "email:invite:"+token)` with `MaxAttempts = 1`.
-   - `queue.Enqueue` — see [send-invite-email.md](../jobs/send-invite-email.md).
-7. Return token + URL even when queue is nil (inviter can share link manually).
+6. **Email (conditional):** if `dispatch != nil` (wired when `SMTP_HOST` is set in bootstrap):
+   - `dispatch.Enqueue(ctx, sendemail.JobRequest{…, JobConfiguration: {CustomIdempotencyKey: "email:invite:"+token}})` — see [send-invite-email.md](../jobs/send-invite-email.md).
+7. Return token + URL even when dispatch is nil (inviter can share link manually).
 
 Token persistence happens **before** enqueue; email is best-effort after commit.
 
@@ -43,7 +41,7 @@ Token persistence happens **before** enqueue; email is best-effort after commit.
 |-------------|----------------|---------|
 | `OrgRoleRepository.GetRoleByName` | `orgrolerepository/postgresql/get_role_by_name.go` | resolve `role_id` |
 | `InviteTokenRepository.Create` | `invitetokenrepository/postgresql/create.go` | persist invite |
-| `JobQueue.Enqueue` | `jobqueue/postgresql` (when SMTP configured) | `SEND_EMAIL` job row |
+| `JobDispatchService.Enqueue` | `services/jobdispatch` → `jobqueue/postgresql` (when SMTP configured) | `SEND_EMAIL` job row |
 | `TxManager.Begin` | bootstrap | token insert transaction |
 
 Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` (`SMTP_HOST` non-empty).

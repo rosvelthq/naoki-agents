@@ -66,8 +66,8 @@ Scaffold: `process_ticketsevaluation_*.go` + `process/library/` (topology, parse
 Scaffold: `apply_ticketsevaluation_*.go`.
 
 - Per ticket: updates `tickets.complexity` / `confidence`, may set `BLOCKED` for COMPLEX verdict, appends `tkt_events` (`Kind=EVALUATION`).
-- Enqueues follow-up: `DECOMPOSITION` (COMPLEX) or `TICKETS_EXECUTION` (MEDIUM_OR_LOWER) via `JobQueue.Enqueue`. AMBIGUOUS → no follow-up.
-- EXECUTION enqueue uses `library/jobenqueue.Execution` (canonical `ticket_id` + `evaluation_ref`); DECOMPOSITION uses `evaluation/library/payload`.
+- Enqueues follow-up: `DECOMPOSITION` (COMPLEX) or `TICKETS_EXECUTION` (MEDIUM_OR_LOWER) via `JobDispatchService.Enqueue`. AMBIGUOUS → no follow-up.
+- EXECUTION: `library/jobenqueue/ticketsexecution.JobRequest`; DECOMPOSITION: `library/jobenqueue/decomposition.JobRequest` (both carry `evaluation_ref`).
 
 ### 3. Publish — `tickets/evaluation/publish`
 

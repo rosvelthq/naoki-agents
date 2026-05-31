@@ -38,8 +38,8 @@ File: `handlers/repositories/handler.go`
    - If `installation_id` empty: look up hosted VCS provider via `GetByInstallationRID`, prefix repo name with `{orgID}__`.
    - If `installation_id` provided: `GetByID` → `ErrInstallationUnknown`.
 4. `TemplateRepository.GetByID(ctx, templateID)` → `ErrTemplateNotFound` (unlike marketplace endpoints, this looks up a specific version row by ID).
-5. Build `REPOSITORY_INITIALIZATION` job with JSON payload (installation_id, template_id, repository_name, description, private, project_id, user_id), idempotency key `project:{id}:repository-initialization:{name}`, `MaxAttempts=1`, `LockKey=project:{id}`.
-6. `JobQueue.Enqueue` → return `{ JobID }`.
+5. `dispatch.Enqueue(ctx, repositoryinitialization.JobRequest{…})` — idempotency `project:{id}:repository-initialization:{name}`, `MaxAttempts=1`, `LockKey=project:{id}` (see `library/jobenqueue/repositoryinitialization`).
+6. Return `{ JobID }` from first stored job.
 
 No transaction wrapper — the use case only validates and enqueues. Repository creation and linking happen in the worker.
 
@@ -50,7 +50,7 @@ No transaction wrapper — the use case only validates and enqueues. Repository 
 | `ProjectRepository.GetByID` | Project gate |
 | `VCSInstallationRepository.GetByInstallationRID` / `GetByID` | Installation resolve |
 | `TemplateRepository.GetByID` | Template row lookup |
-| `JobQueue.Enqueue` | Enqueue `REPOSITORY_INITIALIZATION` |
+| `JobDispatchService` | Enqueue `REPOSITORY_INITIALIZATION` via `library/jobenqueue/repositoryinitialization` |
 
 ## Effects
 

@@ -76,10 +76,10 @@ Cross-module coordination or reusable domain logic called by multiple consumers:
 
 - `services/projects` — runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation.
 - `services/tickets` — ticket lifecycle state machine.
-- `services/workspace` — NAOKIFILE blob resolver and evaluation job enqueue.
+- `services/workspace` — NAOKIFILE blob resolver (repo blob > database draft).
+- `services/jobdispatch` — application enqueue: `JobDispatchService` + `library/jobenqueue/<kind>/`.
 - `services/auth` — auth provider orchestration.
 - `services/logging` — logger group builders.
-- `services/orchestration` — job dispatcher + claim loop.
 
 Services sit between use cases and ports. They exist to share logic that would otherwise cause usecase→usecase coupling across module boundaries.
 

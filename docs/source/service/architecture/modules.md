@@ -61,10 +61,10 @@ core/application/
 └── services/
     ├── projects/        RuntimeResolver + declared-requirements aggregation
     ├── tickets/         Ticket lifecycle state machine (transition)
-    ├── workspace/       NAOKIFILE blob resolver + evaluation job enqueue
+    ├── workspace/       NAOKIFILE blob resolver
+    ├── jobdispatch/     JobDispatchService (enqueue via library/jobenqueue)
     ├── auth/            Auth provider orchestration
     ├── logging/         Logger group builders
-    └── orchestration/   Job dispatcher + claim loop
 ```
 
 Full tree with every leaf package is in [../reference/use-cases.md](../reference/use-cases.md).
@@ -88,7 +88,8 @@ Decision checklist:
 The 5 service extractions from the modularization were driven by this checklist:
 
 - **`services/tickets`** — the transition state machine is called by ticket update AND by the evaluation pipeline (same module, but reusable domain logic)
-- **`services/workspace`** — the blob resolver is called by `evaluate_repo` AND by the worker handler directly; the eval trigger is called by `vcs/repositories/link` AND `vcs/webhooks/push` (cross-module)
+- **`services/workspace`** — the blob resolver is called by `evaluate_repo` AND by the worker handler directly (cross-module)
+- **`services/jobdispatch`** — enqueue is called by link/push/transition paths and ticket pipelines via `library/jobenqueue/<kind>/JobRequest`
 - **`services/projects`** — runtime env resolution is called by evaluation AND execution (cross-module)
 
 ## Adding a new module

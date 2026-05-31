@@ -37,6 +37,7 @@ import (
 	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/codereview/publish"
+	sendinvite "naokiagents/service/core/application/usecases/organizations/members/sendinvite"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
@@ -72,7 +73,8 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger)
 
 	if s.emailSender != nil {
-		pool.Register(emailsender.New(s.emailSender), 1)
+		sendInviteUC := sendinvite.NewUseCase(s.emailSender)
+		pool.Register(emailsender.New(sendInviteUC), 1)
 	}
 
 	// ── LLM client ──────────────────────────────────────────────

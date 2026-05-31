@@ -2,19 +2,18 @@ package emailsender
 
 import (
 	"context"
-	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	sendinvite "naokiagents/service/core/application/usecases/organizations/members/sendinvite"
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/ports/output"
 )
 
 type Handler struct {
-	mailer output.EmailSender
+	send *sendinvite.UseCase
 }
 
-func New(mailer output.EmailSender) *Handler {
-	return &Handler{mailer: mailer}
+func New(send *sendinvite.UseCase) *Handler {
+	return &Handler{send: send}
 }
 
 func (h *Handler) Kind() job.Kind { return job.KindSendEmail }
@@ -32,23 +31,13 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		}, nil
 	}
 
-	msg := output.EmailMessage{
+	resp, _ := h.send.Execute(ctx, sendinvite.Command{
 		To:      p.To,
 		From:    p.From,
 		Subject: p.Subject,
 		HTML:    p.HTML,
 		Text:    p.Text,
-	}
+	})
 
-	if err := h.mailer.Send(ctx, msg); err != nil {
-		return interfaces.WorkerHandlerResult{
-			Status: job.LogStatusFailed,
-			Note:   fmt.Sprintf("SMTP send to %s: %v", p.To, err),
-		}, nil
-	}
-
-	return interfaces.WorkerHandlerResult{
-		Status: job.LogStatusSucceeded,
-		Note:   "sent to " + p.To,
-	}, nil
+	return interfaces.WorkerHandlerResult{Status: resp.LogStatus, Note: resp.Note}, nil
 }

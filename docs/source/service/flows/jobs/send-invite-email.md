@@ -24,24 +24,24 @@ HTTP doc: [invite-organization-member.md](../organizations/invite-organization-m
 
 ## Pool lifecycle
 
-Adapter: `adapters/workers/emailsender.Handler`.
+Adapter: `adapters/workers/emailsender.Handler` (thin driving adapter).
 
 1. `job.UnmarshalEmailPayload` — failure → `Complete(UNWORKABLE, "bad payload: …")`
-2. `EmailSender.Send(ctx, EmailMessage)` — failure → `Complete(FAILED, "SMTP send …")`
-3. Success → `Complete(SUCCEEDED, "sent to …")`
+2. `organizations/members/sendinvite.UseCase.Execute` — maps payload → `EmailSender.Send`
+3. Use case outcome → `Complete(SUCCEEDED | FAILED | UNWORKABLE, note)`
 
-No `IsHandleable`, no `Fail` path from handler (SMTP errors are tool-class Failed, not crash-class).
+No `IsHandleable`, no crash-class `Fail` path (SMTP errors are tool-class Failed, not queue retry).
 
 ## Handle
 
-Single step: map payload → `output.EmailMessage` → `adapters/emailsender/smtp` (or configured sender port).
+Single step: decode payload in handler → `sendinvite.Execute` → `output.EmailMessage` → `adapters/emailsender/smtp` (or configured sender port).
 
 ## Bootstrap registration
 
-`bootstrap.go`:
+`wire/workers.go`:
 
 - SMTP from env → `emailSender` adapter
-- If non-nil: `pool.Register(emailsender.New(emailSender), 1)`
+- If non-nil: `sendinvite.NewUseCase(emailSender)` + `pool.Register(emailsender.New(uc), 1)`
 - `inviteorgmember.NewUseCase(..., jobQueue, txMgr, callbackURL)` receives same queue
 
 Independent of `NAOKI_JOBS_ENABLED` and container runtime.
@@ -60,8 +60,9 @@ No domain tables updated by the worker itself.
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/emailsender/handler.go` |
+| Use case | `source/service/core/application/usecases/organizations/members/sendinvite/` |
 | Payload | `source/service/core/domain/job/email_payload.go` |
 | Invite enqueue | `source/service/core/application/usecases/organizations/members/invite/use_case.go` |
 | SMTP adapter | `source/service/adapters/emailsender/smtp/` |
-| Bootstrap | `bootstrap.go` (~895–898, invite wiring ~743+) |
+| Bootstrap | `wire/workers.go` |
 | Pool | `source/service/adapters/workers/pool.go` |

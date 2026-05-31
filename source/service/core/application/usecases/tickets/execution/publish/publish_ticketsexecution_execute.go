@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	codereviewpayload "naokiagents/service/core/application/usecases/tickets/codereview/library/payload"
 	execrepo "naokiagents/service/core/application/usecases/tickets/execution/library"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
@@ -240,7 +240,7 @@ func (u *UseCase) enqueueCodeReviews(
 		if !ok || route.InstallationID == "" {
 			return ids, fmt.Errorf("missing VCS route for PR %d (repo %s)", pr.Number, pr.RepoKey)
 		}
-		payloadBytes, err := json.Marshal(processcodereview.Payload{
+		payloadBytes, err := json.Marshal(codereviewpayload.Payload{
 			InstallationID: route.InstallationID,
 			RepoFullName:   pr.RepoKey,
 			PRNumber:       pr.Number,

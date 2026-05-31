@@ -1,24 +1,3 @@
-// Package process runs the LLM-backed code review for a CODE_REVIEW job.
-// It fetches the PR diff, asks the model to classify findings, computes a
-// confidence score, and derives a verdict.
-//
-// VCS routing (installation, repo, PR number) comes directly from the job
-// payload — no workspace-outcome or repository lookups are needed. Ticket
-// context is fetched only when TicketID is non-empty (absent for webhook-
-// triggered reviews).
-//
-// Dependency chain:
-//
-//	VCSProviderRegistry.ForInstallation(installationID)
-//	  → VCSProvider
-//	VCSProvider.ListPRFiles(owner, repo, prNumber)
-//	  → []PRFile{Filename, Patch}
-//	[if TicketID != ""] TicketRepository.GetByID(ticketID)
-//	  → Ticket{Name, Description}
-//	LLMClient.Complete(systemPrompt, userPrompt)
-//	  → raw JSON → ReviewOutput
-//	computeScore(output) → int
-//	deriveVerdict(score, threshold) → Verdict
 package process
 
 import (
@@ -30,14 +9,13 @@ import (
 	"strings"
 	"sync"
 
-	"naokiagents/service/core/application/interfaces"
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	proclib "naokiagents/service/core/application/usecases/tickets/codereview/process/library"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -45,75 +23,22 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Config tunes the process use case.
-type Config struct {
-	// Model is the LLM model identifier passed to LLMClient.Complete.
-	Model string
-
-	// Threshold is the minimum score (inclusive) for an APPROVE verdict.
-	// Default 70.
-	Threshold int
-}
-
-func (c Config) threshold() int {
-	if c.Threshold == 0 {
-		return 70
-	}
-	return c.Threshold
-}
-
-// UseCase orchestrates the code-review process step.
-type UseCase struct {
-	vcs        output.VCSProviderRegistry
-	tickets    output.TicketRepository
-	trackers output.TicketTrackerRepository
-	ticketMove    ticketmove.TicketMoveService
-	loop     agentloopsvc.AgentLoop
-	broadcast interfaces.BroadcastService
-	llm       output.LLMClient
-	webSearch output.WebSearchProvider
-	webFetch  output.WebFetchProvider
-	cfg       Config
-}
-
-var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
-
-func NewUseCase(
-	vcs output.VCSProviderRegistry,
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	loop agentloopsvc.AgentLoop,
-	broadcast interfaces.BroadcastService,
-	llm output.LLMClient,
-	webSearch output.WebSearchProvider,
-	webFetch output.WebFetchProvider,
-	ticketMove ticketmove.TicketMoveService,
-	cfg Config,
-) *UseCase {
-	return &UseCase{
-		vcs: vcs, tickets: tickets, trackers: trackers, ticketMove: ticketMove,
-		loop: loop, broadcast: broadcast, llm: llm,
-		webSearch: webSearch, webFetch: webFetch, cfg: cfg,
-	}
-}
-
-// Execute runs the full process chain and returns a scored, verdicted Result.
-func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	owner, repoName, err := splitFullName(cmd.RepoFullName)
 	if err != nil {
-		return Result{}, err
+		return Response{}, err
 	}
 
 	provider, err := u.vcs.ForInstallation(ctx, cmd.InstallationID)
 	if err != nil {
-		return Result{}, fmt.Errorf("resolve vcs provider for installation %s: %w", cmd.InstallationID, err)
+		return Response{}, fmt.Errorf("resolve vcs provider for installation %s: %w", cmd.InstallationID, err)
 	}
 
 	var ticketName, ticketDesc string
 	if cmd.TicketID != "" {
 		t, err := u.tickets.GetByID(ctx, cmd.TicketID)
 		if err != nil {
-			return Result{}, fmt.Errorf("get ticket %s: %w", cmd.TicketID, err)
+			return Response{}, fmt.Errorf("get ticket %s: %w", cmd.TicketID, err)
 		}
 		if t != nil {
 			ticketName = t.Name
@@ -121,10 +46,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 			if u.ticketMove != nil {
 				tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
 				if err != nil {
-					return Result{}, fmt.Errorf("get tracker: %w", err)
+					return Response{}, fmt.Errorf("get tracker: %w", err)
 				}
 				if tracker == nil {
-					return Result{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+					return Response{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 				}
 				reviewing := ticket.AgenticReviewing
 				if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, cmd.TicketID, ticket.MoveCommand{
@@ -134,14 +59,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 					Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)},
 					Reason:    "code review job started",
 				}); err != nil {
-					return Result{}, fmt.Errorf("ticket %s: move reviewing: %w", cmd.TicketID, err)
+					return Response{}, fmt.Errorf("ticket %s: move reviewing: %w", cmd.TicketID, err)
 				}
 			}
 		}
 	}
 
 	if u.loop == nil {
-		return Result{}, errors.New("agent loop is not configured")
+		return Response{}, errors.New("agent loop is not configured")
 	}
 	if cmd.TicketID != "" {
 		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
@@ -165,10 +90,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		ticketIDs = []string{cmd.TicketID}
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, ticketIDs, cmd.JobID, string(job.KindCodeReview))
-	loopResult, err := u.loop.Run(ctx, agentloopsvc.RunInput{
+	loopResponse, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
-			{Role: output.LLMRoleSystem, Content: systemPrompt},
-			{Role: output.LLMRoleUser, Content: buildLoopPrompt(ticketName, ticketDesc, cmd.RepoFullName, cmd.PRNumber)},
+			{Role: output.LLMRoleSystem, Content: proclib.SystemPrompt},
+			{Role: output.LLMRoleUser, Content: proclib.BuildLoopPrompt(ticketName, ticketDesc, cmd.RepoFullName, cmd.PRNumber)},
 		},
 		Tools: []agentloopsvc.Tool{
 			newListPRFilesTool(cache),
@@ -182,19 +107,19 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		Events:    &loopEvents,
 	})
 	if err != nil {
-		return Result{}, fmt.Errorf("llm loop: %w", err)
+		return Response{}, fmt.Errorf("llm loop: %w", err)
 	}
-	if loopResult.StopReason != agentloopsvc.StopDone {
-		return Result{}, fmt.Errorf("code review loop stopped with %s: %s", loopResult.StopReason, strings.TrimSpace(loopResult.FinalMessage))
+	if loopResponse.StopReason != agentloopsvc.StopDone {
+		return Response{}, fmt.Errorf("code review loop stopped with %s: %s", loopResponse.StopReason, strings.TrimSpace(loopResponse.FinalMessage))
 	}
 	if !state.set {
-		return Result{}, errors.New("code review loop completed without submit_review")
+		return Response{}, errors.New("code review loop completed without submit_review")
 	}
 
 	score := computeScore(state.output)
 	verdict := deriveVerdict(score, u.cfg.threshold())
 
-	return Result{
+	return Response{
 		TicketID:       cmd.TicketID,
 		AttemptID:      cmd.AttemptID,
 		PRNumber:       cmd.PRNumber,

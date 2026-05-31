@@ -1,18 +1,3 @@
-// Package publish posts the code-review verdict to the VCS platform and
-// writes a tracker comment so the ticket thread reflects the activity.
-//
-// The agent is always the PR author, so GitHub rejects APPROVE/REQUEST_CHANGES
-// from the same identity. Instead we always post a COMMENT review containing
-// the verdict and reasoning, then attempt a squash-merge when the verdict is
-// Approve. The merge is best-effort: if branch protection rules block it (e.g.
-// required status checks not yet green, required human reviewers) we silently
-// skip — the PR stays open for the human to merge or for checks to complete.
-//
-// Either way: post a SYSTEM-thread comment (idempotent on job ID).
-//
-// Publish is intentionally non-critical — VCS may be flaky. The handler
-// returns Succeeded with a note when publish fails; the audit row in
-// code_reviews and the ticket transition (from apply) are already durable.
 package publish
 
 import (
@@ -20,64 +5,33 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/interfaces"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	publib "naokiagents/service/core/application/usecases/tickets/codereview/publish/library"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output"
 )
 
-// UseCase orchestrates the publish step for a CODE_REVIEW job.
-type UseCase struct {
-	tickets   output.TicketRepository
-	vcs       output.VCSProviderRegistry
-	broadcast interfaces.BroadcastService
-	autoMerge bool
-}
-
-var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
-
-func NewUseCase(tickets output.TicketRepository, vcs output.VCSProviderRegistry, broadcast interfaces.BroadcastService, autoMerge bool) *UseCase {
-	return &UseCase{tickets: tickets, vcs: vcs, broadcast: broadcast, autoMerge: autoMerge}
-}
-
-type Command struct {
-	interfaces.UseCaseBaseCommand
-
-	// JobID is the marker key for idempotency.
-	JobID string
-
-	Result processcodereview.Result
-}
-
-type Response struct {
-	interfaces.UseCaseBaseResult
-
-	// CommentID is the SYSTEM-thread comment posted to the tracker.
-	CommentID string
-}
-
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.Result.TicketID != "" {
+	if cmd.Response.TicketID != "" {
 		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
-			TicketIDs: []string{cmd.Result.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
+			TicketIDs: []string{cmd.Response.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
 			Action: broadcastutil.ActionPublishingResult,
 		})
 	}
 
-	if cmd.Result.PRNumber > 0 && cmd.Result.InstallationID != "" {
-		if err := u.postVCSReview(ctx, cmd.Result); err != nil {
+	if cmd.Response.PRNumber > 0 && cmd.Response.InstallationID != "" {
+		if err := u.postVCSReview(ctx, cmd.Response); err != nil {
 			return Response{}, err
 		}
 	}
 
 	var commentID string
-	if cmd.Result.TicketID != "" {
+	if cmd.Response.TicketID != "" {
 		var err error
-		commentID, err = u.postTrackerComment(ctx, cmd.JobID, cmd.Result)
+		commentID, err = u.postTrackerComment(ctx, cmd.JobID, cmd.Response)
 		if err != nil {
 			return Response{}, fmt.Errorf("tracker comment: %w", err)
 		}
@@ -85,7 +39,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{CommentID: commentID}, nil
 }
 
-func (u *UseCase) postVCSReview(ctx context.Context, result processcodereview.Result) error {
+func (u *UseCase) postVCSReview(ctx context.Context, result processcodereview.Response) error {
 	owner, repoName, err := splitFullName(result.RepoKey)
 	if err != nil {
 		return err
@@ -99,7 +53,7 @@ func (u *UseCase) postVCSReview(ctx context.Context, result processcodereview.Re
 	// APPROVE/REQUEST_CHANGES from the same identity (422).
 	if err := provider.CreateReview(ctx, owner, repoName, result.PRNumber, vcs.CreateReviewInput{
 		State: vcs.ReviewStateCommented,
-		Body:  FormatReviewBody(result),
+		Body:  publib.FormatReviewBody(result),
 	}); err != nil {
 		return fmt.Errorf("create review on %s#%d: %w", result.RepoKey, result.PRNumber, err)
 	}
@@ -114,7 +68,7 @@ func (u *UseCase) postVCSReview(ctx context.Context, result processcodereview.Re
 	return nil
 }
 
-func (u *UseCase) postTrackerComment(ctx context.Context, jobID string, result processcodereview.Result) (string, error) {
+func (u *UseCase) postTrackerComment(ctx context.Context, jobID string, result processcodereview.Response) (string, error) {
 	thread, err := u.findOrCreateSystemThread(ctx, result.TicketID)
 	if err != nil {
 		return "", err
@@ -124,11 +78,11 @@ func (u *UseCase) postTrackerComment(ctx context.Context, jobID string, result p
 		return "", fmt.Errorf("list messages: %w", err)
 	}
 	for _, m := range existing {
-		if HasMarkerForJob(m.Message, jobID) {
+		if publib.HasMarkerForJob(m.Message, jobID) {
 			return "", nil
 		}
 	}
-	body := FormatTrackerComment(jobID, result)
+	body := publib.FormatTrackerComment(jobID, result)
 	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
 		ThreadID: thread.ID,
 		Author:   ticket.AuthorAgent,

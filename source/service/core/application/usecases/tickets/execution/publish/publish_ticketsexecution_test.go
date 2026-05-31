@@ -12,7 +12,7 @@ import (
 	"time"
 
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	codereviewpayload "naokiagents/service/core/application/usecases/tickets/codereview/library/payload"
 	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -616,7 +616,7 @@ func TestExecute_EnqueuesCodeReviewPerPR(t *testing.T) {
 	if fq.enqueued[0].Idempotency != "attempt:att-1:code_review:pr:7" {
 		t.Fatalf("idempotency = %q", fq.enqueued[0].Idempotency)
 	}
-	var payload processcodereview.Payload
+	var payload codereviewpayload.Payload
 	if err := json.Unmarshal(fq.enqueued[0].Payload, &payload); err != nil {
 		t.Fatal(err)
 	}

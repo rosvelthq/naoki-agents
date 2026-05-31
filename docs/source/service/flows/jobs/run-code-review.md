@@ -10,7 +10,15 @@ LLM-backed review of an opened PR, persists verdict on the ticket, optionally au
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EXECUTION publish | `execution/publish.enqueueCodeReviews` — payload includes `installation_id`, `repo_full_name`, `pr_number`, `ticket_id`, `attempt_id` |
+| TICKETS_EXECUTION publish | `execution/publish.enqueueCodeReviews` |
+
+**Payload** (`codereview/library/payload`):
+
+```json
+{"installation_id":"...","repo_full_name":"owner/repo","pr_number":1,"ticket_id":"...","attempt_id":"..."}
+```
+
+Worker decodes from the tree library — not `codereview/process`.
 
 ## Pool lifecycle
 
@@ -29,30 +37,27 @@ Adapter: `adapters/workers/codereview.Handler`.
 
 **process → apply → publish**
 
-### 1. Process — `tickets/codereview/process.UseCase.Execute`
+### 1. Process — `tickets/codereview/process`
 
-- `VCSProviderRegistry` fetches PR diff/context.
-- Single-turn `LLMClient` (`NAOKI_CODE_REVIEW_MODEL` or eval model fallback), threshold `NAOKI_CODE_REVIEW_THRESHOLD`.
-- Returns structured review result (score, recommendation).
+Scaffold: `process_ticketscodereview_*` + `process/library/`.
 
-### 2. Apply — `tickets/codereview/apply.UseCase.Execute`
+### 2. Apply — `tickets/codereview/apply`
 
-- Writes review outcome to ticket / events.
-- May enqueue follow-up jobs via `JobQueue` when verdict requires it.
+Scaffold: `apply_ticketscodereview_*`.
 
-### 3. Publish — `tickets/codereview/publish.UseCase.Execute`
+### 3. Publish — `tickets/codereview/publish`
 
-- VCS comment or merge when `NAOKI_CODE_REVIEW_AUTO_MERGE` enabled.
-- Failures are non-fatal to queue status (see handler).
+Scaffold: `publish_ticketscodereview_*` + `publish/library/` (formatter).
 
 ## Bootstrap registration
 
-Registered in the same block as EXECUTION, when `llm != nil && vcsRegistry != nil`:
+`presentation/service/internal/bootstrap/wire/workers.go` — same block as EXECUTION, when `llm != nil && vcsReg != nil`:
 
-- `processcodereview.NewUseCase(vcsRegistry, tickets, llm, Config{Model, Threshold})`
-- `applycodereview.NewUseCase(tickets, tktEvents, jobQueue)`
-- `publishcodereview.NewUseCase(tickets, vcsRegistry, cfg.CodeReviewAutoMerge)`
-- `pool.Register(codereviewworker.New(...), cfg.CodeReviewWorkers)`
+- `crLoop := agentloophatsu.New(agentloophatsu.Config{Model: crModel}, logger)` (`crModel` from `cfg.Jobs.CodeReview.Model`, fallback `cfg.Jobs.Eval.Model`)
+- `processcodereview.NewUseCase(vcsReg, tickets, ticketTracker, crLoop, broadcast, llm, webSearch, webFetch, ticketMove, Config{Threshold: cfg.Jobs.CodeReview.Threshold})`
+- `applycodereview.NewUseCase(tickets, ticketTracker, tktEvents, jobQueue, broadcast, ticketMove)`
+- `publishcodereview.NewUseCase(tickets, vcsReg, broadcast, cfg.Jobs.CodeReview.AutoMerge)`
+- `pool.Register(WithTicketJobBroadcast(codereviewworker.New(...).WithLogger(logger), broadcast), cfg.Jobs.CodeReview.Workers)` (`NAOKI_CODE_REVIEW_WORKERS`, default 2)
 
 ## Effects
 
@@ -66,6 +71,7 @@ Registered in the same block as EXECUTION, when `llm != nil && vcsRegistry != ni
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/codereview/handler.go` |
+| Payload decode | `source/service/core/application/usecases/tickets/codereview/library/payload/` |
+| Job log status | `source/service/core/application/usecases/tickets/codereview/library/joboutcome/` |
 | Process / Apply / Publish | `source/service/core/application/usecases/tickets/codereview/{process,apply,publish}/` |
-| Payload | `codereview/process/payload.go` |
-| Bootstrap | `bootstrap.go` (~1126–1146) |
+| Bootstrap | `presentation/service/internal/bootstrap/wire/workers.go` (~307–331) |

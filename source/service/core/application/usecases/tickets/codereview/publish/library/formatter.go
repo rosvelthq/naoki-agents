@@ -1,4 +1,4 @@
-package publish
+package library
 
 import (
 	"fmt"
@@ -23,7 +23,7 @@ func HasMarkerForJob(body, jobID string) bool {
 }
 
 // FormatReviewBody renders the body for a GitHub PR review comment, with a score table.
-func FormatReviewBody(result processcodereview.Result) string {
+func FormatReviewBody(result processcodereview.Response) string {
 	var b strings.Builder
 
 	b.WriteString("<!-- naoki-pr-review -->\n")
@@ -107,7 +107,7 @@ func FormatReviewBody(result processcodereview.Result) string {
 
 // FormatTrackerComment renders the SYSTEM-thread comment body posted
 // regardless of verdict.
-func FormatTrackerComment(jobID string, result processcodereview.Result) string {
+func FormatTrackerComment(jobID string, result processcodereview.Response) string {
 	var b strings.Builder
 	b.WriteString(Marker(jobID))
 	b.WriteByte('\n')

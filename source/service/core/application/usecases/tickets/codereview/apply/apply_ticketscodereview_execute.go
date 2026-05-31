@@ -1,9 +1,3 @@
-// Package apply persists the CODE_REVIEW verdict and moves the ticket.
-//
-//   - Append one row to `code_reviews` (audit).
-//   - APPROVE: ticket Reviewing → Done.
-//   - REJECT:  ticket Reviewing → Doing, enqueue new KindExecution job so
-//     the agent gets another attempt.
 package apply
 
 import (
@@ -11,95 +5,44 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"naokiagents/service/core/application/interfaces"
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
-	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/jobenqueue"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
-	"naokiagents/service/core/ports/output"
 )
-
-// UseCase orchestrates the apply step for a CODE_REVIEW job.
-type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	events     output.TicketEventRepository
-	queue      output.JobQueue
-	broadcast interfaces.BroadcastService
-	ticketMove     ticketmove.TicketMoveService
-}
-
-var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
-
-func NewUseCase(
-	tickets output.TicketRepository,
-	trackers output.TicketTrackerRepository,
-	events output.TicketEventRepository,
-	queue output.JobQueue,
-	broadcast interfaces.BroadcastService,
-	ticketMove ticketmove.TicketMoveService,
-) *UseCase {
-	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		events:     events,
-		queue:      queue,
-		broadcast:  broadcast,
-		ticketMove:      ticketMove,
-	}
-}
-
-type Command struct {
-	interfaces.UseCaseBaseCommand
-
-	JobID  string
-	Result processcodereview.Result
-}
-
-type Response struct {
-	interfaces.UseCaseBaseResult
-
-	// ReviewID is the code_reviews row created by this call.
-	ReviewID string
-
-	// EnqueuedJobID is the follow-up EXECUTION job, when one was
-	// enqueued (REJECT verdict only). Empty otherwise.
-	EnqueuedJobID string
-}
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
 
-	if cmd.Result.TicketID != "" {
+	if cmd.Response.TicketID != "" {
 		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
-			TicketIDs: []string{cmd.Result.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
+			TicketIDs: []string{cmd.Response.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
 			Action: broadcastutil.ActionApplyingResults,
 		})
 	}
 
 	review := codereview.Review{
-		TicketID:  cmd.Result.TicketID,
-		AttemptID: cmd.Result.AttemptID,
+		TicketID:  cmd.Response.TicketID,
+		AttemptID: cmd.Response.AttemptID,
 		JobID:     cmd.JobID,
-		Verdict:   cmd.Result.Verdict,
-		Score:     cmd.Result.Score,
-		Summary:   cmd.Result.Output.Summary,
-		Findings:  cmd.Result.Output.Findings,
+		Verdict:   cmd.Response.Verdict,
+		Score:     cmd.Response.Score,
+		Summary:   cmd.Response.Output.Summary,
+		Findings:  cmd.Response.Output.Findings,
 	}
 	payload, err := json.Marshal(review)
 	if err != nil {
 		return resp, fmt.Errorf("marshal code_review payload: %w", err)
 	}
 	status := ticketevent.StatusSucceeded
-	if cmd.Result.Verdict == codereview.VerdictReject {
+	if cmd.Response.Verdict == codereview.VerdictReject {
 		status = ticketevent.StatusFailed
 	}
 	reviewID, err := u.events.Append(ctx, ticketevent.Event{
-		TicketID: cmd.Result.TicketID,
+		TicketID: cmd.Response.TicketID,
 		Kind:     ticketevent.KindPreviewBooted,
 		Status:   status,
 		Payload:  payload,
@@ -109,15 +52,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	resp.ReviewID = reviewID
 
-	if cmd.Result.TicketID != "" {
-		if err := u.applyAgenticMoves(ctx, cmd.Result); err != nil {
+	if cmd.Response.TicketID != "" {
+		if err := u.applyAgenticMoves(ctx, cmd.Response); err != nil {
 			return resp, err
 		}
 	}
 
-	if cmd.Result.Verdict == codereview.VerdictReject &&
-		cmd.Result.TicketID != "" && cmd.Result.AttemptID != "" {
-		jobID, err := u.enqueueExecution(ctx, cmd.Result.TicketID, cmd.Result.AttemptID)
+	if cmd.Response.Verdict == codereview.VerdictReject &&
+		cmd.Response.TicketID != "" && cmd.Response.AttemptID != "" {
+		jobID, err := u.enqueueExecution(ctx, cmd.Response.TicketID, cmd.Response.AttemptID)
 		if err != nil {
 			return resp, err
 		}
@@ -127,7 +70,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return resp, nil
 }
 
-func (u *UseCase) applyAgenticMoves(ctx context.Context, result processcodereview.Result) error {
+func (u *UseCase) applyAgenticMoves(ctx context.Context, result processcodereview.Response) error {
 	if u.ticketMove == nil {
 		return nil
 	}
@@ -194,9 +137,7 @@ func verdictToStatus(v codereview.Verdict) ticket.Status {
 }
 
 func (u *UseCase) enqueueExecution(ctx context.Context, ticketID, attemptID string) (string, error) {
-	payloadBytes, err := json.Marshal(evalpayload.Payload{
-		Tickets: []string{ticketID},
-	})
+	payloadBytes, err := jobenqueue.Execution{TicketID: ticketID}.PayloadBytes()
 	if err != nil {
 		return "", fmt.Errorf("marshal EXECUTION payload: %w", err)
 	}

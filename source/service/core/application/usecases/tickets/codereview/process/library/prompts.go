@@ -1,11 +1,11 @@
-package process
+package library
 
 import (
 	"fmt"
 	"strings"
 )
 
-const systemPrompt = `You are Naoki, an automated code reviewer.
+const SystemPrompt = `You are Naoki, an automated code reviewer.
 Use tools to inspect PR files and patches:
 - list_pr_files
 - read_pr_patch
@@ -27,7 +27,7 @@ Finding kinds:
 
 Do not output plain text. Use submit_review to finish.`
 
-func buildLoopPrompt(ticketName, ticketDesc, repoKey string, prNumber int) string {
+func BuildLoopPrompt(ticketName, ticketDesc, repoKey string, prNumber int) string {
 	var b strings.Builder
 	if strings.TrimSpace(ticketName) != "" || strings.TrimSpace(ticketDesc) != "" {
 		fmt.Fprintf(&b, "## Ticket\nName: %s\n\nDescription:\n%s\n\n", ticketName, ticketDesc)

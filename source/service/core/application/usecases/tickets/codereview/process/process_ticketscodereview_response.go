@@ -5,25 +5,6 @@ import (
 	"naokiagents/service/core/domain/codereview"
 )
 
-// VCS routing fields are always required; ticket context is optional so
-// webhook-triggered reviews can be processed without a backing ticket.
-type Command struct {
-	interfaces.UseCaseBaseCommand
-
-	JobID string
-
-	// VCS routing — mirrors the required Payload fields.
-	InstallationID string
-	RepoFullName   string
-	PRNumber       int
-
-	// Ticket context — empty for webhook-triggered reviews.
-	TicketID  string
-	AttemptID string
-}
-
-// ReviewOutput is the structured payload the LLM returns. All fields are
-// populated by JSON-decoding the model's raw text response.
 type ReviewOutput struct {
 	Findings     []codereview.Finding `json:"findings"`
 	LinesAdded   int                  `json:"lines_added"`
@@ -32,9 +13,8 @@ type ReviewOutput struct {
 	Summary      string               `json:"summary"`
 }
 
-type Result struct {
+type Response struct {
 	interfaces.UseCaseBaseResult
-
 	TicketID       string
 	AttemptID      string
 	PRNumber       int

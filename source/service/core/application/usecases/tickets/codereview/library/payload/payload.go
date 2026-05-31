@@ -1,4 +1,5 @@
-package process
+// Package payload is the JSON shape for CODE_REVIEW job payloads.
+package payload
 
 import (
 	"encoding/json"
@@ -6,24 +7,16 @@ import (
 	"fmt"
 )
 
-// Payload is the JSON shape written into job.Job.Payload for CODE_REVIEW jobs.
-// VCS routing fields are always required so the process step can fetch the PR
-// diff without any extra DB lookups. Ticket context is optional: execution-
-// triggered reviews populate both fields; webhook-triggered reviews omit them.
+// Payload is persisted in job.Job.Payload for code review jobs.
 type Payload struct {
-	// VCS routing — required for every CODE_REVIEW job.
 	InstallationID string `json:"installation_id"`
 	RepoFullName   string `json:"repo_full_name"`
 	PRNumber       int    `json:"pr_number"`
-
-	// Ticket context — present when enqueued by execution/publish; absent for
-	// webhook-triggered reviews.
-	TicketID  string `json:"ticket_id,omitempty"`
-	AttemptID string `json:"attempt_id,omitempty"`
+	TicketID       string `json:"ticket_id,omitempty"`
+	AttemptID      string `json:"attempt_id,omitempty"`
 }
 
-// DecodePayload parses raw bytes from job.Job.Payload and validates the
-// required VCS routing fields.
+// DecodePayload parses raw bytes from job.Job.Payload.
 func DecodePayload(raw []byte) (Payload, error) {
 	var p Payload
 	if err := json.Unmarshal(raw, &p); err != nil {

@@ -1,6 +1,7 @@
 package workers
 
 import (
+	codereviewjoboutcome "naokiagents/service/core/application/usecases/tickets/codereview/library/joboutcome"
 	decompjoboutcome "naokiagents/service/core/application/usecases/tickets/decomposition/library/joboutcome"
 	evaljoboutcome "naokiagents/service/core/application/usecases/tickets/evaluation/library/joboutcome"
 	"naokiagents/service/core/application/usecases/tickets/execution/library/joboutcome"
@@ -28,4 +29,9 @@ func FromEvaluationErrors(applyErr, pubErr error) (job.LogStatus, string) {
 // FromDecompositionApply delegates to application-layer joboutcome rules.
 func FromDecompositionApply(applyErr error, depthExceeded bool) (job.LogStatus, string) {
 	return decompjoboutcome.FromApply(applyErr, depthExceeded)
+}
+
+// FromCodeReviewErrors delegates to application-layer joboutcome rules.
+func FromCodeReviewErrors(applyErr, pubErr error) (job.LogStatus, string) {
+	return codereviewjoboutcome.FromApplyPublish(applyErr, pubErr)
 }

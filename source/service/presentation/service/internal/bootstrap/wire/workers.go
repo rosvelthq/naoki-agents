@@ -316,7 +316,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					procCRUC := processcodereview.NewUseCase(
 						vcsReg, r.Ticket, r.TicketTracker, crLoop, d.Services.Broadcast, llm,
 						d.Infra.WebSearch, d.Infra.WebFetch, d.Services.TicketMove,
-						processcodereview.Config{Model: crModel, Threshold: cfg.Jobs.CodeReview.Threshold},
+						processcodereview.Config{Threshold: cfg.Jobs.CodeReview.Threshold},
 					)
 					applyCRUC := applycodereview.NewUseCase(
 						r.Ticket, r.TicketTracker, r.TicketEvent, jobQueue, d.Services.Broadcast, d.Services.TicketMove,

@@ -47,7 +47,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		d.UseCases.VCSPullRequestReviewWebhook = prreviewevent.NewUseCase()
 		d.UseCases.VCSPullRequestReviewCommentWebhook = prreviewcommentevent.NewUseCase()
 		d.UseCases.VCSIssueCommentWebhook = issuecommentevent.NewUseCase()
-		d.UseCases.VCSPushWebhook = pushevent.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, s.enqueueNaokifileEval)
+		d.UseCases.VCSPushWebhook = pushevent.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, d.Services.JobDispatch)
 	}
 
 	if s.vcsAppClient != nil && cfg.GitHub.App.Slug != "" {
@@ -87,7 +87,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		d.UseCases.CompleteVCSOAuth = completeoauth.NewUseCase(oauthSigner, userClient, r.VCSUserIdentity)
 		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(r.VCSUserIdentity, userClient)
 		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(r.VCSUserIdentity, userClient)
-		d.UseCases.LinkVCSRepository = linkrepo.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, s.enqueueNaokifileEval, d.Services.Broadcast)
+		d.UseCases.LinkVCSRepository = linkrepo.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, d.Services.JobDispatch, d.Services.Broadcast)
 		d.UseCases.UnlinkVCSRepository = unlinkrepo.NewUseCase(r.Project, r.VCSRepoLink, d.Services.Broadcast)
 		d.UseCases.ListVCSRepositoryLinks = listrepolinks.NewUseCase(r.Project, r.VCSRepoLink, r.VCSInstallation)
 		d.Infra.VCSOAuthRedirectURL = oauthRedirect
@@ -97,7 +97,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		hostedProv, _ := vcs.ParseProviderKind(cfg.HostedVCS.Provider)
 		d.UseCases.InitializeVCSRepository = initializerepo.NewUseCase(
 			r.Project, r.VCSInstallation, r.Template,
-			s.jobQueueAll, hostedProv, cfg.HostedVCS.Installation,
+			d.Services.JobDispatch, hostedProv, cfg.HostedVCS.Installation,
 		)
 
 		if cfg.HostedVCS.Provider != "" && cfg.HostedVCS.Installation != "" {

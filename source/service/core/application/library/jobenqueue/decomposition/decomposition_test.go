@@ -1,14 +1,14 @@
-package jobenqueue_test
+package decomposition_test
 
 import (
 	"encoding/json"
 	"testing"
 
-	"naokiagents/service/core/application/library/jobenqueue"
+	decompenqueue "naokiagents/service/core/application/library/jobenqueue/decomposition"
 )
 
-func TestDecomposition_PayloadBytes(t *testing.T) {
-	raw, err := jobenqueue.Decomposition{TicketID: "t-1", EvaluationRef: "eval-1"}.PayloadBytes()
+func TestJobRequest_PayloadBytes(t *testing.T) {
+	raw, err := decompenqueue.JobRequest{TicketID: "t-1", EvaluationRef: "eval-1"}.PayloadBytes()
 	if err != nil {
 		t.Fatal(err)
 	}

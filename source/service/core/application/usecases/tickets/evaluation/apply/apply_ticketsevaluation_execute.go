@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	"naokiagents/service/core/application/library/jobenqueue"
+	"naokiagents/service/core/application/interfaces"
+	decompenqueue "naokiagents/service/core/application/library/jobenqueue/decomposition"
+	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -160,29 +161,18 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluatio
 // evaluation's payload.
 func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, evaluationID string) (string, error) {
 	ref := evaluationID
-	var (
-		payloadBytes []byte
-		err          error
-	)
+	var req interfaces.JobEnqueueRequest
 	switch kind {
 	case job.KindExecution:
-		payloadBytes, err = jobenqueue.Execution{TicketID: ticketID, EvaluationRef: &ref}.PayloadBytes()
+		req = execenqueue.JobRequest{TicketID: ticketID, EvaluationRef: &ref}
 	case job.KindDecomposition:
-		payloadBytes, err = jobenqueue.Decomposition{TicketID: ticketID, EvaluationRef: ref}.PayloadBytes()
+		req = decompenqueue.JobRequest{TicketID: ticketID, EvaluationRef: ref}
 	default:
 		return "", fmt.Errorf("unsupported follow-up kind %s", kind)
 	}
+	stored, err := u.dispatch.Enqueue(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("marshal %s payload: %w", kind, err)
+		return "", err
 	}
-	idem := fmt.Sprintf("ticket:%s:%s", ticketID, strings.ToLower(string(kind)))
-	j, err := job.New(kind, payloadBytes, idem)
-	if err != nil {
-		return "", fmt.Errorf("construct %s job: %w", kind, err)
-	}
-	stored, err := u.queue.Enqueue(ctx, *j)
-	if err != nil {
-		return "", fmt.Errorf("enqueue %s job: %w", kind, err)
-	}
-	return stored.ID, nil
+	return stored[0].ID, nil
 }

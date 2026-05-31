@@ -1,0 +1,33 @@
+package interfaces
+
+import (
+	"context"
+
+	"naokiagents/service/core/domain/job"
+)
+
+// JobDispatchService enqueues jobs built from [JobEnqueueRequest] values.
+// Add job kinds under library/jobenqueue/<name>/ where name is
+// [job.Kind.EnqueuePackageName], not by extending this interface.
+//
+// Enqueue persists variadic requests sequentially. A failure on request N
+// leaves requests 1..N-1 already queued; there is no rollback. Callers
+// enqueueing multiple jobs (e.g. one CODE_REVIEW per PR) must tolerate
+// partial success or implement their own compensation.
+type JobDispatchService interface {
+	Enqueue(ctx context.Context, requests ...JobEnqueueRequest) ([]job.Job, error)
+}
+
+// JobEnqueueRequest is one enqueue intent: kind, idempotency, retry budget,
+// and JSON payload bytes.
+type JobEnqueueRequest interface {
+	Kind() job.Kind
+	IdempotencyKey() string
+	MaxAttempts() int
+	PayloadBytes() ([]byte, error)
+}
+
+// JobEnqueueLockKey is implemented by kinds that serialize claim via lock key.
+type JobEnqueueLockKey interface {
+	LockKey() string
+}

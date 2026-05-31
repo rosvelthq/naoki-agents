@@ -1,20 +1,16 @@
-package decorators
+package jobpayload
 
 import (
 	"encoding/json"
 	"strings"
 )
 
-// ticketIDs is the JSON overlap for ticket-scoped job payloads:
-// EVALUATION / EXECUTION use "tickets"; DECOMPOSITION / optional CODE_REVIEW use "ticket_id".
 type ticketIDs struct {
 	TicketIDs *[]string `json:"tickets,omitempty"`
 	TicketID  *string   `json:"ticket_id,omitempty"`
 }
 
-// ExtractTicketIDs unmarshals payload into [ticketIDs] and returns a non-empty slice when possible.
-// Extra keys in the payload are ignored.
-func ExtractTicketIDs(payload []byte) ([]string, error) {
+func TicketIDsFromRaw(payload []byte) ([]string, error) {
 	var t ticketIDs
 	if err := json.Unmarshal(payload, &t); err != nil {
 		return nil, err

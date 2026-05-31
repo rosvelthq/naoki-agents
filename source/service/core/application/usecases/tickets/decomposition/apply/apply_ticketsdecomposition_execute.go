@@ -4,10 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	"naokiagents/service/core/application/library/jobenqueue"
+	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -227,25 +226,17 @@ func (u *UseCase) depthOf(ctx context.Context, ticketID string) (int, error) {
 // `usecases/jobs/enqueue` so two projects can run in parallel but two
 // children of the same project cannot collide on the eval environment.
 func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, childID string) (string, error) {
-	payloadBytes, err := jobenqueue.Evaluation{Tickets: []string{childID}}.PayloadBytes()
-	if err != nil {
-		return "", fmt.Errorf("marshal evaluation payload: %w", err)
-	}
-	idem := fmt.Sprintf("ticket:%s:%s", childID, strings.ToLower(string(job.KindEvaluation)))
-	j, err := job.New(job.KindEvaluation, payloadBytes, idem)
-	if err != nil {
-		return "", fmt.Errorf("construct evaluation job: %w", err)
-	}
+	req := evalenqueue.JobRequest{Tickets: []string{childID}}
 	if projectID, err := u.resolveProjectID(ctx, parent); err != nil {
 		return "", err
 	} else if projectID != "" {
-		j.LockKey = "project:" + projectID
+		req.ProjectID = projectID
 	}
-	stored, err := u.queue.Enqueue(ctx, *j)
+	stored, err := u.dispatch.Enqueue(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("enqueue evaluation: %w", err)
+		return "", err
 	}
-	return stored.ID, nil
+	return stored[0].ID, nil
 }
 
 // resolveProjectID returns the parent ticket's tracker.project_id, used

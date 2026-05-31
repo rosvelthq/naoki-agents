@@ -5,29 +5,31 @@ import (
 	"errors"
 	"testing"
 
+	"naokiagents/service/core/application/interfaces"
+	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/usecases/testutil"
 	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
 )
 
-type fakeEnqueue struct {
-	calls []fakeEnqueueCall
+type fakeJobDispatch struct {
+	calls []naokifileenqueue.JobRequest
 	err   error
 }
 
-type fakeEnqueueCall struct {
-	RepositoryID      string
-	IdempotencySuffix string
-}
-
-func (f *fakeEnqueue) EnqueueEvaluation(_ context.Context, repoID, suffix string) (string, error) {
-	f.calls = append(f.calls, fakeEnqueueCall{RepositoryID: repoID, IdempotencySuffix: suffix})
-	if f.err != nil {
-		return "", f.err
+func (f *fakeJobDispatch) Enqueue(_ context.Context, reqs ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
+	for _, req := range reqs {
+		if n, ok := req.(naokifileenqueue.JobRequest); ok {
+			f.calls = append(f.calls, n)
+		}
 	}
-	return "job-1", nil
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []job.Job{{ID: "job-1"}}, nil
 }
 
 type fixture struct {
@@ -39,7 +41,7 @@ type fixture struct {
 	links         *testutil.MockVCSRepositoryLinkRepository
 	tx            *testutil.MockTx
 	txMgr         *testutil.MockTxManager
-	enqueue       *fakeEnqueue
+	enqueue       *fakeJobDispatch
 	useCase       *linkrepository.UseCase
 }
 
@@ -108,7 +110,7 @@ func newFixture() *fixture {
 			return ctx, f.tx, nil
 		},
 	}
-	f.enqueue = &fakeEnqueue{}
+	f.enqueue = &fakeJobDispatch{}
 	f.useCase = linkrepository.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast)
 	return f
 }

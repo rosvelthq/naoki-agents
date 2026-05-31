@@ -28,7 +28,7 @@ type ticketMoveService struct {
 	subStatuses    output.OrgSubStatusRepository
 	tx             output.TxManager
 	enqueueEval    *enqueue.UseCase
-	jobs           output.JobQueue
+	dispatch       interfaces.JobDispatchService
 	broadcast      interfaces.BroadcastService
 	outboundEnable bool
 	naokiAgentID   string
@@ -43,15 +43,15 @@ var (
 	ErrInvalidMove = errors.New("invalid ticket move")
 )
 
-// NewTicketMoveService wires the service. tx, enqueueEval and jobs may be nil in tests.
-// When jobs is non-nil, every successful move enqueues OUTBOUND_CHECK for the ticket.
+// NewTicketMoveService wires the service. tx and enqueueEval may be nil in tests.
+// When dispatch is non-nil, every successful move enqueues OUTBOUND_CHECK for the ticket.
 func NewTicketMoveService(
 	trackers output.TicketTrackerRepository,
 	tickets output.TicketRepository,
 	tx output.TxManager,
 	enqueueEval *enqueue.UseCase,
 	subStatuses output.OrgSubStatusRepository,
-	jobs output.JobQueue,
+	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 ) TicketMoveService {
 	return &ticketMoveService{
@@ -60,9 +60,9 @@ func NewTicketMoveService(
 		subStatuses:    subStatuses,
 		tx:             tx,
 		enqueueEval:    enqueueEval,
-		jobs:           jobs,
+		dispatch:       dispatch,
 		broadcast:      broadcast,
-		outboundEnable: jobs != nil,
+		outboundEnable: dispatch != nil,
 		naokiAgentID:   agent.FullstackAgentID,
 	}
 }

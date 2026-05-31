@@ -7,6 +7,7 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/jobenqueue"
+	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
@@ -137,18 +138,15 @@ func verdictToStatus(v codereview.Verdict) ticket.Status {
 }
 
 func (u *UseCase) enqueueExecution(ctx context.Context, ticketID, attemptID string) (string, error) {
-	payloadBytes, err := jobenqueue.Execution{TicketID: ticketID}.PayloadBytes()
-	if err != nil {
-		return "", fmt.Errorf("marshal EXECUTION payload: %w", err)
+	req := execenqueue.JobRequest{
+		TicketID: ticketID,
+		JobConfiguration: jobenqueue.JobConfiguration{
+			CustomIdempotencyKey: fmt.Sprintf("ticket:%s:code_review_retry:%s", ticketID, attemptID),
+		},
 	}
-	idem := fmt.Sprintf("ticket:%s:code_review_retry:%s", ticketID, attemptID)
-	j, err := job.New(job.KindExecution, payloadBytes, idem)
+	stored, err := u.dispatch.Enqueue(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("construct EXECUTION job: %w", err)
+		return "", err
 	}
-	stored, err := u.queue.Enqueue(ctx, *j)
-	if err != nil {
-		return "", fmt.Errorf("enqueue EXECUTION job: %w", err)
-	}
-	return stored.ID, nil
+	return stored[0].ID, nil
 }

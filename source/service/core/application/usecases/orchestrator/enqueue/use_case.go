@@ -2,14 +2,11 @@ package enqueue
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
+	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	"naokiagents/service/core/domain/agent"
-	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -34,7 +31,7 @@ type UseCase struct {
 	tickets  output.TicketRepository
 	trackers output.TicketTrackerRepository
 	links    output.VCSRepositoryLinkRepository
-	queue    output.JobQueue
+	dispatch interfaces.JobDispatchService
 	cfg      Config
 }
 
@@ -44,7 +41,7 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
-	queue output.JobQueue,
+	dispatch interfaces.JobDispatchService,
 	cfg Config,
 ) *UseCase {
 	if cfg.NaokiAgentID == "" {
@@ -54,7 +51,7 @@ func NewUseCase(
 		tickets:  tickets,
 		trackers: trackers,
 		links:    links,
-		queue:    queue,
+		dispatch: dispatch,
 		cfg:      cfg,
 	}
 }
@@ -86,24 +83,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{Enqueued: false}, nil
 	}
 
-	payloadBytes, err := json.Marshal(payload.Payload{Tickets: []string{t.ID}})
-	if err != nil {
-		return Response{}, fmt.Errorf("marshal payload: %w", err)
-	}
-
-	newJob, err := job.New(job.KindEvaluation, payloadBytes, idempotency(t.ID))
-	if err != nil {
-		return Response{}, fmt.Errorf("construct job: %w", err)
-	}
-	// Serialize evaluations per project — the queue's Claim honors
-	// LockKey so two EVALUATION rows for the same project can never
-	// RUN concurrently, even across multiple worker processes.
-	newJob.LockKey = "project:" + projectID
-	stored, err := u.queue.Enqueue(ctx, *newJob)
+	stored, err := u.dispatch.Enqueue(ctx, evalenqueue.JobRequest{
+		Tickets:   []string{t.ID},
+		ProjectID: projectID,
+	})
 	if err != nil {
 		return Response{}, fmt.Errorf("enqueue: %w", err)
 	}
-	return Response{Enqueued: true, JobID: stored.ID}, nil
+	return Response{Enqueued: true, JobID: stored[0].ID}, nil
 }
 
 // isWorkable applies the plan-02 rule: ticket is in TODO AND assigned to
@@ -136,9 +123,4 @@ func (u *UseCase) resolveProjectWithRepoLinks(ctx context.Context, t *ticket.Tic
 		return "", nil
 	}
 	return tracker.ProjectID, nil
-}
-
-// idempotency is the plan-02 convention: ticket UUID keyed on kind.
-func idempotency(ticketID string) string {
-	return "ticket:" + ticketID + ":" + strings.ToLower(string(job.KindEvaluation))
 }

@@ -1,0 +1,108 @@
+package outboundcheck_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
+	"naokiagents/service/core/application/services/jobdispatch"
+	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/outbound"
+)
+
+func TestJobRequest_PayloadBytes(t *testing.T) {
+	raw, err := outboundenqueue.JobRequest{
+		Scope: outbound.Scope{Kind: outbound.ScopeTicket, Value: "tkt-1"},
+	}.PayloadBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	scope, ok := doc["scope"].(map[string]any)
+	if !ok {
+		t.Fatalf("scope = %v", doc["scope"])
+	}
+	if scope["kind"] != string(outbound.ScopeTicket) || scope["value"] != "tkt-1" {
+		t.Fatalf("scope = %v", scope)
+	}
+}
+
+func TestJobRequest_IdempotencyAndLock(t *testing.T) {
+	r := outboundenqueue.JobRequest{
+		Scope: outbound.Scope{Kind: outbound.ScopeTicket, Value: "tkt-1"},
+	}
+	want := "outbound:TICKET:tkt-1"
+	if got := r.IdempotencyKey(); got != want {
+		t.Fatalf("idem = %q, want %q", got, want)
+	}
+	if got := r.LockKey(); got != want {
+		t.Fatalf("lock = %q, want %q", got, want)
+	}
+}
+
+func TestJobRequest_DecodeContract(t *testing.T) {
+	raw, err := outboundenqueue.JobRequest{
+		Scope: outbound.Scope{Kind: outbound.ScopeTicket, Value: "tkt-1"},
+	}.PayloadBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := job.UnmarshalOutboundCheckPayload(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Scope.Kind != outbound.ScopeTicket || p.Scope.Value != "tkt-1" {
+		t.Fatalf("scope = %+v", p.Scope)
+	}
+}
+
+type fakeQueue struct {
+	enqueues []job.Job
+}
+
+func (f *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
+	j.ID = "job-" + j.Idempotency
+	f.enqueues = append(f.enqueues, j)
+	return j, nil
+}
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
+
+func TestJobRequest_Dispatch(t *testing.T) {
+	fq := &fakeQueue{}
+	svc := jobdispatch.New(fq)
+	stored, err := svc.Enqueue(context.Background(), outboundenqueue.JobRequest{
+		Scope: outbound.Scope{Kind: outbound.ScopeTicket, Value: "tkt-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 || len(fq.enqueues) != 1 {
+		t.Fatalf("stored=%d enqueues=%d", len(stored), len(fq.enqueues))
+	}
+	got := fq.enqueues[0]
+	if got.Kind != job.KindOutboundCheck {
+		t.Fatalf("kind = %s", got.Kind)
+	}
+	wantIDem := "outbound:TICKET:tkt-1"
+	if got.Idempotency != wantIDem {
+		t.Fatalf("idem = %q", got.Idempotency)
+	}
+	if got.LockKey != wantIDem {
+		t.Fatalf("lock = %q", got.LockKey)
+	}
+}

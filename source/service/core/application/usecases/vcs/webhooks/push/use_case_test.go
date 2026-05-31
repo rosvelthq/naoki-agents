@@ -5,8 +5,11 @@ import (
 	"errors"
 	"testing"
 
+	"naokiagents/service/core/application/interfaces"
+	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/vcs"
 )
 
@@ -85,26 +88,32 @@ func TestExecute_PropagatesDispatcherError(t *testing.T) {
 
 // IP-184/10 — re-evaluate on default-branch push
 
-type fakeEnqueue struct {
-	calls []fakeEnqueueCall
+type fakeJobDispatch struct {
+	calls []naokifileenqueue.JobRequest
 	err   error
 }
 
-type fakeEnqueueCall struct {
-	RepositoryID      string
-	IdempotencySuffix string
-}
-
-func (f *fakeEnqueue) EnqueueEvaluation(_ context.Context, repoID, suffix string) (string, error) {
-	f.calls = append(f.calls, fakeEnqueueCall{RepositoryID: repoID, IdempotencySuffix: suffix})
-	return "job-" + suffix, f.err
+func (f *fakeJobDispatch) Enqueue(_ context.Context, reqs ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
+	for _, req := range reqs {
+		if n, ok := req.(naokifileenqueue.JobRequest); ok {
+			f.calls = append(f.calls, n)
+		}
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	id := "job-1"
+	if len(f.calls) > 0 && f.calls[len(f.calls)-1].IdempotencySuffix != "" {
+		id = "job-" + f.calls[len(f.calls)-1].IdempotencySuffix
+	}
+	return []job.Job{{ID: id}}, nil
 }
 
 type reevalFixture struct {
 	uc            *pushevent.UseCase
 	installations *testutil.MockVCSInstallationRepository
 	repos         *testutil.MockVCSRepositoryRepository
-	enqueue       *fakeEnqueue
+	enqueue       *fakeJobDispatch
 }
 
 func newReevalFixture() *reevalFixture {
@@ -124,7 +133,7 @@ func newReevalFixture() *reevalFixture {
 			return &vcs.Repository{ID: "repo-uuid", FullName: "octo/nine", DefaultBranch: "main"}, nil
 		},
 	}
-	enqueue := &fakeEnqueue{}
+	enqueue := &fakeJobDispatch{}
 	uc := pushevent.NewUseCase(nil, insts, repos, enqueue)
 	return &reevalFixture{uc: uc, installations: insts, repos: repos, enqueue: enqueue}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/application/usecases/testutil"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
@@ -314,9 +315,10 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 		},
 	}
 	fq := stubJobQueue{}
-	enqueueUC := enqueue.NewUseCase(tickets, trackers, links, fq, enqueue.Config{})
+	dispatch := jobdispatch.New(fq)
+	enqueueUC := enqueue.NewUseCase(tickets, trackers, links, dispatch, enqueue.Config{})
 
-	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, enqueueUC, nil, fq, broadcastutil.NoopBroadcast)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, enqueueUC, nil, dispatch, broadcastutil.NoopBroadcast)
 	if _, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
 		Status: ticket.StatusToDo, Substatus: string(ticket.StatusToDo),
 		Actor: ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},

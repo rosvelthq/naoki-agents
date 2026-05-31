@@ -7,8 +7,8 @@ import (
 	"log"
 
 	"naokiagents/service/core/application/services/ticketmove/library"
+	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
-	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -147,14 +147,7 @@ func (s *ticketMoveService) validateSubstatus(ctx context.Context, orgID string,
 
 func (s *ticketMoveService) enqueueOutboundCheck(ctx context.Context, ticketID string) error {
 	scope := outbound.Scope{Kind: outbound.ScopeTicket, Value: ticketID}
-	payload := job.MarshalOutboundCheckPayload(job.OutboundCheckPayload{Scope: scope})
-	idem := fmt.Sprintf("outbound:%s:%s", scope.Kind, scope.Value)
-	j, err := job.New(job.KindOutboundCheck, payload, idem)
-	if err != nil {
-		return fmt.Errorf("construct outbound check job: %w", err)
-	}
-	j.LockKey = idem
-	if _, err := s.jobs.Enqueue(ctx, *j); err != nil {
+	if _, err := s.dispatch.Enqueue(ctx, outboundenqueue.JobRequest{Scope: scope}); err != nil {
 		return fmt.Errorf("enqueue: %w", err)
 	}
 	return nil

@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/jobpayload"
 	"naokiagents/service/core/domain/job"
 )
 
@@ -29,7 +30,10 @@ func (d *TicketJobBroadcastHandler) Kind() job.Kind { return d.inner.Kind() }
 func (d *TicketJobBroadcastHandler) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
 	rr, err := d.inner.IsHandleable(ctx, j)
 
-	ids, _ := ExtractTicketIDs(j.Payload)
+	var ids []string
+	if v, parseErr := jobpayload.TicketIDsFromRaw(j.Payload); parseErr == nil {
+		ids = v
+	}
 
 	// Broadcast terminal readiness decisions:
 	// - Critical block -> UNWORKABLE (terminal, no retry)
@@ -52,7 +56,7 @@ func (d *TicketJobBroadcastHandler) IsHandleable(ctx context.Context, j job.Job)
 
 func (d *TicketJobBroadcastHandler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	var ids []string
-	if v, err := ExtractTicketIDs(j.Payload); err == nil {
+	if v, err := jobpayload.TicketIDsFromRaw(j.Payload); err == nil {
 		ids = v
 	}
 

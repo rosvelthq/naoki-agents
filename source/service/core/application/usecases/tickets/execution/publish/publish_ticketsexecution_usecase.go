@@ -24,7 +24,7 @@ type UseCase struct {
 	tickets    output.TicketRepository
 	trackers   output.TicketTrackerRepository
 	vcs        output.VCSProviderRegistry
-	queue      output.JobQueue
+	dispatch   interfaces.JobDispatchService
 	broadcast  interfaces.BroadcastService
 	ticketMove ticketmove.TicketMoveService
 }
@@ -37,7 +37,7 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	vcs output.VCSProviderRegistry,
-	queue output.JobQueue,
+	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	ticketMove ticketmove.TicketMoveService,
 ) *UseCase {
@@ -45,7 +45,7 @@ func NewUseCase(
 		tickets:    tickets,
 		trackers:   trackers,
 		vcs:        vcs,
-		queue:      queue,
+		dispatch:   dispatch,
 		broadcast:  broadcast,
 		ticketMove: ticketMove,
 	}

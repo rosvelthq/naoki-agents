@@ -10,6 +10,8 @@ import (
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
+	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
+	"naokiagents/service/core/application/interfaces"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
@@ -37,7 +39,6 @@ import (
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
-	orchestrationsvc "naokiagents/service/core/application/services/orchestration"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	loginaccount "naokiagents/service/core/application/usecases/identity/login"
 	registeraccount "naokiagents/service/core/application/usecases/identity/register"
@@ -184,7 +185,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	jobQueueAll := jobqueuepg.NewRepository(pg)
-	enqueueNaokifileEval := orchestrationsvc.NewService(jobQueueAll)
+	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll)
 
 	// ── VCS provider (app-level) ─────────────────────────────────
 	var vcsAppClient output.VCSAppClient
@@ -227,11 +228,11 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	d.UseCases.ListOrgMembers = listorgmembers.NewUseCase(r.Organization, r.Account)
-	var inviteQueue output.JobQueue
+	var inviteDispatch interfaces.JobDispatchService
 	if emailSender != nil {
-		inviteQueue = jobQueueAll
+		inviteDispatch = d.Services.JobDispatch
 	}
-	d.UseCases.InviteOrgMember = inviteorgmember.NewUseCase(r.Organization, r.OrgRole, r.InviteToken, inviteQueue, txMgr, cfg.Application.OrganizationInvitationCallback)
+	d.UseCases.InviteOrgMember = inviteorgmember.NewUseCase(r.Organization, r.OrgRole, r.InviteToken, inviteDispatch, txMgr, cfg.Application.OrganizationInvitationCallback)
 	d.UseCases.AcceptOrgInvite = acceptinvite.NewUseCase(r.Organization, r.InviteToken, txMgr)
 	d.UseCases.UpdateOrgMember = updateorgmember.NewUseCase(r.Organization)
 	d.UseCases.RemoveOrgMember = removeorgmember.NewUseCase(r.Organization, r.ProjectMember, txMgr)
@@ -300,13 +301,12 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	return &state{
-		logger:               logger,
-		txMgr:                txMgr,
-		jobQueueAll:          jobQueueAll,
-		parser:               parser,
-		imgBuilder:           imgBuilder,
-		enqueueNaokifileEval: enqueueNaokifileEval,
-		emailSender:          emailSender,
-		vcsAppClient:         vcsAppClient,
+		logger:       logger,
+		txMgr:        txMgr,
+		jobQueueAll:  jobQueueAll,
+		parser:       parser,
+		imgBuilder:   imgBuilder,
+		emailSender:  emailSender,
+		vcsAppClient: vcsAppClient,
 	}, nil
 }

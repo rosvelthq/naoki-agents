@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
+	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/project"
@@ -163,7 +164,7 @@ func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue,
 		ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1",
 	}}}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, ftr, fl, fq, Config{})
+	uc := NewUseCase(ft, ftr, fl, jobdispatch.New(fq), Config{})
 	return ft, ftr, fp, fl, fq, uc
 }
 

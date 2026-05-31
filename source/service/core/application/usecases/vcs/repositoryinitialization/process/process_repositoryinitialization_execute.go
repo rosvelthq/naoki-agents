@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/usecases/vcs/repositoryinitialization/library/payload"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
@@ -261,7 +262,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("create link: %w", err)
 	}
 
-	if _, err := u.enqueueEval.EnqueueEvaluation(txCtx, repo.ID, ""); err != nil {
+	if _, err := u.jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{RepositoryID: repo.ID}); err != nil {
 		return Response{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
 	}
 

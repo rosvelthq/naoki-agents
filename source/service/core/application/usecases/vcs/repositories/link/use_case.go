@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
-	orchestration "naokiagents/service/core/application/services/orchestration"
 	linkbroadcast "naokiagents/service/core/application/usecases/vcs/repositories/link/library"
+	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -33,7 +33,7 @@ type UseCase struct {
 	repos                      output.VCSRepositoryRepository
 	links                      output.VCSRepositoryLinkRepository
 	txMgr                      output.TxManager
-	enqueueNaokifileEvaluation orchestration.Service
+	jobDispatch                interfaces.JobDispatchService
 	broadcast                  interfaces.BroadcastService
 }
 
@@ -45,7 +45,7 @@ func NewUseCase(
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
-	enqueueNaokifileEvaluation orchestration.Service,
+	jobDispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {
 	return &UseCase{
@@ -56,7 +56,7 @@ func NewUseCase(
 		repos:                      repos,
 		links:                      links,
 		txMgr:                      txMgr,
-		enqueueNaokifileEvaluation: enqueueNaokifileEvaluation,
+		jobDispatch:                jobDispatch,
 		broadcast:                  broadcast,
 	}
 }
@@ -172,7 +172,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("create link: %w", err)
 	}
 
-	if _, err := u.enqueueNaokifileEvaluation.EnqueueEvaluation(txCtx, repo.ID, ""); err != nil {
+	if _, err := u.jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{RepositoryID: repo.ID}); err != nil {
 		return Response{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
 	}
 

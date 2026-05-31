@@ -1,0 +1,11 @@
+package repositoryinitialization
+
+type JobPayload struct {
+	InstallationID string `json:"installation_id"`
+	TemplateID     string `json:"template_id"`
+	RepositoryName string `json:"repository_name"`
+	Description    string `json:"description"`
+	Private        bool   `json:"private"`
+	ProjectID      string `json:"project_id"`
+	UserID         string `json:"user_id"`
+}

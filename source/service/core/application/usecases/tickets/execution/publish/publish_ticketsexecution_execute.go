@@ -2,16 +2,16 @@ package publish
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
-	codereviewpayload "naokiagents/service/core/application/usecases/tickets/codereview/library/payload"
 	execrepo "naokiagents/service/core/application/usecases/tickets/execution/library"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/interfaces"
+	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -220,13 +220,13 @@ func (u *UseCase) enqueueCodeReviews(
 	r processexecution.Result,
 	opened []PublishedPR,
 ) ([]string, error) {
-	if u.queue == nil || len(opened) == 0 {
+	if u.dispatch == nil || len(opened) == 0 {
 		return nil, nil
 	}
 	routeByRepoID := publishlib.RoutesByRepository(r)
 	routeByRepoKey := publishlib.RoutesByRepoKey(r)
 
-	var ids []string
+	reqs := make([]interfaces.JobEnqueueRequest, 0, len(opened))
 	for _, pr := range opened {
 		route, ok := routeByRepoKey[pr.RepoKey]
 		if !ok {
@@ -238,28 +238,23 @@ func (u *UseCase) enqueueCodeReviews(
 			}
 		}
 		if !ok || route.InstallationID == "" {
-			return ids, fmt.Errorf("missing VCS route for PR %d (repo %s)", pr.Number, pr.RepoKey)
+			return nil, fmt.Errorf("missing VCS route for PR %d (repo %s)", pr.Number, pr.RepoKey)
 		}
-		payloadBytes, err := json.Marshal(codereviewpayload.Payload{
+		reqs = append(reqs, codereviewenqueue.JobRequest{
 			InstallationID: route.InstallationID,
 			RepoFullName:   pr.RepoKey,
 			PRNumber:       pr.Number,
 			TicketID:       att.TicketID,
 			AttemptID:      att.ID,
 		})
-		if err != nil {
-			return ids, fmt.Errorf("marshal CODE_REVIEW payload for pr %d: %w", pr.Number, err)
-		}
-		idem := fmt.Sprintf("attempt:%s:code_review:pr:%d", att.ID, pr.Number)
-		j, err := job.New(job.KindCodeReview, payloadBytes, idem)
-		if err != nil {
-			return ids, fmt.Errorf("construct CODE_REVIEW job for pr %d: %w", pr.Number, err)
-		}
-		stored, err := u.queue.Enqueue(ctx, *j)
-		if err != nil {
-			return ids, fmt.Errorf("enqueue CODE_REVIEW job for pr %d: %w", pr.Number, err)
-		}
-		ids = append(ids, stored.ID)
+	}
+	stored, err := u.dispatch.Enqueue(ctx, reqs...)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(stored))
+	for i, j := range stored {
+		ids[i] = j.ID
 	}
 	return ids, nil
 }

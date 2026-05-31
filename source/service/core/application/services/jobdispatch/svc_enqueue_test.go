@@ -1,0 +1,101 @@
+package jobdispatch_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
+	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
+	"naokiagents/service/core/application/services/jobdispatch"
+	"naokiagents/service/core/domain/job"
+)
+
+type fakeQueue struct {
+	mu       sync.Mutex
+	enqueues []job.Job
+}
+
+func (f *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	j.ID = "job-" + j.Idempotency
+	f.enqueues = append(f.enqueues, j)
+	return j, nil
+}
+func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
+
+func TestEnqueue_Execution(t *testing.T) {
+	fq := &fakeQueue{}
+	svc := jobdispatch.New(fq)
+	ref := "eval-1"
+	stored, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1", EvaluationRef: &ref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 1 {
+		t.Fatalf("stored = %d", len(stored))
+	}
+	got := fq.enqueues[0]
+	if got.Kind != job.KindExecution || got.Idempotency != "ticket:t-1:tickets_execution" {
+		t.Fatalf("job = %+v", got)
+	}
+}
+
+func TestEnqueue_EvaluationLockKey(t *testing.T) {
+	fq := &fakeQueue{}
+	svc := jobdispatch.New(fq)
+	if _, err := svc.Enqueue(context.Background(), evalenqueue.JobRequest{
+		Tickets:   []string{"child-1"},
+		ProjectID: "proj-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if fq.enqueues[0].LockKey != "project:proj-1" {
+		t.Fatalf("lock = %q", fq.enqueues[0].LockKey)
+	}
+}
+
+func TestEnqueue_NilQueue(t *testing.T) {
+	svc := jobdispatch.New(nil)
+	if _, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1"}); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestEnqueue_QueueError(t *testing.T) {
+	svc := jobdispatch.New(errQueue{})
+	if _, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1"}); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+type errQueue struct{}
+
+func (errQueue) Enqueue(context.Context, job.Job) (job.Job, error) {
+	return job.Job{}, errors.New("boom")
+}
+func (errQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (errQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (errQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
+func (errQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (errQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
+func (errQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (errQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }

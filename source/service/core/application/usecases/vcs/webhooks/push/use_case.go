@@ -1,16 +1,3 @@
-// Package pushevent is the dispatch target for GitHub `push` webhook events.
-//
-// Two responsibilities:
-//
-//   - Async dispatch through [Dispatcher] (legacy / IP-187 placeholder).
-//   - On a default-branch push, enqueue a NAOKIFILE_EVALUATION job so the
-//     repo's image is rebuilt against the new tree
-//     (.context/plan/IP-184/10-reevaluate-on-push.md).
-//
-// Both behaviors are independent: the dispatcher path is preserved for
-// IP-187; the enqueue path runs whenever the use case is wired with
-// installations / repos / enqueue collaborators. Either may be nil — in
-// which case that path is silently skipped.
 package pushevent
 
 import (
@@ -19,40 +6,35 @@ import (
 	"log"
 
 	"naokiagents/service/core/application/interfaces"
+	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
-
-// EnqueueNaokifileEvaluation is the narrow surface this use case
-// consumes from the enqueue_evaluation service.
-type EnqueueNaokifileEvaluation interface {
-	EnqueueEvaluation(ctx context.Context, repositoryID, idempotencySuffix string) (string, error)
-}
 
 type UseCase struct {
 	dispatch      Dispatcher
 	installations output.VCSInstallationRepository
 	repos         output.VCSRepositoryRepository
-	enqueue       EnqueueNaokifileEvaluation
+	jobDispatch   interfaces.JobDispatchService
 }
 
 // NewUseCase wires the push handler. dispatch may be nil — Execute then
 // validates and logs synchronously (used in legacy and no-webhook-queue modes).
 //
-// installations / repos / enqueue may all be nil — when any one is nil,
+// installations / repos / jobDispatch may all be nil — when any one is nil,
 // the NAOKIFILE_EVALUATION enqueue path is disabled and pushes flow
 // through the dispatcher path only.
 func NewUseCase(
 	dispatch Dispatcher,
 	installations output.VCSInstallationRepository,
 	repos output.VCSRepositoryRepository,
-	enqueue EnqueueNaokifileEvaluation,
+	jobDispatch interfaces.JobDispatchService,
 ) *UseCase {
 	return &UseCase{
 		dispatch:      dispatch,
 		installations: installations,
 		repos:         repos,
-		enqueue:       enqueue,
+		jobDispatch:   jobDispatch,
 	}
 }
 
@@ -63,7 +45,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("repo full name and ref are required")
 	}
 
-	if u.enqueue != nil && u.installations != nil && u.repos != nil {
+	if u.jobDispatch != nil && u.installations != nil && u.repos != nil {
 		if err := u.maybeEnqueueReevaluation(ctx, cmd); err != nil {
 			return Response{}, err
 		}
@@ -106,7 +88,10 @@ func (u *UseCase) maybeEnqueueReevaluation(ctx context.Context, cmd Command) err
 	if cmd.Ref != "refs/heads/"+repo.DefaultBranch {
 		return nil
 	}
-	if _, err := u.enqueue.EnqueueEvaluation(ctx, repo.ID, cmd.HeadSHA); err != nil {
+	if _, err := u.jobDispatch.Enqueue(ctx, naokifileenqueue.JobRequest{
+		RepositoryID:      repo.ID,
+		IdempotencySuffix: cmd.HeadSHA,
+	}); err != nil {
 		return fmt.Errorf("enqueue NAOKIFILE_EVALUATION: %w", err)
 	}
 	return nil

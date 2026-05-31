@@ -8,8 +8,9 @@ import (
 )
 
 type ServiceDeps struct {
-	TicketMove     ticketmove.TicketMoveService
+	TicketMove           ticketmove.TicketMoveService
 	DeclaredRequirements declaredreqs.Service
 	Broadcast            interfaces.BroadcastService
+	JobDispatch          interfaces.JobDispatchService
 	Notifier             output.OutboundNotifier
 }

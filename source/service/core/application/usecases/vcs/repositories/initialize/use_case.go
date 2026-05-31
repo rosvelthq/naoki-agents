@@ -2,11 +2,10 @@ package initialize
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
-	repoinitpayload "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/library/payload"
-	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/application/interfaces"
+	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -16,7 +15,7 @@ type UseCase struct {
 	projects              output.ProjectRepository
 	installations         output.VCSInstallationRepository
 	templates             output.TemplateRepository
-	queue                 output.JobQueue
+	dispatch              interfaces.JobDispatchService
 	hostedVCSProvider     vcs.ProviderKind
 	hostedVCSInstallation string
 }
@@ -25,7 +24,7 @@ func NewUseCase(
 	projects output.ProjectRepository,
 	installations output.VCSInstallationRepository,
 	templates output.TemplateRepository,
-	queue output.JobQueue,
+	dispatch interfaces.JobDispatchService,
 	hostedVCSProvider vcs.ProviderKind,
 	hostedVCSInstallation string,
 ) *UseCase {
@@ -33,7 +32,7 @@ func NewUseCase(
 		projects:              projects,
 		installations:         installations,
 		templates:             templates,
-		queue:                 queue,
+		dispatch:              dispatch,
 		hostedVCSProvider:     hostedVCSProvider,
 		hostedVCSInstallation: hostedVCSInstallation,
 	}
@@ -95,7 +94,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
-	payloadBytes, err := json.Marshal(repoinitpayload.Payload{
+	stored, err := u.dispatch.Enqueue(ctx, repoinitenqueue.JobRequest{
 		InstallationID: installationID,
 		TemplateID:     cmd.TemplateID,
 		RepositoryName: repositoryName,
@@ -103,23 +102,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Private:        cmd.Private,
 		ProjectID:      cmd.ProjectID,
 		UserID:         cmd.UserID,
+		Name:           cmd.Name,
 	})
-	if err != nil {
-		return Response{}, fmt.Errorf("marshal payload: %w", err)
-	}
-
-	idempotency := fmt.Sprintf("project:%s:repository-initialization:%s", cmd.ProjectID, cmd.Name)
-	newJob, err := job.New(job.KindRepositoryInitialization, payloadBytes, idempotency)
-	if err != nil {
-		return Response{}, fmt.Errorf("construct job: %w", err)
-	}
-	newJob.MaxAttempts = 1
-	newJob.LockKey = "project:" + cmd.ProjectID
-
-	stored, err := u.queue.Enqueue(ctx, *newJob)
 	if err != nil {
 		return Response{}, fmt.Errorf("enqueue: %w", err)
 	}
 
-	return Response{JobID: stored.ID}, nil
+	return Response{JobID: stored[0].ID}, nil
 }

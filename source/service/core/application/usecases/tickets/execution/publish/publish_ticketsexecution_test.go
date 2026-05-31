@@ -17,6 +17,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/usecases/testutil"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -275,7 +276,7 @@ func seedWithQueue(ticketMove ticketmove.TicketMoveService) (*fakeTickets, *fake
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fr, fq, broadcastutil.NoopBroadcast, ticketMove)
+	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq), broadcastutil.NoopBroadcast, ticketMove)
 	return ft, fp, fr, fq, uc
 }
 

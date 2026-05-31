@@ -26,7 +26,9 @@ import (
 	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
 	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
@@ -338,7 +340,7 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		Complete:                     completeuseroauth.NewUseCase(oauthSigner, userClient, idents),
 		ListUserInstallations:        listuserinstallations.NewUseCase(idents, userClient),
 		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
-		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopEnqueueNaokifile{}, broadcastutil.NoopBroadcast),
+		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast),
 		UnlinkRepository:             unlinkrepository.NewUseCase(projs, links, broadcastutil.NoopBroadcast),
 		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links, insts),
 		OAuthCallbackRedirectURL:     "http://localhost:5173/integrations/github/oauth/callback",
@@ -465,10 +467,10 @@ func (noopTxManager) Begin(ctx context.Context) (context.Context, output.Tx, err
 
 func newNoopTxManager() output.TxManager { return noopTxManager{} }
 
-type noopEnqueueNaokifile struct{}
+type noopJobDispatch struct{}
 
-func (noopEnqueueNaokifile) EnqueueEvaluation(_ context.Context, _, _ string) (string, error) {
-	return "noop-job", nil
+func (noopJobDispatch) Enqueue(_ context.Context, _ ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
+	return []job.Job{{ID: "noop-job"}}, nil
 }
 
 func newTestMuxWithRepositories() http.Handler {

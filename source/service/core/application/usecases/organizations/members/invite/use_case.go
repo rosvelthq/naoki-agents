@@ -8,8 +8,9 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobenqueue"
+	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
 	"naokiagents/service/core/domain/invite"
-	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -17,7 +18,7 @@ type UseCase struct {
 	orgs        output.OrganizationRepository
 	orgRls      output.OrgRoleRepository
 	tokens      output.InviteTokenRepository
-	queue       output.JobQueue
+	dispatch    interfaces.JobDispatchService
 	txMgr       output.TxManager
 	callbackURL string
 }
@@ -26,11 +27,11 @@ func NewUseCase(
 	orgs output.OrganizationRepository,
 	orgRls output.OrgRoleRepository,
 	tokens output.InviteTokenRepository,
-	queue output.JobQueue,
+	dispatch interfaces.JobDispatchService,
 	txMgr output.TxManager,
 	callbackURL string,
 ) *UseCase {
-	return &UseCase{orgs: orgs, orgRls: orgRls, tokens: tokens, queue: queue, txMgr: txMgr, callbackURL: callbackURL}
+	return &UseCase{orgs: orgs, orgRls: orgRls, tokens: tokens, dispatch: dispatch, txMgr: txMgr, callbackURL: callbackURL}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -98,21 +99,17 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	// Email is best-effort: the token is already persisted so the inviter
 	// can share the link manually even when SMTP is down.
-	if uc.queue != nil {
-		payload := job.MarshalEmailPayload(job.EmailPayload{
+	if uc.dispatch != nil {
+		if _, err := uc.dispatch.Enqueue(ctx, sendemailenqueue.JobRequest{
 			To:      cmd.Email,
 			From:    "demo-32dd57da900e2dfe@example.com",
 			Subject: "You've been invited to a Naoki organization",
 			HTML:    inviteHTML(inviteURL),
 			Text:    fmt.Sprintf("Accept your invitation: %s", inviteURL),
-		})
-		idem := "email:invite:" + token
-		j, err := job.New(job.KindSendEmail, payload, idem)
-		if err != nil {
-			return Response{}, fmt.Errorf("new email job: %w", err)
-		}
-		j.MaxAttempts = 1
-		if _, err := uc.queue.Enqueue(ctx, *j); err != nil {
+			JobConfiguration: jobenqueue.JobConfiguration{
+				CustomIdempotencyKey: "email:invite:" + token,
+			},
+		}); err != nil {
 			return Response{}, fmt.Errorf("enqueue email job: %w", err)
 		}
 	}

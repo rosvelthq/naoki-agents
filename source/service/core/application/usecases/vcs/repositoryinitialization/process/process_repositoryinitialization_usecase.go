@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	orchestration "naokiagents/service/core/application/services/orchestration"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
@@ -27,7 +26,7 @@ type UseCase struct {
 	repos            output.VCSRepositoryRepository
 	links            output.VCSRepositoryLinkRepository
 	txMgr            output.TxManager
-	enqueueEval      orchestration.Service
+	jobDispatch      interfaces.JobDispatchService
 	log              output.Logger
 }
 
@@ -42,7 +41,7 @@ func NewUseCase(
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
-	enqueueEval orchestration.Service,
+	jobDispatch interfaces.JobDispatchService,
 	log output.Logger,
 ) *UseCase {
 	return &UseCase{
@@ -56,7 +55,7 @@ func NewUseCase(
 		repos:            repos,
 		links:            links,
 		txMgr:            txMgr,
-		enqueueEval:      enqueueEval,
+		jobDispatch:      jobDispatch,
 		log:              log,
 	}
 }

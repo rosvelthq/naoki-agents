@@ -1,5 +1,7 @@
 package job
 
+import "strings"
+
 // Kind identifies the phase / activity a job represents. The full catalog
 // matches flows.en.md. The set is open — no CHECK constraint on the table;
 // valid values live here in the Go domain.
@@ -17,6 +19,11 @@ const (
 )
 
 func (k Kind) String() string { return string(k) }
+
+// EnqueuePackageName is the jobenqueue subfolder for k (lower case, no underscores).
+func (k Kind) EnqueuePackageName() string {
+	return strings.ReplaceAll(strings.ToLower(string(k)), "_", "")
+}
 
 // IsValid reports whether k is one of the known job kinds.
 func (k Kind) IsValid() bool {

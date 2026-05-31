@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 
-	evalpayload "naokiagents/service/core/application/usecases/workspace/naokifileevaluation/library/payload"
+	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
 )
 
 // Payload is the persisted NAOKIFILE_EVALUATION job payload.
-type Payload = evalpayload.Payload
+type Payload = jobenqueue.NaokifileEvaluation
 
 // Service is the orchestration module contract.
 type Service interface {
@@ -37,7 +37,7 @@ func (s *service) EnqueueEvaluation(ctx context.Context, repositoryID, idempoten
 		return "", errors.New("repository_id is required")
 	}
 
-	payloadBytes, err := evalpayload.Marshal(evalpayload.Payload{RepositoryID: repositoryID})
+	payloadBytes, err := jobenqueue.NaokifileEvaluation{RepositoryID: repositoryID}.PayloadBytes()
 	if err != nil {
 		return "", fmt.Errorf("marshal payload: %w", err)
 	}

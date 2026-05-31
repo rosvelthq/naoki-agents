@@ -85,7 +85,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	parsed, err := u.parser.Parse(ctx, res.Content)
 	if err != nil {
 		lg.Log(domainlog.NewDebug("evaluate: parse failed", domainlog.Fields("err", errStr(err), "duration_ms", msSince(tParse))))
-		return Response{}, fmt.Errorf("parse naokifile: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrParseNaokifile, err)
 	}
 	lg.Log(domainlog.NewDebug("evaluate: parse ok", domainlog.Field("duration_ms", msSince(tParse))))
 
@@ -103,7 +103,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			domainlog.Fields("origin", string(res.Origin), "err", errStr(err), "duration_ms", msSince(tBuild), "duration_total_ms", msSince(t0)),
 		))
 		lg.Log(domainlog.NewDebug("evaluate: build pipeline error detail", domainlog.Field("err", err)))
-		return Response{}, fmt.Errorf("build image: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrBuildImage, err)
 	}
 
 	lg.Log(domainlog.NewInfo("evaluate: ok",

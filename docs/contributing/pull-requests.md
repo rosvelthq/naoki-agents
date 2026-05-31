@@ -46,6 +46,12 @@ Include all of the following unless truly not applicable:
 - Push additional commits on the same branch to address feedback; avoid rewriting published history unless the team agrees.
 - Keep the PR small; split work into multiple PRs when reviews would otherwise be huge.
 
+### Epic PR exception (job pipeline layout)
+
+The default rule is **one PR = one `job.Kind`** (see `.context/memory.md` L-JOB-01). The epic branch `refactor/cleaning-and-scaffolds` (PR #54) is a **documented exception**: it lands the shared scaffold (`application/library`, `jobenqueue`, worker layout) plus all job kinds in one merge so downstream kind PRs rebase onto a stable base.
+
+After the epic merges, new job or pipeline work must return to **one kind per PR** unless the team explicitly opens another epic.
+
 ## Merge
 
 - Prefer **squash merge** for a linear `main` history unless the team standard says otherwise.

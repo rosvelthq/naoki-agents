@@ -8,7 +8,6 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/jobenqueue"
-	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -168,11 +167,10 @@ func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, 
 	switch kind {
 	case job.KindExecution:
 		payloadBytes, err = jobenqueue.Execution{TicketID: ticketID, EvaluationRef: &ref}.PayloadBytes()
+	case job.KindDecomposition:
+		payloadBytes, err = jobenqueue.Decomposition{TicketID: ticketID, EvaluationRef: ref}.PayloadBytes()
 	default:
-		payloadBytes, err = json.Marshal(evalpayload.Payload{
-			Tickets:    []string{ticketID},
-			SummaryRef: &ref,
-		})
+		return "", fmt.Errorf("unsupported follow-up kind %s", kind)
 	}
 	if err != nil {
 		return "", fmt.Errorf("marshal %s payload: %w", kind, err)

@@ -99,6 +99,18 @@ func TestExecute_BlobOrDraftPresent_NoAgentCall(t *testing.T) {
 	}
 }
 
+func TestExecute_ParseError_FallsThroughToAgent(t *testing.T) {
+	parseErr := fmt.Errorf("%w: invalid yaml", evaluate.ErrParseNaokifile)
+	eval := &fakeEvaluator{queue: []evalReturn{{err: parseErr}}}
+	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}
+	uc := testUseCase(eval, &fakeFinalizer{}, agent)
+
+	resp, err := uc.Execute(context.Background(), testCommand(t, payloadJSON(t, "r-parse")))
+	if err != nil || resp.Status != job.LogStatusSucceeded || agent.calls != 1 {
+		t.Fatalf("resp=%+v err=%v agent=%d", resp, err, agent.calls)
+	}
+}
+
 func TestExecute_NotFound_AgentSucceeds(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{{err: workspace.ErrNotFound}}}
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}

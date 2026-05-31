@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"naokiagents/service/core/application/library/tracing"
@@ -142,6 +141,5 @@ func naokifileEvalFastPathRepairable(err error) bool {
 	if errors.Is(err, workspace.ErrNotFound) {
 		return true
 	}
-	s := err.Error()
-	return strings.Contains(s, "parse naokifile:") || strings.Contains(s, "build image:")
+	return errors.Is(err, evaluate.ErrParseNaokifile) || errors.Is(err, evaluate.ErrBuildImage)
 }

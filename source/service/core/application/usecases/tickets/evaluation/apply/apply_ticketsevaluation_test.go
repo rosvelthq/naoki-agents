@@ -245,6 +245,19 @@ func TestExecute_Complex_BlocksAndEnqueuesDecomposition(t *testing.T) {
 	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindDecomposition {
 		t.Fatalf("expected DECOMPOSITION only (outbound via ticketmove), got %+v", fq.enqueues)
 	}
+	var decompPayload map[string]any
+	if err := json.Unmarshal(fq.enqueues[0].Payload, &decompPayload); err != nil {
+		t.Fatalf("unmarshal decomposition payload: %v", err)
+	}
+	if decompPayload["ticket_id"] != "t-1" {
+		t.Fatalf("ticket_id = %v, want t-1", decompPayload["ticket_id"])
+	}
+	if decompPayload["evaluation_ref"] != "eval-1" {
+		t.Fatalf("evaluation_ref = %v, want eval-1", decompPayload["evaluation_ref"])
+	}
+	if _, ok := decompPayload["tickets"]; ok {
+		t.Fatal("decomposition payload must not use legacy tickets[] shape")
+	}
 }
 
 func TestExecute_LowConfidence_AmbiguousBlocksNoEnqueue(t *testing.T) {

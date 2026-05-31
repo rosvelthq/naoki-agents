@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
+	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -227,9 +227,7 @@ func (u *UseCase) depthOf(ctx context.Context, ticketID string) (int, error) {
 // `usecases/jobs/enqueue` so two projects can run in parallel but two
 // children of the same project cannot collide on the eval environment.
 func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, childID string) (string, error) {
-	payloadBytes, err := json.Marshal(evalpayload.Payload{
-		Tickets: []string{childID},
-	})
+	payloadBytes, err := jobenqueue.Evaluation{Tickets: []string{childID}}.PayloadBytes()
 	if err != nil {
 		return "", fmt.Errorf("marshal evaluation payload: %w", err)
 	}

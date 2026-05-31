@@ -3,7 +3,6 @@ package evaluate
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"naokiagents/service/core/application/services/workspace"
@@ -93,8 +92,8 @@ func TestExecute_InvalidNaokifile(t *testing.T) {
 	if !errors.Is(err, parseErr) {
 		t.Fatalf("want parse error to propagate, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "parse naokifile") {
-		t.Fatalf("error should be wrapped: %v", err)
+	if !errors.Is(err, ErrParseNaokifile) {
+		t.Fatalf("error should wrap ErrParseNaokifile: %v", err)
 	}
 }
 

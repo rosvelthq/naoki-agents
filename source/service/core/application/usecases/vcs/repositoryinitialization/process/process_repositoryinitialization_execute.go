@@ -44,7 +44,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	nf := parseResult.Naokifile
 
-	buildCtx, buildCancel := context.WithTimeout(ctx, u.cfg.BuildTimeout)
+	buildCtx, buildCancel := context.WithTimeout(ctx, defaultBuildTimeout)
 	defer buildCancel()
 	buildOut, err := u.buildImage.Execute(buildCtx, build_image.Command{Naokifile: nf})
 	if err != nil {
@@ -55,9 +55,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	bootOut, err := u.bootstrap.Execute(ctx, bootstrap.Command{
 		Image: buildOut.ImageRef,
 		ResourceLimits: output.ResourceLimits{
-			CPUCores:      rtLim.CPUCores,
-			MemoryBytes:   rtLim.MemoryBytes,
-			DiskSizeBytes: u.cfg.DiskSizeBytes,
+			CPUCores:    rtLim.CPUCores,
+			MemoryBytes: rtLim.MemoryBytes,
 		},
 		NetworkMode: output.NetworkBridge,
 		JobID:       cmd.JobID,
@@ -103,7 +102,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	if setup, ok := nf.Workflows.Scripts[naokifile.SetupScriptName]; ok {
-		setupCtx, setupCancel := context.WithTimeout(ctx, u.cfg.SetupTimeout)
+		setupCtx, setupCancel := context.WithTimeout(ctx, defaultSetupTimeout)
 		stepOut, stepErr := u.shellSteps.Execute(setupCtx, posix_shell_steps.Command{
 			Environment: wsEnv,
 			WorkingDir:  workdir,

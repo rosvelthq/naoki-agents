@@ -165,7 +165,6 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			bootUC, shellUC,
 			r.VCSRepository, r.VCSRepoLink, s.txMgr,
 			s.enqueueNaokifileEval,
-			repoinitprocess.Config{},
 			logger,
 		)
 		pool.Register(repoinitworker.New(repoInitProc), 1)
@@ -236,7 +235,6 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 				d.Services.TicketMove, nil,
-				processevaluation.Config{EvalImage: cfg.Jobs.Eval.Image, EvalModel: cfg.Jobs.Eval.Model},
 			)
 			publishUC := publishevaluation.NewUseCase(r.Ticket, d.Services.Broadcast)
 			applyUC := applyevaluation.NewUseCase(
@@ -284,16 +282,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					Model: execModel, MaxTokens: cfg.Jobs.Execution.MaxTokens, MaxIterations: cfg.Jobs.Execution.MaxIterations,
 				}, logger)
 
-				imgRefHost, imgRefRepo := ociImageRefBase(
-					cfg.Environments.OCI.ImageBuildImpl, cfg.Environments.OCI.Registry, cfg.Environments.OCI.AdvertisedRegistry, cfg.Environments.OCI.RepositoryPrefix,
-				)
 				procExecUC := processexecution.NewUseCase(
 					d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 					r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
 					d.Infra.WebSearch, d.Infra.WebFetch,
 					wsshellsteps.NewUseCase(),
 					d.Services.TicketMove,
-					processexecution.Config{ImageRefHost: imgRefHost, ImageRefRepo: imgRefRepo},
 				).WithLogger(logger)
 				applyExecUC := applyexecution.NewUseCase(
 					r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.Broadcast, d.Services.TicketMove,

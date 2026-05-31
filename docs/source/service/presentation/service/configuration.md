@@ -86,8 +86,9 @@ Local registry: `docker compose up -d compose-registry` at repo root.
 | Variable | Notes |
 |----------|-------|
 | `NAOKI_OCI_REGISTRY` | Registry host (`host:port`). Dev example: `127.0.0.1:5051`. |
-| `NAOKI_OCI_ADVERTISED_HOST` | Host embedded in `ImageRef` when pull DNS differs from push. |
-| `NAOKI_OCI_REPOSITORY_PREFIX` | Repository name prefix (e.g. `naoki/dev`). |
+| `NAOKI_OCI_ADVERTISED_HOST` | Host for Docker **pull** ref qualification when pull DNS differs from push (`host/repo@sha256:…`). Wired into the Docker environments provider. |
+| `NAOKI_OCI_REPOSITORY_PREFIX` | Repository prefix (e.g. `acme` → `acme/naoki-build` on pull). |
+| `NAOKI_EVAL_IMAGE` | Default workspace image for evaluation clone environments (Docker provider boot defaults). Empty → `docker.io/library/alpine:3.20`. |
 | `NAOKI_OCI_REGISTRY_PLAIN_HTTP` | Force HTTP for registry client; auto for localhost. Docker Desktop: add `insecure-registries` for the registry host. |
 | `NAOKI_IMAGE_BUILD_IMPL` | empty = ECS stub; `localregistry` / `docker` = build+push to `NAOKI_OCI_REGISTRY`. |
 

@@ -34,13 +34,6 @@ type UseCase struct {
 	shellUC       *posix_shell_steps.UseCase
 	ticketMove    ticketmove.TicketMoveService
 	log           output.Logger
-	cfg           Config
-}
-
-// Config tunes image ref resolution for container boots.
-type Config struct {
-	ImageRefHost string
-	ImageRefRepo string
 }
 
 var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
@@ -65,7 +58,6 @@ func NewUseCase(
 	webFetch output.WebFetchProvider,
 	shellUC *posix_shell_steps.UseCase,
 	ticketMove ticketmove.TicketMoveService,
-	cfg Config,
 ) *UseCase {
 	if shellUC == nil {
 		shellUC = posix_shell_steps.NewUseCase()
@@ -91,7 +83,6 @@ func NewUseCase(
 		shellUC:       shellUC,
 		ticketMove:    ticketMove,
 		log:           output.Discard,
-		cfg:           cfg,
 	}
 }
 

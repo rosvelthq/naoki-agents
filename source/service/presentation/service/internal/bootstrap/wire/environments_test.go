@@ -10,7 +10,7 @@ import (
 )
 
 func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{})
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
 }
 
 func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "mock"})
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "mock"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
 }
 
 func TestBuildEnvironmentsProvider_Unsupported(t *testing.T) {
-	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "podman"})
+	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "podman"}, "")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -65,6 +65,29 @@ func TestOCIRegistryPlainHTTP_Localhost(t *testing.T) {
 	}
 	if ociRegistryPlainHTTP("registry.example.com", false) {
 		t.Fatal("expected TLS for remote host")
+	}
+}
+
+func TestDockerProviderConfig_LocalRegistry(t *testing.T) {
+	cfg := dockerProviderConfig(config.EnvironmentsConfig{
+		OCI: config.OCIConfig{
+			ImageBuildImpl:   "localregistry",
+			Registry:         "127.0.0.1:5051",
+			RepositoryPrefix: "acme",
+		},
+	}, "docker.io/library/alpine:3.19")
+	if cfg.OCIPullRegistryHost != "127.0.0.1:5051" || cfg.OCIPullRepository != "acme/naoki-build" {
+		t.Fatalf("host=%q repo=%q", cfg.OCIPullRegistryHost, cfg.OCIPullRepository)
+	}
+	if cfg.DefaultWorkspaceImage != "docker.io/library/alpine:3.19" {
+		t.Fatalf("workspace image = %q", cfg.DefaultWorkspaceImage)
+	}
+}
+
+func TestDockerProviderConfig_ECSUnset(t *testing.T) {
+	cfg := dockerProviderConfig(config.EnvironmentsConfig{}, "")
+	if cfg.OCIPullRegistryHost != "" || cfg.OCIPullRepository != "" {
+		t.Fatalf("host=%q repo=%q", cfg.OCIPullRegistryHost, cfg.OCIPullRepository)
 	}
 }
 

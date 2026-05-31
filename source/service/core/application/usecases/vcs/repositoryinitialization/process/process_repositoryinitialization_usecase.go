@@ -11,40 +11,10 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-type Config struct {
-	CPUCores      float64
-	MemoryBytes   uint64
-	DiskSizeBytes uint64
-	SetupTimeout  time.Duration
-	BuildTimeout  time.Duration
-}
-
 const (
-	defaultCPUCores      = 2.0
-	defaultMemoryBytes   = 4 << 30
-	defaultDiskSizeBytes = 10 << 30
-	defaultSetupTimeout  = 10 * time.Minute
-	defaultBuildTimeout  = 15 * time.Minute
+	defaultSetupTimeout = 10 * time.Minute
+	defaultBuildTimeout = 15 * time.Minute
 )
-
-func (c Config) withDefaults() Config {
-	if c.CPUCores == 0 {
-		c.CPUCores = defaultCPUCores
-	}
-	if c.MemoryBytes == 0 {
-		c.MemoryBytes = defaultMemoryBytes
-	}
-	if c.DiskSizeBytes == 0 {
-		c.DiskSizeBytes = defaultDiskSizeBytes
-	}
-	if c.SetupTimeout == 0 {
-		c.SetupTimeout = defaultSetupTimeout
-	}
-	if c.BuildTimeout == 0 {
-		c.BuildTimeout = defaultBuildTimeout
-	}
-	return c
-}
 
 type UseCase struct {
 	templates        output.TemplateRepository
@@ -58,7 +28,6 @@ type UseCase struct {
 	links            output.VCSRepositoryLinkRepository
 	txMgr            output.TxManager
 	enqueueEval      orchestration.Service
-	cfg              Config
 	log              output.Logger
 }
 
@@ -74,7 +43,6 @@ func NewUseCase(
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
 	enqueueEval orchestration.Service,
-	cfg Config,
 	log output.Logger,
 ) *UseCase {
 	return &UseCase{
@@ -89,7 +57,6 @@ func NewUseCase(
 		links:            links,
 		txMgr:            txMgr,
 		enqueueEval:      enqueueEval,
-		cfg:              cfg.withDefaults(),
 		log:              log,
 	}
 }

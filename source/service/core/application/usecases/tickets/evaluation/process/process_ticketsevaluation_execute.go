@@ -130,17 +130,11 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 
 		key := proclib.SanitizeRepoKey(repo.Name)
 		wsEnv, err := group.Boot(ctx, key, output.EnvironmentConfig{
-			Image:       u.cfg.EvalImage,
 			Mounts:      []output.Mount{{Path: "/workspace", Ephemeral: true}},
 			WorkingDir:  "/workspace",
 			Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
 			NetworkMode: output.NetworkBridge,
 			JobID:       cmd.JobID,
-			Resources: output.ResourceLimits{
-				CPUCores:      u.cfg.CPUCores,
-				MemoryBytes:   u.cfg.MemoryBytes,
-				DiskSizeBytes: u.cfg.DiskSizeBytes,
-			},
 			Labels: map[string]string{
 				"naoki.job_id":    cmd.JobID,
 				"naoki.repo_key":  repo.Key(),

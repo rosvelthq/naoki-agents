@@ -13,12 +13,3 @@ func SplitFullName(full string) (owner, name string, err error) {
 	}
 	return parts[0], parts[1], nil
 }
-
-// ImageRef qualifies a raw digest with registry host/repo for docker pulls.
-// Falls through to digest when host or repo is empty.
-func ImageRef(host, repo, digest string) string {
-	if digest == "" || host == "" || repo == "" {
-		return digest
-	}
-	return host + "/" + repo + "@" + digest
-}

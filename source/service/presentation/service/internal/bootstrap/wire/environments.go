@@ -17,14 +17,14 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig) (output.EnvironmentsProvider, error) {
+func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspaceImage string) (output.EnvironmentsProvider, error) {
 	switch strings.TrimSpace(strings.ToLower(envCfg.ProviderMode)) {
 	case "":
 		return nil, nil
 	case "docker":
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
-		p, err := dockerruntime.NewProvider(ctx, dockerruntime.Config{})
+		p, err := dockerruntime.NewProvider(ctx, dockerProviderConfig(envCfg, defaultWorkspaceImage))
 		if err != nil {
 			return nil, fmt.Errorf("docker environments provider: %w", err)
 		}
@@ -34,6 +34,22 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig) (output.Environ
 	default:
 		return nil, fmt.Errorf("unsupported NAOKI_ENVIRONMENTS_PROVIDER %q (want docker, mock, or empty)", envCfg.ProviderMode)
 	}
+}
+
+func dockerProviderConfig(envCfg config.EnvironmentsConfig, defaultWorkspaceImage string) dockerruntime.Config {
+	cfg := dockerruntime.Config{}
+	host, repo := ociImageRefBase(
+		envCfg.OCI.ImageBuildImpl,
+		envCfg.OCI.Registry,
+		envCfg.OCI.AdvertisedRegistry,
+		envCfg.OCI.RepositoryPrefix,
+	)
+	cfg.OCIPullRegistryHost = host
+	cfg.OCIPullRepository = repo
+	if img := strings.TrimSpace(defaultWorkspaceImage); img != "" {
+		cfg.DefaultWorkspaceImage = img
+	}
+	return cfg
 }
 
 func buildImageBuilder(impl, registry, advertisedRegistry, repositoryPrefix string) (output.ImageBuilder, error) {

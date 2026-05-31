@@ -484,7 +484,7 @@ func newFixture(t *testing.T) fixture {
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, nil, Config{})
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, nil)
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 

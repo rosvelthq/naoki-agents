@@ -45,7 +45,7 @@ func (f *fakeTemplates) Deprecate(context.Context, string) error {
 }
 
 func TestExecute_badPayload(t *testing.T) {
-	uc := process.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, process.Config{}, nil)
+	uc := process.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	resp, err := uc.Execute(context.Background(), process.Command{
 		JobID:   "job-1",
@@ -74,7 +74,6 @@ func TestExecute_templateNotFound(t *testing.T) {
 	uc := process.NewUseCase(
 		&fakeTemplates{tmpl: nil},
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
-		process.Config{},
 		nil,
 	)
 

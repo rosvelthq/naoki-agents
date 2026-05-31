@@ -14,6 +14,7 @@ import (
 // "no such image" / pull 404 maps to [output.ErrImageNotFound]; other
 // failures bubble up unchanged.
 func (r *Runtime) pullImage(ctx context.Context, ref string) error {
+	ref = ResolvePullRef(r.cfg.OCIPullRegistryHost, r.cfg.OCIPullRepository, ref)
 	opts := image.PullOptions{}
 	if r.cfg.TargetPlatform != "" {
 		opts.Platform = r.cfg.TargetPlatform

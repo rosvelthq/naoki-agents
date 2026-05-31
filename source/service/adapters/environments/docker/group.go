@@ -57,9 +57,11 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 	}
 	if g.jobID == "" {
 		g.jobID = cfg.JobID
-	} else if cfg.JobID != "" && cfg.JobID != g.jobID {
+	} else 	if cfg.JobID != "" && cfg.JobID != g.jobID {
 		return nil, fmt.Errorf("environment JobID %q does not match group JobID %q", cfg.JobID, g.jobID)
 	}
+
+	cfg = applyEnvironmentDefaults(cfg, g.rt.cfg)
 
 	ctrCfg := environmentConfigToContainer(cfg)
 	var networkName, containerName string

@@ -15,14 +15,3 @@ func TestSplitFullName(t *testing.T) {
 		t.Fatal("expected error for bad full name")
 	}
 }
-
-func TestImageRef(t *testing.T) {
-	got := execlib.ImageRef("127.0.0.1:5051", "naoki/naoki-build", "sha256:abc")
-	want := "127.0.0.1:5051/naoki/naoki-build@sha256:abc"
-	if got != want {
-		t.Fatalf("got %q want %q", got, want)
-	}
-	if execlib.ImageRef("", "", "sha256:abc") != "sha256:abc" {
-		t.Fatal("expected passthrough when host/repo empty")
-	}
-}

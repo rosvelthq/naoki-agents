@@ -115,7 +115,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	logger := logging.BuildLogger(cfg, db)
 
-	envProvider, err := buildEnvironmentsProvider(cfg.Environments)
+	envProvider, err := buildEnvironmentsProvider(cfg.Environments, cfg.Jobs.Eval.Image)
 	if err != nil {
 		_ = db.Close()
 		return nil, err

@@ -12,39 +12,6 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Config is the static configuration for [UseCase]. It is injected once
-// at bootstrap and shared across every Execute call.
-type Config struct {
-	EvalImage     string
-	EvalModel     string
-	CPUCores      float64
-	MemoryBytes   uint64
-	DiskSizeBytes uint64
-}
-
-const (
-	DefaultEvalImage     = "docker.io/library/alpine:3.20"
-	DefaultCPUCores      = 1.0
-	DefaultMemoryBytes   = 1 << 30
-	DefaultDiskSizeBytes = 2 << 30
-)
-
-func (c Config) withDefaults() Config {
-	if c.EvalImage == "" {
-		c.EvalImage = DefaultEvalImage
-	}
-	if c.CPUCores == 0 {
-		c.CPUCores = DefaultCPUCores
-	}
-	if c.MemoryBytes == 0 {
-		c.MemoryBytes = DefaultMemoryBytes
-	}
-	if c.DiskSizeBytes == 0 {
-		c.DiskSizeBytes = DefaultDiskSizeBytes
-	}
-	return c
-}
-
 type UseCase struct {
 	envProvider   output.EnvironmentsProvider
 	vcs           output.VCSProviderRegistry
@@ -59,7 +26,6 @@ type UseCase struct {
 	installations output.VCSInstallationRepository
 	ticketMove    ticketmove.TicketMoveService
 	shellUC       *posix_shell_steps.UseCase
-	cfg           Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -78,7 +44,6 @@ func NewUseCase(
 	installations output.VCSInstallationRepository,
 	ticketMove ticketmove.TicketMoveService,
 	shellUC *posix_shell_steps.UseCase,
-	cfg Config,
 ) *UseCase {
 	if shellUC == nil {
 		shellUC = posix_shell_steps.NewUseCase()
@@ -97,6 +62,5 @@ func NewUseCase(
 		installations: installations,
 		ticketMove:    ticketMove,
 		shellUC:       shellUC,
-		cfg:           cfg.withDefaults(),
 	}
 }

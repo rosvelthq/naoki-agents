@@ -326,7 +326,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.Enviro
 
 	rtLim := env.Naoki.Workflows.Runtime.ResolvedLimits()
 	wsEnv, err := group.Boot(ctx, env.ShortName, output.EnvironmentConfig{
-		Image: execrepo.ImageRef(u.cfg.ImageRefHost, u.cfg.ImageRefRepo, env.Build.Digest),
+		Image: env.Build.Digest,
 		Mounts: []output.Mount{{
 			Path:      agentlooptools.WorkspacePath,
 			Ephemeral: true,

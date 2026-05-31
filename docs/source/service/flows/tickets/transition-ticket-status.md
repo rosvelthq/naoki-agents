@@ -38,7 +38,7 @@ Path: `core/application/services/ticketmove/` (`svc_move.go`, `svc_cascade.go`).
 6. `moveWithCascade(txCtx, ticketID, cmd)` — `Ticket.ApplyMove` per step, `TicketRepository.Update`, blocking/unblocking/parent-done cascades (`svc_cascade.go`).
 7. Reload ticket after transition.
 8. **Enqueue branch:** if `enqueueEval != nil` and `t.Status == StatusTodo`, call `orchestrator/enqueue.Execute(txCtx, { TicketID })`; may apply a follow-up `ApplyMove` for `agentic = REEVALUATING` when re-enqueueing.
-9. **Outbound:** when job queue is wired, enqueue `OUTBOUND_CHECK` (idempotent per ticket) inside the same tx.
+9. **Outbound:** when job queue is wired, enqueue `OUTBOUND_CHECK` (idempotent per ticket) inside the same tx — worker lifecycle: [run-outbound-check.md](../jobs/run-outbound-check.md).
 10. `tx.Commit` on success; deferred rollback on failure.
 11. Post-commit: broadcast `TICKET_STATUS_CHANGED` per move in the cascade result.
 
@@ -67,7 +67,7 @@ If enqueue fails, the whole transaction rolls back and status change is not comm
 
 - Ticket status row(s) updated; possible cascade updates on related tickets.
 - Optional `job` row for evaluation (linked doc above).
-- Optional `OUTBOUND_CHECK` job row (deduped per ticket).
+- Optional `OUTBOUND_CHECK` job row (deduped per ticket) — [run-outbound-check.md](../jobs/run-outbound-check.md).
 - No direct LLM or Git calls in this HTTP handler.
 
 ## Response

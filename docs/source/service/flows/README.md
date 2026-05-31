@@ -192,7 +192,7 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), label
 
 ---
 
-## Background entry points — 8
+## Background entry points — 9
 
 These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines started from `main.go`.
 
@@ -204,14 +204,15 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 | J4 | `CODE_REVIEW` | [run-code-review](jobs/run-code-review.md) | Execution opens a PR |
 | J5 | `NAOKIFILE_EVALUATION` | [run-naokifile-evaluation](jobs/run-naokifile-evaluation.md) | Repo linked, created, or default-branch push |
 | J6 | `SEND_EMAIL` | [send-invite-email](jobs/send-invite-email.md) | Organization invite sent |
-| J7 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
-| J8 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
+| J7 | `OUTBOUND_CHECK` | [run-outbound-check](jobs/run-outbound-check.md) | Ticket status transition (cascade move) |
+| J8 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
+| J9 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
 
 ---
 
 ## Maintainer checks
 
-Confirm the tree still matches the router (expect **71** HTTP flow files and **8** under `jobs/`):
+Confirm the tree still matches the router (expect **71** HTTP flow files and **9** under `jobs/`):
 
 ```bash
 find docs/source/service/flows -name '*.md' \

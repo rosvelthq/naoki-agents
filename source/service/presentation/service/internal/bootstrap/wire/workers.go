@@ -24,6 +24,7 @@ import (
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
+	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
@@ -198,7 +199,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		planners := map[outbound.ScopeKind]output.OutboundScopePlanner{
 			outbound.ScopeTicket: ticketnotifier.NewPlanner(r.Ticket, cfg.Application.BaseURL),
 		}
-		pool.Register(outboundcheckworker.New(notifierSvc, planners), 1)
+		pool.Register(outboundcheckworker.New(outboundcheck.NewUseCase(notifierSvc, planners)), 1)
 	}
 
 	// ── Ticket move service (workers + UpdateTicket) ──

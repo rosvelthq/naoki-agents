@@ -83,6 +83,44 @@ func TestEnqueue_QueueError(t *testing.T) {
 	}
 }
 
+func TestEnqueue_PartialBatchOnSecondFailure(t *testing.T) {
+	fq := &failAfterFirstQueue{}
+	svc := jobdispatch.New(fq)
+	stored, err := svc.Enqueue(context.Background(),
+		execenqueue.JobRequest{TicketID: "t-1"},
+		execenqueue.JobRequest{TicketID: "t-2"},
+	)
+	if err == nil {
+		t.Fatal("expected error on second enqueue")
+	}
+	if stored != nil {
+		t.Fatalf("stored on error = %#v, want nil", stored)
+	}
+	fq.mu.Lock()
+	defer fq.mu.Unlock()
+	if len(fq.enqueues) != 1 {
+		t.Fatalf("persisted jobs = %d, want 1", len(fq.enqueues))
+	}
+	got := fq.enqueues[0]
+	if got.Kind != job.KindExecution || got.Idempotency != "ticket:t-1:tickets_execution" {
+		t.Fatalf("first job = %+v", got)
+	}
+}
+
+type failAfterFirstQueue struct {
+	fakeQueue
+}
+
+func (f *failAfterFirstQueue) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
+	f.mu.Lock()
+	n := len(f.enqueues)
+	f.mu.Unlock()
+	if n >= 1 {
+		return job.Job{}, errors.New("boom")
+	}
+	return f.fakeQueue.Enqueue(ctx, j)
+}
+
 type errQueue struct{}
 
 func (errQueue) Enqueue(context.Context, job.Job) (job.Job, error) {

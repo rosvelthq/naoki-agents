@@ -2,14 +2,14 @@ package publish
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	"naokiagents/service/core/domain/ticketexecution"
 )
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-
-	// JobID is log context only — the marker keys off the attempt ID.
-	JobID string
-
-	Result processexecution.Result
+	JobID         string
+	Attempt       ticketexecution.Attempt
+	Outcomes      []ticketexecution.WorkspaceOutcome
+	PublishRoutes []WorkspacePublishRoute
+	FinalMessage  string
 }

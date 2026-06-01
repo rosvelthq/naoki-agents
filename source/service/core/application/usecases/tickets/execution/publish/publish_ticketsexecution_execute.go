@@ -8,7 +8,6 @@ import (
 
 	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
 	execrepo "naokiagents/service/core/application/usecases/tickets/execution/library"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/interfaces"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
@@ -20,7 +19,7 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	att := cmd.Result.Attempt
+	att := cmd.Attempt
 	if att.ID == "" {
 		return Response{}, errors.New("publishexecution: result attempt has no ID")
 	}
@@ -43,13 +42,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	resp := Response{}
 	if att.Status == ticketexecution.StatusSucceeded {
-		opened, err := u.openPRs(ctx, cmd.Result, t.Name)
+		opened, err := u.openPRs(ctx, cmd.Outcomes, cmd.PublishRoutes, cmd.Attempt, t.Name, cmd.FinalMessage)
 		if err != nil {
 			return Response{}, err
 		}
 		resp.PRs = opened
 
-		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Result, opened)
+		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Outcomes, cmd.PublishRoutes, opened)
 		if err != nil {
 			return Response{}, err
 		}
@@ -61,7 +60,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
-	commentID, err := u.postTrackerComment(ctx, att, cmd.Result.FinalMessage, resp.PRs)
+	commentID, err := u.postTrackerComment(ctx, att, cmd.FinalMessage, resp.PRs)
 	if err != nil {
 		return Response{}, fmt.Errorf("tracker comment: %w", err)
 	}
@@ -94,18 +93,19 @@ func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ti
 	return nil
 }
 
-func (u *UseCase) openPRs(ctx context.Context, r processexecution.Result, ticketTitle string) ([]PublishedPR, error) {
-	routeByRepo := publishlib.RoutesByRepository(r)
+func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute, att ticketexecution.Attempt, ticketTitle, finalMessage string) ([]PublishedPR, error) {
+	routeByRepo := publishlib.RoutesByRepository(libRoutes(routes))
 	var opened []PublishedPR
-	for _, o := range r.Outcomes {
+	for _, o := range outcomes {
 		if !o.HasDelta() {
 			continue
 		}
-		route, ok := routeByRepo[o.RepositoryID]
+		libRoute, ok := routeByRepo[o.RepositoryID]
 		if !ok {
 			return opened, fmt.Errorf("publishexecution: no publish route for repository %s", o.RepositoryID)
 		}
-		num, url, err := u.openOrUpdatePR(ctx, route, o, r.Attempt, ticketTitle, r.FinalMessage)
+		route := WorkspacePublishRoute(libRoute)
+		num, url, err := u.openOrUpdatePR(ctx, route, o, att, ticketTitle, finalMessage)
 		if err != nil {
 			return opened, fmt.Errorf("open PR for %s: %w", route.RepoKey, err)
 		}
@@ -121,7 +121,7 @@ func (u *UseCase) openPRs(ctx context.Context, r processexecution.Result, ticket
 
 func (u *UseCase) openOrUpdatePR(
 	ctx context.Context,
-	route processexecution.WorkspacePublishRoute,
+	route WorkspacePublishRoute,
 	o ticketexecution.WorkspaceOutcome,
 	att ticketexecution.Attempt,
 	ticketTitle, finalMessage string,
@@ -217,20 +217,22 @@ func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string)
 func (u *UseCase) enqueueCodeReviews(
 	ctx context.Context,
 	att ticketexecution.Attempt,
-	r processexecution.Result,
+	outcomes []ticketexecution.WorkspaceOutcome,
+	routes []WorkspacePublishRoute,
 	opened []PublishedPR,
 ) ([]string, error) {
 	if u.dispatch == nil || len(opened) == 0 {
 		return nil, nil
 	}
-	routeByRepoID := publishlib.RoutesByRepository(r)
-	routeByRepoKey := publishlib.RoutesByRepoKey(r)
+	lib := libRoutes(routes)
+	routeByRepoID := publishlib.RoutesByRepository(lib)
+	routeByRepoKey := publishlib.RoutesByRepoKey(lib)
 
 	reqs := make([]interfaces.JobEnqueueRequest, 0, len(opened))
 	for _, pr := range opened {
 		route, ok := routeByRepoKey[pr.RepoKey]
 		if !ok {
-			for _, o := range r.Outcomes {
+			for _, o := range outcomes {
 				if o.ID == pr.OutcomeID {
 					route, ok = routeByRepoID[o.RepositoryID]
 					break

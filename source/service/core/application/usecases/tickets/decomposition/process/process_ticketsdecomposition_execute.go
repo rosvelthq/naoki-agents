@@ -13,12 +13,12 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.JobID == "" {
-		return Result{}, errors.New("processdecomposition: JobID is required")
+		return Response{}, errors.New("processdecomposition: JobID is required")
 	}
 	if cmd.TicketID == "" {
-		return Result{}, errors.New("processdecomposition: TicketID is required")
+		return Response{}, errors.New("processdecomposition: TicketID is required")
 	}
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
@@ -26,10 +26,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 	})
 	parent, err := u.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
-		return Result{}, fmt.Errorf("get parent ticket: %w", err)
+		return Response{}, fmt.Errorf("get parent ticket: %w", err)
 	}
 	if parent == nil {
-		return Result{}, fmt.Errorf("parent ticket not found: %s", cmd.TicketID)
+		return Response{}, fmt.Errorf("parent ticket not found: %s", cmd.TicketID)
 	}
 
 	// TODO(jobs-phase): load prior evaluation from cmd.EvaluationRef via tkt_events.
@@ -44,17 +44,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Result, error) {
 		{Role: output.LLMRoleUser, Content: user},
 	}, output.LLMCompleteOptions{Model: u.cfg.Model})
 	if err != nil {
-		return Result{}, fmt.Errorf("llm: %w", err)
+		return Response{}, fmt.Errorf("llm: %w", err)
 	}
 	if strings.TrimSpace(resp.Content) == "" {
-		return Result{}, errors.New("llm: empty completion")
+		return Response{}, errors.New("llm: empty completion")
 	}
 
 	parsed, err := proclib.ParseDecomposition(resp.Content)
 	if err != nil {
-		return Result{}, err
+		return Response{}, err
 	}
-	return Result{
+	return Response{
 		JobID:     cmd.JobID,
 		ParentID:  parent.ID,
 		Children:  parsed.Children,

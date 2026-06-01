@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	codereviewpayload "naokiagents/service/core/application/usecases/tickets/codereview/library/payload"
 	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
@@ -320,22 +319,19 @@ func makeCmd(att ticketexecution.Attempt) Command {
 }
 
 func makeCmdWithOutcomes(att ticketexecution.Attempt, outcomes []ticketexecution.WorkspaceOutcome) Command {
-	routes := make([]processexecution.WorkspacePublishRoute, len(outcomes))
+	routes := make([]WorkspacePublishRoute, len(outcomes))
 	for i := range outcomes {
-		routes[i] = processexecution.WorkspacePublishRoute{
+		routes[i] = WorkspacePublishRoute{
 			RepositoryID:   outcomes[i].RepositoryID,
 			RepoKey:        "acme/repo",
 			BaseBranch:     "main",
 			InstallationID: "inst-1",
 		}
 	}
-	return Command{JobID: "job-X", Result: processexecution.Result{
-		JobID:         "job-X",
-		Attempt:       att,
-		Outcomes:      outcomes,
-		PublishRoutes: routes,
-		FinalMessage:  "all good",
-	}}
+	return Command{
+		JobID: "job-X", Attempt: att, Outcomes: outcomes,
+		PublishRoutes: routes, FinalMessage: "all good",
+	}
 }
 
 func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
@@ -523,16 +519,16 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "eee", HeadSHA: "fff"}
 
 	att := makeAttempt(ticketexecution.StatusSucceeded)
-	cmd := Command{JobID: "job-X", Result: processexecution.Result{
-		Attempt:  att,
+	cmd := Command{
+		JobID: "job-X", Attempt: att,
 		Outcomes: []ticketexecution.WorkspaceOutcome{outA, outB, outC},
-		PublishRoutes: []processexecution.WorkspacePublishRoute{
+		PublishRoutes: []WorkspacePublishRoute{
 			{RepositoryID: "repo-a", RepoKey: "acme/repo-a", BaseBranch: "main", InstallationID: "inst-a"},
 			{RepositoryID: "repo-b", RepoKey: "acme/repo-b", BaseBranch: "main", InstallationID: "inst-b"},
 			{RepositoryID: "repo-c", RepoKey: "acme/repo-c", BaseBranch: "main", InstallationID: "inst-c"},
 		},
 		FinalMessage: "all good",
-	}}
+	}
 
 	_, err := uc.Execute(context.Background(), cmd)
 	if err == nil {

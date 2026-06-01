@@ -35,24 +35,24 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.JobID == "" {
 		return resp, fmt.Errorf("applydecomposition: JobID is required")
 	}
-	if cmd.Result.ParentID == "" {
-		return resp, fmt.Errorf("applydecomposition: result.ParentID is required")
+	if cmd.ParentID == "" {
+		return resp, fmt.Errorf("applydecomposition: ParentID is required")
 	}
-	if len(cmd.Result.Children) == 0 {
-		return resp, fmt.Errorf("applydecomposition: result has no children")
+	if len(cmd.Children) == 0 {
+		return resp, fmt.Errorf("applydecomposition: no children")
 	}
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
-		TicketIDs: []string{cmd.Result.ParentID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition),
+		TicketIDs: []string{cmd.ParentID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition),
 		Action: broadcastutil.ActionApplyingResults,
 	})
 
-	parent, err := u.tickets.GetByID(ctx, cmd.Result.ParentID)
+	parent, err := u.tickets.GetByID(ctx, cmd.ParentID)
 	if err != nil {
-		return resp, fmt.Errorf("get parent ticket %s: %w", cmd.Result.ParentID, err)
+		return resp, fmt.Errorf("get parent ticket %s: %w", cmd.ParentID, err)
 	}
 	if parent == nil {
-		return resp, fmt.Errorf("parent ticket not found: %s", cmd.Result.ParentID)
+		return resp, fmt.Errorf("parent ticket not found: %s", cmd.ParentID)
 	}
 
 	// 1. Depth gate. Walk ancestors via CHILD_OF and refuse past the cap.
@@ -68,7 +68,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		decID, derr := u.appendDecomposition(ctx, parent.ID, ticketdecomposition.Attempt{
 			ParentTicketID: parent.ID,
 			JobID:          cmd.JobID,
-			Summary:        cmd.Result.Summary,
+			Summary:        cmd.Summary,
 			Reasoning:      DepthExceededNote,
 			ChildTicketIDs: nil,
 			Source:         ticketdecomposition.SourceAutomated,
@@ -86,8 +86,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	//    priority from the parent. Status starts at TODO so the
 	//    follow-up EVALUATION job's worker rule (workable = TODO+Naoki)
 	//    matches immediately.
-	childIDs := make([]string, 0, len(cmd.Result.Children))
-	for i, c := range cmd.Result.Children {
+	childIDs := make([]string, 0, len(cmd.Children))
+	for i, c := range cmd.Children {
 		child, err := ticket.NewTicket(parent.TicketTrackerID, c.Title, c.Body)
 		if err != nil {
 			return resp, fmt.Errorf("construct child %d: %w", i, err)
@@ -140,8 +140,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	decID, err := u.appendDecomposition(ctx, parent.ID, ticketdecomposition.Attempt{
 		ParentTicketID: parent.ID,
 		JobID:          cmd.JobID,
-		Summary:        cmd.Result.Summary,
-		Reasoning:      cmd.Result.Reasoning,
+		Summary:        cmd.Summary,
+		Reasoning:      cmd.Reasoning,
 		ChildTicketIDs: childIDs,
 		Source:         ticketdecomposition.SourceAutomated,
 		SourceRef:      &ref,

@@ -36,7 +36,7 @@ type UseCase struct {
 	log           output.Logger
 }
 
-var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	envProvider output.EnvironmentsProvider,

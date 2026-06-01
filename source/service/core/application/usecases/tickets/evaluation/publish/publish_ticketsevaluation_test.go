@@ -10,7 +10,7 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	publishlib "naokiagents/service/core/application/usecases/tickets/evaluation/publish/library"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -124,15 +124,12 @@ func seedFixture() (*fakeTickets, Command) {
 		ticket: &ticket.Ticket{ID: "tk-1", Name: "Make the thing"},
 	}
 	cmd := Command{
-		JobID: "job-1",
-		Response: processevaluation.Response{
-			JobID:    "job-1",
-			RepoKeys: []string{"octocat/hello"},
-			Tickets: []processevaluation.TicketEvaluation{{
-				TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 85,
-				Summary: "1. Do X",
-			}},
-		},
+		JobID:    "job-1",
+		RepoKeys: []string{"octocat/hello"},
+		Tickets: []evallib.TicketEvaluation{{
+			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 85,
+			Summary: "1. Do X",
+		}},
 	}
 	return ft, cmd
 }
@@ -210,7 +207,7 @@ func TestExecute_MissingTicket(t *testing.T) {
 
 func TestExecute_NoTicketsInResponse(t *testing.T) {
 	ft, cmd := seedFixture()
-	cmd.Response.Tickets = nil
+	cmd.Tickets = nil
 	uc := NewUseCase(ft, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), cmd)
 	if err == nil {

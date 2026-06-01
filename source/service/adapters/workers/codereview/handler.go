@@ -73,9 +73,18 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{}, err
 	}
 
+	applyCmd := applycodereview.Command{
+		JobID: j.ID, TicketID: result.TicketID, AttemptID: result.AttemptID,
+		Verdict: result.Verdict, Score: result.Score, Review: result.Output,
+	}
+	pubCmd := publishcodereview.Command{
+		JobID: j.ID, TicketID: result.TicketID, AttemptID: result.AttemptID,
+		PRNumber: result.PRNumber, RepoKey: result.RepoKey, InstallationID: result.InstallationID,
+		Verdict: result.Verdict, Score: result.Score, Review: result.Output,
+	}
 	var applyErr, pubErr error
-	if _, applyErr = h.apply.Execute(ctx, applycodereview.Command{JobID: j.ID, Response: result}); applyErr == nil {
-		_, pubErr = h.publish.Execute(ctx, publishcodereview.Command{JobID: j.ID, Response: result})
+	if _, applyErr = h.apply.Execute(ctx, applyCmd); applyErr == nil {
+		_, pubErr = h.publish.Execute(ctx, pubCmd)
 	}
 
 	status, note := workers.FromCodeReviewErrors(applyErr, pubErr)

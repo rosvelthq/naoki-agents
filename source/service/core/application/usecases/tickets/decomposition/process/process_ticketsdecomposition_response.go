@@ -2,13 +2,13 @@ package process
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	proclib "naokiagents/service/core/application/usecases/tickets/decomposition/process/library"
+	decomplib "naokiagents/service/core/application/usecases/tickets/decomposition/library"
 )
 
-type ChildTicket = proclib.ChildTicket
+type ChildTicket = decomplib.ChildTicket
 
-// Result is everything the apply step needs to persist and enqueue.
-type Result struct {
+// Response is everything the apply step needs to persist and enqueue.
+type Response struct {
 	interfaces.UseCaseBaseResult
 	JobID     string
 	ParentID  string

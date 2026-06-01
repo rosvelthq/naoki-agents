@@ -114,12 +114,24 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{}, workers.ErrBlocked
 	}
 
+	pubRoutes := make([]publishexecution.WorkspacePublishRoute, len(result.PublishRoutes))
+	for i, r := range result.PublishRoutes {
+		pubRoutes[i] = publishexecution.WorkspacePublishRoute{
+			RepositoryID: r.RepositoryID, RepoKey: r.RepoKey,
+			BaseBranch: r.BaseBranch, InstallationID: r.InstallationID,
+		}
+	}
 	var applyErr, pubErr error
-	if _, applyErr = h.apply.Execute(ctx, applyexecution.Command{JobID: j.ID, Result: result}); applyErr != nil {
+	if _, applyErr = h.apply.Execute(ctx, applyexecution.Command{
+		JobID: j.ID, Attempt: result.Attempt, Outcomes: result.Outcomes, FinalMessage: result.FinalMessage,
+	}); applyErr != nil {
 		pipe.Log(domainlog.NewWarn("execution: apply failed", domainlog.Fields("err", applyErr)))
 	}
 	if applyErr == nil {
-		if _, pubErr = h.publish.Execute(ctx, publishexecution.Command{JobID: j.ID, Result: result}); pubErr != nil {
+		if _, pubErr = h.publish.Execute(ctx, publishexecution.Command{
+			JobID: j.ID, Attempt: result.Attempt, Outcomes: result.Outcomes,
+			PublishRoutes: pubRoutes, FinalMessage: result.FinalMessage,
+		}); pubErr != nil {
 			pipe.Log(domainlog.NewWarn("execution: publish failed", domainlog.Fields("err", pubErr)))
 		}
 	}

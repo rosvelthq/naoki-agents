@@ -118,11 +118,13 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	}
 
 	var applyErr, pubErr error
-	if _, applyErr = h.apply.Execute(ctx, applyevaluation.Command{JobID: j.ID, Response: result}); applyErr != nil {
+	if _, applyErr = h.apply.Execute(ctx, applyevaluation.Command{JobID: j.ID, Tickets: result.Tickets}); applyErr != nil {
 		// fall through to mapper
 	}
 	if applyErr == nil {
-		_, pubErr = h.publish.Execute(ctx, publishevaluation.Command{JobID: j.ID, Response: result})
+		_, pubErr = h.publish.Execute(ctx, publishevaluation.Command{
+			JobID: j.ID, Tickets: result.Tickets, RepoKeys: result.RepoKeys,
+		})
 	}
 
 	status, note := workers.FromEvaluationErrors(applyErr, pubErr)

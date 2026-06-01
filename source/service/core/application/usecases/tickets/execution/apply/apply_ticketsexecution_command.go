@@ -2,12 +2,13 @@ package apply
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
+	"naokiagents/service/core/domain/ticketexecution"
 )
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-
-	JobID  string
-	Result processexecution.Result
+	JobID        string
+	Attempt      ticketexecution.Attempt
+	Outcomes     []ticketexecution.WorkspaceOutcome
+	FinalMessage string
 }

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	evalprocess "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
+	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -35,7 +35,7 @@ func TestFormat_Golden(t *testing.T) {
 	in := FormatInput{
 		JobID:    "job-1",
 		RepoKeys: []string{"octocat/hello"},
-		Tickets: []evalprocess.TicketEvaluation{{
+		Tickets: []evallib.TicketEvaluation{{
 			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 85,
 			Summary: "1. Add CRUD endpoints\n2. Wire up the UI",
 		}},
@@ -66,7 +66,7 @@ func TestFormat_RepoKeysSorted(t *testing.T) {
 	in := FormatInput{
 		JobID:    "job-2",
 		RepoKeys: []string{"zz/last", "aa/first"},
-		Tickets: []evalprocess.TicketEvaluation{{
+		Tickets: []evallib.TicketEvaluation{{
 			TicketID: "tk-1", Complexity: ticket.ComplexitySimple, Confidence: 90, Summary: "x",
 		}},
 	}
@@ -80,7 +80,7 @@ func TestFormat_TruncatesOversizedSummary(t *testing.T) {
 	huge := strings.Repeat("a", maxSummaryChars+200)
 	in := FormatInput{
 		JobID: "job-4",
-		Tickets: []evalprocess.TicketEvaluation{{
+		Tickets: []evallib.TicketEvaluation{{
 			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 80, Summary: huge,
 		}},
 	}

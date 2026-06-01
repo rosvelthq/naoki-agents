@@ -18,7 +18,7 @@ type UseCase struct {
 	cfg       Config
 }
 
-var _ interfaces.UseCase[Command, Result] = (*UseCase)(nil)
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	llm output.LLMClient,

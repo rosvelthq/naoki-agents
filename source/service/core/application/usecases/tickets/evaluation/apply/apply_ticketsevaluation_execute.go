@@ -9,7 +9,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	decompenqueue "naokiagents/service/core/application/library/jobenqueue/decomposition"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -17,12 +17,12 @@ import (
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
-	if len(cmd.Response.Tickets) == 0 {
+	if len(cmd.Tickets) == 0 {
 		return resp, fmt.Errorf("applyevaluation: result has no ticket evaluations")
 	}
 
-	ticketIDs := make([]string, len(cmd.Response.Tickets))
-	for i, e := range cmd.Response.Tickets {
+	ticketIDs := make([]string, len(cmd.Tickets))
+	for i, e := range cmd.Tickets {
 		ticketIDs[i] = e.TicketID
 	}
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
@@ -30,7 +30,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Action: broadcastutil.ActionApplyingResults,
 	})
 
-	for _, e := range cmd.Response.Tickets {
+	for _, e := range cmd.Tickets {
 		evalID, nextJobID, err := u.applyOne(ctx, cmd.JobID, e)
 		if err != nil {
 			return resp, err
@@ -44,7 +44,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 // applyOne handles the four writes for a single ticket evaluation.
-func (u *UseCase) applyOne(ctx context.Context, jobID string, e processevaluation.TicketEvaluation) (
+func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEvaluation) (
 	evalID string, nextJobID string, err error,
 ) {
 	t, err := u.tickets.GetByID(ctx, e.TicketID)

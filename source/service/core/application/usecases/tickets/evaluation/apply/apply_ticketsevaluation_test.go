@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/testutil"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
@@ -177,13 +177,10 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 func cmd(complexity ticket.ComplexityTier, confidence int) Command {
 	return Command{
 		JobID: "job-X",
-		Response: processevaluation.Response{
-			JobID: "job-X",
-			Tickets: []processevaluation.TicketEvaluation{{
-				TicketID: "t-1", Complexity: complexity, Confidence: confidence,
-				Summary: "do the thing", Reasoning: "because",
-			}},
-		},
+		Tickets: []evallib.TicketEvaluation{{
+			TicketID: "t-1", Complexity: complexity, Confidence: confidence,
+			Summary: "do the thing", Reasoning: "because",
+		}},
 	}
 }
 
@@ -291,7 +288,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 
 func TestExecute_NoTicketsInResult(t *testing.T) {
 	_, _, _, uc := seed(ticket.StatusToDo)
-	_, err := uc.Execute(context.Background(), Command{JobID: "j", Response: processevaluation.Response{JobID: "j"}})
+	_, err := uc.Execute(context.Background(), Command{JobID: "j"})
 	if err == nil {
 		t.Fatal("expected error on empty result")
 	}

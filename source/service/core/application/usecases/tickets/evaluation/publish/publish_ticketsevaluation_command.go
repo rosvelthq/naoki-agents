@@ -2,11 +2,12 @@ package publish
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
+	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 )
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	JobID  string
-	Response processevaluation.Response
+	JobID    string
+	Tickets  []evallib.TicketEvaluation
+	RepoKeys []string
 }

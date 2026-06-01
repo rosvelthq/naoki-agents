@@ -51,7 +51,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{}, err
 	}
 
-	resp, applyErr := h.apply.Execute(ctx, applydecomposition.Command{JobID: j.ID, Result: result})
+	resp, applyErr := h.apply.Execute(ctx, applydecomposition.Command{
+		JobID: j.ID, ParentID: result.ParentID, Children: result.Children,
+		Summary: result.Summary, Reasoning: result.Reasoning,
+	})
 	status, note := workers.FromDecompositionApply(applyErr, resp.DepthExceeded)
 	return interfaces.WorkerHandlerResult{Status: status, Note: note}, nil
 }

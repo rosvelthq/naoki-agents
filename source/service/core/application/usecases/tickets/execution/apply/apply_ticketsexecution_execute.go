@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	applib "naokiagents/service/core/application/usecases/tickets/execution/apply/library"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -20,7 +19,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if u.moveSvc == nil {
 		return resp, fmt.Errorf("applyexecution: TicketMoveService is required")
 	}
-	att := cmd.Result.Attempt
+	att := cmd.Attempt
 	if att.ID == "" {
 		return resp, fmt.Errorf("applyexecution: result attempt has no ID")
 	}
@@ -40,7 +39,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, err
 	}
 
-	eventID, err := u.appendExecutedEvent(ctx, att, cmd.Result)
+	eventID, err := u.appendExecutedEvent(ctx, att, cmd.Outcomes, cmd.FinalMessage)
 	if err != nil {
 		return resp, err
 	}
@@ -49,7 +48,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return resp, nil
 }
 
-func (u *UseCase) appendExecutedEvent(ctx context.Context, att ticketexecution.Attempt, result processexecution.Result) (string, error) {
+func (u *UseCase) appendExecutedEvent(ctx context.Context, att ticketexecution.Attempt, outcomes []ticketexecution.WorkspaceOutcome, finalMessage string) (string, error) {
 	if existingID, ok, err := u.existingExecutedEventID(ctx, att.TicketID, att.ID); err != nil {
 		return "", err
 	} else if ok {
@@ -58,8 +57,8 @@ func (u *UseCase) appendExecutedEvent(ctx context.Context, att ticketexecution.A
 
 	payload, err := json.Marshal(executionPayload{
 		Attempt:        att,
-		Workspaces:     result.Outcomes,
-		FailureMessage: strings.TrimSpace(result.FinalMessage),
+		Workspaces:     outcomes,
+		FailureMessage: strings.TrimSpace(finalMessage),
 	})
 	if err != nil {
 		return "", fmt.Errorf("marshal execution payload: %w", err)

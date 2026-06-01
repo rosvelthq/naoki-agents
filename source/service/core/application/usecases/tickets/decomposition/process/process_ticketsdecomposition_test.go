@@ -97,7 +97,7 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, process.Config{}), llm
 }
 
-func mustExecute(t *testing.T, uc *process.UseCase) process.Result {
+func mustExecute(t *testing.T, uc *process.UseCase) process.Response {
 	t.Helper()
 	res, err := uc.Execute(context.Background(), process.Command{
 		JobID: "job-1", TicketID: "tkt-1", EvaluationRef: "eval-1",

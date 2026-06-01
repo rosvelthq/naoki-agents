@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
@@ -93,10 +92,18 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
+// PublishRoute is the minimal route shape for formatter indexing.
+type PublishRoute struct {
+	RepositoryID   string
+	RepoKey        string
+	BaseBranch     string
+	InstallationID string
+}
+
 // RoutesByRepository indexes publish routes by repository id.
-func RoutesByRepository(r processexecution.Result) map[string]processexecution.WorkspacePublishRoute {
-	out := make(map[string]processexecution.WorkspacePublishRoute, len(r.PublishRoutes))
-	for _, route := range r.PublishRoutes {
+func RoutesByRepository(routes []PublishRoute) map[string]PublishRoute {
+	out := make(map[string]PublishRoute, len(routes))
+	for _, route := range routes {
 		if route.RepositoryID != "" {
 			out[route.RepositoryID] = route
 		}
@@ -105,9 +112,9 @@ func RoutesByRepository(r processexecution.Result) map[string]processexecution.W
 }
 
 // RoutesByRepoKey indexes publish routes by repo full name.
-func RoutesByRepoKey(r processexecution.Result) map[string]processexecution.WorkspacePublishRoute {
-	out := make(map[string]processexecution.WorkspacePublishRoute, len(r.PublishRoutes))
-	for _, route := range r.PublishRoutes {
+func RoutesByRepoKey(routes []PublishRoute) map[string]PublishRoute {
+	out := make(map[string]PublishRoute, len(routes))
+	for _, route := range routes {
 		if route.RepoKey != "" {
 			out[route.RepoKey] = route
 		}

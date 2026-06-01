@@ -2,14 +2,15 @@ package process
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	proclib "naokiagents/service/core/application/usecases/tickets/execution/process/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
-// Result is everything apply and publish need to persist the attempt and
+// Response is everything apply and publish need to persist the attempt and
 // open PRs. The Attempt is synthesized in process; apply writes it as JSON
 // on tkt_events (Kind=EXECUTED) together with Outcomes.
-type Result struct {
+type Response struct {
 	interfaces.UseCaseBaseResult
 
 	JobID string
@@ -39,10 +40,5 @@ type Result struct {
 	TicketPurpose ticket.Purpose
 }
 
-// WorkspacePublishRoute is the VCS routing for one workspace outcome.
-type WorkspacePublishRoute struct {
-	RepositoryID   string
-	RepoKey        string
-	BaseBranch     string
-	InstallationID string
-}
+// WorkspacePublishRoute is the VCS routing for one workspace outcome (process phase).
+type WorkspacePublishRoute = proclib.PublishRoute

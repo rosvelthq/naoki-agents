@@ -1,0 +1,51 @@
+package library
+
+import (
+	"fmt"
+
+	resolveenv "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/domain/repoimagebuild"
+	"naokiagents/service/core/domain/ticketexecution"
+)
+
+// LinkDefaultBranch returns the link branch or "main" when empty.
+func LinkDefaultBranch(branch string) string {
+	if branch == "" {
+		return "main"
+	}
+	return branch
+}
+
+// GateMissingRepoImage returns a gate when no succeeded image build exists.
+func GateMissingRepoImage(build *repoimagebuild.Build, repoFullName string) *GateFailure {
+	if build == nil || build.Status != repoimagebuild.StatusSucceeded || build.Digest == "" {
+		return &GateFailure{
+			Reason: ticketexecution.StoppedReasonNoRepoImage,
+			Note:   fmt.Sprintf("no succeeded repo image build for %s", repoFullName),
+		}
+	}
+	return nil
+}
+
+// GateAwaitingConfiguration returns a gate when runtime env is incomplete.
+func GateAwaitingConfiguration(envRes *resolveenv.ResolvedRuntime, repoFullName string) *GateFailure {
+	if envRes == nil {
+		return nil
+	}
+	if len(envRes.UnresolvedRefs) == 0 && len(envRes.UnboundEnvVars) == 0 {
+		return nil
+	}
+	return &GateFailure{
+		Reason: ticketexecution.StoppedReasonSetupFailed,
+		Note: fmt.Sprintf("awaiting_configuration for %s: missing_secrets=%v unbound_envs=%v",
+			repoFullName, envRes.UnresolvedRefs, envRes.UnboundEnvVars),
+	}
+}
+
+// GateSetupFailed builds a setup-failed gate with a formatted note.
+func GateSetupFailed(repoFullName, action string, err error) *GateFailure {
+	return &GateFailure{
+		Reason: ticketexecution.StoppedReasonSetupFailed,
+		Note:   fmt.Sprintf("%s for %s: %v", action, repoFullName, err),
+	}
+}

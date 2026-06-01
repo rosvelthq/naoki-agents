@@ -2,11 +2,19 @@ package publish
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	codereviewlib "naokiagents/service/core/application/usecases/tickets/codereview/library"
+	"naokiagents/service/core/domain/codereview"
 )
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	JobID  string
-	Response processcodereview.Response
+	JobID            string
+	TicketID         string
+	AttemptID        string
+	PRNumber         int
+	RepoKey          string
+	InstallationID   string
+	Verdict          codereview.Verdict
+	Score            int
+	Review           codereviewlib.ReviewOutput
 }

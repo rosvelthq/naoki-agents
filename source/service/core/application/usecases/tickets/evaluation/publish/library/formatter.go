@@ -5,13 +5,13 @@ import (
 	"sort"
 	"strings"
 
-	evalprocess "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
+	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 )
 
 // FormatInput is the pure data needed to render an evaluation system-thread post.
 type FormatInput struct {
 	JobID    string
-	Tickets  []evalprocess.TicketEvaluation
+	Tickets  []evallib.TicketEvaluation
 	RepoKeys []string
 }
 

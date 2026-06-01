@@ -11,7 +11,6 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	applib "naokiagents/service/core/application/usecases/tickets/execution/apply/library"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -223,12 +222,11 @@ func outcome() ticketexecution.WorkspaceOutcome {
 }
 
 func cmd(att ticketexecution.Attempt) Command {
-	return Command{JobID: "job-X", Result: processexecution.Result{
+	return Command{
 		JobID: "job-X", Attempt: att,
-		Outcomes:      []ticketexecution.WorkspaceOutcome{outcome()},
-		PublishRoutes: []processexecution.WorkspacePublishRoute{{RepositoryID: "repo-1", RepoKey: "acme/repo", BaseBranch: "main", InstallationID: "inst-1"}},
-		FinalMessage:  "all good",
-	}}
+		Outcomes:     []ticketexecution.WorkspaceOutcome{outcome()},
+		FinalMessage: "all good",
+	}
 }
 
 func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {

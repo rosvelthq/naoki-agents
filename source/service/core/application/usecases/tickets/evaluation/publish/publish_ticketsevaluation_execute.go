@@ -12,10 +12,10 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if len(cmd.Response.Tickets) == 0 {
+	if len(cmd.Tickets) == 0 {
 		return Response{}, errors.New("publishevaluation: result carries no ticket evaluations")
 	}
-	ticketID := cmd.Response.Tickets[0].TicketID
+	ticketID := cmd.Tickets[0].TicketID
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{ticketID}, JobID: cmd.JobID, JobKind: string(job.KindEvaluation),
@@ -46,9 +46,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	body := publishlib.Format(t.Name, publishlib.FormatInput{
-		JobID:    cmd.Response.JobID,
-		Tickets:  cmd.Response.Tickets,
-		RepoKeys: cmd.Response.RepoKeys,
+		JobID:    cmd.JobID,
+		Tickets:  cmd.Tickets,
+		RepoKeys: cmd.RepoKeys,
 	})
 	msg := ticket.Message{
 		ThreadID:  thread.ID,

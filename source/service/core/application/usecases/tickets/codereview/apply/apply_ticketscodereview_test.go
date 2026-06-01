@@ -11,7 +11,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/application/usecases/testutil"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	codereviewlib "naokiagents/service/core/application/usecases/tickets/codereview/library"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
@@ -162,19 +162,17 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvents, *fakeQueue, *UseCase
 	return ft, fe, fq, uc
 }
 
-func processResponse(verdict codereview.Verdict) processcodereview.Response {
-	return processcodereview.Response{
-		TicketID:  "t-1",
-		AttemptID: "att-1",
-		Verdict:   verdict,
-		Score:     80,
-		Output:    processcodereview.ReviewOutput{Summary: "summary"},
+func applyCmd(verdict codereview.Verdict) Command {
+	return Command{
+		JobID: "job-1", TicketID: "t-1", AttemptID: "att-1",
+		Verdict: verdict, Score: 80,
+		Review: codereviewlib.ReviewOutput{Summary: "summary"},
 	}
 }
 
 func TestExecute_Approve_MovesToDone(t *testing.T) {
 	ft, fe, fq, uc := seed(ticket.StatusInReview)
-	resp, err := uc.Execute(context.Background(), Command{JobID: "job-1", Response: processResponse(codereview.VerdictApprove)})
+	resp, err := uc.Execute(context.Background(), applyCmd(codereview.VerdictApprove))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -197,7 +195,7 @@ func TestExecute_Approve_MovesToDone(t *testing.T) {
 
 func TestExecute_Reject_EnqueuesExecution(t *testing.T) {
 	ft, fe, fq, uc := seed(ticket.StatusInReview)
-	resp, err := uc.Execute(context.Background(), Command{JobID: "job-1", Response: processResponse(codereview.VerdictReject)})
+	resp, err := uc.Execute(context.Background(), applyCmd(codereview.VerdictReject))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}

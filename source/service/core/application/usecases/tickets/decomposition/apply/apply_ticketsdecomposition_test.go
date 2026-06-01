@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/testutil"
-	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	decomplib "naokiagents/service/core/application/usecases/tickets/decomposition/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
@@ -242,13 +242,13 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	return ft, fd, fq, uc
 }
 
-func threeChildResult() processdecomposition.Result {
-	return processdecomposition.Result{
+func threeChildCommand() Command {
+	return Command{
 		JobID:     "job-X",
 		ParentID:  "p-1",
 		Summary:   "split into three",
 		Reasoning: "three surfaces",
-		Children: []processdecomposition.ChildTicket{
+		Children: []decomplib.ChildTicket{
 			{Title: "Refactor auth handlers", Body: "auth body", Labels: []string{"backend"}},
 			{Title: "Extract session store", Body: "session body"},
 			{Title: "Update login UI", Body: "ui body", Labels: []string{"frontend", "needs-design"}},
@@ -261,10 +261,7 @@ func threeChildResult() processdecomposition.Result {
 func TestExecute_HappyPath(t *testing.T) {
 	ft, fd, fq, uc := newSeed()
 
-	resp, err := uc.Execute(context.Background(), Command{
-		JobID:  "job-X",
-		Result: threeChildResult(),
-	})
+	resp, err := uc.Execute(context.Background(), threeChildCommand())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -351,10 +348,10 @@ func TestExecute_HappyPath(t *testing.T) {
 
 func TestExecute_ZeroChildrenIsError(t *testing.T) {
 	_, fd, fq, uc := newSeed()
-	res := threeChildResult()
+	res := threeChildCommand()
 	res.Children = nil
 
-	_, err := uc.Execute(context.Background(), Command{JobID: "job-X", Result: res})
+	_, err := uc.Execute(context.Background(), res)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -385,10 +382,7 @@ func TestExecute_DepthExceeded_SkipsCreatesButAuditsRefusal(t *testing.T) {
 		"ancestor-1": "ancestor-2",
 	}}
 
-	resp, err := uc.Execute(context.Background(), Command{
-		JobID:  "job-X",
-		Result: threeChildResult(),
-	})
+	resp, err := uc.Execute(context.Background(), threeChildCommand())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -490,8 +484,8 @@ func (*depthTickets) ListMessages(context.Context, string, int, int) ([]ticket.M
 func TestExecute_RequiresJobIDAndParent(t *testing.T) {
 	_, _, _, uc := newSeed()
 	cases := []Command{
-		{Result: threeChildResult()},                                    // no JobID
-		{JobID: "j", Result: processdecomposition.Result{ParentID: ""}}, // no ParentID
+		func() Command { c := threeChildCommand(); c.JobID = ""; return c }(), // no JobID
+		{JobID: "j"}, // no ParentID
 	}
 	for i, c := range cases {
 		if _, err := uc.Execute(context.Background(), c); err == nil {

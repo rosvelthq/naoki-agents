@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
+	codereviewlib "naokiagents/service/core/application/usecases/tickets/codereview/library"
 	"naokiagents/service/core/domain/codereview"
 )
 
@@ -23,29 +23,27 @@ func HasMarkerForJob(body, jobID string) bool {
 }
 
 // FormatReviewBody renders the body for a GitHub PR review comment, with a score table.
-func FormatReviewBody(result processcodereview.Response) string {
+func FormatReviewBody(score int, verdict codereview.Verdict, review codereviewlib.ReviewOutput) string {
 	var b strings.Builder
 
 	b.WriteString("<!-- naoki-pr-review -->\n")
 	b.WriteString("## Naoki — PR Review\n\n")
 
-	// Score header with emoji
-	emoji := scoreEmoji(result.Score)
-	fmt.Fprintf(&b, "**Confidence Score: %d/100** %s\n\n", result.Score, emoji)
+	emoji := scoreEmoji(score)
+	fmt.Fprintf(&b, "**Confidence Score: %d/100** %s\n\n", score, emoji)
 
-	// Scoring breakdown table
 	b.WriteString("### Scoring Breakdown\n\n")
 	b.WriteString("| Factor | Impact |\n|--------|--------|\n")
 
-	criticals := filterFindings(result.Output.Findings, codereview.FindingCritical)
-	improvements := filterFindings(result.Output.Findings, codereview.FindingImprovement)
-	minors := filterFindings(result.Output.Findings, codereview.FindingMinor)
+	criticals := filterFindings(review.Findings, codereview.FindingCritical)
+	improvements := filterFindings(review.Findings, codereview.FindingImprovement)
+	minors := filterFindings(review.Findings, codereview.FindingMinor)
 
-	if result.Output.LinesAdded > 500 {
-		fmt.Fprintf(&b, "| Large diff (%d lines added) | -5 |\n", result.Output.LinesAdded)
+	if review.LinesAdded > 500 {
+		fmt.Fprintf(&b, "| Large diff (%d lines added) | -5 |\n", review.LinesAdded)
 	}
-	if result.Output.LinesRemoved > 500 {
-		fmt.Fprintf(&b, "| Large deletion (%d lines removed) | -3 |\n", result.Output.LinesRemoved)
+	if review.LinesRemoved > 500 {
+		fmt.Fprintf(&b, "| Large deletion (%d lines removed) | -3 |\n", review.LinesRemoved)
 	}
 	if n := len(criticals); n > 0 {
 		fmt.Fprintf(&b, "| %d critical finding(s) × -15 | -%d |\n", n, n*15)
@@ -53,21 +51,19 @@ func FormatReviewBody(result processcodereview.Response) string {
 	if n := len(improvements); n > 0 {
 		fmt.Fprintf(&b, "| %d improvement finding(s) × -5 | -%d |\n", n, n*5)
 	}
-	if !result.Output.HasTests {
+	if !review.HasTests {
 		b.WriteString("| No test files in diff | -5 |\n")
 	}
 	fmt.Fprintf(&b, "| **Starting score** | **100** |\n")
-	fmt.Fprintf(&b, "| **Final score** | **%d** |\n", result.Score)
+	fmt.Fprintf(&b, "| **Final score** | **%d** |\n", score)
 	b.WriteByte('\n')
 
-	// Review summary
-	if s := strings.TrimSpace(result.Output.Summary); s != "" {
+	if s := strings.TrimSpace(review.Summary); s != "" {
 		b.WriteString("### Review Summary\n\n")
 		b.WriteString(s)
 		b.WriteString("\n\n")
 	}
 
-	// Findings tables
 	if len(criticals) > 0 {
 		b.WriteString("### Critical Issues\n\n")
 		b.WriteString("| File | Issue |\n|------|-------|\n")
@@ -93,9 +89,8 @@ func FormatReviewBody(result processcodereview.Response) string {
 		b.WriteByte('\n')
 	}
 
-	// Decision
 	b.WriteString("### Decision\n\n")
-	if result.Verdict == codereview.VerdictApprove {
+	if verdict == codereview.VerdictApprove {
 		b.WriteString("Code looks good. Attempting to merge.\n")
 	} else {
 		b.WriteString("Issues found — re-execution will be triggered after review.\n")
@@ -107,21 +102,21 @@ func FormatReviewBody(result processcodereview.Response) string {
 
 // FormatTrackerComment renders the SYSTEM-thread comment body posted
 // regardless of verdict.
-func FormatTrackerComment(jobID string, result processcodereview.Response) string {
+func FormatTrackerComment(jobID string, verdict codereview.Verdict, score, prNumber int, repoKey string, review codereviewlib.ReviewOutput) string {
 	var b strings.Builder
 	b.WriteString(Marker(jobID))
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "### Naoki Code Review — %s (score %d/100)\n\n",
-		string(result.Verdict), result.Score)
-	if s := strings.TrimSpace(result.Output.Summary); s != "" {
+		string(verdict), score)
+	if s := strings.TrimSpace(review.Summary); s != "" {
 		b.WriteString(s)
 		b.WriteString("\n\n")
 	}
-	if result.PRNumber > 0 {
-		fmt.Fprintf(&b, "**Pull request:** `%s#%d`\n\n", result.RepoKey, result.PRNumber)
+	if prNumber > 0 {
+		fmt.Fprintf(&b, "**Pull request:** `%s#%d`\n\n", repoKey, prNumber)
 	}
-	criticals := filterFindings(result.Output.Findings, codereview.FindingCritical)
-	improvements := filterFindings(result.Output.Findings, codereview.FindingImprovement)
+	criticals := filterFindings(review.Findings, codereview.FindingCritical)
+	improvements := filterFindings(review.Findings, codereview.FindingImprovement)
 	if len(criticals)+len(improvements) > 0 {
 		fmt.Fprintf(&b, "_%d critical, %d improvement finding(s)_\n",
 			len(criticals), len(improvements))

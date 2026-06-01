@@ -8,7 +8,6 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/jobenqueue"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -18,32 +17,32 @@ import (
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var resp Response
 
-	if cmd.Response.TicketID != "" {
+	if cmd.TicketID != "" {
 		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
-			TicketIDs: []string{cmd.Response.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
+			TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
 			Action: broadcastutil.ActionApplyingResults,
 		})
 	}
 
 	review := codereview.Review{
-		TicketID:  cmd.Response.TicketID,
-		AttemptID: cmd.Response.AttemptID,
+		TicketID:  cmd.TicketID,
+		AttemptID: cmd.AttemptID,
 		JobID:     cmd.JobID,
-		Verdict:   cmd.Response.Verdict,
-		Score:     cmd.Response.Score,
-		Summary:   cmd.Response.Output.Summary,
-		Findings:  cmd.Response.Output.Findings,
+		Verdict:   cmd.Verdict,
+		Score:     cmd.Score,
+		Summary:   cmd.Review.Summary,
+		Findings:  cmd.Review.Findings,
 	}
 	payload, err := json.Marshal(review)
 	if err != nil {
 		return resp, fmt.Errorf("marshal code_review payload: %w", err)
 	}
 	status := ticketevent.StatusSucceeded
-	if cmd.Response.Verdict == codereview.VerdictReject {
+	if cmd.Verdict == codereview.VerdictReject {
 		status = ticketevent.StatusFailed
 	}
 	reviewID, err := u.events.Append(ctx, ticketevent.Event{
-		TicketID: cmd.Response.TicketID,
+		TicketID: cmd.TicketID,
 		Kind:     ticketevent.KindPreviewBooted,
 		Status:   status,
 		Payload:  payload,
@@ -53,15 +52,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	resp.ReviewID = reviewID
 
-	if cmd.Response.TicketID != "" {
-		if err := u.applyAgenticMoves(ctx, cmd.Response); err != nil {
+	if cmd.TicketID != "" {
+		if err := u.applyAgenticMoves(ctx, cmd); err != nil {
 			return resp, err
 		}
 	}
 
-	if cmd.Response.Verdict == codereview.VerdictReject &&
-		cmd.Response.TicketID != "" && cmd.Response.AttemptID != "" {
-		jobID, err := u.enqueueExecution(ctx, cmd.Response.TicketID, cmd.Response.AttemptID)
+	if cmd.Verdict == codereview.VerdictReject &&
+		cmd.TicketID != "" && cmd.AttemptID != "" {
+		jobID, err := u.enqueueExecution(ctx, cmd.TicketID, cmd.AttemptID)
 		if err != nil {
 			return resp, err
 		}
@@ -71,16 +70,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return resp, nil
 }
 
-func (u *UseCase) applyAgenticMoves(ctx context.Context, result processcodereview.Response) error {
+func (u *UseCase) applyAgenticMoves(ctx context.Context, cmd Command) error {
 	if u.ticketMove == nil {
 		return nil
 	}
-	t, err := u.tickets.GetByID(ctx, result.TicketID)
+	t, err := u.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
-		return fmt.Errorf("get ticket %s: %w", result.TicketID, err)
+		return fmt.Errorf("get ticket %s: %w", cmd.TicketID, err)
 	}
 	if t == nil {
-		return fmt.Errorf("ticket %s not found", result.TicketID)
+		return fmt.Errorf("ticket %s not found", cmd.TicketID)
 	}
 	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
 	if err != nil {
@@ -93,17 +92,17 @@ func (u *UseCase) applyAgenticMoves(ctx context.Context, result processcoderevie
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)}
 
 	reviewed := ticket.AgenticReviewed
-	if _, err := u.ticketMove.Move(ctx, orgID, result.TicketID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, orgID, cmd.TicketID, ticket.MoveCommand{
 		Status:    ticket.StatusInReview,
 		Substatus: string(ticket.StatusInReview),
 		Agentic:   &reviewed,
 		Actor:     botActor,
 		Reason:    "code review job finished",
 	}); err != nil {
-		return fmt.Errorf("ticket %s: move reviewed: %w", result.TicketID, err)
+		return fmt.Errorf("ticket %s: move reviewed: %w", cmd.TicketID, err)
 	}
 
-	target := verdictToStatus(result.Verdict)
+	target := verdictToStatus(cmd.Verdict)
 	if target == "" {
 		return nil
 	}
@@ -111,17 +110,17 @@ func (u *UseCase) applyAgenticMoves(ctx context.Context, result processcoderevie
 		Status:    target,
 		Substatus: string(target),
 		Actor:     botActor,
-		Reason:    "code review verdict " + string(result.Verdict),
+		Reason:    "code review verdict " + string(cmd.Verdict),
 	}
-	switch result.Verdict {
+	switch cmd.Verdict {
 	case codereview.VerdictApprove:
 		automatic := ticket.AgenticAutomatic
 		final.Agentic = &automatic
 	case codereview.VerdictReject:
 		final.Agentic = nil
 	}
-	if _, err := u.ticketMove.Move(ctx, orgID, result.TicketID, final); err != nil {
-		return fmt.Errorf("ticket %s: move after review: %w", result.TicketID, err)
+	if _, err := u.ticketMove.Move(ctx, orgID, cmd.TicketID, final); err != nil {
+		return fmt.Errorf("ticket %s: move after review: %w", cmd.TicketID, err)
 	}
 	return nil
 }

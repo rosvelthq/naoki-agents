@@ -7,7 +7,6 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	publib "naokiagents/service/core/application/usecases/tickets/codereview/publish/library"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -15,23 +14,23 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.Response.TicketID != "" {
+	if cmd.TicketID != "" {
 		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
-			TicketIDs: []string{cmd.Response.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
+			TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindCodeReview),
 			Action: broadcastutil.ActionPublishingResult,
 		})
 	}
 
-	if cmd.Response.PRNumber > 0 && cmd.Response.InstallationID != "" {
-		if err := u.postVCSReview(ctx, cmd.Response); err != nil {
+	if cmd.PRNumber > 0 && cmd.InstallationID != "" {
+		if err := u.postVCSReview(ctx, cmd); err != nil {
 			return Response{}, err
 		}
 	}
 
 	var commentID string
-	if cmd.Response.TicketID != "" {
+	if cmd.TicketID != "" {
 		var err error
-		commentID, err = u.postTrackerComment(ctx, cmd.JobID, cmd.Response)
+		commentID, err = u.postTrackerComment(ctx, cmd)
 		if err != nil {
 			return Response{}, fmt.Errorf("tracker comment: %w", err)
 		}
@@ -39,37 +38,35 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{CommentID: commentID}, nil
 }
 
-func (u *UseCase) postVCSReview(ctx context.Context, result processcodereview.Response) error {
-	owner, repoName, err := splitFullName(result.RepoKey)
+func (u *UseCase) postVCSReview(ctx context.Context, cmd Command) error {
+	owner, repoName, err := splitFullName(cmd.RepoKey)
 	if err != nil {
 		return err
 	}
-	provider, err := u.vcs.ForInstallation(ctx, result.InstallationID)
+	provider, err := u.vcs.ForInstallation(ctx, cmd.InstallationID)
 	if err != nil {
 		return fmt.Errorf("resolve vcs provider: %w", err)
 	}
 
 	// Always COMMENT — the agent is the PR author and GitHub rejects
 	// APPROVE/REQUEST_CHANGES from the same identity (422).
-	if err := provider.CreateReview(ctx, owner, repoName, result.PRNumber, vcs.CreateReviewInput{
+	if err := provider.CreateReview(ctx, owner, repoName, cmd.PRNumber, vcs.CreateReviewInput{
 		State: vcs.ReviewStateCommented,
-		Body:  publib.FormatReviewBody(result),
+		Body:  publib.FormatReviewBody(cmd.Score, cmd.Verdict, cmd.Review),
 	}); err != nil {
-		return fmt.Errorf("create review on %s#%d: %w", result.RepoKey, result.PRNumber, err)
+		return fmt.Errorf("create review on %s#%d: %w", cmd.RepoKey, cmd.PRNumber, err)
 	}
 
-	if result.Verdict == codereview.VerdictApprove && u.autoMerge {
-		if err := provider.MergePR(ctx, owner, repoName, result.PRNumber, vcs.MergeMethodSquash); err != nil {
-			// Surface merge failures as a soft error so the worker records the
-			// reason in the job note. The review comment is already durable.
-			return fmt.Errorf("merge PR %s#%d: %w", result.RepoKey, result.PRNumber, err)
+	if cmd.Verdict == codereview.VerdictApprove && u.autoMerge {
+		if err := provider.MergePR(ctx, owner, repoName, cmd.PRNumber, vcs.MergeMethodSquash); err != nil {
+			return fmt.Errorf("merge PR %s#%d: %w", cmd.RepoKey, cmd.PRNumber, err)
 		}
 	}
 	return nil
 }
 
-func (u *UseCase) postTrackerComment(ctx context.Context, jobID string, result processcodereview.Response) (string, error) {
-	thread, err := u.findOrCreateSystemThread(ctx, result.TicketID)
+func (u *UseCase) postTrackerComment(ctx context.Context, cmd Command) (string, error) {
+	thread, err := u.findOrCreateSystemThread(ctx, cmd.TicketID)
 	if err != nil {
 		return "", err
 	}
@@ -78,11 +75,11 @@ func (u *UseCase) postTrackerComment(ctx context.Context, jobID string, result p
 		return "", fmt.Errorf("list messages: %w", err)
 	}
 	for _, m := range existing {
-		if publib.HasMarkerForJob(m.Message, jobID) {
+		if publib.HasMarkerForJob(m.Message, cmd.JobID) {
 			return "", nil
 		}
 	}
-	body := publib.FormatTrackerComment(jobID, result)
+	body := publib.FormatTrackerComment(cmd.JobID, cmd.Verdict, cmd.Score, cmd.PRNumber, cmd.RepoKey, cmd.Review)
 	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
 		ThreadID: thread.ID,
 		Author:   ticket.AuthorAgent,

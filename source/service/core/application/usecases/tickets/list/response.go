@@ -17,7 +17,7 @@ type TicketSummary struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []TicketSummary
 	Total int
 }

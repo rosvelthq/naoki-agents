@@ -13,7 +13,7 @@ type MessageItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []MessageItem
 	Total int
 }

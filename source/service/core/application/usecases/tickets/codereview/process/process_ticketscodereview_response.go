@@ -9,7 +9,7 @@ import (
 type ReviewOutput = codereviewlib.ReviewOutput
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	TicketID       string
 	AttemptID      string
 	PRNumber       int

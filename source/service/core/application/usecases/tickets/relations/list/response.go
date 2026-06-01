@@ -10,7 +10,7 @@ type RelationItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []RelationItem
 	Total int
 }

@@ -6,6 +6,6 @@ import (
 )
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []organization.OrganizationWithMembership
 }

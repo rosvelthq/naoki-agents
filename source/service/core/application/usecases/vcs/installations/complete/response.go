@@ -8,7 +8,7 @@ import (
 // Response describes the persisted installation. Returned to the HTTP handler
 // so it can render a neutral success page; nothing tenant-scoped is exposed.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	InstallationID string
 	Provider       string
 	ExternalID     string

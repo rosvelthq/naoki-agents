@@ -6,7 +6,7 @@ import (
 )
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	ID              string
 	DecomposedEvent *ticket.TicketDecomposed // nil unless a CHILD_OF relation was added
 }

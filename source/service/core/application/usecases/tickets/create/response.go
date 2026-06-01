@@ -6,7 +6,7 @@ import (
 )
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	ID          string
 	Name        string
 	Description string

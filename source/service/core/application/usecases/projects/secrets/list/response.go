@@ -15,6 +15,6 @@ type SecretItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Secrets []SecretItem
 }

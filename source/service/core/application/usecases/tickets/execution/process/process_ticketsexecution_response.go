@@ -11,7 +11,7 @@ import (
 // open PRs. The Attempt is synthesized in process; apply writes it as JSON
 // on tkt_events (Kind=EXECUTED) together with Outcomes.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	JobID string
 

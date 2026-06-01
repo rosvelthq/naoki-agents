@@ -39,7 +39,7 @@ type Command struct {
 // short free-text rationale the worker can persist alongside the build
 // row for operator visibility.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	Draft   []byte
 	Summary string

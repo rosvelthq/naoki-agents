@@ -16,7 +16,7 @@ type Command struct {
 
 // Response is the job note after a successful build (+ optional smoke).
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	Note string
 }

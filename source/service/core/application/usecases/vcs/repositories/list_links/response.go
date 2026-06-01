@@ -17,6 +17,6 @@ type Link struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Links []Link
 }

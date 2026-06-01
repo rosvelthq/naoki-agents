@@ -10,6 +10,6 @@ type Repository struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Repositories []Repository
 }

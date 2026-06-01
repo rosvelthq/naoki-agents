@@ -5,7 +5,7 @@ import (
 )
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	PRs                   []PublishedPR
 	CommentID             string

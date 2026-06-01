@@ -6,7 +6,7 @@ import (
 )
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	// AttemptID is the tkt_events row id for the EXECUTED event.
 	AttemptID string

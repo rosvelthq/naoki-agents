@@ -34,7 +34,7 @@ type Command struct {
 
 // Response is the human note returned to the job log.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	Note string
 }

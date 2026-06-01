@@ -92,8 +92,8 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
-// PublishRoute is the minimal route shape for formatter indexing.
-type PublishRoute struct {
+// WorkspacePublishRoute is VCS routing to open or update a PR for one workspace outcome.
+type WorkspacePublishRoute struct {
 	RepositoryID   string
 	RepoKey        string
 	BaseBranch     string
@@ -101,8 +101,8 @@ type PublishRoute struct {
 }
 
 // RoutesByRepository indexes publish routes by repository id.
-func RoutesByRepository(routes []PublishRoute) map[string]PublishRoute {
-	out := make(map[string]PublishRoute, len(routes))
+func RoutesByRepository(routes []WorkspacePublishRoute) map[string]WorkspacePublishRoute {
+	out := make(map[string]WorkspacePublishRoute, len(routes))
 	for _, route := range routes {
 		if route.RepositoryID != "" {
 			out[route.RepositoryID] = route
@@ -112,8 +112,8 @@ func RoutesByRepository(routes []PublishRoute) map[string]PublishRoute {
 }
 
 // RoutesByRepoKey indexes publish routes by repo full name.
-func RoutesByRepoKey(routes []PublishRoute) map[string]PublishRoute {
-	out := make(map[string]PublishRoute, len(routes))
+func RoutesByRepoKey(routes []WorkspacePublishRoute) map[string]WorkspacePublishRoute {
+	out := make(map[string]WorkspacePublishRoute, len(routes))
 	for _, route := range routes {
 		if route.RepoKey != "" {
 			out[route.RepoKey] = route

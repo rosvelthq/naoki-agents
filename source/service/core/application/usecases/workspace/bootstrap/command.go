@@ -35,6 +35,6 @@ type Command struct {
 
 // Response carries a running [Session]; callers must defer [Session.Close].
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Session *Session
 }

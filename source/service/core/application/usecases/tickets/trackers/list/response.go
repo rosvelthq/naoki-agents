@@ -10,7 +10,7 @@ type TrackerSummary struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []TrackerSummary
 	Total int
 }

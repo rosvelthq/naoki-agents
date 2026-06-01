@@ -22,7 +22,7 @@ type Command struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []Item
 }
 

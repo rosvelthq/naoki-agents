@@ -23,9 +23,9 @@ type fakePersist struct {
 	got []byte
 }
 
-func (f *fakePersist) Execute(_ context.Context, cmd persistvirtual.Command) (persistvirtual.Result, error) {
+func (f *fakePersist) Execute(_ context.Context, cmd persistvirtual.Command) (persistvirtual.Response, error) {
 	f.got = cmd.CanonicalYAML
-	return persistvirtual.Result{}, nil
+	return persistvirtual.Response{}, nil
 }
 
 type fakeEval struct {

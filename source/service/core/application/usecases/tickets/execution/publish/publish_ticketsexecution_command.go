@@ -2,8 +2,12 @@ package publish
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	publishlib "naokiagents/service/core/application/usecases/tickets/execution/publish/library"
 	"naokiagents/service/core/domain/ticketexecution"
 )
+
+// WorkspacePublishRoute is re-exported for worker handlers mapping process output.
+type WorkspacePublishRoute = publishlib.WorkspacePublishRoute
 
 type Command struct {
 	interfaces.UseCaseBaseCommand

@@ -9,7 +9,7 @@ type ChildTicket = decomplib.ChildTicket
 
 // Response is everything the apply step needs to persist and enqueue.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	JobID     string
 	ParentID  string
 	Children  []ChildTicket

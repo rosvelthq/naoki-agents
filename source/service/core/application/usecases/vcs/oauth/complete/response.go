@@ -5,7 +5,7 @@ import "naokiagents/service/core/application/interfaces"
 // Response is the identity record persisted after a successful OAuth
 // exchange. Access tokens are never exposed through this response.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	IdentityID     string
 	Login          string
 	ProviderUserID int64

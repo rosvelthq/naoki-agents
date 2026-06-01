@@ -8,7 +8,7 @@ type ThreadItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []ThreadItem
 	Total int
 }

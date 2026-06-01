@@ -7,7 +7,7 @@ type LabelItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Items []LabelItem
 	Total int
 }

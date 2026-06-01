@@ -30,7 +30,7 @@ type Command struct {
 
 // Response aggregates stdout across steps and stderr from the failing/last infra step.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	ExitCode       int
 	CombinedStdout string

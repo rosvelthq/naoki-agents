@@ -10,6 +10,6 @@ type DirectiveItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Directives []DirectiveItem
 }

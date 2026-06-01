@@ -13,18 +13,18 @@ type UseCaseCommand interface {
 	isCommand()
 }
 
-// UseCaseBaseResult must be embedded in every application response struct.
-type UseCaseBaseResult struct{}
+// UseCaseBaseResponse must be embedded in every application response struct.
+type UseCaseBaseResponse struct{}
 
-func (UseCaseBaseResult) isResult() {}
+func (UseCaseBaseResponse) isResponse() {}
 
-// UseCaseResult is satisfied only by structs that embed [UseCaseBaseResult].
-type UseCaseResult interface {
-	isResult()
+// UseCaseResponse is satisfied only by structs that embed [UseCaseBaseResponse].
+type UseCaseResponse interface {
+	isResponse()
 }
 
 // UseCase is the standard application operation that accepts a command struct
 // and returns a response struct.
-type UseCase[Command UseCaseCommand, Result UseCaseResult] interface {
-	Execute(ctx context.Context, cmd Command) (Result, error)
+type UseCase[Command UseCaseCommand, Response UseCaseResponse] interface {
+	Execute(ctx context.Context, cmd Command) (Response, error)
 }

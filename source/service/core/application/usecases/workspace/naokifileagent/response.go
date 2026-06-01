@@ -15,7 +15,7 @@ func IsUnworkable(err error) bool {
 
 // Response reports whether the loop finished with a buildable image.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	// Note is set when Succeeded is true (digest summary).
 	Note string

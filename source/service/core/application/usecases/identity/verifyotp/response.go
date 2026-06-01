@@ -3,7 +3,7 @@ package verifyotp
 import "naokiagents/service/core/application/interfaces"
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	AccessToken  string
 	RefreshToken string
 	ExpiresIn    int

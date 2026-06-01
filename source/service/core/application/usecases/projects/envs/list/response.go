@@ -8,6 +8,6 @@ type EnvItem struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Envs []EnvItem
 }

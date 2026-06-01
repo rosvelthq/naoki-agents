@@ -11,7 +11,7 @@ type Command struct {
 	CanonicalYAML []byte
 }
 
-// Result is intentionally empty — success is the absence of error.
-type Result struct {
-	interfaces.UseCaseBaseResult
+// Response is intentionally empty — success is the absence of error.
+type Response struct {
+	interfaces.UseCaseBaseResponse
 }

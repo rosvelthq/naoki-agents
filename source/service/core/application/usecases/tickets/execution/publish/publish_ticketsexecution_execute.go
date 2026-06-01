@@ -94,17 +94,16 @@ func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ti
 }
 
 func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute, att ticketexecution.Attempt, ticketTitle, finalMessage string) ([]PublishedPR, error) {
-	routeByRepo := publishlib.RoutesByRepository(libRoutes(routes))
+	routeByRepo := publishlib.RoutesByRepository(routes)
 	var opened []PublishedPR
 	for _, o := range outcomes {
 		if !o.HasDelta() {
 			continue
 		}
-		libRoute, ok := routeByRepo[o.RepositoryID]
+		route, ok := routeByRepo[o.RepositoryID]
 		if !ok {
 			return opened, fmt.Errorf("publishexecution: no publish route for repository %s", o.RepositoryID)
 		}
-		route := WorkspacePublishRoute(libRoute)
 		num, url, err := u.openOrUpdatePR(ctx, route, o, att, ticketTitle, finalMessage)
 		if err != nil {
 			return opened, fmt.Errorf("open PR for %s: %w", route.RepoKey, err)
@@ -224,9 +223,8 @@ func (u *UseCase) enqueueCodeReviews(
 	if u.dispatch == nil || len(opened) == 0 {
 		return nil, nil
 	}
-	lib := libRoutes(routes)
-	routeByRepoID := publishlib.RoutesByRepository(lib)
-	routeByRepoKey := publishlib.RoutesByRepoKey(lib)
+	routeByRepoID := publishlib.RoutesByRepository(routes)
+	routeByRepoKey := publishlib.RoutesByRepoKey(routes)
 
 	reqs := make([]interfaces.JobEnqueueRequest, 0, len(opened))
 	for _, pr := range opened {

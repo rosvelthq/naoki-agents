@@ -13,7 +13,7 @@ import (
 )
 
 type persister interface {
-	Execute(ctx context.Context, cmd persistvirtual.Command) (persistvirtual.Result, error)
+	Execute(ctx context.Context, cmd persistvirtual.Command) (persistvirtual.Response, error)
 }
 
 type evaluator interface {

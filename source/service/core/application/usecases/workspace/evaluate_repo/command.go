@@ -22,7 +22,7 @@ type Command struct {
 // Response stops at the image digest. Launching a job in the resolved
 // image is a downstream ticket.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	// Digest is the OCI digest of the now-available image.
 	Digest output.Digest

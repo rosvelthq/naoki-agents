@@ -6,6 +6,6 @@ import "naokiagents/service/core/application/interfaces"
 // this URL; GitHub renders the install consent screen and posts back to the
 // configured callback when the user finishes.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	RedirectURL string
 }

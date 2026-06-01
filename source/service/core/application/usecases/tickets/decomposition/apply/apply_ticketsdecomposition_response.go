@@ -13,7 +13,7 @@ const DepthExceededNote = decompjoboutcome.DepthExceededNote
 
 // Response is the apply outcome.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	DecompositionID string
 	ChildTicketIDs  []string
 	EnqueuedJobIDs  []string

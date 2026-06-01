@@ -3,7 +3,7 @@ package linkrepository
 import "naokiagents/service/core/application/interfaces"
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	LinkID         string
 	ProjectID      string
 	OrganizationID string

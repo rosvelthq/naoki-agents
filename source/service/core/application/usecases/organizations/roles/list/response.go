@@ -11,6 +11,6 @@ type RoleWithPermissions struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Roles []RoleWithPermissions
 }

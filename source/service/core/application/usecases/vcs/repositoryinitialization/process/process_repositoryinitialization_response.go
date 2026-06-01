@@ -6,7 +6,7 @@ import (
 )
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Status job.LogStatus
 	Note   string
 }

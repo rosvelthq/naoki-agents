@@ -14,6 +14,6 @@ type Installation struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	Installations []Installation
 }

@@ -17,7 +17,7 @@ type Command struct {
 }
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	// Digest is the OCI digest of the image. Always populated on success.
 	Digest output.Digest

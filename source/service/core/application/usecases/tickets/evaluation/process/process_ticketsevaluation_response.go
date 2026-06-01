@@ -8,7 +8,7 @@ import (
 type TicketEvaluation = evallib.TicketEvaluation
 
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 	JobID    string
 	Tickets  []TicketEvaluation
 	RepoKeys []string

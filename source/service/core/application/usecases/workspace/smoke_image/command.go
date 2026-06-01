@@ -71,7 +71,7 @@ type Command struct {
 // crash-class failures (unreachable runtime, repository write errors);
 // a non-zero ExitCode is *not* an error here — it's a recorded outcome.
 type Response struct {
-	interfaces.UseCaseBaseResult
+	interfaces.UseCaseBaseResponse
 
 	Status   repoimagebuild.SmokeStatus
 	FailedIn string

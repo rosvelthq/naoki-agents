@@ -8,10 +8,9 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
+	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
-	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
-	llmmock "naokiagents/service/adapters/llmclient/mock"
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	outboundemail "naokiagents/service/adapters/outbound/email"
 	outboundticket "naokiagents/service/adapters/outbound/ticket"
@@ -60,6 +59,7 @@ import (
 	wsshellsteps "naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	smokerepoimage "naokiagents/service/core/application/usecases/workspace/smoke_image"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/ports/output"
 )
@@ -80,24 +80,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		pool.Register(emailsender.New(sendInviteUC), 1)
 	}
 
-	// ── LLM client ──────────────────────────────────────────────
-	var llm output.LLMClient
-	if dsCfg, ok := deepseekllm.ConfigFromEnv(); ok {
-		ds, err := deepseekllm.New(dsCfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "deepseek init failed, falling back to mock: %v\n", err)
-			llm = llmmock.New()
-		} else {
-			llm = ds
-		}
-	} else {
-		fmt.Fprintln(os.Stderr, "NAOKI_DEEPSEEK_API_KEY unset — using mock LLM")
-		llm = llmmock.New()
-	}
-	d.Infra.LLM = llm
+	// ── LLM registry (all providers with API keys; model id per job) ──
+	llmReg := llmregistry.NewFromEnv()
+	d.Infra.LLMRegistry = llmReg
 
 	// ── NAOKIFILE_EVALUATION worker ─────────────────────────────
-	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil && llm != nil {
+	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil {
 		blobReader := ghblobreader.NewReader(vcsReg)
 		resolveUC := resolverepofile.NewService(r.VCSRepository, blobReader, r.Naokifile)
 		buildImageUC := buildimage.NewUseCase(s.imgBuilder, logger)
@@ -137,8 +125,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		finalizeUC := finalizerepoeval.NewUseCase(r.RepoImageBuild, smokeOrch)
 		persistUC := persistvirtual.New(r.Naokifile)
 		commitUC := commitvolatile.NewUseCase(s.parser, persistUC, evaluateRepoUC, finalizeUC)
+		naokiModel := cfg.Jobs.ModelFor(job.KindNaokifileEvaluation)
 		naokiEvalLoop := agentloophatsu.New(agentloophatsu.Config{
-			Model: cfg.Jobs.Eval.Model,
+			Model: naokiModel,
 		}, logger)
 		naokiAgentUC := naokifileagentuc.NewUseCase(
 			d.Infra.EnvironmentsProvider,
@@ -146,7 +135,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			vcsReg,
 			r.Naokifile,
 			naokiEvalLoop,
-			llm,
+			llmReg.ClientForModel(naokiModel),
 			s.parser,
 			d.Infra.WebSearch,
 			d.Infra.WebFetch,
@@ -167,7 +156,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			d.Services.JobDispatch,
 			logger,
 		)
-		pool.Register(repoinitworker.New(repoInitProc), 1)
+		pool.Register(repoinitworker.New(repoInitProc, d.Services.Broadcast), 1)
 		pool.Register(evalHandler, 5)
 	}
 
@@ -227,11 +216,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		} else {
 			imageReadiness := jobreadiness.New(r.Ticket, r.TicketTracker, r.VCSRepoLink, r.RepoImageBuild)
 
+			evalModel := cfg.Jobs.ModelFor(job.KindEvaluation)
 			evalLoop := agentloophatsu.New(agentloophatsu.Config{
-				Model: cfg.Jobs.Eval.Model,
+				Model: evalModel,
 			}, logger)
 			evalUC := processevaluation.NewUseCase(
-				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, llm,
+				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, llmReg.ClientForModel(evalModel),
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 				d.Services.TicketMove, nil,
@@ -251,11 +241,11 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			reaperW = evaluationworker.NewReaper(d.Infra.EnvironmentsProvider, evaluationworker.ReaperConfig{}, nil)
 
 			// DECOMPOSITION
-			decompModel := cfg.Jobs.Decomposition.Model
-			if decompModel == "" {
-				decompModel = cfg.Jobs.Eval.Model
-			}
-			decompProcUC := processdecomposition.NewUseCase(llm, d.Services.Broadcast, r.Ticket, processdecomposition.Config{Model: decompModel})
+			decompModel := cfg.Jobs.ModelFor(job.KindDecomposition)
+			decompProcUC := processdecomposition.NewUseCase(
+				llmReg.ClientForModel(decompModel), d.Services.Broadcast, r.Ticket,
+				processdecomposition.Config{Model: decompModel},
+			)
 			decompApplyUC := applydecomposition.NewUseCase(
 				r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.JobDispatch, d.Services.Broadcast,
 				d.Services.TicketMove, applydecomposition.Config{},
@@ -269,66 +259,58 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			)
 
 			// EXECUTION
-			if llm != nil {
-				blobReader := ghblobreader.NewReader(vcsReg)
-				resolveNFUC := resolverepofile.NewService(r.VCSRepository, blobReader, r.Naokifile)
-				resolveRTUC := declaredreqs.NewService(r.Project, r.VCSRepoLink, r.Naokifile, s.parser, r.ProjectEnv, r.ProjectSecretVault)
+			blobReader := ghblobreader.NewReader(vcsReg)
+			resolveNFUC := resolverepofile.NewService(r.VCSRepository, blobReader, r.Naokifile)
+			resolveRTUC := declaredreqs.NewService(r.Project, r.VCSRepoLink, r.Naokifile, s.parser, r.ProjectEnv, r.ProjectSecretVault)
 
-				execModel := cfg.Jobs.Eval.Model
-				if v := strings.TrimSpace(env.GetString("NAOKI_EXECUTION_MODEL").Default("")); v != "" {
-					execModel = v
-				}
-				loop := agentloophatsu.New(agentloophatsu.Config{
-					Model: execModel, MaxTokens: cfg.Jobs.Execution.MaxTokens, MaxIterations: cfg.Jobs.Execution.MaxIterations,
+			execModel := cfg.Jobs.ModelFor(job.KindExecution)
+			loop := agentloophatsu.New(agentloophatsu.Config{
+				Model: execModel, MaxTokens: cfg.Jobs.Execution.MaxTokens, MaxIterations: cfg.Jobs.Execution.MaxIterations,
+			}, logger)
+
+			procExecUC := processexecution.NewUseCase(
+				d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
+				r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llmReg.ClientForModel(execModel),
+				d.Infra.WebSearch, d.Infra.WebFetch,
+				wsshellsteps.NewUseCase(),
+				d.Services.TicketMove,
+			).WithLogger(logger)
+			applyExecUC := applyexecution.NewUseCase(
+				r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.Broadcast, d.Services.TicketMove,
+			)
+			publishExecUC := publishexecution.NewUseCase(
+				r.Ticket, r.TicketTracker, vcsReg, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
+			)
+			pool.Register(
+				broadcastdecorators.WithTicketJobBroadcast(
+					executionworker.New(procExecUC, applyExecUC, publishExecUC, imageReadiness).WithLogger(logger),
+					d.Services.Broadcast,
+				),
+				cfg.Jobs.Execution.Workers,
+			)
+
+			// CODE_REVIEW
+			if vcsReg != nil {
+				crModel := cfg.Jobs.ModelFor(job.KindCodeReview)
+				crLoop := agentloophatsu.New(agentloophatsu.Config{
+					Model: crModel,
 				}, logger)
-
-				procExecUC := processexecution.NewUseCase(
-					d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-					r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llm,
-					d.Infra.WebSearch, d.Infra.WebFetch,
-					wsshellsteps.NewUseCase(),
-					d.Services.TicketMove,
-				).WithLogger(logger)
-				applyExecUC := applyexecution.NewUseCase(
-					r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.Broadcast, d.Services.TicketMove,
+				procCRUC := processcodereview.NewUseCase(
+					vcsReg, r.Ticket, r.TicketTracker, crLoop, d.Services.Broadcast, llmReg.ClientForModel(crModel),
+					d.Infra.WebSearch, d.Infra.WebFetch, d.Services.TicketMove,
+					processcodereview.Config{Threshold: cfg.Jobs.CodeReview.Threshold},
 				)
-				publishExecUC := publishexecution.NewUseCase(
-					r.Ticket, r.TicketTracker, vcsReg, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
+				applyCRUC := applycodereview.NewUseCase(
+					r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
 				)
+				publishCRUC := publishcodereview.NewUseCase(r.Ticket, vcsReg, d.Services.Broadcast, cfg.Jobs.CodeReview.AutoMerge)
 				pool.Register(
 					broadcastdecorators.WithTicketJobBroadcast(
-						executionworker.New(procExecUC, applyExecUC, publishExecUC, imageReadiness).WithLogger(logger),
+						codereviewworker.New(procCRUC, applyCRUC, publishCRUC).WithLogger(logger),
 						d.Services.Broadcast,
 					),
-					cfg.Jobs.Execution.Workers,
+					cfg.Jobs.CodeReview.Workers,
 				)
-
-				// CODE_REVIEW
-				if llm != nil && vcsReg != nil {
-					crModel := cfg.Jobs.CodeReview.Model
-					if crModel == "" {
-						crModel = cfg.Jobs.Eval.Model
-					}
-					crLoop := agentloophatsu.New(agentloophatsu.Config{
-						Model: crModel,
-					}, logger)
-					procCRUC := processcodereview.NewUseCase(
-						vcsReg, r.Ticket, r.TicketTracker, crLoop, d.Services.Broadcast, llm,
-						d.Infra.WebSearch, d.Infra.WebFetch, d.Services.TicketMove,
-						processcodereview.Config{Threshold: cfg.Jobs.CodeReview.Threshold},
-					)
-					applyCRUC := applycodereview.NewUseCase(
-						r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
-					)
-					publishCRUC := publishcodereview.NewUseCase(r.Ticket, vcsReg, d.Services.Broadcast, cfg.Jobs.CodeReview.AutoMerge)
-					pool.Register(
-						broadcastdecorators.WithTicketJobBroadcast(
-							codereviewworker.New(procCRUC, applyCRUC, publishCRUC).WithLogger(logger),
-							d.Services.Broadcast,
-						),
-						cfg.Jobs.CodeReview.Workers,
-					)
-				}
 			}
 		}
 	}

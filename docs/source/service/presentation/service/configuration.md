@@ -58,16 +58,19 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 |----------|---------|-------|
 | `NAOKI_JOBS_ENABLED` | `false` | When false, HTTP-only — no job workers or container runtime init for jobs. |
 | `NAOKI_ENVIRONMENTS_PROVIDER` | empty | `docker`, `mock`, or empty (disables job runtime). |
-| `NAOKI_EVAL_MODEL` | `deepseek-v4-pro` | Evaluation / fallback model name. |
+| `NAOKI_LLM_DEFAULT_MODEL` | legacy `NAOKI_EVAL_MODEL` if set, else empty | Default model id when a per-job model is unset. |
+| `NAOKI_EVAL_MODEL` | default | `TICKETS_EVALUATION` (provider inferred from model id). |
+| `NAOKI_DECOMPOSITION_MODEL` | default | `DECOMPOSITION`. |
+| `NAOKI_EXECUTION_MODEL` | default | `TICKETS_EXECUTION`. |
+| `NAOKI_CODE_REVIEW_MODEL` | default | `CODE_REVIEW`. |
+| `NAOKI_NAOKIFILE_EVAL_MODEL` | default | `NAOKIFILE_EVALUATION`. |
 | `NAOKI_EVAL_IMAGE` | adapter default | OCI image for evaluation containers. |
 | `NAOKI_EVAL_WORKERS` | `3` | |
-| `NAOKI_DECOMPOSITION_MODEL` | eval model | |
 | `NAOKI_DECOMPOSITION_WORKERS` | `1` | |
 | `NAOKI_EXECUTION_WORKERS` | `1` | |
 | `NAOKI_EXECUTION_MAX_TOKENS` | `10000000` | `0` disables cumulative token cap. |
 | `NAOKI_EXECUTION_MAX_ITERATIONS` | `200` | |
-| `NAOKI_EXECUTION_MODEL` | eval model | Overrides execution loop model when set. |
-| `NAOKI_CODE_REVIEW_*` | see defaults in config | Workers, model, threshold, auto-merge. |
+| `NAOKI_CODE_REVIEW_*` | see defaults in config | Workers, threshold, auto-merge. |
 | `NAOKI_GITHUB_PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
 
 `DOCKER_HOST` is read by the Docker SDK when using `NAOKI_ENVIRONMENTS_PROVIDER=docker` (optional; Docker Desktop usually needs no override).
@@ -102,14 +105,9 @@ Local registry: `docker compose up -d compose-registry` at repo root.
 | `NAOKI_LOGGING_PG_GROUP`, `NAOKI_LOGGING_PG_STREAM` | optional |
 | `NAOKI_LOGGING_CW_GROUP`, `NAOKI_LOGGING_CW_STREAM` | when sink includes cloudwatch |
 
-## LLM (DeepSeek adapters)
+## LLM providers
 
-Read by adapters, not `bootstrap/config`. Empty `NAOKI_DEEPSEEK_API_KEY` → mock LLM (warning logged).
-
-| Variable | Default |
-|----------|---------|
-| `NAOKI_DEEPSEEK_BASE_URL` | `https://api.deepseek.com` |
-| `NAOKI_DEEPSEEK_MODEL` | adapter default |
+Bootstrap registers **every** adapter whose API key is set (`NAOKI_DEEPSEEK_*`, `NAOKI_OPENAI_*`, `NAOKI_ANTHROPIC_*`, `NAOKI_GEMINI_*`). Each agentic job sets only a **model id**; the app infers the provider (`gpt-*` → openai, `claude-*` → anthropic, `gemini-*` → gemini, `deepseek-*` → deepseek). Missing API key → mock (warning logged).
 
 ## SMTP
 

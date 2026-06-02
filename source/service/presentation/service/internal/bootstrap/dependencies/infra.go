@@ -5,6 +5,7 @@ import (
 
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
 	"naokiagents/service/core/ports/output"
 )
@@ -21,7 +22,7 @@ type InfraDeps struct {
 	WorkerPool         *pkgworkers.Pool
 	Reaper             *evaluationworker.Reaper
 	JobQueue           output.JobQueue
-	LLM                output.LLMClient
+	LLMRegistry        *llmregistry.Registry
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
 	BroadcastPublisher output.BroadcastPublisher

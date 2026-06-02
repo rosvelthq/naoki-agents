@@ -15,8 +15,11 @@ require (
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
 	naokiagents/service/adapters/jobqueue/postgresql v0.0.0
+	naokiagents/service/adapters/llmclient/anthropic v0.0.0
 	naokiagents/service/adapters/llmclient/deepseek v0.0.0
+	naokiagents/service/adapters/llmclient/gemini v0.0.0
 	naokiagents/service/adapters/llmclient/mock v0.0.0
+	naokiagents/service/adapters/llmclient/openai v0.0.0
 	naokiagents/service/adapters/logging/postgres v0.0.0
 	naokiagents/service/adapters/logging/slog v0.0.0
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
@@ -111,8 +114,11 @@ replace (
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
 	naokiagents/service/adapters/jobqueue/postgresql => ../../adapters/jobqueue/postgresql
+	naokiagents/service/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
 	naokiagents/service/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
+	naokiagents/service/adapters/llmclient/gemini => ../../adapters/llmclient/gemini
 	naokiagents/service/adapters/llmclient/mock => ../../adapters/llmclient/mock
+	naokiagents/service/adapters/llmclient/openai => ../../adapters/llmclient/openai
 	naokiagents/service/adapters/llmclient/retry => ../../adapters/llmclient/retry
 	naokiagents/service/adapters/logging/postgres => ../../adapters/logging/postgres
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog

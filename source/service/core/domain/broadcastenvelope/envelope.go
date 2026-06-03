@@ -15,6 +15,9 @@ const (
 	KindTicketRelationChanged  = "TICKET_RELATION_CHANGED"
 	KindMessageUpsert          = "MESSAGE_UPSERT"
 	KindTicketEventAppended    = "TICKET_EVENT_APPENDED"
+	KindProjectJobClaimed      = "PROJECT_JOB_CLAIMED"
+	KindProjectJobUpdate       = "PROJECT_JOB_UPDATE"
+	KindProjectJobFinished     = "PROJECT_JOB_FINISHED"
 )
 
 // Envelope is the JSON object sent as the Realtime broadcast body (Supabase "payload").

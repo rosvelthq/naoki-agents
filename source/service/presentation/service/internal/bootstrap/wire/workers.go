@@ -10,8 +10,11 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
+	anthropicllm "naokiagents/service/adapters/llmclient/anthropic"
 	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
+	geminillm "naokiagents/service/adapters/llmclient/gemini"
 	llmmock "naokiagents/service/adapters/llmclient/mock"
+	openaillm "naokiagents/service/adapters/llmclient/openai"
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	outboundemail "naokiagents/service/adapters/outbound/email"
 	outboundticket "naokiagents/service/adapters/outbound/ticket"
@@ -27,7 +30,6 @@ import (
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
-	repoinitprocess "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/process"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
 	jobreadiness "naokiagents/service/core/application/services/jobreadiness"
@@ -81,17 +83,56 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	}
 
 	// ── LLM client ──────────────────────────────────────────────
+	// Select provider via NAOKI_LLM_PROVIDER (deepseek|openai|anthropic|gemini).
+	// Falls back to mock when the provider's API key is absent or init fails.
 	var llm output.LLMClient
-	if dsCfg, ok := deepseekllm.ConfigFromEnv(); ok {
-		ds, err := deepseekllm.New(dsCfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "deepseek init failed, falling back to mock: %v\n", err)
-			llm = llmmock.New()
+	switch strings.ToLower(os.Getenv("NAOKI_LLM_PROVIDER")) {
+	case "openai":
+		if cfg, ok := openaillm.ConfigFromEnv(); ok {
+			c, err := openaillm.New(cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "openai init failed, falling back to mock: %v\n", err)
+			} else {
+				llm = c
+			}
 		} else {
-			llm = ds
+			fmt.Fprintln(os.Stderr, "NAOKI_OPENAI_API_KEY unset — using mock LLM")
 		}
-	} else {
-		fmt.Fprintln(os.Stderr, "NAOKI_DEEPSEEK_API_KEY unset — using mock LLM")
+	case "anthropic":
+		if cfg, ok := anthropicllm.ConfigFromEnv(); ok {
+			c, err := anthropicllm.New(cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "anthropic init failed, falling back to mock: %v\n", err)
+			} else {
+				llm = c
+			}
+		} else {
+			fmt.Fprintln(os.Stderr, "NAOKI_ANTHROPIC_API_KEY unset — using mock LLM")
+		}
+	case "gemini":
+		if cfg, ok := geminillm.ConfigFromEnv(); ok {
+			c, err := geminillm.New(cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "gemini init failed, falling back to mock: %v\n", err)
+			} else {
+				llm = c
+			}
+		} else {
+			fmt.Fprintln(os.Stderr, "NAOKI_GEMINI_API_KEY unset — using mock LLM")
+		}
+	default: // deepseek (default behaviour)
+		if cfg, ok := deepseekllm.ConfigFromEnv(); ok {
+			c, err := deepseekllm.New(cfg)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "deepseek init failed, falling back to mock: %v\n", err)
+			} else {
+				llm = c
+			}
+		} else {
+			fmt.Fprintln(os.Stderr, "NAOKI_DEEPSEEK_API_KEY unset — using mock LLM")
+		}
+	}
+	if llm == nil {
 		llm = llmmock.New()
 	}
 	d.Infra.LLM = llm
@@ -159,15 +200,17 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		evalHandler := naokifileevalworker.New(evalProc)
 		bootUC := wsbootstrap.NewUseCase(d.Infra.EnvironmentsProvider)
 		shellUC := wsshellsteps.NewUseCase()
-		repoInitProc := repoinitprocess.NewUseCase(
+		repoInitH := repoinitworker.New(
 			r.Template, r.VCSInstallation, vcsReg,
 			s.parser, buildImageUC,
 			bootUC, shellUC,
 			r.VCSRepository, r.VCSRepoLink, s.txMgr,
 			s.enqueueNaokifileEval,
+			d.Services.Broadcast,
+			repoinitworker.Config{},
 			logger,
 		)
-		pool.Register(repoinitworker.New(repoInitProc), 1)
+		pool.Register(repoInitH, 1)
 		pool.Register(evalHandler, 5)
 	}
 

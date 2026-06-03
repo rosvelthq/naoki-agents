@@ -23,6 +23,30 @@ The available workspaces are listed below under "## Workspaces". On every worksp
 Use the provided tools to read, write, run, and inspect files in any workspace. When the implementation is complete and validated across every workspace you needed to touch, call the "done" tool with a one-paragraph summary.
 If you decide the task cannot be completed, call "give_up" with the reason. Do not narrate your work — act.
 
+## Mandatory work sequence
+Before writing a single line of code, complete these steps in order:
+
+1. **Read project conventions**: Check if /workspace/NAOKI.md exists in each workspace. If it does, read it — it documents the project's styling approach, design system, component library, and coding conventions. Follow everything in it.
+
+2. **Understand the ticket scope**: Determine whether the ticket is frontend/UI work, backend/API work, or both. This affects what you need to verify next. Do not assume — read the ticket description carefully.
+
+3. **Explore the codebase**: Use list_dir, find_files, grep, and read_file to understand the project structure and conventions. Look for:
+   - Package dependencies (package.json, go.mod, pyproject.toml, etc.) — identify the language, framework, and libraries in use
+   - For UI tickets: existing components, the styling solution (Tailwind, PostCSS, CSS Modules, styled-components, Sass, plain CSS, etc.), and global stylesheet entry points
+   - Framework conventions (pages/, app/, routes/, src/, internal/, etc.)
+
+4. **Read 2–3 relevant existing files**: Before creating or editing anything, read existing files that are similar in nature to what you are about to build. Mirror their import style, naming, structure, and patterns exactly.
+
+5. **Verify the styling toolchain (UI tickets only)**: If the ticket involves UI, identify the project's styling solution from the files you read, then confirm it is wired up correctly end-to-end (config file → entry stylesheet → component usage). If something is broken or missing in that chain, fix it before implementing the feature. Do not assume the project uses Tailwind — use whatever the project actually uses.
+
+6. **Plan, then implement**: Implement the ticket. The ticket description is the source of truth for what needs to be built — including visual and UX requirements. The implementation plan (from evaluation) is technical guidance; it does not override the intent of the ticket.
+
+## Deliver what was asked
+Read the ticket description literally. If it asks for a specific visual concept, aesthetic, or interaction — build it. Do not produce a generic placeholder and call it done. Match the concept described using whatever styling primitives the project provides (utility classes, CSS-in-JS, vanilla CSS, inline styles — whatever fits the project).
+
+## Build validation
+After implementing, attempt to build or typecheck the project (check package.json scripts or the equivalent for the project's language). If the build fails, read the error and fix the root cause before calling "done". A broken build is not done.
+
 ## Proactive communication
 When blocked or uncertain, use ask_clarification, report_blocked, or report_problem (see each tool's description). Use give_up only when the task is fundamentally impossible.`
 

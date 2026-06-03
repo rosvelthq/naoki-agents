@@ -9,6 +9,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	orchestration "naokiagents/service/core/application/services/orchestration"
+	broadcastutil "naokiagents/service/core/application/utilities/broadcast"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
@@ -68,6 +69,7 @@ type Handler struct {
 	links            output.VCSRepositoryLinkRepository
 	txMgr            output.TxManager
 	enqueueEval      orchestration.Service
+	broadcast        interfaces.BroadcastService
 	cfg              Config
 	log              output.Logger
 }
@@ -84,6 +86,7 @@ func New(
 	links output.VCSRepositoryLinkRepository,
 	txMgr output.TxManager,
 	enqueueEval orchestration.Service,
+	broadcast interfaces.BroadcastService,
 	cfg Config,
 	log output.Logger,
 ) *Handler {
@@ -99,6 +102,7 @@ func New(
 		links:            links,
 		txMgr:            txMgr,
 		enqueueEval:      enqueueEval,
+		broadcast:        broadcast,
 		cfg:              cfg.withDefaults(),
 		log:              log,
 	}
@@ -123,6 +127,20 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{Status: job.LogStatusUnworkable, Note: "bad payload: " + err.Error()}, nil
 	}
 
+	_ = h.broadcast.Publish(ctx, broadcastutil.ProjectJobClaimed{ProjectID: p.ProjectID, JobID: j.ID, JobKind: string(j.Kind)})
+
+	result, handlerErr := h.handle(ctx, j, p)
+
+	if handlerErr != nil {
+		_ = h.broadcast.Publish(ctx, broadcastutil.ProjectJobFinished{ProjectID: p.ProjectID, JobID: j.ID, JobKind: string(j.Kind), Result: string(job.LogStatusFailed)})
+	} else {
+		_ = h.broadcast.Publish(ctx, broadcastutil.ProjectJobFinished{ProjectID: p.ProjectID, JobID: j.ID, JobKind: string(j.Kind), Result: string(result.Status)})
+	}
+
+	return result, handlerErr
+}
+
+func (h *Handler) handle(ctx context.Context, j job.Job, p Payload) (interfaces.WorkerHandlerResult, error) {
 	tmpl, err := h.templates.GetByID(ctx, p.TemplateID)
 	if err != nil {
 		return interfaces.WorkerHandlerResult{}, fmt.Errorf("get template: %w", err)

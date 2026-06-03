@@ -66,7 +66,7 @@ func loadEvalJobs() (EvalJobsConfig, error) {
 		return EvalJobsConfig{}, err
 	}
 	return EvalJobsConfig{
-		Model:   env.GetString("NAOKI_EVAL_MODEL").Default("deepseek-v4-pro"),
+		Model:   env.GetString("NAOKI_EVAL_MODEL").Default(""),
 		Image:   env.GetString("NAOKI_EVAL_IMAGE").Default(""),
 		Workers: workers,
 	}, nil

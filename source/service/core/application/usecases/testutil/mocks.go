@@ -705,8 +705,10 @@ func (m *MockProjectRoleRepository) GetPermissions(ctx context.Context, roleID s
 
 type MockInviteTokenRepository struct {
 	CreateFn     func(ctx context.Context, token invite.InviteToken) error
-	GetByTokenFn func(ctx context.Context, token string) (*invite.InviteToken, error)
-	MarkUsedFn   func(ctx context.Context, token string, acceptedBy string) (bool, error)
+	GetByTokenFn                func(ctx context.Context, token string) (*invite.InviteToken, error)
+	ListPendingByOrganizationFn func(ctx context.Context, organizationID string) ([]invite.InviteToken, error)
+	DeletePendingByIDFn          func(ctx context.Context, organizationID, inviteID string) (bool, error)
+	MarkUsedFn                  func(ctx context.Context, token string, acceptedBy string) (bool, error)
 }
 
 func (m *MockInviteTokenRepository) Create(ctx context.Context, token invite.InviteToken) error {
@@ -720,6 +722,18 @@ func (m *MockInviteTokenRepository) GetByToken(ctx context.Context, token string
 		return m.GetByTokenFn(ctx, token)
 	}
 	return nil, nil
+}
+func (m *MockInviteTokenRepository) ListPendingByOrganization(ctx context.Context, organizationID string) ([]invite.InviteToken, error) {
+	if m.ListPendingByOrganizationFn != nil {
+		return m.ListPendingByOrganizationFn(ctx, organizationID)
+	}
+	return nil, nil
+}
+func (m *MockInviteTokenRepository) DeletePendingByID(ctx context.Context, organizationID, inviteID string) (bool, error) {
+	if m.DeletePendingByIDFn != nil {
+		return m.DeletePendingByIDFn(ctx, organizationID, inviteID)
+	}
+	return false, nil
 }
 func (m *MockInviteTokenRepository) MarkUsed(ctx context.Context, token string, acceptedBy string) (bool, error) {
 	if m.MarkUsedFn != nil {

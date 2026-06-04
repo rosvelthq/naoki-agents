@@ -40,7 +40,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 
 	orgsHandler := platform.NewOrganizationsHandler(
 		uc.CreateOrganization, uc.GetOrganization, uc.UpdateOrganization, uc.DeleteOrganization,
-		uc.ListOrgMembers, uc.InviteOrgMember, uc.AcceptOrgInvite, uc.UpdateOrgMember, uc.RemoveOrgMember,
+		uc.ListOrgMembers, uc.ListOrgInvites, uc.InviteOrgMember, uc.PreviewOrgInvite, uc.CancelOrgInvite, uc.AcceptOrgInvite, uc.UpdateOrgMember, uc.RemoveOrgMember,
 	)
 	prjMembersHandler := platform.NewProjectMembersHandler(
 		uc.ListProjectMembers, uc.AddProjectMember, uc.UpdateProjectMember, uc.RemoveProjectMember,

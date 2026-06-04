@@ -26,8 +26,11 @@ import (
 	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
 	getorganization "naokiagents/service/core/application/usecases/organizations/get"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
 	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
+	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
 	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
 	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
 	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
@@ -239,13 +242,16 @@ func NewOrganizationsHandler(
 	updateOrg *updateorganization.UseCase,
 	deleteOrg *deleteorganization.UseCase,
 	listMembers *listorgmembers.UseCase,
+	listInvites *listinvites.UseCase,
 	inviteMember *inviteorgmember.UseCase,
+	previewInvite *previewinvite.UseCase,
+	cancelInvite *cancelinvite.UseCase,
 	acceptInvite *acceptinvite.UseCase,
 	updateMember *updateorgmember.UseCase,
 	removeMember *removeorgmember.UseCase,
 ) *OrganizationsHandler {
 	return orgspkg.NewHandler(createOrg, getOrg, updateOrg, deleteOrg,
-		listMembers, inviteMember, acceptInvite, updateMember, removeMember)
+		listMembers, listInvites, inviteMember, previewInvite, cancelInvite, acceptInvite, updateMember, removeMember)
 }
 
 func NewProjectMembersHandler(

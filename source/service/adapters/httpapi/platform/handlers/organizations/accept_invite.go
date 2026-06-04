@@ -2,11 +2,13 @@ package organizations
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
+	"naokiagents/service/core/domain/organization"
 )
 
 func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
@@ -23,27 +25,18 @@ func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		AccountEmail: acct.Email,
 	})
 	if err != nil {
-		code := http.StatusInternalServerError
-		msg := "internal server error"
-		switch {
-		case errors.Is(err, acceptinvite.ErrAuthRequired):
-			code, msg = http.StatusUnauthorized, err.Error()
-		case errors.Is(err, acceptinvite.ErrNotFound):
-			code, msg = http.StatusNotFound, err.Error()
-		case errors.Is(err, acceptinvite.ErrAlreadyUsed):
-			code, msg = http.StatusConflict, err.Error()
-		case errors.Is(err, acceptinvite.ErrAlreadyMember):
-			code, msg = http.StatusConflict, err.Error()
-		case errors.Is(err, acceptinvite.ErrEmailMismatch):
-			code, msg = http.StatusForbidden, err.Error()
-		case errors.Is(err, acceptinvite.ErrAccountDisabled):
-			code, msg = http.StatusForbidden, err.Error()
-		case errors.Is(err, acceptinvite.ErrExpired):
-			code, msg = http.StatusGone, err.Error()
-		case errors.Is(err, acceptinvite.ErrTokenRequired):
-			code, msg = http.StatusBadRequest, err.Error()
+		if writeInviteTokenError(w, err) || writeInviteAccountError(w, err) {
+			return
 		}
-		httputil.WriteError(w, code, msg)
+		switch {
+		case errors.Is(err, organization.ErrAlreadyMember):
+			httputil.WriteError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, organization.ErrAccountDisabled):
+			httputil.WriteError(w, http.StatusForbidden, err.Error())
+		default:
+			log.Printf("accept invitation: %v", err)
+			httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
+		}
 		return
 	}
 

@@ -10,5 +10,6 @@ type InviteToken struct {
 	RoleID         string
 	AcceptedBy     *string
 	ExpiresAt      time.Time
+	CreatedAt      time.Time
 	Used           bool
 }

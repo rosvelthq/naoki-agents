@@ -252,7 +252,7 @@ func newTestMux(t *testing.T) http.Handler {
 	// Stub RBAC handlers — their routes are registered but not exercised by
 	// these routing tests. Nil use cases are fine because the handler methods
 	// are never called in this file.
-	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
 	rolesH := platform.NewRolesHandler(nil, nil)
 	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
@@ -480,7 +480,7 @@ func newTestMuxWithRepositories() http.Handler {
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil, nil)
 	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
 	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
 	rolesH := platform.NewRolesHandler(nil, nil)
 	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {

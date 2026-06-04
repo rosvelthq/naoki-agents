@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/adapters/emailsender/smtp"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
+	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	"naokiagents/service/core/application/interfaces"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
@@ -48,8 +49,11 @@ import (
 	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
 	getorganization "naokiagents/service/core/application/usecases/organizations/get"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
 	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
+	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
 	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
 	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
 	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
@@ -228,12 +232,17 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	d.UseCases.ListOrgMembers = listorgmembers.NewUseCase(r.Organization, r.Account)
+	d.Services.OrganizationInvite = organizationinvitesvc.NewService(r.InviteToken)
+
+	d.UseCases.ListOrgInvites = listinvites.NewUseCase(r.InviteToken)
 	var inviteDispatch interfaces.JobDispatchService
 	if emailSender != nil {
 		inviteDispatch = d.Services.JobDispatch
 	}
 	d.UseCases.InviteOrgMember = inviteorgmember.NewUseCase(r.Organization, r.OrgRole, r.InviteToken, inviteDispatch, txMgr, cfg.Application.OrganizationInvitationCallback)
-	d.UseCases.AcceptOrgInvite = acceptinvite.NewUseCase(r.Organization, r.InviteToken, txMgr)
+	d.UseCases.PreviewOrgInvite = previewinvite.NewUseCase(d.Services.OrganizationInvite, r.Organization)
+	d.UseCases.CancelOrgInvite = cancelinvite.NewUseCase(r.InviteToken)
+	d.UseCases.AcceptOrgInvite = acceptinvite.NewUseCase(r.Organization, d.Services.OrganizationInvite, r.InviteToken, txMgr)
 	d.UseCases.UpdateOrgMember = updateorgmember.NewUseCase(r.Organization)
 	d.UseCases.RemoveOrgMember = removeorgmember.NewUseCase(r.Organization, r.ProjectMember, txMgr)
 	d.UseCases.ListOrgRoles = listorgroles.NewUseCase(r.OrgRole)

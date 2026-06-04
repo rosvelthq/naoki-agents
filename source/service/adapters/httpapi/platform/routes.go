@@ -29,7 +29,8 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
 	}
 
-	// Public invite acceptance (auth-protected but no org scope — the org is in the token)
+	// Invite token flows: Bearer auth, no X-Organization-Id (org is in the token).
+	mux.Handle("GET /v1/invites/{token}/preview", authMw(http.HandlerFunc(orgsH.PreviewInvitation)))
 	mux.Handle("POST /v1/invites/{token}/accept", authMw(http.HandlerFunc(orgsH.AcceptInvite)))
 
 	// Protected routes
@@ -83,8 +84,12 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	// Organization members
 	orgProtected.HandleFunc("GET /v1/organizations/members",
 		requirePerm("members", "read")(orgsH.ListMembers))
+	orgProtected.HandleFunc("GET /v1/organizations/members/invites",
+		requirePerm("members", "read")(orgsH.ListInvitations))
 	orgProtected.HandleFunc("POST /v1/organizations/members/invite",
 		requirePerm("members", "invite")(orgsH.InviteMember))
+	orgProtected.HandleFunc("DELETE /v1/organizations/members/invites/{inviteId}",
+		requirePerm("members", "invite")(orgsH.CancelInvitation))
 	orgProtected.HandleFunc("PATCH /v1/organizations/members/{accountId}",
 		requirePerm("members", "change_role")(orgsH.UpdateMember))
 	orgProtected.HandleFunc("DELETE /v1/organizations/members/{accountId}",

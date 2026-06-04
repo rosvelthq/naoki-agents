@@ -53,6 +53,24 @@ type InviteMemberResponse struct {
 	InviteURL   string `json:"inviteUrl"`
 }
 
+type InvitePreviewResponse struct {
+	OrganizationName string `json:"organizationName"`
+	Email            string `json:"email,omitempty"`
+	ExpiresAt        string `json:"expiresAt,omitempty"`
+}
+
+type InvitationDTO struct {
+	ID        string `json:"id"`
+	Email     string `json:"email"`
+	RoleID    string `json:"roleId,omitempty"`
+	InvitedAt string `json:"invitedAt"`
+	ExpiresAt string `json:"expiresAt,omitempty"`
+}
+
+type ListInvitationsResponse struct {
+	Invitations []InvitationDTO `json:"invitations"`
+}
+
 type UpdateMemberRequest struct {
 	IsOrganizationOwner *bool   `json:"isOrganizationOwner,omitempty"`
 	RoleID              *string `json:"roleId,omitempty"`

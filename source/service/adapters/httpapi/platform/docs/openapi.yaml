@@ -12,7 +12,9 @@ info:
     `POST /v1/webhooks/github` (GitHub’s `X-Hub-Signature-256`), and
     `GET /v1/integrations/github/oauth/callback` (browser redirect from GitHub).
 
-    `POST /v1/invites/{token}/accept` requires Bearer auth but not `X-Organization-Id`
+    `GET /v1/invites/{token}/preview` and `POST /v1/invites/{token}/accept` require Bearer auth
+    but not `X-Organization-Id` (the organization is encoded in the invite token). The
+    authenticated account email must match the invite.
     (the organization is encoded in the invite token).
 
     Endpoints that operate on organization-scoped data (organization settings, members,
@@ -328,6 +330,40 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/invites/{token}/preview:
+    get:
+      operationId: previewOrganizationInvitation
+      summary: Preview an organization invite
+      description: |
+        Read-only preview for the accept UI. Requires Bearer auth; does not use
+        `X-Organization-Id`. The authenticated account email must match the invite.
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/InviteToken"
+      responses:
+        "200":
+          description: Invite preview for the accept UI.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitePreviewResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Invite already used.
+        "410":
+          description: Invite expired.
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/invites/{token}/accept:
     post:
       operationId: acceptInvite
@@ -335,7 +371,7 @@ paths:
       description: |
         Joins the organization encoded in the invite token. Requires Bearer auth;
         does not use `X-Organization-Id`. The authenticated account email must match
-        the invite unless the invite was issued without a specific email.
+        the invite (case-insensitive). Wrong or unknown tokens return `404`.
       tags: [Organization Members]
       security:
         - bearerAuth: []
@@ -476,6 +512,56 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /v1/organizations/members/invites:
+    get:
+      operationId: listOrganizationInvitations
+      summary: List pending invitations for the current organization
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Pending invitation list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListOrganizationInvitationsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/organizations/members/invites/{inviteId}:
+    delete:
+      operationId: cancelOrganizationInvitation
+      summary: Cancel a pending organization invitation
+      tags: [Organization Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: inviteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Invitation cancelled.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/organizations/members/invite:
     post:
@@ -2436,6 +2522,51 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OrganizationMember"
+
+    OrganizationInvitation:
+      type: object
+      required: [id, email, invitedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        roleId:
+          type: string
+          format: uuid
+        invitedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+
+    ListOrganizationInvitationsResponse:
+      type: object
+      required: [invitations]
+      properties:
+        invitations:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationInvitation"
+
+    InvitePreviewResponse:
+      type: object
+      required: [organizationName]
+      properties:
+        organizationName:
+          type: string
+          description: Organization the invitee would join.
+        email:
+          type: string
+          format: email
+          description: Invitee email (caller must be authenticated and match this address).
+        expiresAt:
+          type: string
+          format: date-time
+          description: Invite expiry (UTC, RFC3339).
 
     InviteMemberRequest:
       type: object

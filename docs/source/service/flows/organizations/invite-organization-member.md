@@ -50,7 +50,7 @@ Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` 
 
 - Row in `invite_tokens`.
 - Optional row in `orc_jobs` (kind `SEND_EMAIL`) — worker delivers via SMTP.
-- No org membership row until accept.
+- No org membership row until accept. Authenticated preview: [preview-organization-invitation.md](./preview-organization-invitation.md). Pending invites are listed via [list-organization-invitations.md](./list-organization-invitations.md).
 
 ## Response
 

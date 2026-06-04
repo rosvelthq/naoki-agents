@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
 	"naokiagents/service/core/application/usecases/testutil"
+	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 )
@@ -44,7 +45,7 @@ func setupMocks() (*testutil.MockOrganizationRepository, *testutil.MockInviteTok
 
 func TestExecute_Success(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	resp, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -69,7 +70,7 @@ func TestExecute_ExpiredToken(t *testing.T) {
 			Used:           false,
 		}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -82,7 +83,7 @@ func TestExecute_ExpiredToken(t *testing.T) {
 
 func TestExecute_EmailCaseInsensitive(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	// Token email is "a@b.com"; command email is "A@B.COM"
 	resp, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
@@ -97,16 +98,16 @@ func TestExecute_EmailCaseInsensitive(t *testing.T) {
 	}
 }
 
-func TestExecute_EmailMismatch(t *testing.T) {
+func TestExecute_EmailMismatchReturnsNotFound(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
 		AccountEmail: "other@b.com",
 	})
-	if err == nil {
-		t.Fatal("expected error for email mismatch")
+	if !errors.Is(err, invite.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
 }
 
@@ -115,13 +116,13 @@ func TestExecute_AlreadyMember(t *testing.T) {
 	orgs.GetMemberFn = func(_ context.Context, _, _ string) (*organization.Member, error) {
 		return &organization.Member{Status: "ACTIVE"}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
 		AccountEmail: "a@b.com",
 	})
-	if !errors.Is(err, acceptinvite.ErrAlreadyMember) {
+	if !errors.Is(err, organization.ErrAlreadyMember) {
 		t.Fatalf("expected ErrAlreadyMember, got %v", err)
 	}
 }
@@ -143,7 +144,7 @@ func TestExecute_AlreadyInvited_UpgradesToActive(t *testing.T) {
 		updateCalled = true
 		return nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -162,13 +163,13 @@ func TestExecute_DisabledAccount(t *testing.T) {
 	orgs.GetMemberFn = func(_ context.Context, _, _ string) (*organization.Member, error) {
 		return &organization.Member{Status: "DISABLED"}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
 		AccountEmail: "a@b.com",
 	})
-	if !errors.Is(err, acceptinvite.ErrAccountDisabled) {
+	if !errors.Is(err, organization.ErrAccountDisabled) {
 		t.Fatalf("expected ErrAccountDisabled, got %v", err)
 	}
 }
@@ -184,13 +185,13 @@ func TestExecute_TokenAlreadyUsed(t *testing.T) {
 			Used:           true,
 		}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
 		AccountEmail: "a@b.com",
 	})
-	if !errors.Is(err, acceptinvite.ErrAlreadyUsed) {
+	if !errors.Is(err, invite.ErrAlreadyUsed) {
 		t.Fatalf("expected ErrAlreadyUsed, got %v", err)
 	}
 }
@@ -209,7 +210,7 @@ func TestExecute_RollbackOnFailure(t *testing.T) {
 		return ctx, tx, nil
 	}
 
-	uc := acceptinvite.NewUseCase(orgs, tokens, txMgr)
+	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",

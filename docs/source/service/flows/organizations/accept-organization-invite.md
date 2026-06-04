@@ -33,21 +33,20 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
 | `ErrAuthRequired` | `401` |
 | `ErrTokenRequired` | `400` |
 | `ErrNotFound` | `404` |
-| `ErrAlreadyUsed`, `ErrAlreadyMember` | `409` |
-| `ErrEmailMismatch`, `ErrAccountDisabled` | `403` |
+| `organization.ErrAlreadyMember` | `409` |
+| `organization.ErrAccountDisabled` | `403` |
 | `ErrExpired` | `410 Gone` |
 | other | `500` |
 
 ## Use case (`acceptinvite.UseCase.Execute`)
 
-1. Reject empty token → `ErrTokenRequired`; empty account → `ErrAuthRequired`.
-2. `tokens.GetByToken` — nil → `ErrNotFound`; `Used` → `ErrAlreadyUsed`; past `ExpiresAt` → `ErrExpired`.
-3. Case-insensitive email match (`strings.EqualFold`) — mismatch → `ErrEmailMismatch`.
-4. `orgs.GetMember` for invite's org:
-   - `ACTIVE` → `ErrAlreadyMember`
-   - `DISABLED` → `ErrAccountDisabled`
+1. Reject empty account → `ErrAuthRequired`.
+2. `OrganizationInvite.LoadPendingForAccount` — token load, pending check, case-insensitive email match; unknown token **or email mismatch** → `ErrNotFound` (anti-enumeration).
+3. `orgs.GetMember` for invite's org:
+   - `ACTIVE` → `organization.ErrAlreadyMember`
+   - `DISABLED` → `organization.ErrAccountDisabled`
    - `INVITED` → continue (upgrade path, skip `AddMember`)
-5. Transaction:
+4. Transaction:
    - `tokens.MarkUsed(token, accountID)` — false → `ErrAlreadyUsed` (race)
    - If no existing row: `orgs.AddMember(accountID, orgID)`
    - `orgs.UpdateMember` with `RoleID` from token, `Status: "ACTIVE"`
@@ -57,7 +56,8 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
 
 | Port method | Implementation | Purpose |
 |-------------|----------------|---------|
-| `InviteTokenRepository.GetByToken` | invite token PostgreSQL repo | load invite |
+| `organizationinvite.Service` | `services/organizationinvite/` | load + validate pending invite |
+| `InviteTokenRepository.GetByToken` | invite token PostgreSQL repo | used by service |
 | `InviteTokenRepository.MarkUsed` | same package | atomic claim |
 | `OrganizationRepository.GetMember` | org member repo | idempotency / status checks |
 | `OrganizationRepository.AddMember` | `add_member.go` | new membership |
@@ -81,5 +81,5 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
 
 - Route: `routes.go` (`mux.Handle` before `/v1/` protected mount)
 - Handler: `handlers/organizations/accept_invite.go`
-- Use case: `core/application/usecases/organizations/members/accept_invite/use_case.go`
-- Errors: `…/accept_invite/errors.go`
+- Use case: `…/members/acceptinvite/acceptinvite_usecase.go`, `acceptinvite_execute.go`
+- Service: `core/application/services/organizationinvite/`

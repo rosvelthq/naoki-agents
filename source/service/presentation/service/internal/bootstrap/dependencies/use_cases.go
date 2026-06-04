@@ -11,8 +11,11 @@ import (
 	deleteorg "naokiagents/service/core/application/usecases/organizations/delete"
 	getorg "naokiagents/service/core/application/usecases/organizations/get"
 	listorgs "naokiagents/service/core/application/usecases/organizations/list"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/accept_invite"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
 	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
+	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
 	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
 	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
 	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
@@ -84,7 +87,10 @@ type UseCaseDeps struct {
 	UpdateOrganization *updateorg.UseCase
 	DeleteOrganization *deleteorg.UseCase
 	ListOrgMembers     *listorgmembers.UseCase
+	ListOrgInvites     *listinvites.UseCase
 	InviteOrgMember    *inviteorgmember.UseCase
+	PreviewOrgInvite   *previewinvite.UseCase
+	CancelOrgInvite    *cancelinvite.UseCase
 	AcceptOrgInvite    *acceptinvite.UseCase
 	UpdateOrgMember    *updateorgmember.UseCase
 	RemoveOrgMember    *removeorgmember.UseCase

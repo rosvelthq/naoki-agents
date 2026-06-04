@@ -23,6 +23,8 @@ Each app needs its own:
 
 Copy `source/service/presentation/service/.env.example` per environment. Variable reference: [presentation service configuration](../presentation/service/configuration.md). **Do not reuse** production values in staging or local dev.
 
+**Day-1 local setup** (API + Supabase only, no GitHub App or compose yet): [local-dev-day1.md](./local-dev-day1.md).
+
 From the **repository root**, `go run -C scripts/service/dotenv .` prints `export …` lines for the presentation `.env` only (for example `eval "$(go run -C scripts/service/dotenv .)"` in your shell). Use `go run -C scripts/service/dotenv . json` for JSON. Pass `-file` to point at another `.env`. [`service-start`](../../../../scripts/service/start/main.go) shells out to this tool when merging file keys into the API process environment.
 
 | Variable                              | Per-environment?                                                              |

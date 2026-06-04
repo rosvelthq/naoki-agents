@@ -150,7 +150,9 @@ All helper scripts are Go programs under `scripts/`. Run them with `go run -C sc
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/service/start` | Start the API server with `.env` loaded |
+| `scripts/service/preflight` | Local dev preflight: Supabase + Docker + compose (`--minimal` for day-1) |
+| `scripts/service/down` | Stop compose services + local Supabase (reverse of preflight) |
+| `scripts/service/start` | Runs preflight, then starts the API with `.env` loaded (`--skip-preflight` to skip) |
 | `scripts/service/workbench` | Start the Vite dev UI with `.env` + Supabase env merged |
 | `scripts/service/test` | Run all service module tests (E2E excluded) |
 | `scripts/service/e2e` | Start local Supabase, then run integration tests |

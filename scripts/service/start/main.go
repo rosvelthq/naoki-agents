@@ -16,24 +16,37 @@ import (
 func main() {
 	fs := flag.NewFlagSet("service-start", flag.ExitOnError)
 	dotenv := fs.String("dotenv", "", "path to .env (default: presentation service .env under git top-level)")
+	skipPreflight := fs.Bool("skip-preflight", false, "do not run scripts/service/preflight before start")
+	minimal := fs.Bool("minimal", false, "run preflight in day-1 mode (see docs/source/service/operations/local-dev-day1.md)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: service-start [-dotenv path] [--] [command args...]")
+		fmt.Fprintln(os.Stderr, "usage: service-start [-dotenv path] [--skip-preflight] [--minimal] [--] [command args...]")
 		fmt.Fprintln(os.Stderr, "  default command: go run .")
+		fmt.Fprintln(os.Stderr, "  runs: go run -C scripts/service/preflight . (unless --skip-preflight)")
+		fmt.Fprintln(os.Stderr, "  --minimal and --skip-preflight cannot be used together")
 		fmt.Fprintln(os.Stderr, "  Go has no built-in hot reload; use air or similar if you need it.")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
 	}
-	if err := run(fs.Args(), *dotenv); err != nil {
+	if *skipPreflight && *minimal {
+		fmt.Fprintln(os.Stderr, "service-start: --minimal requires preflight; do not combine with --skip-preflight")
+		os.Exit(2)
+	}
+	if err := run(fs.Args(), *dotenv, *skipPreflight, *minimal); err != nil {
 		exitFromCmd(err)
 	}
 }
 
-func run(cmdArgv []string, dotenvFlag string) error {
+func run(cmdArgv []string, dotenvFlag string, skipPreflight, minimal bool) error {
 	root, err := gitTopLevel()
 	if err != nil {
 		return fmt.Errorf("git top-level: %w", err)
+	}
+	if !skipPreflight {
+		if err := invokePreflight(root, dotenvFlag, minimal); err != nil {
+			return err
+		}
 	}
 	path := dotenvFlag
 	if path == "" {
@@ -84,6 +97,24 @@ func run(cmdArgv []string, dotenvFlag string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+func invokePreflight(root, dotenvFlag string, minimal bool) error {
+	dir := filepath.Join(root, "scripts", "service", "preflight")
+	args := []string{"run", "-C", dir, "."}
+	if dotenvFlag != "" {
+		args = append(args, "-dotenv", dotenvFlag)
+	}
+	if minimal {
+		args = append(args, "--minimal")
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("service-preflight: %w", err)
+	}
+	return nil
 }
 
 func gitTopLevel() (string, error) {

@@ -25,7 +25,10 @@ Requirements: **Git**, **Go**, and **lefthook** on `PATH` for local pre-commit.
 All helper scripts live under `scripts/service/` and are Go programs. Run them from the repo root:
 
 ```bash
-go run -C scripts/service/start .          # start the API server
+go run -C scripts/service/preflight .    # local dev preflight (Supabase + Docker + compose)
+go run -C scripts/service/preflight . --minimal   # day-1: .env + Supabase only (see local-dev-day1.md)
+go run -C scripts/service/down .         # stop compose + Supabase (use -compose-only / -supabase-only)
+go run -C scripts/service/start .          # preflight, then start the API server
 go run -C scripts/service/workbench .    # start the Vite dev UI
 go run -C scripts/service/test .         # run all unit tests
 go run -C scripts/service/e2e .          # run integration tests (starts Supabase)
@@ -33,17 +36,28 @@ go run -C scripts/service/e2e .          # run integration tests (starts Supabas
 
 Each script loads environment from `source/service/presentation/service/.env` automatically. See [`docs/source/service/operations/environments.md`](./docs/source/service/operations/environments.md) for required variables per environment.
 
-### Jobs feature flag (containers)
+### `service-preflight`
 
-Setting `NAOKI_JOBS_ENABLED=true` in `.env` turns on the container-backed job flows (agentic / I/O). When this flag is on, `service-start` ensures the Kata Lima VM is up on **macOS, Linux, and Windows** (picking the right template for your host) before starting the server. See `[docs/dev/kata-local.md](./docs/dev/kata-local.md)` for per-OS prereqs (brew/winget/package-manager installs, nested-virt toggles).
+Standalone script (`scripts/service/preflight`):
 
-Pass `--nolima` to `service-start` to skip the VM check — useful on hosts where containerd is already reachable natively, or in CI:
+1. **Presentation `.env`** — file must exist; `GITHUB_PRIVATE_KEY_PATH` must point to a readable PEM file.
+2. **`supabase` and `docker` on PATH** — install hints are OS-aware where possible.
+3. **Docker engine** — `docker version` / `docker info`; verifies `NAOKI_OCI_REGISTRY` (default `127.0.0.1:5051`) is an active insecure registry in the engine config (Docker Desktop → Docker Engine → `insecure-registries`).
+4. **Supabase local stack** — if not ready, runs `supabase start` and waits for status env.
+5. **Root `docker-compose.yml`** — ensures `mailpit-smtp` and `compose-registry` are up (`docker compose up -d` after Supabase, because compose uses the Supabase Docker network).
+
+Long-running steps (`supabase start`, `docker compose up`) stream logs on the terminal **alternate screen** when supported (checklist stays on the main screen; logs are dropped on success). Set `NAOKI_PREFLIGHT_NO_ALT=1` to disable. If the step fails, output remains visible.
+
+`service-start` shells out to it unless you pass `--skip-preflight`:
 
 ```bash
-go run -C scripts/service/start . --nolima
+go run -C scripts/service/start . --skip-preflight
+go run -C scripts/service/start . --minimal    # day-1 preflight only
 ```
 
-When `NAOKI_JOBS_ENABLED` is unset or false, `service-start` behaves exactly as before — no VM, no containerd needed.
+**Day-1 / solo setup:** [`docs/source/service/operations/local-dev-day1.md`](./docs/source/service/operations/local-dev-day1.md) — copy `.env.example` → `.env`, then `--minimal` skips GitHub PEM, insecure-registry, and compose. Preflight does not modify `.env`.
+
+Job workers still need a reachable Docker daemon when `NAOKI_JOBS_ENABLED=true` and `NAOKI_ENVIRONMENTS_PROVIDER=docker`; preflight does not start Lima/Kata VMs.
 
 The workbench UI under `source/service/presentation/service/workbench/` uses its own `package.json` — run `npm install` there only when working on that frontend.
 

@@ -1,6 +1,6 @@
 # Environment variables — presentation service
 
-Copy [`source/service/presentation/service/.env.example`](../../../../../source/service/presentation/service/.env.example) to `.env` (gitignored). Use one file per environment; never point dev at prod credentials. See [Environments](../../operations/environments.md).
+Copy [`source/service/presentation/service/.env.example`](../../../../../source/service/presentation/service/.env.example) to `.env` (gitignored). Use one file per environment; never point dev at prod credentials. See [Environments](../../operations/environments.md). For a minimal first run (Supabase + API only), see [local dev day 1](../../operations/local-dev-day1.md).
 
 Load order: shell exports → optional `.env` via [`scripts/service/dotenv`](../../../../../scripts/service/dotenv/) or [`service-start`](../../../../../scripts/service/start/main.go).
 

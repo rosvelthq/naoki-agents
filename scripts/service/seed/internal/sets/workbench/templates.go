@@ -24,6 +24,7 @@ func templates() []Template {
 		nextjsStarter(),
 		expressAPI(),
 		springBootStarter(),
+		expoReactNative(),
 	}
 }
 
@@ -252,6 +253,57 @@ WORKFLOWS:
     CHECK:
       - RUN: ./gradlew check`,
 		Installation: `[{"run": "curl -fsSL -H \"User-Agent: curl/8\" --retry 3 --connect-timeout 15 \"https://start.spring.io/starter.zip?type=gradle-project&language=java&groupId=com.example&artifactId=app&javaVersion=21&dependencies=web,actuator,devtools,data-jpa,postgresql,data-redis,validation\" -o /tmp/starter.zip && unzip -qo /tmp/starter.zip && rm /tmp/starter.zip", "timeout_seconds": 300}]`,
+	}
+}
+
+func expoReactNative() Template {
+	return Template{
+		PackageID:   "expo-react-native",
+		Version:     1,
+		Name:        "Expo React Native",
+		Description: "Cross-platform mobile application with Expo SDK 53, React Native, TypeScript, and file-based routing via Expo Router.",
+		Stacks:      `{"language": {"typescript": "5"}, "framework": {"expo": "53", "react-native": "0.79", "react": "19"}, "routing": {"expo-router": "4"}}`,
+		Naokifile: `COMPILER: "1.0"
+TAG: expo-react-native-v1
+IMAGE:
+  NAME: naoki/expo
+  BASE: alpine:3.20
+  WORKDIR: /workspace/repo
+  CMD: ["sh"]
+  ARGS:
+    NODE_VERSION: "22"
+  ENVS:
+    NODE_ENV: development
+    PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  BUILD:
+    - RUN: apk add --no-cache bash git nodejs npm
+  VERIFY:
+    - RUN: node --version
+    - RUN: npm --version
+    - RUN: git --version
+WORKFLOWS:
+  RUNTIME:
+    CPU: "1"
+    MEMORY: "1024Mi"
+    TIMEOUT: "30m"
+    ENVS:
+      NODE_ENV: "${NODE_ENV:-development}"
+      EXPO_PUBLIC_API_URL: "${EXPO_PUBLIC_API_URL:-http://localhost:3000}"
+      EXPO_PUBLIC_APP_ENV: "${EXPO_PUBLIC_APP_ENV:-development}"
+  SCRIPTS:
+    SETUP:
+      - RUN: npm install
+    RUN:
+      - RUN: npx expo start --tunnel
+    TEST:
+      - RUN: npm test
+    CHECK:
+      - RUN: npm run lint
+    BUILD:
+      - RUN: npx expo export`,
+		// create-expo-app initialises its own git repo; remove it so the
+		// REPOSITORY_INITIALIZATION pipeline starts from a clean slate.
+		Installation: `[{"run": "npx --yes create-expo-app@latest /tmp/expo-scaffold --template blank-typescript && cp -a /tmp/expo-scaffold/. . && rm -rf /tmp/expo-scaffold && rm -rf .git", "timeout_seconds": 300}]`,
 	}
 }
 

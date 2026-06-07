@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
+import { Callout } from "@/components/workbench/Callout";
+import { DataTable } from "@/components/workbench/DataTable";
+import { FormField, WbInput } from "@/components/workbench/FormField";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { SessionGate } from "@/components/workbench/SessionGate";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
-import { useWorkbenchStore } from "@/store/workbenchStore";
+import { useAsyncList } from "@/lib/useAsyncList";
+import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 
 type ProjectRow = {
   id: string;
@@ -40,29 +49,17 @@ function parseProjectChunk(json: unknown): ProjectRow[] {
 
 export function AppProjectsPage() {
   const navigate = useNavigate();
-  const useProxy = useWorkbenchStore((s) => s.useProxy);
-  const apiBaseUrl = useWorkbenchStore((s) => s.apiBaseUrl);
-  const bearerToken = useWorkbenchStore((s) => s.bearerToken);
-  const organizationId = useWorkbenchStore((s) => s.organizationId);
+  const { useProxy, apiBaseUrl, bearerToken, organizationId, signedIn, orgReady } =
+    useWorkbenchSession();
 
   const [projectName, setProjectName] = useState("Workbench project");
   const [createBusy, setCreateBusy] = useState(false);
   const [createMsg, setCreateMsg] = useState<string | null>(null);
-
-  const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [listState, setListState] = useState<"idle" | "loading" | "ok" | "err">("idle");
-  const [listErr, setListErr] = useState("");
-  const [manualOpen, setManualOpen] = useState(false);
   const [openId, setOpenId] = useState("");
 
+  const canList = signedIn && orgReady;
+
   const loadProjects = useCallback(async () => {
-    if (!bearerToken.trim() || !organizationId.trim()) {
-      setProjects([]);
-      setListState("idle");
-      return;
-    }
-    setListState("loading");
-    setListErr("");
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
@@ -73,23 +70,20 @@ export function AppProjectsPage() {
       withOrgHeader: true,
     });
     if (!res.ok) {
-      setListState("err");
-      setListErr(apiErrorMessage(res));
-      setProjects([]);
-      return;
+      throw new Error(apiErrorMessage(res));
     }
-    setProjects(parseProjectChunk(res.json));
-    setListState("ok");
+    return parseProjectChunk(res.json);
   }, [useProxy, apiBaseUrl, bearerToken, organizationId]);
 
-  useEffect(() => {
-    void loadProjects();
-  }, [loadProjects]);
+  const { items: projects, status, error, refresh, loading } = useAsyncList({
+    enabled: canList,
+    load: loadProjects,
+  });
 
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
-    if (!bearerToken.trim() || !organizationId.trim()) {
-      setCreateMsg("Sign in and set an organization id first (Account + Workspace).");
+    if (!canList) {
+      setCreateMsg("Sign in and pick an organization in the workspace bar.");
       return;
     }
     setCreateBusy(true);
@@ -113,173 +107,136 @@ export function AppProjectsPage() {
     const alias = typeof body.trackerAlias === "string" ? body.trackerAlias : "";
     const newId = typeof body.id === "string" ? body.id : "";
     setCreateMsg(
-      `Created project “${String(body.name ?? projectName)}” (id: ${newId || "—"}, tracker alias: ${alias || "—"}).`,
+      `Created “${String(body.name ?? projectName)}” (id: ${newId || "—"}, tracker: ${alias || "—"}).`,
     );
-    await loadProjects();
+    await refresh();
   }
 
   function openProject(e: React.FormEvent) {
     e.preventDefault();
     const id = openId.trim();
-    if (!id) {
-      return;
-    }
+    if (!id) return;
     navigate(`/app/projects/${encodeURIComponent(id)}`);
   }
 
-  const canList = Boolean(bearerToken.trim() && organizationId.trim());
   const listMissingProjectIds = projects.length > 0 && projects.some((p) => !p.id);
 
+  const listGate = !signedIn ? (
+    <SessionGate requirement="bearer" />
+  ) : !orgReady ? (
+    <SessionGate requirement="org" />
+  ) : null;
+
   return (
-    <div className="space-y-10">
-      <section className="wb-card wb-card-pad">
-        <h3 className="text-sm font-semibold text-ink-secondary">Create project</h3>
-        <p className="mt-1 text-sm text-ink-secondary">
-          Uses your saved bearer token and organization id.
-        </p>
-        <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={(e) => void createProject(e)}>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-ink-secondary" htmlFor="p-name">
-              Name
-            </label>
-            <input
+    <div className="wb-stack">
+      <GuidedPageIntro
+        title="Projects"
+        description="Org-scoped — bearer and X-Organization-Id come from the workspace bar."
+      />
+
+      <GuidedSection title="New project" divided>
+        <form
+          className="flex max-w-md flex-col gap-4 sm:flex-row sm:items-end"
+          onSubmit={(e) => void createProject(e)}
+        >
+          <FormField label="Name" htmlFor="p-name" className="min-w-0 flex-1">
+            <WbInput
               id="p-name"
-              className="w-full rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               required
             />
-          </div>
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={createBusy}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-            >
-              {createBusy ? "Creating…" : "Create project"}
-            </button>
-          </div>
+          </FormField>
+          <button type="submit" disabled={createBusy} className="wb-button wb-button-primary shrink-0">
+            {createBusy ? "Creating…" : "Create"}
+          </button>
         </form>
         {createMsg ? (
-          <p className="mt-3 text-sm text-ink-secondary" role="status">
+          <p className="text-sm text-ink-secondary" role="status">
             {createMsg}
           </p>
         ) : null}
-      </section>
+      </GuidedSection>
 
-      <section className="wb-card wb-card-pad">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-ink-secondary">Your projects</h3>
-          <button
-            type="button"
-            onClick={() => void loadProjects()}
-            disabled={!canList || listState === "loading"}
-            className="rounded-md border border-border-strong bg-panel px-3 py-1.5 text-sm font-medium text-ink-secondary hover:bg-surface disabled:opacity-50"
-          >
-            {listState === "loading" ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-        <p className="mt-1 text-sm text-ink-secondary">
-          From <code className="rounded bg-surface-secondary px-1 text-xs">GET /v1/projects</code> — open a
-          row to see trackers and tickets.
-        </p>
-
-        {!canList ? (
-          <p className="mt-4 text-sm text-amber-900">
-            Sign in and pick a workspace to load this list.
-          </p>
-        ) : null}
-
-        {listState === "err" ? (
-          <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-            {listErr}
-          </div>
-        ) : null}
+      <GuidedSection
+        title="Your projects"
+        actions={
+          <RefreshButton loading={loading} disabled={!canList} onClick={() => void refresh()} />
+        }
+      >
+        <AsyncFeedback
+          canLoad={canList}
+          gate={listGate}
+          status={status}
+          error={error}
+          empty={
+            projects.length === 0 ? (
+              <p className="text-sm text-ink-secondary">No projects yet.</p>
+            ) : undefined
+          }
+        />
 
         {listMissingProjectIds ? (
-          <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            This API did not include <code className="rounded bg-amber-100/80 px-1">id</code> on list
-            items, so <span className="font-medium">Open</span> is disabled. Rebuild or update the
-            presentation service so <code className="rounded bg-amber-100/80 px-1">GET /v1/projects</code>{" "}
-            returns each project&apos;s <code className="rounded bg-amber-100/80 px-1">id</code>, or use{" "}
-            <span className="font-medium">Open project by id</span> below if you know the UUID.
-          </div>
-        ) : null}
-
-        {canList && listState === "ok" && projects.length === 0 ? (
-          <p className="mt-4 text-sm text-ink-secondary">No projects yet — create one above.</p>
+          <Callout tone="warning" title="Missing project ids">
+            List items lack <code className="rounded bg-amber-100/80 px-1">id</code> — use open by UUID below
+            or rebuild the API.
+          </Callout>
         ) : null}
 
         {projects.length > 0 ? (
-          <div className="mt-4 overflow-hidden rounded-md border border-mint-200">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-surface text-xs font-semibold uppercase text-ink-secondary">
-                <tr>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Repos</th>
-                  <th className="px-3 py-2">Id</th>
-                  <th className="px-3 py-2" />
+          <DataTable>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Repos</th>
+                <th>Id</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p, idx) => (
+                <tr key={p.id || `name:${p.name}:${idx}`}>
+                  <td className="font-medium text-ink">{p.name}</td>
+                  <td className="text-ink-secondary">{p.repositories}</td>
+                  <td className="max-w-[12rem] truncate font-mono text-xs text-ink-muted">
+                    {p.id || "—"}
+                  </td>
+                  <td className="text-right">
+                    {p.id ? (
+                      <Link
+                        to={`/app/projects/${encodeURIComponent(p.id)}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Open
+                      </Link>
+                    ) : (
+                      <span className="text-ink-subtle">Open</span>
+                    )}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-mint-200">
-                {projects.map((p, idx) => (
-                  <tr key={p.id || `name:${p.name}:${idx}`}>
-                    <td className="px-3 py-2 font-medium text-ink">{p.name}</td>
-                    <td className="px-3 py-2 text-ink-secondary">{p.repositories}</td>
-                    <td className="max-w-[12rem] truncate px-3 py-2 font-mono text-xs text-ink-muted">
-                      {p.id || "—"}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {p.id ? (
-                        <Link
-                          to={`/app/projects/${encodeURIComponent(p.id)}`}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          Open
-                        </Link>
-                      ) : (
-                        <span className="text-ink-subtle">Open</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </DataTable>
         ) : null}
-      </section>
+      </GuidedSection>
 
-      <div className="wb-callout wb-callout-pad">
-        <button
-          type="button"
-          className="text-sm font-medium text-mint-900 hover:underline"
-          onClick={() => setManualOpen((v) => !v)}
-        >
-          {manualOpen ? "Hide" : "Open project by id"} (advanced)
-        </button>
-        {manualOpen ? (
-          <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={openProject}>
-            <div className="min-w-[16rem] flex-1 space-y-1">
-              <label className="text-xs font-medium text-ink-secondary" htmlFor="open-pid">
-                Project UUID
-              </label>
-              <input
-                id="open-pid"
-                className="w-full rounded-md border border-border-strong px-3 py-2 font-mono text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-                value={openId}
-                onChange={(e) => setOpenId(e.target.value)}
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              />
-            </div>
-            <button
-              type="submit"
-              className="rounded-md bg-mint-900 px-4 py-2 text-sm font-medium text-white hover:bg-mint-800"
-            >
-              Open
-            </button>
-          </form>
-        ) : null}
-      </div>
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>Open project by UUID</summary>
+        <form className="mt-4 flex max-w-lg flex-col gap-4 sm:flex-row sm:items-end" onSubmit={openProject}>
+          <FormField label="Project UUID" htmlFor="open-pid" className="min-w-0 flex-1">
+            <WbInput
+              id="open-pid"
+              className="font-mono text-sm"
+              value={openId}
+              onChange={(e) => setOpenId(e.target.value)}
+              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+            />
+          </FormField>
+          <button type="submit" className="wb-button wb-button-primary shrink-0">
+            Open
+          </button>
+        </form>
+      </details>
     </div>
   );
 }

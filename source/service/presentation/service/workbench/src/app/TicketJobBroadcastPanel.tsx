@@ -47,10 +47,9 @@ export function TicketJobBroadcastPanel({
       : "Job broadcast";
 
   return (
-    <section className="wb-card wb-card-pad">
-      <details className="wb-details wb-callout wb-callout-pad" open={runningJob != null}>
-        <summary className="!text-sm">
-          <span>{summaryLabel}</span>
+    <details className="wb-details text-sm text-ink-secondary" open={runningJob != null}>
+      <summary>
+        <span>{summaryLabel}</span>
           {runningJob ? (
             <span
               className="ml-2 inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-900"
@@ -141,6 +140,5 @@ export function TicketJobBroadcastPanel({
           ) : null}
         </div>
       </details>
-    </section>
   );
 }

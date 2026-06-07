@@ -52,7 +52,7 @@ export function TicketStateBadge({ status, subStatus, agentic, layout = "compact
       ) : null}
       {ag !== "—" ? (
         <span
-          className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent"
+          className="rounded border border-mint-600/25 bg-mint-100 px-1.5 py-0.5 text-[11px] font-medium text-mint-800"
           title="Agentic"
         >
           {ag}

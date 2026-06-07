@@ -40,6 +40,22 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     defaultBody: '{\n  "refreshToken": "<paste refresh token>"\n}',
   },
   {
+    id: "auth-otp-send",
+    label: "Auth — send OTP",
+    method: "POST",
+    path: "/v1/auth/otp",
+    scope: "public",
+    defaultBody: '{\n  "email": "you@example.com"\n}',
+  },
+  {
+    id: "auth-otp-verify",
+    label: "Auth — verify OTP",
+    method: "POST",
+    path: "/v1/auth/otp/verify",
+    scope: "public",
+    defaultBody: '{\n  "email": "you@example.com",\n  "code": "123456"\n}',
+  },
+  {
     id: "logout",
     label: "Auth — logout",
     method: "POST",
@@ -298,6 +314,20 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     defaultBody: '{\n  "email": "colleague@example.com",\n  "roleName": "member"\n}',
   },
   {
+    id: "org-members-invites-list",
+    label: "Org members — list pending invites",
+    method: "GET",
+    path: "/v1/organizations/members/invites",
+    scope: "org",
+  },
+  {
+    id: "org-members-invite-revoke",
+    label: "Org members — revoke invite",
+    method: "DELETE",
+    path: "/v1/organizations/members/invites/{inviteId}",
+    scope: "org",
+  },
+  {
     id: "org-members-update",
     label: "Org members — update",
     method: "PATCH",
@@ -311,6 +341,13 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     method: "DELETE",
     path: "/v1/organizations/members/{accountId}",
     scope: "org",
+  },
+  {
+    id: "invite-preview",
+    label: "Invites — preview",
+    method: "GET",
+    path: "/v1/invites/{token}/preview",
+    scope: "bearer",
   },
   {
     id: "invite-accept",
@@ -438,6 +475,14 @@ export const ROUTE_PRESETS: RoutePreset[] = [
       '{\n  "template_id": "<template-uuid>",\n  "name": "my-new-repo",\n  "description": "Created from template",\n  "private": true\n}',
   },
 
+  {
+    id: "jobs-list-by-ticket",
+    label: "Jobs — list by ticket",
+    method: "GET",
+    path: "/v1/jobs?ticket_id={ticketId}",
+    scope: "org",
+  },
+
   // GitHub App installation (auth-only).
   {
     id: "gh-install-start",
@@ -456,6 +501,13 @@ export const ROUTE_PRESETS: RoutePreset[] = [
   },
 
   // GitHub OAuth completion (auth-only — called by the workbench callback page).
+  {
+    id: "gh-oauth-callback",
+    label: "Integrations — GitHub OAuth callback",
+    method: "GET",
+    path: "/v1/integrations/github/oauth/callback",
+    scope: "public",
+  },
   {
     id: "gh-oauth-complete",
     label: "Integrations — GitHub OAuth complete",

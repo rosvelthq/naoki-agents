@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
+import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
+import { Callout } from "@/components/workbench/Callout";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { KeyValueGrid } from "@/components/workbench/KeyValueGrid";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { SessionGate } from "@/components/workbench/SessionGate";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
+import { useAsyncList } from "@/lib/useAsyncList";
+import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 import type { TemplateRow } from "@/app/types";
-import { useWorkbenchStore } from "@/store/workbenchStore";
 
 function isTemplateList(
   json: unknown,
@@ -58,88 +66,72 @@ function isVersionList(json: unknown): TemplateRow[] | null {
 }
 
 export function AppTemplatesPage() {
-  const useProxy = useWorkbenchStore((s) => s.useProxy);
-  const apiBaseUrl = useWorkbenchStore((s) => s.apiBaseUrl);
-  const bearerToken = useWorkbenchStore((s) => s.bearerToken);
-
-  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const { useProxy, apiBaseUrl, bearerToken, signedIn } = useWorkbenchSession();
   const [total, setTotal] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
 
   const [selectedPkg, setSelectedPkg] = useState<string | null>(null);
   const [detail, setDetail] = useState<TemplateRow | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   const [versions, setVersions] = useState<TemplateRow[]>([]);
   const [versionsBusy, setVersionsBusy] = useState(false);
 
-  const env = { useProxy, apiBaseUrl, bearerToken };
-
-  const loadList = useCallback(async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await apiFetch({
-        ...env,
-        method: "GET",
-        path: "/v1/templates",
-        withOrgHeader: false,
-      });
-      if (!res.ok) {
-        setError(apiErrorMessage(res));
-        setTemplates([]);
-        setTotal(0);
-        return;
-      }
-      const parsed = isTemplateList(res.json);
-      if (parsed) {
-        setTemplates(parsed.templates);
-        setTotal(parsed.total);
-      } else {
-        setError("Unexpected response");
-      }
-    } finally {
-      setLoading(false);
+  const loadTemplates = useCallback(async () => {
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "GET",
+      path: "/v1/templates",
+      bearerToken,
+      withOrgHeader: false,
+    });
+    if (!res.ok) {
+      throw new Error(apiErrorMessage(res));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const parsed = isTemplateList(res.json);
+    if (!parsed) {
+      throw new Error("Unexpected response");
+    }
+    setTotal(parsed.total);
+    return parsed.templates;
   }, [useProxy, apiBaseUrl, bearerToken]);
 
-  useEffect(() => {
-    if (bearerToken.trim()) {
-      void loadList();
-    } else {
-      setError("Sign in first.");
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bearerToken]);
+  const { items: templates, status, error, refresh, loading } = useAsyncList({
+    enabled: signedIn,
+    load: loadTemplates,
+  });
 
   const loadDetail = useCallback(
     async (packageId: string) => {
       setSelectedPkg(packageId);
       setDetail(null);
       setVersions([]);
+      setDetailError(null);
       setDetailBusy(true);
       try {
         const res = await apiFetch({
-          ...env,
+          useProxy,
+          apiBaseUrl,
           method: "GET",
           path: `/v1/templates/${encodeURIComponent(packageId)}`,
+          bearerToken,
           withOrgHeader: false,
         });
         if (!res.ok) {
-          setError(apiErrorMessage(res));
+          setDetailError(apiErrorMessage(res));
           return;
         }
         const parsed = isTemplate(res.json);
-        if (parsed) setDetail(parsed);
-        else setError("Unexpected template response");
+        if (parsed) {
+          setDetail(parsed);
+        } else {
+          setDetailError("Unexpected template response");
+        }
       } finally {
         setDetailBusy(false);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [useProxy, apiBaseUrl, bearerToken],
   );
 
@@ -148,22 +140,25 @@ export function AppTemplatesPage() {
       setVersionsBusy(true);
       try {
         const res = await apiFetch({
-          ...env,
+          useProxy,
+          apiBaseUrl,
           method: "GET",
           path: `/v1/templates/${encodeURIComponent(packageId)}/versions`,
+          bearerToken,
           withOrgHeader: false,
         });
         if (!res.ok) {
-          setError(apiErrorMessage(res));
+          setDetailError(apiErrorMessage(res));
           return;
         }
         const parsed = isVersionList(res.json);
-        if (parsed) setVersions(parsed);
+        if (parsed) {
+          setVersions(parsed);
+        }
       } finally {
         setVersionsBusy(false);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [useProxy, apiBaseUrl, bearerToken],
   );
 
@@ -172,154 +167,146 @@ export function AppTemplatesPage() {
     void loadVersions(packageId);
   }
 
+  const listTitle =
+    total > 0 ? (
+      <>
+        Catalog <span className="font-normal text-ink-muted">({total})</span>
+      </>
+    ) : (
+      "Catalog"
+    );
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">Template marketplace</h1>
-        <p className="mt-1 text-sm text-ink-muted">
-          Browse project scaffolds available for repository creation.
-        </p>
-      </div>
+    <div className="wb-stack">
+      <GuidedPageIntro
+        title="Templates"
+        description="Project scaffolds for repository initialization. Bearer only — no org header."
+      />
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
-      )}
+      <GuidedSection
+        title={listTitle}
+        actions={
+          <RefreshButton loading={loading} disabled={!signedIn} onClick={() => void refresh()} />
+        }
+        divided={Boolean(selectedPkg)}
+      >
+        <AsyncFeedback
+          canLoad={signedIn}
+          gate={<SessionGate requirement="bearer" />}
+          status={status}
+          error={error}
+          empty={
+            templates.length === 0 ? (
+              <p className="text-sm text-ink-secondary">No templates available.</p>
+            ) : undefined
+          }
+        />
 
-      {!bearerToken.trim() && (
-        <div className="rounded-xl border border-amber-200/80 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 shadow-sm">
-          Sign in first.
-        </div>
-      )}
-
-      {/* ── Template list ──────────────────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-semibold text-ink-secondary">
-            Templates {total > 0 && <span className="font-normal text-ink-muted">({total})</span>}
-          </h4>
-          <button type="button" className="wb-button" disabled={loading} onClick={loadList}>
-            {loading ? "Loading…" : "Refresh"}
-          </button>
-        </div>
-
-        {templates.length === 0 && !loading && (
-          <p className="mt-3 text-sm text-ink-secondary">No templates available.</p>
-        )}
-
-        {templates.length > 0 && (
-          <ul className="mt-3 divide-y divide-border/50">
+        {templates.length > 0 ? (
+          <ul className="space-y-1">
             {templates.map((t) => (
-              <li
-                key={t.id}
-                className={`cursor-pointer py-3 transition-colors hover:bg-mint-50/50 ${
-                  selectedPkg === t.package_id ? "bg-mint-50" : ""
-                }`}
-                onClick={() => selectTemplate(t.package_id)}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-ink">{t.name}</span>
-                  <code className="rounded bg-mint-100 px-1.5 py-0.5 text-xs">{t.package_id}</code>
-                  <span className="text-xs text-ink-muted">v{t.version}</span>
-                  {t.deprecated_at && (
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">deprecated</span>
-                  )}
-                </div>
-                {t.description && (
-                  <p className="mt-1 text-sm text-ink-secondary line-clamp-1">{t.description}</p>
-                )}
+              <li key={t.id}>
+                <button
+                  type="button"
+                  className={`-mx-2 w-[calc(100%+1rem)] rounded-lg px-2 py-3 text-left transition-colors hover:bg-mint-50/60 ${
+                    selectedPkg === t.package_id ? "bg-mint-50/80" : ""
+                  }`}
+                  onClick={() => selectTemplate(t.package_id)}
+                >
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium text-ink">{t.name}</span>
+                    <code className="text-xs text-ink-muted">{t.package_id}</code>
+                    <span className="text-xs text-ink-subtle">v{t.version}</span>
+                    {t.deprecated_at ? (
+                      <span className="text-xs text-amber-800">deprecated</span>
+                    ) : null}
+                  </div>
+                  {t.description ? (
+                    <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-ink-secondary">
+                      {t.description}
+                    </p>
+                  ) : null}
+                </button>
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        ) : null}
+      </GuidedSection>
 
-      {/* ── Template detail ────────────────────────────────────────────────── */}
-      {selectedPkg && (
-        <section className="wb-card wb-card-pad space-y-4">
-          <h4 className="text-sm font-semibold text-ink-secondary">
-            Detail: <code className="rounded bg-mint-100 px-1.5 py-0.5 text-xs">{selectedPkg}</code>
-          </h4>
+      {selectedPkg ? (
+        <GuidedSection
+          title={
+            <>
+              <code className="text-sm font-normal text-ink-secondary">{selectedPkg}</code>
+            </>
+          }
+        >
+          {detailError ? (
+            <Callout tone="warning" title="Could not load template">
+              {detailError}
+            </Callout>
+          ) : null}
 
-          {detailBusy && <p className="text-sm text-ink-muted">Loading…</p>}
+          {detailBusy ? <p className="text-sm text-ink-muted">Loading…</p> : null}
 
-          {detail && (
-            <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-[120px_1fr] gap-x-4 gap-y-1">
-                <span className="text-ink-muted">Name</span>
-                <span className="font-medium text-ink">{detail.name}</span>
+          {detail ? (
+            <div className="space-y-6">
+              <KeyValueGrid
+                rows={[
+                  { label: "Name", value: <span className="font-medium">{detail.name}</span> },
+                  { label: "Version", value: detail.version },
+                  { label: "Package ID", value: <code className="text-xs">{detail.package_id}</code> },
+                  ...(detail.published_at ? [{ label: "Published", value: detail.published_at }] : []),
+                  ...(detail.deprecated_at
+                    ? [
+                        {
+                          label: "Deprecated",
+                          value: <span className="text-amber-700">{detail.deprecated_at}</span>,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
 
-                <span className="text-ink-muted">Version</span>
-                <span className="text-ink">{detail.version}</span>
+              {detail.description ? (
+                <p className="text-sm leading-relaxed text-ink-secondary">{detail.description}</p>
+              ) : null}
 
-                <span className="text-ink-muted">Package ID</span>
-                <code className="text-xs">{detail.package_id}</code>
-
-                {detail.published_at && (
-                  <>
-                    <span className="text-ink-muted">Published</span>
-                    <span className="text-ink">{detail.published_at}</span>
-                  </>
-                )}
-
-                {detail.deprecated_at && (
-                  <>
-                    <span className="text-ink-muted">Deprecated</span>
-                    <span className="text-amber-700">{detail.deprecated_at}</span>
-                  </>
-                )}
-              </div>
-
-              {detail.description && (
-                <div>
-                  <p className="text-xs font-medium text-ink-muted mb-1">Description</p>
-                  <p className="text-ink-secondary">{detail.description}</p>
-                </div>
-              )}
-
-              {detail.naokifile && (
-                <div>
-                  <p className="text-xs font-medium text-ink-muted mb-1">NAOKIFILE</p>
-                  <pre className="rounded-lg bg-mint-50 p-3 text-xs overflow-x-auto max-h-64">
-                    {detail.naokifile}
-                  </pre>
-                </div>
-              )}
+              {detail.naokifile ? (
+                <pre className="max-h-64 overflow-x-auto rounded-lg bg-mint-50/80 p-4 text-xs leading-relaxed">
+                  {detail.naokifile}
+                </pre>
+              ) : null}
             </div>
-          )}
+          ) : null}
 
-          {/* Versions */}
-          <div>
-            <div className="flex items-center gap-2">
-              <h5 className="text-xs font-semibold text-ink-muted uppercase tracking-wider">Versions</h5>
-              <button
-                type="button"
-                className="text-xs text-primary hover:underline"
-                disabled={versionsBusy}
-                onClick={() => loadVersions(selectedPkg)}
-              >
-                {versionsBusy ? "Loading…" : "Refresh"}
-              </button>
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-medium uppercase tracking-wide text-ink-muted">Versions</span>
+              <RefreshButton
+                label="Refresh"
+                loading={versionsBusy}
+                disabled={!selectedPkg}
+                onClick={() => selectedPkg && void loadVersions(selectedPkg)}
+              />
             </div>
-            {versions.length > 0 && (
-              <ul className="mt-2 divide-y divide-border/50 text-sm">
+            {versions.length > 0 ? (
+              <ul className="space-y-2 text-sm text-ink-secondary">
                 {versions.map((v) => (
-                  <li key={v.id} className="flex items-center gap-3 py-1.5">
-                    <span className="font-medium">v{v.version}</span>
-                    <code className="rounded bg-mint-100 px-1 text-xs">{v.id}</code>
-                    {v.published_at && <span className="text-xs text-ink-muted">{v.published_at}</span>}
-                    {v.deprecated_at && (
-                      <span className="rounded bg-amber-100 px-1 py-0.5 text-xs text-amber-800">deprecated</span>
-                    )}
+                  <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium text-ink">v{v.version}</span>
+                    <code className="text-xs text-ink-muted">{v.id}</code>
+                    {v.published_at ? <span className="text-xs">{v.published_at}</span> : null}
+                    {v.deprecated_at ? <span className="text-xs text-amber-800">deprecated</span> : null}
                   </li>
                 ))}
               </ul>
-            )}
-            {versions.length === 0 && !versionsBusy && (
-              <p className="mt-1 text-xs text-ink-muted">No versions loaded.</p>
+            ) : (
+              !versionsBusy && <p className="text-xs text-ink-muted">No versions loaded yet.</p>
             )}
           </div>
-        </section>
-      )}
+        </GuidedSection>
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import { FormField, WbInput } from "@/components/workbench/FormField";
+import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { KeyValueGrid } from "@/components/workbench/KeyValueGrid";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import type { OrgRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
@@ -52,12 +57,11 @@ export function AppOrganizationDetailPage() {
       setLoading(false);
       return;
     }
-    const path = "/v1/organizations";
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "GET",
-      path,
+      path: "/v1/organizations",
       bearerToken,
       organizationId: orgId,
       withOrgHeader: true,
@@ -88,12 +92,11 @@ export function AppOrganizationDetailPage() {
     if (!bearerToken.trim()) return;
     setEditBusy(true);
     setEditMsg(null);
-    const path = "/v1/organizations";
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "PATCH",
-      path,
+      path: "/v1/organizations",
       bearerToken,
       organizationId: orgId,
       withOrgHeader: true,
@@ -112,12 +115,11 @@ export function AppOrganizationDetailPage() {
     if (!window.confirm("Delete this organization? This cannot be undone.")) return;
     setDeleteBusy(true);
     setDeleteMsg(null);
-    const path = "/v1/organizations";
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "DELETE",
-      path,
+      path: "/v1/organizations",
       bearerToken,
       organizationId: orgId,
       withOrgHeader: true,
@@ -137,91 +139,70 @@ export function AppOrganizationDetailPage() {
   }
 
   if (loading) return <p className="text-sm text-ink-secondary">Loading organization…</p>;
-  if (error) return (
-    <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
-  );
+  if (error) return <p className="text-sm text-red-700">{error}</p>;
   if (!org) return null;
 
   return (
-    <div className="space-y-8">
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
-        <Link to="/app/organizations" className="shrink-0 font-medium text-primary hover:underline">
-          Organizations
-        </Link>
-        <span className="shrink-0 text-ink-subtle" aria-hidden>/</span>
-        <span className="min-w-0 max-w-[min(20rem,55vw)] truncate font-medium text-ink-secondary" aria-current="page">
-          {org.name}
-        </span>
-      </nav>
+    <div className="wb-stack">
+      <GuidedBreadcrumb
+        items={[
+          { label: "Organizations", to: "/app/organizations" },
+          { label: org.name, current: true },
+        ]}
+      />
 
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{org.name}</h1>
-        <p className="mt-1 font-mono text-xs text-ink-muted">{org.id}</p>
-      </div>
-
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Details</h4>
-        <dl className="mt-3 space-y-2 text-sm">
-          <div className="flex gap-2">
-            <dt className="text-ink-muted">Namespace:</dt>
-            <dd className="font-mono text-ink-secondary">{org.namespace || "—"}</dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="text-ink-muted">Creator:</dt>
-            <dd className="font-mono text-xs text-ink-secondary">{org.creatorAccountId || "—"}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Update name</h4>
-        <form className="mt-3 space-y-3" onSubmit={(e) => void updateOrg(e)}>
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-ink-secondary" htmlFor="org-edit-name">Name</label>
-            <input
-              id="org-edit-name"
-              className="w-full max-w-md rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={editBusy}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+      <GuidedPageIntro
+        title={org.name}
+        description={<code className="text-xs">{org.id}</code>}
+        actions={
+          <Link
+            to={`/app/organizations/${encodeURIComponent(orgId)}/members`}
+            className="text-sm font-medium text-primary hover:underline"
           >
+            Members →
+          </Link>
+        }
+      />
+
+      <GuidedSection title="Details" divided>
+        <KeyValueGrid
+          rows={[
+            { label: "Namespace", value: <span className="font-mono text-sm">{org.namespace || "—"}</span> },
+            {
+              label: "Creator",
+              value: <span className="font-mono text-xs">{org.creatorAccountId || "—"}</span>,
+            },
+          ]}
+        />
+      </GuidedSection>
+
+      <GuidedSection title="Rename" divided>
+        <form className="flex max-w-md flex-col gap-4 sm:flex-row sm:items-end" onSubmit={(e) => void updateOrg(e)}>
+          <FormField label="Name" htmlFor="org-edit-name" className="min-w-0 flex-1">
+            <WbInput id="org-edit-name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
+          </FormField>
+          <button type="submit" disabled={editBusy} className="wb-button wb-button-primary shrink-0">
             {editBusy ? "Saving…" : "Save"}
           </button>
         </form>
-        {editMsg ? <p className="mt-2 text-sm text-ink-secondary">{editMsg}</p> : null}
-      </section>
+        {editMsg ? <p className="text-sm text-ink-secondary">{editMsg}</p> : null}
+      </GuidedSection>
 
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Members</h4>
-        <Link
-          to={`/app/organizations/${encodeURIComponent(orgId)}/members`}
-          className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
-        >
-          Manage members →
-        </Link>
-      </section>
-
-      <section className="wb-card wb-card-pad border-red-200">
-        <h4 className="text-sm font-semibold text-red-800">Danger zone</h4>
-        <p className="mt-1 text-sm text-ink-secondary">
-          Deleting an organization is permanent. Organizations with active projects cannot be deleted.
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary className="text-red-800">Delete organization</summary>
+        <p className="mt-3 leading-relaxed">
+          Permanent. Organizations with active projects cannot be deleted.
         </p>
         <button
           type="button"
           disabled={deleteBusy}
           onClick={() => void deleteOrg()}
-          className="mt-3 rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+          className="wb-button mt-4 text-red-700"
         >
           {deleteBusy ? "Deleting…" : "Delete organization"}
         </button>
-        {deleteMsg ? <p className="mt-2 text-sm text-ink-secondary">{deleteMsg}</p> : null}
-      </section>
+        {deleteMsg ? <p className="mt-2">{deleteMsg}</p> : null}
+      </details>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
@@ -46,51 +47,53 @@ export function AppAcceptInvitePage() {
   }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">Accept invitation</h1>
-        <p className="mt-1 font-mono text-xs text-ink-muted break-all">{token}</p>
-      </div>
-
-      {state === "idle" || state === "busy" ? (
-        <section className="wb-card wb-card-pad">
-          <p className="text-sm text-ink-secondary">
-            {!bearerToken.trim()
-              ? "Sign in using the header bar above, then accept the invitation."
-              : "Click accept to join the organization."}
-          </p>
-          <button
-            type="button"
-            disabled={state === "busy" || !bearerToken.trim()}
-            onClick={() => void accept()}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
-          >
-            {state === "busy" ? "Accepting…" : "Accept invitation"}
-          </button>
-        </section>
-      ) : null}
-
-      {state === "err" && error ? (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
-      ) : null}
+    <div className="wb-stack">
+      <GuidedPageIntro
+        title="Accept invitation"
+        description={
+          token ? (
+            <code className="break-all text-xs">{token}</code>
+          ) : (
+            "Add ?token=… to the URL from your invite email."
+          )
+        }
+      />
 
       {state === "ok" ? (
-        <section className="wb-card wb-card-pad">
-          <p className="text-sm font-medium text-green-800">Invitation accepted!</p>
+        <div className="space-y-3 text-sm">
+          <p className="font-medium text-primary">Invitation accepted.</p>
           {orgId ? (
             <Link
               to={`/app/organizations/${encodeURIComponent(orgId)}`}
-              className="mt-3 inline-block text-sm font-medium text-primary hover:underline"
+              className="font-medium text-primary hover:underline"
             >
               Go to organization →
             </Link>
           ) : (
-            <Link to="/app/organizations" className="mt-3 inline-block text-sm font-medium text-primary hover:underline">
+            <Link to="/app/organizations" className="font-medium text-primary hover:underline">
               Go to organizations →
             </Link>
           )}
-        </section>
-      ) : null}
+        </div>
+      ) : (
+        <>
+          <p className="text-sm text-ink-secondary">
+            {!bearerToken.trim()
+              ? "Sign in from the workspace bar, then accept."
+              : "Join the organization tied to this invite token."}
+          </p>
+          <button
+            type="button"
+            disabled={state === "busy" || !bearerToken.trim() || !token.trim()}
+            onClick={() => void accept()}
+            className="wb-button wb-button-primary w-fit disabled:opacity-50"
+          >
+            {state === "busy" ? "Accepting…" : "Accept invitation"}
+          </button>
+        </>
+      )}
+
+      {state === "err" && error ? <p className="text-sm text-red-700">{error}</p> : null}
     </div>
   );
 }

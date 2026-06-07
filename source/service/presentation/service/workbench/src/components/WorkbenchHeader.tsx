@@ -4,6 +4,12 @@ import { parseAuthSession } from "@/app/parseSession";
 import { apiErrorMessage, apiFetch, requestOtp, verifyOtp } from "@/lib/api";
 import { getSupabaseBrowserClient } from "@/lib/supabaseWorkbench";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { WorkbenchSeedEmailCombobox } from "@/components/WorkbenchSeedEmailCombobox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -15,17 +21,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useWorkbenchStore } from "@/store/workbenchStore";
+import { cn } from "@/lib/utils";
 
 type OrgRow = { id: string; name: string; isAdministrator: boolean };
 
-function AngleTag({ children }: { children: ReactNode }) {
+function SessionChip({ children, dim }: { children: ReactNode; dim?: boolean }) {
   return (
-    <span className="opacity-75">
-      <span className="opacity-50">&lt;</span>
-      {children}
-      <span className="opacity-50">&gt;</span>
-    </span>
-  )
+    <span className={cn("font-medium", dim ? "text-ink-muted" : undefined)}>{children}</span>
+  );
 }
 
 export function WorkbenchHeader() {
@@ -49,10 +52,12 @@ export function WorkbenchHeader() {
   const switchToAccount = useWorkbenchStore((s) => s.switchToAccount);
   const removeSavedAccount = useWorkbenchStore((s) => s.removeSavedAccount);
   const addManualAccount = useWorkbenchStore((s) => s.addManualAccount);
+  const authDialogOpen = useWorkbenchStore((s) => s.authDialogOpen);
+  const openAuthDialog = useWorkbenchStore((s) => s.openAuthDialog);
+  const closeAuthDialog = useWorkbenchStore((s) => s.closeAuthDialog);
 
   const [configOpen, setConfigOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
   const [addCloseOnSuccess, setAddCloseOnSuccess] = useState(true);
   const addCloseOnSuccessRef = useRef(true);
   const [authMessage, setAuthMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -105,14 +110,16 @@ export function WorkbenchHeader() {
 
   const sessionButtonContent = useMemo((): ReactNode => {
     if (activeAccountId === "guest" || !signedIn) {
-      return <AngleTag>{"Guest"}</AngleTag>;
+      return <SessionChip dim>Guest</SessionChip>;
     }
     const who = userEmail || userId || "User";
     const oid = organizationId.trim();
     if (!oid) {
       return (
         <span className="inline min-w-0">
-          {who} · <AngleTag>{"NoOrg"}</AngleTag>
+          {who}
+          <span className="text-primary-foreground/60"> · </span>
+          <SessionChip dim>No org</SessionChip>
         </span>
       );
     }
@@ -261,7 +268,7 @@ export function WorkbenchHeader() {
     setAuthPassword("");
     setAuthMessage({ kind: "ok", text: "Signed in and switched active account." });
     if (addCloseOnSuccessRef.current) {
-      setAddOpen(false);
+      closeAuthDialog();
     }
   }
 
@@ -291,7 +298,7 @@ export function WorkbenchHeader() {
     setAuthPassword("");
     setAuthMessage({ kind: "ok", text: "Account created and activated." });
     if (addCloseOnSuccessRef.current) {
-      setAddOpen(false);
+      closeAuthDialog();
     }
   }
 
@@ -348,7 +355,7 @@ export function WorkbenchHeader() {
     setOtpRequestEmail("");
     setOtpEmail("");
     if (addCloseOnSuccessRef.current) {
-      setAddOpen(false);
+      closeAuthDialog();
     }
   }
 
@@ -417,7 +424,7 @@ export function WorkbenchHeader() {
         setAuthMessage({ kind: "ok", text: "Signed in via Supabase (password = email)." });
         setBusy(null);
         if (addCloseOnSuccessRef.current) {
-          setAddOpen(false);
+          closeAuthDialog();
         }
         return;
       }
@@ -446,7 +453,7 @@ export function WorkbenchHeader() {
     setSessionFromAuth({ ...parsed, userEmail: parsed.userEmail || email });
     setAuthMessage({ kind: "ok", text: "Signed in via API (password = email)." });
     if (addCloseOnSuccessRef.current) {
-      setAddOpen(false);
+      closeAuthDialog();
     }
   }
 
@@ -470,17 +477,15 @@ export function WorkbenchHeader() {
     setManualBearer("");
     setAuthMessage({ kind: "ok", text: "Bearer account added and activated." });
     if (addCloseOnSuccessRef.current) {
-      setAddOpen(false);
+      closeAuthDialog();
     }
   }
 
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Workspace</div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="min-w-0 text-sm text-ink-muted">Session & workspace</div>
+        <div className="flex shrink-0 items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setConfigOpen(true)}>
             Config
           </Button>
@@ -490,7 +495,7 @@ export function WorkbenchHeader() {
                 type="button"
                 variant="default"
                 size="sm"
-                className="max-w-[min(100%,18rem)] gap-1.5 border-0 bg-mint-900 text-white hover:bg-mint-800"
+                className="max-w-[min(100%,20rem)] gap-1.5"
               >
                 <span className="truncate">{sessionButtonContent}</span>
               </Button>
@@ -506,7 +511,7 @@ export function WorkbenchHeader() {
                     : undefined
                 }
               >
-                <AngleTag>{"Guest"}</AngleTag>
+                <SessionChip dim>Guest</SessionChip>
               </DropdownMenuItem>
               {savedAccounts.length > 0 ? <DropdownMenuSeparator /> : null}
               {savedAccounts.map((account) => {
@@ -561,7 +566,7 @@ export function WorkbenchHeader() {
                       }}
                       className={noOrgClass}
                     >
-                      <AngleTag>{"NoOrg"}</AngleTag>
+                      <SessionChip dim>No org</SessionChip>
                     </DropdownMenuItem>
                     {accountOrgState === "loading" ? (
                       <DropdownMenuItem className="text-ink-muted" disabled>
@@ -630,7 +635,7 @@ export function WorkbenchHeader() {
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {
-                  setAddOpen(true);
+                  openAuthDialog();
                 }}
               >
                 Authenticate
@@ -640,65 +645,66 @@ export function WorkbenchHeader() {
         </div>
       </div>
 
-      {configOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-          <div className="max-h-[92vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-ink">Workspace config</h2>
-              <button
-                type="button"
-                onClick={() => setConfigOpen(false)}
-                className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-surface"
-              >
-                Close
-              </button>
+      <Dialog open={configOpen} onOpenChange={setConfigOpen}>
+        <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Workspace config</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <label className="flex cursor-pointer items-center gap-3">
+              <input
+                type="checkbox"
+                className="size-4 rounded border-border-strong text-primary focus:ring-accent"
+                checked={useProxy}
+                onChange={(e) => setUseProxy(e.target.checked)}
+              />
+              <span className="text-sm font-medium text-ink-secondary">
+                Use Vite proxy (<code className="rounded bg-mint-100 px-1 text-xs">/api</code>)
+              </span>
+            </label>
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-ink-secondary">API base URL (direct mode)</label>
+              <input
+                className="wb-input w-full"
+                value={apiBaseUrl}
+                disabled={useProxy}
+                onChange={(e) => setApiBaseUrl(e.target.value)}
+                placeholder="http://127.0.0.1:8080"
+              />
             </div>
-            <div className="space-y-4">
-              <label className="flex cursor-pointer items-center gap-3">
-                <input
-                  type="checkbox"
-                  className="size-4 rounded border-border-strong text-primary focus:ring-accent"
-                  checked={useProxy}
-                  onChange={(e) => setUseProxy(e.target.checked)}
-                />
-                <span className="text-sm font-medium text-ink-secondary">
-                  Use Vite proxy (<code className="rounded bg-mint-100 px-1 text-xs">/api</code>)
-                </span>
-              </label>
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-ink-secondary">API base URL (direct mode)</label>
-                <input
-                  className="wb-input w-full"
-                  value={apiBaseUrl}
-                  disabled={useProxy}
-                  onChange={(e) => setApiBaseUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:8080"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-ink-secondary">Raw headers (global)</label>
-                <textarea
-                  className="wb-input w-full font-mono text-xs"
-                  rows={7}
-                  value={rawHeaders}
-                  onChange={(e) => setRawHeaders(e.target.value)}
-                  placeholder={"X-Debug: true\nX-Request-Id: test-123\n# comment"}
-                  spellCheck={false}
-                />
-              </div>
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-ink-secondary">Raw headers (global)</label>
+              <textarea
+                className="wb-input w-full font-mono text-xs"
+                rows={7}
+                value={rawHeaders}
+                onChange={(e) => setRawHeaders(e.target.value)}
+                placeholder={"X-Debug: true\nX-Request-Id: test-123\n# comment"}
+                spellCheck={false}
+              />
             </div>
           </div>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
-      {addOpen ? (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true">
-          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
-            <Tabs defaultValue="impersonate" className="flex min-h-0 flex-col gap-0">
-              <div className="flex shrink-0 flex-col gap-3 border-b border-border/60 px-5 pt-5 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <h2 id="add-account-title" className="text-lg font-semibold text-ink">
-                  Add account
-                </h2>
+      <Dialog
+        open={authDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeAuthDialog();
+          }
+        }}
+      >
+        <DialogContent
+          className="flex max-h-[92vh] w-full max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+          showCloseButton={false}
+          aria-labelledby="add-account-title"
+        >
+          <Tabs defaultValue="impersonate" className="flex min-h-0 flex-col gap-0">
+            <div className="flex shrink-0 flex-col gap-3 border-b border-border/60 px-5 pt-5 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <DialogTitle id="add-account-title" className="text-lg font-semibold text-ink">
+                Add account
+              </DialogTitle>
                 <TabsList className="grid w-full min-w-0 grid-cols-2 gap-0.5 p-0.5 sm:grid-cols-4 sm:gap-0.5 sm:max-w-[min(100%,24rem)] sm:shrink-0">
                   <TabsTrigger value="impersonate" className="min-w-0 text-xs sm:text-sm">
                     Impersonate
@@ -905,14 +911,13 @@ export function WorkbenchHeader() {
                   />
                   Close on success
                 </label>
-                <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)}>
+                <Button type="button" variant="outline" size="sm" onClick={() => closeAuthDialog()}>
                   Close
                 </Button>
               </div>
-            </Tabs>
-          </div>
-        </div>
-      ) : null}
+          </Tabs>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

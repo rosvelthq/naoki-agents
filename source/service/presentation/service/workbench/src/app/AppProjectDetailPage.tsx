@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
+import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useProjectBroadcastChannel } from "@/lib/useProjectBroadcastChannel";
 import type { Chunk, GetProjectPayload, InstallationRow, RepoLinkRow, TemplateRow, TrackerRow } from "@/app/types";
@@ -276,251 +280,215 @@ export function AppProjectDetailPage() {
     return <p className="text-sm text-ink-secondary">Loading project…</p>;
   }
   if (error) {
-    return (
-      <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-        {error}
-      </div>
-    );
+    return <p className="text-sm text-red-800">{error}</p>;
   }
   if (!project) {
     return null;
   }
 
+  const membersPath = `/app/projects/${encodeURIComponent(projectId)}/members`;
+
   return (
-    <div className="space-y-8">
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
-        <Link to="/app/projects" className="shrink-0 font-medium text-primary hover:underline">
-          Projects
-        </Link>
-        <span className="shrink-0 text-ink-subtle" aria-hidden>
-          /
-        </span>
-        <span
-          className="min-w-0 max-w-[min(20rem,55vw)] truncate font-medium text-ink-secondary"
-          title={project.name}
-          aria-current="page"
-        >
-          {project.name}
-        </span>
-      </nav>
+    <div className="wb-stack">
+      <GuidedBreadcrumb
+        items={[
+          { label: "Projects", to: "/app/projects" },
+          { label: project.name, current: true, title: project.name },
+        ]}
+      />
 
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{project.name}</h1>
-        <p className="mt-1 font-mono text-xs text-ink-muted">{project.id}</p>
-      </div>
+      <GuidedPageIntro
+        title={project.name}
+        description={<code className="text-xs">{project.id}</code>}
+        actions={
+          <Link to={membersPath} className="text-sm font-medium text-primary hover:underline">
+            Members →
+          </Link>
+        }
+      />
 
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Members</h4>
-        <Link
-          to={`/app/projects/${encodeURIComponent(projectId)}/members`}
-          className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
-        >
-          Manage members →
-        </Link>
-      </section>
-
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Directives</h4>
-        {project.directives.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-secondary">None</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-mint-200">
-            {project.directives.map((d, i) => (
-              <li key={`${d.kind}-${d.name}-${i}`} className="py-2 text-sm">
-                <span className="font-medium text-ink-secondary">
-                  {d.kind}:{d.name}
-                </span>
-                <p className="mt-1 text-ink-secondary">{d.content}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* ── Repository links ──────────────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-semibold text-ink-secondary">Repository links</h4>
-          <button type="button" className="wb-button" disabled={repoLinksBusy} onClick={() => void loadRepoLinks()}>
-            {repoLinksBusy ? "Loading…" : "Refresh"}
-          </button>
-        </div>
-        {repoLinks.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-secondary">None</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-mint-200 text-sm">
-            {repoLinks.map((l) => (
-              <li key={l.id} className="flex items-center justify-between py-2">
-                <span className="flex items-center gap-2">
-                  <span className="font-medium text-ink">{l.repo_full_name}</span>
-                  <code className="rounded bg-mint-100 px-1 text-xs">{l.repo_id}</code>
-                  <span className="text-xs text-ink-muted">{l.provider}</span>
-                </span>
-                <span className="text-xs text-ink-muted">{l.created_at}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      {/* ── Create repository ──────────────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad space-y-4">
-        <h4 className="text-sm font-semibold text-ink-secondary">Create repository from template</h4>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {/* Installation picker */}
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-ink-muted">
-              Installation {installationsBusy && "(loading…)"}
-            </span>
-            <div className="flex gap-1">
-              <select
-                className="wb-input flex-1 text-sm"
-                value={createInstallId}
-                onChange={(e) => setCreateInstallId(e.target.value)}
-              >
-                <option value="">— pick —</option>
-                {installations.map((i) => (
-                  <option key={i.external_id} value={i.external_id}>
-                    {i.account_login} ({i.account_type})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="wb-button text-xs"
-                disabled={installationsBusy}
-                onClick={loadInstallations}
-              >
-                ↻
-              </button>
-            </div>
-            {installationsError && (
-              <p className="text-xs text-red-700">{installationsError}</p>
-            )}
-            {!installationsBusy && !installationsError && installations.length === 0 && (
-              <p className="text-xs text-ink-muted">No installations. Connect GitHub first.</p>
-            )}
-          </label>
-
-          {/* Template picker */}
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-ink-muted">
-              Template {templatesBusy && "(loading…)"}
-            </span>
-            <div className="flex gap-1">
-              <select
-                className="wb-input flex-1 text-sm"
-                value={createTemplatePkg}
-                onChange={(e) => setCreateTemplatePkg(e.target.value)}
-              >
-                <option value="">— pick —</option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} (v{t.version})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="wb-button text-xs"
-                disabled={templatesBusy}
-                onClick={loadTemplates}
-              >
-                ↻
-              </button>
-            </div>
-            {templatesError && (
-              <p className="text-xs text-red-700">{templatesError}</p>
-            )}
-          </label>
-
-          {/* Repo name */}
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-ink-muted">Repository name</span>
-            <input
-              className="wb-input w-full text-sm font-mono"
-              value={createRepoName}
-              onChange={(e) => setCreateRepoName(e.target.value)}
-              placeholder="my-new-repo"
-            />
-          </label>
-
-          {/* Description */}
-          <label className="space-y-1">
-            <span className="text-xs font-medium text-ink-muted">Description</span>
-            <input
-              className="wb-input w-full text-sm"
-              value={createRepoDesc}
-              onChange={(e) => setCreateRepoDesc(e.target.value)}
-              placeholder="Optional description"
-            />
-          </label>
-        </div>
-
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={createRepoPrivate}
-            onChange={(e) => setCreateRepoPrivate(e.target.checked)}
-          />
-          <span className="text-ink-secondary">Private repository</span>
-        </label>
-
-        <button
-          type="button"
-          className="wb-button"
-          disabled={
-            createBusy ||
-            !createTemplatePkg ||
-            !createRepoName.trim()
-          }
-          onClick={handleCreateRepo}
-        >
-          {createBusy ? "Creating…" : "Create repository"}
-        </button>
-
-        {createInfo && (
-          <div className="rounded-lg border border-mint-200 bg-mint-50 px-3 py-2 text-sm text-ink">
-            {createInfo}
-          </div>
-        )}
-
-        {createJobId && (
-          <div className="rounded-lg bg-mint-50 p-3 text-sm">
-            <p className="text-xs text-ink-muted">
-              job_id: <code>{createJobId}</code>
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section className="wb-card wb-card-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Ticket trackers</h4>
+      <GuidedSection title="Ticket trackers" divided>
         {!trackers || trackers.items.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-secondary">No trackers loaded.</p>
+          <p className="text-sm text-ink-secondary">No trackers loaded.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-mint-200">
-            {trackers.items.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <div>
-                  <p className="font-medium text-ink">{t.name}</p>
+          <ul className="wb-list">
+            {trackers.items.map((tracker) => (
+              <li key={tracker.id} className="wb-list-row">
+                <div className="min-w-0">
+                  <p className="font-medium text-ink">{tracker.name}</p>
                   <p className="text-xs text-ink-muted">
-                    {t.alias} · {t.integration}
+                    {tracker.alias} · {tracker.integration}
                   </p>
-                  <p className="font-mono text-xs text-ink-subtle">{t.id}</p>
+                  <p className="font-mono text-[11px] text-ink-subtle">{tracker.id}</p>
                 </div>
                 <Link
-                  to={`/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(t.id)}`}
-                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-hover"
+                  to={`/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(tracker.id)}`}
+                  className="shrink-0 text-sm font-medium text-primary hover:underline"
                 >
-                  Tickets
+                  Tickets →
                 </Link>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </GuidedSection>
+
+      <GuidedSection
+        title="Repository links"
+        divided
+        actions={
+          <RefreshButton loading={repoLinksBusy} onClick={() => void loadRepoLinks()} />
+        }
+      >
+        {repoLinks.length === 0 ? (
+          <p className="text-sm text-ink-secondary">None linked yet.</p>
+        ) : (
+          <ul className="wb-list text-sm">
+            {repoLinks.map((link) => (
+              <li key={link.id} className="wb-list-row">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink">{link.repo_full_name}</span>
+                  <code className="text-xs text-ink-muted">{link.repo_id}</code>
+                  <span className="rounded bg-mint-200/80 px-1.5 py-0.5 text-[10px] font-medium uppercase text-mint-900">
+                    {link.provider}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-ink-muted">{link.created_at}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </GuidedSection>
+
+      {project.directives.length > 0 ? (
+        <GuidedSection title="Directives" divided>
+          <ul className="divide-y divide-mint-200">
+            {project.directives.map((directive, index) => (
+              <li key={`${directive.kind}-${directive.name}-${index}`} className="py-3 first:pt-0 last:pb-0 text-sm">
+                <span className="font-medium text-ink-secondary">
+                  {directive.kind}:{directive.name}
+                </span>
+                <p className="mt-1 text-ink-secondary">{directive.content}</p>
+              </li>
+            ))}
+          </ul>
+        </GuidedSection>
+      ) : null}
+
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>Create repository from template</summary>
+        <div className="mt-4 max-w-2xl space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-ink-muted">
+                Installation {installationsBusy ? "(loading…)" : ""}
+              </span>
+              <div className="flex gap-1">
+                <select
+                  className="wb-input flex-1 text-sm"
+                  value={createInstallId}
+                  onChange={(e) => setCreateInstallId(e.target.value)}
+                >
+                  <option value="">— pick —</option>
+                  {installations.map((installation) => (
+                    <option key={installation.external_id} value={installation.external_id}>
+                      {installation.account_login} ({installation.account_type})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="wb-button text-xs"
+                  disabled={installationsBusy}
+                  onClick={() => void loadInstallations()}
+                >
+                  ↻
+                </button>
+              </div>
+              {installationsError ? (
+                <p className="text-xs text-red-700">{installationsError}</p>
+              ) : null}
+              {!installationsBusy && !installationsError && installations.length === 0 ? (
+                <p className="text-xs text-ink-muted">No installations. Connect GitHub first.</p>
+              ) : null}
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-ink-muted">
+                Template {templatesBusy ? "(loading…)" : ""}
+              </span>
+              <div className="flex gap-1">
+                <select
+                  className="wb-input flex-1 text-sm"
+                  value={createTemplatePkg}
+                  onChange={(e) => setCreateTemplatePkg(e.target.value)}
+                >
+                  <option value="">— pick —</option>
+                  {templates.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} (v{template.version})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="wb-button text-xs"
+                  disabled={templatesBusy}
+                  onClick={() => void loadTemplates()}
+                >
+                  ↻
+                </button>
+              </div>
+              {templatesError ? <p className="text-xs text-red-700">{templatesError}</p> : null}
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-ink-muted">Repository name</span>
+              <input
+                className="wb-input w-full font-mono text-sm"
+                value={createRepoName}
+                onChange={(e) => setCreateRepoName(e.target.value)}
+                placeholder="my-new-repo"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-xs font-medium text-ink-muted">Description</span>
+              <input
+                className="wb-input w-full text-sm"
+                value={createRepoDesc}
+                onChange={(e) => setCreateRepoDesc(e.target.value)}
+                placeholder="Optional description"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={createRepoPrivate}
+              onChange={(e) => setCreateRepoPrivate(e.target.checked)}
+            />
+            <span className="text-ink-secondary">Private repository</span>
+          </label>
+
+          <button
+            type="button"
+            className="wb-button wb-button-primary disabled:opacity-50"
+            disabled={createBusy || !createTemplatePkg || !createRepoName.trim()}
+            onClick={() => void handleCreateRepo()}
+          >
+            {createBusy ? "Creating…" : "Create repository"}
+          </button>
+
+          {createInfo ? <p className="text-sm text-ink-secondary">{createInfo}</p> : null}
+          {createJobId ? (
+            <p className="text-xs text-ink-muted">
+              job_id: <code>{createJobId}</code>
+            </p>
+          ) : null}
+        </div>
+      </details>
     </div>
   );
 }

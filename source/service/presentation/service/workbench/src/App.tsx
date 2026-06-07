@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppAcceptInvitePage } from "@/app/AppAcceptInvitePage";
+import { AppAccountPage } from "@/app/AppAccountPage";
 import { AppHomePage } from "@/app/AppHomePage";
 import { AppOrganizationDetailPage } from "@/app/AppOrganizationDetailPage";
 import { AppOrganizationMembersPage } from "@/app/AppOrganizationMembersPage";
@@ -18,6 +19,7 @@ import { Layout } from "@/components/Layout";
 import { GitHubInstalledPage } from "@/pages/GitHubInstalledPage";
 import { GitHubOAuthCallbackPage } from "@/pages/GitHubOAuthCallbackPage";
 import { GitHubOAuthPage } from "@/pages/GitHubOAuthPage";
+import { ApiReferencePage } from "@/pages/ApiReferencePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { PlaygroundPage } from "@/pages/PlaygroundPage";
 
@@ -27,6 +29,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<OverviewPage />} />
+          <Route path="api" element={<ApiReferencePage />} />
           <Route path="playground" element={<PlaygroundPage />} />
           <Route path="integrations/github/installed" element={<GitHubInstalledPage />} />
           <Route path="integrations/github/oauth" element={<GitHubOAuthPage />} />
@@ -37,6 +40,7 @@ export default function App() {
           <Route path="invites" element={<AppAcceptInvitePage />} />
           <Route path="app" element={<AppShell />}>
             <Route index element={<AppHomePage />} />
+            <Route path="account" element={<AppAccountPage />} />
             <Route path="organizations" element={<AppOrganizationsPage />} />
             <Route path="organizations/:orgId" element={<AppOrganizationDetailPage />} />
             <Route path="organizations/:orgId/members" element={<AppOrganizationMembersPage />} />

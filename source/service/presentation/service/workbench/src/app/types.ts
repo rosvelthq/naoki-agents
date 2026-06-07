@@ -19,6 +19,8 @@ export type TicketSummaryRow = {
   subStatus: string;
   agentic?: string | null;
   priority: number;
+  confidence?: number | null;
+  complexity?: string | null;
 };
 
 export type TicketDetail = {

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
 import type { Chunk, TicketMessage, TicketThread } from "@/app/types";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import {
@@ -304,10 +306,9 @@ export function TicketDiscussionSection({
 
   if (!authed) {
     return (
-      <section className="wb-card wb-card-pad">
-        <h2 className="text-lg font-semibold tracking-tight text-ink">Discussion</h2>
-        <p className="mt-2 text-sm text-ink-muted">Sign in and set organization id to use threads.</p>
-      </section>
+      <GuidedSection title="Discussion" divided>
+        <p className="text-sm text-ink-muted">Sign in and set organization id to use threads.</p>
+      </GuidedSection>
     );
   }
 
@@ -315,132 +316,60 @@ export function TicketDiscussionSection({
   const encThread = selectedThreadId ? encodeURIComponent(selectedThreadId) : "{threadId}";
 
   return (
-    <section className="wb-card wb-card-pad space-y-8">
-      <div>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold tracking-tight text-ink">Discussion</h2>
-            <p className="mt-1 max-w-2xl text-sm text-ink-muted">
-              Threads hold messages. Create a thread, select it, then read or post messages.
-            </p>
-            <details className="wb-details wb-callout wb-callout-pad mt-4 space-y-2">
-              <summary>HTTP API reference</summary>
-              <ul className="mt-3 space-y-1 font-mono text-[10px] leading-relaxed text-ink-subtle">
-                <li>
-                  <span className="text-ink-muted">GET</span> /v1/tickets/{encTicket}/threads
-                </li>
-                <li>
-                  <span className="text-ink-muted">POST</span> /v1/tickets/{encTicket}/threads
-                </li>
-                <li>
-                  <span className="text-ink-muted">GET</span> /v1/threads/{encThread}/messages
-                </li>
-                <li>
-                  <span className="text-ink-muted">POST</span> /v1/threads/{encThread}/messages
-                </li>
-              </ul>
-            </details>
-          </div>
-          <button
-            type="button"
-            disabled={threadsLoading}
-            onClick={() => void loadThreads()}
-            className="shrink-0 rounded-lg border border-border bg-panel px-3 py-1.5 text-xs font-medium text-ink-secondary shadow-sm hover:bg-surface-secondary disabled:opacity-50"
-          >
-            {threadsLoading ? "Refreshing…" : "Reload threads"}
-          </button>
-        </div>
+    <>
+      <GuidedSection
+        title="Discussion"
+        description="Threads hold messages. Select a thread to read or post."
+        actions={
+          <RefreshButton loading={threadsLoading} onClick={() => void loadThreads()} label="Reload threads" />
+        }
+        divided
+      >
+        <details className="wb-details text-sm text-ink-secondary">
+          <summary>HTTP API reference</summary>
+          <ul className="mt-3 space-y-1 font-mono text-[10px] leading-relaxed text-ink-subtle">
+            <li>
+              <span className="text-ink-muted">GET</span> /v1/tickets/{encTicket}/threads
+            </li>
+            <li>
+              <span className="text-ink-muted">POST</span> /v1/tickets/{encTicket}/threads
+            </li>
+            <li>
+              <span className="text-ink-muted">GET</span> /v1/threads/{encThread}/messages
+            </li>
+            <li>
+              <span className="text-ink-muted">POST</span> /v1/threads/{encThread}/messages
+            </li>
+          </ul>
+        </details>
+
         {actionMsg ? (
-          <p className="mt-3 text-sm text-mint-900" role="status">
+          <p className="text-sm text-ink-secondary" role="status">
             {actionMsg}
           </p>
         ) : null}
-        {threadsLoading ? (
-          <p className="mt-2 text-sm text-ink-muted">Loading threads…</p>
-        ) : null}
+        {threadsLoading ? <p className="text-sm text-ink-muted">Loading threads…</p> : null}
         {threadsError ? (
-          <p className="mt-2 text-sm text-red-800" role="alert">
+          <p className="text-sm text-red-800" role="alert">
             {threadsError}
           </p>
         ) : null}
-      </div>
-
-      <div className="grid gap-8 sm:grid-cols-2">
-        <div>
-          <h3 className="text-sm font-semibold text-ink-secondary">New thread</h3>
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-            <div className="min-w-0 flex-1">
-              <label htmlFor="new-thread-type" className="sr-only">
-                Thread type
-              </label>
-              <select
-                id="new-thread-type"
-                className="wb-input w-full"
-                value={newThreadPreset}
-                onChange={(e) => setNewThreadPreset(e.target.value)}
-                disabled={createThreadBusy}
-              >
-                {TICKET_THREAD_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-                <option value="__CUSTOM__">Custom type…</option>
-              </select>
-            </div>
-            {useCustomThreadType ? (
-              <div className="min-w-0 flex-1 sm:min-w-[12rem]">
-                <label htmlFor="new-thread-custom" className="sr-only">
-                  Custom thread type string
-                </label>
-                <input
-                  id="new-thread-custom"
-                  type="text"
-                  className="wb-input w-full font-mono text-sm"
-                  value={newThreadCustomType}
-                  onChange={(e) => setNewThreadCustomType(e.target.value)}
-                  placeholder="e.g. DISCUSSION"
-                  disabled={createThreadBusy}
-                  spellCheck={false}
-                />
-              </div>
-            ) : null}
-            <button
-              type="button"
-              disabled={
-                createThreadBusy ||
-                threadsLoading ||
-                (useCustomThreadType && !newThreadCustomType.trim())
-              }
-              onClick={() => void createThread()}
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {createThreadBusy ? "Creating…" : "Create thread"}
-            </button>
-          </div>
-          <p className="mt-2 text-[11px] text-ink-muted">
-            Presets match the server domain. Custom sends any string (the API may reject invalid values).
-          </p>
-        </div>
 
         <div>
-          <h3 className="text-sm font-semibold text-ink-secondary">Threads</h3>
+          <h3 className="text-sm font-medium text-ink-secondary">Threads</h3>
           {threads.length === 0 && !threadsLoading && !threadsError ? (
-            <p className="mt-2 text-sm text-ink-muted">No threads yet. Create one above.</p>
+            <p className="mt-2 text-sm text-ink-muted">No threads yet.</p>
           ) : null}
           {threads.length > 0 ? (
-            <ul className="mt-2 max-h-48 overflow-auto divide-y divide-border/40 rounded-xl border border-border/50 bg-surface-secondary/25 text-sm">
+            <ul className="mt-2 max-h-48 divide-y divide-border/40 overflow-auto">
               {threads.map((t) => {
                 const active = t.id === selectedThreadId;
                 return (
-                  <li
-                    key={t.id}
-                    className={active ? "bg-mint-100/50" : "hover:bg-surface-secondary/40"}
-                  >
+                  <li key={t.id} className={active ? "bg-mint-50/60" : undefined}>
                     <button
                       type="button"
                       onClick={() => setSelectedThreadId(t.id)}
-                      className="flex w-full flex-col items-stretch gap-1 px-3 py-2 text-left"
+                      className="flex w-full flex-col items-stretch gap-1 px-1 py-2 text-left"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-mono text-xs font-semibold text-ink-secondary">{t.type}</span>
@@ -448,10 +377,10 @@ export function TicketDiscussionSection({
                       </div>
                       <code className="break-all font-mono text-[11px] text-ink-subtle">{t.id}</code>
                     </button>
-                    <div className="flex flex-wrap gap-1 px-2 py-1.5">
+                    <div className="flex flex-wrap gap-1 pb-1">
                       <button
                         type="button"
-                        className="rounded-lg border border-border bg-panel px-2.5 py-0.5 text-[10px] font-medium text-ink-secondary shadow-sm hover:bg-surface-secondary"
+                        className="text-[10px] font-medium text-primary hover:underline"
                         onClick={() => void copyText("thread id", t.id)}
                       >
                         Copy id
@@ -463,86 +392,139 @@ export function TicketDiscussionSection({
             </ul>
           ) : null}
         </div>
-      </div>
 
-      <div>
-        <h3 className="text-sm font-semibold text-ink-secondary">Messages</h3>
-        {!selectedThreadId ? (
-          <p className="mt-2 text-sm text-ink-muted">Select a thread to load messages.</p>
-        ) : null}
-        {selectedThreadId ? (
-          <p className="mt-1 font-mono text-[10px] text-ink-subtle">threadId = {selectedThreadId}</p>
-        ) : null}
-        {messagesLoading ? (
-          <p className="mt-2 text-sm text-ink-muted">Loading messages…</p>
-        ) : null}
-        {messagesError ? (
-          <p className="mt-2 text-sm text-red-800" role="alert">
-            {messagesError}
-          </p>
-        ) : null}
+        <div>
+          <h3 className="text-sm font-medium text-ink-secondary">Messages</h3>
+          {!selectedThreadId ? (
+            <p className="mt-2 text-sm text-ink-muted">Select a thread to load messages.</p>
+          ) : null}
+          {selectedThreadId ? (
+            <p className="mt-1 font-mono text-[10px] text-ink-subtle">threadId = {selectedThreadId}</p>
+          ) : null}
+          {messagesLoading ? <p className="mt-2 text-sm text-ink-muted">Loading messages…</p> : null}
+          {messagesError ? (
+            <p className="mt-2 text-sm text-red-800" role="alert">
+              {messagesError}
+            </p>
+          ) : null}
+          {selectedThreadId && messages.length === 0 && !messagesLoading && !messagesError ? (
+            <p className="mt-2 text-sm text-ink-muted">No messages in this thread yet.</p>
+          ) : null}
+          {messages.length > 0 ? (
+            <ul className="mt-3 divide-y divide-border/40">
+              {messages.map((m) => (
+                <li key={m.id} className="py-3 first:pt-0">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                    <span className="text-sm font-medium text-ink-secondary">{m.author}</span>
+                    <time className="text-xs text-ink-muted" dateTime={m.createdAt}>
+                      {formatWhen(m.createdAt)}
+                    </time>
+                  </div>
+                  <div
+                    className="ticket-md-preview mt-1 break-words text-sm"
+                    dangerouslySetInnerHTML={{
+                      __html: markdownToSafeHtml(m.message),
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mt-1 text-[10px] font-medium text-primary hover:underline"
+                    onClick={() => void copyText("message id", m.id)}
+                  >
+                    Copy message id
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
 
-        {selectedThreadId && messages.length === 0 && !messagesLoading && !messagesError ? (
-          <p className="mt-2 text-sm text-ink-muted">No messages in this thread yet.</p>
-        ) : null}
+        <div className="border-t border-border/35 pt-6">
+          <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
+            New message
+          </label>
+          <textarea
+            id="ticket-thread-composer"
+            className="wb-input mt-2 min-h-[6rem] w-full resize-y"
+            value={composer}
+            onChange={(e) => setComposer(e.target.value)}
+            placeholder={
+              selectedThreadId
+                ? "Markdown (stored in JSON field `message`)…"
+                : "Select a thread above before posting…"
+            }
+            spellCheck
+            disabled={postBusy || threadsLoading || !selectedThreadId}
+          />
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              disabled={postBusy || threadsLoading || !selectedThreadId || !composer.trim()}
+              onClick={() => void postMessage()}
+              className="wb-button wb-button-primary disabled:opacity-50"
+            >
+              {postBusy ? "Posting…" : "Post message"}
+            </button>
+          </div>
+        </div>
+      </GuidedSection>
 
-        {messages.length > 0 ? (
-          <ul className="mt-3 divide-y divide-border/40 overflow-hidden rounded-xl border border-border/50 bg-panel/50">
-            {messages.map((m) => (
-              <li key={m.id} className="px-3 py-3 first:pt-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                  <span className="text-sm font-medium text-ink-secondary">{m.author}</span>
-                  <time className="text-xs text-ink-muted" dateTime={m.createdAt}>
-                    {formatWhen(m.createdAt)}
-                  </time>
-                </div>
-                <div
-                  className="ticket-md-preview mt-1 break-words text-sm"
-                  dangerouslySetInnerHTML={{
-                    __html: markdownToSafeHtml(m.message),
-                  }}
-                />
-                <button
-                  type="button"
-                  className="mt-1 text-[10px] font-medium text-primary hover:underline"
-                  onClick={() => void copyText("message id", m.id)}
-                >
-                  Copy message id
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-
-      <div className="border-t border-border/40 pt-8">
-        <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
-          New message
-        </label>
-        <textarea
-          id="ticket-thread-composer"
-          className="wb-input mt-2 min-h-[6rem] w-full resize-y"
-          value={composer}
-          onChange={(e) => setComposer(e.target.value)}
-          placeholder={
-            selectedThreadId
-              ? "Markdown (stored in JSON field `message`)…"
-              : "Select a thread above before posting…"
-          }
-          spellCheck
-          disabled={postBusy || threadsLoading || !selectedThreadId}
-        />
-        <div className="mt-2 flex justify-end">
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>New thread</summary>
+        <div className="mt-4 flex max-w-xl flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="new-thread-type" className="sr-only">
+              Thread type
+            </label>
+            <select
+              id="new-thread-type"
+              className="wb-input w-full"
+              value={newThreadPreset}
+              onChange={(e) => setNewThreadPreset(e.target.value)}
+              disabled={createThreadBusy}
+            >
+              {TICKET_THREAD_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+              <option value="__CUSTOM__">Custom type…</option>
+            </select>
+          </div>
+          {useCustomThreadType ? (
+            <div className="min-w-0 flex-1 sm:min-w-[12rem]">
+              <label htmlFor="new-thread-custom" className="sr-only">
+                Custom thread type string
+              </label>
+              <input
+                id="new-thread-custom"
+                type="text"
+                className="wb-input w-full font-mono text-sm"
+                value={newThreadCustomType}
+                onChange={(e) => setNewThreadCustomType(e.target.value)}
+                placeholder="e.g. DISCUSSION"
+                disabled={createThreadBusy}
+                spellCheck={false}
+              />
+            </div>
+          ) : null}
           <button
             type="button"
-            disabled={postBusy || threadsLoading || !selectedThreadId || !composer.trim()}
-            onClick={() => void postMessage()}
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={
+              createThreadBusy ||
+              threadsLoading ||
+              (useCustomThreadType && !newThreadCustomType.trim())
+            }
+            onClick={() => void createThread()}
+            className="wb-button wb-button-primary disabled:opacity-50"
           >
-            {postBusy ? "Posting…" : "Post message"}
+            {createThreadBusy ? "Creating…" : "Create thread"}
           </button>
         </div>
-      </div>
-    </section>
+        <p className="mt-2 text-[11px] text-ink-muted">
+          Presets match the server domain. Custom sends any string (the API may reject invalid values).
+        </p>
+      </details>
+    </>
   );
 }

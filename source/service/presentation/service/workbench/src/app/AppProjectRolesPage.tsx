@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { DataTable } from "@/components/workbench/DataTable";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import type { ProjectRoleRow, PermissionRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
@@ -73,62 +76,66 @@ export function AppProjectRolesPage() {
       }
       setLoading(false);
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [useProxy, apiBaseUrl, bearerToken]);
 
   if (loading) return <p className="text-sm text-ink-secondary">Loading roles…</p>;
-  if (error) return (
-    <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
-  );
+  if (error) return <p className="text-sm text-red-700">{error}</p>;
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">Project roles</h1>
-        <p className="mt-1 text-sm text-ink-muted">Global role definitions and their permissions.</p>
-      </div>
+    <div className="wb-stack">
+      <GuidedPageIntro
+        title="Project roles"
+        description="Global role definitions and permissions."
+        actions={
+          <Link to="/app/roles/org" className="text-sm font-medium text-primary hover:underline">
+            Org roles →
+          </Link>
+        }
+      />
 
       {roles.length === 0 ? (
         <p className="text-sm text-ink-secondary">No roles found.</p>
       ) : (
-        roles.map((role) => (
-          <section key={role.id} className="wb-card wb-card-pad">
-            <h3 className="text-sm font-semibold text-ink-secondary">{role.name}</h3>
-            <p className="mt-1 text-xs text-ink-muted">{role.description}</p>
-            <p className="mt-0.5 font-mono text-[10px] text-ink-subtle">{role.id}</p>
+        roles.map((role, index) => (
+          <GuidedSection
+            key={role.id}
+            title={role.name}
+            description={
+              <>
+                {role.description ? <span>{role.description} · </span> : null}
+                <code className="text-xs text-ink-muted">{role.id}</code>
+              </>
+            }
+            divided={index < roles.length - 1}
+          >
             {role.permissions.length > 0 ? (
-              <div className="mt-3 overflow-hidden rounded-md border border-mint-200">
-                <table className="min-w-full text-left text-xs">
-                  <thead className="bg-surface font-semibold uppercase text-ink-secondary">
-                    <tr>
-                      <th className="px-3 py-1.5">Resource</th>
-                      <th className="px-3 py-1.5">Action</th>
-                      <th className="px-3 py-1.5">Description</th>
+              <DataTable>
+                <thead>
+                  <tr>
+                    <th>Resource</th>
+                    <th>Action</th>
+                    <th>Description</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {role.permissions.map((p) => (
+                    <tr key={p.id}>
+                      <td className="font-medium text-ink">{p.resource}</td>
+                      <td className="font-mono text-xs text-ink-secondary">{p.action}</td>
+                      <td className="text-ink-muted">{p.description}</td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-mint-200">
-                    {role.permissions.map((p) => (
-                      <tr key={p.id}>
-                        <td className="px-3 py-1.5 font-medium text-ink">{p.resource}</td>
-                        <td className="px-3 py-1.5 font-mono text-ink-secondary">{p.action}</td>
-                        <td className="px-3 py-1.5 text-ink-muted">{p.description}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </DataTable>
             ) : (
-              <p className="mt-2 text-xs text-ink-muted">No permissions.</p>
+              <p className="text-sm text-ink-muted">No permissions.</p>
             )}
-          </section>
+          </GuidedSection>
         ))
       )}
-
-      <div className="text-sm text-ink-secondary">
-        <Link to="/app/roles/org" className="font-medium text-primary hover:underline">
-          View organization roles →
-        </Link>
-      </div>
     </div>
   );
 }

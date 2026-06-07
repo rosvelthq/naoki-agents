@@ -1,13 +1,47 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
+import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
+import { DataTable } from "@/components/workbench/DataTable";
+import { FormField, WbInput } from "@/components/workbench/FormField";
+import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { SessionGate } from "@/components/workbench/SessionGate";
+import { TicketKanbanBoard } from "@/components/workbench/TicketKanbanBoard";
+import { WorkbenchResourceId } from "@/components/workbench/WorkbenchResourceId";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
+import { useAsyncList } from "@/lib/useAsyncList";
+import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 import { nameField } from "@/lib/resourceName";
 import { useTrackerBroadcastChannel } from "@/lib/useTrackerBroadcastChannel";
 import type { Chunk, TicketSummaryRow } from "@/app/types";
 import { displayAgentic, displaySubStatus } from "@/lib/ticketStateDisplay";
-import { canonicalTicketStatus } from "@/lib/ticketWorkflow";
-import { useWorkbenchStore } from "@/store/workbenchStore";
+import { canonicalTicketStatus, canTransitionTicket } from "@/lib/ticketWorkflow";
+
+const TICKET_VIEW_STORAGE_KEY = "presentation-service-workbench-ticket-view";
+
+type TicketListView = "list" | "board";
+
+function readStoredTicketView(): TicketListView {
+  try {
+    const stored = localStorage.getItem(TICKET_VIEW_STORAGE_KEY);
+    if (stored === "list" || stored === "board") {
+      return stored;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "list";
+}
+
+function persistTicketView(view: TicketListView) {
+  try {
+    localStorage.setItem(TICKET_VIEW_STORAGE_KEY, view);
+  } catch {
+    /* ignore */
+  }
+}
 
 function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
   if (!json || typeof json !== "object") {
@@ -37,6 +71,8 @@ function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
               ? null
               : undefined,
         priority: typeof t.priority === "number" ? t.priority : 0,
+        confidence: typeof t.confidence === "number" ? t.confidence : t.confidence === null ? null : undefined,
+        complexity: typeof t.complexity === "string" ? t.complexity : t.complexity === null ? null : undefined,
       });
     }
   }
@@ -50,14 +86,7 @@ function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
 
 export function AppTrackerTicketsPage() {
   const { projectId = "", trackerId = "" } = useParams();
-  const useProxy = useWorkbenchStore((s) => s.useProxy);
-  const apiBaseUrl = useWorkbenchStore((s) => s.apiBaseUrl);
-  const bearerToken = useWorkbenchStore((s) => s.bearerToken);
-  const organizationId = useWorkbenchStore((s) => s.organizationId);
-
-  const [chunk, setChunk] = useState<Chunk<TicketSummaryRow> | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { useProxy, apiBaseUrl, bearerToken, organizationId, signedIn, orgReady } = useWorkbenchSession();
 
   const [ticketName, setTicketName] = useState("");
   const [ticketDescription, setTicketDescription] = useState("");
@@ -66,73 +95,112 @@ export function AppTrackerTicketsPage() {
 
   const [crumbProjectName, setCrumbProjectName] = useState<string | null>(null);
   const [crumbTrackerName, setCrumbTrackerName] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [view, setView] = useState<TicketListView>(() => readStoredTicketView());
+  const [boardMsg, setBoardMsg] = useState<string | null>(null);
+  const [pendingTransitions, setPendingTransitions] = useState<Set<string>>(() => new Set());
 
-  const loadTickets = useCallback(
-    async (opts?: { quiet?: boolean }) => {
-      const quiet = opts?.quiet === true;
-      if (!quiet) {
-        setLoading(true);
-      }
-      setError(null);
-      if (!bearerToken.trim() || !organizationId.trim()) {
-        setError("Sign in and set organization id first.");
-        if (!quiet) {
-          setLoading(false);
-        }
+  const pendingTicketIds = useMemo(() => pendingTransitions, [pendingTransitions]);
+
+  function selectView(next: TicketListView) {
+    setView(next);
+    persistTicketView(next);
+  }
+
+  const canLoad = signedIn && orgReady && Boolean(trackerId.trim());
+
+  const loadTickets = useCallback(async () => {
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "GET",
+      path: `/v1/ticket-trackers/${encodeURIComponent(trackerId)}/tickets?limit=100`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+    });
+    if (!res.ok) {
+      throw new Error(apiErrorMessage(res));
+    }
+    const chunk = asTicketChunk(res.json);
+    if (!chunk) {
+      throw new Error("Unexpected ticket list response.");
+    }
+    setTotal(chunk.total);
+    return chunk.items;
+  }, [trackerId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const { items: tickets, setItems, status, error, refresh, loading } = useAsyncList({
+    enabled: canLoad,
+    load: loadTickets,
+  });
+
+  const transitionTicket = useCallback(
+    async (ticketId: string, targetStatus: string) => {
+      const ticket = tickets.find((row) => row.id === ticketId);
+      if (!ticket) {
         return;
       }
-      if (!trackerId.trim()) {
-        setError("Missing tracker id.");
-        if (!quiet) {
-          setLoading(false);
-        }
+      const from = canonicalTicketStatus(ticket.status);
+      const to = canonicalTicketStatus(targetStatus);
+      if (!canTransitionTicket(from, to)) {
+        setBoardMsg(`Cannot move from ${from} to ${to}.`);
         return;
       }
-      const path = `/v1/ticket-trackers/${encodeURIComponent(trackerId)}/tickets?limit=100`;
+
+      const snapshot = tickets;
+      setBoardMsg(null);
+      setItems((prev) =>
+        prev.map((row) =>
+          row.id === ticketId ? { ...row, status: to, subStatus: to } : row,
+        ),
+      );
+      setPendingTransitions((prev) => new Set(prev).add(ticketId));
+
       const res = await apiFetch({
         useProxy,
         apiBaseUrl,
-        method: "GET",
-        path,
+        method: "POST",
+        path: `/v1/tickets/${encodeURIComponent(ticketId)}/transition`,
         bearerToken,
         organizationId,
         withOrgHeader: true,
+        body: { status: to },
       });
+
+      setPendingTransitions((prev) => {
+        const next = new Set(prev);
+        next.delete(ticketId);
+        return next;
+      });
+
       if (!res.ok) {
-        setError(apiErrorMessage(res));
-        setChunk(null);
-      } else {
-        setChunk(asTicketChunk(res.json));
-      }
-      if (!quiet) {
-        setLoading(false);
+        setItems(snapshot);
+        setBoardMsg(apiErrorMessage(res));
+        return;
       }
     },
-    [trackerId, useProxy, apiBaseUrl, bearerToken, organizationId],
+    [tickets, setItems, useProxy, apiBaseUrl, bearerToken, organizationId],
   );
-
-  useEffect(() => {
-    void loadTickets();
-  }, [loadTickets]);
 
   useTrackerBroadcastChannel({
     trackerId,
     accessToken: bearerToken,
-    enabled: Boolean(bearerToken.trim() && organizationId.trim() && trackerId.trim()),
+    enabled: canLoad,
     onBroadcast: () => {
-      void loadTickets({ quiet: true });
+      void refresh();
     },
   });
 
   useEffect(() => {
     let cancelled = false;
-    if (!projectId.trim() || !trackerId.trim() || !bearerToken.trim() || !organizationId.trim()) {
+    if (!projectId.trim() || !trackerId.trim() || !canLoad) {
       setCrumbProjectName(null);
       setCrumbTrackerName(null);
       return;
     }
     void (async () => {
-      const [pRes, tRes] = await Promise.all([
+      const [projectRes, trackerRes] = await Promise.all([
         apiFetch({
           useProxy,
           apiBaseUrl,
@@ -152,21 +220,19 @@ export function AppTrackerTicketsPage() {
           withOrgHeader: true,
         }),
       ]);
-      if (cancelled) {
-        return;
-      }
-      setCrumbProjectName(pRes.ok ? nameField(pRes.json) : null);
-      setCrumbTrackerName(tRes.ok ? nameField(tRes.json) : null);
+      if (cancelled) return;
+      setCrumbProjectName(projectRes.ok ? nameField(projectRes.json) : null);
+      setCrumbTrackerName(trackerRes.ok ? nameField(trackerRes.json) : null);
     })();
     return () => {
       cancelled = true;
     };
-  }, [projectId, trackerId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+  }, [projectId, trackerId, useProxy, apiBaseUrl, bearerToken, organizationId, canLoad]);
 
   async function createTicket(e: React.FormEvent) {
     e.preventDefault();
-    if (!bearerToken.trim() || !organizationId.trim()) {
-      setCreateMsg("Sign in and set organization id first (Account + Workspace).");
+    if (!canLoad) {
+      setCreateMsg("Sign in and set organization id first.");
       return;
     }
     const name = ticketName.trim();
@@ -177,12 +243,11 @@ export function AppTrackerTicketsPage() {
     }
     setCreateBusy(true);
     setCreateMsg(null);
-    const path = `/v1/ticket-trackers/${encodeURIComponent(trackerId)}/tickets`;
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "POST",
-      path,
+      path: `/v1/ticket-trackers/${encodeURIComponent(trackerId)}/tickets`,
       bearerToken,
       organizationId,
       withOrgHeader: true,
@@ -198,144 +263,176 @@ export function AppTrackerTicketsPage() {
     setCreateMsg(`Created ticket “${name}”${newId ? ` (id: ${newId})` : ""}.`);
     setTicketName("");
     setTicketDescription("");
-    await loadTickets({ quiet: true });
+    await refresh();
   }
 
   const base = `/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(trackerId)}`;
+  const trackerLabel = crumbTrackerName ? `Tracker · ${crumbTrackerName}` : "Tracker";
+
+  const listGate = !signedIn ? (
+    <SessionGate requirement="bearer" />
+  ) : !orgReady ? (
+    <SessionGate requirement="org" />
+  ) : null;
 
   return (
-    <div className="space-y-6">
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
-        <Link to="/app/projects" className="shrink-0 font-medium text-primary hover:underline">
-          Projects
-        </Link>
-        <span className="shrink-0 text-ink-subtle" aria-hidden>
-          /
-        </span>
-        <Link
-          to={`/app/projects/${encodeURIComponent(projectId)}`}
-          className="min-w-0 max-w-[min(14rem,42vw)] truncate font-medium text-primary hover:underline"
-          title={crumbProjectName ?? undefined}
-        >
-          {crumbProjectName ?? "Project"}
-        </Link>
-        <span className="shrink-0 text-ink-subtle" aria-hidden>
-          /
-        </span>
-        <span
-          className="min-w-0 max-w-[min(18rem,52vw)] truncate font-medium text-ink-secondary"
-          title={crumbTrackerName ? `Tracker · ${crumbTrackerName}` : trackerId}
-          aria-current="page"
-        >
-          {crumbTrackerName ? `Tracker · ${crumbTrackerName}` : "Tracker"}
-        </span>
-      </nav>
-
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">Tickets</h1>
-        <p className="mt-1 font-mono text-xs text-ink-muted">{trackerId}</p>
+    <div className="wb-stack-sm">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 space-y-1.5">
+          <GuidedBreadcrumb
+            items={[
+              { label: "Projects", to: "/app/projects" },
+              {
+                label: crumbProjectName ?? "Project",
+                to: `/app/projects/${encodeURIComponent(projectId)}`,
+                title: crumbProjectName ?? undefined,
+              },
+              { label: trackerLabel, current: true, title: crumbTrackerName ?? trackerId },
+            ]}
+          />
+          <WorkbenchResourceId
+            method="GET"
+            segments={[
+              { text: "/v1/ticket-trackers/" },
+              { text: trackerId, copyLabel: "Tracker ID" },
+              { text: "/tickets" },
+            ]}
+          />
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="wb-view-toggle" role="group" aria-label="Ticket view">
+            <button
+              type="button"
+              className="wb-view-toggle-btn"
+              data-active={view === "list"}
+              aria-pressed={view === "list"}
+              onClick={() => selectView("list")}
+            >
+              List
+            </button>
+            <button
+              type="button"
+              className="wb-view-toggle-btn"
+              data-active={view === "board"}
+              aria-pressed={view === "board"}
+              onClick={() => selectView("board")}
+            >
+              Board
+            </button>
+          </div>
+          <RefreshButton loading={loading} disabled={!canLoad} onClick={() => void refresh()} />
+        </div>
       </div>
 
-      <section className="wb-callout wb-callout-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">New ticket</h4>
-        <p className="mt-1 text-xs text-ink-secondary">
-          Creates a ticket via{" "}
-          <code className="rounded bg-panel px-1 py-0.5 text-[11px] text-ink-secondary">
-            POST /v1/ticket-trackers/&#123;id&#125;/tickets
-          </code>
-          .
-        </p>
-        <form className="mt-3 space-y-3" onSubmit={createTicket}>
-          <div>
-            <label className="block text-xs font-medium text-ink-secondary" htmlFor="wb-ticket-name">
-              Name
-            </label>
-            <input
+      <GuidedSection>
+        <AsyncFeedback
+          canLoad={canLoad}
+          gate={listGate}
+          status={status}
+          error={error}
+          empty={
+            tickets.length === 0 ? (
+              <p className="text-sm text-ink-secondary">No tickets yet.</p>
+            ) : undefined
+          }
+        />
+
+        {tickets.length > 0 ? (
+          <>
+            {view === "board" ? (
+              <>
+                <TicketKanbanBoard
+                  tickets={tickets}
+                  ticketBasePath={base}
+                  pendingTicketIds={pendingTicketIds}
+                  onTransition={transitionTicket}
+                />
+                {boardMsg ? (
+                  <p className="text-sm text-error" role="status">
+                    {boardMsg}
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <DataTable>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Status</th>
+                    <th>Sub-status</th>
+                    <th>Agentic</th>
+                    <th>Priority</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {tickets.map((row) => (
+                    <tr key={row.id}>
+                      <td className="font-medium text-ink">{row.name}</td>
+                      <td>
+                        <span className="rounded bg-mint-200/90 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-mint-900">
+                          {canonicalTicketStatus(row.status)}
+                        </span>
+                      </td>
+                      <td className="text-ink-secondary">
+                        {displaySubStatus(row.status, row.subStatus)}
+                      </td>
+                      <td className="text-ink-secondary">{displayAgentic(row.agentic)}</td>
+                      <td className="text-ink-secondary">{row.priority}</td>
+                      <td className="text-right">
+                        <Link
+                          to={`${base}/tickets/${encodeURIComponent(row.id)}`}
+                          className="text-sm font-medium text-primary hover:underline"
+                        >
+                          Open →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </DataTable>
+            )}
+            <p className="text-xs text-ink-muted">
+              Showing {tickets.length} of {total}
+            </p>
+          </>
+        ) : null}
+      </GuidedSection>
+
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>New ticket</summary>
+        <form className="mt-4 max-w-lg space-y-4" onSubmit={(e) => void createTicket(e)}>
+          <FormField label="Name" htmlFor="wb-ticket-name">
+            <WbInput
               id="wb-ticket-name"
-              className="mt-1 w-full max-w-md rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               value={ticketName}
               onChange={(e) => setTicketName(e.target.value)}
               placeholder="Short title"
               autoComplete="off"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-ink-secondary" htmlFor="wb-ticket-desc">
-              Description
-            </label>
+          </FormField>
+          <FormField label="Description" htmlFor="wb-ticket-desc">
             <textarea
               id="wb-ticket-desc"
-              className="mt-1 w-full max-w-lg rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+              className="wb-input w-full"
               rows={3}
               value={ticketDescription}
               onChange={(e) => setTicketDescription(e.target.value)}
               placeholder="What needs to be done (required by the API)"
             />
-          </div>
+          </FormField>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
               disabled={createBusy}
-              className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
+              className="wb-button wb-button-primary disabled:opacity-50"
             >
               {createBusy ? "Creating…" : "Create ticket"}
             </button>
             {createMsg ? <span className="text-sm text-ink-secondary">{createMsg}</span> : null}
           </div>
         </form>
-      </section>
-
-      {loading ? <p className="text-sm text-ink-secondary">Loading…</p> : null}
-      {error ? (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
-          {error}
-        </div>
-      ) : null}
-
-      {!loading && !error && chunk && (
-        <div className="wb-card overflow-hidden">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-surface text-xs font-semibold uppercase text-ink-secondary">
-              <tr>
-                <th className="px-4 py-2">Name</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2">Sub-status</th>
-                <th className="px-4 py-2">Agentic</th>
-                <th className="px-4 py-2">Priority</th>
-                <th className="px-4 py-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-mint-200">
-              {chunk.items.map((row) => (
-                <tr key={row.id}>
-                  <td className="px-4 py-2 font-medium text-ink">{row.name}</td>
-                  <td className="px-4 py-2">
-                    <span className="rounded bg-mint-200/90 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-mint-900">
-                      {canonicalTicketStatus(row.status)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2 text-ink-secondary">
-                    {displaySubStatus(row.status, row.subStatus)}
-                  </td>
-                  <td className="px-4 py-2 text-ink-secondary">{displayAgentic(row.agentic)}</td>
-                  <td className="px-4 py-2 text-ink-secondary">{row.priority}</td>
-                  <td className="px-4 py-2 text-right">
-                    <Link
-                      to={`${base}/tickets/${encodeURIComponent(row.id)}`}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      Open
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="border-t border-mint-200 px-4 py-2 text-xs text-ink-muted">
-            Showing {chunk.items.length} of {chunk.total}
-          </p>
-        </div>
-      )}
+      </details>
     </div>
   );
 }

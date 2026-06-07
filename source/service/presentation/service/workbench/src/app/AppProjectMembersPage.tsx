@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams } from "react-router-dom";
 
+import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
+import { DataTable } from "@/components/workbench/DataTable";
+import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { SearchSelectField, StatusBadge } from "@/components/workbench/SearchSelectField";
+import { SessionGate } from "@/components/workbench/SessionGate";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
+import { useAsyncList } from "@/lib/useAsyncList";
+import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 import { nameField } from "@/lib/resourceName";
 import type { OrgMemberRow, ProjectMemberRow, ProjectRoleRow } from "@/app/types";
-import { useWorkbenchStore } from "@/store/workbenchStore";
 
 function parseMembers(json: unknown): ProjectMemberRow[] {
   if (!json || typeof json !== "object") return [];
@@ -66,83 +75,56 @@ function parseProjectRoles(json: unknown): ProjectRoleRow[] {
 
 export function AppProjectMembersPage() {
   const { projectId = "" } = useParams();
-  const useProxy = useWorkbenchStore((s) => s.useProxy);
-  const apiBaseUrl = useWorkbenchStore((s) => s.apiBaseUrl);
-  const bearerToken = useWorkbenchStore((s) => s.bearerToken);
-  const organizationId = useWorkbenchStore((s) => s.organizationId);
-
-  const [members, setMembers] = useState<ProjectMemberRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [msg, setMsg] = useState<string | null>(null);
+  const { useProxy, apiBaseUrl, bearerToken, organizationId, signedIn, orgReady } = useWorkbenchSession();
 
   const [crumbProjectName, setCrumbProjectName] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
 
-  // Org members for account autocomplete
   const [orgMembers, setOrgMembers] = useState<OrgMemberRow[]>([]);
-
-  // Project roles for role autocomplete
   const [projectRoles, setProjectRoles] = useState<ProjectRoleRow[]>([]);
 
-  // Add member form
   const [addAccountId, setAddAccountId] = useState("");
   const [addMemberFilter, setAddMemberFilter] = useState("");
   const [addMemberDropdownOpen, setAddMemberDropdownOpen] = useState(false);
-  const addMemberDropdownRef = useRef<HTMLDivElement>(null);
   const [addRoleName, setAddRoleName] = useState("");
   const [addRoleFilter, setAddRoleFilter] = useState("");
   const [addRoleDropdownOpen, setAddRoleDropdownOpen] = useState(false);
-  const addRoleDropdownRef = useRef<HTMLDivElement>(null);
   const [addBusy, setAddBusy] = useState(false);
 
-  // Update member form
   const [updateAccountId, setUpdateAccountId] = useState("");
   const [updateMemberFilter, setUpdateMemberFilter] = useState("");
   const [updateMemberDropdownOpen, setUpdateMemberDropdownOpen] = useState(false);
-  const updateMemberDropdownRef = useRef<HTMLDivElement>(null);
   const [updateRoleName, setUpdateRoleName] = useState("");
   const [updateRoleFilter, setUpdateRoleFilter] = useState("");
   const [updateRoleDropdownOpen, setUpdateRoleDropdownOpen] = useState(false);
-  const updateRoleDropdownRef = useRef<HTMLDivElement>(null);
   const [updateBusy, setUpdateBusy] = useState<Record<string, boolean>>({});
 
-  const loadMembers = useCallback(
-    async (opts?: { quiet?: boolean }) => {
-      const quiet = opts?.quiet === true;
-      if (!quiet) setLoading(true);
-      setError(null);
-      if (!bearerToken.trim() || !organizationId.trim() || !projectId.trim()) {
-        if (!quiet) setLoading(false);
-        return;
-      }
-      const path = `/v1/projects/${encodeURIComponent(projectId)}/members`;
-      const res = await apiFetch({
-        useProxy,
-        apiBaseUrl,
-        method: "GET",
-        path,
-        bearerToken,
-        organizationId,
-        withOrgHeader: true,
-      });
-      if (!res.ok) {
-        setError(apiErrorMessage(res));
-        setMembers([]);
-      } else {
-        setMembers(parseMembers(res.json));
-      }
-      if (!quiet) setLoading(false);
-    },
-    [projectId, useProxy, apiBaseUrl, bearerToken, organizationId],
-  );
+  const canLoad = signedIn && orgReady && Boolean(projectId.trim());
 
-  useEffect(() => {
-    void loadMembers();
-  }, [loadMembers]);
+  const loadMembers = useCallback(async () => {
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "GET",
+      path: `/v1/projects/${encodeURIComponent(projectId)}/members`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+    });
+    if (!res.ok) {
+      throw new Error(apiErrorMessage(res));
+    }
+    return parseMembers(res.json);
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const { items: members, status, error, refresh, loading } = useAsyncList({
+    enabled: canLoad,
+    load: loadMembers,
+  });
 
   useEffect(() => {
     let cancelled = false;
-    if (!projectId.trim() || !bearerToken.trim() || !organizationId.trim()) return;
+    if (!projectId.trim() || !canLoad) return;
     void (async () => {
       const res = await apiFetch({
         useProxy,
@@ -156,13 +138,14 @@ export function AppProjectMembersPage() {
       if (cancelled) return;
       setCrumbProjectName(res.ok ? nameField(res.json) : null);
     })();
-    return () => { cancelled = true; };
-  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId, canLoad]);
 
-  // Fetch org members for account autocomplete
   useEffect(() => {
     let cancelled = false;
-    if (!bearerToken.trim() || !organizationId.trim()) return;
+    if (!signedIn || !orgReady) return;
     void (async () => {
       const res = await apiFetch({
         useProxy,
@@ -173,16 +156,17 @@ export function AppProjectMembersPage() {
         organizationId,
         withOrgHeader: true,
       });
-      if (cancelled) return;
-      if (res.ok) setOrgMembers(parseOrgMembers(res.json));
+      if (cancelled || !res.ok) return;
+      setOrgMembers(parseOrgMembers(res.json));
     })();
-    return () => { cancelled = true; };
-  }, [useProxy, apiBaseUrl, bearerToken, organizationId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [useProxy, apiBaseUrl, bearerToken, organizationId, signedIn, orgReady]);
 
-  // Fetch project roles for role autocomplete
   useEffect(() => {
     let cancelled = false;
-    if (!bearerToken.trim()) return;
+    if (!signedIn) return;
     void (async () => {
       const res = await apiFetch({
         useProxy,
@@ -192,77 +176,82 @@ export function AppProjectMembersPage() {
         bearerToken,
         withOrgHeader: false,
       });
-      if (cancelled) return;
-      if (res.ok) setProjectRoles(parseProjectRoles(res.json));
+      if (cancelled || !res.ok) return;
+      setProjectRoles(parseProjectRoles(res.json));
     })();
-    return () => { cancelled = true; };
-  }, [useProxy, apiBaseUrl, bearerToken]);
+    return () => {
+      cancelled = true;
+    };
+  }, [useProxy, apiBaseUrl, bearerToken, signedIn]);
 
-  // Close dropdowns on outside click
-  useEffect(() => {
-    function onClick(e: MouseEvent) {
-      if (addMemberDropdownRef.current && !addMemberDropdownRef.current.contains(e.target as Node)) {
-        setAddMemberDropdownOpen(false);
-      }
-      if (addRoleDropdownRef.current && !addRoleDropdownRef.current.contains(e.target as Node)) {
-        setAddRoleDropdownOpen(false);
-      }
-      if (updateMemberDropdownRef.current && !updateMemberDropdownRef.current.contains(e.target as Node)) {
-        setUpdateMemberDropdownOpen(false);
-      }
-      if (updateRoleDropdownRef.current && !updateRoleDropdownRef.current.contains(e.target as Node)) {
-        setUpdateRoleDropdownOpen(false);
-      }
+  const roleNameById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const role of projectRoles) {
+      if (role.id && role.name) map[role.id] = role.name;
     }
-    document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
-  }, []);
+    return map;
+  }, [projectRoles]);
 
-  const filteredAddMembers = orgMembers.filter((m) =>
-    m.accountId.toLowerCase().includes(addMemberFilter.toLowerCase())
+  const orgMemberByAccountId = useMemo(() => {
+    const map: Record<string, OrgMemberRow> = {};
+    for (const member of orgMembers) {
+      if (member.accountId) map[member.accountId] = member;
+    }
+    return map;
+  }, [orgMembers]);
+
+  const addMemberOptions = useMemo(
+    () =>
+      orgMembers
+        .filter((m) => m.accountId.toLowerCase().includes(addMemberFilter.toLowerCase()))
+        .map((m) => ({
+          id: m.accountId,
+          label: m.accountId,
+          hint: m.status !== "active" ? m.status : undefined,
+        })),
+    [orgMembers, addMemberFilter],
   );
 
-  const filteredAddRoles = projectRoles.filter((r) =>
-    r.name.toLowerCase().includes(addRoleFilter.toLowerCase())
+  const addRoleOptions = useMemo(
+    () =>
+      projectRoles
+        .filter((r) => r.name.toLowerCase().includes(addRoleFilter.toLowerCase()))
+        .map((r) => ({ id: r.id, label: r.name, hint: r.description || undefined })),
+    [projectRoles, addRoleFilter],
   );
 
-  const filteredUpdateMembers = orgMembers.filter((m) =>
-    m.accountId.toLowerCase().includes(updateMemberFilter.toLowerCase())
+  const updateMemberOptions = useMemo(
+    () =>
+      orgMembers
+        .filter((m) => m.accountId.toLowerCase().includes(updateMemberFilter.toLowerCase()))
+        .map((m) => ({
+          id: m.accountId,
+          label: m.accountId,
+          hint: m.status !== "active" ? m.status : undefined,
+        })),
+    [orgMembers, updateMemberFilter],
   );
 
-  const filteredUpdateRoles = projectRoles.filter((r) =>
-    r.name.toLowerCase().includes(updateRoleFilter.toLowerCase())
+  const updateRoleOptions = useMemo(
+    () =>
+      projectRoles
+        .filter((r) => r.name.toLowerCase().includes(updateRoleFilter.toLowerCase()))
+        .map((r) => ({ id: r.id, label: r.name, hint: r.description || undefined })),
+    [projectRoles, updateRoleFilter],
   );
-
-  const roleNameById: Record<string, string> = {};
-  for (const r of projectRoles) {
-    if (r.id && r.name) roleNameById[r.id] = r.name;
-  }
-
-  const orgMemberByAccountId: Record<string, OrgMemberRow> = {};
-  for (const m of orgMembers) {
-    if (m.accountId) orgMemberByAccountId[m.accountId] = m;
-  }
-
-  function statusBadge(s: string) {
-    if (s === "active") return "bg-green-100 text-green-800";
-    if (s === "invited") return "bg-amber-100 text-amber-800";
-    return "bg-red-100 text-red-800";
-  }
 
   async function addMember(e: React.FormEvent) {
     e.preventDefault();
-    if (!bearerToken.trim()) return;
+    if (!canLoad || !addAccountId.trim()) return;
     setAddBusy(true);
     setMsg(null);
-    const path = `/v1/projects/${encodeURIComponent(projectId)}/members`;
     const body: Record<string, string> = { accountId: addAccountId.trim() };
     if (addRoleName.trim()) body.roleName = addRoleName.trim();
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "POST",
-      path,
+      path: `/v1/projects/${encodeURIComponent(projectId)}/members`,
       bearerToken,
       organizationId,
       withOrgHeader: true,
@@ -278,27 +267,26 @@ export function AppProjectMembersPage() {
     setAddMemberFilter("");
     setAddRoleName("");
     setAddRoleFilter("");
-    await loadMembers({ quiet: true });
+    await refresh();
   }
 
   async function updateMember(e: React.FormEvent) {
     e.preventDefault();
     if (!updateAccountId.trim() || !updateRoleName.trim()) return;
     const key = updateAccountId;
-    setUpdateBusy((p) => ({ ...p, [key]: true }));
+    setUpdateBusy((prev) => ({ ...prev, [key]: true }));
     setMsg(null);
-    const path = `/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(updateAccountId)}`;
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "PATCH",
-      path,
+      path: `/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(updateAccountId)}`,
       bearerToken,
       organizationId,
       withOrgHeader: true,
-      body: { roleName: updateRoleName.trim() || undefined },
+      body: { roleName: updateRoleName.trim() },
     });
-    setUpdateBusy((p) => ({ ...p, [key]: false }));
+    setUpdateBusy((prev) => ({ ...prev, [key]: false }));
     if (!res.ok) {
       setMsg(`Update failed: ${apiErrorMessage(res)}`);
       return;
@@ -308,17 +296,16 @@ export function AppProjectMembersPage() {
     setUpdateMemberFilter("");
     setUpdateRoleName("");
     setUpdateRoleFilter("");
-    await loadMembers({ quiet: true });
+    await refresh();
   }
 
   async function removeMember(accountId: string) {
     if (!window.confirm("Remove this member?")) return;
-    const path = `/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(accountId)}`;
     const res = await apiFetch({
       useProxy,
       apiBaseUrl,
       method: "DELETE",
-      path,
+      path: `/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(accountId)}`,
       bearerToken,
       organizationId,
       withOrgHeader: true,
@@ -328,281 +315,206 @@ export function AppProjectMembersPage() {
       return;
     }
     setMsg("Member removed.");
-    await loadMembers({ quiet: true });
+    await refresh();
   }
 
+  const listGate = !signedIn ? (
+    <SessionGate requirement="bearer" />
+  ) : !orgReady ? (
+    <SessionGate requirement="org" />
+  ) : null;
+
   return (
-    <div className="space-y-6">
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-secondary">
-        <Link to="/app/projects" className="shrink-0 font-medium text-primary hover:underline">
-          Projects
-        </Link>
-        <span className="shrink-0 text-ink-subtle" aria-hidden>/</span>
-        <Link
-          to={`/app/projects/${encodeURIComponent(projectId)}`}
-          className="min-w-0 max-w-[min(14rem,42vw)] truncate font-medium text-primary hover:underline"
-          title={crumbProjectName ?? undefined}
-        >
-          {crumbProjectName ?? "Project"}
-        </Link>
-        <span className="shrink-0 text-ink-subtle" aria-hidden>/</span>
-        <span className="font-medium text-ink-secondary" aria-current="page">Members</span>
-      </nav>
+    <div className="wb-stack">
+      <GuidedBreadcrumb
+        items={[
+          { label: "Projects", to: "/app/projects" },
+          {
+            label: crumbProjectName ?? "Project",
+            to: `/app/projects/${encodeURIComponent(projectId)}`,
+            title: crumbProjectName ?? undefined,
+          },
+          { label: "Members", current: true },
+        ]}
+      />
 
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">Project members</h1>
-        <p className="mt-1 font-mono text-xs text-ink-muted">{projectId}</p>
-      </div>
+      <GuidedPageIntro
+        title="Project members"
+        description={<code className="text-xs">{projectId}</code>}
+      />
 
-      {msg ? (
-        <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">{msg}</div>
-      ) : null}
+      {msg ? <p className="text-sm text-ink-secondary">{msg}</p> : null}
 
-      <section className="wb-callout wb-callout-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Add member</h4>
-        <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => void addMember(e)}>
-          <div className="space-y-1" ref={addMemberDropdownRef}>
-            <label className="text-xs font-medium text-ink-secondary" htmlFor="add-acct">Account</label>
-            <input
-              id="add-acct"
-              className="w-full rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent font-mono"
-              value={addMemberFilter || addAccountId}
-              onChange={(e) => {
-                setAddMemberFilter(e.target.value);
-                setAddAccountId("");
-                setAddMemberDropdownOpen(true);
-              }}
-              onFocus={() => { setAddMemberFilter(""); setAddMemberDropdownOpen(true); }}
-              placeholder="Search org members…"
-              autoComplete="off"
-            />
-            {addMemberDropdownOpen && orgMembers.length > 0 ? (
-              <div className="relative">
-                <div className="absolute z-10 mt-1 w-full rounded-md border border-border-strong bg-white shadow-lg max-h-44 overflow-auto">
-                  {filteredAddMembers.map((m) => (
-                    <button
-                      key={m.accountId}
-                      type="button"
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-mint-50 text-ink-secondary"
-                      onClick={() => {
-                        setAddAccountId(m.accountId);
-                        setAddMemberFilter("");
-                        setAddMemberDropdownOpen(false);
-                      }}
-                    >
-                      <code className="font-mono text-xs text-ink">{m.accountId}</code>
-                      {m.status !== "active" ? (
-                        <span className="ml-2 text-xs text-ink-muted">({m.status})</span>
-                      ) : null}
-                    </button>
-                  ))}
-                  {filteredAddMembers.length === 0 ? (
-                    <p className="px-3 py-2 text-xs text-ink-muted">No matching members</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </div>
-          <div className="space-y-1" ref={addRoleDropdownRef}>
-            <label className="text-xs font-medium text-ink-secondary" htmlFor="add-role">Role</label>
-            <input
-              id="add-role"
-              className="w-full rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-              value={addRoleFilter || addRoleName}
-              onChange={(e) => {
-                setAddRoleFilter(e.target.value);
-                setAddRoleName("");
-                setAddRoleDropdownOpen(true);
-              }}
-              onFocus={() => { setAddRoleFilter(""); setAddRoleDropdownOpen(true); }}
-              placeholder="developer"
-              autoComplete="off"
-            />
-            {addRoleDropdownOpen && projectRoles.length > 0 ? (
-              <div className="relative">
-                <div className="absolute z-10 mt-1 w-full rounded-md border border-border-strong bg-white shadow-lg max-h-44 overflow-auto">
-                  {filteredAddRoles.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-mint-50 text-ink-secondary"
-                      onClick={() => {
-                        setAddRoleName(r.name);
-                        setAddRoleFilter("");
-                        setAddRoleDropdownOpen(false);
-                      }}
-                    >
-                      <span className="font-medium text-ink">{r.name}</span>
-                      {r.description ? <span className="ml-2 text-xs text-ink-muted">{r.description}</span> : null}
-                    </button>
-                  ))}
-                  {filteredAddRoles.length === 0 ? (
-                    <p className="px-3 py-2 text-xs text-ink-muted">No matching roles</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </div>
+      <GuidedSection
+        title="Members"
+        actions={
+          <RefreshButton loading={loading} disabled={!canLoad} onClick={() => void refresh()} />
+        }
+      >
+        <AsyncFeedback
+          canLoad={canLoad}
+          gate={listGate}
+          status={status}
+          error={error}
+          empty={
+            members.length === 0 ? (
+              <p className="text-sm text-ink-secondary">No members yet.</p>
+            ) : undefined
+          }
+        />
+
+        {members.length > 0 ? (
+          <DataTable>
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Role</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((member) => {
+                const orgMember = orgMemberByAccountId[member.accountId];
+                return (
+                  <tr key={member.accountId}>
+                    <td>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="max-w-[12rem] truncate font-mono text-xs text-ink-muted">
+                          {member.accountId}
+                        </code>
+                        {orgMember ? (
+                          <>
+                            <StatusBadge status={orgMember.status} />
+                            {orgMember.isOrganizationOwner ? (
+                              <span className="text-xs text-amber-800">Owner</span>
+                            ) : null}
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="max-w-[8rem] truncate text-xs text-ink-muted">
+                      {roleNameById[member.roleId] || member.roleId || "—"}
+                    </td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        disabled={updateBusy[member.accountId]}
+                        onClick={() => void removeMember(member.accountId)}
+                        className="text-xs font-medium text-red-700 hover:underline disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </DataTable>
+        ) : null}
+      </GuidedSection>
+
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>Add member</summary>
+        <form className="mt-4 grid max-w-xl gap-4 sm:grid-cols-2" onSubmit={(e) => void addMember(e)}>
+          <SearchSelectField
+            label="Account"
+            displayValue={addMemberFilter || addAccountId}
+            placeholder="Search org members…"
+            options={addMemberOptions}
+            open={addMemberDropdownOpen}
+            onOpenChange={setAddMemberDropdownOpen}
+            onDisplayChange={(value) => {
+              setAddMemberFilter(value);
+              setAddAccountId("");
+            }}
+            onFocus={() => setAddMemberFilter("")}
+            onSelect={(option) => {
+              setAddAccountId(option.id);
+              setAddMemberFilter("");
+            }}
+            inputClassName="font-mono text-sm"
+          />
+          <SearchSelectField
+            label="Role"
+            displayValue={addRoleFilter || addRoleName}
+            placeholder="developer"
+            options={addRoleOptions}
+            open={addRoleDropdownOpen}
+            onOpenChange={setAddRoleDropdownOpen}
+            onDisplayChange={(value) => {
+              setAddRoleFilter(value);
+              setAddRoleName("");
+            }}
+            onFocus={() => setAddRoleFilter("")}
+            onSelect={(option) => {
+              setAddRoleName(option.label);
+              setAddRoleFilter("");
+            }}
+          />
           <div className="sm:col-span-2">
             <button
               type="submit"
               disabled={addBusy || !addAccountId.trim()}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+              className="wb-button wb-button-primary disabled:opacity-50"
             >
               {addBusy ? "Adding…" : "Add member"}
             </button>
           </div>
         </form>
-      </section>
+      </details>
 
-      <section className="wb-callout wb-callout-pad">
-        <h4 className="text-sm font-semibold text-ink-secondary">Update member role</h4>
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>Update member role</summary>
         <form
-          className="mt-3 flex flex-wrap items-end gap-3"
+          className="mt-4 flex max-w-2xl flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end"
           onSubmit={(e) => void updateMember(e)}
         >
-          <div className="space-y-1" ref={updateMemberDropdownRef}>
-            <label className="text-xs font-medium text-ink-secondary" htmlFor="prj-upd-acct">Account</label>
-            <input
-              id="prj-upd-acct"
-              className="w-full rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent font-mono"
-              value={updateMemberFilter || updateAccountId}
-              onChange={(e) => {
-                setUpdateMemberFilter(e.target.value);
-                setUpdateAccountId("");
-                setUpdateMemberDropdownOpen(true);
-              }}
-              onFocus={() => { setUpdateMemberFilter(""); setUpdateMemberDropdownOpen(true); }}
-              placeholder="Search org members…"
-              autoComplete="off"
-            />
-            {updateMemberDropdownOpen && orgMembers.length > 0 ? (
-              <div className="relative">
-                <div className="absolute z-10 mt-1 w-full rounded-md border border-border-strong bg-white shadow-lg max-h-44 overflow-auto">
-                  {filteredUpdateMembers.map((m) => (
-                    <button
-                      key={m.accountId}
-                      type="button"
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-mint-50 text-ink-secondary"
-                      onClick={() => {
-                        setUpdateAccountId(m.accountId);
-                        setUpdateMemberFilter("");
-                        setUpdateMemberDropdownOpen(false);
-                      }}
-                    >
-                      <code className="font-mono text-xs text-ink">{m.accountId}</code>
-                      {m.status !== "active" ? (
-                        <span className="ml-2 text-xs text-ink-muted">({m.status})</span>
-                      ) : null}
-                    </button>
-                  ))}
-                  {filteredUpdateMembers.length === 0 ? (
-                    <p className="px-3 py-2 text-xs text-ink-muted">No matching members</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </div>
-          <div className="space-y-1" ref={updateRoleDropdownRef}>
-            <label className="text-xs font-medium text-ink-secondary" htmlFor="prj-upd-role">New role</label>
-            <input
-              id="prj-upd-role"
-              className="w-full rounded-md border border-border-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
-              value={updateRoleFilter || updateRoleName}
-              onChange={(e) => {
-                setUpdateRoleFilter(e.target.value);
-                setUpdateRoleName("");
-                setUpdateRoleDropdownOpen(true);
-              }}
-              onFocus={() => { setUpdateRoleFilter(""); setUpdateRoleDropdownOpen(true); }}
-              placeholder="viewer"
-              autoComplete="off"
-            />
-            {updateRoleDropdownOpen && projectRoles.length > 0 ? (
-              <div className="relative">
-                <div className="absolute z-10 mt-1 w-full rounded-md border border-border-strong bg-white shadow-lg max-h-44 overflow-auto">
-                  {filteredUpdateRoles.map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-mint-50 text-ink-secondary"
-                      onClick={() => {
-                        setUpdateRoleName(r.name);
-                        setUpdateRoleFilter("");
-                        setUpdateRoleDropdownOpen(false);
-                      }}
-                    >
-                      <span className="font-medium text-ink">{r.name}</span>
-                      {r.description ? <span className="ml-2 text-xs text-ink-muted">{r.description}</span> : null}
-                    </button>
-                  ))}
-                  {filteredUpdateRoles.length === 0 ? (
-                    <p className="px-3 py-2 text-xs text-ink-muted">No matching roles</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </div>
+          <SearchSelectField
+            label="Account"
+            displayValue={updateMemberFilter || updateAccountId}
+            placeholder="Search org members…"
+            options={updateMemberOptions}
+            open={updateMemberDropdownOpen}
+            onOpenChange={setUpdateMemberDropdownOpen}
+            onDisplayChange={(value) => {
+              setUpdateMemberFilter(value);
+              setUpdateAccountId("");
+            }}
+            onFocus={() => setUpdateMemberFilter("")}
+            onSelect={(option) => {
+              setUpdateAccountId(option.id);
+              setUpdateMemberFilter("");
+            }}
+            inputClassName="font-mono text-sm"
+            className="min-w-[12rem] flex-1"
+          />
+          <SearchSelectField
+            label="New role"
+            displayValue={updateRoleFilter || updateRoleName}
+            placeholder="viewer"
+            options={updateRoleOptions}
+            open={updateRoleDropdownOpen}
+            onOpenChange={setUpdateRoleDropdownOpen}
+            onDisplayChange={(value) => {
+              setUpdateRoleFilter(value);
+              setUpdateRoleName("");
+            }}
+            onFocus={() => setUpdateRoleFilter("")}
+            onSelect={(option) => {
+              setUpdateRoleName(option.label);
+              setUpdateRoleFilter("");
+            }}
+            className="min-w-[12rem] flex-1"
+          />
           <button
             type="submit"
             disabled={!updateAccountId.trim() || !updateRoleName.trim()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+            className="wb-button wb-button-primary shrink-0 disabled:opacity-50"
           >
             Update
           </button>
         </form>
-      </section>
-
-      {loading ? <p className="text-sm text-ink-secondary">Loading…</p> : null}
-      {error ? (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
-      ) : null}
-
-      {!loading && !error && members.length > 0 ? (
-        <section className="wb-card overflow-hidden">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-surface text-xs font-semibold uppercase text-ink-secondary">
-              <tr>
-                <th className="px-3 py-2">Account ID</th>
-                <th className="px-3 py-2">Role</th>
-                <th className="px-3 py-2">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-mint-200">
-              {members.map((m) => (
-                <tr key={m.accountId}>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <code className="font-mono text-xs text-ink-muted max-w-[12rem] truncate">{m.accountId}</code>
-                      {orgMemberByAccountId[m.accountId] ? (
-                        <>
-                          <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${statusBadge(orgMemberByAccountId[m.accountId].status)}`}>
-                            {orgMemberByAccountId[m.accountId].status}
-                          </span>
-                          {orgMemberByAccountId[m.accountId].isOrganizationOwner ? (
-                            <span className="text-xs font-medium text-amber-700">Owner</span>
-                          ) : null}
-                        </>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td className="max-w-[8rem] truncate px-3 py-2 text-xs text-ink-muted">{roleNameById[m.roleId] || m.roleId || "—"}</td>
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      disabled={updateBusy[m.accountId]}
-                      onClick={() => void removeMember(m.accountId)}
-                      className="rounded border border-red-200 bg-white px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-                    >
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ) : null}
+      </details>
     </div>
   );
 }

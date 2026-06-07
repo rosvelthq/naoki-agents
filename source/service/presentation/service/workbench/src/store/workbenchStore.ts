@@ -32,6 +32,10 @@ type WorkbenchState = {
   lastError: string | null;
   sending: boolean;
   orgNameById: Record<string, string>;
+  /** Transient UI — not persisted. Opens the workspace auth dialog from guided pages. */
+  authDialogOpen: boolean;
+  openAuthDialog: () => void;
+  closeAuthDialog: () => void;
   setUseProxy: (useProxy: boolean) => void;
   setApiBaseUrl: (apiBaseUrl: string) => void;
   setBearerToken: (bearerToken: string) => void;
@@ -113,7 +117,10 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       lastError: null,
       sending: false,
       orgNameById: {},
+      authDialogOpen: false,
 
+      openAuthDialog: () => set({ authDialogOpen: true }),
+      closeAuthDialog: () => set({ authDialogOpen: false }),
       setUseProxy: (useProxy) => set({ useProxy }),
       setApiBaseUrl: (apiBaseUrl) => set({ apiBaseUrl }),
       setBearerToken: (bearerToken) => set({ bearerToken }),

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
 type InstallationDTO = {
@@ -271,133 +274,144 @@ export function GitHubOAuthPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold tracking-tight text-ink">GitHub OAuth (user)</h2>
-        <p className="mt-1 max-w-2xl text-sm text-ink-muted">
-          Plan-07 flow: connect your GitHub identity, list the installations GitHub itself says you can see,
-          pick repositories under one of them, and link them to a Naoki project in the current tenant.
+    <div className="wb-stack">
+      <GuidedPageIntro
+        title="GitHub OAuth (user)"
+        description="Connect your GitHub identity, browse installations and repositories, then link repos to a Naoki project."
+        actions={
+          <button
+            type="button"
+            className="wb-button wb-button-primary disabled:opacity-50"
+            disabled={!envReady || busy === "connect"}
+            onClick={() => void connect()}
+          >
+            {busy === "connect" ? "Redirecting…" : "Connect GitHub"}
+          </button>
+        }
+      />
+
+      {!envReady ? (
+        <p className="text-sm text-amber-900">
+          Set bearer token and organization id in Settings first.
         </p>
-      </div>
+      ) : null}
+      {error ? <p className="text-sm text-red-800">{error}</p> : null}
+      {info ? <p className="text-sm text-ink-secondary">{info}</p> : null}
 
-      {!envReady && (
-        <div className="rounded-xl border border-amber-200/80 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 shadow-sm">
-          Set bearer token + X-Organization-Id in <span className="font-medium">Settings</span> first.
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</div>
-      )}
-      {info && (
-        <div className="rounded-xl border border-mint-200 bg-mint-50 px-4 py-3 text-sm text-ink">{info}</div>
-      )}
-
-      {/* ── Step 1: Connect ───────────────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad space-y-3">
-        <h3 className="text-sm font-semibold text-ink">1 — Connect GitHub</h3>
-        <p className="text-xs text-ink-muted">
-          Redirects through GitHub OAuth. On success you return here with <code>?status=ok</code>.
-        </p>
-        <button
-          type="button"
-          className="wb-button"
-          disabled={!envReady || busy === "connect"}
-          onClick={connect}
-        >
-          {busy === "connect" ? "Redirecting…" : "Connect GitHub"}
-        </button>
-      </section>
-
-      {/* ── Step 2: Installations ─────────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad space-y-3">
-        <h3 className="text-sm font-semibold text-ink">2 — My installations</h3>
-        <button
-          type="button"
-          className="wb-button"
-          disabled={!envReady || busy === "installations"}
-          onClick={loadInstallations}
-        >
-          {busy === "installations" ? "Loading…" : installations.length > 0 ? "Refresh installations" : "List installations"}
-        </button>
-        {installations.length > 0 && (
+      <GuidedSection
+        title="My installations"
+        description="Installations GitHub reports for your connected account."
+        divided
+        actions={
+          <RefreshButton
+            loading={busy === "installations"}
+            disabled={!envReady}
+            label={installations.length > 0 ? "Refresh" : "List installations"}
+            onClick={() => void loadInstallations()}
+          />
+        }
+      >
+        {installations.length > 0 ? (
           <ul className="divide-y divide-border/50 text-sm">
             {installations.map((inst) => (
               <li
                 key={inst.external_id}
-                className={`flex items-center justify-between py-2 ${selectedInstallation === inst.external_id ? "font-medium" : ""}`}
+                className={`flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 ${selectedInstallation === inst.external_id ? "font-medium" : ""}`}
               >
-                <span className="flex items-center gap-2">
+                <span className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{inst.account_login}</span>
                   <span className="text-ink-muted">({inst.account_type})</span>
-                  <code className="rounded bg-mint-100 px-1 text-xs">{inst.external_id}</code>
-                  {selectedInstallation === inst.external_id && (
-                    <span className="rounded bg-mint-200 px-1.5 py-0.5 text-xs text-mint-900">selected</span>
-                  )}
+                  <code className="text-xs text-ink-muted">{inst.external_id}</code>
+                  {selectedInstallation === inst.external_id ? (
+                    <span className="text-xs text-mint-900">selected</span>
+                  ) : null}
                 </span>
                 <button
                   type="button"
-                  className="wb-button"
+                  className="wb-button shrink-0"
                   disabled={busy === "repos" && selectedInstallation === inst.external_id}
-                  onClick={() => loadRepos(inst.external_id)}
+                  onClick={() => void loadRepos(inst.external_id)}
                 >
                   {busy === "repos" && selectedInstallation === inst.external_id ? "Loading…" : "See repos"}
                 </button>
               </li>
             ))}
           </ul>
-        )}
-      </section>
-
-      {/* ── Step 3: Repos ─────────────────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad space-y-3">
-        <h3 className="text-sm font-semibold text-ink">3 — Linkable repositories</h3>
-        {selectedInstallation ? (
-          <p className="text-xs text-ink-muted">
-            Showing repos under{" "}
-            <span className="font-medium text-ink">{selectedInstallationLogin}</span>{" "}
-            <code className="rounded bg-mint-100 px-1 text-xs">{selectedInstallation}</code>.
-          </p>
         ) : (
-          <p className="text-xs text-ink-muted">Select an installation above first.</p>
+          <p className="text-sm text-ink-muted">No installations loaded yet.</p>
         )}
-        {repos.length > 0 && (
+      </GuidedSection>
+
+      <GuidedSection
+        title="Linkable repositories"
+        description={
+          selectedInstallation ? (
+            <>
+              Repos under <span className="font-medium text-ink">{selectedInstallationLogin}</span>{" "}
+              <code className="text-xs">{selectedInstallation}</code>
+            </>
+          ) : (
+            "Select an installation above first."
+          )
+        }
+        divided
+      >
+        {repos.length > 0 ? (
           <ul className="divide-y divide-border/50 text-sm">
-            {repos.map((r) => {
-              const alreadyLinked = links.some((l) => l.repo_id === r.repo_id);
+            {repos.map((repo) => {
+              const alreadyLinked = links.some((link) => link.repo_id === repo.repo_id);
               return (
-                <li key={r.repo_id} className="flex items-center justify-between py-2">
-                  <span className="flex items-center gap-2">
-                    <span className="font-medium">{r.full_name}</span>
-                    <code className="rounded bg-mint-100 px-1 text-xs">{r.repo_id}</code>
-                    {r.private && <span className="text-xs text-ink-muted">private</span>}
-                    {r.admin && <span className="text-xs text-mint-900">admin</span>}
-                    {alreadyLinked && (
-                      <span className="rounded bg-mint-200 px-1.5 py-0.5 text-xs text-mint-900">linked</span>
-                    )}
+                <li key={repo.repo_id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{repo.full_name}</span>
+                    <code className="text-xs text-ink-muted">{repo.repo_id}</code>
+                    {repo.private ? <span className="text-xs text-ink-muted">private</span> : null}
+                    {repo.admin ? <span className="text-xs text-mint-900">admin</span> : null}
+                    {alreadyLinked ? <span className="text-xs text-mint-900">linked</span> : null}
                   </span>
                   <button
                     type="button"
-                    className="wb-button"
-                    disabled={!projectId || busy === `link:${r.repo_id}` || alreadyLinked}
-                    title={!projectId ? "Pick a project in step 4 first" : alreadyLinked ? "Already linked" : undefined}
-                    onClick={() => linkRepo(r)}
+                    className="wb-button shrink-0 disabled:opacity-50"
+                    disabled={!projectId || busy === `link:${repo.repo_id}` || alreadyLinked}
+                    title={!projectId ? "Pick a project below first" : alreadyLinked ? "Already linked" : undefined}
+                    onClick={() => void linkRepo(repo)}
                   >
-                    {busy === `link:${r.repo_id}` ? "Linking…" : alreadyLinked ? "Linked" : "Link to project"}
+                    {busy === `link:${repo.repo_id}` ? "Linking…" : alreadyLinked ? "Linked" : "Link to project"}
                   </button>
                 </li>
               );
             })}
           </ul>
+        ) : (
+          <p className="text-sm text-ink-muted">No repositories loaded yet.</p>
         )}
-      </section>
+      </GuidedSection>
 
-      {/* ── Step 4: Project repo-links ────────────────────────────────────── */}
-      <section className="wb-card wb-card-pad space-y-3">
-        <h3 className="text-sm font-semibold text-ink">4 — Project repo-links</h3>
-
-        <div className="flex gap-2 items-end flex-wrap">
-          <label className="flex-1 min-w-56">
+      <GuidedSection
+        title="Project repo-links"
+        description="Pick a project to link repositories and view existing links."
+        divided
+        actions={
+          <>
+            {projects.length === 0 ? (
+              <RefreshButton
+                loading={busy === "projects"}
+                disabled={!envReady}
+                label="Load projects"
+                onClick={() => void loadProjects()}
+              />
+            ) : null}
+            <RefreshButton
+              loading={busy === "links"}
+              disabled={!envReady || !projectId}
+              label="Refresh links"
+              onClick={() => void loadLinks()}
+            />
+          </>
+        }
+      >
+        <div className="flex max-w-xl flex-wrap items-end gap-2">
+          <label className="min-w-56 flex-1 space-y-1">
             <span className="text-xs text-ink-muted">Project</span>
             {projects.length > 0 ? (
               <select
@@ -406,9 +420,9 @@ export function GitHubOAuthPage() {
                 onChange={(e) => handleProjectChange(e.target.value)}
               >
                 <option value="">— pick a project —</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
                   </option>
                 ))}
               </select>
@@ -421,46 +435,31 @@ export function GitHubOAuthPage() {
               />
             )}
           </label>
-
-          {projects.length === 0 && (
-            <button
-              type="button"
-              className="wb-button"
-              disabled={!envReady || busy === "projects"}
-              onClick={loadProjects}
-            >
-              {busy === "projects" ? "Loading…" : "Load projects"}
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="wb-button"
-            disabled={!envReady || !projectId || busy === "links"}
-            onClick={() => loadLinks()}
-          >
-            {busy === "links" ? "Loading…" : "Refresh links"}
-          </button>
         </div>
 
-        {links.length > 0 && (
+        {links.length > 0 ? (
           <ul className="divide-y divide-border/50 text-sm">
-            {links.map((l) => (
-              <li key={l.id} className="flex items-center justify-between py-2">
-                <span className="flex items-center gap-2">
-                  <span className="font-medium">{l.repo_full_name}</span>
-                  <code className="rounded bg-mint-100 px-1 text-xs">{l.repo_id}</code>
+            {links.map((link) => (
+              <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{link.repo_full_name}</span>
+                  <code className="text-xs text-ink-muted">{link.repo_id}</code>
                 </span>
-                <span className="text-xs text-ink-muted">{l.created_at}</span>
+                <span className="text-xs text-ink-muted">{link.created_at}</span>
               </li>
             ))}
           </ul>
-        )}
+        ) : projectId && busy !== "links" ? (
+          <p className="text-sm text-ink-muted">No linked repositories for this project yet.</p>
+        ) : null}
+      </GuidedSection>
 
-        {projectId && links.length === 0 && busy !== "links" && (
-          <p className="text-xs text-ink-muted">No linked repositories for this project yet.</p>
-        )}
-      </section>
+      <details className="wb-details text-sm text-ink-secondary">
+        <summary>OAuth flow notes</summary>
+        <p className="mt-3 text-sm text-ink-muted">
+          Redirects through GitHub OAuth. On success you return here with <code>?status=ok</code>.
+        </p>
+      </details>
     </div>
   );
 }

@@ -7,6 +7,8 @@
 #
 # Pair with NAOKI_OCI_REGISTRY / .env.example in presentation/service.
 
+name: naoki-agents
+
 services:
   # SMTP proxy — forwards host → Mailpit (Supabase) so invite emails work.
   # Mailpit's SMTP port (1025) isn't exposed to the host by Supabase CLI,

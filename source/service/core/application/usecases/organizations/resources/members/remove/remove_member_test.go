@@ -1,0 +1,59 @@
+package remove_test
+
+import (
+	"context"
+	"testing"
+
+	"naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/organization"
+)
+
+func TestExecute_RemovesMember(t *testing.T) {
+	var removedOrg, removedAcct string
+	orgs := &testutil.MockOrganizationRepository{
+		GetMemberFn: func(_ context.Context, orgID, accountID string) (*organization.Member, error) {
+			return &organization.Member{OrganizationID: orgID, AccountID: accountID}, nil
+		},
+		RemoveMemberFn: func(_ context.Context, orgID, accountID string) error {
+			removedOrg, removedAcct = orgID, accountID
+			return nil
+		},
+	}
+	prjMembers := &testutil.MockProjectMemberRepository{
+		RemoveByOrganizationFn: func(_ context.Context, orgID, accountID string) error {
+			if orgID != "org-1" || accountID != "a-1" {
+				t.Fatalf("org=%q acct=%q", orgID, accountID)
+			}
+			return nil
+		},
+	}
+	tx := &testutil.MockTx{CommitFn: func() error { return nil }, RollbackFn: func() error { return nil }}
+	txMgr := &testutil.MockTxManager{
+		BeginFn: func(ctx context.Context) (context.Context, *testutil.MockTx, error) {
+			return ctx, tx, nil
+		},
+	}
+	uc := remove.NewUseCase(orgs, prjMembers, txMgr)
+	_, err := uc.Execute(context.Background(), remove.Command{OrganizationID: "org-1", AccountID: "a-1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if removedOrg != "org-1" || removedAcct != "a-1" {
+		t.Fatalf("removed %q / %q", removedOrg, removedAcct)
+	}
+}
+
+func TestExecute_CannotRemoveLastOwner(t *testing.T) {
+	orgs := &testutil.MockOrganizationRepository{
+		GetMemberFn: func(_ context.Context, _, _ string) (*organization.Member, error) {
+			return &organization.Member{IsOrganizationOwner: true}, nil
+		},
+		CountOwnersFn: func(_ context.Context, _ string) (int, error) { return 1, nil },
+	}
+	uc := remove.NewUseCase(orgs, &testutil.MockProjectMemberRepository{}, &testutil.MockTxManager{})
+	_, err := uc.Execute(context.Background(), remove.Command{OrganizationID: "org-1", AccountID: "a-1"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}

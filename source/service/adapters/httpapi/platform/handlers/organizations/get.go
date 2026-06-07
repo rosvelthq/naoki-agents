@@ -5,7 +5,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	getorganization "naokiagents/service/core/application/usecases/organizations/get"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
 )
 
 func (h *Handler) GetOrganization(w http.ResponseWriter, r *http.Request) {
@@ -13,7 +14,7 @@ func (h *Handler) GetOrganization(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.getOrg.Execute(r.Context(), getorganization.Command{OrganizationID: orgID})
 	if err != nil {
-		httputil.WriteError(w, http.StatusNotFound, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "get organization")
 		return
 	}
 

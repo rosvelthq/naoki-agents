@@ -5,7 +5,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
 )
 
 func (h *Handler) DeleteOrganization(w http.ResponseWriter, r *http.Request) {
@@ -13,7 +14,7 @@ func (h *Handler) DeleteOrganization(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.deleteOrg.Execute(r.Context(), deleteorganization.Command{OrganizationID: orgID})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "delete organization")
 		return
 	}
 

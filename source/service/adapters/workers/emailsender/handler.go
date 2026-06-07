@@ -4,15 +4,15 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
-	sendinvite "naokiagents/service/core/application/usecases/organizations/members/sendinvite"
+	sendemail "naokiagents/service/core/application/usecases/orchestrator/capabilities/email/send"
 	"naokiagents/service/core/domain/job"
 )
 
 type Handler struct {
-	send *sendinvite.UseCase
+	send *sendemail.UseCase
 }
 
-func New(send *sendinvite.UseCase) *Handler {
+func New(send *sendemail.UseCase) *Handler {
 	return &Handler{send: send}
 }
 
@@ -31,7 +31,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		}, nil
 	}
 
-	resp, _ := h.send.Execute(ctx, sendinvite.Command{
+	resp, _ := h.send.Execute(ctx, sendemail.Command{
 		To:      p.To,
 		From:    p.From,
 		Subject: p.Subject,

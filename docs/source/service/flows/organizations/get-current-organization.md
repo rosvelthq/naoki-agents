@@ -59,5 +59,5 @@ Read-only; no DB writes.
 
 - Route: `routes.go` (`orgProtected`, `requirePerm`)
 - Handler: `handlers/organizations/get.go`
-- Use case: `core/application/usecases/organizations/get/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/organizations/get/get_organization_execute.go`
 - Middleware: `internal/middleware/organization.go`, `permission.go`

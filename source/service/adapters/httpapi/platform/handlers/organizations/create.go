@@ -5,7 +5,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	createorganization "naokiagents/service/core/application/usecases/organizations/create"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 )
 
 func (h *Handler) CreateOrganization(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +24,7 @@ func (h *Handler) CreateOrganization(w http.ResponseWriter, r *http.Request) {
 		Namespace: req.Namespace,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "create organization")
 		return
 	}
 

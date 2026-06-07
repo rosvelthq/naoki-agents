@@ -39,7 +39,7 @@ import (
 	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/codereview/publish"
-	sendinvite "naokiagents/service/core/application/usecases/organizations/members/sendinvite"
+	sendemail "naokiagents/service/core/application/usecases/orchestrator/capabilities/email/send"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
@@ -76,8 +76,8 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger)
 
 	if s.emailSender != nil {
-		sendInviteUC := sendinvite.NewUseCase(s.emailSender)
-		pool.Register(emailsender.New(sendInviteUC), 1)
+		sendEmailUC := sendemail.NewUseCase(s.emailSender)
+		pool.Register(emailsender.New(sendEmailUC), 1)
 	}
 
 	// ── LLM registry (all providers with API keys; model id per job) ──

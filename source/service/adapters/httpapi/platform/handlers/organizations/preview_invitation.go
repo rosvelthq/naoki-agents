@@ -6,7 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
 )
 
 func (h *Handler) PreviewInvitation(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +24,7 @@ func (h *Handler) PreviewInvitation(w http.ResponseWriter, r *http.Request) {
 		AccountEmail: acct.Email,
 	})
 	if err != nil {
-		writeInviteUseCaseError(w, err, "preview invitation")
+		usecasehttperr.WriteUseCaseError(w, err, "preview invitation")
 		return
 	}
 

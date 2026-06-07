@@ -1,20 +1,19 @@
 package auth
 
 import (
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
-	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
+	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
+	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	"naokiagents/service/core/ports/output"
 )
 
 // Handler exposes HTTP handlers for authentication endpoints.
 type Handler struct {
 	auth              output.AuthProvider
-	orgs              output.OrganizationRepository
-	register          *registeraccount.UseCase
-	login             *loginaccount.UseCase
+	signup            *signup.UseCase
+	signin            *signin.UseCase
 	listOrganizations *listorganizations.UseCase
 	sendOTP           *sendotp.UseCase
 	verifyOTP         *verifyotp.UseCase
@@ -23,18 +22,16 @@ type Handler struct {
 // NewHandler creates an auth handler backed by the given provider.
 func NewHandler(
 	auth output.AuthProvider,
-	orgs output.OrganizationRepository,
-	register *registeraccount.UseCase,
-	login *loginaccount.UseCase,
+	signup *signup.UseCase,
+	signin *signin.UseCase,
 	listOrganizations *listorganizations.UseCase,
 	sendOTP *sendotp.UseCase,
 	verifyOTP *verifyotp.UseCase,
 ) *Handler {
 	return &Handler{
 		auth:              auth,
-		orgs:              orgs,
-		register:          register,
-		login:             login,
+		signup:            signup,
+		signin:            signin,
 		listOrganizations: listOrganizations,
 		sendOTP:           sendOTP,
 		verifyOTP:         verifyOTP,

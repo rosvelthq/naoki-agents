@@ -6,12 +6,13 @@ import (
 	"strings"
 	"time"
 
+	invitecommand "naokiagents/service/core/application/errors/invitecommand"
 	"naokiagents/service/core/domain/invite"
 )
 
 func (s *service) LoadPendingForAccount(ctx context.Context, token, accountEmail string) (*invite.InviteToken, error) {
 	if token == "" {
-		return nil, fmt.Errorf("%w", invite.ErrTokenRequired)
+		return nil, fmt.Errorf("%w", invitecommand.ErrTokenRequired)
 	}
 
 	it, err := s.tokens.GetByToken(ctx, token)

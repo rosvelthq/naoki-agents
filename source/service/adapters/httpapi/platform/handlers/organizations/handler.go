@@ -1,18 +1,18 @@
 package organizations
 
 import (
-	createorganization "naokiagents/service/core/application/usecases/organizations/create"
-	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
-	getorganization "naokiagents/service/core/application/usecases/organizations/get"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
-	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
-	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
-	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
-	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
-	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
-	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
-	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
-	updateorganization "naokiagents/service/core/application/usecases/organizations/update"
+	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 )
 
 type Handler struct {
@@ -20,14 +20,14 @@ type Handler struct {
 	getOrg       *getorganization.UseCase
 	updateOrg    *updateorganization.UseCase
 	deleteOrg    *deleteorganization.UseCase
-	listMembers  *listorgmembers.UseCase
+	listMembers  *listorganizationmembers.UseCase
 	listInvites   *listinvites.UseCase
-	inviteMember  *inviteorgmember.UseCase
+	createInvite  *createinvite.UseCase
 	previewInvite *previewinvite.UseCase
 	cancelInvite  *cancelinvite.UseCase
 	acceptInvite *acceptinvite.UseCase
-	updateMember *updateorgmember.UseCase
-	removeMember *removeorgmember.UseCase
+	updateMember *updateorganizationmember.UseCase
+	removeMember *removeorganizationmember.UseCase
 }
 
 func NewHandler(
@@ -35,14 +35,14 @@ func NewHandler(
 	getOrg *getorganization.UseCase,
 	updateOrg *updateorganization.UseCase,
 	deleteOrg *deleteorganization.UseCase,
-	listMembers *listorgmembers.UseCase,
+	listMembers *listorganizationmembers.UseCase,
 	listInvites *listinvites.UseCase,
-	inviteMember *inviteorgmember.UseCase,
+	createInvite *createinvite.UseCase,
 	previewInvite *previewinvite.UseCase,
 	cancelInvite *cancelinvite.UseCase,
 	acceptInvite *acceptinvite.UseCase,
-	updateMember *updateorgmember.UseCase,
-	removeMember *removeorgmember.UseCase,
+	updateMember *updateorganizationmember.UseCase,
+	removeMember *removeorganizationmember.UseCase,
 ) *Handler {
 	return &Handler{
 		createOrg:    createOrg,
@@ -51,7 +51,7 @@ func NewHandler(
 		deleteOrg:    deleteOrg,
 		listMembers:  listMembers,
 		listInvites:  listInvites,
-		inviteMember: inviteMember,
+		createInvite: createInvite,
 		previewInvite: previewInvite,
 		cancelInvite: cancelInvite,
 		acceptInvite: acceptInvite,

@@ -5,7 +5,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 )
 
 func (h *Handler) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
@@ -17,7 +18,7 @@ func (h *Handler) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.listOrganizations.Execute(r.Context(), listorganizations.Command{AccountID: acct.ID})
 	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "list my organizations")
 		return
 	}
 

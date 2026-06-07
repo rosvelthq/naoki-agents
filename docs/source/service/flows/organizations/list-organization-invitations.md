@@ -17,12 +17,12 @@ Lists pending (unused, unexpired) email invitations for the organization in `X-O
 
 1. Org ID from context.
 2. `listInvites.Execute` with `listinvites.Command{OrganizationID}`.
-3. `invite.ErrOrganizationIDRequired` → `400`; other errors → `500`.
+3. `orgcommand.ErrOrganizationIDRequired` → `400`; other errors → `500`.
 4. Map each `invite.InviteToken` → `InvitationDTO`; `200` + `{ "invitations": [...] }`.
 
 ## Use case (`listinvites.UseCase.Execute`)
 
-1. Empty `OrganizationID` → `invite.ErrOrganizationIDRequired`.
+1. Empty `OrganizationID` → `orgcommand.ErrOrganizationIDRequired`.
 2. `tokens.ListPendingByOrganization(ctx, organizationID)` → slice of pending invite tokens.
 
 ## Adapters
@@ -47,4 +47,4 @@ Read-only. No N+1 — one SQL query returns all pending rows for the org.
 ## Code index
 
 - Handler: `handlers/organizations/list_invitations.go`
-- Use case: `…/members/listinvites/listinvites_usecase.go`, `listinvites_execute.go`
+- Use case: `source/service/core/application/usecases/organizations/resources/invites/list/` (`list_invites_usecase.go`, `list_invites_execute.go`)

@@ -1,9 +1,9 @@
 package auth
 
 import (
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
-	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
+	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
 	domainauth "naokiagents/service/core/domain/auth"
 )
 
@@ -68,7 +68,7 @@ func toSessionResponse(s *domainauth.Session) SessionResponse {
 	}
 }
 
-func toRegisterResponse(r *registeraccount.Response) SessionResponse {
+func toSignupResponse(r *signup.Response) SessionResponse {
 	return SessionResponse{
 		AccessToken:  r.AccessToken,
 		RefreshToken: r.RefreshToken,
@@ -90,7 +90,7 @@ func toVerifyOTPResponse(r *verifyotp.Response) SessionResponse {
 	}
 }
 
-func toLoginResponse(r *loginaccount.Response) SessionResponse {
+func toSigninResponse(r *signin.Response) SessionResponse {
 	return SessionResponse{
 		AccessToken:  r.AccessToken,
 		RefreshToken: r.RefreshToken,

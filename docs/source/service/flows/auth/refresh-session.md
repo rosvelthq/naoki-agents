@@ -1,6 +1,6 @@
 # POST /v1/auth/refresh
 
-Exchanges a Supabase refresh token for a new access/refresh pair. Does **not** run the register/login finalize helper — no account or organization provisioning on this path.
+Exchanges a Supabase refresh token for a new access/refresh pair. Does **not** run `authprovision.FinalizeSession` — no account or organization provisioning on this path.
 
 ## Wire
 

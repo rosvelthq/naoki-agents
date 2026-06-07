@@ -6,7 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
 )
 
 func (h *Handler) ListInvitations(w http.ResponseWriter, r *http.Request) {
@@ -14,7 +15,7 @@ func (h *Handler) ListInvitations(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.listInvites.Execute(r.Context(), listinvites.Command{OrganizationID: orgID})
 	if err != nil {
-		writeInviteUseCaseError(w, err, "list invitations")
+		usecasehttperr.WriteUseCaseError(w, err, "list invitations")
 		return
 	}
 

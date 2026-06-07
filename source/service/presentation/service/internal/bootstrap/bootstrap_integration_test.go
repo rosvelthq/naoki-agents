@@ -35,7 +35,7 @@ func TestIntegration_Bootstrap_RealEnv(t *testing.T) {
 	if deps.Infra.PermissionEnforcer == nil {
 		t.Fatal("expected permission enforcer")
 	}
-	if deps.UseCases.RegisterAccount == nil {
+	if deps.UseCases.Signup == nil {
 		t.Fatal("expected register use case")
 	}
 	if deps.Infra.WorkerPool == nil {

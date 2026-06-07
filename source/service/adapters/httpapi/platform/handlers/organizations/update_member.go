@@ -5,7 +5,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
 )
 
 func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
@@ -18,14 +19,14 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.updateMember.Execute(r.Context(), updateorgmember.Command{
+	resp, err := h.updateMember.Execute(r.Context(), updateorganizationmember.Command{
 		OrganizationID:      orgID,
 		AccountID:           accountID,
 		RoleID:              req.RoleID,
 		IsOrganizationOwner: req.IsOrganizationOwner,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "update member")
 		return
 	}
 

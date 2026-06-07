@@ -13,7 +13,7 @@ mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
 `main.go` constructs `authH` via `platform.NewAuthHandler(deps.AuthProvider, deps.Organizations, deps.Register, ...)`. In `bootstrap.go`:
 
 - `auth` → `supabase.New` (`SUPABASE_URL`, publishable key)
-- `register` → `registeraccount.NewUseCase(auth, txMgr, accounts, organizations)`
+- `signup` → `signup.NewUseCase(auth, authprovision)` in bootstrap wire
 - Repos: `accountrepository/postgresql`, `organizationrepository/postgresql`
 
 ## Request
@@ -29,22 +29,22 @@ JSON body (`SignupRequest` in `handlers/auth/dto.go`):
 
 ## Handler (`Signup`)
 
-`handlers/auth/signup.go`, dependencies: `register *registeraccount.UseCase`.
+`handlers/auth/signup.go`, dependency: `signup *signup.UseCase`.
 
 1. Decode body → `400` on failure.
 2. Validate email/password present → `400`.
-3. `h.register.Execute(ctx, registeraccount.Command{Email, Password})`.
+3. `h.signup.Execute(ctx, signup.Command{Email, Password})`.
 4. On error → `400` with message text.
 5. On success → `201` + `toRegisterResponse` (`SessionResponse`: tokens + `user.id` only; email omitted in signup mapping).
 
-## Use case — `identity/register`
+## Use case — `identity/capabilities/authentication/signup`
 
-`usecases/identity/register/use_case.go`:
+`usecases/identity/capabilities/authentication/signup/signup_execute.go`:
 
 1. `auth.Signup(ctx, Credentials{Email, Password})` — Supabase `POST /auth/v1/signup`.
-2. `finalize.Finalize(ctx, session)` (shared helper).
+2. `authprovision.FinalizeSession(ctx, session)` via injected `authprovision.Service`.
 
-### Finalize (`identity/finalize/finalize.go`)
+### First-login provisioning (`services/authprovision`)
 
 1. `accounts.Exists(ctx, session.User.ID)`.
 2. If missing: `provisionAccount` in one transaction:
@@ -85,7 +85,7 @@ JSON body (`SignupRequest` in `handlers/auth/dto.go`):
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler / DTO | `source/service/adapters/httpapi/platform/handlers/auth/signup.go`, `dto.go` |
-| Register UC | `source/service/core/application/usecases/identity/register/` |
-| Finalize | `source/service/core/application/usecases/identity/finalize/finalize.go` |
+| Signup UC | `source/service/core/application/usecases/identity/capabilities/authentication/signup/` |
+| Auth provision | `source/service/core/application/services/authprovision/` |
 | Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (~706, ~652) |
 | Supabase adapter | `source/service/adapters/authprovider/supabase/auth.go` |

@@ -5,15 +5,16 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
 )
 
 func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
 
-	resp, err := h.listMembers.Execute(r.Context(), listorgmembers.Command{OrganizationID: orgID})
+	resp, err := h.listMembers.Execute(r.Context(), listorganizationmembers.Command{OrganizationID: orgID})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "list members")
 		return
 	}
 

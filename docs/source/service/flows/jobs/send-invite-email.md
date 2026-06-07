@@ -10,11 +10,11 @@ Delivers a single transactional email for an organization invite. Payload carrie
 
 | Trigger | Use case |
 |---------|----------|
-| `POST /v1/organizations/{orgId}/members/invite` | `organizations/members/invite.UseCase.Execute` |
+| `POST /v1/organizations/{orgId}/members/invite` | `organizations/resources/invites/create.UseCase.Execute` |
 
 Flow runs **after** invite token is committed to DB. Email is best-effort: inviter can share `InviteURL` manually if the job fails.
 
-Enqueue details (`invite/use_case.go`):
+Enqueue details (`invite/create_invite_execute.go`):
 
 - `job.MarshalEmailPayload` — `to`, `from`, `subject`, `html`, `text`
 - Idempotency: `email:invite:{token}`
@@ -27,21 +27,21 @@ HTTP doc: [invite-organization-member.md](../organizations/invite-organization-m
 Adapter: `adapters/workers/emailsender.Handler` (thin driving adapter).
 
 1. `job.UnmarshalEmailPayload` — failure → `Complete(UNWORKABLE, "bad payload: …")`
-2. `organizations/members/sendinvite.UseCase.Execute` — maps payload → `EmailSender.Send`
+2. `orchestrator/capabilities/email/send.UseCase.Execute` — maps payload → `EmailSender.Send`
 3. Use case outcome → `Complete(SUCCEEDED | FAILED | UNWORKABLE, note)`
 
 No `IsHandleable`, no crash-class `Fail` path (SMTP errors are tool-class Failed, not queue retry).
 
 ## Handle
 
-Single step: decode payload in handler → `sendinvite.Execute` → `output.EmailMessage` → `adapters/emailsender/smtp` (or configured sender port).
+Single step: decode payload in handler → `sendemail.Execute` → `output.EmailMessage` → `adapters/emailsender/smtp` (or configured sender port).
 
 ## Bootstrap registration
 
 `wire/workers.go`:
 
 - SMTP from env → `emailSender` adapter
-- If non-nil: `sendinvite.NewUseCase(emailSender)` + `pool.Register(emailsender.New(uc), 1)`
+- If non-nil: `sendemail.NewUseCase(emailSender)` + `pool.Register(emailsender.New(uc), 1)`
 - `inviteorgmember.NewUseCase(..., jobQueue, txMgr, callbackURL)` receives same queue
 
 Independent of `NAOKI_JOBS_ENABLED` and container runtime.
@@ -60,9 +60,9 @@ No domain tables updated by the worker itself.
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/emailsender/handler.go` |
-| Use case | `source/service/core/application/usecases/organizations/members/sendinvite/` |
+| Use case | `source/service/core/application/usecases/orchestrator/capabilities/email/send/` |
 | Payload | `source/service/core/domain/job/email_payload.go` |
-| Invite enqueue | `source/service/core/application/usecases/organizations/members/invite/use_case.go` |
+| Invite enqueue | `source/service/core/application/usecases/organizations/resources/invites/create/create_invite_execute.go` |
 | SMTP adapter | `source/service/adapters/emailsender/smtp/` |
 | Bootstrap | `wire/workers.go` |
 | Pool | `source/service/adapters/workers/pool.go` |

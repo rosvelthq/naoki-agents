@@ -3,8 +3,9 @@ package auth
 import (
 	"net/http"
 
+	"naokiagents/service/adapters/httpapi/platform/internal/authhttperr"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 )
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
@@ -19,14 +20,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.login.Execute(r.Context(), loginaccount.Command{
+	resp, err := h.signin.Execute(r.Context(), signin.Command{
 		Email:    req.Email,
 		Password: req.Password,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusUnauthorized, err.Error())
+		authhttperr.WriteSigninError(w, err, "login")
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toLoginResponse(&resp))
+	httputil.WriteJSON(w, http.StatusOK, toSigninResponse(&resp))
 }

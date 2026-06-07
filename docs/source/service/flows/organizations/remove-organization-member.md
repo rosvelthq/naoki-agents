@@ -20,7 +20,7 @@ Removes an account from the organization and revokes all of that account's proje
 2. `removeMember.Execute`.
 3. Error → `400`; success → `204 No Content` (empty body).
 
-## Use case (`removeorgmember.UseCase.Execute`)
+## Use case (`removeorganizationmember.UseCase.Execute`)
 
 1. Require org and account IDs.
 2. `orgs.GetMember` — nil → not found.
@@ -57,4 +57,4 @@ Removes an account from the organization and revokes all of that account's proje
 ## Code index
 
 - Handler: `handlers/organizations/remove_member.go`
-- Use case: `core/application/usecases/organizations/members/remove/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/members/remove/remove_member_execute.go`

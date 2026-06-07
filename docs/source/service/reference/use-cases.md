@@ -1,26 +1,40 @@
 # Use-case reference
 
-Every package under `core/application/usecases/` listed by domain. Each use case is a struct with a `NewUseCase(...)` constructor and a single `Execute(ctx, cmd) (Response, error)` method, in its own package with `command.go`, `response.go`, `use_case.go`, `use_case_test.go`.
+Every package under `core/application/usecases/` listed by domain. Each use case is a struct with a `NewUseCase(...)` constructor and a single `Execute(ctx, cmd) (Response, error)` method, in its own package with `{prefix}_command.go`, `{prefix}_response.go`, `{prefix}_usecase.go`, `{prefix}_execute.go`, `{prefix}_test.go` (see `use-case-scaffold.mdc`).
 
 For layering rules, read [architecture/README.md](../architecture/README.md). This page is the package index.
 
 ## identity/
 
+Layout: `identity/capabilities/` only (no `resources/`).
+
 | Package | Purpose |
 |---|---|
-| `identity/login` | Validate credentials, return session info via `AuthProvider`. |
-| `identity/register` | Create account row + AuthProvider identity. |
-| `identity/sendotp` | Issue an OTP via `AuthProvider`. |
-| `identity/verifyotp` | Verify the OTP, return session. |
-| `identity/finalize` | Final post-OTP setup (account → org assignment). |
+| `identity/capabilities/authentication/signin` | Validate credentials, return session via `AuthProvider` + auth provision. |
+| `identity/capabilities/authentication/signup` | Supabase signup + session; provisions Naoki account on first auth. |
+| `identity/capabilities/otp/send` | Issue an OTP via `AuthProvider`. |
+| `identity/capabilities/otp/verify` | Verify OTP, return session (via auth provision when needed). |
 
 ## organizations/
 
+Layout: `organizations/resources/` + `organizations/capabilities/invites/accept`.
+
 | Package | Purpose |
 |---|---|
-| `organizations/create`, `get`, `list`, `update`, `delete` | Org CRUD. |
-| `organizations/members/*` | Invite, accept, list, update, remove members. |
-| `organizations/roles/list` | Org role catalog. |
+| `organizations/resources/organizations/create` | Create org. |
+| `organizations/resources/organizations/get` | Fetch current org. |
+| `organizations/resources/organizations/list` | List orgs for account. |
+| `organizations/resources/organizations/update` | Patch org fields. |
+| `organizations/resources/organizations/delete` | Delete org. |
+| `organizations/resources/members/list` | List members. |
+| `organizations/resources/members/update` | Update member role/status. |
+| `organizations/resources/members/remove` | Remove member. |
+| `organizations/resources/invites/create` | Invite member (enqueue email job). |
+| `organizations/capabilities/invites/accept` | Accept invitation. |
+| `organizations/resources/invites/cancel` | Cancel pending invite. |
+| `organizations/resources/invites/list` | List pending invites. |
+| `organizations/resources/invites/preview` | Preview invite token. |
+| `organizations/resources/roles/list` | Org role catalog. |
 
 ## projects/
 
@@ -131,6 +145,7 @@ The three-step pipeline orchestrated by the `evaluation` worker.
 |---|---|
 | `orchestrator/enqueue` | Workable-rule gate + `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest`); used on transition into TODO. |
 | `orchestrator/listbyticket` | Read-model for `GET /v1/jobs?ticket_id=…`. |
+| `orchestrator/capabilities/email/send` | `SEND_EMAIL` worker: SMTP delivery from job payload. |
 
 ## Services
 
@@ -138,6 +153,7 @@ These live under `core/application/services/`. They coordinate across modules or
 
 | Service | Purpose |
 |---|---|
+| `services/authprovision` | First-login Naoki account + Personal org provisioning after Supabase session (`FinalizeSession`). Used by signin, signup, verify OTP. |
 | `services/projects` | Runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation (diff NAOKIFILE declarations against configured envs/secrets). |
 | `services/tickets` | Ticket lifecycle state machine — transitions between BACKLOG/TODO/DOING/REVIEWING/DONE. Called by every ticket mutation. |
 | `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence). |

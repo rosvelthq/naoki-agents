@@ -1,7 +1,7 @@
 package roles
 
 import (
-	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
+	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
@@ -62,7 +62,7 @@ func toProjectPermissionDTOs(perms []project.Permission) []PermissionDTO {
 	return out
 }
 
-func toOrgRoleDTOs(items []listorgroles.RoleWithPermissions) []OrgRoleDTO {
+func toOrgRoleDTOs(items []listorganizationroles.RoleWithPermissions) []OrgRoleDTO {
 	out := make([]OrgRoleDTO, 0, len(items))
 	for _, rwp := range items {
 		out = append(out, OrgRoleDTO{

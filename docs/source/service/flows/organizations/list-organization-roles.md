@@ -21,11 +21,11 @@ Any authenticated member can call this; it is not scoped to a single org.
 
 ## Handler (`roles.Handler.ListOrgRoles`)
 
-1. `listOrgRoles.Execute` with empty `listorgroles.Command{}`.
+1. `listOrgRoles.Execute` with empty `listorganizationroles.Command{}`.
 2. Error → `500`.
 3. Map `resp.Roles` through `toOrgRoleDTOs` → `200` + `ListOrgRolesResponse`.
 
-## Use case (`listorgroles.UseCase.Execute`)
+## Use case (`listorganizationroles.UseCase.Execute`)
 
 1. `orgRoles.ListRoles` — all org roles.
 2. For each role: `orgRoles.GetPermissions(ctx, role.ID)`.
@@ -54,5 +54,5 @@ Read-only.
 
 - Route: `routes.go` (`protected.HandleFunc`, `rolesH.ListOrgRoles`)
 - Handler: `handlers/roles/list_org_roles.go`, `dto.go`
-- Use case: `core/application/usecases/organizations/roles/list/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/roles/list/list_roles_execute.go`
 - Wiring: `bootstrap.go` (`listOrgRoles`), `NewRolesHandler`

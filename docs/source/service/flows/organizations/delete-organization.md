@@ -52,4 +52,4 @@ Soft-deletes the current organization. Created via [create-organization.md](./cr
 ## Code index
 
 - Handler: `handlers/organizations/delete.go`
-- Use case: `core/application/usecases/organizations/delete/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/organizations/delete/delete_organization_execute.go`

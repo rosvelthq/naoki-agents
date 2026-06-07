@@ -23,14 +23,14 @@ JSON (`SendOTPRequest`): `email` required.
 1. Decode → `400`.
 2. Email required → `400`.
 3. `h.sendOTP.Execute(ctx, sendotp.Command{Email})`.
-4. Errors:
-   - `errors.Is(err, output.ErrOTPRateLimited)` → `429`
-   - else → `500`
+4. Errors via `authhttperr.WriteSendOTPError`:
+   - `output.ErrOTPRateLimited` → `429`
+   - else → log + `500` (`internal server error`)
 5. Success → `204 No Content` (no JSON body).
 
-## Use case — `identity/sendotp`
+## Use case — `identity/capabilities/otp/send`
 
-`usecases/identity/sendotp/use_case.go`:
+`usecases/identity/capabilities/otp/send/send_otp_execute.go`:
 
 1. `auth.SendEmailOTP(ctx, cmd.Email)`.
 
@@ -63,5 +63,5 @@ JSON (`SendOTPRequest`): `email` required.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/auth/otp.go` — `SendOTP` |
-| UC | `source/service/core/application/usecases/identity/sendotp/use_case.go` |
+| UC | `source/service/core/application/usecases/identity/capabilities/otp/send/` |
 | Supabase OTP send | `source/service/adapters/authprovider/supabase/auth.go` — `SendEmailOTP` |

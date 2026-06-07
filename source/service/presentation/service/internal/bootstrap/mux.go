@@ -12,8 +12,8 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	uc := d.UseCases
 
 	authHandler := platform.NewAuthHandler(
-		d.Infra.AuthProvider, d.Repos.Organization,
-		uc.RegisterAccount, uc.LoginAccount, uc.ListMyOrganizations,
+		d.Infra.AuthProvider,
+		uc.Signup, uc.Signin, uc.ListMyOrganizations,
 		uc.SendOTP, uc.VerifyOTP,
 	)
 	projectsHandler := platform.NewProjectsHandler(

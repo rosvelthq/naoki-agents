@@ -52,4 +52,4 @@ One `UPDATE` on `org_organizations` (`name`, `updated_at`).
 
 - Route: `routes.go`
 - Handler: `handlers/organizations/update.go`
-- Use case: `core/application/usecases/organizations/update/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/organizations/update/update_organization_execute.go`

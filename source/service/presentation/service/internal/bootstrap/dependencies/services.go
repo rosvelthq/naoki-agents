@@ -2,14 +2,18 @@ package dependencies
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	authprovision "naokiagents/service/core/application/services/authprovision"
 	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
+	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/ports/output"
 )
 
 type ServiceDeps struct {
-	OrganizationInvite   organizationinvite.Service
+	AuthProvision          authprovision.Service
+	OrganizationMembership organizationmembership.Service
+	OrganizationInvite     organizationinvite.Service
 	TicketMove           ticketmove.TicketMoveService
 	DeclaredRequirements declaredreqs.Service
 	Broadcast            interfaces.BroadcastService

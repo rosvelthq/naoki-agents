@@ -1,14 +1,12 @@
 package organizations
 
 import (
-	"errors"
-	"log"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
-	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
 )
 
 func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
@@ -25,18 +23,7 @@ func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		AccountEmail: acct.Email,
 	})
 	if err != nil {
-		if writeInviteTokenError(w, err) || writeInviteAccountError(w, err) {
-			return
-		}
-		switch {
-		case errors.Is(err, organization.ErrAlreadyMember):
-			httputil.WriteError(w, http.StatusConflict, err.Error())
-		case errors.Is(err, organization.ErrAccountDisabled):
-			httputil.WriteError(w, http.StatusForbidden, err.Error())
-		default:
-			log.Printf("accept invitation: %v", err)
-			httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
-		}
+		usecasehttperr.WriteUseCaseError(w, err, "accept invitation")
 		return
 	}
 

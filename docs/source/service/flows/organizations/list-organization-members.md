@@ -16,11 +16,11 @@ Lists all members of the organization in `X-Organization-Id`. Members are added 
 ## Handler (`ListMembers`)
 
 1. Org ID from context.
-2. `listMembers.Execute` with `listorgmembers.Command{OrganizationID}`.
+2. `listMembers.Execute` with `listorganizationmembers.Command{OrganizationID}`.
 3. Error → `400`.
 4. Map each `organization.Member` → `MemberDTO`; `200` + `{ "members": [...] }`.
 
-## Use case (`listorgmembers.UseCase.Execute`)
+## Use case (`listorganizationmembers.UseCase.Execute`)
 
 1. Reject empty `OrganizationID`.
 2. `orgs.ListMembers(ctx, organizationID)` → slice of members.
@@ -48,4 +48,4 @@ Member `status` values include `ACTIVE`, `INVITED`, `DISABLED` (domain).
 ## Code index
 
 - Handler: `handlers/organizations/list_members.go`
-- Use case: `core/application/usecases/organizations/members/list/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/members/list/list_members_execute.go`

@@ -10,7 +10,7 @@ Public route on the root mux (no `authMw`, no `orgMw`, no `Recovery` wrapper):
 mux.HandleFunc("POST /v1/auth/login", authH.Login)
 ```
 
-Wiring matches [register-account](./register-account.md): `loginaccount.NewUseCase(auth, txMgr, accounts, organizations)` in `bootstrap.go`, handler field `h.login`.
+Wiring matches [register-account](./register-account.md): `signin.NewUseCase(auth, authprovision)` in bootstrap wire, handler field `h.signin`.
 
 ## Request
 
@@ -22,16 +22,16 @@ JSON (`LoginRequest`): `email`, `password` — both required after decode. Same 
 
 1. Decode → `400`.
 2. Validate email/password → `400`.
-3. `h.login.Execute(ctx, loginaccount.Command{...})`.
+3. `h.signin.Execute(ctx, signin.Command{...})`.
 4. Error → `401` (unlike register-account which returns `400` for the same class of error).
 5. Success → `200` + `toLoginResponse` (`SessionResponse` with `user.id`).
 
-## Use case — `identity/login`
+## Use case — `identity/capabilities/authentication/signin`
 
-`usecases/identity/login/use_case.go`:
+`usecases/identity/capabilities/authentication/signin/signin_execute.go`:
 
 1. `auth.Login` → Supabase `POST /auth/v1/token?grant_type=password`.
-2. `finalize.Finalize` — see [register-account](./register-account.md) finalize section (`Exists`, optional `provisionAccount` transaction).
+2. `authprovision.FinalizeSession` — see [register-account](./register-account.md) provisioning section (`Exists`, optional Personal org transaction).
 
 Invalid Supabase credentials wrap as error → handler `401`.
 
@@ -66,6 +66,6 @@ Account/org repos and TxManager are only touched on first-time Naoki provision (
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/auth/login.go` |
-| Login UC | `source/service/core/application/usecases/identity/login/use_case.go` |
-| Finalize | `source/service/core/application/usecases/identity/finalize/finalize.go` |
+| Signin UC | `source/service/core/application/usecases/identity/capabilities/authentication/signin/` |
+| Auth provision | `source/service/core/application/services/authprovision/` |
 | Supabase login | `source/service/adapters/authprovider/supabase/auth.go` — `Login` |

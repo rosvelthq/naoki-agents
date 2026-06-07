@@ -1,26 +1,26 @@
 package dependencies
 
 import (
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
-	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
+	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
+	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
-	createorg "naokiagents/service/core/application/usecases/organizations/create"
-	deleteorg "naokiagents/service/core/application/usecases/organizations/delete"
-	getorg "naokiagents/service/core/application/usecases/organizations/get"
-	listorgs "naokiagents/service/core/application/usecases/organizations/list"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
-	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
-	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
-	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
-	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
-	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
-	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
-	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
-	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
-	updateorg "naokiagents/service/core/application/usecases/organizations/update"
+	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
@@ -76,25 +76,25 @@ import (
 )
 
 type UseCaseDeps struct {
-	RegisterAccount     *registeraccount.UseCase
-	LoginAccount        *loginaccount.UseCase
+	Signup              *signup.UseCase
+	Signin              *signin.UseCase
 	SendOTP             *sendotp.UseCase
 	VerifyOTP           *verifyotp.UseCase
-	ListMyOrganizations *listorgs.UseCase
+	ListMyOrganizations *listorganizations.UseCase
 
-	CreateOrganization *createorg.UseCase
-	GetOrganization    *getorg.UseCase
-	UpdateOrganization *updateorg.UseCase
-	DeleteOrganization *deleteorg.UseCase
-	ListOrgMembers     *listorgmembers.UseCase
+	CreateOrganization *createorganization.UseCase
+	GetOrganization    *getorganization.UseCase
+	UpdateOrganization *updateorganization.UseCase
+	DeleteOrganization *deleteorganization.UseCase
+	ListOrgMembers     *listorganizationmembers.UseCase
 	ListOrgInvites     *listinvites.UseCase
-	InviteOrgMember    *inviteorgmember.UseCase
+	InviteOrgMember    *createinvite.UseCase
 	PreviewOrgInvite   *previewinvite.UseCase
 	CancelOrgInvite    *cancelinvite.UseCase
 	AcceptOrgInvite    *acceptinvite.UseCase
-	UpdateOrgMember    *updateorgmember.UseCase
-	RemoveOrgMember    *removeorgmember.UseCase
-	ListOrgRoles       *listorgroles.UseCase
+	UpdateOrgMember    *updateorganizationmember.UseCase
+	RemoveOrgMember    *removeorganizationmember.UseCase
+	ListOrgRoles       *listorganizationroles.UseCase
 
 	CreateProject          *createproject.UseCase
 	ListProjects           *listprojects.UseCase

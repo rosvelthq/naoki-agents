@@ -9,9 +9,11 @@ import (
 	"naokiagents/service/adapters/authprovider/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
+	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
+	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
 	"naokiagents/service/core/application/interfaces"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
@@ -41,24 +43,24 @@ import (
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
 	declaredreqs "naokiagents/service/core/application/services/projects"
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
-	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
-	createorganization "naokiagents/service/core/application/usecases/organizations/create"
-	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
-	getorganization "naokiagents/service/core/application/usecases/organizations/get"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
-	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
-	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
-	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
-	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
-	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
-	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
-	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
-	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
-	updateorganization "naokiagents/service/core/application/usecases/organizations/update"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
+	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
+	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
+	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
@@ -210,15 +212,17 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		vcsAppClient = reg
 	}
 
-	// ── Identity use cases ───────────────────────────────────────
-	d.UseCases.RegisterAccount = registeraccount.NewUseCase(auth, txMgr, r.Account, r.Organization)
-	d.UseCases.LoginAccount = loginaccount.NewUseCase(auth, txMgr, r.Account, r.Organization)
+	// ── Identity ─────────────────────────────────────────────────
+	d.Services.OrganizationMembership = organizationmembership.NewService(r.Organization)
+	d.Services.AuthProvision = authprovision.NewService(txMgr, r.Account, r.Organization, d.Services.OrganizationMembership)
+	d.UseCases.Signup = signup.NewUseCase(auth, d.Services.AuthProvision)
+	d.UseCases.Signin = signin.NewUseCase(auth, d.Services.AuthProvision)
 	d.UseCases.SendOTP = sendotp.NewUseCase(auth)
-	d.UseCases.VerifyOTP = verifyotp.NewUseCase(auth, txMgr, r.Account, r.Organization)
+	d.UseCases.VerifyOTP = verifyotp.NewUseCase(auth, d.Services.AuthProvision)
 	d.UseCases.ListMyOrganizations = listorganizations.NewUseCase(r.Organization)
 
 	// ── Organization use cases ───────────────────────────────────
-	d.UseCases.CreateOrganization = createorganization.NewUseCase(r.Organization, txMgr)
+	d.UseCases.CreateOrganization = createorganization.NewUseCase(r.Organization, txMgr, d.Services.OrganizationMembership)
 	d.UseCases.GetOrganization = getorganization.NewUseCase(r.Organization)
 	d.UseCases.UpdateOrganization = updateorganization.NewUseCase(r.Organization)
 	d.UseCases.DeleteOrganization = deleteorganization.NewUseCase(r.Organization)
@@ -231,7 +235,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		})
 	}
 
-	d.UseCases.ListOrgMembers = listorgmembers.NewUseCase(r.Organization, r.Account)
+	d.UseCases.ListOrgMembers = listorganizationmembers.NewUseCase(r.Organization, r.Account)
 	d.Services.OrganizationInvite = organizationinvitesvc.NewService(r.InviteToken)
 
 	d.UseCases.ListOrgInvites = listinvites.NewUseCase(r.InviteToken)
@@ -239,13 +243,13 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	if emailSender != nil {
 		inviteDispatch = d.Services.JobDispatch
 	}
-	d.UseCases.InviteOrgMember = inviteorgmember.NewUseCase(r.Organization, r.OrgRole, r.InviteToken, inviteDispatch, txMgr, cfg.Application.OrganizationInvitationCallback)
+	d.UseCases.InviteOrgMember = createinvite.NewUseCase(r.OrgRole, r.InviteToken, inviteDispatch, txMgr, cfg.Application.OrganizationInvitationCallback, cfg.SMTP.OutboundNotifyFrom)
 	d.UseCases.PreviewOrgInvite = previewinvite.NewUseCase(d.Services.OrganizationInvite, r.Organization)
 	d.UseCases.CancelOrgInvite = cancelinvite.NewUseCase(r.InviteToken)
 	d.UseCases.AcceptOrgInvite = acceptinvite.NewUseCase(r.Organization, d.Services.OrganizationInvite, r.InviteToken, txMgr)
-	d.UseCases.UpdateOrgMember = updateorgmember.NewUseCase(r.Organization)
-	d.UseCases.RemoveOrgMember = removeorgmember.NewUseCase(r.Organization, r.ProjectMember, txMgr)
-	d.UseCases.ListOrgRoles = listorgroles.NewUseCase(r.OrgRole)
+	d.UseCases.UpdateOrgMember = updateorganizationmember.NewUseCase(r.Organization)
+	d.UseCases.RemoveOrgMember = removeorganizationmember.NewUseCase(r.Organization, r.ProjectMember, txMgr)
+	d.UseCases.ListOrgRoles = listorganizationroles.NewUseCase(r.OrgRole)
 
 	// ── Project member use cases ─────────────────────────────────
 	d.UseCases.ListProjectMembers = listprojectmembers.NewUseCase(r.ProjectMember)

@@ -11,17 +11,21 @@ import (
 
 	authhandler "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
-	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
+	"naokiagents/service/core/application/services/authprovision"
+	"naokiagents/service/core/application/services/organizationmembership"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
+	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
+	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
 )
 
-// Fakes
+func fakeAuthProvision(accts output.AccountRepository, orgs output.OrganizationRepository) authprovision.Service {
+	return authprovision.NewService(fakeTxManager{}, accts, orgs, organizationmembership.NewService(orgs))
+}
 
 type fakeAuthProvider struct {
 	signupFn        func(ctx context.Context, creds domainauth.Credentials) (*domainauth.Session, error)
@@ -133,12 +137,12 @@ func happyAuthProvider() *fakeAuthProvider {
 
 func newHandler(authP *fakeAuthProvider) *authhandler.Handler {
 	orgs := fakeOrgRepo{}
-	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
-	login := loginaccount.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
+	signupUC := signup.NewUseCase(authP, fakeAuthProvision(fakeAccountRepo{}, orgs))
+	signinUC := signin.NewUseCase(authP, fakeAuthProvision(fakeAccountRepo{}, orgs))
 	listOrgs := listorganizations.NewUseCase(orgs)
 	sendOTP := sendotp.NewUseCase(authP)
-	verifyOTP := verifyotp.NewUseCase(authP, fakeTxManager{}, fakeAccountRepo{}, orgs)
-	return authhandler.NewHandler(authP, orgs, reg, login, listOrgs, sendOTP, verifyOTP)
+	verifyOTP := verifyotp.NewUseCase(authP, fakeAuthProvision(fakeAccountRepo{}, orgs))
+	return authhandler.NewHandler(authP, signupUC, signinUC, listOrgs, sendOTP, verifyOTP)
 }
 
 // Signup
@@ -497,12 +501,12 @@ func TestVerifyOTP_ProvisionsNewAccount(t *testing.T) {
 	orgs := fakeOrgRepo{}
 	created := false
 	accts := &provisioningAccountRepo{createCalled: &created}
-	verifyOTP := verifyotp.NewUseCase(authP, fakeTxManager{}, accts, orgs)
-	reg := registeraccount.NewUseCase(authP, fakeTxManager{}, accts, orgs)
-	login := loginaccount.NewUseCase(authP, fakeTxManager{}, accts, orgs)
+	verifyOTP := verifyotp.NewUseCase(authP, fakeAuthProvision(accts, orgs))
+	signupUC := signup.NewUseCase(authP, fakeAuthProvision(accts, orgs))
+	signinUC := signin.NewUseCase(authP, fakeAuthProvision(accts, orgs))
 	listOrgs := listorganizations.NewUseCase(orgs)
 	sendOTP := sendotp.NewUseCase(authP)
-	h := authhandler.NewHandler(authP, orgs, reg, login, listOrgs, sendOTP, verifyOTP)
+	h := authhandler.NewHandler(authP, signupUC, signinUC, listOrgs, sendOTP, verifyOTP)
 
 	body := `{"email":"alice@example.com","code":"123456"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/otp/verify", strings.NewReader(body))

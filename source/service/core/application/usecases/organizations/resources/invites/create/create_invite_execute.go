@@ -1,0 +1,104 @@
+package create
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"log"
+	"time"
+
+	"naokiagents/service/core/application/library/jobenqueue"
+	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	dominvite "naokiagents/service/core/domain/invite"
+)
+
+func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
+	if cmd.OrganizationID == "" {
+		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
+	}
+	if cmd.Email == "" {
+		return Response{}, fmt.Errorf("%w", orgcommand.ErrEmailRequired)
+	}
+
+	roleID := ""
+	if cmd.RoleName != "" {
+		role, err := uc.orgRls.GetRoleByName(ctx, cmd.RoleName)
+		if err != nil {
+			return Response{}, fmt.Errorf("get role: %w", err)
+		}
+		if role == nil {
+			return Response{}, fmt.Errorf("%w: %s", orgcommand.ErrUnknownRole, cmd.RoleName)
+		}
+		roleID = role.ID
+	} else {
+		memberRole, err := uc.orgRls.GetRoleByName(ctx, "member")
+		if err != nil {
+			return Response{}, fmt.Errorf("get member role: %w", err)
+		}
+		if memberRole == nil {
+			return Response{}, fmt.Errorf("%w", orgcommand.ErrMemberRoleNotFound)
+		}
+		roleID = memberRole.ID
+	}
+
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return Response{}, fmt.Errorf("generate token: %w", err)
+	}
+	token := hex.EncodeToString(b)
+
+	it := dominvite.InviteToken{
+		Token:          token,
+		OrganizationID: cmd.OrganizationID,
+		Email:          cmd.Email,
+		RoleID:         roleID,
+		ExpiresAt:      time.Now().Add(7 * 24 * time.Hour),
+		Used:           false,
+	}
+
+	txCtx, tx, err := uc.txMgr.Begin(ctx)
+	if err != nil {
+		return Response{}, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := uc.tokens.Create(txCtx, it); err != nil {
+		return Response{}, fmt.Errorf("create invite token: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return Response{}, fmt.Errorf("commit tx: %w", err)
+	}
+
+	inviteURL := uc.callbackURL + token
+
+	// Email delivery is best-effort: the persisted token and InviteURL remain valid
+	// even when the job queue or SMTP path is unavailable.
+	if uc.dispatch != nil {
+		if _, err := uc.dispatch.Enqueue(ctx, sendemailenqueue.JobRequest{
+			To:      cmd.Email,
+			From:    uc.mailFrom,
+			Subject: "You've been invited to a Naoki organization",
+			HTML:    uc.inviteHTML(inviteURL),
+			Text:    fmt.Sprintf("Accept your invitation: %s", inviteURL),
+			JobConfiguration: jobenqueue.JobConfiguration{
+				CustomIdempotencyKey: "email:invite:" + token,
+			},
+		}); err != nil {
+			log.Printf("create invite: enqueue email job (best-effort): %v", err)
+		}
+	}
+
+	return Response{
+		InviteToken: token,
+		InviteURL:   inviteURL,
+	}, nil
+}
+
+func (uc *UseCase) inviteHTML(link string) string {
+	return fmt.Sprintf(`<p>You've been invited to join an organization on Naoki.</p>
+<p><a href="%s">Accept invitation</a></p>
+<p>This link expires in 7 days.</p>`, link)
+}

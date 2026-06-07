@@ -17,25 +17,25 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	loginaccount "naokiagents/service/core/application/usecases/identity/login"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
-	sendotp "naokiagents/service/core/application/usecases/identity/sendotp"
-	verifyotp "naokiagents/service/core/application/usecases/identity/verifyotp"
+	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
+	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
+	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
 	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
-	createorganization "naokiagents/service/core/application/usecases/organizations/create"
-	deleteorganization "naokiagents/service/core/application/usecases/organizations/delete"
-	getorganization "naokiagents/service/core/application/usecases/organizations/get"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/list"
-	acceptinvite "naokiagents/service/core/application/usecases/organizations/members/acceptinvite"
-	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
-	previewinvite "naokiagents/service/core/application/usecases/organizations/members/previewinvite"
-	inviteorgmember "naokiagents/service/core/application/usecases/organizations/members/invite"
-	listinvites "naokiagents/service/core/application/usecases/organizations/members/listinvites"
-	listorgmembers "naokiagents/service/core/application/usecases/organizations/members/list"
-	removeorgmember "naokiagents/service/core/application/usecases/organizations/members/remove"
-	updateorgmember "naokiagents/service/core/application/usecases/organizations/members/update"
-	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
-	updateorganization "naokiagents/service/core/application/usecases/organizations/update"
+	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
@@ -121,14 +121,13 @@ func NewJobsHandler(listByTicket *listbyticket.UseCase) *JobsHandler {
 
 func NewAuthHandler(
 	auth output.AuthProvider,
-	orgs output.OrganizationRepository,
-	register *registeraccount.UseCase,
-	login *loginaccount.UseCase,
+	signup *signup.UseCase,
+	signin *signin.UseCase,
 	listOrganizations *listorganizations.UseCase,
 	sendOTP *sendotp.UseCase,
 	verifyOTP *verifyotp.UseCase,
 ) *AuthHandler {
-	return authpkg.NewHandler(auth, orgs, register, login, listOrganizations, sendOTP, verifyOTP)
+	return authpkg.NewHandler(auth, signup, signin, listOrganizations, sendOTP, verifyOTP)
 }
 
 func NewProjectsHandler(
@@ -241,17 +240,17 @@ func NewOrganizationsHandler(
 	getOrg *getorganization.UseCase,
 	updateOrg *updateorganization.UseCase,
 	deleteOrg *deleteorganization.UseCase,
-	listMembers *listorgmembers.UseCase,
+	listMembers *listorganizationmembers.UseCase,
 	listInvites *listinvites.UseCase,
-	inviteMember *inviteorgmember.UseCase,
+	createInvite *createinvite.UseCase,
 	previewInvite *previewinvite.UseCase,
 	cancelInvite *cancelinvite.UseCase,
 	acceptInvite *acceptinvite.UseCase,
-	updateMember *updateorgmember.UseCase,
-	removeMember *removeorgmember.UseCase,
+	updateMember *updateorganizationmember.UseCase,
+	removeMember *removeorganizationmember.UseCase,
 ) *OrganizationsHandler {
 	return orgspkg.NewHandler(createOrg, getOrg, updateOrg, deleteOrg,
-		listMembers, listInvites, inviteMember, previewInvite, cancelInvite, acceptInvite, updateMember, removeMember)
+		listMembers, listInvites, createInvite, previewInvite, cancelInvite, acceptInvite, updateMember, removeMember)
 }
 
 func NewProjectMembersHandler(
@@ -264,7 +263,7 @@ func NewProjectMembersHandler(
 }
 
 func NewRolesHandler(
-	listOrgRoles *listorgroles.UseCase,
+	listOrgRoles *listorganizationroles.UseCase,
 	listPrjRoles *listprojectroles.UseCase,
 ) *RolesHandler {
 	return rolespkg.NewHandler(listOrgRoles, listPrjRoles)

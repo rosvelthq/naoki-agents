@@ -49,15 +49,16 @@ Foreign keys may only reference: `idn_accounts`, `org_organizations`, `prj_proje
 ```
 core/application/
 ├── usecases/
-│   ├── identity/        finalize, login, register, sendotp, verifyotp
-│   ├── organizations/   create, get, list, update, delete, members/*, roles/*
+│   ├── identity/        capabilities/authentication/{signin,signup}, otp/{send,verify}
+│   │                    + services/authprovision (first-login provisioning)
+│   ├── organizations/   resources/organizations/*, resources/members/*, resources/invites/*, resources/roles/list; capabilities/invites/accept
 │   ├── projects/        create, get, list, delete, directives/*, envs/*, secrets/*, projecterrs
 │   ├── tickets/         create, get, list, update, delete, trackers/*, labels/*, relations/*,
 │   │                    threads/*, messages/*, evaluation/*, execution/*, decomposition/*, codereview/*
 │   ├── vcs/             installations/*, oauth/*, repositories/*, webhooks/*
 │   ├── workspace/       build_image, smoke_image, persist_virtual_draft, evaluate_repo,
 │   │                    propose_naokifile, bootstrap, library, posix_shell_steps
-│   └── orchestrator/    enqueue, listbyticket
+│   └── orchestrator/    enqueue, listbyticket; capabilities/email/send (SEND_EMAIL worker)
 └── services/
     ├── projects/        RuntimeResolver + declared-requirements aggregation
     ├── tickets/         Ticket lifecycle state machine (transition)

@@ -3,8 +3,9 @@ package auth
 import (
 	"net/http"
 
+	"naokiagents/service/adapters/httpapi/platform/internal/authhttperr"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	registeraccount "naokiagents/service/core/application/usecases/identity/register"
+	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 )
 
 func (h *Handler) Signup(w http.ResponseWriter, r *http.Request) {
@@ -19,14 +20,14 @@ func (h *Handler) Signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.register.Execute(r.Context(), registeraccount.Command{
+	resp, err := h.signup.Execute(r.Context(), signup.Command{
 		Email:    req.Email,
 		Password: req.Password,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		authhttperr.WriteSignupError(w, err, "signup")
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusCreated, toRegisterResponse(&resp))
+	httputil.WriteJSON(w, http.StatusCreated, toSignupResponse(&resp))
 }

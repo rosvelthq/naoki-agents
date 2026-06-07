@@ -1,0 +1,89 @@
+package usecasehttperr
+
+import (
+	"errors"
+	"log"
+	"net/http"
+
+	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	invitecommand "naokiagents/service/core/application/errors/invitecommand"
+	dominvite "naokiagents/service/core/domain/invite"
+	domorganization "naokiagents/service/core/domain/organization"
+)
+
+// WriteUseCaseError maps use-case errors to HTTP responses.
+func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
+	if writeInviteTokenError(w, err) ||
+		writeValidationError(w, err) ||
+		writeNotFoundError(w, err) ||
+		writeAuthError(w, err) {
+		return
+	}
+
+	switch {
+	case errors.Is(err, domorganization.ErrAlreadyMember):
+		httputil.WriteError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, domorganization.ErrAccountDisabled):
+		httputil.WriteError(w, http.StatusForbidden, err.Error())
+	default:
+		log.Printf("%s: %v", logPrefix, err)
+		httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
+	}
+}
+
+func writeInviteTokenError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, dominvite.ErrNotFound):
+		httputil.WriteError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, dominvite.ErrAlreadyUsed):
+		httputil.WriteError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, dominvite.ErrExpired):
+		httputil.WriteError(w, http.StatusGone, err.Error())
+	case errors.Is(err, invitecommand.ErrTokenRequired):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	default:
+		return false
+	}
+	return true
+}
+
+func writeValidationError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, orgcommand.ErrOrganizationIDRequired),
+		errors.Is(err, orgcommand.ErrAccountIDRequired),
+		errors.Is(err, orgcommand.ErrNameRequired),
+		errors.Is(err, orgcommand.ErrEmailRequired),
+		errors.Is(err, orgcommand.ErrMemberIDsRequired),
+		errors.Is(err, orgcommand.ErrNamespaceLength),
+		errors.Is(err, orgcommand.ErrNamespaceFormat),
+		errors.Is(err, orgcommand.ErrUnknownRole),
+		errors.Is(err, orgcommand.ErrMemberRoleNotFound),
+		errors.Is(err, domorganization.ErrMustAssignRoleWhenRemovingOwner),
+		errors.Is(err, domorganization.ErrCannotRemoveLastOwner),
+		errors.Is(err, invitecommand.ErrInviteIDRequired):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	default:
+		return false
+	}
+	return true
+}
+
+func writeNotFoundError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, domorganization.ErrOrganizationNotFound),
+		errors.Is(err, domorganization.ErrMemberNotFound):
+		httputil.WriteError(w, http.StatusNotFound, err.Error())
+	default:
+		return false
+	}
+	return true
+}
+
+func writeAuthError(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, dominvite.ErrAuthRequired) {
+		httputil.WriteError(w, http.StatusUnauthorized, err.Error())
+		return true
+	}
+	return false
+}

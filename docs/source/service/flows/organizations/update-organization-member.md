@@ -23,7 +23,7 @@ At least one field should be sent for a meaningful update; use case enforces own
 3. `updateMember.Execute` with org, account, `RoleID`, `IsOrganizationOwner` pointers.
 4. Error → `400`; success → `200` + `MemberDTO`.
 
-## Use case (`updateorgmember.UseCase.Execute`)
+## Use case (`updateorganizationmember.UseCase.Execute`)
 
 1. Require `OrganizationID` and `AccountID`.
 2. `orgs.GetMember` — nil → `"member not found"`.
@@ -55,4 +55,4 @@ Single membership row updated (owner flag, `role_id`).
 ## Code index
 
 - Handler: `handlers/organizations/update_member.go`
-- Use case: `core/application/usecases/organizations/members/update/use_case.go`
+- Use case: `core/application/usecases/organizations/resources/members/update/update_member_execute.go`

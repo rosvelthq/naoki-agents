@@ -1,17 +1,17 @@
 package roles
 
 import (
-	listorgroles "naokiagents/service/core/application/usecases/organizations/roles/list"
+	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
 )
 
 type Handler struct {
-	listOrgRoles *listorgroles.UseCase
+	listOrgRoles *listorganizationroles.UseCase
 	listPrjRoles *listprojectroles.UseCase
 }
 
 func NewHandler(
-	listOrgRoles *listorgroles.UseCase,
+	listOrgRoles *listorganizationroles.UseCase,
 	listPrjRoles *listprojectroles.UseCase,
 ) *Handler {
 	return &Handler{

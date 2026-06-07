@@ -4,7 +4,8 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	cancelinvite "naokiagents/service/core/application/usecases/organizations/members/cancelinvite"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
 )
 
 func (h *Handler) CancelInvitation(w http.ResponseWriter, r *http.Request) {
@@ -16,7 +17,7 @@ func (h *Handler) CancelInvitation(w http.ResponseWriter, r *http.Request) {
 		InviteID:       inviteID,
 	})
 	if err != nil {
-		writeInviteUseCaseError(w, err, "cancel invitation")
+		usecasehttperr.WriteUseCaseError(w, err, "cancel invitation")
 		return
 	}
 

@@ -31,7 +31,7 @@ Authenticated preview for the invite accept UI. Created invites come from [invit
 |-----------|--------|
 | missing account | `401` |
 | `invite.ErrAuthRequired` | `401` |
-| `invite.ErrTokenRequired` | `400` |
+| `invitecommand.ErrTokenRequired` | `400` |
 | `invite.ErrNotFound` (unknown token, wrong email, missing org) | `404` |
 | `invite.ErrAlreadyUsed` | `409` |
 | `invite.ErrExpired` | `410` |
@@ -50,5 +50,5 @@ Authenticated preview for the invite accept UI. Created invites come from [invit
 ## Code index
 
 - Handler: `handlers/organizations/preview_invitation.go`
-- Use case: `…/members/previewinvite/previewinvite_usecase.go`, `previewinvite_execute.go`
+- Use case: `source/service/core/application/usecases/organizations/resources/invites/preview/` (`preview_invite_usecase.go`, `preview_invite_execute.go`)
 - Service: `core/application/services/organizationinvite/`

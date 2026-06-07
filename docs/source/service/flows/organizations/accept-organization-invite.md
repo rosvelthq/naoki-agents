@@ -30,8 +30,8 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
 
 | Error | Status |
 |-------|--------|
-| `ErrAuthRequired` | `401` |
-| `ErrTokenRequired` | `400` |
+| `invite.ErrAuthRequired` | `401` |
+| `invitecommand.ErrTokenRequired` | `400` |
 | `ErrNotFound` | `404` |
 | `organization.ErrAlreadyMember` | `409` |
 | `organization.ErrAccountDisabled` | `403` |
@@ -81,5 +81,5 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
 
 - Route: `routes.go` (`mux.Handle` before `/v1/` protected mount)
 - Handler: `handlers/organizations/accept_invite.go`
-- Use case: `…/members/acceptinvite/acceptinvite_usecase.go`, `acceptinvite_execute.go`
+- Use case: `source/service/core/application/usecases/organizations/capabilities/invites/accept/` (`accept_invite_usecase.go`, `accept_invite_execute.go`)
 - Service: `core/application/services/organizationinvite/`

@@ -36,7 +36,7 @@ Handler does not use `h.orgs` directly; only the list use case touches the repos
 
 ## Use case — `organizations/list`
 
-`usecases/organizations/list/use_case.go`:
+`usecases/organizations/resources/organizations/list/list_organizations_execute.go`:
 
 1. Reject empty `AccountID`.
 2. `orgs.ListByAccount(ctx, accountID)`.
@@ -66,6 +66,6 @@ Read-only Postgres query. No jobs.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler / DTO | `source/service/adapters/httpapi/platform/handlers/auth/list_my_organizations.go`, `dto.go` |
-| List UC | `source/service/core/application/usecases/organizations/list/use_case.go` |
+| List UC | `source/service/core/application/usecases/organizations/resources/organizations/list/list_organizations_execute.go` |
 | SQL | `source/service/adapters/repositories/organizationrepository/postgresql/list_by_account.go` |
 | Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` — `listMyOrgs` |

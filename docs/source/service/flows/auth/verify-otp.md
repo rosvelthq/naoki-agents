@@ -29,12 +29,12 @@ JSON (`VerifyOTPRequest`): `email` and `code` required.
    - else → `500`
 5. Success → `200` + `toVerifyOTPResponse` (tokens + `user.id`).
 
-## Use case — `identity/verifyotp`
+## Use case — `identity/capabilities/otp/verify`
 
-`usecases/identity/verifyotp/use_case.go`:
+`usecases/identity/capabilities/otp/verify/verify_otp_execute.go`:
 
 1. `auth.VerifyEmailOTP(ctx, email, code)` — Supabase `POST /auth/v1/verify` with `type: email`.
-2. `finalize.Finalize(ctx, session)` — same as [register-account](./register-account.md).
+2. `authprovision.FinalizeSession(ctx, session)` — same as [register-account](./register-account.md).
 
 ## Adapters
 
@@ -65,6 +65,6 @@ JSON (`VerifyOTPRequest`): `email` and `code` required.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/auth/otp.go` — `VerifyOTP` |
-| UC | `source/service/core/application/usecases/identity/verifyotp/use_case.go` |
-| Finalize | `source/service/core/application/usecases/identity/finalize/finalize.go` |
+| UC | `source/service/core/application/usecases/identity/capabilities/otp/verify/` |
+| Auth provision | `source/service/core/application/services/authprovision/` |
 | Supabase verify | `source/service/adapters/authprovider/supabase/auth.go` — `VerifyEmailOTP` |

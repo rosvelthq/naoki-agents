@@ -17,20 +17,20 @@ Creates an invite token for an email address and returns a shareable link. The r
 
 1. Org ID from context.
 2. Decode `InviteMemberRequest`.
-3. `inviteMember.Execute` with `{OrganizationID, Email, RoleName}`.
-4. `*inviteorgmember.ValidationError` → `400` with message.
+3. `createInvite.Execute` with `{OrganizationID, Email, RoleName}`.
+4. Command validation (`orgcommand.*`, wrapped) and domain errors → `400` / other statuses via `usecasehttperr.WriteUseCaseError`.
 5. Other errors → log + `500`.
 6. Success → `201` + `{ "inviteToken", "inviteUrl" }`.
 
-## Use case (`inviteorgmember.UseCase.Execute`)
+## Use case (`createinvite.UseCase.Execute`)
 
-1. Validate `OrganizationID` and `Email` (validation errors as `ValidationError`).
-2. Resolve role: `orgRls.GetRoleByName(roleName)` or default `"member"`; unknown role → validation error.
+1. Validate `OrganizationID` and `Email` (`orgcommand.ErrOrganizationIDRequired`, `orgcommand.ErrEmailRequired`).
+2. Resolve role: `orgRls.GetRoleByName(roleName)` or default `"member"`; unknown role → `orgcommand.ErrUnknownRole`; missing seeded member role → `orgcommand.ErrMemberRoleNotFound`.
 3. Generate 32 random bytes → hex token; build `invite.InviteToken` (7-day expiry, `Used: false`).
 4. Transaction: `tokens.Create` → `INSERT INTO invite_tokens`; commit.
 5. Build `inviteURL = callbackURL + token` (`ORGANIZATION_INVITATION_CALLBACK`, default `http://localhost:5173/invites?token=`).
 6. **Email (conditional):** if `dispatch != nil` (wired when `SMTP_HOST` is set in bootstrap):
-   - `dispatch.Enqueue(ctx, sendemail.JobRequest{…, JobConfiguration: {CustomIdempotencyKey: "email:invite:"+token}})` — see [send-invite-email.md](../jobs/send-invite-email.md).
+   - `dispatch.Enqueue(ctx, sendemail.JobRequest{From: cfg.SMTP.OutboundNotifyFrom, …, JobConfiguration: {CustomIdempotencyKey: "email:invite:"+token}})` — see [send-invite-email.md](../jobs/send-invite-email.md).
 7. Return token + URL even when dispatch is nil (inviter can share link manually).
 
 Token persistence happens **before** enqueue; email is best-effort after commit.
@@ -64,6 +64,7 @@ Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` 
 ## Code index
 
 - Handler: `handlers/organizations/invite_member.go`
-- Use case: `core/application/usecases/organizations/members/invite/use_case.go`
+- HTTP error mapping: `internal/usecasehttperr/errors.go`
+- Use case: `core/application/usecases/organizations/resources/invites/create/create_invite_execute.go`
 - Job kind: `core/domain/job/kind.go` (`KindSendEmail`)
 - Bootstrap: `bootstrap.go` lines ~718–735 (`inviteQueue`, `OrganizationInvitationCallback`)

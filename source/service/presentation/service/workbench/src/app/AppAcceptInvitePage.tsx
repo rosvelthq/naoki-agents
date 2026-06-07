@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
+import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
@@ -82,14 +83,15 @@ export function AppAcceptInvitePage() {
               ? "Sign in from the workspace bar, then accept."
               : "Join the organization tied to this invite token."}
           </p>
-          <button
+          <WbButton
             type="button"
             disabled={state === "busy" || !bearerToken.trim() || !token.trim()}
             onClick={() => void accept()}
-            className="wb-button wb-button-primary w-fit disabled:opacity-50"
+            variant="primary"
+            className="w-fit"
           >
             {state === "busy" ? "Accepting…" : "Accept invitation"}
-          </button>
+          </WbButton>
         </>
       )}
 

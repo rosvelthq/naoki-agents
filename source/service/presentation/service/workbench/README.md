@@ -50,25 +50,26 @@ Manage session and org from the workspace bar (top). Playground fields override 
 src/components/workbench/
   GuidedSection, GuidedPageIntro, GuidedBreadcrumb   Airy page sections (preferred over cards)
   SessionGate, Callout                               Auth/org gates and inline alerts
-  FormField, WbInput                                 Label + input rows
-  RefreshButton                                      List refresh control
-  AsyncFeedback                                      Gate / error / empty for async lists
-  DataTable                                          Table shell (.wb-table-wrap / .wb-table)
-  SearchSelectField, StatusBadge                     Combobox + status pills
-  KeyValueGrid                                       Detail label/value rows
-  PageHeader                                         Top-level route titles (Overview, /api, /playground)
-  RoutePresetRow, ScopeFilterBar, ApiScopeBadge      API reference UX
+  FormField, WbInput, WbTextarea, WbSelect   Label + shadcn inputs (workbench API)
+  WbButton                                     Product button variants → shadcn Button
+  RefreshButton                                List refresh control
+  AsyncFeedback                                Gate / error / empty for async lists
+  DataTable                                    Table shell (shadcn Table + mint border)
+  SearchSelectField, StatusBadge               Combobox + status pills (Badge)
+  KeyValueGrid                                 Detail label/value rows
+  PageHeader                                   Top-level route titles (Overview, /api, /playground)
+  RoutePresetRow, ScopeFilterBar, ApiScopeBadge API reference UX
 src/lib/useWorkbenchSession.ts   Bearer/org context for guided pages
 src/lib/useAsyncList.ts            Fetch + loading/error for list pages
 src/components/playground/         Playground panels
-src/components/ui/                 shadcn/Radix primitives
+src/components/ui/                 shadcn/Radix primitives (do not import from pages)
 src/app/                           Guided app pages
 src/pages/                         Top-level routes
 ```
 
 ### Design tokens
 
-Global classes in `src/index.css`: `.wb-stack`, `.wb-details`, `.wb-input`, `.wb-button`, `.wb-button-primary`, `.wb-table`, `.wb-panel`. Use `.wb-card` sparingly (dense forms or a single bordered table per page).
+Global classes in `src/index.css`: `.wb-stack`, `.wb-details`, `.wb-panel`, `.wb-list`, kanban (`.wb-kanban-*`). Form controls use `WbInput` / `WbButton` → shadcn. Use `.wb-card` sparingly (dense forms or a single bordered table per page).
 
 ## Scripts
 

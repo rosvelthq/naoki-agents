@@ -8,6 +8,7 @@ import { FormField, WbInput } from "@/components/workbench/FormField";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { WbButton } from "@/components/workbench/WbButton";
 import { SessionGate } from "@/components/workbench/SessionGate";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useAsyncList } from "@/lib/useAsyncList";
@@ -147,9 +148,9 @@ export function AppProjectsPage() {
               required
             />
           </FormField>
-          <button type="submit" disabled={createBusy} className="wb-button wb-button-primary shrink-0">
+          <WbButton type="submit" disabled={createBusy} variant="primary" className="shrink-0">
             {createBusy ? "Creating…" : "Create"}
-          </button>
+          </WbButton>
         </form>
         {createMsg ? (
           <p className="text-sm text-ink-secondary" role="status">
@@ -232,9 +233,9 @@ export function AppProjectsPage() {
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
             />
           </FormField>
-          <button type="submit" className="wb-button wb-button-primary shrink-0">
+          <WbButton type="submit" variant="primary" className="shrink-0">
             Open
-          </button>
+          </WbButton>
         </form>
       </details>
     </div>

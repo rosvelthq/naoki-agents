@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { WbInput, WbSelect, WbTextarea } from "@/components/workbench/FormField";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { WbButton } from "@/components/workbench/WbButton";
 import type { Chunk, TicketMessage, TicketThread } from "@/app/types";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import {
@@ -443,9 +445,9 @@ export function TicketDiscussionSection({
           <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
             New message
           </label>
-          <textarea
+          <WbTextarea
             id="ticket-thread-composer"
-            className="wb-input mt-2 min-h-[6rem] w-full resize-y"
+            className="mt-2 min-h-[6rem] resize-y"
             value={composer}
             onChange={(e) => setComposer(e.target.value)}
             placeholder={
@@ -457,14 +459,14 @@ export function TicketDiscussionSection({
             disabled={postBusy || threadsLoading || !selectedThreadId}
           />
           <div className="mt-2 flex justify-end">
-            <button
+            <WbButton
               type="button"
               disabled={postBusy || threadsLoading || !selectedThreadId || !composer.trim()}
               onClick={() => void postMessage()}
-              className="wb-button wb-button-primary disabled:opacity-50"
+              variant="primary"
             >
               {postBusy ? "Posting…" : "Post message"}
-            </button>
+            </WbButton>
           </div>
         </div>
       </GuidedSection>
@@ -476,9 +478,8 @@ export function TicketDiscussionSection({
             <label htmlFor="new-thread-type" className="sr-only">
               Thread type
             </label>
-            <select
+            <WbSelect
               id="new-thread-type"
-              className="wb-input w-full"
               value={newThreadPreset}
               onChange={(e) => setNewThreadPreset(e.target.value)}
               disabled={createThreadBusy}
@@ -489,17 +490,17 @@ export function TicketDiscussionSection({
                 </option>
               ))}
               <option value="__CUSTOM__">Custom type…</option>
-            </select>
+            </WbSelect>
           </div>
           {useCustomThreadType ? (
             <div className="min-w-0 flex-1 sm:min-w-[12rem]">
               <label htmlFor="new-thread-custom" className="sr-only">
                 Custom thread type string
               </label>
-              <input
+              <WbInput
                 id="new-thread-custom"
                 type="text"
-                className="wb-input w-full font-mono text-sm"
+                className="font-mono text-sm"
                 value={newThreadCustomType}
                 onChange={(e) => setNewThreadCustomType(e.target.value)}
                 placeholder="e.g. DISCUSSION"
@@ -508,7 +509,7 @@ export function TicketDiscussionSection({
               />
             </div>
           ) : null}
-          <button
+          <WbButton
             type="button"
             disabled={
               createThreadBusy ||
@@ -516,10 +517,10 @@ export function TicketDiscussionSection({
               (useCustomThreadType && !newThreadCustomType.trim())
             }
             onClick={() => void createThread()}
-            className="wb-button wb-button-primary disabled:opacity-50"
+            variant="primary"
           >
             {createThreadBusy ? "Creating…" : "Create thread"}
-          </button>
+          </WbButton>
         </div>
         <p className="mt-2 text-[11px] text-ink-muted">
           Presets match the server domain. Custom sends any string (the API may reject invalid values).

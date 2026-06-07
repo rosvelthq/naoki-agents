@@ -5,6 +5,7 @@ import { PresetList } from "@/components/playground/PresetList";
 import { RequestPanel } from "@/components/playground/RequestPanel";
 import { ResponsePanel } from "@/components/playground/ResponsePanel";
 import { PageHeader } from "@/components/workbench/PageHeader";
+import { WbButton } from "@/components/workbench/WbButton";
 import { presetById } from "@/data/routePresets";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
@@ -56,9 +57,9 @@ export function PlaygroundPage() {
         title="HTTP playground"
         description="Raw requests against the API. Auth from the workspace bar unless overridden."
         actions={
-          <Link to="/api" className="wb-button text-xs">
-            Browse API reference
-          </Link>
+          <WbButton asChild size="sm" className="text-xs">
+            <Link to="/api">Browse API reference</Link>
+          </WbButton>
         }
       />
 

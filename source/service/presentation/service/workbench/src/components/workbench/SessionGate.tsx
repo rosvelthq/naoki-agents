@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Callout } from "@/components/workbench/Callout";
-import { Button } from "@/components/ui/button";
+import { WbButton } from "@/components/workbench/WbButton";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
@@ -35,9 +35,9 @@ export function SessionGate({ requirement, mode = "inline", children, className 
     <Callout tone="warning" title={needsBearer ? "Authentication required" : "Organization required"} className={className}>
       <p>{message}</p>
       {needsBearer ? (
-        <Button type="button" size="sm" className="mt-3" onClick={openAuthDialog}>
+        <WbButton type="button" size="sm" className="mt-3" onClick={openAuthDialog}>
           Open sign-in
-        </Button>
+        </WbButton>
       ) : (
         <p className="mt-2 text-xs opacity-90">
           Workspace bar → session button → choose an org under your account.

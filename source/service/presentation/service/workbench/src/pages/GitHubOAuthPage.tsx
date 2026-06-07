@@ -5,6 +5,8 @@ import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { WbButton } from "@/components/workbench/WbButton";
+import { WbInput, WbSelect } from "@/components/workbench/FormField";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 
 type InstallationDTO = {
@@ -279,14 +281,14 @@ export function GitHubOAuthPage() {
         title="GitHub OAuth (user)"
         description="Connect your GitHub identity, browse installations and repositories, then link repos to a Naoki project."
         actions={
-          <button
+          <WbButton
             type="button"
-            className="wb-button wb-button-primary disabled:opacity-50"
+            variant="primary"
             disabled={!envReady || busy === "connect"}
             onClick={() => void connect()}
           >
             {busy === "connect" ? "Redirecting…" : "Connect GitHub"}
-          </button>
+          </WbButton>
         }
       />
 
@@ -326,14 +328,14 @@ export function GitHubOAuthPage() {
                     <span className="text-xs text-mint-900">selected</span>
                   ) : null}
                 </span>
-                <button
+                <WbButton
                   type="button"
-                  className="wb-button shrink-0"
+                  className="shrink-0"
                   disabled={busy === "repos" && selectedInstallation === inst.external_id}
                   onClick={() => void loadRepos(inst.external_id)}
                 >
                   {busy === "repos" && selectedInstallation === inst.external_id ? "Loading…" : "See repos"}
-                </button>
+                </WbButton>
               </li>
             ))}
           </ul>
@@ -369,15 +371,15 @@ export function GitHubOAuthPage() {
                     {repo.admin ? <span className="text-xs text-mint-900">admin</span> : null}
                     {alreadyLinked ? <span className="text-xs text-mint-900">linked</span> : null}
                   </span>
-                  <button
+                  <WbButton
                     type="button"
-                    className="wb-button shrink-0 disabled:opacity-50"
+                    className="shrink-0"
                     disabled={!projectId || busy === `link:${repo.repo_id}` || alreadyLinked}
                     title={!projectId ? "Pick a project below first" : alreadyLinked ? "Already linked" : undefined}
                     onClick={() => void linkRepo(repo)}
                   >
                     {busy === `link:${repo.repo_id}` ? "Linking…" : alreadyLinked ? "Linked" : "Link to project"}
-                  </button>
+                  </WbButton>
                 </li>
               );
             })}
@@ -414,21 +416,17 @@ export function GitHubOAuthPage() {
           <label className="min-w-56 flex-1 space-y-1">
             <span className="text-xs text-ink-muted">Project</span>
             {projects.length > 0 ? (
-              <select
-                className="wb-input w-full text-sm"
-                value={projectId}
-                onChange={(e) => handleProjectChange(e.target.value)}
-              >
+              <WbSelect className="text-sm" value={projectId} onChange={(e) => handleProjectChange(e.target.value)}>
                 <option value="">— pick a project —</option>
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
                   </option>
                 ))}
-              </select>
+              </WbSelect>
             ) : (
-              <input
-                className="wb-input w-full font-mono text-sm"
+              <WbInput
+                className="font-mono text-sm"
                 value={projectId}
                 onChange={(e) => handleProjectChange(e.target.value)}
                 placeholder="UUID (projects not loaded yet)"

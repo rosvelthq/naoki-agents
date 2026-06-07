@@ -9,6 +9,7 @@ import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { SearchSelectField, StatusBadge } from "@/components/workbench/SearchSelectField";
 import { SessionGate } from "@/components/workbench/SessionGate";
+import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
@@ -452,13 +453,9 @@ export function AppProjectMembersPage() {
             }}
           />
           <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={addBusy || !addAccountId.trim()}
-              className="wb-button wb-button-primary disabled:opacity-50"
-            >
+            <WbButton type="submit" disabled={addBusy || !addAccountId.trim()} variant="primary">
               {addBusy ? "Adding…" : "Add member"}
-            </button>
+            </WbButton>
           </div>
         </form>
       </details>
@@ -506,13 +503,14 @@ export function AppProjectMembersPage() {
             }}
             className="min-w-[12rem] flex-1"
           />
-          <button
+          <WbButton
             type="submit"
             disabled={!updateAccountId.trim() || !updateRoleName.trim()}
-            className="wb-button wb-button-primary shrink-0 disabled:opacity-50"
+            variant="primary"
+            className="shrink-0"
           >
             Update
-          </button>
+          </WbButton>
         </form>
       </details>
     </div>

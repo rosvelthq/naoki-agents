@@ -6,6 +6,7 @@ import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { KeyValueGrid } from "@/components/workbench/KeyValueGrid";
+import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import type { OrgRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
@@ -181,9 +182,9 @@ export function AppOrganizationDetailPage() {
           <FormField label="Name" htmlFor="org-edit-name" className="min-w-0 flex-1">
             <WbInput id="org-edit-name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
           </FormField>
-          <button type="submit" disabled={editBusy} className="wb-button wb-button-primary shrink-0">
+          <WbButton type="submit" disabled={editBusy} variant="primary" className="shrink-0">
             {editBusy ? "Saving…" : "Save"}
-          </button>
+          </WbButton>
         </form>
         {editMsg ? <p className="text-sm text-ink-secondary">{editMsg}</p> : null}
       </GuidedSection>
@@ -193,14 +194,15 @@ export function AppOrganizationDetailPage() {
         <p className="mt-3 leading-relaxed">
           Permanent. Organizations with active projects cannot be deleted.
         </p>
-        <button
+        <WbButton
           type="button"
           disabled={deleteBusy}
           onClick={() => void deleteOrg()}
-          className="wb-button mt-4 text-red-700"
+          variant="destructive"
+          className="mt-4"
         >
           {deleteBusy ? "Deleting…" : "Delete organization"}
-        </button>
+        </WbButton>
         {deleteMsg ? <p className="mt-2">{deleteMsg}</p> : null}
       </details>
     </div>

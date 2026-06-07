@@ -19,6 +19,8 @@ import type { TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
 import { TicketJobBroadcastPanel } from "@/app/TicketJobBroadcastPanel";
 import { TicketRelationsSection } from "@/app/TicketRelationsSection";
+import { WbSelect, WbTextarea } from "@/components/workbench/FormField";
+import { WbButton } from "@/components/workbench/WbButton";
 import {
   BROADCAST_KIND_TICKET_JOB_FINISHED,
   type BroadcastTicketJobEnvelopeData,
@@ -472,14 +474,15 @@ export function AppTicketDetailPage() {
                 autoComplete="off"
               />
               {nameDirty ? (
-                <button
+                <WbButton
                   type="button"
                   disabled={patchBusy}
                   onClick={() => void saveTitle()}
-                  className="wb-button wb-button-primary shrink-0 disabled:opacity-50"
+                  variant="primary"
+                  className="shrink-0"
                 >
                   {patchBusy ? "Saving…" : "Save title"}
-                </button>
+                </WbButton>
               ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
@@ -538,9 +541,9 @@ export function AppTicketDetailPage() {
             <label htmlFor="ticket-status" className="sr-only">
               Move ticket to status
             </label>
-            <select
+            <WbSelect
               id="ticket-status"
-              className="wb-input min-w-[6.5rem] flex-1 py-1.5 text-xs"
+              className="min-w-[6.5rem] flex-1 text-xs"
               value={transitionStatus}
               onChange={(e) => setTransitionStatus(e.target.value)}
               aria-label="Target status"
@@ -550,15 +553,16 @@ export function AppTicketDetailPage() {
                   {s}
                 </option>
               ))}
-            </select>
-            <button
+            </WbSelect>
+            <WbButton
               type="button"
               disabled={transBusy || !transitionDirty}
               onClick={() => void applyTransition()}
-              className="wb-button shrink-0 px-2.5 py-1 text-xs disabled:opacity-40"
+              size="sm"
+              className="shrink-0"
             >
               {transBusy ? "…" : "Apply"}
-            </button>
+            </WbButton>
           </div>
           <div className="space-y-2 border-t border-mint-200 pt-3">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -578,9 +582,9 @@ export function AppTicketDetailPage() {
               <label htmlFor="ticket-assignee" className="sr-only">
                 Assign ticket to agent
               </label>
-              <select
+              <WbSelect
                 id="ticket-assignee"
-                className="wb-input min-w-[6.5rem] flex-1 py-1.5 text-xs"
+                className="min-w-[6.5rem] flex-1 text-xs"
                 value={assigneeDraft}
                 onChange={(e) => setAssigneeDraft(e.target.value)}
                 aria-label="Target assignee"
@@ -591,15 +595,16 @@ export function AppTicketDetailPage() {
                     {a.name}
                   </option>
                 ))}
-              </select>
-              <button
+              </WbSelect>
+              <WbButton
                 type="button"
                 disabled={assigneeBusy || !assigneeDirty}
                 onClick={() => void applyAssignee()}
-                className="wb-button shrink-0 px-2.5 py-1 text-xs disabled:opacity-40"
+                size="sm"
+                className="shrink-0"
               >
                 {assigneeBusy ? "…" : "Apply"}
-              </button>
+              </WbButton>
             </div>
           </div>
         </div>
@@ -655,9 +660,9 @@ export function AppTicketDetailPage() {
             </div>
 
             {descriptionTab === "raw" ? (
-              <textarea
+              <WbTextarea
                 id="ticket-description-raw"
-                className="wb-input min-h-[16rem] w-full resize-y font-mono text-sm"
+                className="min-h-[16rem] resize-y font-mono text-sm"
                 value={descriptionDraft}
                 onChange={(e) => setDescriptionDraft(e.target.value)}
                 spellCheck={false}
@@ -665,7 +670,7 @@ export function AppTicketDetailPage() {
               />
             ) : (
               <div
-                className="ticket-md-preview wb-input min-h-[16rem]"
+                className="ticket-md-preview min-h-[16rem] rounded-lg border border-input bg-background px-2.5 py-2"
                 dangerouslySetInnerHTML={{
                   __html: markdownToSafeHtml(descriptionDraft),
                 }}
@@ -674,23 +679,18 @@ export function AppTicketDetailPage() {
 
             <div className="flex flex-wrap items-center gap-2">
               {descriptionDirty ? (
-                <button
+                <WbButton
                   type="button"
                   disabled={descPatchBusy}
                   onClick={() => void saveDescription()}
-                  className="wb-button wb-button-primary disabled:opacity-50"
+                  variant="primary"
                 >
                   {descPatchBusy ? "Saving…" : "Save description"}
-                </button>
+                </WbButton>
               ) : null}
-              <button
-                type="button"
-                disabled={descPatchBusy}
-                onClick={cancelDescriptionEdit}
-                className="wb-button disabled:opacity-50"
-              >
+              <WbButton type="button" disabled={descPatchBusy} onClick={cancelDescriptionEdit}>
                 Cancel
-              </button>
+              </WbButton>
             </div>
           </div>
         )}

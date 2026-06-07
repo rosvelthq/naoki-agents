@@ -11,6 +11,7 @@ import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { SearchSelectField, StatusBadge } from "@/components/workbench/SearchSelectField";
 import { SessionGate } from "@/components/workbench/SessionGate";
+import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
@@ -392,9 +393,9 @@ export function AppOrganizationMembersPage() {
               }}
             />
           </div>
-          <button type="submit" disabled={inviteBusy} className="wb-button wb-button-primary">
+          <WbButton type="submit" disabled={inviteBusy} variant="primary">
             {inviteBusy ? "Inviting…" : "Send invite"}
-          </button>
+          </WbButton>
         </form>
         {inviteMsg ? <p className="mt-3 text-sm">{inviteMsg}</p> : null}
         {inviteResult ? (
@@ -455,9 +456,9 @@ export function AppOrganizationMembersPage() {
             }}
             className="min-w-[12rem] flex-1"
           />
-          <button type="submit" disabled={!updateAccountId.trim()} className="wb-button wb-button-primary shrink-0">
+          <WbButton type="submit" disabled={!updateAccountId.trim()} variant="primary" className="shrink-0">
             Update
-          </button>
+          </WbButton>
         </form>
       </details>
     </div>

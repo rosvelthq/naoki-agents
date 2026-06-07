@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Chunk, TicketRelation, TicketSummaryRow } from "@/app/types";
 import { TicketStateBadge } from "@/components/TicketStateBadge";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { WbInput, WbSelect } from "@/components/workbench/FormField";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { WbButton } from "@/components/workbench/WbButton";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 
 /** Mirrors `source/service/core/domain/ticket/relation.go`. */
@@ -495,14 +497,13 @@ export function TicketRelationsSection({
                 Find ticket ({peerTickets.length} in tracker)
               </label>
               <div className="relative">
-                <input
+                <WbInput
                   id="relation-peer-combobox"
                   type="text"
                   role="combobox"
                   aria-expanded={pickerOpen}
                   aria-controls={listboxId}
                   aria-autocomplete="list"
-                  className="wb-input w-full"
                   value={pickerQuery}
                   onChange={(e) => onPickerInputChange(e.target.value)}
                   onFocus={() => {
@@ -578,10 +579,10 @@ export function TicketRelationsSection({
             <label htmlFor="relation-uuid-override" className="text-sm font-medium text-ink-secondary">
               Manual ticket id (overrides search)
             </label>
-            <input
+            <WbInput
               id="relation-uuid-override"
               type="text"
-              className="wb-input mt-2 w-full font-mono text-sm"
+              className="mt-2 font-mono text-sm"
               value={uuidOverride}
               onChange={(e) => {
                 const v = e.target.value;
@@ -614,9 +615,8 @@ export function TicketRelationsSection({
               <label htmlFor="relation-type" className="mb-1 block text-sm font-medium text-ink-secondary">
                 Relation type
               </label>
-              <select
+              <WbSelect
                 id="relation-type"
-                className="wb-input w-full"
                 value={relationPreset}
                 onChange={(e) => setRelationPreset(e.target.value)}
                 disabled={addBusy}
@@ -627,17 +627,17 @@ export function TicketRelationsSection({
                   </option>
                 ))}
                 <option value="__CUSTOM__">Custom type…</option>
-              </select>
+              </WbSelect>
             </div>
             {useCustomRelationType ? (
               <div className="min-w-0 flex-1 sm:max-w-[12rem]">
                 <label htmlFor="relation-custom-type" className="mb-1 block text-sm font-medium text-ink-secondary">
                   Custom type
                 </label>
-                <input
+                <WbInput
                   id="relation-custom-type"
                   type="text"
-                  className="wb-input w-full font-mono text-sm"
+                  className="font-mono text-sm"
                   value={relationCustomType}
                   onChange={(e) => setRelationCustomType(e.target.value)}
                   placeholder="e.g. BLOCKED_BY"
@@ -646,7 +646,7 @@ export function TicketRelationsSection({
                 />
               </div>
             ) : null}
-            <button
+            <WbButton
               type="button"
               disabled={
                 addBusy ||
@@ -655,10 +655,10 @@ export function TicketRelationsSection({
                 (useCustomRelationType && !relationCustomType.trim())
               }
               onClick={() => void addRelation()}
-              className="wb-button wb-button-primary disabled:opacity-50"
+              variant="primary"
             >
               {addBusy ? "Adding…" : "Add relation"}
-            </button>
+            </WbButton>
           </div>
         </div>
       </details>

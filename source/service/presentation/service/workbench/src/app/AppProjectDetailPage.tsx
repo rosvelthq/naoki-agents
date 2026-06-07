@@ -4,7 +4,9 @@ import { Link, useParams } from "react-router-dom";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { WbInput, WbSelect } from "@/components/workbench/FormField";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
+import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useProjectBroadcastChannel } from "@/lib/useProjectBroadcastChannel";
 import type { Chunk, GetProjectPayload, InstallationRow, RepoLinkRow, TemplateRow, TrackerRow } from "@/app/types";
@@ -384,8 +386,8 @@ export function AppProjectDetailPage() {
                 Installation {installationsBusy ? "(loading…)" : ""}
               </span>
               <div className="flex gap-1">
-                <select
-                  className="wb-input flex-1 text-sm"
+                <WbSelect
+                  className="flex-1 text-sm"
                   value={createInstallId}
                   onChange={(e) => setCreateInstallId(e.target.value)}
                 >
@@ -395,15 +397,15 @@ export function AppProjectDetailPage() {
                       {installation.account_login} ({installation.account_type})
                     </option>
                   ))}
-                </select>
-                <button
+                </WbSelect>
+                <WbButton
                   type="button"
-                  className="wb-button text-xs"
+                  size="sm"
                   disabled={installationsBusy}
                   onClick={() => void loadInstallations()}
                 >
                   ↻
-                </button>
+                </WbButton>
               </div>
               {installationsError ? (
                 <p className="text-xs text-red-700">{installationsError}</p>
@@ -418,8 +420,8 @@ export function AppProjectDetailPage() {
                 Template {templatesBusy ? "(loading…)" : ""}
               </span>
               <div className="flex gap-1">
-                <select
-                  className="wb-input flex-1 text-sm"
+                <WbSelect
+                  className="flex-1 text-sm"
                   value={createTemplatePkg}
                   onChange={(e) => setCreateTemplatePkg(e.target.value)}
                 >
@@ -429,23 +431,23 @@ export function AppProjectDetailPage() {
                       {template.name} (v{template.version})
                     </option>
                   ))}
-                </select>
-                <button
+                </WbSelect>
+                <WbButton
                   type="button"
-                  className="wb-button text-xs"
+                  size="sm"
                   disabled={templatesBusy}
                   onClick={() => void loadTemplates()}
                 >
                   ↻
-                </button>
+                </WbButton>
               </div>
               {templatesError ? <p className="text-xs text-red-700">{templatesError}</p> : null}
             </label>
 
             <label className="space-y-1">
               <span className="text-xs font-medium text-ink-muted">Repository name</span>
-              <input
-                className="wb-input w-full font-mono text-sm"
+              <WbInput
+                className="font-mono text-sm"
                 value={createRepoName}
                 onChange={(e) => setCreateRepoName(e.target.value)}
                 placeholder="my-new-repo"
@@ -454,8 +456,8 @@ export function AppProjectDetailPage() {
 
             <label className="space-y-1">
               <span className="text-xs font-medium text-ink-muted">Description</span>
-              <input
-                className="wb-input w-full text-sm"
+              <WbInput
+                className="text-sm"
                 value={createRepoDesc}
                 onChange={(e) => setCreateRepoDesc(e.target.value)}
                 placeholder="Optional description"
@@ -472,14 +474,14 @@ export function AppProjectDetailPage() {
             <span className="text-ink-secondary">Private repository</span>
           </label>
 
-          <button
+          <WbButton
             type="button"
-            className="wb-button wb-button-primary disabled:opacity-50"
+            variant="primary"
             disabled={createBusy || !createTemplatePkg || !createRepoName.trim()}
             onClick={() => void handleCreateRepo()}
           >
             {createBusy ? "Creating…" : "Create repository"}
-          </button>
+          </WbButton>
 
           {createInfo ? <p className="text-sm text-ink-secondary">{createInfo}</p> : null}
           {createJobId ? (

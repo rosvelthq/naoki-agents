@@ -1,3 +1,4 @@
+import { WbButton } from "@/components/workbench/WbButton";
 import { cn } from "@/lib/utils";
 
 type RefreshButtonProps = {
@@ -16,13 +17,13 @@ export function RefreshButton({
   className,
 }: RefreshButtonProps) {
   return (
-    <button
+    <WbButton
       type="button"
-      className={cn("wb-button", className)}
+      className={cn(className)}
       disabled={disabled || loading}
       onClick={onClick}
     >
       {loading ? "Refreshing…" : label}
-    </button>
+    </WbButton>
   );
 }

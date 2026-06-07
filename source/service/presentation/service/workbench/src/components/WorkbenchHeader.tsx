@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { WorkbenchSeedEmailCombobox } from "@/components/WorkbenchSeedEmailCombobox";
+import { WbInput, WbTextarea } from "@/components/workbench/FormField";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
@@ -664,8 +665,7 @@ export function WorkbenchHeader() {
             </label>
             <div className="space-y-1">
               <label className="text-sm font-medium text-ink-secondary">API base URL (direct mode)</label>
-              <input
-                className="wb-input w-full"
+              <WbInput
                 value={apiBaseUrl}
                 disabled={useProxy}
                 onChange={(e) => setApiBaseUrl(e.target.value)}
@@ -674,8 +674,8 @@ export function WorkbenchHeader() {
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-ink-secondary">Raw headers (global)</label>
-              <textarea
-                className="wb-input w-full font-mono text-xs"
+              <WbTextarea
+                className="font-mono text-xs"
                 rows={7}
                 value={rawHeaders}
                 onChange={(e) => setRawHeaders(e.target.value)}
@@ -766,16 +766,14 @@ export function WorkbenchHeader() {
                       <p className="text-xs font-medium text-ink-secondary">Sign with password</p>
                       <div className="mt-3 flex flex-col justify-between flex-1">
                         <div className="space-y-3">
-                          <input
-                            className="wb-input w-full"
+                          <WbInput
                             type="email"
                             value={authEmail}
                             onChange={(e) => setAuthEmail(e.target.value)}
                             placeholder="email@example.com"
                             required
                           />
-                          <input
-                            className="wb-input w-full"
+                          <WbInput
                             type="password"
                             value={authPassword}
                             onChange={(e) => setAuthPassword(e.target.value)}
@@ -858,9 +856,8 @@ export function WorkbenchHeader() {
                               {otpSendButtonLabel}
                             </Button>
                           </div>
-                          <input
+                          <WbInput
                             ref={otpCodeRef}
-                            className="wb-input w-full"
                             inputMode="numeric"
                             autoComplete="one-time-code"
                             value={otpCode}
@@ -883,8 +880,8 @@ export function WorkbenchHeader() {
                     <TabsContent value="bearer" className="mt-0 outline-none" tabIndex={-1}>
                       <form className="flex flex-col gap-2" onSubmit={addBearerAccount}>
                         <p className="text-xs font-medium text-ink-secondary">Impersonate with Bearer token</p>
-                        <textarea
-                          className="wb-input flex-1 w-full resize-y font-mono text-xs"
+                        <WbTextarea
+                          className="flex-1 resize-y font-mono text-xs"
                           rows={4}
                           value={manualBearer}
                           onChange={(e) => setManualBearer(e.target.value)}

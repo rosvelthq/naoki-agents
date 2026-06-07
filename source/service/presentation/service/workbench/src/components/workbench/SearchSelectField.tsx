@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 
 import { FormField, WbInput } from "@/components/workbench/FormField";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 export type SearchSelectOption = {
@@ -107,14 +108,15 @@ const STATUS_CLASS: Record<string, string> = {
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
   return (
-    <span
+    <Badge
+      variant="secondary"
       className={cn(
-        "inline-block rounded-full px-2 py-0.5 text-xs font-medium",
+        "rounded-full px-2 py-0.5 text-xs font-medium",
         STATUS_CLASS[status] ?? "bg-red-100 text-red-800",
         className,
       )}
     >
       {status}
-    </span>
+    </Badge>
   );
 }

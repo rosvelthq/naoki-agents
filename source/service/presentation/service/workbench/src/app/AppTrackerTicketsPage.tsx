@@ -3,11 +3,12 @@ import { Link, useParams } from "react-router-dom";
 
 import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
 import { DataTable } from "@/components/workbench/DataTable";
-import { FormField, WbInput } from "@/components/workbench/FormField";
+import { FormField, WbInput, WbTextarea } from "@/components/workbench/FormField";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { SessionGate } from "@/components/workbench/SessionGate";
+import { WbButton } from "@/components/workbench/WbButton";
 import { TicketKanbanBoard } from "@/components/workbench/TicketKanbanBoard";
 import { WorkbenchResourceId } from "@/components/workbench/WorkbenchResourceId";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
@@ -412,9 +413,8 @@ export function AppTrackerTicketsPage() {
             />
           </FormField>
           <FormField label="Description" htmlFor="wb-ticket-desc">
-            <textarea
+            <WbTextarea
               id="wb-ticket-desc"
-              className="wb-input w-full"
               rows={3}
               value={ticketDescription}
               onChange={(e) => setTicketDescription(e.target.value)}
@@ -422,13 +422,9 @@ export function AppTrackerTicketsPage() {
             />
           </FormField>
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              disabled={createBusy}
-              className="wb-button wb-button-primary disabled:opacity-50"
-            >
+            <WbButton type="submit" disabled={createBusy} variant="primary">
               {createBusy ? "Creating…" : "Create ticket"}
-            </button>
+            </WbButton>
             {createMsg ? <span className="text-sm text-ink-secondary">{createMsg}</span> : null}
           </div>
         </form>

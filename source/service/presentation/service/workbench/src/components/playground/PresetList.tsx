@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { ApiScopeBadge } from "@/components/workbench/ApiScopeBadge";
+import { WbInput } from "@/components/workbench/FormField";
 import { ROUTE_PRESETS, type RoutePreset } from "@/data/routePresets";
 import { presetGroupLabel } from "@/lib/routeScope";
 import { cn } from "@/lib/utils";
@@ -44,12 +45,11 @@ export function PresetList({ activePresetId, onSelect }: PresetListProps) {
         <h3 className="text-sm font-semibold text-ink-secondary">Route presets</h3>
         <span className="text-xs text-ink-muted">{filtered.length} routes</span>
       </div>
-      <input
+      <WbInput
         type="search"
         placeholder="Filter by name, path, scope…"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        className="wb-input w-full"
         aria-label="Filter route presets"
       />
       <div className="wb-panel max-h-[70vh] space-y-4 overflow-y-auto p-3 sm:p-4">

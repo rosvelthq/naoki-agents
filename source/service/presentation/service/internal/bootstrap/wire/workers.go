@@ -9,6 +9,8 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
+	generatebacklog "naokiagents/service/core/application/usecases/backlog/generate"
+	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
 
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
@@ -84,6 +86,16 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	llmReg := llmregistry.NewFromEnv()
 	d.Infra.LLMRegistry = llmReg
 
+	// ── Backlog generation (public endpoint, uses configured LLM provider) ──
+	backlogProvider := env.GetString("NAOKI_LLM_PROVIDER").Default("deepseek")
+	d.UseCases.GenerateBacklog = generatebacklog.NewUseCase(llmReg.Client(backlogProvider))
+
+	// ── Enqueue eval (needed by repoinitprocess and ticket move) ────────
+	var enqueueEvalUC *enqueue.UseCase
+	if cfg.Jobs.Enabled {
+		enqueueEvalUC = enqueue.NewUseCase(r.Ticket, r.TicketTracker, r.VCSRepoLink, d.Services.JobDispatch, enqueue.Config{})
+	}
+
 	// ── NAOKIFILE_EVALUATION worker ─────────────────────────────
 	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil {
 		blobReader := ghblobreader.NewReader(vcsReg)
@@ -155,6 +167,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			r.VCSRepository, r.VCSRepoLink, s.txMgr,
 			d.Services.JobDispatch,
 			logger,
+			enqueueEvalUC, r.Ticket, r.TicketTracker,
 		)
 		pool.Register(repoinitworker.New(repoInitProc, d.Services.Broadcast), 1)
 		pool.Register(evalHandler, 5)
@@ -195,13 +208,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	}
 
 	// ── Ticket move service (workers + UpdateTicket) ──
-	var (
-		enqueueEvalUC *enqueue.UseCase
-		reaperW       *evaluationworker.Reaper
-	)
-	if cfg.Jobs.Enabled {
-		enqueueEvalUC = enqueue.NewUseCase(r.Ticket, r.TicketTracker, r.VCSRepoLink, d.Services.JobDispatch, enqueue.Config{})
-	}
+	var reaperW *evaluationworker.Reaper
 	d.Services.TicketMove = ticketmove.NewTicketMoveService(
 		r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC,
 		r.OrgSubStatus, d.Services.JobDispatch, d.Services.Broadcast,
@@ -314,6 +321,15 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			}
 		}
 	}
+
+	// ── Create project from backlog ──────────────────────────────
+	d.UseCases.CreateProjectFromBacklog = createfrombacklog.NewUseCase(
+		d.UseCases.CreateProject,
+		d.UseCases.CreateTicket,
+		r.TicketTracker,
+		r.Template,
+		d.UseCases.InitializeVCSRepository,
+	)
 
 	// ── Final worker state ──────────────────────────────────────
 	d.Infra.WorkerPool = pool

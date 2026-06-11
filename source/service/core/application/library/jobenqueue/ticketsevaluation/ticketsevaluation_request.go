@@ -18,8 +18,9 @@ type JobRequest struct {
 }
 
 var (
-	_ interfaces.JobEnqueueRequest = JobRequest{}
-	_ interfaces.JobEnqueueLockKey = JobRequest{}
+	_ interfaces.JobEnqueueRequest  = JobRequest{}
+	_ interfaces.JobEnqueueLockKey  = JobRequest{}
+	_ interfaces.JobEnqueuePriority = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindEvaluation }
@@ -41,6 +42,10 @@ func (r JobRequest) LockKey() string {
 
 func (r JobRequest) MaxAttempts() int {
 	return r.JobConfiguration.MaxAttemptsOrDefaults(job.DefaultMaxAttempts)
+}
+
+func (r JobRequest) JobPriority() int {
+	return r.JobConfiguration.PriorityOrDefaults(0)
 }
 
 func (r JobRequest) PayloadBytes() ([]byte, error) {

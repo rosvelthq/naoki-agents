@@ -1,6 +1,7 @@
 package dependencies
 
 import (
+	generatebacklog "naokiagents/service/core/application/usecases/backlog/generate"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -22,6 +23,7 @@ import (
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
+	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
@@ -76,6 +78,8 @@ import (
 )
 
 type UseCaseDeps struct {
+	GenerateBacklog *generatebacklog.UseCase
+
 	Signup              *signup.UseCase
 	Signin              *signin.UseCase
 	SendOTP             *sendotp.UseCase
@@ -97,6 +101,7 @@ type UseCaseDeps struct {
 	ListOrgRoles       *listorganizationroles.UseCase
 
 	CreateProject          *createproject.UseCase
+	CreateProjectFromBacklog *createfrombacklog.UseCase
 	ListProjects           *listprojects.UseCase
 	GetProject             *getproject.UseCase
 	DeleteProject          *deleteproject.UseCase

@@ -43,6 +43,13 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.Priority != nil {
 		t.Priority = *cmd.Priority
 	}
+	if cmd.AssignedAgentID != nil {
+		t.AssignedAgentID = cmd.AssignedAgentID
+	}
+	if cmd.Status != nil {
+		t.Status = ticket.Status(*cmd.Status)
+		t.Substatus = string(t.Status)
+	}
 
 	id, err := h.tickets.Create(ctx, *t)
 	if err != nil {

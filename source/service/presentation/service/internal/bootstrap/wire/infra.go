@@ -286,6 +286,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.DeleteTicketTracker = deletetracker.NewUseCase(r.TicketTracker)
 
 	d.UseCases.CreateTicket = createticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.Broadcast)
+	// CreateProjectFromBacklog is wired in WireWorkers — it needs InitializeVCSRepository.
 	d.UseCases.GetTicket = getticket.NewUseCase(r.TicketTracker, r.Ticket)
 	d.UseCases.ListTickets = listtickets.NewUseCase(r.TicketTracker, r.Ticket)
 	// UpdateTicket receives TicketMove in WireWorkers after the service is built.

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
@@ -28,6 +29,11 @@ type UseCase struct {
 	txMgr            output.TxManager
 	jobDispatch      interfaces.JobDispatchService
 	log              output.Logger
+	// Optional: when set, existing TODO+Naoki-assigned tickets in the project are
+	// enqueued for evaluation after the repo link is committed.
+	enqueueEval *enqueue.UseCase
+	tickets     output.TicketRepository
+	trackers    output.TicketTrackerRepository
 }
 
 func NewUseCase(
@@ -43,6 +49,9 @@ func NewUseCase(
 	txMgr output.TxManager,
 	jobDispatch interfaces.JobDispatchService,
 	log output.Logger,
+	enqueueEval *enqueue.UseCase,
+	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
 ) *UseCase {
 	return &UseCase{
 		templates:        templates,
@@ -57,6 +66,9 @@ func NewUseCase(
 		txMgr:            txMgr,
 		jobDispatch:      jobDispatch,
 		log:              log,
+		enqueueEval:      enqueueEval,
+		tickets:          tickets,
+		trackers:         trackers,
 	}
 }
 

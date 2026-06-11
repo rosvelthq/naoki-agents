@@ -52,7 +52,7 @@ func main() {
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Application.Port,
 		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		WriteTimeout: 90 * time.Second,
 	}
 	srv := platform.NewServer(serverCfg, mux)
 

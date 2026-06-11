@@ -60,6 +60,7 @@ func newHandler(projs *testutil.MockProjectRepository) *projects.Handler {
 	}
 	return projects.NewHandler(
 		createproject.NewUseCase(projs, trackers),
+		nil, // createFromBacklog not needed for existing tests
 		listprojects.NewUseCase(projs),
 		getproject.NewUseCase(projs),
 		deleteproject.NewUseCase(projs),

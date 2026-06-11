@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobenqueue"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/ticket"
@@ -84,8 +85,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	stored, err := u.dispatch.Enqueue(ctx, evalenqueue.JobRequest{
-		Tickets:   []string{t.ID},
-		ProjectID: projectID,
+		JobConfiguration: jobenqueue.JobConfiguration{CustomPriority: t.Priority},
+		Tickets:          []string{t.ID},
+		ProjectID:        projectID,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("enqueue: %w", err)

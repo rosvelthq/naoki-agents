@@ -9,9 +9,10 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, repositoriesH *RepositoriesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, repositoriesH *RepositoriesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
+	mux.Handle("POST /v1/backlog/generate", middleware.Recovery()(http.HandlerFunc(backlogH.GenerateBacklog)))
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
 	mux.HandleFunc("POST /v1/auth/login", authH.Login)
 	mux.HandleFunc("POST /v1/auth/refresh", authH.Refresh)
@@ -108,6 +109,8 @@ func RegisterRoutes(mux *http.ServeMux, authH *AuthHandler, projectsH *ProjectsH
 	// Projects
 	orgProtected.HandleFunc("POST /v1/projects",
 		requirePerm("projects", "create")(projectsH.CreateProject))
+	orgProtected.HandleFunc("POST /v1/projects/from-backlog",
+		requirePerm("projects", "create")(projectsH.CreateProjectFromBacklog))
 	orgProtected.HandleFunc("GET /v1/projects", projectsH.ListProjects)
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}",
 		requirePrjPerm("project", "read")(projectsH.GetProject))

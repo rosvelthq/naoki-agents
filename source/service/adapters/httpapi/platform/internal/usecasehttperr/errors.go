@@ -6,8 +6,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	invitecommand "naokiagents/service/core/application/errors/invitecommand"
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	dominvite "naokiagents/service/core/domain/invite"
 	domorganization "naokiagents/service/core/domain/organization"
 )
@@ -50,7 +51,9 @@ func writeInviteTokenError(w http.ResponseWriter, err error) bool {
 
 func writeValidationError(w http.ResponseWriter, err error) bool {
 	switch {
-	case errors.Is(err, orgcommand.ErrOrganizationIDRequired),
+	case errors.Is(err, backlogcommand.ErrNameRequired),
+		errors.Is(err, backlogcommand.ErrDescriptionTooLong),
+		errors.Is(err, orgcommand.ErrOrganizationIDRequired),
 		errors.Is(err, orgcommand.ErrAccountIDRequired),
 		errors.Is(err, orgcommand.ErrNameRequired),
 		errors.Is(err, orgcommand.ErrEmailRequired),

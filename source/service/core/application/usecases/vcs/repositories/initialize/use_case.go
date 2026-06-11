@@ -3,12 +3,27 @@ package initialize
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
+
+var repoNameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
+
+// sanitizeRepoName converts a human-readable name into a valid GitHub repo name:
+// spaces and invalid chars become hyphens, leading/trailing hyphens are trimmed.
+func sanitizeRepoName(name string) string {
+	slug := repoNameInvalidChars.ReplaceAllString(name, "-")
+	slug = strings.Trim(slug, "-")
+	if slug == "" {
+		slug = "project"
+	}
+	return slug
+}
 
 // UseCase validates inputs and enqueues a REPOSITORY_INITIALIZATION job.
 type UseCase struct {
@@ -86,9 +101,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ErrTemplateNotFound
 	}
 
-	repositoryName := cmd.Name
+	repositoryName := sanitizeRepoName(cmd.Name)
 	if cmd.InstallationID == "" {
-		repositoryName = cmd.OrganizationID + "__" + cmd.Name
+		repositoryName = cmd.OrganizationID + "__" + sanitizeRepoName(cmd.Name)
 		if len(repositoryName) > 100 {
 			return Response{}, fmt.Errorf("repository name with organization prefix exceeds 100 characters")
 		}

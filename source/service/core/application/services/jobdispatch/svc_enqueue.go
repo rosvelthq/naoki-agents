@@ -41,6 +41,9 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 				j.LockKey = key
 			}
 		}
+		if p, ok := req.(interfaces.JobEnqueuePriority); ok {
+			j.Priority = p.JobPriority()
+		}
 		if n := req.MaxAttempts(); n > 0 {
 			j.MaxAttempts = n
 		}

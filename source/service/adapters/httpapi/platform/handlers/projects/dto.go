@@ -9,6 +9,67 @@ type CreateProjectRequest struct {
 	Name string `json:"name"`
 }
 
+// ── Create project from backlog ───────────────────────────────────────────────
+
+type BacklogTaskJSON struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Tech            string `json:"tech,omitempty"`
+	Priority        string `json:"priority"`
+	EstimateTickets int    `json:"estimate_tickets"`
+}
+
+type BacklogSectionJSON struct {
+	ID       string            `json:"id"`
+	Title    string            `json:"title"`
+	Icon     string            `json:"icon"`
+	Children []BacklogTaskJSON `json:"children"`
+}
+
+type StoryItemJSON struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+type StorySectionJSON struct {
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Children []StoryItemJSON `json:"children"`
+}
+
+type RouteItemJSON struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+type RouteSectionJSON struct {
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Children []RouteItemJSON `json:"children"`
+}
+
+type BacklogJSON struct {
+	ProductType string               `json:"product_type"`
+	Sections    []BacklogSectionJSON `json:"sections"`
+	Stories     []StorySectionJSON   `json:"stories"`
+	Routes      []RouteSectionJSON   `json:"routes"`
+}
+
+type CreateProjectFromBacklogRequest struct {
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	ProductType string      `json:"product_type"`
+	Backlog     BacklogJSON `json:"backlog"`
+}
+
+type CreateProjectFromBacklogResponse struct {
+	ProjectID      string `json:"project_id"`
+	ProjectName    string `json:"project_name"`
+	TrackerID      string `json:"tracker_id"`
+	TicketsCreated int    `json:"tickets_created"`
+}
+
 type DirectiveRefDTO struct {
 	Ref     string `json:"ref"`
 	Content string `json:"content"`

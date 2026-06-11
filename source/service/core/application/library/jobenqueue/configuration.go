@@ -6,6 +6,7 @@ import "strings"
 type JobConfiguration struct {
 	CustomMaxAttempts    int
 	CustomIdempotencyKey string
+	CustomPriority       int
 }
 
 func (c JobConfiguration) IdempotencyKeyOrDefaults(defaultKey string) string {
@@ -20,4 +21,11 @@ func (c JobConfiguration) MaxAttemptsOrDefaults(defaultAttempts int) int {
 		return c.CustomMaxAttempts
 	}
 	return defaultAttempts
+}
+
+func (c JobConfiguration) PriorityOrDefaults(defaultPriority int) int {
+	if c.CustomPriority > 0 {
+		return c.CustomPriority
+	}
+	return defaultPriority
 }

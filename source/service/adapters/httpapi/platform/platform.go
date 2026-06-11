@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
+	backlogpkg "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	jobspkg "naokiagents/service/adapters/httpapi/platform/handlers/jobs"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
@@ -17,6 +18,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	generatebacklog "naokiagents/service/core/application/usecases/backlog/generate"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -37,6 +39,7 @@ import (
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
+	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
 	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
 	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
@@ -91,6 +94,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+type BacklogHandler = backlogpkg.Handler
 type AuthHandler = authpkg.Handler
 type OrganizationsHandler = orgspkg.Handler
 type ProjectMembersHandler = projectmemberspkg.Handler
@@ -132,6 +136,7 @@ func NewAuthHandler(
 
 func NewProjectsHandler(
 	cp *createproject.UseCase,
+	cfb *createfrombacklog.UseCase,
 	lp *listprojects.UseCase,
 	gp *getproject.UseCase,
 	dp *deleteproject.UseCase,
@@ -139,7 +144,7 @@ func NewProjectsHandler(
 	ld *listdirectives.UseCase,
 	rd *removedirectives.UseCase,
 ) *ProjectsHandler {
-	return projectspkg.NewHandler(cp, lp, gp, dp, ad, ld, rd)
+	return projectspkg.NewHandler(cp, cfb, lp, gp, dp, ad, ld, rd)
 }
 
 func NewTicketsHandler(
@@ -276,6 +281,10 @@ func NewRepositoriesHandler(
 	templates output.TemplateRepository,
 ) *RepositoriesHandler {
 	return repositoriespkg.NewHandler(initializeRepo, templates)
+}
+
+func NewBacklogHandler(uc *generatebacklog.UseCase) *BacklogHandler {
+	return backlogpkg.NewHandler(uc)
 }
 
 // PermissionMiddleware returns closures that match the routes.go signature.

@@ -11,13 +11,16 @@ import (
 func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	uc := d.UseCases
 
+	backlogHandler := platform.NewBacklogHandler(uc.GenerateBacklog)
+
 	authHandler := platform.NewAuthHandler(
 		d.Infra.AuthProvider,
 		uc.Signup, uc.Signin, uc.ListMyOrganizations,
 		uc.SendOTP, uc.VerifyOTP,
 	)
 	projectsHandler := platform.NewProjectsHandler(
-		uc.CreateProject, uc.ListProjects, uc.GetProject, uc.DeleteProject,
+		uc.CreateProject, uc.CreateProjectFromBacklog,
+		uc.ListProjects, uc.GetProject, uc.DeleteProject,
 		uc.AddProjectDirectives, uc.ListProjectDirectives, uc.RemoveProjectDirective,
 	)
 	var projectRuntimeHandler *platform.ProjectRuntimeHandler
@@ -93,5 +96,5 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		)
 	}
 
-	platform.RegisterRoutes(mux, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 }

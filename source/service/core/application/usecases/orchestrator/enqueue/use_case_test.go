@@ -260,3 +260,18 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		t.Fatal("expected error on missing ticket")
 	}
 }
+
+func TestExecute_PriorityPropagated(t *testing.T) {
+	ft, _, _, _, fq, uc := seed()
+	ft.t.Priority = 3 // high
+	_, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(fq.enqueues) != 1 {
+		t.Fatalf("enqueues = %d", len(fq.enqueues))
+	}
+	if fq.enqueues[0].Priority != 3 {
+		t.Errorf("job priority = %d, want 3", fq.enqueues[0].Priority)
+	}
+}

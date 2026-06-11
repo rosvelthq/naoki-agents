@@ -31,3 +31,9 @@ type JobEnqueueRequest interface {
 type JobEnqueueLockKey interface {
 	LockKey() string
 }
+
+// JobEnqueuePriority is implemented by kinds that carry a claim priority.
+// Higher values are claimed first (matches the queue's ORDER BY priority DESC).
+type JobEnqueuePriority interface {
+	JobPriority() int
+}

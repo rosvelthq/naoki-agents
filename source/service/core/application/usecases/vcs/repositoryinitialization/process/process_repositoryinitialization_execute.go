@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
+	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/application/usecases/vcs/repositoryinitialization/library/payload"
 	"naokiagents/service/core/application/usecases/workspace/bootstrap"
 	build_image "naokiagents/service/core/application/usecases/workspace/build_image"
@@ -268,6 +269,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	if err := tx.Commit(); err != nil {
 		return Response{}, fmt.Errorf("commit tx: %w", err)
+	}
+
+	// Enqueue existing TODO+Naoki-assigned tickets now that the repo link exists.
+	if u.enqueueEval != nil && u.tickets != nil && u.trackers != nil {
+		trackerList, _, _ := u.trackers.ListByProject(ctx, p.ProjectID, 0, 100)
+		for _, tr := range trackerList {
+			ticketList, _, _ := u.tickets.ListByTracker(ctx, tr.ID, 0, 1000)
+			for _, t := range ticketList {
+				_, _ = u.enqueueEval.Execute(ctx, enqueue.Command{TicketID: t.ID})
+			}
+		}
 	}
 
 	return Response{

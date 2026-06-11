@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	dominvite "naokiagents/service/core/domain/invite"
 	domorganization "naokiagents/service/core/domain/organization"
@@ -20,6 +21,8 @@ func TestWriteUseCaseError(t *testing.T) {
 		err        error
 		wantStatus int
 	}{
+		{name: "backlog name required", err: backlogcommand.ErrNameRequired, wantStatus: http.StatusBadRequest},
+		{name: "backlog description too long", err: backlogcommand.ErrDescriptionTooLong, wantStatus: http.StatusBadRequest},
 		{name: "validation org id", err: orgcommand.ErrOrganizationIDRequired, wantStatus: http.StatusBadRequest},
 		{name: "validation email", err: orgcommand.ErrEmailRequired, wantStatus: http.StatusBadRequest},
 		{name: "not found org", err: domorganization.ErrOrganizationNotFound, wantStatus: http.StatusNotFound},

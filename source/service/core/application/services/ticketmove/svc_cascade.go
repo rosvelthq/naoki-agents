@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"naokiagents/service/core/application/services/ticketmove/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -103,6 +104,10 @@ func (s *ticketMoveService) cascadeDownstreamBlock(ctx context.Context, blockerI
 	if depth >= maxCascadeDepth {
 		return nil
 	}
+	blocker, err := s.tickets.GetByID(ctx, blockerID)
+	if err != nil {
+		return fmt.Errorf("get blocker %s: %w", blockerID, err)
+	}
 	deps, err := s.tickets.ListBlockedBy(ctx, blockerID)
 	if err != nil {
 		return fmt.Errorf("list blocked by: %w", err)
@@ -112,6 +117,7 @@ func (s *ticketMoveService) cascadeDownstreamBlock(ctx context.Context, blockerI
 		Substatus: string(ticket.StatusBlocked),
 		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "cascade"},
 		Reason:    "downstream block cascade",
+		Agentic:   helpers.CascadeBlockAgentic(blocker),
 	}
 	for _, rel := range deps {
 		depID := rel.FromTicketID
@@ -194,6 +200,9 @@ func (s *ticketMoveService) cascadeUnblock(ctx context.Context, ticketID string,
 			return fmt.Errorf("get blocked ticket %s: %w", blockedID, err)
 		}
 		if blockedTicket == nil || blockedTicket.Status != ticket.StatusBlocked {
+			continue
+		}
+		if !helpers.CanCascadeUnblock(blockedTicket) {
 			continue
 		}
 

@@ -71,6 +71,9 @@ func (stubTickets) Delete(context.Context, string) error                  { pani
 func (stubTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
 	panic("unused")
 }
+func (stubTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
+	panic("unused")
+}
 func (stubTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (stubTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (stubTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {

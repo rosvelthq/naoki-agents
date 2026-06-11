@@ -36,8 +36,8 @@ func getTicketStatus(t *testing.T, baseURL, token, orgID, ticketID string) strin
 	return httpclient.DecodeJSON[ticketDTO](t, b).Status
 }
 
-// Dependent A is BLOCKED_BY blocker B (From=A, To=B). When B reaches DONE, A leaves BLOCKED for TODO.
-func TestHTTPAPI_Tickets_CascadeUnblock_BlockerDone(t *testing.T) {
+// Human BLOCKED (no agentic tag) does not auto-unblock when blockers reach DONE (IP-191 cascade guard).
+func TestHTTPAPI_Tickets_CascadeUnblock_HumanBlockedStaysBlocked(t *testing.T) {
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -59,8 +59,8 @@ func TestHTTPAPI_Tickets_CascadeUnblock_BlockerDone(t *testing.T) {
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "IN_REVIEW")
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, idB, "DONE")
 
-	if got := getTicketStatus(t, srv.URL, sess.AccessToken, orgID, idA); got != "TO_DO" {
-		t.Fatalf("dependent A after blocker DONE: status = %q, want TODO", got)
+	if got := getTicketStatus(t, srv.URL, sess.AccessToken, orgID, idA); got != "BLOCKED" {
+		t.Fatalf("dependent A after blocker DONE: status = %q, want BLOCKED (human block, no cascade unblock)", got)
 	}
 	if got := getTicketStatus(t, srv.URL, sess.AccessToken, orgID, idB); got != "DONE" {
 		t.Fatalf("blocker B: status = %q, want DONE", got)

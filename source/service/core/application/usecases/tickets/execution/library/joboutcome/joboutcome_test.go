@@ -81,3 +81,21 @@ func TestFromAttempt_GaveUp(t *testing.T) {
 		t.Fatalf("status=%q note=%q", status, note)
 	}
 }
+
+func TestFromAttempt_BlockedDependency_Unworkable(t *testing.T) {
+	const gateNote = "blocked by ticket peer-1: overlap"
+	att := ticketexecution.Attempt{
+		Status:        ticketexecution.StatusFailed,
+		StoppedReason: ticketexecution.StoppedReasonBlockedDependency,
+	}
+	status, note := joboutcome.FromAttempt(att, nil, ticket.PurposeImplementation, gateNote, nil, nil)
+	if status != job.LogStatusUnworkable {
+		t.Fatalf("status = %q, want UNWORKABLE", status)
+	}
+	if !strings.Contains(note, gateNote) {
+		t.Fatalf("note = %q, want gate message", note)
+	}
+	if strings.Contains(note, "gave up") {
+		t.Fatalf("note = %q, must not say agent gave up", note)
+	}
+}

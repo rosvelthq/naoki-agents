@@ -47,7 +47,7 @@ Triggered automatically inside `ticketmove` (`moveWithCascade` in `core/applicat
 
 | Trigger | Cascade |
 |---|---|
-| Ticket becomes `DONE` | For each ticket that is `BLOCKED_BY` this one: if **all** of its blockers are now `DONE`, auto-transition it to `TODO`. Then walk up to the parent (`CHILD_OF`): if **all** children are `DONE`, transition the parent to `DONE` too, recursively. |
+| Ticket becomes `DONE` | For each ticket that is `BLOCKED_BY` this one: if **all** of its blockers are now `DONE` **and** the blocked ticket's `agentic` is `DEPENDENCY` or `PROACTIVE`, auto-transition it to `TODO`. Human/manual blocks (`agentic` nil) and evaluation blocks (`AMBIGUOUS`, `COMPLEX`, etc.) **never** auto-unblock. Then walk up to the parent (`CHILD_OF`): if **all** children are `DONE`, transition the parent to `DONE` too, recursively. |
 | Ticket becomes `BLOCKED` | Transitively propagate `BLOCKED` to every ticket that is `BLOCKED_BY` this one. |
 | Ticket leaves `BLOCKED` | Only allowed if no active blockers remain. |
 
@@ -113,6 +113,22 @@ Local runtime: Docker; production runtime: ECS.
 - Per project; one row per `(project_id, kind, name)`. Uniqueness is enforced by the DB.
 - Five kinds: `COMMAND`, `CONVENTION`, `RULE`, `WORKFLOW`, `GUIDE`. Each means something different to the AI prompt builder.
 - The `apply_rules` JSONB column is present but currently unused. It is reserved for conditional application of directives (by ticket label, repository, etc.).
+
+## Ticket dependency analyzer (IP-191)
+
+Cross-ticket dependency detection in the **same project** (not per tracker). Hooks run only at preflight, post-publish, or manual move to `IN_PROGRESS` — never inside the agent loop.
+
+| Confidence | Action |
+|---|---|
+| **> 0.7** | `ApplyBlocker`: `BLOCKED_BY` relation; dependent → `BLOCKED` with `agentic=DEPENDENCY` (unless already blocked for another reason — relation only) |
+| **0.3 – 0.7** | Append `tkt_events` `DEPENDENCY_HINT` (`status=INFO`); no status change |
+| **< 0.3** | Log only |
+
+**Hooks:** execution process preflight (before `openAttempt`); manual move to `IN_PROGRESS`; execution publish post-publish check (after PR open, before CODE_REVIEW enqueue).
+
+**Peers:** tickets in `IN_PROGRESS` or `IN_REVIEW` on any tracker in the project, plus open Naoki PR files on linked repos (`naoki/exec/{ticketId}/1`).
+
+**Blockers:** stored as `tkt_relations` `BLOCKED_BY` edges only — no arrays on the ticket aggregate.
 
 ## Hard invariants checked at construction
 

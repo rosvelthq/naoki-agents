@@ -116,6 +116,9 @@ func (*fakeTickets) Delete(context.Context, string) error { panic("unused") }
 func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
+	panic("unused")
+}
 func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
 	panic("unused")
@@ -456,6 +459,9 @@ func (d *depthTickets) LinkChildren(ctx context.Context, parent string, ids []st
 }
 func (*depthTickets) Delete(context.Context, string) error { panic("unused") }
 func (*depthTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused")
+}
+func (*depthTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
 func (*depthTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }

@@ -10,6 +10,8 @@ type Response struct {
 	PRs                   []PublishedPR
 	CommentID             string
 	EnqueuedCodeReviewIDs []string
+	PostPublishBlocked    bool
+	PostPublishNote       string
 }
 
 // PublishedPR records one PR opened (or pre-existing) for an outcome.

@@ -17,7 +17,7 @@ The core calls these. The adapter implements them.
 | `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | Postgres `accounts` | Account CRUD + identity lookup. |
 | `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | Postgres `organizations`, `account_organizations` | Org + membership. |
 | `ProjectRegistry` | `adapters/repositories/projectrepository/postgresql` | Postgres `projects`, `directives` | Projects, directives, repo links read-side. |
-| `TicketRepository` | `adapters/repositories/ticketrepository/postgresql` | Postgres `tickets` and child tables | Ticket CRUD, threads, messages, labels, relations. |
+| `TicketRepository` | `adapters/repositories/ticketrepository/postgresql` | Postgres `tickets` and child tables | Ticket CRUD, threads, messages, labels, relations. `ListByProjectAndStatuses` — all tickets in a project matching given statuses (any tracker); used by `dependencyanalyzer` for active peers. |
 | `TicketTrackerRepository` | `adapters/repositories/tickettrackerrepository/postgresql` | Postgres `ticket_trackers` | Tracker aggregate. |
 | `TicketEvaluationRepository` | `adapters/repositories/ticketevaluationrepository/postgresql` | Postgres `ticket_evaluations` | Append-only evaluation log. |
 | `RepoImageBuildRepository` | `adapters/repositories/repoimagebuildrepository/postgresql` | Postgres `repo_image_builds` | One row per (repo, fingerprint); records image build outcomes. |
@@ -32,7 +32,7 @@ The core calls these. The adapter implements them.
 | Port | Implementations | Talks to | Purpose |
 |---|---|---|---|
 | `AuthProvider` | `adapters/authprovider/supabase`, `adapters/authprovider/mock` | Supabase Auth (JWKS) | Validate JWT → `Account`, sync new identities. |
-| `VCSProvider` | `adapters/vcsprovider/github` | GitHub REST API | Repo / PR / branch / commit / tree ops. Per-installation token. |
+| `VCSProvider` | `adapters/vcsprovider/github` | GitHub REST API | Repo / PR / branch / commit / tree ops. Per-installation token. `ListOpenPullRequests` (+ `ListOpenPROpts.HeadBranchPrefix`) — open PRs filtered by head branch; used by `dependencyanalyzer` to load file paths from Naoki execution branches (`naoki/exec/{ticketId}/…`). |
 | `VCSProviderRegistry` | `adapters/vcsprovider/github` | GitHub | `ForInstallation(id)` returns a token-scoped `VCSProvider`. |
 | `VCSAppClient` | `adapters/vcsprovider/github` | GitHub (App JWT) | App-level calls (list installations, mint install tokens). |
 | `VCSUserOAuthClient` | `adapters/vcsprovider/github` | GitHub (OAuth) | User-scoped calls during install / OAuth flow. |
@@ -82,6 +82,16 @@ These are the use-case entry points called from driving adapters (HTTP handlers,
 | `ProcessLLMRequest` | (placeholder) | LLM dispatch entry point. |
 
 In practice most use cases are called directly through their `*UseCase` struct rather than through an `input` interface — input ports are reserved for the cases where two callers need to share a contract.
+
+## Application services (not ports)
+
+Shared orchestration under `core/application/services/` is wired in
+`presentation/service/internal/bootstrap/wire/workers.go`. Services depend on
+output ports, not adapters.
+
+| Service | Path | Outbound ports | Called from |
+|---|---|---|---|
+| `dependencyanalyzer` | `core/application/services/dependencyanalyzer/` | `TicketRepository`, `TicketTrackerRepository`, `VCSRepositoryLinkRepository`, `VCSInstallationRepository`, `VCSProviderRegistry`, `TicketEventRepository`, plus `ticketmove.TicketMoveService` and ticket event append for apply | `ticketmove` (`InProgressGuard` before manual `IN_PROGRESS`); execution process (`PreflightCheck`); execution publish (`PostPublishCheck`). See [run-ticket-execution.md](../flows/jobs/run-ticket-execution.md) and [business-rules.md](../domain/business-rules.md). |
 
 ## Driving adapters
 

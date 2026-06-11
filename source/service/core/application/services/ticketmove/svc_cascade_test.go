@@ -91,6 +91,9 @@ func (r *cascadeTestRepo) Delete(context.Context, string) error { panic("unused 
 func (r *cascadeTestRepo) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
 	panic("unused in cascade tests")
 }
+func (r *cascadeTestRepo) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
+	panic("unused in cascade tests")
+}
 func (r *cascadeTestRepo) AddLabel(context.Context, string, string) error {
 	panic("unused in cascade tests")
 }
@@ -141,8 +144,9 @@ func botMoveCommand(next ticket.Status) ticket.MoveCommand {
 
 func TestMoveWithCascade_Unblock_Single(t *testing.T) {
 	repo := newCascadeTestRepo()
+	dep := ticket.AgenticDependency
 	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
-	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
+	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked, Agentic: &dep})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "B", ToTicketID: "A", Type: ticket.RelationBlockedBy},
 	}
@@ -171,6 +175,22 @@ func TestMoveWithCascade_Unblock_Single(t *testing.T) {
 	}
 }
 
+func TestMoveWithCascade_Unblock_HumanStaysBlocked(t *testing.T) {
+	repo := newCascadeTestRepo()
+	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
+	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
+	repo.relations = []ticket.Relation{
+		{ID: "r-1", FromTicketID: "B", ToTicketID: "A", Type: ticket.RelationBlockedBy},
+	}
+	svc := newCascadeTestService(repo)
+	if _, err := svc.moveWithCascade(context.Background(), "A", botMoveCommand(ticket.StatusDone)); err != nil {
+		t.Fatal(err)
+	}
+	if repo.tickets["B"].Status != ticket.StatusBlocked {
+		t.Fatalf("B.Status = %q, want BLOCKED", repo.tickets["B"].Status)
+	}
+}
+
 func TestMoveWithCascade_Unblock_StillBlocked(t *testing.T) {
 	repo := newCascadeTestRepo()
 	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
@@ -196,8 +216,9 @@ func TestMoveWithCascade_Unblock_StillBlocked(t *testing.T) {
 
 func TestMoveWithCascade_Unblock_MultiLevel(t *testing.T) {
 	repo := newCascadeTestRepo()
+	dep := ticket.AgenticDependency
 	repo.addTicket(ticket.Ticket{ID: "A", Status: ticket.StatusInReview})
-	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked})
+	repo.addTicket(ticket.Ticket{ID: "B", Status: ticket.StatusBlocked, Agentic: &dep})
 	repo.addTicket(ticket.Ticket{ID: "C", Status: ticket.StatusBlocked})
 	repo.relations = []ticket.Relation{
 		{ID: "r-1", FromTicketID: "B", ToTicketID: "A", Type: ticket.RelationBlockedBy},
@@ -298,6 +319,47 @@ func TestMoveWithCascade_DownstreamBlock_Chain(t *testing.T) {
 	}
 	if repo.tickets["Z"].Status != ticket.StatusBlocked {
 		t.Errorf("Z.Status = %q, want BLOCKED", repo.tickets["Z"].Status)
+	}
+}
+
+func TestMoveWithCascade_DownstreamBlock_PropagatesAgenticDependency(t *testing.T) {
+	repo := newCascadeTestRepo()
+	dep := ticket.AgenticDependency
+	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusToDo})
+	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusToDo})
+	repo.relations = []ticket.Relation{
+		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
+	}
+
+	move := botMoveCommand(ticket.StatusBlocked)
+	move.Agentic = &dep
+	svc := newCascadeTestService(repo)
+	if _, err := svc.moveWithCascade(context.Background(), "X", move); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.tickets["X"].Agentic == nil || *repo.tickets["X"].Agentic != ticket.AgenticDependency {
+		t.Fatalf("X agentic = %v", repo.tickets["X"].Agentic)
+	}
+	if repo.tickets["Y"].Agentic == nil || *repo.tickets["Y"].Agentic != ticket.AgenticDependency {
+		t.Fatalf("Y agentic = %v, want DEPENDENCY", repo.tickets["Y"].Agentic)
+	}
+}
+
+func TestMoveWithCascade_DownstreamBlock_DependencyUnblocksWhenBlockerDone(t *testing.T) {
+	repo := newCascadeTestRepo()
+	dep := ticket.AgenticDependency
+	repo.addTicket(ticket.Ticket{ID: "X", Status: ticket.StatusInReview})
+	repo.addTicket(ticket.Ticket{ID: "Y", Status: ticket.StatusBlocked, Agentic: &dep})
+	repo.relations = []ticket.Relation{
+		{ID: "r-1", FromTicketID: "Y", ToTicketID: "X", Type: ticket.RelationBlockedBy},
+	}
+
+	svc := newCascadeTestService(repo)
+	if _, err := svc.moveWithCascade(context.Background(), "X", botMoveCommand(ticket.StatusDone)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.tickets["Y"].Status != ticket.StatusToDo {
+		t.Errorf("Y.Status = %q, want TODO", repo.tickets["Y"].Status)
 	}
 }
 

@@ -97,6 +97,9 @@ func (u *UseCase) moveTicket(ctx context.Context, att ticketexecution.Attempt) e
 	if target == "" || t.Status == target {
 		return nil
 	}
+	if t.Status == ticket.StatusBlocked && target == ticket.StatusToDo {
+		return nil
+	}
 
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)}
 	hops, err := applib.TransitionPath(t.Status, target)

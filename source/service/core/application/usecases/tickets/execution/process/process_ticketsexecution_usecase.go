@@ -5,6 +5,7 @@ package process
 import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/dependencyanalyzer"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
@@ -33,6 +34,7 @@ type UseCase struct {
 	webFetch      output.WebFetchProvider
 	shellUC       *posix_shell_steps.UseCase
 	ticketMove    ticketmove.TicketMoveService
+	deps          dependencyanalyzer.Service
 	log           output.Logger
 }
 
@@ -58,6 +60,7 @@ func NewUseCase(
 	webFetch output.WebFetchProvider,
 	shellUC *posix_shell_steps.UseCase,
 	ticketMove ticketmove.TicketMoveService,
+	deps dependencyanalyzer.Service,
 ) *UseCase {
 	if shellUC == nil {
 		shellUC = posix_shell_steps.NewUseCase()
@@ -82,6 +85,7 @@ func NewUseCase(
 		webFetch:      webFetch,
 		shellUC:       shellUC,
 		ticketMove:    ticketMove,
+		deps:          deps,
 		log:           output.Discard,
 	}
 }

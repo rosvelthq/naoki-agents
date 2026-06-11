@@ -112,6 +112,9 @@ func (*bfProvider) UpdatePR(_ context.Context, _, _ string, _ int, _ vcs.UpdateP
 }
 func (*bfProvider) MergePR(_ context.Context, _, _ string, _ int, _ vcs.MergeMethod) error { panic("unused") }
 func (*bfProvider) ClosePR(_ context.Context, _, _ string, _ int) error                      { panic("unused") }
+func (*bfProvider) ListOpenPullRequests(_ context.Context, _, _ string, _ output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	panic("unused")
+}
 func (*bfProvider) ListPRFiles(_ context.Context, _, _ string, _ int) ([]vcs.PRFile, error) {
 	panic("unused")
 }

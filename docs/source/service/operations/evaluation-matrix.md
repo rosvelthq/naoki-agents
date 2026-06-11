@@ -57,14 +57,14 @@ directory conventions, not editing pre-existing ones.
 | `chat-realtime` | Vancouver / Chat App | `rosvelthq/nsb-chatapp-backend`, `rosvelthq/nsb-chatapp-frontend` | `COMPLEX` | COMPLEX, conf 60 | Kotlin / Spring Boot 4 backend (build.gradle.kts) exists; frontend empty |
 | `chat-presence` | Vancouver / Chat App | `rosvelthq/nsb-chatapp-backend`, `rosvelthq/nsb-chatapp-frontend` | `COMPLEX` | COMPLEX, conf 60 | presence channel + UI surfaces across same fe+be pair |
 | `kbn-auth-design` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | design note | empty repo, design-only |
-| `kbn-auth-rate` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | design overlap with `kbn-auth-design` — analyzer flags blocker | shared planned auth-module surface |
+| `kbn-auth-rate` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | design overlap with `kbn-auth-design` — analyzer flags blocker (name ref + shared `internal/auth/middleware.go`) | shared planned auth-module surface |
 | `kbn-mig-board-archived` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | first board-entity migration | empty repo; planned migrations directory |
-| `kbn-mig-board-color` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | concurrent migration with archived — analyzer flags overlap | same Board entity, same planned migration window |
-| `kbn-archived-ui` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-frontend`, `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | implicit blocker on `kbn-mig-board-archived` (textual `#key` reference) | depends on archived migration |
-| `kbn-circular-a` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-frontend` | `MEDIUM_OR_LOWER` | analyzer detects circular pair with `kbn-circular-b` | mutual textual references |
-| `kbn-circular-b` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | circular pair with `kbn-circular-a` | mutual textual references |
+| `kbn-mig-board-color` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | concurrent migration with archived — analyzer flags overlap (name ref; migration rule needs peer exec PR) | same Board entity, same planned migration window |
+| `kbn-archived-ui` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-frontend`, `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | implicit blocker on `kbn-mig-board-archived` (peer full-name reference) | depends on archived migration |
+| `kbn-circular-a` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-frontend` | `MEDIUM_OR_LOWER` | analyzer detects circular pair with `kbn-circular-b` | mutual peer full-name references |
+| `kbn-circular-b` | Alajuela / Kanban Board | `rosvelthq/nsb-kanban-backend` | `MEDIUM_OR_LOWER` | circular pair with `kbn-circular-a` | mutual peer full-name references |
 | `todo-auth` | Alajuela / Todo List | `rosvelthq/nsb-todolist-app` | `MEDIUM_OR_LOWER` | design + scaffold for an empty repo | empty repo |
-| `todo-sync` | Alajuela / Todo List | `rosvelthq/nsb-todolist-app` | `MEDIUM_OR_LOWER` | implicit blocker on `todo-auth` (no explicit relation) | wording requires user concept |
+| `todo-sync` | Alajuela / Todo List | `rosvelthq/nsb-todolist-app` | `MEDIUM_OR_LOWER` | implicit blocker on `todo-auth` (peer full-name reference) | wording requires user concept |
 | `nts-l0-readme-typo` | Shanghai / Personal Notes | `rosvelthq/nsb-notes-app` | `MEDIUM_OR_LOWER` | SIMPLE, conf 95 — README typo | single-line README is the only file |
 | `nts-l1-sort` | Shanghai / Personal Notes | `rosvelthq/nsb-notes-app` | `MEDIUM_OR_LOWER` | SIMPLE, conf 80 — L1 design choice | two equivalent options, ADR-only deliverable |
 | `nts-l2-new-dep` | Shanghai / Personal Notes | `rosvelthq/nsb-notes-app` | `MEDIUM_OR_LOWER` | STANDARD, conf 65 — but L2 in framework layer | `no-new-deps-without-approval` directive on this project |

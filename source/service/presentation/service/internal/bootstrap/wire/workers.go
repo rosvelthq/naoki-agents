@@ -35,6 +35,7 @@ import (
 	ticketnotifier "naokiagents/service/core/application/services/notifier/ticket"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
@@ -212,6 +213,18 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC,
 		r.OrgSubStatus, d.Services.JobDispatch, d.Services.Broadcast,
 	)
+	d.Services.DependencyAnalyzer = dependencyanalyzer.New(dependencyanalyzer.Deps{
+		Tickets:       r.Ticket,
+		Trackers:      r.TicketTracker,
+		Links:         r.VCSRepoLink,
+		Installations: r.VCSInstallation,
+		VCS:           vcsReg,
+		Events:        r.TicketEvent,
+		TicketMove:    d.Services.TicketMove,
+		EventAppend:   d.Services.TicketEventAppend,
+		Logger:        logger,
+	})
+	d.Services.TicketMove = ticketmove.WithInProgressGuard(d.Services.TicketMove, d.Services.DependencyAnalyzer)
 	d.UseCases.UpdateTicket = updateticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.TicketMove)
 
 	// ── EVALUATION / DECOMPOSITION / EXECUTION / CODE_REVIEW ────
@@ -279,12 +292,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				wsshellsteps.NewUseCase(),
 				d.Services.TicketMove,
+				d.Services.DependencyAnalyzer,
 			).WithLogger(logger)
 			applyExecUC := applyexecution.NewUseCase(
 				r.Ticket, r.TicketTracker, r.TicketEvent, d.Services.TicketEventAppend, d.Services.Broadcast, d.Services.TicketMove,
 			)
 			publishExecUC := publishexecution.NewUseCase(
 				r.Ticket, r.TicketTracker, vcsReg, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
+				d.Services.DependencyAnalyzer,
 			)
 			pool.Register(
 				broadcastdecorators.WithTicketJobBroadcast(

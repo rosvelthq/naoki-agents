@@ -16,6 +16,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/usecases/testutil"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -85,6 +86,9 @@ func (*fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { pan
 func (*fakeTickets) Update(context.Context, ticket.Ticket) error           { panic("unused") }
 func (*fakeTickets) Delete(context.Context, string) error                  { panic("unused") }
 func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused")
+}
+func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
 func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
@@ -164,6 +168,9 @@ func (*fakeProvider) MergePR(context.Context, string, string, int, vcs.MergeMeth
 	panic("unused")
 }
 func (*fakeProvider) ClosePR(context.Context, string, string, int) error { panic("unused") }
+func (*fakeProvider) ListOpenPullRequests(context.Context, string, string, output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	panic("unused")
+}
 func (*fakeProvider) ListPRFiles(context.Context, string, string, int) ([]vcs.PRFile, error) {
 	panic("unused")
 }
@@ -275,7 +282,7 @@ func seedWithQueue(ticketMove ticketmove.TicketMoveService) (*fakeTickets, *fake
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq), broadcastutil.NoopBroadcast, ticketMove)
+	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq), broadcastutil.NoopBroadcast, ticketMove, nil)
 	return ft, fp, fr, fq, uc
 }
 
@@ -283,7 +290,7 @@ func seed() (*fakeTickets, *fakeProvider, *fakeRegistry, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", Name: "Add feature"}}
 	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
 	fr := &fakeRegistry{provider: fp}
-	uc := NewUseCase(ft, nil, fr, nil, broadcastutil.NoopBroadcast, noopTicketMove{})
+	uc := NewUseCase(ft, nil, fr, nil, broadcastutil.NoopBroadcast, noopTicketMove{}, nil)
 	return ft, fp, fr, uc
 }
 
@@ -502,7 +509,7 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 	reg := &multiRegistry{providers: map[string]output.VCSProvider{
 		"inst-a": provA, "inst-b": provB, "inst-c": provC,
 	}}
-	uc := NewUseCase(ft, nil, reg, nil, broadcastutil.NoopBroadcast, noopTicketMove{})
+	uc := NewUseCase(ft, nil, reg, nil, broadcastutil.NoopBroadcast, noopTicketMove{}, nil)
 
 	outA := ticketexecution.WorkspaceOutcome{ID: "ow-a", AttemptID: "att-1", RepositoryID: "repo-a",
 		BranchName: "naoki/exec/t-1/1", BaseSHA: "aaa", HeadSHA: "bbb"}
@@ -578,7 +585,7 @@ func TestExecute_RequiresTicketMoveWhenCodeReviewEnqueued(t *testing.T) {
 
 func TestExecute_GaveUp_AllowsNilTicketMove(t *testing.T) {
 	ft, _, _, _ := seed()
-	uc := NewUseCase(ft, nil, nil, nil, broadcastutil.NoopBroadcast, nil)
+	uc := NewUseCase(ft, nil, nil, nil, broadcastutil.NoopBroadcast, nil, nil)
 	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusGaveUp)))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -635,5 +642,70 @@ func TestExecute_MarksAgenticQueuedWhenCodeReviewEnqueued(t *testing.T) {
 	}
 	if move.moves[0].Agentic == nil || *move.moves[0].Agentic != ticket.AgenticQueued {
 		t.Fatalf("agentic = %v, want QUEUED", move.moves[0].Agentic)
+	}
+}
+
+type mockPublishDependencyAnalyzer struct {
+	blocker *dependencyanalyzer.DetectedBlocker
+}
+
+func (m mockPublishDependencyAnalyzer) AnalyzeDependencies(context.Context, string) (dependencyanalyzer.AnalyzeResult, error) {
+	return dependencyanalyzer.AnalyzeResult{}, nil
+}
+func (m mockPublishDependencyAnalyzer) ApplyBlocker(context.Context, string, string, dependencyanalyzer.DetectedBlocker) error {
+	return nil
+}
+func (m mockPublishDependencyAnalyzer) ApplySuggestions(context.Context, string, string, string, []dependencyanalyzer.DetectedBlocker) error {
+	return nil
+}
+func (m mockPublishDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string, string) error { return nil }
+func (m mockPublishDependencyAnalyzer) PreflightCheck(context.Context, string, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
+	return nil, nil
+}
+func (m mockPublishDependencyAnalyzer) PostPublishCheck(_ context.Context, _, _, _ string, shipped []string) (*dependencyanalyzer.DetectedBlocker, error) {
+	if len(shipped) == 0 {
+		return nil, nil
+	}
+	return m.blocker, nil
+}
+
+func TestExecute_PostPublishBlock_KeepsPRSkipsCodeReview(t *testing.T) {
+	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Name: "Add feature"}}
+	fp := &fakeProvider{prNumber: 7, prURL: "https://github.com/acme/repo/pull/7"}
+	fr := &fakeRegistry{provider: fp}
+	fq := &fakeQueue{}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+		},
+	}
+	deps := mockPublishDependencyAnalyzer{blocker: &dependencyanalyzer.DetectedBlocker{
+		BlockerTicketID: "peer-1",
+		Reason:          "file overlap 80%",
+		Confidence:      0.9,
+	}}
+	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq), broadcastutil.NoopBroadcast, noopTicketMove{}, deps)
+
+	cmd := makeCmd(makeAttempt(ticketexecution.StatusSucceeded))
+	cmd.Outcomes[0].Diff = "+++ b/internal/conflict.go\n"
+
+	resp, err := uc.Execute(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(resp.PRs) != 1 {
+		t.Fatalf("PRs = %+v, want one PR kept", resp.PRs)
+	}
+	if !resp.PostPublishBlocked {
+		t.Fatal("expected PostPublishBlocked")
+	}
+	if len(resp.EnqueuedCodeReviewIDs) != 0 {
+		t.Fatalf("code review jobs = %+v, want none", resp.EnqueuedCodeReviewIDs)
+	}
+	if len(fq.enqueued) != 0 {
+		t.Fatalf("queue enqueued = %d, want 0", len(fq.enqueued))
+	}
+	if len(fp.updates) != 1 {
+		t.Fatalf("UpdatePR calls = %d, want 1 dependency note", len(fp.updates))
 	}
 }

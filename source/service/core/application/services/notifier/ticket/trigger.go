@@ -16,6 +16,7 @@ var triggers = map[triggerKey]outbound.Template{
 	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticAmbiguous}:  outbound.TemplateClarificationNeeded,
 	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticUnworkable}: outbound.TemplateBlockedExternal,
 	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticComplex}:    outbound.TemplateBlockedExternal,
+	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticDependency}: outbound.TemplateBlockedExternal,
 	{Status: domainticket.StatusDone}:                                       outbound.TemplateInvestigationDone,
 }
 

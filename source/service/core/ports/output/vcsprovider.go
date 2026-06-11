@@ -14,6 +14,12 @@ import (
 // as input, not an error.
 var ErrFileNotFound = errors.New("vcs: file not found")
 
+// ListOpenPROpts filters open pull requests returned by [VCSProvider.ListOpenPullRequests].
+type ListOpenPROpts struct {
+	// HeadBranchPrefix, when non-empty, keeps only PRs whose head branch starts with this prefix.
+	HeadBranchPrefix string
+}
+
 // VCSProvider performs outbound operations against a VCS platform.
 // Each instance is scoped to a single authenticated installation.
 type VCSProvider interface {
@@ -31,6 +37,7 @@ type VCSProvider interface {
 	UpdatePR(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error
 	MergePR(ctx context.Context, owner, repo string, prNumber int, method vcs.MergeMethod) error
 	ClosePR(ctx context.Context, owner, repo string, prNumber int) error
+	ListOpenPullRequests(ctx context.Context, owner, repo string, opts ListOpenPROpts) ([]vcs.PullRequest, error)
 	ListPRFiles(ctx context.Context, owner, repo string, prNumber int) ([]vcs.PRFile, error)
 
 	// Reviews

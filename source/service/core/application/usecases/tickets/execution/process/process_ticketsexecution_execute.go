@@ -140,7 +140,24 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 		}
 		r.Workspaces = append(r.Workspaces, ws)
 	}
+	if gate := u.checkDependencyPreflight(ctx, jobID, r.OrganizationID, ticketID); gate != nil {
+		return r, gate, nil
+	}
 	return r, nil, nil
+}
+
+func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, orgID, ticketID string) *proclib.GateFailure {
+	if u.deps == nil {
+		return nil
+	}
+	blocker, err := u.deps.PreflightCheck(ctx, orgID, ticketID, jobID)
+	if err != nil {
+		return proclib.GateSetupFailed("dependency", "preflight analyze", err)
+	}
+	if blocker == nil {
+		return nil
+	}
+	return proclib.GateBlockedDependency(blocker.BlockerTicketID, blocker.Reason)
 }
 
 func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, envOverrides map[string]string) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {

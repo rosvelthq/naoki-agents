@@ -13,6 +13,7 @@ type TicketRepository interface {
 	Update(ctx context.Context, t ticket.Ticket) error
 	Delete(ctx context.Context, id string) error
 	ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
+	ListByProjectAndStatuses(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error)
 
 	// Labels
 	AddLabel(ctx context.Context, ticketID, label string) error

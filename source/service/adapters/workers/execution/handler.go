@@ -124,13 +124,14 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	}
 	var applyErr, pubErr error
 	var applyResp applyexecution.Response
+	var pubResp publishexecution.Response
 	if applyResp, applyErr = h.apply.Execute(ctx, applyexecution.Command{
 		JobID: j.ID, Attempt: result.Attempt, Outcomes: result.Outcomes, FinalMessage: result.FinalMessage,
 	}); applyErr != nil {
 		pipe.Log(domainlog.NewWarn("execution: apply failed", domainlog.Fields("err", applyErr)))
 	}
 	if applyErr == nil {
-		if _, pubErr = h.publish.Execute(ctx, publishexecution.Command{
+		if pubResp, pubErr = h.publish.Execute(ctx, publishexecution.Command{
 			JobID: j.ID, Attempt: result.Attempt, Outcomes: result.Outcomes,
 			PublishRoutes: pubRoutes, FinalMessage: result.FinalMessage,
 		}); pubErr != nil {
@@ -139,6 +140,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	}
 
 	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)
+	if pubResp.PostPublishBlocked && pubErr == nil {
+		status = job.LogStatusUnworkable
+		note = fmt.Sprintf("PR published; ticket blocked by dependency: %s", pubResp.PostPublishNote)
+	}
 	return interfaces.WorkerHandlerResult{
 		Status: status,
 		Note:   note,

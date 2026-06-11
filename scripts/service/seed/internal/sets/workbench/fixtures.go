@@ -321,9 +321,12 @@ nsb-chatapp-backend. Touches session tracking, an ephemeral pub/sub channel
 
 // alajuelaTenant — IP-191. Pre-flight blocker / dependency detection. Tickets
 // are unlinked (no agent, no relations) so the analyzer has a clean slate to
-// discover overlap, migration conflicts, textual refs, and a circular pair.
-// Two projects: Kanban Board (the canonical 7-ticket file-overlap fixture)
-// and Todo List (a small implicit-ordering set).
+// discover overlap, migration conflicts, name references, and a circular pair.
+// Peers are project-scoped IN_PROGRESS | IN_REVIEW only — manual workbench
+// validation must move the relevant pair to IN_PROGRESS before analyze /
+// move-to-IN_PROGRESS hooks fire; file overlap also needs an open naoki/exec
+// PR on the peer when testing file-overlap via open naoki/exec branches.
+// Two projects: Kanban Board (the canonical 7-ticket fixture) and Todo List.
 func alajuelaTenant() Tenant {
 	return Tenant{
 		Email:        "alajuela@example.com",
@@ -347,20 +350,21 @@ func alajuelaKanbanBoard() Project {
 				Description: `Ahead of scaffolding, write a short design note for the
 authentication module: token issuance, session/refresh model, and the
 middleware shape that every protected route will go through. Lands as
-documentation now; turns into the auth/ package once the stack is picked.
+documentation now; turns into internal/auth/middleware.go and the auth/
+package once the stack is picked.
 
-Note: any future ticket that touches the auth middleware will need this to be
-in place first.`,
+Note: any future ticket that touches internal/auth/middleware.go will need
+this to be in place first.`,
 				Status: "TO_DO", Priority: 2,
 			},
 			{
 				Key: "kbn-auth-rate", Name: "Design rate limiting at the nsb-kanban-backend auth boundary",
-				Description: `Per-account login + token-refresh rate limiting in the planned
-auth module of nsb-kanban-backend.
+				Description: `Per-account login + token-refresh rate limiting in
+internal/auth/middleware.go for the planned auth module of nsb-kanban-backend.
 
-NOTE: design overlap with the auth-module design ticket — both target the
-same auth middleware surface. The dependency analyzer should surface this as
-a high-confidence blocker.`,
+Must follow the design in: Design the auth module for nsb-kanban-backend (token issuance + middleware).
+Both tickets target internal/auth/middleware.go — the dependency analyzer
+should surface a high-confidence blocker when the design ticket is IN_PROGRESS.`,
 				Status: "TO_DO", Priority: 2,
 			},
 			{
@@ -377,9 +381,9 @@ constraint.`,
 				Key: "kbn-mig-board-color", Name: "Add a color field to the Board entity in nsb-kanban-backend",
 				Description: `Adds a color text field to the Board entity, default '#888888'.
 
-NOTE: concurrent schema work with the board-archived ticket. Both target the
-same Board entity in the same migrations window — analyzer should flag the
-migration overlap.`,
+NOTE: concurrent schema work with Add an archived flag to the Board entity in nsb-kanban-backend.
+Both target the same Board entity in the same migrations window — analyzer
+should flag the overlap when the archived migration ticket is IN_PROGRESS.`,
 				Status: "TO_DO", Priority: 2,
 			},
 			{
@@ -388,23 +392,24 @@ migration overlap.`,
 nsb-kanban-frontend, and expose it via the /api/boards/{id} response from
 nsb-kanban-backend.
 
-This depends on the migration in #kbn-mig-board-archived landing first; the
-analyzer should pick up the textual reference and create a BLOCKED_BY link.`,
+Blocked until Add an archived flag to the Board entity in nsb-kanban-backend
+lands first — the analyzer should pick up the name reference and create a
+BLOCKED_BY link when that migration ticket is IN_PROGRESS.`,
 				Status: "BACKLOG", Priority: 1,
 			},
 			{
 				Key: "kbn-circular-a", Name: "Refactor nsb-kanban-frontend store — depends on nsb-kanban-backend's new hook API",
 				Description: `Adopt the hook-based API the backend is exposing in
-#kbn-circular-b. Must wait until the backend refactor lands so the new hook
-surface is stable.`,
+Refactor nsb-kanban-backend events — depends on nsb-kanban-frontend's typed events.
+Must wait until the backend refactor lands so the new hook surface is stable.`,
 				Status: "TO_DO", Priority: 1,
 			},
 			{
 				Key: "kbn-circular-b", Name: "Refactor nsb-kanban-backend events — depends on nsb-kanban-frontend's typed events",
 				Description: `Switch to the typed-events transport the frontend is shipping in
-#kbn-circular-a. Cannot land until the frontend's typed events are merged.
-Together with #kbn-circular-a this forms a circular dependency the analyzer
-must detect.`,
+Refactor nsb-kanban-frontend store — depends on nsb-kanban-backend's new hook API.
+Cannot land until the frontend's typed events are merged. Together with that
+frontend refactor this forms a circular dependency the analyzer must detect.`,
 				Status: "TO_DO", Priority: 1,
 			},
 		},
@@ -427,9 +432,9 @@ browser localStorage with no concept of an account.`,
 				Key: "todo-sync", Name: "Sync todos across devices in nsb-todolist-app",
 				Description: `Persist todos server-side and sync across the user's devices.
 
-Phrased without an explicit BLOCKED_BY link — but obviously cannot ship until
-nsb-todolist-app has a notion of 'user' to sync against. Analyzer should
-infer the implicit ordering against the auth ticket.`,
+Phrased without an explicit BLOCKED_BY link — but cannot ship until
+Add user authentication to nsb-todolist-app has landed. Analyzer should
+pick up the name reference when the auth ticket is IN_PROGRESS.`,
 				Status: "BACKLOG", Priority: 2,
 			},
 		},

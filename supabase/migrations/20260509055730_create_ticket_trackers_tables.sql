@@ -66,7 +66,7 @@ CREATE TABLE tkt_tickets (
         (status = 'IN_REVIEW'   AND (agentic IS NULL OR agentic IN
             ('QUEUED','REVIEWING','REVIEWED'))) OR
         (status = 'BLOCKED'     AND (agentic IS NULL OR agentic IN
-            ('AMBIGUOUS','COMPLEX','DECOMPOSING','UNWORKABLE'))) OR
+            ('AMBIGUOUS','COMPLEX','DECOMPOSING','UNWORKABLE','DEPENDENCY','PROACTIVE'))) OR
         (status = 'DONE'        AND (agentic IS NULL OR agentic = 'AUTOMATIC')) OR
         (status = 'DELIVERED'   AND (agentic IS NULL OR agentic = 'AUTOMATIC')) OR
         (status = 'CANCELLED'   AND agentic IS NULL)

@@ -52,6 +52,9 @@ func (*fakeTickets) Delete(context.Context, string) error                  { pan
 func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
+	panic("unused")
+}
 func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
@@ -377,6 +380,17 @@ func TestExecute_GetTicketError_Propagates(t *testing.T) {
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err == nil {
 		t.Fatal("expected propagated get error")
+	}
+}
+
+func TestExecute_BlockedDependency_KeepsBlocked(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusBlocked)
+	att := attempt(ticketexecution.StatusFailed, ticketexecution.StoppedReasonBlockedDependency)
+	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
+		t.Fatal(err)
+	}
+	if ft.t.Status != ticket.StatusBlocked {
+		t.Fatalf("status = %s, want BLOCKED", ft.t.Status)
 	}
 }
 

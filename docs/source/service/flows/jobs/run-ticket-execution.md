@@ -42,6 +42,8 @@ Single use case package (`command.go`, `response.go`, `use_case.go`, `use_case_t
 
 - Hatsu agent loop on `LLMAgent`; container work via `EnvironmentsProvider`.
 - Evaluation summary loaded from `tkt_events` when `evaluation_ref` is set.
+- **Dependency preflight** (after infra gates, before `openAttempt`): `dependencyanalyzer` scans project peers (`IN_PROGRESS` / `IN_REVIEW`) and open Naoki PR branches (`naoki/exec/{ticketId}/1`). Confidence **> 0.7** → `ApplyBlocker` + gate `StoppedReasonBlockedDependency` (no agent loop). **0.3–0.7** → append `DEPENDENCY_HINT` event only.
+- **Post-publish dependency check** (after PR open, before CODE_REVIEW enqueue): analyzes paths from workspace diffs; auto-block **> 0.7** → `ApplyBlocker`, PR kept, no CODE_REVIEW.
 - Prompt helpers: `process/library/`.
 
 ### 2. Apply — `tickets/execution/apply`
@@ -50,6 +52,7 @@ Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 
 - Appends `tkt_events` row (`Kind=EXECUTED`) with attempt + workspace outcomes JSON.
 - Transitions ticket **first** via **TicketMoveService** (required; nil `moveSvc` fails Execute): Succeeded → IN_REVIEW; GaveUp → BLOCKED; Failed/Aborted → TO_DO (including multi-hop from IN_REVIEW when a retry fails after code review).
+- **Dependency preflight:** preflight gate → attempt `StatusFailed` + `StoppedReasonBlockedDependency`. If the ticket is already `BLOCKED` from `ApplyBlocker`, apply **does not** move it back to `TO_DO`. Job log: `UNWORKABLE` with gate note (`FinalMessage`), not "agent gave up". **Post-publish:** handler override `"PR published; ticket blocked by dependency: …"`.
 - Then appends the EXECUTED row; replay with the same attempt ID reuses the existing row (no duplicate).
 - Does **not** enqueue CODE_REVIEW.
 
@@ -58,7 +61,8 @@ Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 Scaffold: `publish_ticketsexecution_*.go` + `library/` (formatters, route indexes).
 
 - Opens PRs per delta outcome (routes matched by `repository_id`).
-- Enqueues one `CODE_REVIEW` job per PR.
+- Runs **post-publish dependency check** on shipped diff paths; when auto-block applies, keeps PR, blocks ticket, skips CODE_REVIEW.
+- Enqueues one `CODE_REVIEW` job per PR when post-publish is clear.
 - Sets `agentic=queued` when review jobs are enqueued (**TicketMoveService** required only in that branch; nil `ticketMove` is OK for GaveUp/Failed comment-only publish).
 
 ## Investigation tickets

@@ -22,6 +22,14 @@ func DecodePayload(raw []byte) (Payload, error) {
 	return p, nil
 }
 
+func DisplayMessage(raw []byte) string {
+	p, err := DecodePayload(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(p.DisplayMessage)
+}
+
 func TechnicalMessage(raw []byte) string {
 	p, err := DecodePayload(raw)
 	if err != nil {

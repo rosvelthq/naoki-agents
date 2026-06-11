@@ -16,6 +16,7 @@ package publish
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/ports/output"
 )
@@ -27,6 +28,7 @@ type UseCase struct {
 	dispatch   interfaces.JobDispatchService
 	broadcast  interfaces.BroadcastService
 	ticketMove ticketmove.TicketMoveService
+	deps       dependencyanalyzer.Service
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -40,6 +42,7 @@ func NewUseCase(
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	ticketMove ticketmove.TicketMoveService,
+	deps dependencyanalyzer.Service,
 ) *UseCase {
 	return &UseCase{
 		tickets:    tickets,
@@ -48,5 +51,6 @@ func NewUseCase(
 		dispatch:   dispatch,
 		broadcast:  broadcast,
 		ticketMove: ticketMove,
+		deps:       deps,
 	}
 }

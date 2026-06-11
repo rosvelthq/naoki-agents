@@ -38,7 +38,7 @@ package — seeding is explicit and out-of-band.
     - `alajuela@example.com` / `Alajuela` — IP-191 blocker / dependency
       detection. Projects "Kanban Board" (the `nsb-kanban-frontend` +
       `-backend` pair, 7 tickets covering file overlap, concurrent
-      migrations, textual `#refs`, circular pair) and "Todo List"
+      migrations, peer full-name references, circular pair) and "Todo List"
       (`nsb-todolist-app`, 2 tickets with implicit ordering). Tickets are
       unlinked.
     - `shanghai@example.com` / `Shanghai` — IP-193 decision framework.

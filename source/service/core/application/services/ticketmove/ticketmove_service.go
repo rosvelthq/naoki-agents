@@ -32,6 +32,7 @@ type ticketMoveService struct {
 	broadcast      interfaces.BroadcastService
 	outboundEnable bool
 	naokiAgentID   string
+	inProgressGuard InProgressGuard
 }
 
 var _ TicketMoveService = (*ticketMoveService)(nil)
@@ -65,4 +66,12 @@ func NewTicketMoveService(
 		outboundEnable: dispatch != nil,
 		naokiAgentID:   agent.FullstackAgentID,
 	}
+}
+
+// WithInProgressGuard attaches optional dependency analysis before IN_PROGRESS moves.
+func WithInProgressGuard(svc TicketMoveService, guard InProgressGuard) TicketMoveService {
+	if s, ok := svc.(*ticketMoveService); ok && guard != nil {
+		s.inProgressGuard = guard
+	}
+	return svc
 }

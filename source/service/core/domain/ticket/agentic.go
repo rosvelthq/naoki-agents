@@ -22,6 +22,8 @@ const (
 	AgenticComplex      Agentic = "COMPLEX"
 	AgenticDecomposing  Agentic = "DECOMPOSING"
 	AgenticUnworkable   Agentic = "UNWORKABLE"
+	AgenticDependency   Agentic = "DEPENDENCY"
+	AgenticProactive    Agentic = "PROACTIVE"
 	AgenticAutomatic    Agentic = "AUTOMATIC"
 )
 
@@ -32,7 +34,7 @@ var allowedAgentic = map[Status][]Agentic{
 	StatusToDo:       {AgenticQueued, AgenticReturned, AgenticReevaluating, AgenticEvaluating, AgenticEvaluated},
 	StatusInProgress: {AgenticRunning},
 	StatusInReview:   {AgenticQueued, AgenticReviewing, AgenticReviewed},
-	StatusBlocked:    {AgenticAmbiguous, AgenticComplex, AgenticDecomposing, AgenticUnworkable},
+	StatusBlocked:    {AgenticAmbiguous, AgenticComplex, AgenticDecomposing, AgenticUnworkable, AgenticDependency, AgenticProactive},
 	StatusDone:       {AgenticAutomatic},
 	StatusDelivered:  {AgenticAutomatic},
 	StatusCancelled:  {},

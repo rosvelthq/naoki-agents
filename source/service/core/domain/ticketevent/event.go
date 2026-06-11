@@ -26,6 +26,10 @@ const (
 	// KindOutboundPing is emitted by the outbound service after a
 	// successful Notify call. Payload carries step/template/attempt.
 	KindOutboundPing Kind = "OUTBOUND_PING"
+
+	// KindDependencyHint is emitted when dependency analysis finds a
+	// suggest-band conflict (no status change or relation).
+	KindDependencyHint Kind = "DEPENDENCY_HINT"
 )
 
 type Status string

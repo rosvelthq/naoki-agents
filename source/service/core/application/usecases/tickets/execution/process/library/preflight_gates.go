@@ -49,3 +49,15 @@ func GateSetupFailed(repoFullName, action string, err error) *GateFailure {
 		Note:   fmt.Sprintf("%s for %s: %v", action, repoFullName, err),
 	}
 }
+
+// GateBlockedDependency returns a gate when dependency analysis auto-blocked the ticket.
+func GateBlockedDependency(blockerTicketID, reason string) *GateFailure {
+	note := reason
+	if blockerTicketID != "" {
+		note = fmt.Sprintf("blocked by ticket %s: %s", blockerTicketID, reason)
+	}
+	return &GateFailure{
+		Reason: ticketexecution.StoppedReasonBlockedDependency,
+		Note:   note,
+	}
+}

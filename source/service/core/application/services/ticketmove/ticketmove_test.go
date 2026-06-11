@@ -3,6 +3,7 @@ package ticketmove_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -327,5 +328,89 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 	}
 	if current.Agentic == nil || *current.Agentic != ticket.AgenticReevaluating {
 		t.Errorf("agentic = %v, want REEVALUATING", current.Agentic)
+	}
+}
+
+type stubInProgressGuard struct {
+	err error
+}
+
+func (g stubInProgressGuard) BeforeMoveToInProgress(context.Context, string, string) error {
+	return g.err
+}
+
+func TestMove_InProgressBlockedByDependencyGuard(t *testing.T) {
+	current := &ticket.Ticket{
+		ID:              "t-1",
+		TicketTrackerID: "tracker-1",
+		Status:          ticket.StatusToDo,
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+			cp := *current
+			return &cp, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			current = &tk
+			return nil
+		},
+	}
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	sm = ticketmove.WithInProgressGuard(sm, stubInProgressGuard{err: ticketmove.ErrInvalidMove})
+
+	_, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+		Status:    ticket.StatusInProgress,
+		Substatus: string(ticket.StatusInProgress),
+		Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
+		Reason:    "start work",
+	})
+	if err == nil {
+		t.Fatal("expected move error")
+	}
+	if current.Status != ticket.StatusToDo {
+		t.Fatalf("status = %s, want TO_DO", current.Status)
+	}
+}
+
+func TestMove_InProgressBotSkipsDependencyGuard(t *testing.T) {
+	current := &ticket.Ticket{
+		ID:              "t-1",
+		TicketTrackerID: "tracker-1",
+		Status:          ticket.StatusToDo,
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+			cp := *current
+			return &cp, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			current = &tk
+			return nil
+		},
+	}
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+	sm = ticketmove.WithInProgressGuard(sm, stubInProgressGuard{err: errors.New("guard should not run for bot")})
+
+	_, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+		Status:    ticket.StatusInProgress,
+		Substatus: string(ticket.StatusInProgress),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "TICKETS_EXECUTION"},
+		Reason:    "execution job started",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if current.Status != ticket.StatusInProgress {
+		t.Fatalf("status = %s, want IN_PROGRESS", current.Status)
 	}
 }

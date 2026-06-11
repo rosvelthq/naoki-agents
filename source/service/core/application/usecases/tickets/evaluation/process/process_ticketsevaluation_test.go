@@ -234,6 +234,9 @@ func (*fakeProvider) MergePR(context.Context, string, string, int, vcs.MergeMeth
 	panic("unused")
 }
 func (*fakeProvider) ClosePR(context.Context, string, string, int) error { panic("unused") }
+func (*fakeProvider) ListOpenPullRequests(context.Context, string, string, output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	panic("unused")
+}
 func (*fakeProvider) ListPRFiles(context.Context, string, string, int) ([]vcs.PRFile, error) {
 	panic("unused")
 }
@@ -337,6 +340,9 @@ func (*fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { pan
 func (*fakeTickets) Update(context.Context, ticket.Ticket) error           { panic("unused") }
 func (*fakeTickets) Delete(context.Context, string) error                  { panic("unused") }
 func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused")
+}
+func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
 func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }

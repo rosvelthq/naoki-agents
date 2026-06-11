@@ -54,6 +54,9 @@ func (*fakeTickets) Delete(context.Context, string) error                  { pan
 func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.Ticket, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
+	panic("unused")
+}
 func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {

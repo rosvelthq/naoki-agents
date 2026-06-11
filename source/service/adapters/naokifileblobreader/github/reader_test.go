@@ -41,6 +41,9 @@ func (*stubProvider) MergePR(context.Context, string, string, int, vcs.MergeMeth
 	panic("unused")
 }
 func (*stubProvider) ClosePR(context.Context, string, string, int) error { panic("unused") }
+func (*stubProvider) ListOpenPullRequests(context.Context, string, string, output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	panic("unused")
+}
 func (*stubProvider) ListPRFiles(context.Context, string, string, int) ([]vcs.PRFile, error) {
 	panic("unused")
 }

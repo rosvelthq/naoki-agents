@@ -38,6 +38,12 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 		return nil, err
 	}
 
+	if m.Status == ticket.StatusInProgress && s.inProgressGuard != nil && m.Actor.Kind != ticket.ActorBot {
+		if err := s.inProgressGuard.BeforeMoveToInProgress(ctx, orgID, ticketID); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidMove, err)
+		}
+	}
+
 	priorAgentic := t.Agentic
 	if m.Agentic == nil && m.Status == ticket.StatusToDo && isNaokiAssigned(t, s.naokiAgentID) {
 		queued := ticket.AgenticQueued

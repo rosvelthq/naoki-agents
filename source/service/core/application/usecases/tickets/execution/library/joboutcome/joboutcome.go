@@ -23,6 +23,14 @@ func FromAttempt(
 		return job.LogStatusFailed, fmt.Sprintf("apply: %v", applyErr)
 	}
 
+	if att.StoppedReason == ticketexecution.StoppedReasonBlockedDependency {
+		note := strings.TrimSpace(finalMessage)
+		if note == "" {
+			note = "dependency blocked"
+		}
+		return job.LogStatusUnworkable, truncateNote(note)
+	}
+
 	if att.Status == ticketexecution.StatusGaveUp ||
 		att.StoppedReason == ticketexecution.StoppedReasonGaveUp ||
 		att.StoppedReason == ticketexecution.StoppedReasonNeedsClarification ||

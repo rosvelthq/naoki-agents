@@ -62,6 +62,10 @@ const (
 	// StoppedReasonCriticalProblem — the agent detected a critical problem
 	// requiring immediate human attention. Pairs with StatusGaveUp.
 	StoppedReasonCriticalProblem StoppedReason = "critical_problem"
+
+	// StoppedReasonBlockedDependency — preflight dependency analysis blocked
+	// the ticket before the agent loop started (0 tokens).
+	StoppedReasonBlockedDependency StoppedReason = "blocked_dependency"
 )
 
 // IsValid reports whether r is a recognised stop reason.
@@ -73,7 +77,8 @@ func (r StoppedReason) IsValid() bool {
 		StoppedReasonToolError, StoppedReasonProviderError,
 		StoppedReasonSetupFailed, StoppedReasonNoRepoImage,
 		StoppedReasonCancelled,
-		StoppedReasonNeedsClarification, StoppedReasonBlockedExternal, StoppedReasonCriticalProblem:
+		StoppedReasonNeedsClarification, StoppedReasonBlockedExternal, StoppedReasonCriticalProblem,
+		StoppedReasonBlockedDependency:
 		return true
 	}
 	return false

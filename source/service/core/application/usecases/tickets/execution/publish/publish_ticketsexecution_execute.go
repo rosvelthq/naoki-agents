@@ -10,6 +10,7 @@ import (
 	execrepo "naokiagents/service/core/application/usecases/tickets/execution/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/interfaces"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -48,6 +49,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 		resp.PRs = opened
 
+		if blocked, note, err := u.runPostPublishCheck(ctx, cmd, t, opened); err != nil {
+			return Response{}, err
+		} else if blocked {
+			resp.PostPublishBlocked = true
+			resp.PostPublishNote = note
+			return resp, nil
+		}
+
 		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Outcomes, cmd.PublishRoutes, opened)
 		if err != nil {
 			return Response{}, err
@@ -61,6 +70,83 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return resp, nil
+}
+
+func (u *UseCase) runPostPublishCheck(
+	ctx context.Context,
+	cmd Command,
+	t *ticket.Ticket,
+	opened []PublishedPR,
+) (blocked bool, note string, err error) {
+	if u.deps == nil {
+		return false, "", nil
+	}
+	shipped := publishlib.ShippedPathsFromOutcomes(cmd.Outcomes)
+	if len(shipped) == 0 {
+		return false, "", nil
+	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return false, "", fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return false, "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	blocker, err := u.deps.PostPublishCheck(ctx, tracker.OrganizationID, t.ID, cmd.JobID, shipped)
+	if err != nil {
+		return false, "", err
+	}
+	if blocker == nil {
+		return false, "", nil
+	}
+	note = fmt.Sprintf("blocked by ticket %s: %s", blocker.BlockerTicketID, blocker.Reason)
+		if err := u.annotatePRsDependencyBlock(ctx, cmd, t.Name, opened, blocker); err != nil {
+		return true, note, err
+	}
+	return true, note, nil
+}
+
+func (u *UseCase) annotatePRsDependencyBlock(
+	ctx context.Context,
+	cmd Command,
+	ticketTitle string,
+	opened []PublishedPR,
+	blocker *dependencyanalyzer.DetectedBlocker,
+) error {
+	if len(opened) == 0 || blocker == nil {
+		return nil
+	}
+	routeByRepo := publishlib.RoutesByRepoKey(cmd.PublishRoutes)
+	for _, pr := range opened {
+		route, ok := routeByRepo[pr.RepoKey]
+		if !ok || route.InstallationID == "" {
+			continue
+		}
+		owner, name, err := execrepo.SplitFullName(route.RepoKey)
+		if err != nil {
+			return err
+		}
+		provider, err := u.vcs.ForInstallation(ctx, route.InstallationID)
+		if err != nil {
+			return fmt.Errorf("resolve vcs provider: %w", err)
+		}
+		var outcome *ticketexecution.WorkspaceOutcome
+		for i := range cmd.Outcomes {
+			if cmd.Outcomes[i].ID == pr.OutcomeID {
+				outcome = &cmd.Outcomes[i]
+				break
+			}
+		}
+		if outcome == nil {
+			continue
+		}
+		body := publishlib.FormatPR(cmd.Attempt, *outcome, ticketTitle, cmd.FinalMessage)
+		body = publishlib.AppendDependencyBlockNote(body, blocker.BlockerTicketID, blocker.Reason)
+		if err := provider.UpdatePR(ctx, owner, name, pr.Number, vcs.UpdatePRInput{Body: &body}); err != nil {
+			return &output.ProviderError{Err: fmt.Errorf("update PR #%d dependency note: %w", pr.Number, err)}
+		}
+	}
+	return nil
 }
 
 func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ticketID string) error {

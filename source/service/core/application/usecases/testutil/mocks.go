@@ -255,7 +255,8 @@ type MockTicketRepository struct {
 	GetByIDFn        func(ctx context.Context, id string) (*ticket.Ticket, error)
 	UpdateFn         func(ctx context.Context, t ticket.Ticket) error
 	DeleteFn         func(ctx context.Context, id string) error
-	ListByTrackerFn  func(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
+	ListByTrackerFn              func(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
+	ListByProjectAndStatusesFn   func(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error)
 	AddLabelFn       func(ctx context.Context, ticketID, label string) error
 	RemoveLabelFn    func(ctx context.Context, ticketID, label string) error
 	ListLabelsFn     func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error)
@@ -288,6 +289,12 @@ func (m *MockTicketRepository) Delete(ctx context.Context, id string) error {
 }
 func (m *MockTicketRepository) ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error) {
 	return m.ListByTrackerFn(ctx, ticketTrackerID, offset, limit)
+}
+func (m *MockTicketRepository) ListByProjectAndStatuses(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error) {
+	if m.ListByProjectAndStatusesFn == nil {
+		return nil, nil
+	}
+	return m.ListByProjectAndStatusesFn(ctx, projectID, statuses)
 }
 func (m *MockTicketRepository) AddLabel(ctx context.Context, ticketID, label string) error {
 	return m.AddLabelFn(ctx, ticketID, label)
@@ -516,6 +523,7 @@ type MockVCSProvider struct {
 	UpdatePRFn             func(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error
 	MergePRFn              func(ctx context.Context, owner, repo string, prNumber int, method vcs.MergeMethod) error
 	ClosePRFn              func(ctx context.Context, owner, repo string, prNumber int) error
+	ListOpenPullRequestsFn func(ctx context.Context, owner, repo string, opts output.ListOpenPROpts) ([]vcs.PullRequest, error)
 	ListPRFilesFn          func(ctx context.Context, owner, repo string, prNumber int) ([]vcs.PRFile, error)
 	CreateReviewFn         func(ctx context.Context, owner, repo string, prNumber int, input vcs.CreateReviewInput) error
 	ListReviewsFn          func(ctx context.Context, owner, repo string, prNumber int) ([]vcs.Review, error)
@@ -561,6 +569,12 @@ func (m *MockVCSProvider) MergePR(ctx context.Context, owner, repo string, prNum
 }
 func (m *MockVCSProvider) ClosePR(ctx context.Context, owner, repo string, prNumber int) error {
 	return m.ClosePRFn(ctx, owner, repo, prNumber)
+}
+func (m *MockVCSProvider) ListOpenPullRequests(ctx context.Context, owner, repo string, opts output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	if m.ListOpenPullRequestsFn == nil {
+		return nil, nil
+	}
+	return m.ListOpenPullRequestsFn(ctx, owner, repo, opts)
 }
 func (m *MockVCSProvider) ListPRFiles(ctx context.Context, owner, repo string, prNumber int) ([]vcs.PRFile, error) {
 	return m.ListPRFilesFn(ctx, owner, repo, prNumber)

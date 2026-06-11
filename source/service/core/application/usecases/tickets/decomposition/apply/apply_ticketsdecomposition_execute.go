@@ -103,7 +103,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if err != nil {
 			return resp, fmt.Errorf("create child %d: %w", i, err)
 		}
-		if u.ticketMove != nil && child.AssignedAgentID != nil && *child.AssignedAgentID == agent.FullstackAgentID {
+		if u.ticketMove != nil && agent.IsBuiltin(child.AssignedAgentID) {
 			tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
 			if err != nil {
 				return resp, fmt.Errorf("get tracker: %w", err)

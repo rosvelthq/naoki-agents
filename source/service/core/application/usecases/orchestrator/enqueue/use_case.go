@@ -11,12 +11,12 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Config tunes the use case. Zero values are fine for v1 — the Naoki
-// agent UUID comes from the built-in [agent.FullstackAgentID] unless
-// overridden (test-only).
+// Config tunes the use case. Zero values are fine — [agent.IsBuiltin] covers
+// all built-in agent IDs; NaokiAgentID is kept for test-only overrides that
+// inject a synthetic ID without registering it as a built-in.
 type Config struct {
-	// NaokiAgentID is the UUID of the agent whose assignment marks a
-	// ticket as "workable for Naoki". Empty selects [agent.FullstackAgentID].
+	// NaokiAgentID, when non-empty, restricts workability to this single agent
+	// UUID. Leave empty in production so [agent.IsBuiltin] matches all built-ins.
 	NaokiAgentID string
 }
 
@@ -44,9 +44,6 @@ func NewUseCase(
 	dispatch interfaces.JobDispatchService,
 	cfg Config,
 ) *UseCase {
-	if cfg.NaokiAgentID == "" {
-		cfg.NaokiAgentID = agent.FullstackAgentID
-	}
 	return &UseCase{
 		tickets:  tickets,
 		trackers: trackers,
@@ -93,16 +90,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{Enqueued: true, JobID: stored[0].ID}, nil
 }
 
-// isWorkable applies the plan-02 rule: ticket is in TODO AND assigned to
-// the Naoki agent.
+// isWorkable applies the workable rule: ticket is in TODO AND is assigned to
+// a built-in Naoki agent. When cfg.NaokiAgentID is set (test overrides) only
+// that specific ID qualifies; otherwise [agent.IsBuiltin] covers all built-ins.
 func (u *UseCase) isWorkable(t *ticket.Ticket) bool {
 	if t.Status != ticket.StatusToDo {
 		return false
 	}
-	if t.AssignedAgentID == nil || *t.AssignedAgentID != u.cfg.NaokiAgentID {
-		return false
+	if u.cfg.NaokiAgentID != "" {
+		return t.AssignedAgentID != nil && *t.AssignedAgentID == u.cfg.NaokiAgentID
 	}
-	return true
+	return agent.IsBuiltin(t.AssignedAgentID)
 }
 
 // resolveProjectWithRepoLinks resolves the ticket's tracker → project

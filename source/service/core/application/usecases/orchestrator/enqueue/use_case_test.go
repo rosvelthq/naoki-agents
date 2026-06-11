@@ -260,3 +260,43 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		t.Fatal("expected error on missing ticket")
 	}
 }
+
+func TestExecute_AnyBuiltinAgentIsWorkable(t *testing.T) {
+	builtins := []string{
+		agent.FullstackAgentID,
+		agent.FrontendAgentID,
+		agent.BackendAgentID,
+		agent.DesignerAgentID,
+		agent.ReactNativeAgentID,
+		agent.SwiftAgentID,
+		agent.SupabaseAgentID,
+		agent.BugSolverAgentID,
+		agent.NPMSolverAgentID,
+	}
+	for _, id := range builtins {
+		id := id
+		t.Run(id, func(t *testing.T) {
+			ft, ftr, _, fl, fq, _ := seed()
+			ft.t.AssignedAgentID = &id
+			uc := NewUseCase(ft, ftr, fl, jobdispatch.New(fq), Config{})
+			resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+			if err != nil {
+				t.Fatalf("agent %s: execute error: %v", id, err)
+			}
+			if !resp.Enqueued {
+				t.Errorf("agent %s: expected enqueued=true", id)
+			}
+		})
+	}
+}
+
+func TestExecute_NonBuiltinAgentNotWorkable(t *testing.T) {
+	ft, ftr, _, fl, fq, _ := seed()
+	other := "00000000-0000-4000-8000-000000000bad"
+	ft.t.AssignedAgentID = &other
+	uc := NewUseCase(ft, ftr, fl, jobdispatch.New(fq), Config{})
+	resp, _ := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if resp.Enqueued || len(fq.enqueues) != 0 {
+		t.Error("non-builtin agent must not enqueue")
+	}
+}

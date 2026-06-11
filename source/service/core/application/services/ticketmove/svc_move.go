@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/core/application/services/ticketmove/library"
 	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
+	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -153,8 +154,8 @@ func (s *ticketMoveService) enqueueOutboundCheck(ctx context.Context, ticketID s
 	return nil
 }
 
-func isNaokiAssigned(t *ticket.Ticket, naokiAgentID string) bool {
-	return t.AssignedAgentID != nil && *t.AssignedAgentID == naokiAgentID
+func isNaokiAssigned(t *ticket.Ticket, _ string) bool {
+	return agent.IsBuiltin(t.AssignedAgentID)
 }
 
 func priorAgenticNeedsReevaluating(ag *ticket.Agentic) bool {

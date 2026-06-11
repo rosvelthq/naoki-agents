@@ -30,11 +30,28 @@ Acceptance criteria:
 - Todos persist across page reloads.
 - Minimal UI: list, add form, per-item edit/delete controls.`
 
-	// FullstackAgentID matches source/service/core/domain/agent.FullstackAgentID.
-	// Duplicated as a string literal here so the seeder module does not pull in
+	// Agent IDs mirror source/service/core/domain/agent/agent.go.
+	// Duplicated as string literals so the seeder module does not pull in
 	// service-package transitive deps (see go.mod rationale in README.md).
 	FullstackAgentID   = "00000000-0000-4000-8000-00000000a401"
-	FullstackAgentName = "Naoki Fullstack"
+	FrontendAgentID    = "00000000-0000-4000-8000-00000000a402"
+	BackendAgentID     = "00000000-0000-4000-8000-00000000a403"
+	DesignerAgentID    = "00000000-0000-4000-8000-00000000a404"
+	ReactNativeAgentID = "00000000-0000-4000-8000-00000000a405"
+	SwiftAgentID       = "00000000-0000-4000-8000-00000000a406"
+	SupabaseAgentID    = "00000000-0000-4000-8000-00000000a407"
+	BugSolverAgentID   = "00000000-0000-4000-8000-00000000a408"
+	NPMSolverAgentID   = "00000000-0000-4000-8000-00000000a409"
+
+	FullstackAgentName   = "Naoki Fullstack"
+	FrontendAgentName    = "Naoki Frontend"
+	BackendAgentName     = "Naoki Backend"
+	DesignerAgentName    = "Naoki Designer"
+	ReactNativeAgentName = "Naoki React Native"
+	SwiftAgentName       = "Naoki Swift"
+	SupabaseAgentName    = "Naoki Supabase"
+	BugSolverAgentName   = "Naoki Bug Solver"
+	NPMSolverAgentName   = "Naoki NPM Solver"
 )
 
 type set struct{}
@@ -58,8 +75,8 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 	if err != nil {
 		return fmt.Errorf("tracker: %w", err)
 	}
-	if err := seedAgent(ctx, deps); err != nil {
-		return fmt.Errorf("agent: %w", err)
+	if err := seedAgents(ctx, deps); err != nil {
+		return fmt.Errorf("agents: %w", err)
 	}
 	if err := seedTicket(ctx, deps, trackerID, accountID); err != nil {
 		return fmt.Errorf("ticket: %w", err)

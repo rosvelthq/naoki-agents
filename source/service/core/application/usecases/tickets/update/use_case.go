@@ -88,7 +88,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "update"},
 			Reason:    "assigned agent changed",
 		}
-		if t.AssignedAgentID != nil && *t.AssignedAgentID == agent.FullstackAgentID {
+		if agent.IsBuiltin(t.AssignedAgentID) {
 			queued := ticket.AgenticQueued
 			move.Agentic = &queued
 		}

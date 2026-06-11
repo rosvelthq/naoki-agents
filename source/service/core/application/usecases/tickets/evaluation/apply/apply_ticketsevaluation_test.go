@@ -12,7 +12,9 @@ import (
 	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/jobdispatch"
+	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
 	"naokiagents/service/core/domain/job"
+	evalpayload "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
@@ -105,7 +107,7 @@ func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Me
 }
 
 // fakeEvaluations records appended tkt_events rows, decoding the
-// payload back into ticket.Evaluation for test convenience.
+// envelope payload back into ticket.Evaluation for test convenience.
 type fakeEvaluations struct {
 	testutil.TicketEventGetByIDNoop
 	mu       sync.Mutex
@@ -123,8 +125,14 @@ func (f *fakeEvaluations) Append(_ context.Context, e ticketevent.Event) (string
 	}
 	e.ID = id
 	f.events = append(f.events, e)
-	var ev ticket.Evaluation
-	_ = json.Unmarshal(e.Payload, &ev)
+	p, _ := evalpayload.DecodePayload(e.Payload)
+	ev := ticket.Evaluation{
+		TicketID:   e.TicketID,
+		Verdict:    ticket.EvaluationVerdict(p.Verdict),
+		Complexity: ticket.ComplexityTier(p.Complexity),
+		Confidence: p.Confidence,
+		Source:     ticket.EvaluationSourceAutomated,
+	}
 	ev.ID = id
 	f.rows = append(f.rows, ev)
 	return id, nil
@@ -170,7 +178,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fe, jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fe, fq, uc
 }
 

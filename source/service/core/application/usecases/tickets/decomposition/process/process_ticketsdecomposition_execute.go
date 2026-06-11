@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"strings"
 
+	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	proclib "naokiagents/service/core/application/usecases/tickets/decomposition/process/library"
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -19,6 +20,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if cmd.TicketID == "" {
 		return Response{}, errors.New("processdecomposition: TicketID is required")
+	}
+	if strings.TrimSpace(cmd.EvaluationRef) == "" {
+		return Response{}, errors.New("processdecomposition: EvaluationRef is required")
 	}
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
@@ -32,10 +36,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("parent ticket not found: %s", cmd.TicketID)
 	}
 
-	// TODO(jobs-phase): load prior evaluation from cmd.EvaluationRef via tkt_events.
-	var eval *ticket.Evaluation
+	evalContext, err := u.evaluationContext(ctx, cmd.TicketID, cmd.EvaluationRef)
+	if err != nil {
+		return Response{}, err
+	}
 
-	user := proclib.BuildUserPrompt(parent, eval)
+	user := proclib.BuildUserPrompt(parent, evalContext)
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition), Action: broadcastutil.ActionEnteringAgentLoop,
 	})
@@ -61,4 +67,25 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Summary:   parsed.Summary,
 		Reasoning: parsed.Reasoning,
 	}, nil
+}
+
+func (u *UseCase) evaluationContext(ctx context.Context, ticketID, evaluationRef string) (string, error) {
+	ev, err := u.events.GetByID(ctx, evaluationRef)
+	if err != nil {
+		return "", fmt.Errorf("get evaluation event %s: %w", evaluationRef, err)
+	}
+	if ev == nil {
+		return "", fmt.Errorf("evaluation event not found: %s", evaluationRef)
+	}
+	if ev.TicketID != ticketID {
+		return "", fmt.Errorf("evaluation event %s belongs to ticket %s, want %s", evaluationRef, ev.TicketID, ticketID)
+	}
+	if ev.Kind != ticketevent.KindEvaluated {
+		return "", fmt.Errorf("event %s is %s, want %s", evaluationRef, ev.Kind, ticketevent.KindEvaluated)
+	}
+	msg := evalappend.TechnicalMessage(ev.Payload)
+	if strings.TrimSpace(msg) == "" {
+		return "", fmt.Errorf("evaluation event %s has empty technical_message", evaluationRef)
+	}
+	return msg, nil
 }

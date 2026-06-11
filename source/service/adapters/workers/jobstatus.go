@@ -22,8 +22,8 @@ func FromExecutionAttempt(
 }
 
 // FromEvaluationErrors delegates to application-layer joboutcome rules.
-func FromEvaluationErrors(applyErr, pubErr error) (job.LogStatus, string) {
-	return evaljoboutcome.FromApplyPublish(applyErr, pubErr)
+func FromEvaluationErrors(applyErr error) (job.LogStatus, string) {
+	return evaljoboutcome.FromApply(applyErr)
 }
 
 // FromDecompositionApply delegates to application-layer joboutcome rules.

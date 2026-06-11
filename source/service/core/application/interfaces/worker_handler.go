@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 type WorkerHandlerResult struct {
 	Status job.LogStatus
 	Note   string
+	Result json.RawMessage // optional orc_jobs.result; empty → pool writes {}
 }
 
 // WorkerHandler is implemented by queue job handlers (see adapters/workers Pool).

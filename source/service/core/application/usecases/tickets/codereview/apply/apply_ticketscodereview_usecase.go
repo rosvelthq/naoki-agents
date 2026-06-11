@@ -9,7 +9,7 @@ import (
 type UseCase struct {
 	tickets    output.TicketRepository
 	trackers   output.TicketTrackerRepository
-	events     output.TicketEventRepository
+	append     interfaces.TicketEventAppendService
 	dispatch   interfaces.JobDispatchService
 	broadcast  interfaces.BroadcastService
 	ticketMove ticketmove.TicketMoveService
@@ -20,7 +20,7 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
-	events output.TicketEventRepository,
+	appendSvc interfaces.TicketEventAppendService,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	ticketMove ticketmove.TicketMoveService,
@@ -28,7 +28,7 @@ func NewUseCase(
 	return &UseCase{
 		tickets:    tickets,
 		trackers:   trackers,
-		events:     events,
+		append:     appendSvc,
 		dispatch:   dispatch,
 		broadcast:  broadcast,
 		ticketMove: ticketMove,

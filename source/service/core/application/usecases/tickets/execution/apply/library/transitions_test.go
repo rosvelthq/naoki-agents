@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	applib "naokiagents/service/core/application/usecases/tickets/execution/apply/library"
+	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -147,14 +148,12 @@ func TestTransitionPath(t *testing.T) {
 	})
 }
 
-func TestExecutedPayloadAttemptID(t *testing.T) {
-	payload, err := json.Marshal(map[string]any{
-		"attempt": map[string]any{"ID": "att-xyz"},
-	})
+func TestAttemptIDFromPayload(t *testing.T) {
+	payload, err := json.Marshal(applib.BuildExecutedPayload(ticketexecution.Attempt{ID: "att-xyz"}, nil, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := applib.ExecutedPayloadAttemptID(payload)
+	id, err := execpayload.AttemptID(payload)
 	if err != nil {
 		t.Fatal(err)
 	}

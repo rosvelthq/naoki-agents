@@ -12,6 +12,7 @@ import (
 	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
+	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
 	"naokiagents/service/core/application/interfaces"
@@ -192,6 +193,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	jobQueueAll := jobqueuepg.NewRepository(pg)
 	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll)
+	d.Services.TicketEventAppend = ticketeventappendsvc.New(r.TicketEvent, d.Services.Broadcast)
 
 	// ── VCS provider (app-level) ─────────────────────────────────
 	var vcsAppClient output.VCSAppClient

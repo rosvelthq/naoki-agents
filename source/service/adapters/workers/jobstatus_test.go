@@ -139,13 +139,11 @@ func TestFromExecutionAttempt(t *testing.T) {
 }
 
 func TestFromEvaluationErrors(t *testing.T) {
-	provErr := &output.ProviderError{Err: errors.New("tracker 503")}
 	bareErr := errors.New("db error")
 
 	tests := []struct {
 		name        string
 		applyErr    error
-		pubErr      error
 		wantStatus  job.LogStatus
 		wantNoteKey string
 	}{
@@ -156,23 +154,11 @@ func TestFromEvaluationErrors(t *testing.T) {
 			wantStatus:  job.LogStatusFailed,
 			wantNoteKey: "apply:",
 		},
-		{
-			name:        "provider publish error → UNWORKABLE",
-			pubErr:      provErr,
-			wantStatus:  job.LogStatusUnworkable,
-			wantNoteKey: "provider",
-		},
-		{
-			name:        "bare publish error → FAILED",
-			pubErr:      bareErr,
-			wantStatus:  job.LogStatusFailed,
-			wantNoteKey: "publish:",
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			status, note := workers.FromEvaluationErrors(tc.applyErr, tc.pubErr)
+			status, note := workers.FromEvaluationErrors(tc.applyErr)
 			if status != tc.wantStatus {
 				t.Errorf("status = %q, want %q (note: %q)", status, tc.wantStatus, note)
 			}

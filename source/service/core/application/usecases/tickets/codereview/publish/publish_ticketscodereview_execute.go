@@ -9,7 +9,6 @@ import (
 	publib "naokiagents/service/core/application/usecases/tickets/codereview/publish/library"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/vcs"
 )
 
@@ -27,15 +26,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
-	var commentID string
-	if cmd.TicketID != "" {
-		var err error
-		commentID, err = u.postTrackerComment(ctx, cmd)
-		if err != nil {
-			return Response{}, fmt.Errorf("tracker comment: %w", err)
-		}
-	}
-	return Response{CommentID: commentID}, nil
+	return Response{}, nil
 }
 
 func (u *UseCase) postVCSReview(ctx context.Context, cmd Command) error {
@@ -63,51 +54,6 @@ func (u *UseCase) postVCSReview(ctx context.Context, cmd Command) error {
 		}
 	}
 	return nil
-}
-
-func (u *UseCase) postTrackerComment(ctx context.Context, cmd Command) (string, error) {
-	thread, err := u.findOrCreateSystemThread(ctx, cmd.TicketID)
-	if err != nil {
-		return "", err
-	}
-	existing, _, err := u.tickets.ListMessages(ctx, thread.ID, 0, 200)
-	if err != nil {
-		return "", fmt.Errorf("list messages: %w", err)
-	}
-	for _, m := range existing {
-		if publib.HasMarkerForJob(m.Message, cmd.JobID) {
-			return "", nil
-		}
-	}
-	body := publib.FormatTrackerComment(cmd.JobID, cmd.Verdict, cmd.Score, cmd.PRNumber, cmd.RepoKey, cmd.Review)
-	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
-		ThreadID: thread.ID,
-		Author:   ticket.AuthorAgent,
-		Message:  body,
-	})
-	if err != nil {
-		return "", fmt.Errorf("create message: %w", err)
-	}
-	return id, nil
-}
-
-func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string) (ticket.Thread, error) {
-	threads, _, err := u.tickets.ListThreads(ctx, ticketID, 0, 100)
-	if err != nil {
-		return ticket.Thread{}, fmt.Errorf("list threads: %w", err)
-	}
-	for _, th := range threads {
-		if th.Type == ticket.ThreadSystem {
-			return th, nil
-		}
-	}
-	newThread := ticket.Thread{TicketID: ticketID, Type: ticket.ThreadSystem}
-	id, err := u.tickets.CreateThread(ctx, newThread)
-	if err != nil {
-		return ticket.Thread{}, fmt.Errorf("create system thread: %w", err)
-	}
-	newThread.ID = id
-	return newThread, nil
 }
 
 func splitFullName(full string) (owner, name string, err error) {

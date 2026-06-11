@@ -2,7 +2,6 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
@@ -14,19 +13,17 @@ import (
 	"naokiagents/service/core/domain/ticketevent"
 )
 
-// appendDecomposition writes a DECOMPOSED row to tkt_events with the
-// ticketdecomposition.Attempt as JSON payload, returning the new event id.
-func (u *UseCase) appendDecomposition(ctx context.Context, parentID string, att ticketdecomposition.Attempt, status ticketevent.Status) (string, error) {
-	payload, err := json.Marshal(att)
-	if err != nil {
-		return "", fmt.Errorf("marshal decomposition payload: %w", err)
-	}
-	return u.events.Append(ctx, ticketevent.Event{
+func (u *UseCase) appendDecomposition(ctx context.Context, jobID, parentID string, att ticketdecomposition.Attempt, status ticketevent.Status) (string, error) {
+	ids, err := u.append.Append(ctx, DecomposedAppendRequest{
 		TicketID: parentID,
-		Kind:     ticketevent.KindDecomposed,
 		Status:   status,
-		Payload:  payload,
+		JobID:    jobID,
+		Attempt:  att,
 	})
+	if err != nil {
+		return "", err
+	}
+	return ids[0], nil
 }
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -65,7 +62,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		// in the audit table, but skip child creation, parent
 		// transition, and follow-up enqueues.
 		ref := cmd.JobID
-		decID, derr := u.appendDecomposition(ctx, parent.ID, ticketdecomposition.Attempt{
+		decID, derr := u.appendDecomposition(ctx, cmd.JobID, parent.ID, ticketdecomposition.Attempt{
 			ParentTicketID: parent.ID,
 			JobID:          cmd.JobID,
 			Summary:        cmd.Summary,
@@ -137,7 +134,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	// 4. Append the audit row.
 	ref := cmd.JobID
-	decID, err := u.appendDecomposition(ctx, parent.ID, ticketdecomposition.Attempt{
+	decID, err := u.appendDecomposition(ctx, cmd.JobID, parent.ID, ticketdecomposition.Attempt{
 		ParentTicketID: parent.ID,
 		JobID:          cmd.JobID,
 		Summary:        cmd.Summary,

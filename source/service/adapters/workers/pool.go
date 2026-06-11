@@ -244,7 +244,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 			fmt.Sprintf("invalid handler result status %q", logStatus), nil)
 		return
 	}
-	if err := p.queue.Complete(ctx, j.ID, logStatus, result.Note, nil); err != nil {
+	if err := p.queue.Complete(ctx, j.ID, logStatus, result.Note, result.Result); err != nil {
 		logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
 		return
 	}

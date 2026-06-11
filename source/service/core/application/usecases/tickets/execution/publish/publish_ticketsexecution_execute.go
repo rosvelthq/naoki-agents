@@ -60,12 +60,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
-	commentID, err := u.postTrackerComment(ctx, att, cmd.FinalMessage, resp.PRs)
-	if err != nil {
-		return Response{}, fmt.Errorf("tracker comment: %w", err)
-	}
-	resp.CommentID = commentID
-
 	return resp, nil
 }
 
@@ -161,56 +155,6 @@ func (u *UseCase) openOrUpdatePR(
 		return 0, "", &output.ProviderError{Err: err}
 	}
 	return pr.Number, pr.HTMLURL, nil
-}
-
-func (u *UseCase) postTrackerComment(ctx context.Context, att ticketexecution.Attempt, finalMessage string, prs []PublishedPR) (string, error) {
-	thread, err := u.findOrCreateSystemThread(ctx, att.TicketID)
-	if err != nil {
-		return "", err
-	}
-	existing, _, err := u.tickets.ListMessages(ctx, thread.ID, 0, 200)
-	if err != nil {
-		return "", fmt.Errorf("list messages: %w", err)
-	}
-	for _, m := range existing {
-		if publishlib.HasMarkerForAttempt(m.Message, att.ID) {
-			return "", nil
-		}
-	}
-	refs := make([]publishlib.PRRef, len(prs))
-	for i, p := range prs {
-		refs[i] = publishlib.PRRef{RepoKey: p.RepoKey, Number: p.Number, URL: p.URL}
-	}
-	body := publishlib.FormatTrackerComment(att, finalMessage, refs)
-	id, _, err := u.tickets.CreateMessage(ctx, ticket.Message{
-		ThreadID:  thread.ID,
-		AccountID: nil,
-		Author:    ticket.AuthorAgent,
-		Message:   body,
-	})
-	if err != nil {
-		return "", fmt.Errorf("create message: %w", err)
-	}
-	return id, nil
-}
-
-func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string) (ticket.Thread, error) {
-	threads, _, err := u.tickets.ListThreads(ctx, ticketID, 0, 100)
-	if err != nil {
-		return ticket.Thread{}, fmt.Errorf("list threads: %w", err)
-	}
-	for _, th := range threads {
-		if th.Type == ticket.ThreadSystem {
-			return th, nil
-		}
-	}
-	newThread := ticket.Thread{TicketID: ticketID, Type: ticket.ThreadSystem}
-	id, err := u.tickets.CreateThread(ctx, newThread)
-	if err != nil {
-		return ticket.Thread{}, fmt.Errorf("create system thread: %w", err)
-	}
-	newThread.ID = id
-	return newThread, nil
 }
 
 func (u *UseCase) enqueueCodeReviews(

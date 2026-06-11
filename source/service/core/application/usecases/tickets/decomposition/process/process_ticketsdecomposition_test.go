@@ -2,6 +2,7 @@ package process_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -9,8 +10,10 @@ import (
 
 	"naokiagents/service/core/application/usecases/tickets/decomposition/process"
 	proclib "naokiagents/service/core/application/usecases/tickets/decomposition/process/library"
+	evalapplib "naokiagents/service/core/application/usecases/tickets/evaluation/apply/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -84,6 +87,33 @@ func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Me
 	panic("unused")
 }
 
+type fakeEvents struct {
+	byID map[string]ticketevent.Event
+}
+
+func (f *fakeEvents) GetByID(_ context.Context, id string) (*ticketevent.Event, error) {
+	if f.byID == nil {
+		return nil, nil
+	}
+	ev, ok := f.byID[id]
+	if !ok {
+		return nil, nil
+	}
+	cp := ev
+	return &cp, nil
+}
+
+func (*fakeEvents) Append(context.Context, ticketevent.Event) (string, error) { panic("unused") }
+func (*fakeEvents) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {
+	panic("unused")
+}
+func (*fakeEvents) FindExecutedByAttemptID(context.Context, string, string) (*ticketevent.Event, error) {
+	panic("unused")
+}
+func (*fakeEvents) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
+	panic("unused")
+}
+
 // --- helpers ---
 
 func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fakeLLM) {
@@ -94,7 +124,22 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 		Name:        "rewrite the auth module",
 		Description: "the current auth code is tangled and needs splitting",
 	}}
-	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, process.Config{}), llm
+	payload, err := json.Marshal(evalapplib.BuildEvaluatedPayload(
+		ticket.VerdictComplex,
+		ticket.ComplexityComplex,
+		90,
+		"split auth, session, and UI surfaces",
+		"each surface has independent owners",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := &fakeEvents{byID: map[string]ticketevent.Event{
+		"eval-1": {
+			ID: "eval-1", TicketID: "tkt-1", Kind: ticketevent.KindEvaluated, Payload: payload,
+		},
+	}}
+	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, events, process.Config{}), llm
 }
 
 func mustExecute(t *testing.T, uc *process.UseCase) process.Response {
@@ -155,6 +200,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if !strings.Contains(llm.gotMessages[1].Content, "tkt-1") {
 		t.Errorf("user prompt missing parent id: %q", llm.gotMessages[1].Content)
+	}
+	if !strings.Contains(llm.gotMessages[1].Content, "split auth, session, and UI surfaces") {
+		t.Errorf("user prompt missing evaluation context: %q", llm.gotMessages[1].Content)
 	}
 }
 
@@ -243,6 +291,7 @@ func TestExecute_MissingFields(t *testing.T) {
 	cases := []process.Command{
 		{TicketID: "t", EvaluationRef: "e"}, // no JobID
 		{JobID: "j", EvaluationRef: "e"},    // no TicketID
+		{JobID: "j", TicketID: "tkt-1"},     // no EvaluationRef
 	}
 	for i, c := range cases {
 		if _, err := uc.Execute(context.Background(), c); err == nil {

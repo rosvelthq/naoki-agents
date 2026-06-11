@@ -7,8 +7,6 @@ import (
 	"naokiagents/service/core/domain/broadcastenvelope"
 )
 
-// TicketEventAppended is the broadcast envelope for tkt_events appends.
-// Publishing is not wired yet; the type is kept for a future realtime feed.
 type TicketEventAppended struct {
 	TicketID       string
 	AppendRecordID string
@@ -30,7 +28,7 @@ func (m TicketEventAppended) Data() []byte {
 	b, err := json.Marshal(map[string]string{
 		"ticket_id":        m.TicketID,
 		"append_record_id": m.AppendRecordID,
-		"job_kind":         m.EventKind,
+		"event_kind":       m.EventKind,
 		"status":           m.Status,
 	})
 	if err != nil {

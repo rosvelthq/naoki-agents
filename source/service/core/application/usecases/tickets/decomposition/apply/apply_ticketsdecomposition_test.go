@@ -10,8 +10,10 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	decomplib "naokiagents/service/core/application/usecases/tickets/decomposition/library"
+		decomppayload "naokiagents/service/core/application/library/ticketeventappend/decomposed"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/jobdispatch"
+	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
@@ -170,8 +172,15 @@ type fakeDecompositions struct {
 func (f *fakeDecompositions) Append(_ context.Context, e ticketevent.Event) (string, error) {
 	e.ID = "dec-1"
 	f.events = append(f.events, e)
-	var a ticketdecomposition.Attempt
-	_ = json.Unmarshal(e.Payload, &a)
+	p, _ := decomppayload.DecodePayload(e.Payload)
+	a := ticketdecomposition.Attempt{
+		ParentTicketID: p.ParentTicketID,
+		JobID:          e.JobID,
+		Summary:        p.Summary,
+		Reasoning:      p.Reasoning,
+		ChildTicketIDs: p.ChildTicketIDs,
+		Source:         ticketdecomposition.Source(p.Source),
+	}
 	a.ID = e.ID
 	f.rows = append(f.rows, a)
 	return e.ID, nil
@@ -238,7 +247,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	tr := &fakeTrackers{tracker: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "proj-1", OrganizationID: "org-1"}}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, fd, jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, tr, ticketeventappend.New(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fd, fq, uc
 }
 

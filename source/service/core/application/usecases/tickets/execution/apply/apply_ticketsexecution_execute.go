@@ -2,15 +2,12 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"strings"
 
 	applib "naokiagents/service/core/application/usecases/tickets/execution/apply/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
-	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
@@ -39,40 +36,32 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, err
 	}
 
-	eventID, err := u.appendExecutedEvent(ctx, att, cmd.Outcomes, cmd.FinalMessage)
+	eventID, err := u.appendExecutedEvent(ctx, cmd.JobID, att, cmd.Outcomes, cmd.FinalMessage)
 	if err != nil {
 		return resp, err
 	}
-	resp.AttemptID = eventID
+	resp.EventID = eventID
 
 	return resp, nil
 }
 
-func (u *UseCase) appendExecutedEvent(ctx context.Context, att ticketexecution.Attempt, outcomes []ticketexecution.WorkspaceOutcome, finalMessage string) (string, error) {
+func (u *UseCase) appendExecutedEvent(ctx context.Context, jobID string, att ticketexecution.Attempt, outcomes []ticketexecution.WorkspaceOutcome, finalMessage string) (string, error) {
 	if existingID, ok, err := u.existingExecutedEventID(ctx, att.TicketID, att.ID); err != nil {
 		return "", err
 	} else if ok {
 		return existingID, nil
 	}
 
-	payload, err := json.Marshal(executionPayload{
-		Attempt:        att,
-		Workspaces:     outcomes,
-		FailureMessage: strings.TrimSpace(finalMessage),
-	})
-	if err != nil {
-		return "", fmt.Errorf("marshal execution payload: %w", err)
-	}
-	id, err := u.events.Append(ctx, ticketevent.Event{
+	ids, err := u.append.Append(ctx, ExecutedAppendRequest{
 		TicketID: att.TicketID,
-		Kind:     ticketevent.KindExecuted,
 		Status:   applib.EventStatus(att.Status),
-		Payload:  payload,
+		JobID:    jobID,
+		Payload: applib.BuildExecutedPayload(att, outcomes, finalMessage),
 	})
 	if err != nil {
 		return "", fmt.Errorf("append execution event: %w", err)
 	}
-	return id, nil
+	return ids[0], nil
 }
 
 func (u *UseCase) existingExecutedEventID(ctx context.Context, ticketID, attemptID string) (string, bool, error) {

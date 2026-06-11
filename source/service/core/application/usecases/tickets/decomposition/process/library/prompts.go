@@ -18,7 +18,7 @@ Given the parent ticket and the prior evaluation summary that classified it COMP
 4. Optional labels for each child (≤ 8).
 Respond with ONLY the JSON object described in the user message — no prose before or after.`
 
-func BuildUserPrompt(parent *ticket.Ticket, eval *ticket.Evaluation) string {
+func BuildUserPrompt(parent *ticket.Ticket, evaluationContext string) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "## Parent ticket\n\nID: %s\nName: %s\n\nDescription:\n%s\n\n",
@@ -27,15 +27,10 @@ func BuildUserPrompt(parent *ticket.Ticket, eval *ticket.Evaluation) string {
 		strings.TrimSpace(parent.Description),
 	)
 
-	if eval != nil {
-		fmt.Fprintf(&b, "## Prior evaluation (verdict: %s, confidence: %d)\n\n",
-			eval.Verdict, eval.Confidence)
-		if s := strings.TrimSpace(eval.Summary); s != "" {
-			fmt.Fprintf(&b, "Summary:\n%s\n\n", s)
-		}
-		if r := strings.TrimSpace(eval.Reasoning); r != "" {
-			fmt.Fprintf(&b, "Reasoning:\n%s\n\n", r)
-		}
+	if ctx := strings.TrimSpace(evaluationContext); ctx != "" {
+		b.WriteString("## Prior evaluation\n\n")
+		b.WriteString(ctx)
+		b.WriteString("\n\n")
 	}
 
 	b.WriteString("## Required output\n\nReturn ONLY a JSON object with this shape:\n\n")

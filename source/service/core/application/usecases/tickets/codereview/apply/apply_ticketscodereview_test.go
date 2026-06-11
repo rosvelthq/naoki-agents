@@ -10,6 +10,7 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/jobdispatch"
+	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
 	"naokiagents/service/core/application/usecases/testutil"
 	codereviewlib "naokiagents/service/core/application/usecases/tickets/codereview/library"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
@@ -158,7 +159,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvents, *fakeQueue, *UseCase
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fe, jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
+	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
 	return ft, fe, fq, uc
 }
 
@@ -182,7 +183,7 @@ func TestExecute_Approve_MovesToDone(t *testing.T) {
 	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticAutomatic {
 		t.Fatalf("agentic = %v, want AUTOMATIC", ft.updated.Agentic)
 	}
-	if len(fe.events) != 1 || fe.events[0].Status != ticketevent.StatusSucceeded {
+	if len(fe.events) != 1 || fe.events[0].Kind != ticketevent.KindReviewed || fe.events[0].Status != ticketevent.StatusSucceeded {
 		t.Fatalf("events = %+v", fe.events)
 	}
 	if len(fq.enqueues) != 0 {
@@ -205,7 +206,7 @@ func TestExecute_Reject_EnqueuesExecution(t *testing.T) {
 	if ft.updated.Agentic != nil {
 		t.Fatalf("agentic = %v, want nil on reject", ft.updated.Agentic)
 	}
-	if len(fe.events) != 1 || fe.events[0].Status != ticketevent.StatusFailed {
+	if len(fe.events) != 1 || fe.events[0].Kind != ticketevent.KindReviewed || fe.events[0].Status != ticketevent.StatusFailed {
 		t.Fatalf("events = %+v", fe.events)
 	}
 	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindExecution {

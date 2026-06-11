@@ -2,7 +2,6 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
@@ -33,23 +32,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Summary:   cmd.Review.Summary,
 		Findings:  cmd.Review.Findings,
 	}
-	payload, err := json.Marshal(review)
-	if err != nil {
-		return resp, fmt.Errorf("marshal code_review payload: %w", err)
-	}
 	status := ticketevent.StatusSucceeded
 	if cmd.Verdict == codereview.VerdictReject {
 		status = ticketevent.StatusFailed
 	}
-	reviewID, err := u.events.Append(ctx, ticketevent.Event{
+	ids, err := u.append.Append(ctx, ReviewedAppendRequest{
 		TicketID: cmd.TicketID,
-		Kind:     ticketevent.KindPreviewBooted,
 		Status:   status,
-		Payload:  payload,
+		JobID:    cmd.JobID,
+		Review:   review,
 	})
 	if err != nil {
 		return resp, fmt.Errorf("append code_review event: %w", err)
 	}
+	reviewID := ids[0]
 	resp.ReviewID = reviewID
 
 	if cmd.TicketID != "" {

@@ -149,6 +149,7 @@ ALTER TABLE tkt_messages ENABLE ROW LEVEL SECURITY;
 CREATE TABLE tkt_events (
     id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_id   UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    job_id      UUID        NULL,
     kind        TEXT        NOT NULL,
     status      TEXT        NOT NULL CHECK (status IN ('SUCCEEDED', 'FAILED', 'INFO')),
     payload     JSONB       NOT NULL DEFAULT '{}'::jsonb,
@@ -159,5 +160,8 @@ CREATE INDEX idx_tkt_events_ticket
     ON tkt_events (ticket_id, created_at DESC);
 CREATE INDEX idx_tkt_events_ticket_kind
     ON tkt_events (ticket_id, kind, created_at DESC);
+CREATE INDEX idx_tkt_events_job_id
+    ON tkt_events (job_id)
+    WHERE job_id IS NOT NULL;
 
 ALTER TABLE tkt_events ENABLE ROW LEVEL SECURITY;

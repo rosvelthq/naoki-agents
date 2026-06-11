@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobresult"
 	"naokiagents/service/core/application/library/tracing"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
 	codereviewpayload "naokiagents/service/core/application/usecases/tickets/codereview/library/payload"
@@ -83,10 +84,15 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		Verdict: result.Verdict, Score: result.Score, Review: result.Output,
 	}
 	var applyErr, pubErr error
-	if _, applyErr = h.apply.Execute(ctx, applyCmd); applyErr == nil {
+	var applyResp applycodereview.Response
+	if applyResp, applyErr = h.apply.Execute(ctx, applyCmd); applyErr == nil {
 		_, pubErr = h.publish.Execute(ctx, pubCmd)
 	}
 
 	status, note := workers.FromCodeReviewErrors(applyErr, pubErr)
-	return interfaces.WorkerHandlerResult{Status: status, Note: note}, nil
+	return interfaces.WorkerHandlerResult{
+		Status: status,
+		Note:   note,
+		Result: jobresult.WithEventID(applyResp.ReviewID),
+	}, nil
 }

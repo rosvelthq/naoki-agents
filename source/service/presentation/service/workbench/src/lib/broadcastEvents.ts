@@ -147,6 +147,6 @@ export type MessageUpsertBroadcastData = {
 export type TicketEventAppendedBroadcastData = {
   ticket_id: string;
   append_record_id: string;
-  job_kind: string;
+  event_kind: string;
   status: string;
 };

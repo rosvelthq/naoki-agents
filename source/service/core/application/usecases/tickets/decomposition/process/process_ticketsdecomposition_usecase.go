@@ -15,6 +15,7 @@ type UseCase struct {
 	llm       output.LLMClient
 	broadcast interfaces.BroadcastService
 	tickets   output.TicketRepository
+	events    output.TicketEventRepository
 	cfg       Config
 }
 
@@ -24,12 +25,14 @@ func NewUseCase(
 	llm output.LLMClient,
 	broadcast interfaces.BroadcastService,
 	tickets output.TicketRepository,
+	events output.TicketEventRepository,
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
 		llm:       llm,
 		broadcast: broadcast,
 		tickets:   tickets,
+		events:    events,
 		cfg:       cfg,
 	}
 }

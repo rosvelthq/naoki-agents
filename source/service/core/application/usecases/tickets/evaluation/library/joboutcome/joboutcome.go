@@ -8,6 +8,14 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+// FromApply maps apply phase errors onto a job log status.
+func FromApply(applyErr error) (job.LogStatus, string) {
+	if applyErr != nil {
+		return job.LogStatusFailed, fmt.Sprintf("apply: %v", applyErr)
+	}
+	return job.LogStatusSucceeded, ""
+}
+
 // FromApplyPublish maps apply/publish phase errors onto a job log status.
 func FromApplyPublish(applyErr, pubErr error) (job.LogStatus, string) {
 	if applyErr != nil {

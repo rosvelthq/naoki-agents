@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobresult"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
 	decomppayload "naokiagents/service/core/application/usecases/tickets/decomposition/library/payload"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
@@ -56,5 +57,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		Summary: result.Summary, Reasoning: result.Reasoning,
 	})
 	status, note := workers.FromDecompositionApply(applyErr, resp.DepthExceeded)
-	return interfaces.WorkerHandlerResult{Status: status, Note: note}, nil
+	return interfaces.WorkerHandlerResult{
+		Status: status,
+		Note:   note,
+		Result: jobresult.WithEventID(resp.DecompositionID),
+	}, nil
 }

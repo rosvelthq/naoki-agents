@@ -17,7 +17,7 @@ const (
 	KindEvaluated     Kind = "EVALUATED"
 	KindExecuted      Kind = "EXECUTED"
 	KindDecomposed    Kind = "DECOMPOSED"
-	KindPreviewBooted Kind = "PREVIEW_BOOTED"
+	KindReviewed      Kind = "REVIEWED"
 
 	// KindMoved replaces KindStatusUpdated. Emitted on every (status,
 	// substatus, agentic) move. Payload carries from/to/actor/reason.
@@ -39,6 +39,7 @@ const (
 type Event struct {
 	ID        string
 	TicketID  string
+	JobID     string
 	Kind      Kind
 	Status    Status
 	Payload   json.RawMessage

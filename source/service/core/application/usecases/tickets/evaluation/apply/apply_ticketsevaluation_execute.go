@@ -2,13 +2,13 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/interfaces"
 	decompenqueue "naokiagents/service/core/application/library/jobenqueue/decomposition"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
+	evalapplib "naokiagents/service/core/application/usecases/tickets/evaluation/apply/library"
 	evallib "naokiagents/service/core/application/usecases/tickets/evaluation/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -113,36 +113,25 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 		return "", "", fmt.Errorf("ticket %s not found", e.TicketID)
 	}
 
-	srcRef := jobID
-	row := ticket.Evaluation{
-		TicketID:   e.TicketID,
-		Verdict:    verdict,
-		Complexity: e.Complexity,
-		Confidence: e.Confidence,
-		Summary:    e.Summary,
-		Reasoning:  e.Reasoning,
-		Source:     ticket.EvaluationSourceAutomated,
-		SourceRef:  &srcRef,
-	}
-	payload, err := json.Marshal(row)
-	if err != nil {
-		return "", "", fmt.Errorf("marshal evaluation payload: %w", err)
-	}
 	status := ticketevent.StatusSucceeded
 	if verdict == ticket.VerdictAmbiguous {
 		// AMBIGUOUS verdict is treated as a successful evaluation that
 		// requires manual triage; not a failure of the worker itself.
 		status = ticketevent.StatusInfo
 	}
-	evalID, err = u.events.Append(ctx, ticketevent.Event{
+	var ids []string
+	ids, err = u.append.Append(ctx, EvaluatedAppendRequest{
 		TicketID: e.TicketID,
-		Kind:     ticketevent.KindEvaluated,
 		Status:   status,
-		Payload:  payload,
+		JobID:    jobID,
+		Payload: evalapplib.BuildEvaluatedPayload(
+			verdict, e.Complexity, e.Confidence, e.Summary, e.Reasoning,
+		),
 	})
 	if err != nil {
 		return "", "", fmt.Errorf("append evaluation event for %s: %w", e.TicketID, err)
 	}
+	evalID = ids[0]
 
 	switch verdict {
 	case ticket.VerdictComplex:

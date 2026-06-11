@@ -18,5 +18,6 @@ type ServiceDeps struct {
 	DeclaredRequirements declaredreqs.Service
 	Broadcast            interfaces.BroadcastService
 	JobDispatch          interfaces.JobDispatchService
+	TicketEventAppend    interfaces.TicketEventAppendService
 	Notifier             output.OutboundNotifier
 }

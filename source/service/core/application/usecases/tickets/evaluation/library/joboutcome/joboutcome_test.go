@@ -8,6 +8,18 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+func TestFromApply(t *testing.T) {
+	applyErr := errors.New("apply failed")
+	status, _ := FromApply(applyErr)
+	if status != job.LogStatusFailed {
+		t.Fatalf("status = %q", status)
+	}
+	status, _ = FromApply(nil)
+	if status != job.LogStatusSucceeded {
+		t.Fatalf("status = %q", status)
+	}
+}
+
 func TestFromApplyPublish(t *testing.T) {
 	applyErr := errors.New("apply failed")
 	pubErr := errors.New("publish failed")

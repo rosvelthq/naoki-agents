@@ -12,6 +12,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
+	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	execrepo "naokiagents/service/core/application/usecases/tickets/execution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/execution/process/library"
@@ -21,6 +22,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -241,10 +243,13 @@ func (u *UseCase) evaluationSummary(ctx context.Context, ticketID string, evalua
 		return ""
 	}
 	ev, err := u.events.GetByID(ctx, *evaluationRef)
-	if err != nil {
+	if err != nil || ev == nil {
 		return ""
 	}
-	return proclib.EvaluationSummary(ticketID, ev)
+	if ev.Kind != ticketevent.KindEvaluated || ev.TicketID != ticketID {
+		return ""
+	}
+	return evalappend.TechnicalMessage(ev.Payload)
 }
 
 func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, output.EnvironmentsGroup, error) {

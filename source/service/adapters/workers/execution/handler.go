@@ -11,6 +11,7 @@ import (
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobresult"
 	"naokiagents/service/core/application/library/tracing"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
 	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
@@ -122,7 +123,8 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		}
 	}
 	var applyErr, pubErr error
-	if _, applyErr = h.apply.Execute(ctx, applyexecution.Command{
+	var applyResp applyexecution.Response
+	if applyResp, applyErr = h.apply.Execute(ctx, applyexecution.Command{
 		JobID: j.ID, Attempt: result.Attempt, Outcomes: result.Outcomes, FinalMessage: result.FinalMessage,
 	}); applyErr != nil {
 		pipe.Log(domainlog.NewWarn("execution: apply failed", domainlog.Fields("err", applyErr)))
@@ -137,5 +139,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	}
 
 	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)
-	return interfaces.WorkerHandlerResult{Status: status, Note: note}, nil
+	return interfaces.WorkerHandlerResult{
+		Status: status,
+		Note:   note,
+		Result: jobresult.WithEventID(applyResp.EventID),
+	}, nil
 }

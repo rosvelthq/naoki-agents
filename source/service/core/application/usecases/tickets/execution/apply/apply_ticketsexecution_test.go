@@ -2,7 +2,6 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -10,8 +9,9 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/testutil"
-	applib "naokiagents/service/core/application/usecases/tickets/execution/apply/library"
+	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -95,24 +95,22 @@ type fakeExecutions struct {
 	updErr   error
 }
 
-type executionPayloadJSON struct {
-	Attempt    ticketexecution.Attempt            `json:"attempt"`
-	Workspaces []ticketexecution.WorkspaceOutcome `json:"workspaces"`
-}
-
 func (f *fakeExecutions) Append(_ context.Context, e ticketevent.Event) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.updErr != nil {
 		return "", f.updErr
 	}
-	var p executionPayloadJSON
-	_ = json.Unmarshal(e.Payload, &p)
-	f.updates = append(f.updates, p.Attempt)
+	p, _ := execpayload.DecodePayload(e.Payload)
+	f.updates = append(f.updates, ticketexecution.Attempt{
+		ID:       p.AttemptID,
+		TicketID: e.TicketID,
+		Status:   ticketexecution.Status(p.AttemptStatus),
+	})
 	f.outcomes = append(f.outcomes, p.Workspaces...)
 	id := e.ID
 	if id == "" {
-		id = p.Attempt.ID
+		id = p.AttemptID
 	}
 	stored := e
 	stored.ID = id
@@ -132,7 +130,7 @@ func (f *fakeExecutions) FindExecutedByAttemptID(_ context.Context, ticketID, at
 		if ev.TicketID != ticketID || ev.Kind != ticketevent.KindExecuted {
 			continue
 		}
-		id, err := applib.ExecutedPayloadAttemptID(ev.Payload)
+		id, err := execpayload.AttemptID(ev.Payload)
 		if err != nil {
 			continue
 		}
@@ -191,7 +189,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeExecutions, *UseCase) {
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fe, broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
+	uc := NewUseCase(ft, trackers, fe, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
 	return ft, fe, uc
 }
 
@@ -242,7 +240,7 @@ func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {
 	if ft.t.Status != ticket.StatusInReview {
 		t.Errorf("ticket status = %s, want Reviewing", ft.t.Status)
 	}
-	if resp.AttemptID != "att-1" {
+	if resp.EventID != "att-1" {
 		t.Errorf("response = %+v", resp)
 	}
 }
@@ -307,7 +305,7 @@ func TestExecute_RequiresMoveSvc(t *testing.T) {
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fe, broadcastutil.NoopBroadcast, nil)
+	uc := NewUseCase(ft, trackers, fe, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, nil)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	_, err := uc.Execute(context.Background(), cmd(att))
 	if err == nil || !strings.Contains(err.Error(), "TicketMoveService is required") {

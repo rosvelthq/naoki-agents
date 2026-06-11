@@ -356,15 +356,8 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 	if !strings.HasPrefix(cr.Title, "[naoki] ") {
 		t.Errorf("title prefix: %q", cr.Title)
 	}
-	if ft.createMsgs != 1 {
-		t.Errorf("CreateMessage calls = %d, want 1", ft.createMsgs)
-	}
-	msg := ft.messages["th-new"][0]
-	if !publishlib.HasMarkerForAttempt(msg.Message, "att-1") {
-		t.Errorf("tracker comment missing marker:\n%s", msg.Message)
-	}
-	if !strings.Contains(msg.Message, "https://github.com/acme/repo/pull/7") {
-		t.Errorf("tracker comment missing PR URL:\n%s", msg.Message)
+	if ft.createMsgs != 0 {
+		t.Errorf("CreateMessage calls = %d, want 0 (outcomes in tkt_events)", ft.createMsgs)
 	}
 	if len(fr.asked) != 1 || fr.asked[0] != "inst-1" {
 		t.Errorf("registry calls = %+v", fr.asked)
@@ -393,12 +386,12 @@ func TestExecute_Idempotent_UpdatesExistingPR(t *testing.T) {
 	if len(fp.updates) != 1 {
 		t.Errorf("expected one UpdatePR on replay, got %d", len(fp.updates))
 	}
-	if ft.createMsgs != 1 {
-		t.Errorf("tracker comment must be created exactly once, got %d", ft.createMsgs)
+	if ft.createMsgs != 0 {
+		t.Errorf("tracker comment must not be posted, got %d", ft.createMsgs)
 	}
 }
 
-func TestExecute_GaveUp_SkipsPRPostsComment(t *testing.T) {
+func TestExecute_GaveUp_SkipsPR(t *testing.T) {
 	ft, fp, _, uc := seed()
 	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusGaveUp)))
 	if err != nil {
@@ -410,12 +403,12 @@ func TestExecute_GaveUp_SkipsPRPostsComment(t *testing.T) {
 	if len(fp.creates) != 0 {
 		t.Errorf("CreatePR must not be called on GaveUp: %+v", fp.creates)
 	}
-	if ft.createMsgs != 1 {
-		t.Errorf("tracker comment must still be posted on GaveUp, got %d", ft.createMsgs)
+	if ft.createMsgs != 0 {
+		t.Errorf("CreateMessage calls = %d, want 0", ft.createMsgs)
 	}
 }
 
-func TestExecute_Failed_PostsCommentNoPR(t *testing.T) {
+func TestExecute_Failed_NoPR(t *testing.T) {
 	ft, fp, _, uc := seed()
 	if _, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusFailed))); err != nil {
 		t.Fatal(err)
@@ -423,12 +416,12 @@ func TestExecute_Failed_PostsCommentNoPR(t *testing.T) {
 	if len(fp.creates) != 0 {
 		t.Error("CreatePR called on Failed")
 	}
-	if ft.createMsgs != 1 {
-		t.Errorf("expected one comment on Failed, got %d", ft.createMsgs)
+	if ft.createMsgs != 0 {
+		t.Errorf("expected no comment on Failed, got %d", ft.createMsgs)
 	}
 }
 
-func TestExecute_TrackerCommentIdempotent(t *testing.T) {
+func TestExecute_NoTrackerCommentOnReplay(t *testing.T) {
 	ft, _, _, uc := seed()
 	att := makeAttempt(ticketexecution.StatusGaveUp)
 	if _, err := uc.Execute(context.Background(), makeCmd(att)); err != nil {
@@ -437,8 +430,8 @@ func TestExecute_TrackerCommentIdempotent(t *testing.T) {
 	if _, err := uc.Execute(context.Background(), makeCmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	if ft.createMsgs != 1 {
-		t.Errorf("duplicate publish must not duplicate tracker comment, got %d", ft.createMsgs)
+	if ft.createMsgs != 0 {
+		t.Errorf("duplicate publish must not create messages, got %d", ft.createMsgs)
 	}
 }
 
@@ -593,8 +586,8 @@ func TestExecute_GaveUp_AllowsNilTicketMove(t *testing.T) {
 	if len(resp.PRs) != 0 {
 		t.Errorf("PRs = %+v, want none", resp.PRs)
 	}
-	if ft.createMsgs != 1 {
-		t.Errorf("CreateMessage calls = %d, want 1", ft.createMsgs)
+	if ft.createMsgs != 0 {
+		t.Errorf("CreateMessage calls = %d, want 0", ft.createMsgs)
 	}
 }
 

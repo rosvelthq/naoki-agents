@@ -2,32 +2,25 @@ package ticket
 
 import (
 	"context"
-	"encoding/json"
+	"log/slog"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticketevent"
-	"naokiagents/service/core/ports/output"
 )
 
-// AuditRecorder appends OUTBOUND_PING events for ticket scopes.
 type AuditRecorder struct {
-	events output.TicketEventRepository
+	append interfaces.TicketEventAppendService
 }
 
-func NewAuditRecorder(events output.TicketEventRepository) *AuditRecorder {
-	return &AuditRecorder{events: events}
+func NewAuditRecorder(append interfaces.TicketEventAppendService) *AuditRecorder {
+	return &AuditRecorder{append: append}
 }
 
 func (r *AuditRecorder) Record(ctx context.Context, scope outbound.Scope, template outbound.Template, channel, status, note string) {
-	if r.events == nil || scope.Kind != outbound.ScopeTicket {
+	if r.append == nil || scope.Kind != outbound.ScopeTicket {
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"template": string(template),
-		"channel":  channel,
-		"status":   status,
-		"note":     note,
-	})
 	var evStatus ticketevent.Status
 	switch status {
 	case "succeeded":
@@ -37,10 +30,18 @@ func (r *AuditRecorder) Record(ctx context.Context, scope outbound.Scope, templa
 	default:
 		evStatus = ticketevent.StatusInfo
 	}
-	_, _ = r.events.Append(ctx, ticketevent.Event{
+	if _, err := r.append.Append(ctx, OutboundPingAppendRequest{
 		TicketID: scope.Value,
-		Kind:     ticketevent.KindOutboundPing,
 		Status:   evStatus,
-		Payload:  payload,
-	})
+		Template: template,
+		Channel:  channel,
+		Note:     note,
+	}); err != nil {
+		slog.WarnContext(ctx, "outbound audit append failed",
+			"ticket_id", scope.Value,
+			"template", template,
+			"channel", channel,
+			"err", err,
+		)
+	}
 }

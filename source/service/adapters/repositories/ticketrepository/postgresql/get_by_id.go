@@ -24,11 +24,13 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 		createdAt, updatedAt                                   time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, ticket_tracker_id, status, substatus, name, description, priority,
-			confidence, complexity,
-			creator_account_id, assigned_agent_id, due_date, purpose, agentic,
-			created_at, updated_at
-		 FROM tkt_tickets WHERE id = $1`,
+		`SELECT t.id, t.ticket_tracker_id, t.status, t.substatus, t.name, t.description, t.priority,
+			t.confidence, t.complexity,
+			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
+			t.created_at, t.updated_at
+		 FROM tkt_tickets t
+		 LEFT JOIN tkt_ticket_agents ta ON ta.ticket_id = t.id
+		 WHERE t.id = $1`,
 		id,
 	).Scan(
 		&rowID, &trackerID, &status, &substatus, &name, &description, &priority,

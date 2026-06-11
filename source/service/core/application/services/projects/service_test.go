@@ -35,13 +35,6 @@ func (f *fakeProjects) List(context.Context, string, int, int) ([]project.Summar
 	return nil, 0, nil
 }
 func (f *fakeProjects) Delete(context.Context, string, string) error { return nil }
-func (f *fakeProjects) UpsertDirectives(context.Context, []project.Directive) error {
-	return nil
-}
-func (f *fakeProjects) ListDirectives(context.Context, string, *project.DirectiveKind, int, int) ([]project.Directive, int, error) {
-	return nil, 0, nil
-}
-func (f *fakeProjects) RemoveDirective(context.Context, string, string) error { return nil }
 func (f *fakeProjects) GetOrgIDByProjectID(_ context.Context, _ string) (string, error) {
 	if f.p == nil {
 		return "", nil

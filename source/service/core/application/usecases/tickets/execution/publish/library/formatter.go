@@ -52,6 +52,13 @@ type PRRef struct {
 	URL     string
 }
 
+// FormatEventDisplay renders the user-facing execution summary for tkt_events
+// (no HTML marker or footer). Structured fields (stopped_reason, pull_requests, …)
+// live in the payload JSON — not repeated here.
+func FormatEventDisplay(_ ticketexecution.Attempt, finalMessage string, _ []PRRef) string {
+	return strings.TrimSpace(truncate(finalMessage, maxMessageChars))
+}
+
 // FormatTrackerComment renders the SYSTEM-thread comment body.
 func FormatTrackerComment(att ticketexecution.Attempt, finalMessage string, prs []PRRef) string {
 	var b strings.Builder
@@ -65,24 +72,27 @@ func FormatTrackerComment(att ticketexecution.Attempt, finalMessage string, prs 
 		b.WriteString(truncate(msg, maxMessageChars))
 		b.WriteString("\n\n")
 	}
-	switch {
-	case len(prs) == 1:
-		fmt.Fprintf(&b, "**Pull request:** %s\n\n", prs[0].URL)
-	case len(prs) > 1:
-		b.WriteString("**Pull requests:**\n")
-		for _, p := range prs {
-			fmt.Fprintf(&b, "- %s#%d — %s\n", p.RepoKey, p.Number, p.URL)
-		}
-		b.WriteString("\n")
-	default:
-		if att.Status == ticketexecution.StatusSucceeded {
-			b.WriteString("**No PR created** — no workspace produced a branch delta.\n\n")
-		}
-	}
+	writePRSection(&b, att, prs)
 	fmt.Fprintf(&b,
 		"_attempt `%s` • %d iterations • %d tokens • $%.4f_\n",
 		att.ID, att.IterationCount, att.TokensUsed, att.CostUSD)
 	return b.String()
+}
+
+func writePRSection(b *strings.Builder, att ticketexecution.Attempt, prs []PRRef) {
+	switch {
+	case len(prs) == 1:
+		fmt.Fprintf(b, "**Pull request:** %s\n", prs[0].URL)
+	case len(prs) > 1:
+		b.WriteString("**Pull requests:**\n")
+		for _, p := range prs {
+			fmt.Fprintf(b, "- %s#%d — %s\n", p.RepoKey, p.Number, p.URL)
+		}
+	default:
+		if att.Status == ticketexecution.StatusSucceeded {
+			b.WriteString("**No PR created** — no workspace produced a branch delta.")
+		}
+	}
 }
 
 func truncate(s string, n int) string {

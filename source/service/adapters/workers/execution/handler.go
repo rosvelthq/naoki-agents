@@ -1,5 +1,5 @@
 // Package execution is the driving adapter for TICKETS_EXECUTION:
-// process → apply → publish.
+// process → apply → publish → record.
 //
 // Spec: docs/source/service/flows/jobs/run-ticket-execution.md
 package execution
@@ -13,6 +13,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobresult"
 	"naokiagents/service/core/application/library/tracing"
+	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
 	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
 	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
@@ -83,7 +84,7 @@ func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.Worke
 	})
 }
 
-// Handle executes process → apply → publish.
+// Handle executes process → apply → publish → record.
 func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
 	ctx = tracing.WithLabels(ctx, "context", "job", "phase", "claim")
 	ctx = tracing.WithFields(ctx,
@@ -122,11 +123,11 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 			BaseBranch: r.BaseBranch, InstallationID: r.InstallationID,
 		}
 	}
-	var applyErr, pubErr error
-	var applyResp applyexecution.Response
+	var applyErr, pubErr, recordErr error
+	var recordResp applyexecution.RecordResponse
 	var pubResp publishexecution.Response
-	if applyResp, applyErr = h.apply.Execute(ctx, applyexecution.Command{
-		JobID: j.ID, Attempt: result.Attempt, Outcomes: result.Outcomes, FinalMessage: result.FinalMessage,
+	if _, applyErr = h.apply.Execute(ctx, applyexecution.Command{
+		JobID: j.ID, Attempt: result.Attempt, FinalMessage: result.FinalMessage,
 	}); applyErr != nil {
 		pipe.Log(domainlog.NewWarn("execution: apply failed", domainlog.Fields("err", applyErr)))
 	}
@@ -137,9 +138,34 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		}); pubErr != nil {
 			pipe.Log(domainlog.NewWarn("execution: publish failed", domainlog.Fields("err", pubErr)))
 		}
+
+		if pubErr == nil {
+			pullRequests := make([]execpayload.PullRequestRef, len(pubResp.PRs))
+			for i, pr := range pubResp.PRs {
+				pullRequests[i] = execpayload.PullRequestRef{
+					RepoKey: pr.RepoKey,
+					Number:  pr.Number,
+					URL:     pr.URL,
+				}
+			}
+			recordResp, recordErr = h.apply.RecordExecutedEvent(ctx, applyexecution.RecordCommand{
+				JobID: j.ID, Attempt: result.Attempt, FinalMessage: result.FinalMessage,
+				PullRequests: pullRequests,
+			})
+			if recordErr != nil {
+				pipe.Log(domainlog.NewWarn("execution: record event failed", domainlog.Fields("err", recordErr)))
+			}
+		}
 	}
 
 	status, note := workers.FromExecutionAttempt(result.Attempt, result.Outcomes, result.TicketPurpose, result.FinalMessage, applyErr, pubErr)
+	if recordErr != nil && applyErr == nil {
+		status = job.LogStatusFailed
+		if note != "" {
+			note += "; "
+		}
+		note += fmt.Sprintf("record event: %v", recordErr)
+	}
 	if pubResp.PostPublishBlocked && pubErr == nil {
 		status = job.LogStatusUnworkable
 		note = fmt.Sprintf("PR published; ticket blocked by dependency: %s", pubResp.PostPublishNote)
@@ -147,6 +173,6 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	return interfaces.WorkerHandlerResult{
 		Status: status,
 		Note:   note,
-		Result: jobresult.WithEventID(applyResp.EventID),
+		Result: jobresult.WithEventID(recordResp.EventID),
 	}, nil
 }

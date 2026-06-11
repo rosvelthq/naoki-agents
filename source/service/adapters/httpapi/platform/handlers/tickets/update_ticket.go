@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	updateticket "naokiagents/service/core/application/usecases/tickets/update"
 )
 
@@ -33,18 +34,23 @@ func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
 		AssignedAgentID: req.AssignedAgentID,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "update ticket")
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, TicketSummaryDTO{
-		ID:         resp.ID,
-		Name:       resp.Name,
-		Status:     resp.Status,
-		Substatus:  resp.Substatus,
-		Agentic:    AgenticString(resp.Agentic),
-		Priority:   resp.Priority,
-		Confidence: resp.Confidence,
-		Complexity: ComplexityString(resp.Complexity),
-	})
+	httputil.WriteJSON(w, http.StatusOK, ticketSummaryFromUpdate(resp))
+}
+
+func ticketSummaryFromUpdate(resp updateticket.Response) TicketSummaryDTO {
+	return TicketSummaryDTO{
+		ID:              resp.ID,
+		Name:            resp.Name,
+		Status:          resp.Status,
+		Substatus:       resp.Substatus,
+		Agentic:         AgenticString(resp.Agentic),
+		Priority:        resp.Priority,
+		Confidence:      resp.Confidence,
+		Complexity:      ComplexityString(resp.Complexity),
+		AssignedAgentID: resp.AssignedAgentID,
+	}
 }

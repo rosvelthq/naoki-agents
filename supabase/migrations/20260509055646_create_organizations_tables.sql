@@ -93,3 +93,94 @@ CREATE INDEX idx_org_sub_statuses_org_status
     ON org_sub_statuses (organization_id, status);
 
 ALTER TABLE org_sub_statuses ENABLE ROW LEVEL SECURITY;
+
+/**
+ * org_agents — assignable principals in the organization catalog.
+ */
+CREATE TABLE org_agents (
+    id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id  UUID        NOT NULL REFERENCES org_organizations (id) ON DELETE CASCADE,
+    name             TEXT        NOT NULL,
+    description      TEXT        NOT NULL DEFAULT '',
+    status           TEXT        NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('ACTIVE', 'DISABLED')),
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (organization_id, name)
+);
+
+ALTER TABLE org_agents ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX org_agents_organization_id_idx
+    ON org_agents (organization_id);
+
+/**
+ * org_skills — reusable procedure catalog entries.
+ */
+CREATE TABLE org_skills (
+    id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id  UUID        NOT NULL REFERENCES org_organizations (id) ON DELETE CASCADE,
+    name             TEXT        NOT NULL,
+    description      TEXT        NOT NULL DEFAULT '',
+    content          TEXT        NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (organization_id, name)
+);
+
+ALTER TABLE org_skills ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX org_skills_organization_id_idx
+    ON org_skills (organization_id);
+
+/**
+ * org_directives — playbook rules scoped to the organization.
+ */
+CREATE TABLE org_directives (
+    id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id  UUID        NOT NULL REFERENCES org_organizations (id) ON DELETE CASCADE,
+    kind             TEXT        NOT NULL CHECK (
+        kind IN ('COMMAND', 'CONVENTION', 'RULE', 'WORKFLOW', 'GUIDE')
+    ),
+    name             TEXT        NOT NULL,
+    description      TEXT        NOT NULL DEFAULT '',
+    content          TEXT        NOT NULL,
+    rel_agents       JSONB       NOT NULL DEFAULT '[]',
+    rel_projects     JSONB       NOT NULL DEFAULT '[]',
+    rel_repositories JSONB       NOT NULL DEFAULT '[]',
+    rel_globs        JSONB       NOT NULL DEFAULT '[]',
+    rel_job_kinds    JSONB       NOT NULL DEFAULT '[]',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (organization_id, name)
+);
+
+ALTER TABLE org_directives ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX org_directives_organization_id_idx
+    ON org_directives (organization_id);
+
+CREATE INDEX org_directives_rel_agents_gin_idx
+    ON org_directives USING gin (rel_agents);
+
+CREATE INDEX org_directives_rel_projects_gin_idx
+    ON org_directives USING gin (rel_projects);
+
+CREATE INDEX org_directives_rel_repositories_gin_idx
+    ON org_directives USING gin (rel_repositories);
+
+/**
+ * org_agent_skills — skills linked to an agent profile.
+ */
+CREATE TABLE org_agent_skills (
+    organization_id  UUID        NOT NULL REFERENCES org_organizations (id) ON DELETE CASCADE,
+    agent_id         UUID        NOT NULL REFERENCES org_agents (id) ON DELETE CASCADE,
+    skill_id         UUID        NOT NULL REFERENCES org_skills (id) ON DELETE CASCADE,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (agent_id, skill_id)
+);
+
+ALTER TABLE org_agent_skills ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX org_agent_skills_organization_id_idx
+    ON org_agent_skills (organization_id);

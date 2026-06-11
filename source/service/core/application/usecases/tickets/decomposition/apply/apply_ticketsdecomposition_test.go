@@ -78,6 +78,14 @@ func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.
 
 var _ ticketmove.TicketMoveService = fakeTicketMove{}
 
+type fakeTicketAgents struct{}
+
+func (*fakeTicketAgents) GetByTicketID(context.Context, string) (*ticket.TicketAgent, error) {
+	return nil, nil
+}
+func (*fakeTicketAgents) SetAssignment(context.Context, string, string, *string) error { return nil }
+func (*fakeTicketAgents) HasActiveAssignment(context.Context, string) (bool, error)    { return false, nil }
+
 func (f *fakeTickets) Update(_ context.Context, t ticket.Ticket) error {
 	cp := t
 	f.updated = &cp
@@ -250,7 +258,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	tr := &fakeTrackers{tracker: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "proj-1", OrganizationID: "org-1"}}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, ticketeventappend.New(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, tr, &fakeTicketAgents{}, ticketeventappend.New(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fd, fq, uc
 }
 

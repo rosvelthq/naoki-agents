@@ -55,8 +55,8 @@ func (s *service) provisionAccount(ctx context.Context, user auth.Account) error
 		return fmt.Errorf("create organization: %w", err)
 	}
 
-	if err := s.membership.AddOwnerMember(txCtx, orgID, acct.ID); err != nil {
-		return fmt.Errorf("add owner member: %w", err)
+	if err := s.orgProvision.OnOrganizationCreated(txCtx, orgID, acct.ID); err != nil {
+		return fmt.Errorf("provision organization: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

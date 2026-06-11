@@ -6,7 +6,6 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
-	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -30,8 +29,7 @@ type ticketMoveService struct {
 	enqueueEval    *enqueue.UseCase
 	dispatch       interfaces.JobDispatchService
 	broadcast      interfaces.BroadcastService
-	outboundEnable bool
-	naokiAgentID   string
+	outboundEnable  bool
 	inProgressGuard InProgressGuard
 }
 
@@ -64,7 +62,6 @@ func NewTicketMoveService(
 		dispatch:       dispatch,
 		broadcast:      broadcast,
 		outboundEnable: dispatch != nil,
-		naokiAgentID:   agent.FullstackAgentID,
 	}
 }
 

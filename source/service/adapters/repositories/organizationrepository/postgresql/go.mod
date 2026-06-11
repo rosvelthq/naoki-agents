@@ -8,7 +8,7 @@ require (
 	naokiagents/service/infrastructure/postgresql v0.0.0
 )
 
-require github.com/DATA-DOG/go-sqlmock v1.5.2 // indirect
+require github.com/DATA-DOG/go-sqlmock v1.5.2
 
 replace (
 	naokiagents/service/core/domain => ../../../../core/domain

@@ -97,8 +97,8 @@ Per set:
 - **"user already registered"** — expected on re-run. The seeder falls
   back to Login to fetch the existing user id.
 - **Ticket already exists / agent already exists** — expected on re-run.
-  The seeder refreshes status and assigned_agent_id to the demo's
-  canonical values if a previous partial run left them drifted.
+  The seeder refreshes ticket status and `tkt_ticket_agents` assignment
+  to the demo's canonical values if a previous partial run left them drifted.
 
 ## Adding a new set
 

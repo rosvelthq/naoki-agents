@@ -21,7 +21,12 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	projectsHandler := platform.NewProjectsHandler(
 		uc.CreateProject, uc.CreateProjectFromBacklog,
 		uc.ListProjects, uc.GetProject, uc.DeleteProject,
-		uc.AddProjectDirectives, uc.ListProjectDirectives, uc.RemoveProjectDirective,
+	)
+	catalogHandler := platform.NewCatalogHandler(
+		uc.ListAgents, uc.GetAgent, uc.CreateAgent, uc.UpdateAgent, uc.DeleteAgent,
+		uc.LinkAgentSkill, uc.UnlinkAgentSkill,
+		uc.ListSkills, uc.GetSkill, uc.CreateSkill, uc.UpdateSkill, uc.DeleteSkill,
+		uc.ListOrgDirectives, uc.GetDirective, uc.CreateDirective, uc.UpdateDirective, uc.DeleteDirective,
 	)
 	var projectRuntimeHandler *platform.ProjectRuntimeHandler
 	if uc.ListProjectSecrets != nil {
@@ -37,7 +42,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		uc.AddTicketLabel, uc.RemoveTicketLabel, uc.ListTicketLabels,
 		uc.AddTicketRelation, uc.RemoveTicketRelation, uc.ListTicketRelations,
 		uc.CreateTicketThread, uc.ListTicketThreads,
-		uc.CreateTicketMessage, uc.ListTicketMessages,
+		uc.CreateTicketMessage, uc.ListTicketMessages, uc.ListTicketEvents,
 		d.Infra.PermissionEnforcer, d.Repos.TicketTracker, d.Repos.Ticket,
 	)
 
@@ -96,5 +101,5 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		)
 	}
 
-	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, catalogHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 }

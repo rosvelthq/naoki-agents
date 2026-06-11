@@ -22,6 +22,16 @@ func fmtAttempt(status ticketexecution.Status) ticketexecution.Attempt {
 	}
 }
 
+func TestFormatEventDisplay_AgentSummaryOnly(t *testing.T) {
+	att := fmtAttempt(ticketexecution.StatusSucceeded)
+	att.StoppedReason = ticketexecution.StoppedReasonDone
+	prs := []publishlib.PRRef{{RepoKey: "acme/repo", Number: 7, URL: "https://github.com/acme/repo/pull/7"}}
+	body := publishlib.FormatEventDisplay(att, "implemented hero section", prs)
+	if body != "implemented hero section" {
+		t.Fatalf("body = %q, want agent summary only", body)
+	}
+}
+
 func TestFormatTrackerComment_MarkerFirst(t *testing.T) {
 	att := fmtAttempt(ticketexecution.StatusSucceeded)
 	att.ID = "att-marker"

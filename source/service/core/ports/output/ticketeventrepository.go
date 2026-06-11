@@ -22,4 +22,6 @@ type TicketEventRepository interface {
 	// CountByKindSince returns the count of events for (ticketID, kind)
 	// with created_at > since.
 	CountByKindSince(ctx context.Context, ticketID string, kind ticketevent.Kind, since time.Time) (int, error)
+	// ListByTicket returns append-only events for ticketID, newest first.
+	ListByTicket(ctx context.Context, ticketID string, offset, limit int) ([]ticketevent.Event, int, error)
 }

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/services/authprovision"
-	"naokiagents/service/core/application/services/organizationmembership"
 	"naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainauth "naokiagents/service/core/domain/auth"
@@ -33,7 +32,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		ExistsFn: func(_ context.Context, _ string) (bool, error) { return true, nil },
 	}
 	orgs := &testutil.MockOrganizationRepository{}
-	uc := verify.NewUseCase(auth, authprovision.NewService(&testutil.MockTxManager{}, accts, orgs, organizationmembership.NewService(orgs)))
+	uc := verify.NewUseCase(auth, authprovision.NewService(&testutil.MockTxManager{}, accts, orgs, testutil.NewOrganizationProvision(orgs)))
 	resp, err := uc.Execute(context.Background(), verify.Command{
 		Email: "alice@example.com",
 		Code:  "123456",
@@ -52,7 +51,7 @@ func TestExecute_VerifyFails(t *testing.T) {
 			return nil, errors.New("invalid otp")
 		},
 	}
-	uc := verify.NewUseCase(auth, authprovision.NewService(nil, nil, nil, organizationmembership.NewService(nil)))
+	uc := verify.NewUseCase(auth, authprovision.NewService(nil, nil, nil, testutil.NewOrganizationProvision(&testutil.MockOrganizationRepository{})))
 	_, err := uc.Execute(context.Background(), verify.Command{Email: "a@b.com", Code: "000000"})
 	if err == nil {
 		t.Fatal("expected error")
@@ -80,7 +79,7 @@ func TestExecute_ProvisionsNewAccount(t *testing.T) {
 			return ctx, tx, nil
 		},
 	}
-	uc := verify.NewUseCase(auth, authprovision.NewService(txMgr, accts, orgs, organizationmembership.NewService(orgs)))
+	uc := verify.NewUseCase(auth, authprovision.NewService(txMgr, accts, orgs, testutil.NewOrganizationProvision(orgs)))
 	resp, err := uc.Execute(context.Background(), verify.Command{Email: "alice@example.com", Code: "123456"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

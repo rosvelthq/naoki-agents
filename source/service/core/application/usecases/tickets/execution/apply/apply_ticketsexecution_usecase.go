@@ -1,8 +1,9 @@
 // Package apply persists the structured outcome of an EXECUTION job onto
 // the ticket aggregate.
 //
-//   - Transition the ticket via TicketMoveService, then append one terminal
-//     row to `tkt_events` (Kind=EXECUTED) with attempt + workspace outcomes.
+//   - Transition the ticket via TicketMoveService (Execute).
+//   - After publish opens PRs, append one terminal row to `tkt_events`
+//     (Kind=EXECUTED) via RecordExecutedEvent with attempt metadata and PR refs.
 //     Move-before-event avoids orphan audit rows when a transition fails;
 //     replay skips a second EXECUTED row when the same attempt ID is already
 //     stored (FindExecutedByAttemptID).

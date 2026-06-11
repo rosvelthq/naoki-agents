@@ -2,6 +2,12 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppAcceptInvitePage } from "@/app/AppAcceptInvitePage";
 import { AppAccountPage } from "@/app/AppAccountPage";
+import { AppAgentDetailPage } from "@/app/AppAgentDetailPage";
+import { AppAgentsPage } from "@/app/AppAgentsPage";
+import { AppDirectiveDetailPage } from "@/app/AppDirectiveDetailPage";
+import { AppDirectivesPage } from "@/app/AppDirectivesPage";
+import { AppSkillDetailPage } from "@/app/AppSkillDetailPage";
+import { AppSkillsPage } from "@/app/AppSkillsPage";
 import { AppHomePage } from "@/app/AppHomePage";
 import { AppOrganizationDetailPage } from "@/app/AppOrganizationDetailPage";
 import { AppOrganizationMembersPage } from "@/app/AppOrganizationMembersPage";
@@ -46,6 +52,12 @@ export default function App() {
             <Route path="organizations/:orgId/members" element={<AppOrganizationMembersPage />} />
             <Route path="projects" element={<AppProjectsPage />} />
             <Route path="projects/:projectId" element={<AppProjectDetailPage />} />
+            <Route path="agents" element={<AppAgentsPage />} />
+            <Route path="agents/:agentId" element={<AppAgentDetailPage />} />
+            <Route path="skills" element={<AppSkillsPage />} />
+            <Route path="skills/:skillId" element={<AppSkillDetailPage />} />
+            <Route path="directives" element={<AppDirectivesPage />} />
+            <Route path="directives/:directiveId" element={<AppDirectiveDetailPage />} />
             <Route path="projects/:projectId/members" element={<AppProjectMembersPage />} />
             <Route path="projects/:projectId/trackers/:trackerId" element={<AppTrackerTicketsPage />} />
             <Route

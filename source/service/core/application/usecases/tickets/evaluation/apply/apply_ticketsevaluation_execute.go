@@ -31,7 +31,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	})
 
 	for _, e := range cmd.Tickets {
-		evalID, nextJobID, err := u.applyOne(ctx, cmd.JobID, e)
+		evalID, nextJobID, err := u.applyOne(ctx, cmd.JobID, e, cmd.RepoKeys)
 		if err != nil {
 			return resp, err
 		}
@@ -44,7 +44,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 // applyOne handles the four writes for a single ticket evaluation.
-func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEvaluation) (
+func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEvaluation, repoKeys []string) (
 	evalID string, nextJobID string, err error,
 ) {
 	t, err := u.tickets.GetByID(ctx, e.TicketID)
@@ -125,7 +125,7 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 		Status:   status,
 		JobID:    jobID,
 		Payload: evalapplib.BuildEvaluatedPayload(
-			verdict, e.Complexity, e.Confidence, e.Summary, e.Reasoning,
+			verdict, e.Complexity, e.Confidence, e.Summary, e.Reasoning, repoKeys,
 		),
 	})
 	if err != nil {

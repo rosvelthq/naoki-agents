@@ -29,6 +29,10 @@ func (TicketEventGetByIDNoop) FindExecutedByAttemptID(context.Context, string, s
 	return nil, nil
 }
 
+func (TicketEventGetByIDNoop) ListByTicket(context.Context, string, int, int) ([]ticketevent.Event, int, error) {
+	return nil, 0, nil
+}
+
 // ErrTest is a sentinel used to simulate repository failures in tests.
 var ErrTest = errors.New("test error")
 
@@ -197,9 +201,6 @@ type MockProjectRepository struct {
 	GetOrgIDByProjectIDFn func(ctx context.Context, projectID string) (string, error)
 	ListFn                func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
 	DeleteFn              func(ctx context.Context, organizationID, projectID string) error
-	UpsertDirectivesFn    func(ctx context.Context, directives []project.Directive) error
-	ListDirectivesFn      func(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error)
-	RemoveDirectiveFn     func(ctx context.Context, projectID, directiveID string) error
 }
 
 func (m *MockProjectRepository) Create(ctx context.Context, p project.Project) (string, error) {
@@ -219,15 +220,6 @@ func (m *MockProjectRepository) List(ctx context.Context, organizationID string,
 }
 func (m *MockProjectRepository) Delete(ctx context.Context, organizationID, projectID string) error {
 	return m.DeleteFn(ctx, organizationID, projectID)
-}
-func (m *MockProjectRepository) UpsertDirectives(ctx context.Context, directives []project.Directive) error {
-	return m.UpsertDirectivesFn(ctx, directives)
-}
-func (m *MockProjectRepository) ListDirectives(ctx context.Context, projectID string, kind *project.DirectiveKind, offset, limit int) ([]project.Directive, int, error) {
-	return m.ListDirectivesFn(ctx, projectID, kind, offset, limit)
-}
-func (m *MockProjectRepository) RemoveDirective(ctx context.Context, projectID, directiveID string) error {
-	return m.RemoveDirectiveFn(ctx, projectID, directiveID)
 }
 
 type MockTicketTrackerRepository struct {
@@ -846,3 +838,174 @@ func (m *MockTemplateRepository) Deprecate(ctx context.Context, packageID string
 }
 
 var _ output.TemplateRepository = (*MockTemplateRepository)(nil)
+
+type MockOrgAgentRepository struct {
+	CreateFn             func(ctx context.Context, agent organization.Agent) (string, error)
+	GetByIDFn            func(ctx context.Context, organizationID, id string) (*organization.Agent, error)
+	ListByOrganizationFn func(ctx context.Context, organizationID string) ([]organization.Agent, error)
+	UpdateFn             func(ctx context.Context, agent organization.Agent) error
+	DeleteFn             func(ctx context.Context, organizationID, id string) error
+	LinkSkillFn          func(ctx context.Context, organizationID, agentID, skillID string) error
+	UnlinkSkillFn        func(ctx context.Context, agentID, skillID string) error
+	ListSkillIDsFn       func(ctx context.Context, agentID string) ([]string, error)
+}
+
+func (m *MockOrgAgentRepository) Create(ctx context.Context, agent organization.Agent) (string, error) {
+	if m.CreateFn != nil {
+		return m.CreateFn(ctx, agent)
+	}
+	return "", nil
+}
+func (m *MockOrgAgentRepository) GetByID(ctx context.Context, organizationID, id string) (*organization.Agent, error) {
+	if m.GetByIDFn != nil {
+		return m.GetByIDFn(ctx, organizationID, id)
+	}
+	return nil, nil
+}
+func (m *MockOrgAgentRepository) ListByOrganization(ctx context.Context, organizationID string) ([]organization.Agent, error) {
+	if m.ListByOrganizationFn != nil {
+		return m.ListByOrganizationFn(ctx, organizationID)
+	}
+	return nil, nil
+}
+func (m *MockOrgAgentRepository) Update(ctx context.Context, agent organization.Agent) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, agent)
+	}
+	return nil
+}
+func (m *MockOrgAgentRepository) Delete(ctx context.Context, organizationID, id string) error {
+	if m.DeleteFn != nil {
+		return m.DeleteFn(ctx, organizationID, id)
+	}
+	return nil
+}
+func (m *MockOrgAgentRepository) LinkSkill(ctx context.Context, organizationID, agentID, skillID string) error {
+	if m.LinkSkillFn != nil {
+		return m.LinkSkillFn(ctx, organizationID, agentID, skillID)
+	}
+	return nil
+}
+func (m *MockOrgAgentRepository) UnlinkSkill(ctx context.Context, agentID, skillID string) error {
+	if m.UnlinkSkillFn != nil {
+		return m.UnlinkSkillFn(ctx, agentID, skillID)
+	}
+	return nil
+}
+func (m *MockOrgAgentRepository) ListSkillIDs(ctx context.Context, agentID string) ([]string, error) {
+	if m.ListSkillIDsFn != nil {
+		return m.ListSkillIDsFn(ctx, agentID)
+	}
+	return nil, nil
+}
+
+var _ output.OrgAgentRepository = (*MockOrgAgentRepository)(nil)
+
+type MockOrgSkillRepository struct {
+	CreateFn             func(ctx context.Context, skill organization.Skill) (string, error)
+	GetByIDFn            func(ctx context.Context, organizationID, id string) (*organization.Skill, error)
+	ListByOrganizationFn func(ctx context.Context, organizationID string) ([]organization.Skill, error)
+	UpdateFn             func(ctx context.Context, skill organization.Skill) error
+	DeleteFn             func(ctx context.Context, organizationID, id string) error
+}
+
+func (m *MockOrgSkillRepository) Create(ctx context.Context, skill organization.Skill) (string, error) {
+	if m.CreateFn != nil {
+		return m.CreateFn(ctx, skill)
+	}
+	return "", nil
+}
+func (m *MockOrgSkillRepository) GetByID(ctx context.Context, organizationID, id string) (*organization.Skill, error) {
+	if m.GetByIDFn != nil {
+		return m.GetByIDFn(ctx, organizationID, id)
+	}
+	return nil, nil
+}
+func (m *MockOrgSkillRepository) ListByOrganization(ctx context.Context, organizationID string) ([]organization.Skill, error) {
+	if m.ListByOrganizationFn != nil {
+		return m.ListByOrganizationFn(ctx, organizationID)
+	}
+	return nil, nil
+}
+func (m *MockOrgSkillRepository) Update(ctx context.Context, skill organization.Skill) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, skill)
+	}
+	return nil
+}
+func (m *MockOrgSkillRepository) Delete(ctx context.Context, organizationID, id string) error {
+	if m.DeleteFn != nil {
+		return m.DeleteFn(ctx, organizationID, id)
+	}
+	return nil
+}
+
+var _ output.OrgSkillRepository = (*MockOrgSkillRepository)(nil)
+
+type MockOrgDirectiveRepository struct {
+	CreateFn             func(ctx context.Context, directive organization.Directive) (string, error)
+	GetByIDFn            func(ctx context.Context, organizationID, id string) (*organization.Directive, error)
+	ListByOrganizationFn func(ctx context.Context, organizationID string) ([]organization.Directive, error)
+	UpdateFn             func(ctx context.Context, directive organization.Directive) error
+	DeleteFn             func(ctx context.Context, organizationID, id string) error
+}
+
+func (m *MockOrgDirectiveRepository) Create(ctx context.Context, directive organization.Directive) (string, error) {
+	if m.CreateFn != nil {
+		return m.CreateFn(ctx, directive)
+	}
+	return "", nil
+}
+func (m *MockOrgDirectiveRepository) GetByID(ctx context.Context, organizationID, id string) (*organization.Directive, error) {
+	if m.GetByIDFn != nil {
+		return m.GetByIDFn(ctx, organizationID, id)
+	}
+	return nil, nil
+}
+func (m *MockOrgDirectiveRepository) ListByOrganization(ctx context.Context, organizationID string) ([]organization.Directive, error) {
+	if m.ListByOrganizationFn != nil {
+		return m.ListByOrganizationFn(ctx, organizationID)
+	}
+	return nil, nil
+}
+func (m *MockOrgDirectiveRepository) Update(ctx context.Context, directive organization.Directive) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, directive)
+	}
+	return nil
+}
+func (m *MockOrgDirectiveRepository) Delete(ctx context.Context, organizationID, id string) error {
+	if m.DeleteFn != nil {
+		return m.DeleteFn(ctx, organizationID, id)
+	}
+	return nil
+}
+
+var _ output.OrgDirectiveRepository = (*MockOrgDirectiveRepository)(nil)
+
+type MockTicketAgentRepository struct {
+	GetByTicketIDFn        func(ctx context.Context, ticketID string) (*ticket.TicketAgent, error)
+	SetAssignmentFn        func(ctx context.Context, organizationID, ticketID string, agentID *string) error
+	HasActiveAssignmentFn  func(ctx context.Context, ticketID string) (bool, error)
+}
+
+func (m *MockTicketAgentRepository) GetByTicketID(ctx context.Context, ticketID string) (*ticket.TicketAgent, error) {
+	if m.GetByTicketIDFn != nil {
+		return m.GetByTicketIDFn(ctx, ticketID)
+	}
+	return nil, nil
+}
+func (m *MockTicketAgentRepository) SetAssignment(ctx context.Context, organizationID, ticketID string, agentID *string) error {
+	if m.SetAssignmentFn != nil {
+		return m.SetAssignmentFn(ctx, organizationID, ticketID, agentID)
+	}
+	return nil
+}
+func (m *MockTicketAgentRepository) HasActiveAssignment(ctx context.Context, ticketID string) (bool, error) {
+	if m.HasActiveAssignmentFn != nil {
+		return m.HasActiveAssignmentFn(ctx, ticketID)
+	}
+	return false, nil
+}
+
+var _ output.TicketAgentRepository = (*MockTicketAgentRepository)(nil)

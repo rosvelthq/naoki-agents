@@ -62,13 +62,85 @@ export type TicketRelation = {
   type: string;
 };
 
-export type DirectiveRow = { id?: string; kind: string; name: string; content: string };
+/** Append-only row from `tkt_events`. */
+export type TicketEventRow = {
+  id: string;
+  ticketId?: string;
+  jobId?: string | null;
+  kind: string;
+  status: string;
+  payload?: unknown;
+  createdAt: string;
+};
 
 export type GetProjectPayload = {
   id: string;
   name: string;
-  directives: DirectiveRow[];
 };
+
+export type AgentRow = {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AgentDetail = AgentRow & {
+  skillIds: string[];
+};
+
+export type SkillRow = {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DirectiveRel = {
+  agents: string[];
+  projects: string[];
+  repositories: string[];
+  globs: string[];
+  jobKinds: string[];
+};
+
+export type OrgDirectiveRow = {
+  id: string;
+  organizationId: string;
+  kind: string;
+  name: string;
+  description: string;
+  content: string;
+  rel: DirectiveRel;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export const DIRECTIVE_KINDS = [
+  "COMMAND",
+  "CONVENTION",
+  "RULE",
+  "WORKFLOW",
+  "GUIDE",
+] as const;
+
+export const AGENT_STATUSES = ["ACTIVE", "DISABLED"] as const;
+
+export const JOB_KINDS = [
+  "TICKETS_EVALUATION",
+  "DECOMPOSITION",
+  "TICKETS_EXECUTION",
+  "CODE_REVIEW",
+  "NAOKIFILE_EVALUATION",
+  "REPOSITORY_INITIALIZATION",
+  "SEND_EMAIL",
+] as const;
 
 export type OrgRow = {
   id: string;

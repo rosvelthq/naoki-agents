@@ -17,7 +17,19 @@ INSERT INTO org_permissions (resource, action, description) VALUES
     ('members',      'remove',      'Remove members from organization'),
     ('members',      'change_role', 'Change a member''s organization role'),
     ('projects',     'create',      'Create projects in the organization'),
-    ('projects',     'delete_any',  'Delete any project in the organization');
+    ('projects',     'delete_any',  'Delete any project in the organization'),
+    ('agents',       'read',        'List and read organization agents'),
+    ('agents',       'create',      'Create organization agents'),
+    ('agents',       'update',      'Update organization agents'),
+    ('agents',       'delete',      'Delete organization agents'),
+    ('skills',       'read',        'List and read organization skills'),
+    ('skills',       'create',      'Create organization skills'),
+    ('skills',       'update',      'Update organization skills'),
+    ('skills',       'delete',      'Delete organization skills'),
+    ('directives',   'read',        'List and read organization directives'),
+    ('directives',   'create',      'Create organization directives'),
+    ('directives',   'update',      'Update organization directives'),
+    ('directives',   'delete',      'Delete organization directives');
 
 /**
  * Assign all org permissions to admin role
@@ -34,7 +46,10 @@ WHERE admin.name = 'admin';
 INSERT INTO org_role_permissions (role_id, permission_id)
 SELECT member.id, perm.id
 FROM org_roles member
-JOIN org_permissions perm ON perm.resource = 'organization' AND perm.action = 'read'
+JOIN org_permissions perm ON (
+    (perm.resource = 'organization' AND perm.action = 'read')
+    OR (perm.resource IN ('agents', 'skills', 'directives') AND perm.action = 'read')
+)
 WHERE member.name = 'member';
 
 /**

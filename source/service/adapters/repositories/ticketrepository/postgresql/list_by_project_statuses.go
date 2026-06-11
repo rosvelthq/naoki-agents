@@ -20,10 +20,11 @@ func (r *Repository) ListByProjectAndStatuses(ctx context.Context, projectID str
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT t.id, t.ticket_tracker_id, t.status, t.substatus, t.name, t.description, t.priority,
 			t.confidence, t.complexity,
-			t.creator_account_id, t.assigned_agent_id, t.due_date, t.purpose, t.agentic,
+			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
 			t.created_at, t.updated_at
 		 FROM tkt_tickets t
 		 JOIN tkt_trackers tr ON t.ticket_tracker_id = tr.id
+		 LEFT JOIN tkt_ticket_agents ta ON ta.ticket_id = t.id
 		 WHERE tr.project_id = $1 AND t.status = ANY($2)
 		 ORDER BY t.created_at DESC, t.id`,
 		projectID, pq.Array(statusStrs),

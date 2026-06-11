@@ -10,39 +10,53 @@ import (
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	dominvite "naokiagents/service/core/domain/invite"
-	domorganization "naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/domain/ticket"
 )
 
-func TestWriteUseCaseError(t *testing.T) {
+func TestWriteUseCaseError_MapsCatalogAndTicketErrors(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name       string
-		err        error
-		wantStatus int
+	cases := []struct {
+		name string
+		err  error
+		code int
 	}{
-		{name: "backlog name required", err: backlogcommand.ErrNameRequired, wantStatus: http.StatusBadRequest},
-		{name: "backlog description too long", err: backlogcommand.ErrDescriptionTooLong, wantStatus: http.StatusBadRequest},
-		{name: "validation org id", err: orgcommand.ErrOrganizationIDRequired, wantStatus: http.StatusBadRequest},
-		{name: "validation email", err: orgcommand.ErrEmailRequired, wantStatus: http.StatusBadRequest},
-		{name: "not found org", err: domorganization.ErrOrganizationNotFound, wantStatus: http.StatusNotFound},
-		{name: "not found member", err: domorganization.ErrMemberNotFound, wantStatus: http.StatusNotFound},
-		{name: "conflict member", err: domorganization.ErrAlreadyMember, wantStatus: http.StatusConflict},
-		{name: "forbidden disabled", err: domorganization.ErrAccountDisabled, wantStatus: http.StatusForbidden},
-		{name: "invite expired", err: dominvite.ErrExpired, wantStatus: http.StatusGone},
-		{name: "invite auth", err: dominvite.ErrAuthRequired, wantStatus: http.StatusUnauthorized},
+		{name: "agent not found", err: organization.ErrAgentNotFound, code: http.StatusNotFound},
+		{name: "agent inactive", err: organization.ErrAgentNotActive, code: http.StatusBadRequest},
+		{name: "catalog duplicate", err: organization.ErrCatalogNameTaken, code: http.StatusConflict},
+		{name: "ticket missing", err: ticket.ErrNotFound, code: http.StatusNotFound},
+		{name: "backlog name required", err: backlogcommand.ErrNameRequired, code: http.StatusBadRequest},
+		{name: "backlog description too long", err: backlogcommand.ErrDescriptionTooLong, code: http.StatusBadRequest},
+		{name: "validation org id", err: orgcommand.ErrOrganizationIDRequired, code: http.StatusBadRequest},
+		{name: "validation email", err: orgcommand.ErrEmailRequired, code: http.StatusBadRequest},
+		{name: "not found org", err: organization.ErrOrganizationNotFound, code: http.StatusNotFound},
+		{name: "not found member", err: organization.ErrMemberNotFound, code: http.StatusNotFound},
+		{name: "conflict member", err: organization.ErrAlreadyMember, code: http.StatusConflict},
+		{name: "forbidden disabled", err: organization.ErrAccountDisabled, code: http.StatusForbidden},
+		{name: "invite expired", err: dominvite.ErrExpired, code: http.StatusGone},
+		{name: "invite auth", err: dominvite.ErrAuthRequired, code: http.StatusUnauthorized},
 	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
-			usecasehttperr.WriteUseCaseError(rec, tt.err, "test")
-			if rec.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			usecasehttperr.WriteUseCaseError(rec, tc.err, "test")
+			if rec.Code != tc.code {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.code)
 			}
 		})
+	}
+}
+
+func TestWriteUseCaseError_WrappedTicketNotFound(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	usecasehttperr.WriteUseCaseError(rec, fmt.Errorf("%w: ticket-1", ticket.ErrNotFound), "test")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
 }
 

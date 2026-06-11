@@ -15,7 +15,7 @@ func ticketColumns() []string {
 	return []string{
 		"id", "ticket_tracker_id", "status", "substatus", "name", "description", "priority",
 		"confidence", "complexity",
-		"creator_account_id", "assigned_agent_id", "due_date", "purpose", "agentic",
+		"creator_account_id", "agent_id", "due_date", "purpose", "agentic",
 		"created_at", "updated_at",
 	}
 }

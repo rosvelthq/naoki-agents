@@ -14,9 +14,11 @@ import { TicketStateBadge } from "@/components/TicketStateBadge";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { canonicalTicketStatus, statusSelectOptions } from "@/lib/ticketWorkflow";
-import { AGENTS } from "@/lib/agents";
+import { agentNameById } from "@/lib/agents";
+import { useOrgAgents } from "@/lib/useOrgAgents";
 import type { TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
+import { TicketEventsSection } from "@/app/TicketEventsSection";
 import { TicketJobBroadcastPanel } from "@/app/TicketJobBroadcastPanel";
 import { TicketRelationsSection } from "@/app/TicketRelationsSection";
 import { WbSelect, WbTextarea } from "@/components/workbench/FormField";
@@ -41,6 +43,7 @@ function isTicketDetail(json: unknown): json is TicketDetail {
 
 export function AppTicketDetailPage() {
   const { projectId = "", trackerId = "", ticketId = "" } = useParams();
+  const { agents } = useOrgAgents();
   const useProxy = useWorkbenchStore((s) => s.useProxy);
   const apiBaseUrl = useWorkbenchStore((s) => s.apiBaseUrl);
   const bearerToken = useWorkbenchStore((s) => s.bearerToken);
@@ -574,7 +577,9 @@ export function AppTicketDetailPage() {
                 title={ticket.assignedAgentId ?? undefined}
               >
                 {ticket.assignedAgentId
-                  ? AGENTS.find((a) => a.id === ticket.assignedAgentId)?.name ?? "Unknown agent"
+                  ? agentNameById(ticket.assignedAgentId, agents) === ticket.assignedAgentId
+                    ? "Unknown agent"
+                    : agentNameById(ticket.assignedAgentId, agents)
                   : "Unassigned"}
               </span>
             </div>
@@ -590,7 +595,7 @@ export function AppTicketDetailPage() {
                 aria-label="Target assignee"
               >
                 <option value="">Unassigned</option>
-                {AGENTS.map((a) => (
+                {agents.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
                   </option>
@@ -700,6 +705,14 @@ export function AppTicketDetailPage() {
         entries={jobBroadcastEntries}
         runningJob={runningJob}
         onClear={clearJobBroadcast}
+      />
+
+      <TicketEventsSection
+        ticketId={ticketId}
+        useProxy={useProxy}
+        apiBaseUrl={apiBaseUrl}
+        bearerToken={bearerToken}
+        organizationId={organizationId}
       />
 
       <TicketRelationsSection

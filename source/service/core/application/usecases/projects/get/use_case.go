@@ -3,8 +3,8 @@ package get
 import (
 	"context"
 	"fmt"
-	"naokiagents/service/core/application/interfaces"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -12,9 +12,7 @@ type UseCase struct {
 	projects output.ProjectRepository
 }
 
-func NewUseCase(
-	projects output.ProjectRepository,
-) *UseCase {
+func NewUseCase(projects output.ProjectRepository) *UseCase {
 	return &UseCase{projects: projects}
 }
 
@@ -28,25 +26,5 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if p == nil {
 		return Response{}, fmt.Errorf("project not found: %s", cmd.ProjectID)
 	}
-
-	directives, _, err := h.projects.ListDirectives(ctx, p.ID, nil, 0, 0)
-	if err != nil {
-		return Response{}, fmt.Errorf("list directives: %w", err)
-	}
-
-	directiveItems := make([]DirectiveItem, len(directives))
-	for i, d := range directives {
-		directiveItems[i] = DirectiveItem{
-			ID:      d.ID,
-			Kind:    d.Kind,
-			Name:    d.Name,
-			Content: d.Content,
-		}
-	}
-
-	return Response{
-		ID:         p.ID,
-		Name:       p.Name,
-		Directives: directiveItems,
-	}, nil
+	return Response{ID: p.ID, Name: p.Name}, nil
 }

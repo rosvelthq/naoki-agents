@@ -49,8 +49,8 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	org.ID = id
 
-	if err := uc.membership.AddOwnerMember(txCtx, id, cmd.AccountID); err != nil {
-		return Response{}, fmt.Errorf("add owner member: %w", err)
+	if err := uc.orgProvision.OnOrganizationCreated(txCtx, id, cmd.AccountID); err != nil {
+		return Response{}, fmt.Errorf("provision organization: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

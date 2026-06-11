@@ -3,7 +3,7 @@ package authprovision
 import (
 	"context"
 
-	"naokiagents/service/core/application/services/organizationmembership"
+	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/ports/output"
 )
@@ -25,19 +25,19 @@ type service struct {
 	tx         output.TxManager
 	accts      output.AccountRepository
 	orgs       output.OrganizationRepository
-	membership organizationmembership.Service
+	orgProvision organizationprovision.Service
 }
 
 func NewService(
 	tx output.TxManager,
 	accts output.AccountRepository,
 	orgs output.OrganizationRepository,
-	membership organizationmembership.Service,
+	orgProvision organizationprovision.Service,
 ) Service {
 	return &service{
-		tx:         tx,
-		accts:      accts,
-		orgs:       orgs,
-		membership: membership,
+		tx:           tx,
+		accts:        accts,
+		orgs:         orgs,
+		orgProvision: orgProvision,
 	}
 }

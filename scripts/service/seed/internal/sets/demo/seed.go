@@ -58,10 +58,10 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 	if err != nil {
 		return fmt.Errorf("tracker: %w", err)
 	}
-	if err := seedAgent(ctx, deps); err != nil {
+	if err := seedAgent(ctx, deps, orgID); err != nil {
 		return fmt.Errorf("agent: %w", err)
 	}
-	if err := seedTicket(ctx, deps, trackerID, accountID); err != nil {
+	if err := seedTicket(ctx, deps, orgID, trackerID, accountID); err != nil {
 		return fmt.Errorf("ticket: %w", err)
 	}
 	return nil

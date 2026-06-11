@@ -5,6 +5,7 @@ import (
 
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	backlogpkg "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
+	catalogpkg "naokiagents/service/adapters/httpapi/platform/handlers/catalog"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	jobspkg "naokiagents/service/adapters/httpapi/platform/handlers/jobs"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
@@ -38,12 +39,26 @@ import (
 	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
+	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
+	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
+	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
+	linkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
+	listagents "naokiagents/service/core/application/usecases/organizations/resources/agents/list"
+	unlinkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/unlinkskill"
+	updateagent "naokiagents/service/core/application/usecases/organizations/resources/agents/update"
+	createdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/create"
+	deletedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/delete"
+	getdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/get"
+	listorgdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
+	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
+	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
+	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
+	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
-	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
-	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
@@ -66,6 +81,7 @@ import (
 	listtickets "naokiagents/service/core/application/usecases/tickets/list"
 	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
 	listmessages "naokiagents/service/core/application/usecases/tickets/messages/list"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
 	listrelations "naokiagents/service/core/application/usecases/tickets/relations/list"
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
@@ -106,6 +122,7 @@ type WebhooksHandler = webhookspkg.Handler
 type IntegrationsHandler = integrationspkg.Handler
 type JobsHandler = jobspkg.Handler
 type RepositoriesHandler = repositoriespkg.Handler
+type CatalogHandler = catalogpkg.Handler
 
 func NewProjectRuntimeHandler(
 	listEnvs *envslist.UseCase,
@@ -140,11 +157,35 @@ func NewProjectsHandler(
 	lp *listprojects.UseCase,
 	gp *getproject.UseCase,
 	dp *deleteproject.UseCase,
-	ad *adddirectives.UseCase,
-	ld *listdirectives.UseCase,
-	rd *removedirectives.UseCase,
 ) *ProjectsHandler {
-	return projectspkg.NewHandler(cp, cfb, lp, gp, dp, ad, ld, rd)
+	return projectspkg.NewHandler(cp, cfb, lp, gp, dp)
+}
+
+func NewCatalogHandler(
+	listAgents *listagents.UseCase,
+	getAgent *getagent.UseCase,
+	createAgent *createagent.UseCase,
+	updateAgent *updateagent.UseCase,
+	deleteAgent *deleteagent.UseCase,
+	linkAgentSkill *linkagentskill.UseCase,
+	unlinkAgentSkill *unlinkagentskill.UseCase,
+	listSkills *listskills.UseCase,
+	getSkill *getskill.UseCase,
+	createSkill *createskill.UseCase,
+	updateSkill *updateskill.UseCase,
+	deleteSkill *deleteskill.UseCase,
+	listDirectives *listorgdirectives.UseCase,
+	getDirective *getdirective.UseCase,
+	createDirective *createdirective.UseCase,
+	updateDirective *updatedirective.UseCase,
+	deleteDirective *deletedirective.UseCase,
+) *CatalogHandler {
+	return catalogpkg.NewHandler(
+		listAgents, getAgent, createAgent, updateAgent, deleteAgent,
+		linkAgentSkill, unlinkAgentSkill,
+		listSkills, getSkill, createSkill, updateSkill, deleteSkill,
+		listDirectives, getDirective, createDirective, updateDirective, deleteDirective,
+	)
 }
 
 func NewTicketsHandler(
@@ -167,11 +208,12 @@ func NewTicketsHandler(
 	lth *listthreads.UseCase,
 	cm *createmessage.UseCase,
 	lm *listmessages.UseCase,
+	le *listevents.UseCase,
 	enf output.PermissionEnforcer,
 	trackerRepo output.TicketTrackerRepository,
 	ticketRepo output.TicketRepository,
 ) *TicketsHandler {
-	return ticketspkg.NewHandler(lt, gt, dt, ct, getT, listT, updT, delT, ticketMove, al, rl, ll, ar, rr, lr, cth, lth, cm, lm, enf, trackerRepo, ticketRepo)
+	return ticketspkg.NewHandler(lt, gt, dt, ct, getT, listT, updT, delT, ticketMove, al, rl, ll, ar, rr, lr, cth, lth, cm, lm, le, enf, trackerRepo, ticketRepo)
 }
 
 func AuthMiddleware(provider output.AuthProvider) func(http.Handler) http.Handler {

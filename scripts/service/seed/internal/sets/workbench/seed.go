@@ -66,9 +66,6 @@ type set struct{}
 func (set) Name() string { return "workbench" }
 
 func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
-	if err := ensureFullstackAgent(ctx, deps); err != nil {
-		return fmt.Errorf("agent: %w", err)
-	}
 	if err := ensureGitHubInstallation(ctx, deps); err != nil {
 		return fmt.Errorf("github installation: %w", err)
 	}

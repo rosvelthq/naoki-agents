@@ -3,17 +3,22 @@ package executed
 import (
 	"encoding/json"
 	"fmt"
-
-	"naokiagents/service/core/domain/ticketexecution"
 )
 
+type PullRequestRef struct {
+	RepoKey string `json:"repo_key,omitempty"`
+	Number  int    `json:"pr_number,omitempty"`
+	URL     string `json:"pr_url,omitempty"`
+}
+
 type Payload struct {
-	DisplayMessage   string                             `json:"display_message"`
-	TechnicalMessage string                             `json:"technical_message"`
-	AttemptID        string                             `json:"attempt_id"`
-	AttemptStatus    string                             `json:"attempt_status"`
-	FailureMessage   string                             `json:"failure_message,omitempty"`
-	Workspaces       []ticketexecution.WorkspaceOutcome `json:"workspaces,omitempty"`
+	DisplayMessage   string           `json:"display_message"`
+	TechnicalMessage string           `json:"technical_message"`
+	AttemptID        string           `json:"attempt_id"`
+	AttemptStatus    string           `json:"attempt_status"`
+	StoppedReason    string           `json:"stopped_reason,omitempty"`
+	FailureMessage   string           `json:"failure_message,omitempty"`
+	PullRequests     []PullRequestRef `json:"pull_requests,omitempty"`
 }
 
 func DecodePayload(raw []byte) (Payload, error) {

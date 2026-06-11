@@ -34,7 +34,7 @@ Standard pool (`pool.go`):
 
 ## Handle phases
 
-Adapter: `adapters/workers/execution.Handler` — **process → apply → publish**.
+Adapter: `adapters/workers/execution.Handler` — **process → apply → publish → record**.
 
 ### 1. Process — `tickets/execution/process`
 
@@ -50,11 +50,15 @@ Single use case package (`command.go`, `response.go`, `use_case.go`, `use_case_t
 
 Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 
-- Appends `tkt_events` row (`Kind=EXECUTED`) with attempt + workspace outcomes JSON.
-- Transitions ticket **first** via **TicketMoveService** (required; nil `moveSvc` fails Execute): Succeeded → IN_REVIEW; GaveUp → BLOCKED; Failed/Aborted → TO_DO (including multi-hop from IN_REVIEW when a retry fails after code review).
+- Transitions ticket via **TicketMoveService** (required; nil `moveSvc` fails Execute): Succeeded → IN_REVIEW; GaveUp → BLOCKED; Failed/Aborted → TO_DO (including multi-hop from IN_REVIEW when a retry fails after code review).
 - **Dependency preflight:** preflight gate → attempt `StatusFailed` + `StoppedReasonBlockedDependency`. If the ticket is already `BLOCKED` from `ApplyBlocker`, apply **does not** move it back to `TO_DO`. Job log: `UNWORKABLE` with gate note (`FinalMessage`), not "agent gave up". **Post-publish:** handler override `"PR published; ticket blocked by dependency: …"`.
-- Then appends the EXECUTED row; replay with the same attempt ID reuses the existing row (no duplicate).
-- Does **not** enqueue CODE_REVIEW.
+- Does **not** append `tkt_events` or enqueue CODE_REVIEW.
+
+**Record** — `apply.RecordExecutedEvent` (handler, after publish succeeds):
+
+- Runs only when apply and publish both succeed (`pubErr == nil`).
+- Appends `tkt_events` row (`Kind=EXECUTED`) with attempt metadata + PR refs (no diffs in payload).
+- Replay with the same attempt ID reuses the existing row (no duplicate).
 
 ### 3. Publish — `tickets/execution/publish`
 
@@ -81,7 +85,7 @@ Same job kind (`TICKETS_EXECUTION`) — no separate queue kind. Set `tickets.pur
 
 | Target | Change |
 |--------|--------|
-| `tkt_events` | EXECUTED rows (attempt JSON + workspaces) |
+| `tkt_events` | EXECUTED rows (attempt metadata + PR refs) |
 | `tickets` / agentic | status moves + audit |
 | VCS | branches, PRs |
 | `orc_jobs` | CODE_REVIEW per PR |

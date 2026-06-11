@@ -9,11 +9,11 @@
 //     done by source/service/core/application/usecases/repos/enqueue_evaluation.
 //
 //   - EVALUATION (ticket) — one per ticket that satisfies the workable rule
-//     used by source/service/core/application/usecases/jobs/enqueue:
+//     used by source/service/core/application/usecases/orchestrator/enqueue:
 //
 //     ticket.status = 'TO_DO'
-//     AND ticket.assigned_agent_id = FullstackAgentID
-//     AND tracker → first project of the org has ≥ 1 vcs_repository_links
+//     AND ticket has an ACTIVE org agent assignment (tkt_ticket_agents)
+//     AND tracker → project has ≥ 1 vcs_repository_links
 //     AND no QUEUED / RUNNING EVALUATION job already exists for the ticket.
 //
 // The shape of every inserted row (kind, payload, idempotency, lock_key)
@@ -40,10 +40,6 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
-
-// fullstackAgentID matches source/service/core/domain/agent.FullstackAgentID
-// and the seeded value in scripts/service/seed/internal/sets/workbench.
-const fullstackAgentID = "00000000-0000-4000-8000-00000000a401"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
@@ -226,7 +222,11 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 		FROM tkt_tickets t
 		JOIN tkt_trackers tt ON tt.id = t.ticket_tracker_id
 		WHERE t.status = 'TO_DO'
-		  AND t.assigned_agent_id = $1::uuid
+		  AND EXISTS (
+		      SELECT 1 FROM tkt_ticket_agents ta
+		      JOIN org_agents a ON a.id = ta.agent_id
+		      WHERE ta.ticket_id = t.id AND a.status = 'ACTIVE'
+		  )
 		  AND EXISTS (
 		      SELECT 1 FROM vcs_links vrl
 		      WHERE vrl.project_id = tt.project_id
@@ -239,7 +239,7 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 		  )
 		ORDER BY t.id`
 
-	rows, err := db.QueryContext(ctx, query, fullstackAgentID)
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return 0, 0, fmt.Errorf("scan: %w", err)
 	}

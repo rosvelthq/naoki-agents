@@ -45,7 +45,7 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 	}
 
 	priorAgentic := t.Agentic
-	if m.Agentic == nil && m.Status == ticket.StatusToDo && isNaokiAssigned(t, s.naokiAgentID) {
+	if m.Agentic == nil && m.Status == ticket.StatusToDo && hasAgentAssigned(t) {
 		queued := ticket.AgenticQueued
 		m.Agentic = &queued
 	}
@@ -159,8 +159,8 @@ func (s *ticketMoveService) enqueueOutboundCheck(ctx context.Context, ticketID s
 	return nil
 }
 
-func isNaokiAssigned(t *ticket.Ticket, naokiAgentID string) bool {
-	return t.AssignedAgentID != nil && *t.AssignedAgentID == naokiAgentID
+func hasAgentAssigned(t *ticket.Ticket) bool {
+	return t.AssignedAgentID != nil && *t.AssignedAgentID != ""
 }
 
 func priorAgenticNeedsReevaluating(ag *ticket.Agentic) bool {

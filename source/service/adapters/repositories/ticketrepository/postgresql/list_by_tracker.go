@@ -11,14 +11,15 @@ import (
 
 func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, ticket_tracker_id, status, substatus, name, description, priority,
-			confidence, complexity,
-			creator_account_id, assigned_agent_id, due_date, purpose, agentic,
-			created_at, updated_at,
+		`SELECT t.id, t.ticket_tracker_id, t.status, t.substatus, t.name, t.description, t.priority,
+			t.confidence, t.complexity,
+			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
+			t.created_at, t.updated_at,
 			count(*) OVER() AS total
-		 FROM tkt_tickets
-		 WHERE ticket_tracker_id = $1
-		 ORDER BY created_at DESC, id
+		 FROM tkt_tickets t
+		 LEFT JOIN tkt_ticket_agents ta ON ta.ticket_id = t.id
+		 WHERE t.ticket_tracker_id = $1
+		 ORDER BY t.created_at DESC, t.id
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,
 		ticketTrackerID, offset, limit,
 	)

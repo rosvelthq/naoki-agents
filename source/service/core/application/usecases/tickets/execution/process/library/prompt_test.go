@@ -49,6 +49,25 @@ func TestReportProblemTool_SeverityGuidance(t *testing.T) {
 	}
 }
 
+func TestExecutionSystemFrame_GenericWorkDiscipline_NoCSS(t *testing.T) {
+	frame := ExecutionSystemFrame()
+	for _, want := range []string{
+		"Work discipline",
+		"NAOKI.md",
+		"Deliver what was asked",
+		"Build validation",
+	} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("ExecutionSystemFrame missing %q", want)
+		}
+	}
+	for _, avoid := range []string{"Tailwind", "styling toolchain", "chromatic aberration", "CSS Modules"} {
+		if strings.Contains(frame, avoid) {
+			t.Errorf("ExecutionSystemFrame must not contain UI/CSS rule %q", avoid)
+		}
+	}
+}
+
 func TestExecutionPrompt_InvestigationTicket_ContainsTools(t *testing.T) {
 	tk := &ticket.Ticket{
 		ID:      "t-2",

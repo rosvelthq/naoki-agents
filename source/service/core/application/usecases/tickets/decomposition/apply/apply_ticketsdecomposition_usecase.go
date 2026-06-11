@@ -11,13 +11,14 @@ type Config struct{}
 
 // UseCase persists decomposition results and enqueues child evaluations.
 type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	append     interfaces.TicketEventAppendService
-	dispatch   interfaces.JobDispatchService
-	broadcast  interfaces.BroadcastService
-	ticketMove ticketmove.TicketMoveService
-	cfg        Config
+	tickets      output.TicketRepository
+	trackers     output.TicketTrackerRepository
+	ticketAgents output.TicketAgentRepository
+	append       interfaces.TicketEventAppendService
+	dispatch     interfaces.JobDispatchService
+	broadcast    interfaces.BroadcastService
+	ticketMove   ticketmove.TicketMoveService
+	cfg          Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -25,6 +26,7 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
+	ticketAgents output.TicketAgentRepository,
 	appendSvc interfaces.TicketEventAppendService,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
@@ -32,12 +34,8 @@ func NewUseCase(
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		append:     appendSvc,
-		dispatch:   dispatch,
-		broadcast:  broadcast,
-		ticketMove: ticketMove,
-		cfg:        cfg,
+		tickets: tickets, trackers: trackers, ticketAgents: ticketAgents,
+		append: appendSvc, dispatch: dispatch, broadcast: broadcast,
+		ticketMove: ticketMove, cfg: cfg,
 	}
 }

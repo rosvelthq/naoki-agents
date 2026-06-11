@@ -246,8 +246,8 @@ func newTestMux(t *testing.T) http.Handler {
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil)
-	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil)
+	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Stub RBAC handlers — their routes are registered but not exercised by
 	// these routing tests. Nil use cases are fine because the handler methods
@@ -266,7 +266,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil,
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
@@ -478,8 +478,8 @@ func newTestMuxWithRepositories() http.Handler {
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil)
-	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil)
+	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
 	rolesH := platform.NewRolesHandler(nil, nil)
@@ -489,7 +489,7 @@ func newTestMuxWithRepositories() http.Handler {
 	repositoriesH := platform.NewRepositoriesHandler(nil, &testutil.MockTemplateRepository{})
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, repositoriesH,
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, repositoriesH, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,

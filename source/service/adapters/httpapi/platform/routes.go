@@ -9,10 +9,12 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, repositoriesH *RepositoriesHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, repositoriesH *RepositoriesHandler, catalogH *CatalogHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
-	mux.Handle("POST /v1/backlog/generate", middleware.Recovery()(http.HandlerFunc(backlogH.GenerateBacklog)))
+	if backlogH != nil {
+		mux.Handle("POST /v1/backlog/generate", middleware.Recovery()(http.HandlerFunc(backlogH.GenerateBacklog)))
+	}
 	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
 	mux.HandleFunc("POST /v1/auth/login", authH.Login)
 	mux.HandleFunc("POST /v1/auth/refresh", authH.Refresh)
@@ -139,13 +141,45 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 			requirePrjPerm("project", "update")(repositoriesH.Initialize))
 	}
 
-	// Directives
-	orgProtected.HandleFunc("POST /v1/projects/{projectId}/directives",
-		requirePrjPerm("project", "update")(projectsH.AddDirectives))
-	orgProtected.HandleFunc("GET /v1/projects/{projectId}/directives",
-		requirePrjPerm("project", "read")(projectsH.ListDirectives))
-	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/directives/{directiveId}",
-		requirePrjPerm("project", "update")(projectsH.RemoveDirective))
+	// Organization catalog: agents, skills, directives
+	if catalogH != nil {
+		orgProtected.HandleFunc("GET /v1/agents",
+			requirePerm("agents", "read")(catalogH.ListAgents))
+		orgProtected.HandleFunc("POST /v1/agents",
+			requirePerm("agents", "create")(catalogH.CreateAgent))
+		orgProtected.HandleFunc("GET /v1/agents/{agentId}",
+			requirePerm("agents", "read")(catalogH.GetAgent))
+		orgProtected.HandleFunc("PATCH /v1/agents/{agentId}",
+			requirePerm("agents", "update")(catalogH.UpdateAgent))
+		orgProtected.HandleFunc("DELETE /v1/agents/{agentId}",
+			requirePerm("agents", "delete")(catalogH.DeleteAgent))
+		orgProtected.HandleFunc("POST /v1/agents/{agentId}/skills/{skillId}",
+			requirePerm("agents", "update")(catalogH.LinkAgentSkill))
+		orgProtected.HandleFunc("DELETE /v1/agents/{agentId}/skills/{skillId}",
+			requirePerm("agents", "update")(catalogH.UnlinkAgentSkill))
+
+		orgProtected.HandleFunc("GET /v1/skills",
+			requirePerm("skills", "read")(catalogH.ListSkills))
+		orgProtected.HandleFunc("POST /v1/skills",
+			requirePerm("skills", "create")(catalogH.CreateSkill))
+		orgProtected.HandleFunc("GET /v1/skills/{skillId}",
+			requirePerm("skills", "read")(catalogH.GetSkill))
+		orgProtected.HandleFunc("PATCH /v1/skills/{skillId}",
+			requirePerm("skills", "update")(catalogH.UpdateSkill))
+		orgProtected.HandleFunc("DELETE /v1/skills/{skillId}",
+			requirePerm("skills", "delete")(catalogH.DeleteSkill))
+
+		orgProtected.HandleFunc("GET /v1/directives",
+			requirePerm("directives", "read")(catalogH.ListDirectives))
+		orgProtected.HandleFunc("POST /v1/directives",
+			requirePerm("directives", "create")(catalogH.CreateDirective))
+		orgProtected.HandleFunc("GET /v1/directives/{directiveId}",
+			requirePerm("directives", "read")(catalogH.GetDirective))
+		orgProtected.HandleFunc("PATCH /v1/directives/{directiveId}",
+			requirePerm("directives", "update")(catalogH.UpdateDirective))
+		orgProtected.HandleFunc("DELETE /v1/directives/{directiveId}",
+			requirePerm("directives", "delete")(catalogH.DeleteDirective))
+	}
 
 	// Project runtime configuration: per-project envs and secrets that
 	// back NAOKIFILE WORKFLOWS.RUNTIME resolution. Secret values are
@@ -198,6 +232,9 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/threads", ticketsH.CreateThread)
 	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/threads", ticketsH.ListThreads)
 
+	// Events (append-only activity log)
+	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/events", ticketsH.ListEvents)
+
 	// Messages
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
@@ -211,6 +248,14 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	protected.Handle("/v1/projects", orgMw(orgProtected))
 	protected.Handle("/v1/organizations/", orgMw(orgProtected))
 	protected.Handle("/v1/organizations", orgMw(orgProtected))
+	if catalogH != nil {
+		protected.Handle("/v1/agents/", orgMw(orgProtected))
+		protected.Handle("/v1/agents", orgMw(orgProtected))
+		protected.Handle("/v1/skills/", orgMw(orgProtected))
+		protected.Handle("/v1/skills", orgMw(orgProtected))
+		protected.Handle("/v1/directives/", orgMw(orgProtected))
+		protected.Handle("/v1/directives", orgMw(orgProtected))
+	}
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))

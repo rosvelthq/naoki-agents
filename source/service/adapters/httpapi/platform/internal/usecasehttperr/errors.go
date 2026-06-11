@@ -11,6 +11,7 @@ import (
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	dominvite "naokiagents/service/core/domain/invite"
 	domorganization "naokiagents/service/core/domain/organization"
+	domticket "naokiagents/service/core/domain/ticket"
 )
 
 // WriteUseCaseError maps use-case errors to HTTP responses.
@@ -23,7 +24,8 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 	}
 
 	switch {
-	case errors.Is(err, domorganization.ErrAlreadyMember):
+	case errors.Is(err, domorganization.ErrAlreadyMember),
+		errors.Is(err, domorganization.ErrCatalogNameTaken):
 		httputil.WriteError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, domorganization.ErrAccountDisabled):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())
@@ -62,6 +64,14 @@ func writeValidationError(w http.ResponseWriter, err error) bool {
 		errors.Is(err, orgcommand.ErrNamespaceFormat),
 		errors.Is(err, orgcommand.ErrUnknownRole),
 		errors.Is(err, orgcommand.ErrMemberRoleNotFound),
+		errors.Is(err, orgcommand.ErrAgentIDRequired),
+		errors.Is(err, orgcommand.ErrSkillIDRequired),
+		errors.Is(err, orgcommand.ErrDirectiveIDRequired),
+		errors.Is(err, orgcommand.ErrContentRequired),
+		errors.Is(err, orgcommand.ErrInvalidAgentStatus),
+		errors.Is(err, orgcommand.ErrDirectiveKindRequired),
+		errors.Is(err, orgcommand.ErrInvalidDirectiveKind),
+		errors.Is(err, domorganization.ErrAgentNotActive),
 		errors.Is(err, domorganization.ErrMustAssignRoleWhenRemovingOwner),
 		errors.Is(err, domorganization.ErrCannotRemoveLastOwner),
 		errors.Is(err, invitecommand.ErrInviteIDRequired):
@@ -75,7 +85,11 @@ func writeValidationError(w http.ResponseWriter, err error) bool {
 func writeNotFoundError(w http.ResponseWriter, err error) bool {
 	switch {
 	case errors.Is(err, domorganization.ErrOrganizationNotFound),
-		errors.Is(err, domorganization.ErrMemberNotFound):
+		errors.Is(err, domorganization.ErrMemberNotFound),
+		errors.Is(err, domorganization.ErrAgentNotFound),
+		errors.Is(err, domorganization.ErrSkillNotFound),
+		errors.Is(err, domorganization.ErrDirectiveNotFound),
+		errors.Is(err, domticket.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
 	default:
 		return false

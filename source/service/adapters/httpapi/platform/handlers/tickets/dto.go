@@ -1,6 +1,7 @@
 package tickets
 
 import (
+	"encoding/json"
 	"time"
 
 	"naokiagents/service/core/domain/ticket"
@@ -89,14 +90,15 @@ type TicketDTO struct {
 }
 
 type TicketSummaryDTO struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Status     string  `json:"status"`
-	Substatus  string  `json:"subStatus"`
-	Agentic    *string `json:"agentic,omitempty"`
-	Priority   int     `json:"priority"`
-	Confidence *int    `json:"confidence,omitempty"`
-	Complexity *string `json:"complexity,omitempty"`
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	Status          string  `json:"status"`
+	Substatus       string  `json:"subStatus"`
+	Agentic         *string `json:"agentic,omitempty"`
+	Priority        int     `json:"priority"`
+	Confidence      *int    `json:"confidence,omitempty"`
+	Complexity      *string `json:"complexity,omitempty"`
+	AssignedAgentID *string `json:"assignedAgentId,omitempty"`
 }
 
 type LabelDTO struct {
@@ -120,6 +122,16 @@ type MessageDTO struct {
 	Author    string    `json:"author"`
 	Message   string    `json:"message"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+type TicketEventDTO struct {
+	ID        string          `json:"id"`
+	TicketID  string          `json:"ticketId"`
+	JobID     *string         `json:"jobId,omitempty"`
+	Kind      string          `json:"kind"`
+	Status    string          `json:"status"`
+	Payload   json.RawMessage `json:"payload"`
+	CreatedAt time.Time       `json:"createdAt"`
 }
 
 type IDResponse struct {

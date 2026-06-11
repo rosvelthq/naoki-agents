@@ -32,13 +32,6 @@ func (f *FakeProjects) List(context.Context, string, int, int) ([]project.Summar
 	return nil, 0, errors.New("not implemented")
 }
 func (f *FakeProjects) Delete(context.Context, string, string) error { return nil }
-func (f *FakeProjects) UpsertDirectives(context.Context, []project.Directive) error {
-	return nil
-}
-func (f *FakeProjects) ListDirectives(context.Context, string, *project.DirectiveKind, int, int) ([]project.Directive, int, error) {
-	return nil, 0, nil
-}
-func (f *FakeProjects) RemoveDirective(context.Context, string, string) error { return nil }
 
 type FakeVault struct {
 	ListFn    func(ctx context.Context, projectID string) ([]projectenv.SecretMetadata, error)

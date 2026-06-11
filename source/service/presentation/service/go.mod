@@ -6,9 +6,9 @@ require (
 	github.com/jackc/pgx/v5 v5.9.1
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
 	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
+	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/environments/docker v0.0.0
 	naokiagents/service/adapters/environments/mock v0.0.0
-	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/httpapi/platform v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
 	naokiagents/service/adapters/imagebuilder/localregistry v0.0.0
@@ -24,12 +24,14 @@ require (
 	naokiagents/service/adapters/logging/slog v0.0.0
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
 	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
+	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql v0.0.0
@@ -43,8 +45,6 @@ require (
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
-	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/txmanager/postgresql v0.0.0
 	naokiagents/service/adapters/vcsprovider/github v0.0.0
 	naokiagents/service/adapters/webfetch/readability v0.0.0
@@ -98,16 +98,20 @@ require (
 	google.golang.org/protobuf v1.35.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	naokiagents/service/adapters/llmclient/retry v0.0.0 // indirect
+	naokiagents/service/adapters/repositories/orgagentrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgskillrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/templaterepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/ticketagentrepository/postgresql v0.0.0
 	naokiagents/service/core/domain v0.0.0
 )
 
 replace (
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
 	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
+	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
 	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
-	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
@@ -124,12 +128,14 @@ replace (
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
 	naokiagents/service/adapters/naokifileblobreader/github => ../../adapters/naokifileblobreader/github
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
+	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
+	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql => ../../adapters/repositories/prjrolerepository/postgresql
 	naokiagents/service/adapters/repositories/projectenvrepository/postgresql => ../../adapters/repositories/projectenvrepository/postgresql
 	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql => ../../adapters/repositories/projectmemberrepository/postgresql
@@ -143,8 +149,6 @@ replace (
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql => ../../adapters/repositories/vcsrepositorylinkrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql => ../../adapters/repositories/vcsrepositoryrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql => ../../adapters/repositories/vcsuseridentityrepository/postgresql
-	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql
-	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/txmanager/postgresql => ../../adapters/txmanager/postgresql
 	naokiagents/service/adapters/vcsprovider/github => ../../adapters/vcsprovider/github
 	naokiagents/service/adapters/webfetch/readability => ../../adapters/webfetch/readability
@@ -157,3 +161,11 @@ replace (
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql
+
+replace naokiagents/service/adapters/repositories/orgagentrepository/postgresql => ../../adapters/repositories/orgagentrepository/postgresql
+
+replace naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql => ../../adapters/repositories/orgdirectiverepository/postgresql
+
+replace naokiagents/service/adapters/repositories/orgskillrepository/postgresql => ../../adapters/repositories/orgskillrepository/postgresql
+
+replace naokiagents/service/adapters/repositories/ticketagentrepository/postgresql => ../../adapters/repositories/ticketagentrepository/postgresql

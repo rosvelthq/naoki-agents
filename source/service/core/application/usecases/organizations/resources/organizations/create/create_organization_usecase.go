@@ -2,25 +2,25 @@ package create
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/services/organizationmembership"
+	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/ports/output"
 )
 
 type UseCase struct {
-	orgs       output.OrganizationRepository
-	txMgr      output.TxManager
-	membership organizationmembership.Service
+	orgs         output.OrganizationRepository
+	txMgr        output.TxManager
+	orgProvision organizationprovision.Service
 }
 
 func NewUseCase(
 	orgs output.OrganizationRepository,
 	txMgr output.TxManager,
-	membership organizationmembership.Service,
+	orgProvision organizationprovision.Service,
 ) *UseCase {
 	return &UseCase{
-		orgs:       orgs,
-		txMgr:      txMgr,
-		membership: membership,
+		orgs:         orgs,
+		txMgr:        txMgr,
+		orgProvision: orgProvision,
 	}
 }
 

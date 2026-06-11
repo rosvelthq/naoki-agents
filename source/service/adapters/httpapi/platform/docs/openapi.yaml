@@ -53,8 +53,12 @@ tags:
     description: Background job status (orchestrator queue)
   - name: Projects
     description: Project CRUD
+  - name: Agents
+    description: Organization agent catalog
+  - name: Skills
+    description: Organization skill catalog
   - name: Directives
-    description: Manage directives within a project
+    description: Organization directive catalog
   - name: Trackers
     description: Ticket trackers for a project
   - name: Tickets
@@ -944,87 +948,414 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  # ── Directives ──────────────────────────────────────────────────────
-  /v1/projects/{projectId}/directives:
-    post:
-      operationId: addDirectives
-      summary: Add directives to a project
-      description: |
-        Each directive has a `ref` in the format `kind:name` (e.g. `STYLE:go-conventions`)
-        and a `content` body. The `kind` is stored upper-cased.
-      tags: [Directives]
+  # ── Agents ──────────────────────────────────────────────────────────
+  /v1/agents:
+    get:
+      operationId: listAgents
+      summary: List organization agents
+      tags: [Agents]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Agent list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAgentsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createAgent
+      summary: Create an organization agent
+      tags: [Agents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AddDirectivesRequest"
+              $ref: "#/components/schemas/CreateAgentRequest"
       responses:
-        "200":
-          description: Directives after the addition.
+        "201":
+          description: Agent created.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DirectivesResponse"
+                $ref: "#/components/schemas/Agent"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/agents/{agentId}:
     get:
-      operationId: listDirectives
-      summary: List directives in a project
-      description: |
-        Optionally filter by `kind` query parameter (case-insensitive; stored upper-cased).
-      tags: [Directives]
+      operationId: getAgent
+      summary: Get an organization agent
+      tags: [Agents]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - name: kind
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Filter by directive kind.
-          example: STYLE
-        - $ref: "#/components/parameters/Offset"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AgentId"
       responses:
         "200":
-          description: Paginated directive list.
+          description: Agent detail including linked skill IDs.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ChunkDirective"
+                $ref: "#/components/schemas/AgentDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateAgent
+      summary: Update an organization agent
+      tags: [Agents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentRequest"
+      responses:
+        "200":
+          description: Agent updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteAgent
+      summary: Delete an organization agent
+      tags: [Agents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "204":
+          description: Agent deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /v1/projects/{projectId}/directives/{directiveId}:
+  /v1/agents/{agentId}/skills/{skillId}:
+    post:
+      operationId: linkAgentSkill
+      summary: Link a skill to an agent
+      tags: [Agents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+        - $ref: "#/components/parameters/SkillId"
+      responses:
+        "204":
+          description: Skill linked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
     delete:
-      operationId: removeDirective
-      summary: Remove a directive by ID
+      operationId: unlinkAgentSkill
+      summary: Unlink a skill from an agent
+      tags: [Agents]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+        - $ref: "#/components/parameters/SkillId"
+      responses:
+        "204":
+          description: Skill unlinked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ── Skills ──────────────────────────────────────────────────────────
+  /v1/skills:
+    get:
+      operationId: listSkills
+      summary: List organization skills
+      tags: [Skills]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Skill list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSkillsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createSkill
+      summary: Create an organization skill
+      tags: [Skills]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSkillRequest"
+      responses:
+        "201":
+          description: Skill created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/skills/{skillId}:
+    get:
+      operationId: getSkill
+      summary: Get an organization skill
+      tags: [Skills]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/SkillId"
+      responses:
+        "200":
+          description: Skill detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateSkill
+      summary: Update an organization skill
+      tags: [Skills]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/SkillId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSkillRequest"
+      responses:
+        "200":
+          description: Skill updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteSkill
+      summary: Delete an organization skill
+      tags: [Skills]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/SkillId"
+      responses:
+        "204":
+          description: Skill deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ── Directives ──────────────────────────────────────────────────────
+  /v1/directives:
+    get:
+      operationId: listDirectives
+      summary: List organization directives
       tags: [Directives]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/DirectiveId"
       responses:
-        "204":
-          description: Directive removed.
+        "200":
+          description: Directive list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDirectivesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createDirective
+      summary: Create an organization directive
+      description: |
+        Directives carry a `rel` object with optional match dimensions
+        (`agents`, `projects`, `repositories`, `globs`, `jobKinds`). Empty
+        arrays mean no filter on that dimension.
+      tags: [Directives]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDirectiveRequest"
+      responses:
+        "201":
+          description: Directive created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgDirective"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/directives/{directiveId}:
+    get:
+      operationId: getDirective
+      summary: Get an organization directive
+      tags: [Directives]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/DirectiveId"
+      responses:
+        "200":
+          description: Directive detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgDirective"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateDirective
+      summary: Update an organization directive
+      tags: [Directives]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/DirectiveId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDirectiveRequest"
+      responses:
+        "200":
+          description: Directive updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrgDirective"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteDirective
+      summary: Delete an organization directive
+      tags: [Directives]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/DirectiveId"
+      responses:
+        "204":
+          description: Directive deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/projects/{projectId}/envs:
     get:
@@ -1990,6 +2321,35 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/tickets/{ticketId}/events:
+    get:
+      operationId: listTicketEvents
+      summary: List append-only activity events for a ticket
+      description: Returns rows from `tkt_events` (evaluation, execution, decomposition, review, moves, outbound pings, …), newest first.
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated ticket events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkTicketEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ── Messages ────────────────────────────────────────────────────────
   /v1/threads/{threadId}/messages:
     post:
@@ -2113,13 +2473,32 @@ components:
         type: string
       description: Ticket identifier.
 
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Organization agent identifier.
+
+    SkillId:
+      name: skillId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Organization skill identifier.
+
     DirectiveId:
       name: directiveId
       in: path
       required: true
       schema:
         type: string
-      description: Directive identifier.
+        format: uuid
+      description: Organization directive identifier.
 
     RelationId:
       name: relationId
@@ -2256,17 +2635,6 @@ components:
               items:
                 $ref: "#/components/schemas/ProjectSummary"
 
-    ChunkDirective:
-      allOf:
-        - $ref: "#/components/schemas/ChunkMeta"
-        - type: object
-          required: [items]
-          properties:
-            items:
-              type: array
-              items:
-                $ref: "#/components/schemas/Directive"
-
     ChunkTracker:
       allOf:
         - $ref: "#/components/schemas/ChunkMeta"
@@ -2332,6 +2700,17 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Message"
+
+    ChunkTicketEvent:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/TicketEvent"
 
     # ── Auth ────────────────────────────────────────────────────────
     SignupRequest:
@@ -2965,7 +3344,7 @@ components:
 
     GetProjectResponse:
       type: object
-      required: [id, name, directives]
+      required: [id, name]
       properties:
         id:
           type: string
@@ -2974,58 +3353,223 @@ components:
         name:
           type: string
           example: my-project
-        directives:
-          type: array
-          items:
-            $ref: "#/components/schemas/Directive"
 
-    # ── Directives ──────────────────────────────────────────────────
-    DirectiveRef:
+    # ── Catalog (agents, skills, directives) ─────────────────────────
+    Agent:
       type: object
-      required: [ref, content]
-      properties:
-        ref:
-          type: string
-          description: "Format: `kind:name`. The kind is stored upper-cased."
-          example: "STYLE:go-conventions"
-        content:
-          type: string
-          example: "Follow Go standard project layout."
-
-    AddDirectivesRequest:
-      type: object
-      required: [directives]
-      properties:
-        directives:
-          type: array
-          items:
-            $ref: "#/components/schemas/DirectiveRef"
-
-    Directive:
-      type: object
-      required: [id, kind, name, content]
+      required: [id, organizationId, name, description, status, createdAt, updatedAt]
       properties:
         id:
           type: string
           format: uuid
-        kind:
+        organizationId:
           type: string
-          example: STYLE
+          format: uuid
         name:
           type: string
-          example: go-conventions
+        description:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AgentDetail:
+      allOf:
+        - $ref: "#/components/schemas/Agent"
+        - type: object
+          required: [skillIds]
+          properties:
+            skillIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+
+    ListAgentsResponse:
+      type: object
+      required: [agents]
+      properties:
+        agents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Agent"
+
+    CreateAgentRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+
+    UpdateAgentRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, DISABLED]
+
+    Skill:
+      type: object
+      required: [id, organizationId, name, description, content, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
         content:
           type: string
-          example: "Follow Go standard project layout."
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
 
-    DirectivesResponse:
+    ListSkillsResponse:
+      type: object
+      required: [skills]
+      properties:
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/Skill"
+
+    CreateSkillRequest:
+      type: object
+      required: [name, content]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        content:
+          type: string
+
+    UpdateSkillRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        content:
+          type: string
+
+    DirectiveRel:
+      type: object
+      properties:
+        agents:
+          type: array
+          items:
+            type: string
+            format: uuid
+        projects:
+          type: array
+          items:
+            type: string
+            format: uuid
+        repositories:
+          type: array
+          items:
+            type: string
+            format: uuid
+        globs:
+          type: array
+          items:
+            type: string
+        jobKinds:
+          type: array
+          items:
+            type: string
+
+    OrgDirective:
+      type: object
+      required: [id, organizationId, kind, name, description, content, rel, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [COMMAND, CONVENTION, RULE, WORKFLOW, GUIDE]
+        name:
+          type: string
+        description:
+          type: string
+        content:
+          type: string
+        rel:
+          $ref: "#/components/schemas/DirectiveRel"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ListDirectivesResponse:
       type: object
       required: [directives]
       properties:
         directives:
           type: array
           items:
-            $ref: "#/components/schemas/Directive"
+            $ref: "#/components/schemas/OrgDirective"
+
+    CreateDirectiveRequest:
+      type: object
+      required: [kind, name, content]
+      properties:
+        kind:
+          type: string
+          enum: [COMMAND, CONVENTION, RULE, WORKFLOW, GUIDE]
+        name:
+          type: string
+        description:
+          type: string
+        content:
+          type: string
+        rel:
+          $ref: "#/components/schemas/DirectiveRel"
+
+    UpdateDirectiveRequest:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [COMMAND, CONVENTION, RULE, WORKFLOW, GUIDE]
+        name:
+          type: string
+        description:
+          type: string
+        content:
+          type: string
+        rel:
+          $ref: "#/components/schemas/DirectiveRel"
 
     # ── Integrations ────────────────────────────────────────────────
     StartGitHubInstallRequest:
@@ -3161,6 +3705,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ComplexityTier"
             - type: "null"
+        assignedAgentId:
+          type: string
+          format: uuid
+          description: Org catalog agent assigned to this ticket; omitted when unset.
 
     Ticket:
       type: object
@@ -3213,6 +3761,10 @@ components:
         updatedAt:
           type: string
           format: date-time
+        assignedAgentId:
+          type: string
+          format: uuid
+          description: Org catalog agent assigned to this ticket; omitted when unset.
 
     CreateTicketRequest:
       type: object
@@ -3243,6 +3795,15 @@ components:
           oneOf:
             - type: integer
             - type: "null"
+        assignedAgentId:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: string
+              enum: [""]
+          description: >
+            Org catalog agent to assign. Empty string clears assignment.
+            Omit field to leave assignment unchanged.
 
     TransitionRequest:
       type: object
@@ -3351,6 +3912,33 @@ components:
           $ref: "#/components/schemas/MessageAuthor"
         message:
           type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    TicketEvent:
+      type: object
+      required: [id, ticketId, kind, status, payload, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        ticketId:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+          nullable: true
+        kind:
+          type: string
+          description: EVALUATED, EXECUTED, DECOMPOSED, REVIEWED, MOVED, OUTBOUND_PING, DEPENDENCY_HINT, …
+        status:
+          type: string
+          enum: [SUCCEEDED, FAILED, INFO]
+        payload:
+          type: object
+          additionalProperties: true
         createdAt:
           type: string
           format: date-time

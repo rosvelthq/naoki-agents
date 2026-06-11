@@ -54,6 +54,9 @@ func (*fakeEvents) FindExecutedByAttemptID(context.Context, string, string) (*ti
 func (*fakeEvents) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
 	panic("unused")
 }
+func (*fakeEvents) ListByTicket(context.Context, string, int, int) ([]ticketevent.Event, int, error) {
+	panic("unused")
+}
 
 type recordingBroadcast struct {
 	envelopes []interfaces.BroadcastEnvelope

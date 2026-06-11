@@ -9,6 +9,5 @@ type Command struct {
 	interfaces.UseCaseBaseCommand
 	JobID        string
 	Attempt      ticketexecution.Attempt
-	Outcomes     []ticketexecution.WorkspaceOutcome
 	FinalMessage string
 }

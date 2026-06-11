@@ -13,9 +13,6 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
-	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
-	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	getproject "naokiagents/service/core/application/usecases/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/list"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -43,12 +40,7 @@ func projOK() *testutil.MockProjectRepository {
 		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
 			return []project.Summary{{ID: "proj-a-id", Name: "proj-a", Repositories: 2}}, 1, nil
 		},
-		DeleteFn:           func(_ context.Context, _, _ string) error { return nil },
-		UpsertDirectivesFn: func(_ context.Context, _ []project.Directive) error { return nil },
-		ListDirectivesFn: func(_ context.Context, _ string, _ *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
-			return nil, 0, nil
-		},
-		RemoveDirectiveFn: func(_ context.Context, _, _ string) error { return nil },
+		DeleteFn: func(_ context.Context, _, _ string) error { return nil },
 	}
 }
 
@@ -64,9 +56,6 @@ func newHandler(projs *testutil.MockProjectRepository) *projects.Handler {
 		listprojects.NewUseCase(projs),
 		getproject.NewUseCase(projs),
 		deleteproject.NewUseCase(projs),
-		adddirectives.NewUseCase(projs),
-		listdirectives.NewUseCase(projs),
-		removedirectives.NewUseCase(projs),
 	)
 }
 
@@ -190,11 +179,7 @@ func TestListProjects_Error(t *testing.T) {
 }
 
 func TestGetProject_Success(t *testing.T) {
-	projs := projOK()
-	projs.ListDirectivesFn = func(_ context.Context, _ string, _ *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
-		return []project.Directive{}, 0, nil
-	}
-	h := newHandler(projs)
+	h := newHandler(projOK())
 	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1", nil))
 	req.SetPathValue("projectId", "p-1")
 	rec := httptest.NewRecorder()
@@ -260,129 +245,3 @@ func TestDeleteProject_NotFound(t *testing.T) {
 	}
 }
 
-// AddDirectives
-
-func TestAddDirectives_Valid(t *testing.T) {
-	h := newHandler(projOK())
-	body := `{"directives":[{"ref":"COMMAND:build","content":"make build"}]}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/p-1/directives", strings.NewReader(body)))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.AddDirectives(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-}
-
-func TestAddDirectives_Error(t *testing.T) {
-	projs := projOK()
-	projs.UpsertDirectivesFn = func(_ context.Context, _ []project.Directive) error {
-		return errors.New("upsert failed")
-	}
-	h := newHandler(projs)
-	body := `{"directives":[{"ref":"COMMAND:build","content":"x"}]}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/p-1/directives", strings.NewReader(body)))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.AddDirectives(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}
-
-// ListDirectives
-
-func TestListDirectives_NoFilter(t *testing.T) {
-	projs := projOK()
-	projs.ListDirectivesFn = func(_ context.Context, _ string, kind *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
-		if kind != nil {
-			t.Errorf("expected nil kind filter, got %v", *kind)
-		}
-		return []project.Directive{{Kind: project.DirectiveCommand, Name: "build", Content: "make"}}, 1, nil
-	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1/directives", nil))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.ListDirectives(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-}
-
-func TestListDirectives_WithKind(t *testing.T) {
-	projs := projOK()
-	projs.ListDirectivesFn = func(_ context.Context, _ string, kind *project.DirectiveKind, _, _ int) ([]project.Directive, int, error) {
-		if kind == nil || *kind != project.DirectiveCommand {
-			t.Errorf("expected COMMAND kind filter")
-		}
-		return []project.Directive{}, 0, nil
-	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1/directives?kind=command", nil))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.ListDirectives(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-}
-
-func TestListDirectives_Error(t *testing.T) {
-	projs := projOK()
-	projs.GetByIDFn = func(_ context.Context, _, _ string) (*project.Project, error) {
-		return nil, errors.New("db error")
-	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1/directives", nil))
-	req.SetPathValue("projectId", "p-1")
-	rec := httptest.NewRecorder()
-
-	h.ListDirectives(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
-	}
-}
-
-// RemoveDirective
-
-func TestRemoveDirective_Valid(t *testing.T) {
-	h := newHandler(projOK())
-	req := withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/p-1/directives/d-1", nil))
-	req.SetPathValue("projectId", "p-1")
-	req.SetPathValue("directiveId", "d-1")
-	rec := httptest.NewRecorder()
-
-	h.RemoveDirective(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusNoContent)
-	}
-}
-
-func TestRemoveDirective_Error(t *testing.T) {
-	projs := projOK()
-	projs.RemoveDirectiveFn = func(_ context.Context, _, _ string) error {
-		return errors.New("not found")
-	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/p-1/directives/d-1", nil))
-	req.SetPathValue("projectId", "p-1")
-	req.SetPathValue("directiveId", "d-1")
-	rec := httptest.NewRecorder()
-
-	h.RemoveDirective(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
-	}
-}

@@ -22,12 +22,26 @@ import (
 	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
+	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
+	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
+	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
+	linkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
+	listagents "naokiagents/service/core/application/usecases/organizations/resources/agents/list"
+	unlinkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/unlinkskill"
+	updateagent "naokiagents/service/core/application/usecases/organizations/resources/agents/update"
+	createdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/create"
+	deletedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/delete"
+	getdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/get"
+	listorgdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
+	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
+	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
+	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
+	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
-	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
-	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
@@ -50,6 +64,7 @@ import (
 	listtickets "naokiagents/service/core/application/usecases/tickets/list"
 	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
 	listmessages "naokiagents/service/core/application/usecases/tickets/messages/list"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
 	listrelations "naokiagents/service/core/application/usecases/tickets/relations/list"
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
@@ -100,14 +115,29 @@ type UseCaseDeps struct {
 	RemoveOrgMember    *removeorganizationmember.UseCase
 	ListOrgRoles       *listorganizationroles.UseCase
 
-	CreateProject          *createproject.UseCase
+	ListAgents         *listagents.UseCase
+	GetAgent           *getagent.UseCase
+	CreateAgent        *createagent.UseCase
+	UpdateAgent        *updateagent.UseCase
+	DeleteAgent        *deleteagent.UseCase
+	LinkAgentSkill     *linkagentskill.UseCase
+	UnlinkAgentSkill   *unlinkagentskill.UseCase
+	ListSkills         *listskills.UseCase
+	GetSkill           *getskill.UseCase
+	CreateSkill        *createskill.UseCase
+	UpdateSkill        *updateskill.UseCase
+	DeleteSkill        *deleteskill.UseCase
+	ListOrgDirectives  *listorgdirectives.UseCase
+	GetDirective       *getdirective.UseCase
+	CreateDirective    *createdirective.UseCase
+	UpdateDirective    *updatedirective.UseCase
+	DeleteDirective    *deletedirective.UseCase
+
+	CreateProject            *createproject.UseCase
 	CreateProjectFromBacklog *createfrombacklog.UseCase
-	ListProjects           *listprojects.UseCase
-	GetProject             *getproject.UseCase
-	DeleteProject          *deleteproject.UseCase
-	AddProjectDirectives   *adddirectives.UseCase
-	ListProjectDirectives  *listdirectives.UseCase
-	RemoveProjectDirective *removedirectives.UseCase
+	ListProjects             *listprojects.UseCase
+	GetProject               *getproject.UseCase
+	DeleteProject            *deleteproject.UseCase
 	ListProjectMembers     *listprjmembers.UseCase
 	AddProjectMember       *addprjmember.UseCase
 	UpdateProjectMember    *updateprjmember.UseCase
@@ -138,6 +168,7 @@ type UseCaseDeps struct {
 	ListTicketThreads    *listthreads.UseCase
 	CreateTicketMessage  *createmessage.UseCase
 	ListTicketMessages   *listmessages.UseCase
+	ListTicketEvents     *listevents.UseCase
 
 	StartVCSInstall                    *startinstall.UseCase
 	CompleteVCSInstall                 *completeinstall.UseCase

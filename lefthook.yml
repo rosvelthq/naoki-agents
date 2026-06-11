@@ -4,3 +4,6 @@ pre-commit:
   commands:
     "check secrets":
       run: go run -C scripts/check-secrets .
+    "go mod tidy":
+      glob: "*.{go,mod,sum}"
+      run: go run -C scripts/service/modtidy . -check -staged

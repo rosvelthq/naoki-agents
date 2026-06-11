@@ -6,6 +6,7 @@ import (
 
 	"naokiagents/service/core/application/services/authprovision"
 	"naokiagents/service/core/application/services/organizationmembership"
+	"naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
@@ -18,6 +19,25 @@ func testSession() *auth.Session {
 		ExpiresIn:    3600,
 		User:         auth.Account{ID: "user-1", Email: "a@b.com"},
 	}
+}
+
+func testOrgProvision(t *testing.T, orgs *testutil.MockOrganizationRepository) organizationprovision.Service {
+	var agentCreated bool
+	agents := &testutil.MockOrgAgentRepository{
+		CreateFn: func(_ context.Context, ag organization.Agent) (string, error) {
+			agentCreated = true
+			if ag.OrganizationID != "org-1" {
+				t.Fatalf("agent org = %q", ag.OrganizationID)
+			}
+			return "agent-1", nil
+		},
+	}
+	t.Cleanup(func() {
+		if !agentCreated {
+			t.Error("default catalog hook did not create agent")
+		}
+	})
+	return organizationprovision.NewService(organizationmembership.NewService(orgs), agents)
 }
 
 func TestFinalizeSession_NewAccount_CreatesOrgWithOwner(t *testing.T) {
@@ -64,7 +84,7 @@ func TestFinalizeSession_NewAccount_CreatesOrgWithOwner(t *testing.T) {
 		},
 	}
 
-	svc := authprovision.NewService(txMgr, accts, orgs, organizationmembership.NewService(orgs))
+	svc := authprovision.NewService(txMgr, accts, orgs, testOrgProvision(t, orgs))
 	_, err := svc.FinalizeSession(context.Background(), testSession())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -87,7 +107,10 @@ func TestFinalizeSession_ExistingAccount_NoProvisioning(t *testing.T) {
 	txMgr := &testutil.MockTxManager{}
 	orgs := &testutil.MockOrganizationRepository{}
 
-	svc := authprovision.NewService(txMgr, accts, orgs, organizationmembership.NewService(orgs))
+	svc := authprovision.NewService(txMgr, accts, orgs, organizationprovision.NewService(
+		organizationmembership.NewService(orgs),
+		&testutil.MockOrgAgentRepository{},
+	))
 	resp, err := svc.FinalizeSession(context.Background(), testSession())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

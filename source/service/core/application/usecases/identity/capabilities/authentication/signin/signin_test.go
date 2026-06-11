@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/services/authprovision"
-	"naokiagents/service/core/application/services/organizationmembership"
 	"naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainauth "naokiagents/service/core/domain/auth"
@@ -43,7 +42,7 @@ func TestExecute_ExistingAccount(t *testing.T) {
 		},
 	}
 
-	provision := authprovision.NewService(tx, accts, orgs, organizationmembership.NewService(orgs))
+	provision := authprovision.NewService(tx, accts, orgs, testutil.NewOrganizationProvision(orgs))
 	uc := signin.NewUseCase(auth, provision)
 	resp, err := uc.Execute(context.Background(), signin.Command{
 		Email: "alice@example.com", Password: "s3cret",
@@ -92,7 +91,7 @@ func TestExecute_NewAccount(t *testing.T) {
 		},
 	}
 
-	provision := authprovision.NewService(tx, accts, orgs, organizationmembership.NewService(orgs))
+	provision := authprovision.NewService(tx, accts, orgs, testutil.NewOrganizationProvision(orgs))
 	uc := signin.NewUseCase(auth, provision)
 	resp, err := uc.Execute(context.Background(), signin.Command{
 		Email: "alice@example.com", Password: "s3cret",
@@ -114,7 +113,7 @@ func TestExecute_LoginFails(t *testing.T) {
 			return nil, errors.New("invalid credentials")
 		},
 	}
-	uc := signin.NewUseCase(auth, authprovision.NewService(nil, nil, nil, organizationmembership.NewService(nil)))
+	uc := signin.NewUseCase(auth, authprovision.NewService(nil, nil, nil, testutil.NewOrganizationProvision(&testutil.MockOrganizationRepository{})))
 	_, err := uc.Execute(context.Background(), signin.Command{
 		Email: "alice@example.com", Password: "wrong",
 	})
@@ -144,7 +143,7 @@ func TestExecute_AccountCreationFails(t *testing.T) {
 		},
 	}
 
-	provision := authprovision.NewService(tx, accts, orgs, organizationmembership.NewService(orgs))
+	provision := authprovision.NewService(tx, accts, orgs, testutil.NewOrganizationProvision(orgs))
 	uc := signin.NewUseCase(auth, provision)
 	_, err := uc.Execute(context.Background(), signin.Command{
 		Email: "alice@example.com", Password: "s3cret",

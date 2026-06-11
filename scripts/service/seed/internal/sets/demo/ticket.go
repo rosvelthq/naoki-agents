@@ -12,7 +12,7 @@ import (
 // seedTicket creates the demo todo-list ticket in TODO status, assigned to
 // the Naoki Fullstack agent. Ticket names are not UNIQUE in the schema; for
 // the demo set we treat (tracker_id, name) as the natural key.
-func seedTicket(ctx context.Context, deps *wiring.Deps, trackerID, accountID string) error {
+func seedTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, accountID string) error {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
 		`SELECT id FROM tkt_tickets WHERE ticket_tracker_id = $1 AND name = $2 LIMIT 1`,
@@ -20,33 +20,43 @@ func seedTicket(ctx context.Context, deps *wiring.Deps, trackerID, accountID str
 	).Scan(&id)
 	switch {
 	case err == nil:
-		// Already present. Make sure status and agent assignment are current —
-		// a partially-completed previous run could have left either stale.
 		_, err = deps.DB.ExecContext(ctx,
-			`UPDATE tkt_tickets
-			 SET status = 'TODO', assigned_agent_id = $2, updated_at = now()
-			 WHERE id = $1 AND (status <> 'TODO' OR assigned_agent_id IS DISTINCT FROM $2)`,
-			id, FullstackAgentID,
+			`UPDATE tkt_tickets SET status = 'TODO', updated_at = now()
+			 WHERE id = $1 AND status <> 'TODO'`,
+			id,
 		)
 		if err != nil {
 			return fmt.Errorf("refresh ticket state: %w", err)
 		}
-		return nil
+		return ensureTicketAgent(ctx, deps, orgID, id)
 	case errors.Is(err, sql.ErrNoRows):
-		// Insert fresh below.
 	default:
 		return fmt.Errorf("select ticket: %w", err)
 	}
 
-	_, err = deps.DB.ExecContext(ctx,
+	err = deps.DB.QueryRowContext(ctx,
 		`INSERT INTO tkt_tickets (
 		    ticket_tracker_id, status, substatus, name, description, priority,
-		    creator_account_id, assigned_agent_id, created_at, updated_at
-		 ) VALUES ($1, 'TODO', '', $2, $3, 1, $4, $5, now(), now())`,
-		trackerID, TicketName, TicketDescription, accountID, FullstackAgentID,
-	)
+		    creator_account_id, created_at, updated_at
+		 ) VALUES ($1, 'TODO', '', $2, $3, 1, $4, now(), now())
+		 RETURNING id`,
+		trackerID, TicketName, TicketDescription, accountID,
+	).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("insert ticket: %w", err)
+	}
+	return ensureTicketAgent(ctx, deps, orgID, id)
+}
+
+func ensureTicketAgent(ctx context.Context, deps *wiring.Deps, orgID, ticketID string) error {
+	_, err := deps.DB.ExecContext(ctx,
+		`INSERT INTO tkt_ticket_agents (organization_id, ticket_id, agent_id)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
+		orgID, ticketID, FullstackAgentID,
+	)
+	if err != nil {
+		return fmt.Errorf("set ticket agent: %w", err)
 	}
 	return nil
 }

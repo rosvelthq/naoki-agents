@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/presentation/service/e2e/internal/httpclient"
 	"naokiagents/service/presentation/service/e2e/internal/integration"
 )
@@ -26,7 +25,7 @@ type ticketStateDTO struct {
 }
 
 // TestHTTPAPI_Tickets_AssignNaokiOnTodoSetsAgenticQueued exercises UpdateTicket →
-// TicketMoveService.Move (not a fake): assigning the built-in Naoki agent on a
+// TicketMoveService.Move (not a fake): assigning the provisioned org agent on a
 // TO_DO ticket must persist agentic=QUEUED.
 func TestHTTPAPI_Tickets_AssignNaokiOnTodoSetsAgenticQueued(t *testing.T) {
 	h := integration.Mux(t)
@@ -35,20 +34,23 @@ func TestHTTPAPI_Tickets_AssignNaokiOnTodoSetsAgenticQueued(t *testing.T) {
 	deps := integration.Dependencies(t)
 
 	sess, orgID := integration.SignupNewUser(t, srv.URL, fmt.Sprintf("naoki-%d", time.Now().UnixNano()))
+	agentID := integration.DefaultOrgAgentID(t, deps.DB, orgID)
+
 	_, trackerID := createProjectAndTrackerID(t, srv.URL, sess.AccessToken, orgID)
 	ticketID := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, "naoki-queue", "e2e")
 
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "TO_DO")
 
-	integration.EnsureAgentExists(t, deps.DB, agent.FullstackAgentID, agent.FullstackAgentName)
-
-	patchBody := fmt.Sprintf(`{"assignedAgentId":%q}`, agent.FullstackAgentID)
+	patchBody := fmt.Sprintf(`{"assignedAgentId":%q}`, agentID)
 	resPatch := httpclient.JSONRequest(t, http.MethodPatch, srv.URL+"/v1/tickets/"+ticketID, strings.NewReader(patchBody), sess.AccessToken, orgID)
 	bodyPatch := httpclient.ReadBody(t, resPatch)
 	if resPatch.StatusCode != http.StatusOK {
 		t.Fatalf("PATCH assign agent: %d %s", resPatch.StatusCode, bodyPatch)
 	}
 	patched := httpclient.DecodeJSON[ticketStateDTO](t, bodyPatch)
+	if patched.AssignedAgentID == nil || *patched.AssignedAgentID != agentID {
+		t.Fatalf("patch assignedAgentId = %v, want %q", patched.AssignedAgentID, agentID)
+	}
 	if patched.Agentic == nil || *patched.Agentic != "QUEUED" {
 		t.Fatalf("patch agentic = %v, want QUEUED", patched.Agentic)
 	}

@@ -15,6 +15,8 @@ import (
 	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
+	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
+	"naokiagents/service/core/application/services/promptresolver"
 	"naokiagents/service/core/application/interfaces"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
@@ -22,8 +24,11 @@ import (
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
+	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
+	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
 	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
+	orgskillrepo "naokiagents/service/adapters/repositories/orgskillrepository/postgresql"
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
 	projectmemberrepo "naokiagents/service/adapters/repositories/projectmemberrepository/postgresql"
@@ -33,6 +38,7 @@ import (
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
 	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
+	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
@@ -62,11 +68,25 @@ import (
 	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
+	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
+	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
+	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
+	linkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
+	listagents "naokiagents/service/core/application/usecases/organizations/resources/agents/list"
+	unlinkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/unlinkskill"
+	updateagent "naokiagents/service/core/application/usecases/organizations/resources/agents/update"
+	createdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/create"
+	deletedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/delete"
+	getdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/get"
+	listorgdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
+	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
+	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
+	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
+	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
 	createproject "naokiagents/service/core/application/usecases/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	adddirectives "naokiagents/service/core/application/usecases/projects/directives/add"
-	listdirectives "naokiagents/service/core/application/usecases/projects/directives/list"
-	removedirectives "naokiagents/service/core/application/usecases/projects/directives/remove"
 	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
@@ -94,6 +114,7 @@ import (
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
 	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
 	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
@@ -158,6 +179,10 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r := &d.Repos
 	r.Account = acctrepo.NewRepository(pg)
 	r.Organization = orgrepo.NewRepository(pg)
+	r.OrgAgent = orgagentrepo.NewRepository(pg)
+	r.OrgSkill = orgskillrepo.NewRepository(pg)
+	r.OrgDirective = orgdirectiverepo.NewRepository(pg)
+	r.TicketAgent = ticketagentrepo.NewRepository(pg)
 	r.OrgRole = orgrolerepo.NewRepository(pg)
 	r.ProjectMember = projectmemberrepo.NewRepository(pg)
 	r.ProjectRole = prjrolerepo.NewRepository(pg)
@@ -216,7 +241,11 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	// ── Identity ─────────────────────────────────────────────────
 	d.Services.OrganizationMembership = organizationmembership.NewService(r.Organization)
-	d.Services.AuthProvision = authprovision.NewService(txMgr, r.Account, r.Organization, d.Services.OrganizationMembership)
+	d.Services.OrganizationProvision = organizationprovision.NewService(
+		d.Services.OrganizationMembership, r.OrgAgent,
+	)
+	d.Services.PromptResolver = promptresolver.NewService(r.OrgAgent, r.OrgSkill, r.OrgDirective)
+	d.Services.AuthProvision = authprovision.NewService(txMgr, r.Account, r.Organization, d.Services.OrganizationProvision)
 	d.UseCases.Signup = signup.NewUseCase(auth, d.Services.AuthProvision)
 	d.UseCases.Signin = signin.NewUseCase(auth, d.Services.AuthProvision)
 	d.UseCases.SendOTP = sendotp.NewUseCase(auth)
@@ -224,7 +253,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListMyOrganizations = listorganizations.NewUseCase(r.Organization)
 
 	// ── Organization use cases ───────────────────────────────────
-	d.UseCases.CreateOrganization = createorganization.NewUseCase(r.Organization, txMgr, d.Services.OrganizationMembership)
+	d.UseCases.CreateOrganization = createorganization.NewUseCase(
+		r.Organization, txMgr, d.Services.OrganizationProvision,
+	)
 	d.UseCases.GetOrganization = getorganization.NewUseCase(r.Organization)
 	d.UseCases.UpdateOrganization = updateorganization.NewUseCase(r.Organization)
 	d.UseCases.DeleteOrganization = deleteorganization.NewUseCase(r.Organization)
@@ -253,6 +284,25 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.RemoveOrgMember = removeorganizationmember.NewUseCase(r.Organization, r.ProjectMember, txMgr)
 	d.UseCases.ListOrgRoles = listorganizationroles.NewUseCase(r.OrgRole)
 
+	// ── Organization catalog use cases ───────────────────────────
+	d.UseCases.ListAgents = listagents.NewUseCase(r.OrgAgent)
+	d.UseCases.GetAgent = getagent.NewUseCase(r.OrgAgent)
+	d.UseCases.CreateAgent = createagent.NewUseCase(r.OrgAgent)
+	d.UseCases.UpdateAgent = updateagent.NewUseCase(r.OrgAgent)
+	d.UseCases.DeleteAgent = deleteagent.NewUseCase(r.OrgAgent)
+	d.UseCases.LinkAgentSkill = linkagentskill.NewUseCase(r.OrgAgent, r.OrgSkill)
+	d.UseCases.UnlinkAgentSkill = unlinkagentskill.NewUseCase(r.OrgAgent)
+	d.UseCases.ListSkills = listskills.NewUseCase(r.OrgSkill)
+	d.UseCases.GetSkill = getskill.NewUseCase(r.OrgSkill)
+	d.UseCases.CreateSkill = createskill.NewUseCase(r.OrgSkill)
+	d.UseCases.UpdateSkill = updateskill.NewUseCase(r.OrgSkill)
+	d.UseCases.DeleteSkill = deleteskill.NewUseCase(r.OrgSkill)
+	d.UseCases.ListOrgDirectives = listorgdirectives.NewUseCase(r.OrgDirective)
+	d.UseCases.GetDirective = getdirective.NewUseCase(r.OrgDirective)
+	d.UseCases.CreateDirective = createdirective.NewUseCase(r.OrgDirective)
+	d.UseCases.UpdateDirective = updatedirective.NewUseCase(r.OrgDirective)
+	d.UseCases.DeleteDirective = deletedirective.NewUseCase(r.OrgDirective)
+
 	// ── Project member use cases ─────────────────────────────────
 	d.UseCases.ListProjectMembers = listprojectmembers.NewUseCase(r.ProjectMember)
 	d.UseCases.AddProjectMember = addprojectmember.NewUseCase(r.ProjectMember, r.ProjectRole, r.Organization, r.Project)
@@ -268,9 +318,6 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListProjects = listprojects.NewUseCase(r.Project)
 	d.UseCases.GetProject = getproject.NewUseCase(r.Project)
 	d.UseCases.DeleteProject = deleteproject.NewUseCase(r.Project)
-	d.UseCases.AddProjectDirectives = adddirectives.NewUseCase(r.Project)
-	d.UseCases.ListProjectDirectives = listdirectives.NewUseCase(r.Project)
-	d.UseCases.RemoveProjectDirective = removedirectives.NewUseCase(r.Project)
 
 	d.UseCases.ListProjectEnvs = envslist.NewUseCase(r.Project, r.ProjectEnv)
 	d.UseCases.UpsertProjectEnv = envsupsert.NewUseCase(r.Project, r.ProjectEnv)
@@ -302,6 +349,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListTicketRelations = listrelations.NewUseCase(r.TicketTracker, r.Ticket)
 	d.UseCases.CreateTicketThread = createthread.NewUseCase(r.TicketTracker, r.Ticket)
 	d.UseCases.ListTicketThreads = listthreads.NewUseCase(r.TicketTracker, r.Ticket)
+	d.UseCases.ListTicketEvents = listevents.NewUseCase(r.TicketTracker, r.Ticket, r.TicketEvent)
 	d.UseCases.CreateTicketMessage = createmessage.NewUseCase(r.Ticket, d.Services.Broadcast)
 	d.UseCases.ListTicketMessages = listmessages.NewUseCase(r.Ticket)
 

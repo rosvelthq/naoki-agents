@@ -39,10 +39,9 @@ type Ticket struct {
 	Confidence       *int
 	Complexity       *ComplexityTier
 	CreatorAccountID *string
-	// AssignedAgentID points at an entry in the `agents` table. Nil means
-	// the ticket is not assigned to an agent — user-owned work. The
-	// enqueue use case treats a ticket as "workable for Naoki" only when
-	// this field points at the Naoki agent UUID.
+	// AssignedAgentID points at an org catalog agent (tkt_ticket_agents). Nil means
+	// unassigned. Enqueue treats a ticket as workable when status is TODO and an
+	// ACTIVE org agent is assigned (any agent, not a fixed UUID).
 	AssignedAgentID *string
 	DueDate         *time.Time
 	// Purpose classifies whether the ticket expects a concrete artifact

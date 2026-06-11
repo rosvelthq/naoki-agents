@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/services/authprovision"
-	"naokiagents/service/core/application/services/organizationmembership"
 	"naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/auth"
@@ -53,7 +52,7 @@ func happyOrgs() *testutil.MockOrganizationRepository {
 }
 
 func provisionDeps(tx *testutil.MockTxManager, accts *testutil.MockAccountRepository, orgs *testutil.MockOrganizationRepository) authprovision.Service {
-	return authprovision.NewService(tx, accts, orgs, organizationmembership.NewService(orgs))
+	return authprovision.NewService(tx, accts, orgs, testutil.NewOrganizationProvision(orgs))
 }
 
 func TestExecute_HappyPath(t *testing.T) {

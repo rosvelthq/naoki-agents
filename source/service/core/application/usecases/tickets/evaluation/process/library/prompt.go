@@ -38,11 +38,9 @@ func BuildUserPrompt(
 - "complexity" reflects the work the entire job (all repos together) requires; pick exactly one of SIMPLE, STANDARD, COMPLEX.
 - "confidence" is 0..100; below 60 signals you would prefer to ask questions before proceeding.
 - "summary" feeds the downstream execution job — it MUST be concrete and include:
-    (a) whether the ticket is frontend/UI, backend, or both,
+    (a) whether the ticket is UI/frontend, backend/API, or both,
     (b) scope and order of operations,
-    (c) if UI: the styling solution detected in the repo — be specific (e.g. "Tailwind v3", "PostCSS + CSS Modules", "styled-components", "plain CSS") — never assume Tailwind if evidence points elsewhere,
-    (d) the exact visual/UI intent from the ticket if one exists — quote it, never paraphrase or omit it,
-    (e) if UI: any gaps in the styling toolchain that must be fixed before implementing (skip if not a UI ticket).
+    (c) files or areas to touch.
 `)
 	return b.String()
 }
@@ -54,11 +52,7 @@ Given the ticket and the repositories listed below, decide:
 2. Your confidence (0..100) that you understand the request well enough
    to proceed without further clarification.
 3. A concrete plan summary that a downstream implementation agent can act on.
-   First, determine whether the ticket is frontend/UI work, backend/API work, or both — state it explicitly.
-   The summary MUST also include:
-   - The order of operations and files to touch.
-   - If the ticket is UI work: the styling solution the project uses (Tailwind, PostCSS, CSS Modules, styled-components, plain CSS, etc.) as identified from package.json or config files. State "unknown" if not determinable from the repo inventory.
-   - The visual/UI intent from the ticket verbatim if the ticket describes a specific aesthetic, concept, era, or design style — do not paraphrase or omit it. The execution agent must know exactly what the user wants to see.
-   - Any gaps in the styling toolchain that the execution agent should fix before implementing UI (missing config, broken imports, etc.). Skip this if the ticket is not UI work.
+   State explicitly whether the ticket is UI/frontend, backend/API, or both.
+   Include order of operations and files or areas to touch.
 When ready, call submit_evaluation with the exact JSON shape requested by the user message.
 Do not answer with plain text.`

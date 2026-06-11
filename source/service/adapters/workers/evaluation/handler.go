@@ -98,7 +98,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{}, err
 	}
 
-	applyResp, applyErr := h.apply.Execute(ctx, applyevaluation.Command{JobID: j.ID, Tickets: result.Tickets})
+	applyResp, applyErr := h.apply.Execute(ctx, applyevaluation.Command{
+		JobID: j.ID, Tickets: result.Tickets, RepoKeys: result.RepoKeys,
+	})
 	status, note := workers.FromEvaluationErrors(applyErr)
 	return interfaces.WorkerHandlerResult{
 		Status: status,

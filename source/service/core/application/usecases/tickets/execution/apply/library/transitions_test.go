@@ -149,7 +149,7 @@ func TestTransitionPath(t *testing.T) {
 }
 
 func TestAttemptIDFromPayload(t *testing.T) {
-	payload, err := json.Marshal(applib.BuildExecutedPayload(ticketexecution.Attempt{ID: "att-xyz"}, nil, ""))
+	payload, err := json.Marshal(applib.BuildExecutedPayload(ticketexecution.Attempt{ID: "att-xyz"}, "", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

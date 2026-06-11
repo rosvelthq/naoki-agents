@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+
+	"naokiagents/service/core/domain/agent"
 )
 
 // EnsureAccountExists inserts a minimal idn_accounts row if missing.
@@ -28,24 +30,35 @@ func EnsureAccountExists(t *testing.T, db *sql.DB, accountID, name string) {
 	}
 }
 
-// EnsureAgentExists inserts a minimal tkt_agents row if missing.
-// Required before assigning agent.FullstackAgentID on a ticket (FK tkt_tickets_assigned_agent_id_fkey).
-func EnsureAgentExists(t *testing.T, db *sql.DB, agentID, name string) {
+// DefaultOrgAgentID returns the ACTIVE org agent provisioned at signup (Naoki Fullstack).
+func DefaultOrgAgentID(t *testing.T, db *sql.DB, orgID string) string {
 	t.Helper()
-	if agentID == "" {
-		t.Fatalf("ensure agent exists: empty agentID")
+	var id string
+	err := db.QueryRowContext(context.Background(),
+		`SELECT id FROM org_agents
+		 WHERE organization_id = $1 AND name = $2 AND status = 'ACTIVE'
+		 ORDER BY created_at LIMIT 1`,
+		orgID, agent.FullstackAgentName,
+	).Scan(&id)
+	if err != nil {
+		t.Fatalf("default org agent for org %q: %v", orgID, err)
 	}
-	if name == "" {
-		name = agentID
-	}
+	return id
+}
+
+// AddOrgMemberWithRole adds account to org with the named org role (e.g. "member").
+func AddOrgMemberWithRole(t *testing.T, db *sql.DB, orgID, accountID, roleName string) {
+	t.Helper()
 	_, err := db.ExecContext(context.Background(),
-		`INSERT INTO tkt_agents (id, name, created_at, updated_at)
-		 VALUES ($1, $2, now(), now())
-		 ON CONFLICT (id) DO NOTHING`,
-		agentID, name,
+		`INSERT INTO org_members (account_id, organization_id, is_organization_owner, role_id, status)
+		 SELECT $1, $2, false, r.id, 'ACTIVE'
+		 FROM org_roles r WHERE r.name = $3
+		 ON CONFLICT (account_id, organization_id) DO UPDATE
+		   SET role_id = EXCLUDED.role_id, is_organization_owner = false, status = 'ACTIVE'`,
+		accountID, orgID, roleName,
 	)
 	if err != nil {
-		t.Fatalf("ensure agent exists %q: %v", agentID, err)
+		t.Fatalf("add org member %q to %q as %q: %v", accountID, orgID, roleName, err)
 	}
 }
 
@@ -77,8 +90,7 @@ func ProjectIDByOrganizationAndName(t *testing.T, db *sql.DB, orgID, name string
 	return id
 }
 
-// DirectiveIDByProjectKindName resolves a directive primary key for DELETE URLs.
-// List and add handlers expose only kind, name, and content — not ids.
+// DirectiveIDByOrganizationKindName resolves an org directive primary key.
 // SetTicketAIMetadata simulates AI / internal persistence of read-only ticket fields (not settable via public create/update JSON).
 func SetTicketAIMetadata(t *testing.T, db *sql.DB, ticketID string, confidence int, complexity string) {
 	t.Helper()
@@ -109,15 +121,15 @@ func OutboundJobCountForTicket(t *testing.T, db *sql.DB, ticketID string) int {
 	return n
 }
 
-func DirectiveIDByProjectKindName(t *testing.T, db *sql.DB, projectID, kind, name string) string {
+func DirectiveIDByOrganizationKindName(t *testing.T, db *sql.DB, organizationID, kind, name string) string {
 	t.Helper()
 	var id string
 	err := db.QueryRowContext(context.Background(),
-		`SELECT id FROM wsp_directives WHERE project_id = $1 AND kind = $2 AND name = $3`,
-		projectID, kind, name,
+		`SELECT id FROM org_directives WHERE organization_id = $1 AND kind = $2 AND name = $3`,
+		organizationID, kind, name,
 	).Scan(&id)
 	if err != nil {
-		t.Fatalf("directive id for project %q kind %q name %q: %v", projectID, kind, name, err)
+		t.Fatalf("directive id for org %q kind %q name %q: %v", organizationID, kind, name, err)
 	}
 	return id
 }

@@ -4,11 +4,15 @@ import (
 	"context"
 	"testing"
 
-	"naokiagents/service/core/application/services/organizationmembership"
+	"naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/organization"
 )
+
+func testOrgProvision(orgs *testutil.MockOrganizationRepository) organizationprovision.Service {
+	return testutil.NewOrganizationProvision(orgs)
+}
 
 func TestExecute_CreatesOrgWithOwnerInTransaction(t *testing.T) {
 	orgs := &testutil.MockOrganizationRepository{
@@ -39,7 +43,7 @@ func TestExecute_CreatesOrgWithOwnerInTransaction(t *testing.T) {
 		},
 	}
 
-	uc := create.NewUseCase(orgs, txMgr, organizationmembership.NewService(orgs))
+	uc := create.NewUseCase(orgs, txMgr, testOrgProvision(orgs))
 	resp, err := uc.Execute(context.Background(), create.Command{
 		AccountID: "a-1",
 		Name:      "Acme",
@@ -70,7 +74,7 @@ func TestExecute_RollbackOnCreateFailure(t *testing.T) {
 		},
 	}
 
-	uc := create.NewUseCase(orgs, txMgr, organizationmembership.NewService(orgs))
+	uc := create.NewUseCase(orgs, txMgr, testOrgProvision(orgs))
 	_, err := uc.Execute(context.Background(), create.Command{
 		AccountID: "a-1",
 		Name:      "Acme",
@@ -105,7 +109,7 @@ func TestExecute_NamespaceDefault(t *testing.T) {
 		},
 	}
 
-	uc := create.NewUseCase(orgs, txMgr, organizationmembership.NewService(orgs))
+	uc := create.NewUseCase(orgs, txMgr, testOrgProvision(orgs))
 	_, err := uc.Execute(context.Background(), create.Command{
 		AccountID: "a-1",
 		Name:      "Acme",

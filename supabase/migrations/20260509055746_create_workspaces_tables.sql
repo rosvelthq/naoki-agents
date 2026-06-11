@@ -37,26 +37,6 @@ CREATE TABLE wsp_secrets (
 ALTER TABLE wsp_secrets ENABLE ROW LEVEL SECURITY;
 
 /**
- * wsp_directives
- */
-CREATE TABLE wsp_directives (
-    id           UUID   PRIMARY KEY DEFAULT gen_random_uuid(),
-    project_id   UUID   NOT NULL REFERENCES prj_projects (id) ON DELETE CASCADE,
-    kind         TEXT   NOT NULL CHECK (
-        kind IN ('COMMAND', 'CONVENTION', 'RULE', 'WORKFLOW', 'GUIDE')
-    ),
-    name         TEXT   NOT NULL,
-    description  TEXT   NOT NULL,
-    apply_rules  JSONB  NOT NULL,
-    content      TEXT   NOT NULL,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (project_id, kind, name)
-);
-
-ALTER TABLE wsp_directives ENABLE ROW LEVEL SECURITY;
-
-/**
  * wsp_image_builds
  */
 CREATE TABLE wsp_image_builds (

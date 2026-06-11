@@ -91,11 +91,11 @@ func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Me
 // fakeExecutions records appended tkt_events EXECUTED rows and decodes
 // them back into Attempt + outcomes for assertion convenience.
 type fakeExecutions struct {
-	mu       sync.Mutex
-	updates  []ticketexecution.Attempt
-	outcomes []ticketexecution.WorkspaceOutcome
-	events   []ticketevent.Event
-	updErr   error
+	mu           sync.Mutex
+	updates      []ticketexecution.Attempt
+	pullRequests []execpayload.PullRequestRef
+	events       []ticketevent.Event
+	updErr       error
 }
 
 func (f *fakeExecutions) Append(_ context.Context, e ticketevent.Event) (string, error) {
@@ -110,7 +110,7 @@ func (f *fakeExecutions) Append(_ context.Context, e ticketevent.Event) (string,
 		TicketID: e.TicketID,
 		Status:   ticketexecution.Status(p.AttemptStatus),
 	})
-	f.outcomes = append(f.outcomes, p.Workspaces...)
+	f.pullRequests = append(f.pullRequests, p.PullRequests...)
 	id := e.ID
 	if id == "" {
 		id = p.AttemptID
@@ -159,6 +159,18 @@ func (f *fakeExecutions) LastByKind(_ context.Context, ticketID string, kind tic
 }
 func (f *fakeExecutions) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
 	return 0, nil
+}
+
+func (f *fakeExecutions) ListByTicket(_ context.Context, ticketID string, _, _ int) ([]ticketevent.Event, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []ticketevent.Event
+	for _, ev := range f.events {
+		if ev.TicketID == ticketID {
+			out = append(out, ev)
+		}
+	}
+	return out, len(out), nil
 }
 
 type fakeTicketMove struct {
@@ -211,40 +223,45 @@ func attempt(status ticketexecution.Status, reason ticketexecution.StoppedReason
 	}
 }
 
-func outcome() ticketexecution.WorkspaceOutcome {
-	return ticketexecution.WorkspaceOutcome{
-		AttemptID:    "att-1",
-		RepositoryID: "repo-1",
-		BranchName:   "naoki/exec/t-1/1",
-		BaseSHA:      "deadbeef",
-		HeadSHA:      "cafebabe",
-		Diff:         "diff --git a/x b/x\n",
+func cmd(att ticketexecution.Attempt) Command {
+	return Command{
+		JobID: "job-X", Attempt: att, FinalMessage: "all good",
 	}
 }
 
-func cmd(att ticketexecution.Attempt) Command {
-	return Command{
+func recordCmd(att ticketexecution.Attempt) RecordCommand {
+	return RecordCommand{
 		JobID: "job-X", Attempt: att,
-		Outcomes:     []ticketexecution.WorkspaceOutcome{outcome()},
 		FinalMessage: "all good",
+		PullRequests: []execpayload.PullRequestRef{{
+			RepoKey: "acme/repo",
+			Number:  42,
+			URL:     "https://github.com/acme/repo/pull/42",
+		}},
 	}
 }
 
 func TestExecute_Succeeded_TransitionsToReviewing(t *testing.T) {
 	ft, fe, uc := seed(ticket.StatusToDo)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
-	resp, err := uc.Execute(context.Background(), cmd(att))
-	if err != nil {
+	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if len(fe.updates) != 1 || fe.updates[0].ID != "att-1" {
-		t.Fatalf("execution row not updated: %+v", fe.updates)
+	if len(fe.updates) != 0 {
+		t.Fatalf("Execute should not append events: %+v", fe.events)
 	}
 	if ft.t.Status != ticket.StatusInReview {
 		t.Errorf("ticket status = %s, want Reviewing", ft.t.Status)
 	}
+	resp, err := uc.RecordExecutedEvent(context.Background(), recordCmd(att))
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
 	if resp.EventID != "att-1" {
 		t.Errorf("response = %+v", resp)
+	}
+	if len(fe.events) != 1 {
+		t.Fatalf("events = %d, want 1", len(fe.events))
 	}
 }
 
@@ -327,13 +344,12 @@ func TestExecute_Aborted_ReturnsTodo(t *testing.T) {
 	}
 }
 
-func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
-	ft, fe, uc := seed(ticket.StatusInProgress)
+func TestExecute_ReplayMoveNoOp(t *testing.T) {
+	ft, _, uc := seed(ticket.StatusInProgress)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatal(err)
 	}
-	// Replay: ticket is now Reviewing — same target, no second DB write.
 	if _, err := uc.Execute(context.Background(), cmd(att)); err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -343,8 +359,20 @@ func TestExecute_Idempotent_SecondCallNoOp(t *testing.T) {
 	if len(ft.updates) != 1 {
 		t.Errorf("ticket Update called %d times on replay, want 1", len(ft.updates))
 	}
-	if len(fe.updates) != 1 {
-		t.Errorf("execution Update called %d times on replay, want 1", len(fe.updates))
+}
+
+func TestRecordExecutedEvent_Idempotent_SecondCallNoOp(t *testing.T) {
+	_, fe, uc := seed(ticket.StatusInReview)
+	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
+	rc := recordCmd(att)
+	if _, err := uc.RecordExecutedEvent(context.Background(), rc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.RecordExecutedEvent(context.Background(), rc); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if len(fe.events) != 1 {
+		t.Errorf("events appended %d times on replay, want 1", len(fe.events))
 	}
 }
 

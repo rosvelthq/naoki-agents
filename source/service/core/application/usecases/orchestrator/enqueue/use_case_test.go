@@ -95,13 +95,17 @@ func (*fakeProjects) GetByID(context.Context, string, string) (*project.Project,
 	panic("unused")
 }
 func (*fakeProjects) Delete(context.Context, string, string) error { panic("unused") }
-func (*fakeProjects) UpsertDirectives(context.Context, []project.Directive) error {
+type fakeTicketAgents struct{ active bool }
+
+func (f *fakeTicketAgents) GetByTicketID(context.Context, string) (*ticket.TicketAgent, error) {
 	panic("unused")
 }
-func (*fakeProjects) ListDirectives(context.Context, string, *project.DirectiveKind, int, int) ([]project.Directive, int, error) {
+func (f *fakeTicketAgents) SetAssignment(context.Context, string, string, *string) error {
 	panic("unused")
 }
-func (*fakeProjects) RemoveDirective(context.Context, string, string) error { panic("unused") }
+func (f *fakeTicketAgents) HasActiveAssignment(context.Context, string) (bool, error) {
+	return f.active, nil
+}
 
 type fakeLinks struct{ items []vcs.RepositoryLink }
 
@@ -155,20 +159,20 @@ func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { r
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
 func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
 
-func seed() (*fakeTickets, *fakeTrackers, *fakeProjects, *fakeLinks, *fakeQueue, *UseCase) {
+func seed() (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLinks, *fakeQueue, *UseCase) {
 	agentID := agent.FullstackAgentID
 	ft := &fakeTickets{t: &ticket.Ticket{
 		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusToDo,
 		AssignedAgentID: &agentID,
 	}}
 	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}
-	fp := &fakeProjects{summaries: []project.Summary{{ID: "p-1", Name: "P"}}}
+	fta := &fakeTicketAgents{active: true}
 	fl := &fakeLinks{items: []vcs.RepositoryLink{{
 		ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1",
 	}}}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, ftr, fl, jobdispatch.New(fq), Config{})
-	return ft, ftr, fp, fl, fq, uc
+	uc := NewUseCase(ft, fta, ftr, fl, jobdispatch.New(fq), Config{})
+	return ft, ftr, fta, fl, fq, uc
 }
 
 func TestExecute_HappyPath(t *testing.T) {
@@ -226,21 +230,11 @@ func TestExecute_NotWorkable_WrongStatus(t *testing.T) {
 }
 
 func TestExecute_NotWorkable_NoAgent(t *testing.T) {
-	ft, _, _, _, fq, uc := seed()
-	ft.t.AssignedAgentID = nil
+	_, _, fta, _, fq, uc := seed()
+	fta.active = false
 	resp, _ := uc.Execute(context.Background(), Command{TicketID: "t-1"})
 	if resp.Enqueued || len(fq.enqueues) != 0 {
 		t.Errorf("unassigned ticket must not enqueue")
-	}
-}
-
-func TestExecute_NotWorkable_WrongAgent(t *testing.T) {
-	ft, _, _, _, fq, uc := seed()
-	other := "00000000-0000-4000-8000-000000000bad"
-	ft.t.AssignedAgentID = &other
-	resp, _ := uc.Execute(context.Background(), Command{TicketID: "t-1"})
-	if resp.Enqueued || len(fq.enqueues) != 0 {
-		t.Errorf("non-Naoki agent must not enqueue")
 	}
 }
 

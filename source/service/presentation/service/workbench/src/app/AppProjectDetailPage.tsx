@@ -17,11 +17,7 @@ function isGetProjectPayload(json: unknown): json is GetProjectPayload {
     return false;
   }
   const o = json as Record<string, unknown>;
-  return (
-    typeof o.id === "string" &&
-    typeof o.name === "string" &&
-    Array.isArray(o.directives)
-  );
+  return typeof o.id === "string" && typeof o.name === "string";
 }
 
 function asTrackerChunk(json: unknown): Chunk<TrackerRow> | null {
@@ -362,20 +358,14 @@ export function AppProjectDetailPage() {
         )}
       </GuidedSection>
 
-      {project.directives.length > 0 ? (
-        <GuidedSection title="Directives" divided>
-          <ul className="divide-y divide-mint-200">
-            {project.directives.map((directive, index) => (
-              <li key={`${directive.kind}-${directive.name}-${index}`} className="py-3 first:pt-0 last:pb-0 text-sm">
-                <span className="font-medium text-ink-secondary">
-                  {directive.kind}:{directive.name}
-                </span>
-                <p className="mt-1 text-ink-secondary">{directive.content}</p>
-              </li>
-            ))}
-          </ul>
-        </GuidedSection>
-      ) : null}
+      <GuidedSection title="Directives" divided>
+        <Link
+          to={`/app/directives?projectId=${encodeURIComponent(project.id)}`}
+          className="text-sm font-medium text-primary hover:underline"
+        >
+          Directives for this project →
+        </Link>
+      </GuidedSection>
 
       <details className="wb-details text-sm text-ink-secondary">
         <summary>Create repository from template</summary>

@@ -10,19 +10,16 @@ import (
 	"naokiagents/scripts/service-seed/internal/wiring"
 )
 
-// ensureFullstackAgent inserts the built-in Naoki Fullstack agent row used by
-// the workable-ticket rule. Same id as the demo set — running both seeders
-// against the same DB is safe.
-func ensureFullstackAgent(ctx context.Context, deps *wiring.Deps) error {
+func ensureOrgAgent(ctx context.Context, deps *wiring.Deps, orgID string) error {
 	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO tkt_agents (id, name, description, created_at, updated_at)
-		 VALUES ($1, $2, $3, now(), now())
+		`INSERT INTO org_agents (id, organization_id, name, description, status, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, 'ACTIVE', now(), now())
 		 ON CONFLICT (id) DO NOTHING`,
-		FullstackAgentID, FullstackAgentName,
+		FullstackAgentID, orgID, FullstackAgentName,
 		"Default fullstack coding agent. Workbench tenants assign workable tickets to it.",
 	)
 	if err != nil {
-		return fmt.Errorf("insert agent: %w", err)
+		return fmt.Errorf("insert org agent: %w", err)
 	}
 	return nil
 }
@@ -38,6 +35,9 @@ func applyTenant(ctx context.Context, deps *wiring.Deps, t Tenant) error {
 	orgID, err := ensureOrganization(ctx, deps, t.OrgName, accountID)
 	if err != nil {
 		return fmt.Errorf("organization: %w", err)
+	}
+	if err := ensureOrgAgent(ctx, deps, orgID); err != nil {
+		return fmt.Errorf("org agent: %w", err)
 	}
 	if err := ensureUserIdentity(ctx, deps, accountID); err != nil {
 		return fmt.Errorf("user identity: %w", err)
@@ -70,7 +70,7 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 	// fixture-local Key) can be wired in a second pass.
 	ids := make(map[string]string, len(p.Tickets))
 	for _, tk := range p.Tickets {
-		id, err := ensureTicket(ctx, deps, trackerID, accountID, tk)
+		id, err := ensureTicket(ctx, deps, orgID, trackerID, accountID, tk)
 		if err != nil {
 			return fmt.Errorf("ticket %s: %w", tk.Name, err)
 		}
@@ -95,7 +95,7 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 		}
 	}
 	for _, d := range p.Directives {
-		if err := ensureDirective(ctx, deps, projectID, d); err != nil {
+		if err := ensureDirective(ctx, deps, orgID, projectID, d); err != nil {
 			return fmt.Errorf("directive %s: %w", d.Name, err)
 		}
 	}
@@ -353,7 +353,7 @@ func slugify(s string) string {
 // ensureTicket treats (tracker_id, name) as the natural key. Re-running
 // refreshes status/agent/complexity/confidence so a partial run can't leave
 // drift behind.
-func ensureTicket(ctx context.Context, deps *wiring.Deps, trackerID, creatorID string, t Ticket) (string, error) {
+func ensureTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, creatorID string, t Ticket) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
 		`SELECT id FROM tkt_tickets WHERE ticket_tracker_id = $1 AND name = $2 LIMIT 1`,
@@ -364,14 +364,16 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, trackerID, creatorID s
 		_, err := deps.DB.ExecContext(ctx,
 			`UPDATE tkt_tickets
 			 SET status = $2, substatus = $3, description = $4, priority = $5,
-			     assigned_agent_id = $6, complexity = $7, confidence = $8,
-			     updated_at = now()
+			     complexity = $6, confidence = $7, updated_at = now()
 			 WHERE id = $1`,
 			id, t.Status, t.Substatus, t.Description, t.Priority,
-			nullableUUID(t.AssignedAgentID), nullableText(t.Complexity), nullableInt(t.Confidence),
+			nullableText(t.Complexity), nullableInt(t.Confidence),
 		)
 		if err != nil {
 			return "", fmt.Errorf("refresh ticket: %w", err)
+		}
+		if err := ensureTicketAgentAssignment(ctx, deps, orgID, id, t.AssignedAgentID); err != nil {
+			return "", err
 		}
 		return id, nil
 	case errors.Is(err, sql.ErrNoRows):
@@ -381,18 +383,36 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, trackerID, creatorID s
 	err = deps.DB.QueryRowContext(ctx,
 		`INSERT INTO tkt_tickets (
 		    ticket_tracker_id, status, substatus, name, description, priority,
-		    creator_account_id, assigned_agent_id, complexity, confidence,
-		    created_at, updated_at
-		 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())
+		    creator_account_id, complexity, confidence, created_at, updated_at
+		 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now())
 		 RETURNING id`,
 		trackerID, t.Status, t.Substatus, t.Name, t.Description, t.Priority,
-		creatorID, nullableUUID(t.AssignedAgentID),
-		nullableText(t.Complexity), nullableInt(t.Confidence),
+		creatorID, nullableText(t.Complexity), nullableInt(t.Confidence),
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert ticket: %w", err)
 	}
+	if err := ensureTicketAgentAssignment(ctx, deps, orgID, id, t.AssignedAgentID); err != nil {
+		return "", err
+	}
 	return id, nil
+}
+
+func ensureTicketAgentAssignment(ctx context.Context, deps *wiring.Deps, orgID, ticketID, agentID string) error {
+	if agentID == "" {
+		_, err := deps.DB.ExecContext(ctx, `DELETE FROM tkt_ticket_agents WHERE ticket_id = $1`, ticketID)
+		return err
+	}
+	_, err := deps.DB.ExecContext(ctx,
+		`INSERT INTO tkt_ticket_agents (organization_id, ticket_id, agent_id)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
+		orgID, ticketID, agentID,
+	)
+	if err != nil {
+		return fmt.Errorf("set ticket agent: %w", err)
+	}
+	return nil
 }
 
 func ensureLabel(ctx context.Context, deps *wiring.Deps, ticketID, label string) error {
@@ -431,22 +451,21 @@ func ensureRelation(ctx context.Context, deps *wiring.Deps, fromID, toID, relTyp
 	return nil
 }
 
-// ensureDirective — natural key is (project_id, name). apply_rules is stored
-// as raw JSON; the seeder writes the same content on every run so a refreshed
-// rule body lands without manual cleanup.
-func ensureDirective(ctx context.Context, deps *wiring.Deps, projectID string, d Directive) error {
+// ensureDirective — natural key is (organization_id, name). rel.projects scopes to project.
+func ensureDirective(ctx context.Context, deps *wiring.Deps, orgID, projectID string, d Directive) error {
+	relProjects := fmt.Sprintf(`["%s"]`, projectID)
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM wsp_directives WHERE project_id = $1 AND name = $2`,
-		projectID, d.Name,
+		`SELECT id FROM org_directives WHERE organization_id = $1 AND name = $2`,
+		orgID, d.Name,
 	).Scan(&id)
 	switch {
 	case err == nil:
 		_, err := deps.DB.ExecContext(ctx,
-			`UPDATE wsp_directives
-			 SET kind = $2, description = $3, apply_rules = $4::jsonb, content = $5, updated_at = now()
+			`UPDATE org_directives
+			 SET kind = $2, description = $3, content = $4, rel_projects = $5::jsonb, updated_at = now()
 			 WHERE id = $1`,
-			id, d.Kind, d.Description, d.ApplyRulesJSON, d.Content,
+			id, d.Kind, d.Description, d.Content, relProjects,
 		)
 		return err
 	case errors.Is(err, sql.ErrNoRows):
@@ -454,9 +473,12 @@ func ensureDirective(ctx context.Context, deps *wiring.Deps, projectID string, d
 		return fmt.Errorf("select directive: %w", err)
 	}
 	_, err = deps.DB.ExecContext(ctx,
-		`INSERT INTO wsp_directives (project_id, kind, name, description, apply_rules, content, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5::jsonb, $6, now(), now())`,
-		projectID, d.Kind, d.Name, d.Description, d.ApplyRulesJSON, d.Content,
+		`INSERT INTO org_directives (
+			organization_id, kind, name, description, content,
+			rel_agents, rel_projects, rel_repositories, rel_globs, rel_job_kinds,
+			created_at, updated_at
+		 ) VALUES ($1, $2, $3, $4, $5, '[]'::jsonb, $6::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, now(), now())`,
+		orgID, d.Kind, d.Name, d.Description, d.Content, relProjects,
 	)
 	return err
 }

@@ -18,6 +18,7 @@ import (
 	listtickets "naokiagents/service/core/application/usecases/tickets/list"
 	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
 	listmessages "naokiagents/service/core/application/usecases/tickets/messages/list"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
 	listrelations "naokiagents/service/core/application/usecases/tickets/relations/list"
 	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
@@ -62,6 +63,9 @@ type Handler struct {
 	createMessage *createmessage.UseCase
 	listMessages  *listmessages.UseCase
 
+	// Events
+	listEvents *listevents.UseCase
+
 	// Permission
 	enforcer output.PermissionEnforcer
 	trackers output.TicketTrackerRepository
@@ -88,6 +92,7 @@ func NewHandler(
 	lth *listthreads.UseCase,
 	cm *createmessage.UseCase,
 	lm *listmessages.UseCase,
+	le *listevents.UseCase,
 	enf output.PermissionEnforcer,
 	trackerRepo output.TicketTrackerRepository,
 	ticketRepo output.TicketRepository,
@@ -112,6 +117,7 @@ func NewHandler(
 		listThreads:      lth,
 		createMessage:    cm,
 		listMessages:     lm,
+		listEvents:       le,
 		enforcer:         enf,
 		trackers:         trackerRepo,
 		tickets:          ticketRepo,

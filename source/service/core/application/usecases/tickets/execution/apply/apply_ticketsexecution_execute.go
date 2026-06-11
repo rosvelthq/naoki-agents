@@ -6,6 +6,7 @@ import (
 
 	applib "naokiagents/service/core/application/usecases/tickets/execution/apply/library"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -36,16 +37,37 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, err
 	}
 
-	eventID, err := u.appendExecutedEvent(ctx, cmd.JobID, att, cmd.Outcomes, cmd.FinalMessage)
+	return resp, nil
+}
+
+func (u *UseCase) RecordExecutedEvent(ctx context.Context, cmd RecordCommand) (RecordResponse, error) {
+	var resp RecordResponse
+	att := cmd.Attempt
+	if att.ID == "" {
+		return resp, fmt.Errorf("applyexecution: result attempt has no ID")
+	}
+	if att.TicketID == "" {
+		return resp, fmt.Errorf("applyexecution: result attempt has no TicketID")
+	}
+	if !att.Status.IsTerminal() {
+		return resp, fmt.Errorf("applyexecution: attempt status %q is not terminal", att.Status)
+	}
+
+	eventID, err := u.appendExecutedEvent(ctx, cmd.JobID, att, cmd.FinalMessage, cmd.PullRequests)
 	if err != nil {
 		return resp, err
 	}
 	resp.EventID = eventID
-
 	return resp, nil
 }
 
-func (u *UseCase) appendExecutedEvent(ctx context.Context, jobID string, att ticketexecution.Attempt, outcomes []ticketexecution.WorkspaceOutcome, finalMessage string) (string, error) {
+func (u *UseCase) appendExecutedEvent(
+	ctx context.Context,
+	jobID string,
+	att ticketexecution.Attempt,
+	finalMessage string,
+	pullRequests []execpayload.PullRequestRef,
+) (string, error) {
 	if existingID, ok, err := u.existingExecutedEventID(ctx, att.TicketID, att.ID); err != nil {
 		return "", err
 	} else if ok {
@@ -56,7 +78,7 @@ func (u *UseCase) appendExecutedEvent(ctx context.Context, jobID string, att tic
 		TicketID: att.TicketID,
 		Status:   applib.EventStatus(att.Status),
 		JobID:    jobID,
-		Payload: applib.BuildExecutedPayload(att, outcomes, finalMessage),
+		Payload:  applib.BuildExecutedPayload(att, finalMessage, pullRequests),
 	})
 	if err != nil {
 		return "", fmt.Errorf("append execution event: %w", err)

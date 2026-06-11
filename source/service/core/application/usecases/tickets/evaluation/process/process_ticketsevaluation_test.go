@@ -13,7 +13,11 @@ import (
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/services/promptresolver"
+	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
+	"naokiagents/service/core/domain/agent"
+	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
@@ -405,18 +409,14 @@ func (*fakeProjects) GetByID(context.Context, string, string) (*project.Project,
 	panic("unused")
 }
 func (*fakeProjects) Delete(context.Context, string, string) error { panic("unused") }
-func (*fakeProjects) UpsertDirectives(context.Context, []project.Directive) error {
-	panic("unused")
-}
-func (*fakeProjects) ListDirectives(context.Context, string, *project.DirectiveKind, int, int) ([]project.Directive, int, error) {
-	panic("unused")
-}
-func (*fakeProjects) RemoveDirective(context.Context, string, string) error { panic("unused") }
-
 type fakeLinks struct{ items []vcs.RepositoryLinkWithRepo }
 
-func (*fakeLinks) ListByProject(context.Context, string) ([]vcs.RepositoryLink, error) {
-	panic("unused")
+func (f *fakeLinks) ListByProject(_ context.Context, _ string) ([]vcs.RepositoryLink, error) {
+	out := make([]vcs.RepositoryLink, len(f.items))
+	for i, it := range f.items {
+		out[i] = it.Link
+	}
+	return out, nil
 }
 func (f *fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
 	return f.items, nil
@@ -476,10 +476,12 @@ func newFixture(t *testing.T) fixture {
 	llm := &llmStub{response: goodLLMResponse}
 	loop := &loopStub{}
 
+	naokiID := agent.FullstackAgentID
 	tk := &fakeTickets{t: &ticket.Ticket{
 		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusToDo,
-		Name:        "Add todos",
-		Description: "Build a CRUD app for todos.",
+		Name:            "Add todos",
+		Description:     "Build a CRUD app for todos.",
+		AssignedAgentID: &naokiID,
 	}}
 	tr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}
 	ln := &fakeLinks{items: []vcs.RepositoryLinkWithRepo{{
@@ -490,7 +492,21 @@ func newFixture(t *testing.T) fixture {
 		"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
 	}}
 
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, nil)
+	orgAgents := &testutil.MockOrgAgentRepository{
+		GetByIDFn: func(_ context.Context, _, id string) (*organization.Agent, error) {
+			return &organization.Agent{
+				ID: id, Name: "Naoki", Description: "Fullstack agent",
+				Status: organization.AgentStatusActive,
+			}, nil
+		},
+	}
+	orgDirectives := &testutil.MockOrgDirectiveRepository{
+		ListByOrganizationFn: func(context.Context, string) ([]organization.Directive, error) {
+			return nil, nil
+		},
+	}
+	resolver := promptresolver.NewService(orgAgents, &testutil.MockOrgSkillRepository{}, orgDirectives)
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, resolver, nil)
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 

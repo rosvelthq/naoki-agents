@@ -12,19 +12,19 @@ import (
 	authhandler "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/core/application/services/authprovision"
-	"naokiagents/service/core/application/services/organizationmembership"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
 	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
+	"naokiagents/service/core/application/usecases/testutil"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
 )
 
 func fakeAuthProvision(accts output.AccountRepository, orgs output.OrganizationRepository) authprovision.Service {
-	return authprovision.NewService(fakeTxManager{}, accts, orgs, organizationmembership.NewService(orgs))
+	return authprovision.NewService(fakeTxManager{}, accts, orgs, testutil.NewOrganizationProvision(orgs))
 }
 
 type fakeAuthProvider struct {

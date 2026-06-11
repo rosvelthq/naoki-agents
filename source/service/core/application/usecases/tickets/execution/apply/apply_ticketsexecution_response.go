@@ -6,5 +6,9 @@ import (
 
 type Response struct {
 	interfaces.UseCaseBaseResponse
+}
+
+type RecordResponse struct {
+	interfaces.UseCaseBaseResponse
 	EventID string
 }

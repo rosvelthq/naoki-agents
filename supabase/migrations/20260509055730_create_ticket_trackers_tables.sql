@@ -1,16 +1,3 @@
-/**
- * tkt_agents
- */
-CREATE TABLE tkt_agents (
-    id          UUID        PRIMARY KEY,
-    name        TEXT        NOT NULL UNIQUE,
-    description TEXT        NOT NULL DEFAULT '',
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-ALTER TABLE tkt_agents ENABLE ROW LEVEL SECURITY;
-
 -- Tickets resolve their project via tracker.project_id (one FK hop) —
 -- a tracker pins exactly one project.
 /**
@@ -53,7 +40,6 @@ CREATE TABLE tkt_tickets (
             complexity IS NULL
             OR complexity IN ('SIMPLE', 'STANDARD', 'COMPLEX')
         ),
-    assigned_agent_id  UUID    NULL REFERENCES tkt_agents (id),
     purpose            TEXT    NULL
         CHECK (purpose IN ('IMPLEMENTATION', 'INVESTIGATION')),
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -75,11 +61,30 @@ CREATE TABLE tkt_tickets (
 
 CREATE INDEX idx_tkt_tickets_tracker ON tkt_tickets (ticket_tracker_id);
 CREATE INDEX idx_tkt_tickets_status ON tkt_tickets (ticket_tracker_id, status);
-CREATE INDEX idx_tkt_tickets_assigned_agent
-    ON tkt_tickets (assigned_agent_id)
-    WHERE assigned_agent_id IS NOT NULL;
-
 ALTER TABLE tkt_tickets ENABLE ROW LEVEL SECURITY;
+
+/**
+ * tkt_ticket_agents — ticket assignment to org catalog agents (v1: one per ticket).
+ */
+CREATE TABLE tkt_ticket_agents (
+    id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id  UUID        NOT NULL REFERENCES org_organizations (id) ON DELETE CASCADE,
+    ticket_id        UUID        NOT NULL REFERENCES tkt_tickets (id) ON DELETE CASCADE,
+    agent_id         UUID        NOT NULL REFERENCES org_agents (id) ON DELETE CASCADE,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (ticket_id)
+);
+
+ALTER TABLE tkt_ticket_agents ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX tkt_ticket_agents_organization_id_idx
+    ON tkt_ticket_agents (organization_id);
+
+CREATE INDEX tkt_ticket_agents_ticket_id_idx
+    ON tkt_ticket_agents (ticket_id);
+
+CREATE INDEX tkt_ticket_agents_agent_id_idx
+    ON tkt_ticket_agents (agent_id);
 
 /**
  * tkt_labels

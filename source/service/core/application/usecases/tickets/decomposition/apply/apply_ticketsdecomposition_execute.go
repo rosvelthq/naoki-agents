@@ -6,7 +6,6 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
-	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketdecomposition"
@@ -79,7 +78,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, nil
 	}
 
-	// 2. Create child tickets, inheriting tracker_id, assigned_agent_id,
+	// 2. Create child tickets, inheriting tracker_id and org agent assignment,
 	//    priority from the parent. Status starts at TODO so the
 	//    follow-up EVALUATION job's worker rule (workable = TODO+Naoki)
 	//    matches immediately.
@@ -100,7 +99,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if err != nil {
 			return resp, fmt.Errorf("create child %d: %w", i, err)
 		}
-		if u.ticketMove != nil && child.AssignedAgentID != nil && *child.AssignedAgentID == agent.FullstackAgentID {
+		if child.AssignedAgentID != nil {
+			tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
+			if err != nil {
+				return resp, fmt.Errorf("get tracker: %w", err)
+			}
+			if tracker == nil {
+				return resp, fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
+			}
+			agentID := *child.AssignedAgentID
+			if err := u.ticketAgents.SetAssignment(ctx, tracker.OrganizationID, id, &agentID); err != nil {
+				return resp, fmt.Errorf("set child agent %s: %w", id, err)
+			}
+		}
+		if u.ticketMove != nil && child.AssignedAgentID != nil {
 			tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
 			if err != nil {
 				return resp, fmt.Errorf("get tracker: %w", err)

@@ -93,7 +93,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	// ── Enqueue eval (needed by repoinitprocess and ticket move) ────────
 	var enqueueEvalUC *enqueue.UseCase
 	if cfg.Jobs.Enabled {
-		enqueueEvalUC = enqueue.NewUseCase(r.Ticket, r.TicketTracker, r.VCSRepoLink, d.Services.JobDispatch, enqueue.Config{})
+		enqueueEvalUC = enqueue.NewUseCase(
+			r.Ticket, r.TicketAgent, r.TicketTracker, r.VCSRepoLink, d.Services.JobDispatch, enqueue.Config{},
+		)
 	}
 
 	// ── NAOKIFILE_EVALUATION worker ─────────────────────────────
@@ -225,7 +227,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 		Logger:        logger,
 	})
 	d.Services.TicketMove = ticketmove.WithInProgressGuard(d.Services.TicketMove, d.Services.DependencyAnalyzer)
-	d.UseCases.UpdateTicket = updateticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.TicketMove)
+	d.UseCases.UpdateTicket = updateticket.NewUseCase(
+		r.TicketTracker, r.Ticket, r.TicketAgent, r.OrgAgent, d.Services.TicketMove, s.txMgr,
+	)
 
 	// ── EVALUATION / DECOMPOSITION / EXECUTION / CODE_REVIEW ────
 	if cfg.Jobs.Enabled {
@@ -243,7 +247,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, llmReg.ClientForModel(evalModel),
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-				d.Services.TicketMove, nil,
+				d.Services.TicketMove, d.Services.PromptResolver, nil,
 			)
 			applyUC := applyevaluation.NewUseCase(
 				r.Ticket, r.TicketTracker, d.Services.TicketEventAppend, d.Services.JobDispatch, d.Services.Broadcast,
@@ -265,7 +269,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				processdecomposition.Config{Model: decompModel},
 			)
 			decompApplyUC := applydecomposition.NewUseCase(
-				r.Ticket, r.TicketTracker, d.Services.TicketEventAppend, d.Services.JobDispatch, d.Services.Broadcast,
+				r.Ticket, r.TicketTracker, r.TicketAgent, d.Services.TicketEventAppend, d.Services.JobDispatch, d.Services.Broadcast,
 				d.Services.TicketMove, applydecomposition.Config{},
 			)
 			pool.Register(
@@ -292,6 +296,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				wsshellsteps.NewUseCase(),
 				d.Services.TicketMove,
+				d.Services.PromptResolver,
 				d.Services.DependencyAnalyzer,
 			).WithLogger(logger)
 			applyExecUC := applyexecution.NewUseCase(

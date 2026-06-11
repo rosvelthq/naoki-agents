@@ -14,6 +14,7 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	proclib "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	"naokiagents/service/core/application/services/promptresolver"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
@@ -188,10 +189,42 @@ func (u *UseCase) runAgent(
 	if u.loop == nil {
 		return nil, errors.New("agent loop is not configured")
 	}
+	if u.promptResolver == nil {
+		return nil, errors.New("prompt resolver is not configured")
+	}
+	tracker, err := u.trackers.GetByID(ctx, primary.TicketTrackerID)
+	if err != nil {
+		return nil, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return nil, fmt.Errorf("tracker not found: %s", primary.TicketTrackerID)
+	}
+	links, err := u.links.ListByProject(ctx, tracker.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("list repo links: %w", err)
+	}
+	linkIDs := make([]string, 0, len(links))
+	for _, l := range links {
+		linkIDs = append(linkIDs, l.ID)
+	}
+	agentID := ""
+	if primary.AssignedAgentID != nil {
+		agentID = *primary.AssignedAgentID
+	}
+	system, err := u.promptResolver.ResolveSystem(ctx, promptresolver.Input{
+		OrganizationID: tracker.OrganizationID,
+		AgentID:        agentID,
+		ProjectID:      tracker.ProjectID,
+		RepoLinkIDs:    linkIDs,
+		JobKind:        string(job.KindEvaluation),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("resolve system prompt: %w", err)
+	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
-			{Role: output.LLMRoleSystem, Content: proclib.SystemPrompt},
+			{Role: output.LLMRoleSystem, Content: system},
 			{Role: output.LLMRoleUser, Content: user},
 		},
 		Tools: []agentloopsvc.Tool{

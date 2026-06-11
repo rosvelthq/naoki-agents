@@ -7,6 +7,7 @@ package process
 import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
 	"naokiagents/service/core/ports/output"
@@ -24,8 +25,9 @@ type UseCase struct {
 	trackers      output.TicketTrackerRepository
 	links         output.VCSRepositoryLinkRepository
 	installations output.VCSInstallationRepository
-	ticketMove    ticketmove.TicketMoveService
-	shellUC       *posix_shell_steps.UseCase
+	ticketMove     ticketmove.TicketMoveService
+	promptResolver promptresolver.Service
+	shellUC        *posix_shell_steps.UseCase
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -43,6 +45,7 @@ func NewUseCase(
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
 	ticketMove ticketmove.TicketMoveService,
+	promptResolver promptresolver.Service,
 	shellUC *posix_shell_steps.UseCase,
 ) *UseCase {
 	if shellUC == nil {
@@ -60,7 +63,8 @@ func NewUseCase(
 		trackers:      trackers,
 		links:         links,
 		installations: installations,
-		ticketMove:    ticketMove,
-		shellUC:       shellUC,
+		ticketMove:     ticketMove,
+		promptResolver: promptResolver,
+		shellUC:        shellUC,
 	}
 }

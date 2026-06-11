@@ -10,6 +10,7 @@ import (
 
 	"naokiagents/service/core/application/library/tracing"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/promptresolver"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
@@ -74,9 +75,50 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	host := agentlooptools.NewHost(group)
 	summary := u.evaluationSummary(ctx, cmd.TicketID, cmd.EvaluationRef)
 	catalog := proclib.WorkspaceCatalog(sessions)
+	if u.promptResolver == nil {
+		out := proclib.OutcomesAtBase(att.ID, sessions, branch)
+		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
+			ticketexecution.StoppedReasonProviderError, "prompt resolver is not configured", out), nil
+	}
+	tracker, err := u.trackers.GetByID(ctx, resolved.Ticket.TicketTrackerID)
+	if err != nil {
+		return Response{}, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return Response{}, fmt.Errorf("tracker not found: %s", resolved.Ticket.TicketTrackerID)
+	}
+	links, err := u.links.ListByProject(ctx, tracker.ProjectID)
+	if err != nil {
+		return Response{}, fmt.Errorf("list repo links: %w", err)
+	}
+	linkIDs := make([]string, 0, len(links))
+	for _, l := range links {
+		linkIDs = append(linkIDs, l.ID)
+	}
+	agentID := ""
+	if resolved.Ticket.AssignedAgentID != nil {
+		agentID = *resolved.Ticket.AssignedAgentID
+	}
+	system, err := u.promptResolver.ResolveSystem(ctx, promptresolver.Input{
+		OrganizationID:    tracker.OrganizationID,
+		AgentID:           agentID,
+		ProjectID:         tracker.ProjectID,
+		RepoLinkIDs:       linkIDs,
+		JobKind:           string(job.KindExecution),
+		Ticket:            resolved.Ticket,
+		EvaluationSummary: summary,
+		Workspaces:        catalog,
+	})
+	if err != nil {
+		out := proclib.OutcomesAtBase(att.ID, sessions, branch)
+		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
+			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("resolve system prompt: %v", err), out), nil
+	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
-		Conversation: proclib.BuildExecutionConversation(resolved.Ticket, summary, catalog),
+		Conversation: agentloopsvc.Conversation{
+			{Role: output.LLMRoleSystem, Content: system},
+		},
 		Tools:        proclib.ExecutionLoopTools(host, u.webSearch, u.webFetch),
 		LLMClient:    u.llm,
 		Events:       &loopEvents,

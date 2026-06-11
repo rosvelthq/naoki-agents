@@ -7,19 +7,12 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobenqueue"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
-	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
 
-// Config tunes the use case. Zero values are fine for v1 — the Naoki
-// agent UUID comes from the built-in [agent.FullstackAgentID] unless
-// overridden (test-only).
-type Config struct {
-	// NaokiAgentID is the UUID of the agent whose assignment marks a
-	// ticket as "workable for Naoki". Empty selects [agent.FullstackAgentID].
-	NaokiAgentID string
-}
+// Config is reserved for test overrides (unused in v1).
+type Config struct{}
 
 // UseCase wires the "transition → enqueue" flow. The payload it writes
 // carries only the ticket UUID; the worker resolves the full topology
@@ -29,31 +22,31 @@ type Config struct {
 // Repo-link existence is still verified here so a ticket on a project
 // with no linked repos does not pollute the queue with a doomed job.
 type UseCase struct {
-	tickets  output.TicketRepository
-	trackers output.TicketTrackerRepository
-	links    output.VCSRepositoryLinkRepository
-	dispatch interfaces.JobDispatchService
-	cfg      Config
+	tickets      output.TicketRepository
+	ticketAgents output.TicketAgentRepository
+	trackers     output.TicketTrackerRepository
+	links        output.VCSRepositoryLinkRepository
+	dispatch     interfaces.JobDispatchService
+	cfg          Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	tickets output.TicketRepository,
+	ticketAgents output.TicketAgentRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
 	dispatch interfaces.JobDispatchService,
 	cfg Config,
 ) *UseCase {
-	if cfg.NaokiAgentID == "" {
-		cfg.NaokiAgentID = agent.FullstackAgentID
-	}
 	return &UseCase{
-		tickets:  tickets,
-		trackers: trackers,
-		links:    links,
-		dispatch: dispatch,
-		cfg:      cfg,
+		tickets:      tickets,
+		ticketAgents: ticketAgents,
+		trackers:     trackers,
+		links:        links,
+		dispatch:     dispatch,
+		cfg:          cfg,
 	}
 }
 
@@ -72,7 +65,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketID)
 	}
 
-	if !u.isWorkable(t) {
+	workable, err := u.isWorkable(ctx, t)
+	if err != nil {
+		return Response{}, err
+	}
+	if !workable {
 		return Response{Enqueued: false}, nil
 	}
 
@@ -95,16 +92,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{Enqueued: true, JobID: stored[0].ID}, nil
 }
 
-// isWorkable applies the plan-02 rule: ticket is in TODO AND assigned to
-// the Naoki agent.
-func (u *UseCase) isWorkable(t *ticket.Ticket) bool {
+// isWorkable: TODO + any ACTIVE org agent assigned (D-20).
+func (u *UseCase) isWorkable(ctx context.Context, t *ticket.Ticket) (bool, error) {
 	if t.Status != ticket.StatusToDo {
-		return false
+		return false, nil
 	}
-	if t.AssignedAgentID == nil || *t.AssignedAgentID != u.cfg.NaokiAgentID {
-		return false
+	ok, err := u.ticketAgents.HasActiveAssignment(ctx, t.ID)
+	if err != nil {
+		return false, fmt.Errorf("check ticket agent: %w", err)
 	}
-	return true
+	return ok, nil
 }
 
 // resolveProjectWithRepoLinks resolves the ticket's tracker → project

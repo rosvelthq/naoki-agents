@@ -1,6 +1,11 @@
 package ticket
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+var ErrNotFound = errors.New("ticket not found")
 
 // InvalidTransitionError indicates a disallowed status transition.
 // It is returned by Status.ValidateTransition so callers can classify

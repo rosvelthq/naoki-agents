@@ -116,6 +116,9 @@ func (*fakeEvents) FindExecutedByAttemptID(context.Context, string, string) (*ti
 func (*fakeEvents) CountByKindSince(context.Context, string, ticketevent.Kind, time.Time) (int, error) {
 	panic("unused")
 }
+func (*fakeEvents) ListByTicket(context.Context, string, int, int) ([]ticketevent.Event, int, error) {
+	panic("unused")
+}
 
 // --- helpers ---
 
@@ -133,6 +136,7 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 		90,
 		"split auth, session, and UI surfaces",
 		"each surface has independent owners",
+		nil,
 	))
 	if err != nil {
 		t.Fatal(err)

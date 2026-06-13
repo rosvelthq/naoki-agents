@@ -53,4 +53,4 @@ Paginated chunk mirrors `ListLabels` / `ListThreads` (`offset`, `limit`, `total`
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/relation_list.go` |
-| Use case | `core/application/usecases/tickets/relations/list/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/relations/list/list_relations_usecase.go` |

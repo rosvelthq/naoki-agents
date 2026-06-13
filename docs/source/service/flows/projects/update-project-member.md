@@ -33,7 +33,7 @@ Route: `routes.go` — `requirePrjPerm("members", "manage")(prjMembersH.UpdateMe
 
 ## Use case (`updateprojectmember.UseCase.Execute`)
 
-`usecases/projects/members/update/use_case.go`:
+`usecases/projects/resources/members/update/update_member_execute.go`:
 
 1. Empty `projectID` or `accountID` → `project id and account id are required` → **400**
 2. Empty `roleName` → `role is required` → **400**
@@ -73,6 +73,6 @@ Updates `prj_members.role_id` for the given account on the project.
 | Route | `adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projectmembers/update.go` |
 | DTO | `handlers/projectmembers/dto.go` |
-| Use case | `usecases/projects/members/update/use_case.go` |
+| Use case | `usecases/projects/resources/members/update/update_member_usecase.go` |
 | Member repo | `adapters/repositories/projectmemberrepository/postgresql/` |
 | Role repo | `adapters/repositories/prjrolerepository/postgresql/get_role_by_name.go` |

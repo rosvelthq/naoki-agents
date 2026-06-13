@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listrelations "naokiagents/service/core/application/usecases/tickets/relations/list"
+	listrelations "naokiagents/service/core/application/usecases/tickets/resources/relations/list"
 )
 
 func (h *Handler) ListRelations(w http.ResponseWriter, r *http.Request) {

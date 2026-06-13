@@ -5,7 +5,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 	"naokiagents/service/core/domain/backlog"
 )
 
@@ -31,7 +31,7 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		bl.ProductType = backlog.ProductType(req.ProductType)
 	}
 
-	resp, err := h.createFromBacklog.Execute(r.Context(), createfrombacklog.Command{
+	resp, err := h.createFromBacklog.Execute(r.Context(), createbacklog.Command{
 		AccountID:      acct.ID,
 		OrganizationID: h.organizationID(r),
 		Name:           req.Name,

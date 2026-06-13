@@ -10,15 +10,15 @@ LLM-backed review of an opened PR, persists verdict on the ticket, optionally au
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EXECUTION publish | `execution/publish.enqueueCodeReviews` |
+| TICKETS_EXECUTION publish | `tickets/capabilities/ticketsexecution/publish` (`enqueueCodeReviews`) |
 
-**Payload** (`codereview/library/payload`):
+**Payload** (`tickets/capabilities/codereview/library/payload`):
 
 ```json
 {"installation_id":"...","repo_full_name":"owner/repo","pr_number":1,"ticket_id":"...","attempt_id":"..."}
 ```
 
-Worker decodes from the tree library — not `codereview/process`.
+Worker decodes from the tree library — not `tickets/capabilities/codereview/process`.
 
 ## Pool lifecycle
 
@@ -37,17 +37,17 @@ Adapter: `adapters/workers/codereview.Handler`.
 
 **process → apply → publish**
 
-### 1. Process — `tickets/codereview/process`
+### 1. Process — `tickets/capabilities/codereview/process`
 
-Scaffold: `process_ticketscodereview_*` + `process/library/`.
+Scaffold: `process_codereview_*` + `process/library/`.
 
-### 2. Apply — `tickets/codereview/apply`
+### 2. Apply — `tickets/capabilities/codereview/apply`
 
-Scaffold: `apply_ticketscodereview_*`.
+Scaffold: `apply_codereview_*`.
 
-### 3. Publish — `tickets/codereview/publish`
+### 3. Publish — `tickets/capabilities/codereview/publish`
 
-Scaffold: `publish_ticketscodereview_*` + `publish/library/` (formatter).
+Scaffold: `publish_codereview_*` + `publish/library/` (formatter).
 
 ## Bootstrap registration
 
@@ -71,7 +71,7 @@ Scaffold: `publish_ticketscodereview_*` + `publish/library/` (formatter).
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/codereview/handler.go` |
-| Payload decode | `source/service/core/application/usecases/tickets/codereview/library/payload/` |
-| Job log status | `source/service/core/application/usecases/tickets/codereview/library/joboutcome/` |
-| Process / Apply / Publish | `source/service/core/application/usecases/tickets/codereview/{process,apply,publish}/` |
+| Payload decode | `source/service/core/application/usecases/tickets/capabilities/codereview/library/payload/` |
+| Job log status | `source/service/core/application/usecases/tickets/capabilities/codereview/library/joboutcome/` |
+| Process / Apply / Publish | `source/service/core/application/usecases/tickets/capabilities/codereview/{process,apply,publish}/` |
 | Bootstrap | `presentation/service/internal/bootstrap/wire/workers.go` (~307–331) |

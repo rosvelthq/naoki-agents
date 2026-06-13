@@ -8,12 +8,11 @@ import (
 	gh "github.com/google/go-github/v68/github"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
-	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
-	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	installation "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
+	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
+	mergecomment "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
+	mergerequest "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/domain/vcs"
 )
 
@@ -30,8 +29,8 @@ import (
 //   - installation_repositories: acknowledged with 200, no DB writes. There is
 //     no cache to invalidate; if execution code ever needs the current repo
 //     list it queries GitHub on demand.
-//   - pull_request, pull_request_review, pull_request_review_comment,
-//     issue_comment: forwarded to the corresponding use case (no-ops today).
+//   - pull_request, pull_request_review, pull_request_review_comment:
+//     forwarded to the corresponding use case (no-ops today).
 //   - push: enqueued for a background worker (stub logging today); IP-187 adds
 //     agent behavior. Other webhook use cases remain no-ops; see IP-195/196/198/190.
 //     Unknown sub-actions still return 200
@@ -91,12 +90,6 @@ func (h *Handler) GitHub(w http.ResponseWriter, r *http.Request) {
 			httputil.WriteError(w, http.StatusInternalServerError, "dispatch failed")
 			return
 		}
-	case *gh.IssueCommentEvent:
-		if err := h.dispatchIssueComment(r, ev, deliveryID); err != nil {
-			log.Printf("webhook: issue_comment dispatch failed delivery=%s err=%v", deliveryID, err)
-			httputil.WriteError(w, http.StatusInternalServerError, "dispatch failed")
-			return
-		}
 	case *gh.PushEvent:
 		if err := h.dispatchPush(r, ev, deliveryID); err != nil {
 			log.Printf("webhook: push dispatch failed delivery=%s err=%v", deliveryID, err)
@@ -120,8 +113,8 @@ func (h *Handler) dispatchInstallation(r *http.Request, ev *gh.InstallationEvent
 		log.Printf("webhook: installation event missing installation/account delivery=%s", deliveryID)
 		return nil
 	}
-	cmd := installationevent.Command{
-		Action:       installationevent.Action(ev.GetAction()),
+	cmd := installation.Command{
+		Action:       installation.Action(ev.GetAction()),
 		Provider:     vcs.ProviderGitHub,
 		ExternalID:   strconv.FormatInt(inst.GetID(), 10),
 		AccountID:    inst.Account.GetID(),
@@ -143,7 +136,7 @@ func (h *Handler) dispatchPullRequest(r *http.Request, ev *gh.PullRequestEvent, 
 		log.Printf("webhook: pull_request missing pr/repo delivery=%s", deliveryID)
 		return nil
 	}
-	cmd := pullrequestevent.Command{
+	cmd := mergerequest.Command{
 		Action:         ev.GetAction(),
 		Provider:       vcs.ProviderGitHub,
 		InstallationID: installationIDFromEvent(ev.GetInstallation()),
@@ -174,7 +167,7 @@ func (h *Handler) dispatchPullRequestReview(r *http.Request, ev *gh.PullRequestR
 		log.Printf("webhook: pull_request_review missing pr/repo/review delivery=%s", deliveryID)
 		return nil
 	}
-	cmd := pullrequestreviewevent.Command{
+	cmd := mergereview.Command{
 		Action:         ev.GetAction(),
 		Provider:       vcs.ProviderGitHub,
 		InstallationID: installationIDFromEvent(ev.GetInstallation()),
@@ -201,7 +194,7 @@ func (h *Handler) dispatchPullRequestReviewComment(r *http.Request, ev *gh.PullR
 		log.Printf("webhook: pull_request_review_comment missing pr/repo/comment delivery=%s", deliveryID)
 		return nil
 	}
-	cmd := pullrequestreviewcommentevent.Command{
+	cmd := mergecomment.Command{
 		Action:         ev.GetAction(),
 		Provider:       vcs.ProviderGitHub,
 		InstallationID: installationIDFromEvent(ev.GetInstallation()),
@@ -218,34 +211,6 @@ func (h *Handler) dispatchPullRequestReviewComment(r *http.Request, ev *gh.PullR
 	return err
 }
 
-func (h *Handler) dispatchIssueComment(r *http.Request, ev *gh.IssueCommentEvent, deliveryID string) error {
-	if h.issueCommentEvent == nil {
-		return nil
-	}
-	issue := ev.GetIssue()
-	repo := ev.GetRepo()
-	comment := ev.GetComment()
-	if issue == nil || repo == nil || comment == nil {
-		log.Printf("webhook: issue_comment missing issue/repo/comment delivery=%s", deliveryID)
-		return nil
-	}
-	cmd := issuecommentevent.Command{
-		Action:         ev.GetAction(),
-		Provider:       vcs.ProviderGitHub,
-		InstallationID: installationIDFromEvent(ev.GetInstallation()),
-		RepoFullName:   repo.GetFullName(),
-		IssueNumber:    issue.GetNumber(),
-		IsPullRequest:  issue.GetPullRequestLinks() != nil,
-		CommentID:      comment.GetID(),
-		CommentBody:    comment.GetBody(),
-		CommenterLogin: comment.GetUser().GetLogin(),
-		CreatedAt:      comment.GetCreatedAt().Time,
-		DeliveryID:     deliveryID,
-	}
-	_, err := h.issueCommentEvent.Execute(r.Context(), cmd)
-	return err
-}
-
 func (h *Handler) dispatchPush(r *http.Request, ev *gh.PushEvent, deliveryID string) error {
 	if h.pushEvent == nil {
 		return nil
@@ -255,7 +220,7 @@ func (h *Handler) dispatchPush(r *http.Request, ev *gh.PushEvent, deliveryID str
 		log.Printf("webhook: push missing repo delivery=%s", deliveryID)
 		return nil
 	}
-	cmd := pushevent.Command{
+	cmd := push.Command{
 		Provider:       vcs.ProviderGitHub,
 		InstallationID: installationIDFromEvent(ev.GetInstallation()),
 		RepositoryRID:  repo.GetID(),

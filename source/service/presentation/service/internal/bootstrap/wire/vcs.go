@@ -8,22 +8,21 @@ import (
 
 	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
-	listinsts "naokiagents/service/core/application/usecases/vcs/installations/list"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	completeoauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
-	startoauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
-	initializerepo "naokiagents/service/core/application/usecases/vcs/repositories/initialize"
-	linkrepo "naokiagents/service/core/application/usecases/vcs/repositories/link"
-	listinstrepos "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
-	listrepolinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
-	unlinkrepo "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
-	installevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
-	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
-	prreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
-	prreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
-	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
+	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
+	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
+	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
+	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
+	installationwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
+	mergereviewwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
+	mergecommentwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
+	mergerequestwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/application/library/pushdispatch"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -42,12 +41,11 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		d.Infra.GitHubPushInbox = inbox
 		d.Infra.DispatchGitHubPush = pushQ.Dispatch
 
-		d.UseCases.VCSInstallationWebhook = installevent.NewUseCase(r.VCSInstallation)
-		d.UseCases.VCSPullRequestWebhook = pullrequestevent.NewUseCase()
-		d.UseCases.VCSPullRequestReviewWebhook = prreviewevent.NewUseCase()
-		d.UseCases.VCSPullRequestReviewCommentWebhook = prreviewcommentevent.NewUseCase()
-		d.UseCases.VCSIssueCommentWebhook = issuecommentevent.NewUseCase()
-		d.UseCases.VCSPushWebhook = pushevent.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, d.Services.JobDispatch)
+		d.UseCases.VCSInstallationWebhook = installationwebhook.NewUseCase(r.VCSInstallation)
+		d.UseCases.VCSPullRequestWebhook = mergerequestwebhook.NewUseCase()
+		d.UseCases.VCSPullRequestReviewWebhook = mergereviewwebhook.NewUseCase()
+		d.UseCases.VCSPullRequestReviewCommentWebhook = mergecommentwebhook.NewUseCase()
+		d.UseCases.VCSPushWebhook = pushwebhook.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, d.Services.JobDispatch)
 	}
 
 	if s.vcsAppClient != nil && cfg.GitHub.App.Slug != "" {
@@ -87,8 +85,8 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		d.UseCases.CompleteVCSOAuth = completeoauth.NewUseCase(oauthSigner, userClient, r.VCSUserIdentity)
 		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(r.VCSUserIdentity, userClient)
 		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(r.VCSUserIdentity, userClient)
-		d.UseCases.LinkVCSRepository = linkrepo.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, d.Services.JobDispatch, d.Services.Broadcast)
-		d.UseCases.UnlinkVCSRepository = unlinkrepo.NewUseCase(r.Project, r.VCSRepoLink, d.Services.Broadcast)
+		d.UseCases.LinkVCSRepository = createlink.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, d.Services.JobDispatch, d.Services.Broadcast)
+		d.UseCases.UnlinkVCSRepository = deletelink.NewUseCase(r.Project, r.VCSRepoLink, d.Services.Broadcast)
 		d.UseCases.ListVCSRepositoryLinks = listrepolinks.NewUseCase(r.Project, r.VCSRepoLink, r.VCSInstallation)
 		d.Infra.VCSOAuthRedirectURL = oauthRedirect
 	}

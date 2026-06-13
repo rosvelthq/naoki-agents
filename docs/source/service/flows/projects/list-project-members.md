@@ -32,7 +32,7 @@ Errors → **400** (including empty project id from use case).
 
 ## Use case (`listprojectmembers.UseCase.Execute`)
 
-`usecases/projects/members/list/use_case.go`:
+`usecases/projects/resources/members/list/list_members_execute.go`:
 
 1. Validate `cmd.ProjectID != ""`
 2. `uc.prjMembers.List(ctx, cmd.ProjectID)` → `output.ProjectMemberRepository`
@@ -60,5 +60,5 @@ Read-only on project membership table.
 | Route | `routes.go` |
 | Handler | `handlers/projectmembers/list.go` |
 | DTO | `handlers/projectmembers/dto.go` |
-| Use case | `usecases/projects/members/list/use_case.go` |
+| Use case | `usecases/projects/resources/members/list/list_members_usecase.go` |
 | Wire | `platform.NewProjectMembersHandler` in `main.go` |

@@ -52,4 +52,4 @@ Updates ticket row when fields differ. Assigning Naoki + later transitioning to 
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/update_ticket.go` |
-| Use case | `core/application/usecases/tickets/update/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/tickets/update/update_ticket_usecase.go` |

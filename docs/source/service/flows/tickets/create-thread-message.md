@@ -55,4 +55,4 @@ Inserts message row linked to thread (DB constraints enforce thread existence).
 |-------|------|
 | Route | `routes.go` (`POST /v1/threads/{threadId}/messages`) |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/message_create.go` |
-| Use case | `core/application/usecases/tickets/messages/create/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/messages/create/create_message_usecase.go` |

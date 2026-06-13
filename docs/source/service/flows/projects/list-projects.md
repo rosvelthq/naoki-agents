@@ -32,7 +32,7 @@ Errors from use case → **500**.
 
 ## Use case (`listprojects.UseCase.Execute`)
 
-`source/service/core/application/usecases/projects/list/use_case.go`:
+`source/service/core/application/usecases/projects/resources/projects/list/list_projects_execute.go`:
 
 1. `h.projects.List(ctx, cmd.OrganizationID, cmd.Offset, cmd.Limit)` → `([]project.Summary, total, error)`
 2. Map summaries to `ProjectItem` slice
@@ -59,5 +59,5 @@ Read-only query against projects table (and repository count aggregation inside 
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projects/list_projects.go` |
 | Pagination | `handlers/projects/../internal/httputil/chunk.go` |
-| Use case | `usecases/projects/list/use_case.go` |
+| Use case | `usecases/projects/resources/projects/list/list_projects_usecase.go` |
 | Repo | `adapters/repositories/projectrepository/postgresql/` |

@@ -55,5 +55,5 @@ Errors: `400` with use-case message (e.g. project not found); `401`/`403` from m
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/tracker_list.go` |
-| Use case | `core/application/usecases/tickets/trackers/list/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/trackers/list/list_trackers_usecase.go` |
 | Wiring | `presentation/service/main.go`, `platform.NewTicketsHandler` |

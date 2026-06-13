@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	removelabel "naokiagents/service/core/application/usecases/tickets/labels/remove"
+	removelabel "naokiagents/service/core/application/usecases/tickets/resources/labels/remove"
 )
 
 func (h *Handler) RemoveLabel(w http.ResponseWriter, r *http.Request) {

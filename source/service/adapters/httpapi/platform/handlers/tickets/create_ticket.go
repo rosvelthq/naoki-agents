@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	createticket "naokiagents/service/core/application/usecases/tickets/create"
+	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 )
 
 func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {

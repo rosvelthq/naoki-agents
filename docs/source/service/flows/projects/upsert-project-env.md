@@ -33,7 +33,7 @@ Route: `PUT /v1/projects/{projectId}/envs/{name}` → `projectRuntimeH.UpsertEnv
 
 ## Use case (`envsupsert.UseCase.Execute`)
 
-`usecases/projects/envs/upsert/use_case.go`:
+`usecases/projects/resources/envs/upsert/upsert_env_execute.go`:
 
 1. `envNameRE.MatchString(cmd.Name)` — pattern `^[A-Za-z_][A-Za-z0-9_]*$` — fail → `invalid env name: %q` → handler **400**
 2. `projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)`
@@ -70,5 +70,5 @@ Upserts row in `wsp_envs` (cleartext `value` stored; visible on list/get env end
 | Route | `adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projectruntime/envs.go` |
 | DTO | `handlers/projectruntime/dto.go` |
-| Use case | `usecases/projects/envs/upsert/use_case.go` |
+| Use case | `usecases/projects/resources/envs/upsert/upsert_env_usecase.go` |
 | Env repo | `adapters/repositories/projectenvrepository/postgresql/repository.go` |

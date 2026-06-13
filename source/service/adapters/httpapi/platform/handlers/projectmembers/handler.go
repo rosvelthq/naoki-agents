@@ -1,10 +1,10 @@
 package projectmembers
 
 import (
-	addprojectmember "naokiagents/service/core/application/usecases/projects/members/add"
-	listprojectmembers "naokiagents/service/core/application/usecases/projects/members/list"
-	removeprojectmember "naokiagents/service/core/application/usecases/projects/members/remove"
-	updateprojectmember "naokiagents/service/core/application/usecases/projects/members/update"
+	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
+	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
+	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
+	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
 )
 
 type Handler struct {

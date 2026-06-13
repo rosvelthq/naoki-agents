@@ -6,7 +6,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	domainbacklog "naokiagents/service/core/domain/backlog"
-	generate "naokiagents/service/core/application/usecases/backlog/generate"
+	generate "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 )
 
 // Handler exposes backlog generation over HTTP.

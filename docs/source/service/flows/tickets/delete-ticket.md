@@ -52,4 +52,4 @@ Deletes ticket row and cascaded dependents per schema.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/delete_ticket.go` |
-| Use case | `core/application/usecases/tickets/delete/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/tickets/delete/delete_ticket_usecase.go` |

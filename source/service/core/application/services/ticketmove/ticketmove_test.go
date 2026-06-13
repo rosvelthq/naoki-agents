@@ -9,7 +9,6 @@ import (
 
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/services/jobdispatch"
-	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/application/usecases/testutil"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/domain/agent"
@@ -320,7 +319,7 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 	ticketAgents := &testutil.MockTicketAgentRepository{
 		HasActiveAssignmentFn: func(context.Context, string) (bool, error) { return true, nil },
 	}
-	enqueueUC := enqueue.NewUseCase(tickets, ticketAgents, trackers, links, dispatch, enqueue.Config{})
+	enqueueUC := ticketmove.NewEvalEnqueuer(tickets, ticketAgents, trackers, links, dispatch)
 
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, enqueueUC, nil, dispatch, broadcastutil.NoopBroadcast)
 	if _, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{

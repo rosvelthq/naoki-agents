@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	execrepo "naokiagents/service/core/application/usecases/tickets/execution/library"
+	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/vcs"

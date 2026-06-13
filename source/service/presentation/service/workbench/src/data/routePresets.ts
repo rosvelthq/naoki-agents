@@ -575,14 +575,6 @@ export const ROUTE_PRESETS: RoutePreset[] = [
       '{\n  "template_id": "<template-uuid>",\n  "name": "my-new-repo",\n  "description": "Created from template",\n  "private": true\n}',
   },
 
-  {
-    id: "jobs-list-by-ticket",
-    label: "Jobs — list by ticket",
-    method: "GET",
-    path: "/v1/jobs?ticket_id={ticketId}",
-    scope: "org",
-  },
-
   // GitHub App installation (auth-only).
   {
     id: "gh-install-start",

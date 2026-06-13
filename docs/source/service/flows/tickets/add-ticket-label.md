@@ -53,4 +53,4 @@ Label association row (implementation in ticket repository adapter).
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/label_add.go` |
-| Use case | `core/application/usecases/tickets/labels/add/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/labels/add/add_label_usecase.go` |

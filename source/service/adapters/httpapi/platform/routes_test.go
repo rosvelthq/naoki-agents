@@ -16,15 +16,15 @@ import (
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 	"naokiagents/service/core/application/usecases/testutil"
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
-	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
-	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
-	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
-	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
-	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
+	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
+	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
+	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/auth"
@@ -266,7 +266,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil,
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
@@ -336,13 +336,13 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 	}
 
 	return integrationspkg.UserOAuthDeps{
-		Start:                        startuseroauth.NewUseCase(userClient, oauthSigner),
-		Complete:                     completeuseroauth.NewUseCase(oauthSigner, userClient, idents),
-		ListUserInstallations:        listuserinstallations.NewUseCase(idents, userClient),
-		ListInstallationRepositories: listinstallationrepositories.NewUseCase(idents, userClient),
-		LinkRepository:               linkrepository.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast),
-		UnlinkRepository:             unlinkrepository.NewUseCase(projs, links, broadcastutil.NoopBroadcast),
-		ListRepositoryLinks:          listrepositorylinks.NewUseCase(projs, links, insts),
+		Start:                        startoauth.NewUseCase(userClient, oauthSigner),
+		Complete:                     completeoauth.NewUseCase(oauthSigner, userClient, idents),
+		ListUserInstallations:        listinstallations.NewUseCase(idents, userClient),
+		ListInstallationRepositories: listforinstallation.NewUseCase(idents, userClient),
+		LinkRepository:               createlink.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast),
+		UnlinkRepository:             deletelink.NewUseCase(projs, links, broadcastutil.NoopBroadcast),
+		ListRepositoryLinks:          listrepolinks.NewUseCase(projs, links, insts),
 		OAuthCallbackRedirectURL:     "http://localhost:5173/integrations/github/oauth/callback",
 	}
 }
@@ -489,7 +489,7 @@ func newTestMuxWithRepositories() http.Handler {
 	repositoriesH := platform.NewRepositoriesHandler(nil, &testutil.MockTemplateRepository{})
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, repositoriesH, nil,
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,

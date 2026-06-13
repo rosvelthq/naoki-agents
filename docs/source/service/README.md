@@ -55,7 +55,7 @@ Repo setup and NAOKIFILE builds run in parallel tracks (`REPOSITORY_INITIALIZATI
 ## Things that surprise people
 
 - **Workers are adapters** (`adapters/workers/`), not use cases — same role as HTTP handlers.
-- **Use cases are grouped by domain**, not job name (`tickets/evaluation/`, not `jobs/evaluation/`).
+- **Use cases are grouped by domain**, not job name (`tickets/capabilities/ticketsevaluation/`, not `jobs/evaluation/`).
 - **Transition to `TODO` may enqueue** inside the same transaction when the ticket is workable for Naoki.
 - **Evaluations are append-only** (`tkt_evaluations`); ticket columns mirror the latest row.
 - **Job row status is 3-state** (`QUEUED` / `RUNNING` / `FINISHED`); outcome detail is on `orc_job_logs`.

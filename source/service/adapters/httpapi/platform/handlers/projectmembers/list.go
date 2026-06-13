@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listprojectmembers "naokiagents/service/core/application/usecases/projects/members/list"
+	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 )
 
 func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,7 @@
 package promptresolver
 
 import (
-	execprompt "naokiagents/service/core/application/usecases/tickets/execution/process/library"
+	execprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/ticket"
 )
 

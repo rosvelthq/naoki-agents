@@ -66,5 +66,5 @@ Tuning via `ReaperConfig{Interval, ReapAge}` (zeros → defaults in `withDefault
 | Reaper | `source/service/adapters/workers/evaluation/reaper.go` |
 | Tests | `source/service/adapters/workers/evaluation/reaper_test.go` |
 | Container port | `source/service/core/ports/output/containerruntime.go` (`List` by label) |
-| Eval process (creates containers) | `source/service/core/application/usecases/tickets/evaluation/process/` |
+| Eval process (creates containers) | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/` |
 | Bootstrap / main | `bootstrap.go`, `main.go` |

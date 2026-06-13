@@ -10,10 +10,10 @@ Splits a COMPLEX parent ticket into child tickets via one LLM call, persists dec
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EVALUATION apply (COMPLEX verdict) | `tickets/evaluation/apply` → `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest` per child) |
+| TICKETS_EVALUATION apply (COMPLEX verdict) | `tickets/capabilities/ticketsevaluation/apply` → `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest` per child) |
 | `scripts/service/jobsgen` | Tickets with COMPLEX evaluation and no in-flight decomposition |
 
-**Payload** (`decomposition/library/payload`):
+**Payload** (`tickets/capabilities/decomposition/library/payload`):
 
 ```json
 {"ticket_id":"<uuid>","evaluation_ref":"<tkt_events.id>"}
@@ -36,13 +36,13 @@ Same contract as [run-ticket-evaluation.md](./run-ticket-evaluation.md#pool-clai
 
 Adapter: `adapters/workers/decomposition.Handler` — **process → apply** only.
 
-### 1. Process — `tickets/decomposition/process`
+### 1. Process — `tickets/capabilities/decomposition/process`
 
-Scaffold: `process_ticketsdecomposition_*.go` + `process/library/` (parser, prompts).
+Scaffold: `process_decomposition_*.go` + `process/library/` (parser, prompts).
 
-### 2. Apply — `tickets/decomposition/apply`
+### 2. Apply — `tickets/capabilities/decomposition/apply`
 
-Scaffold: `apply_ticketsdecomposition_*.go`.
+Scaffold: `apply_decomposition_*.go`.
 
 No publish use case (no tracker comment on split in v1).
 
@@ -69,9 +69,9 @@ Disabled when evaluation worker is disabled (shared gate).
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/decomposition/handler.go` |
-| Payload decode | `source/service/core/application/usecases/tickets/decomposition/library/payload/` |
-| Job log status | `source/service/core/application/usecases/tickets/decomposition/library/joboutcome/` |
-| Process / Apply | `source/service/core/application/usecases/tickets/decomposition/{process,apply}/` |
-| Evaluation apply (enqueue parent) | `source/service/core/application/usecases/tickets/evaluation/apply/` |
+| Payload decode | `source/service/core/application/usecases/tickets/capabilities/decomposition/library/payload/` |
+| Job log status | `source/service/core/application/usecases/tickets/capabilities/decomposition/library/joboutcome/` |
+| Process / Apply | `source/service/core/application/usecases/tickets/capabilities/decomposition/{process,apply}/` |
+| Evaluation apply (enqueue parent) | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply/` |
 | Pool / queue | `source/service/adapters/workers/pool.go`, `adapters/jobqueue/postgresql/` |
 | Bootstrap | `bootstrap.go` (~1039–1060) |

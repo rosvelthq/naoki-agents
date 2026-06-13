@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
+	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
 )
 
 func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,86 @@
+package run
+
+import (
+	"strings"
+
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/ports/output"
+)
+
+const (
+	DefaultImage          = "docker.io/library/alpine:3.20"
+	DefaultWorkspace      = "repo"
+	DefaultIterFactor     = 10
+	DefaultMaxSetFailures = 10
+)
+
+// Config tunes the agent loop.
+type Config struct {
+	Image          string
+	WorkspaceName  string
+	MaxSetFailures int
+	MaxIterations  int
+}
+
+func (c Config) withDefaults() Config {
+	if strings.TrimSpace(c.Image) == "" {
+		c.Image = DefaultImage
+	}
+	if strings.TrimSpace(c.WorkspaceName) == "" {
+		c.WorkspaceName = DefaultWorkspace
+	}
+	if c.MaxSetFailures <= 0 {
+		c.MaxSetFailures = DefaultMaxSetFailures
+	}
+	if c.MaxIterations <= 0 {
+		c.MaxIterations = c.MaxSetFailures * DefaultIterFactor
+	}
+	return c
+}
+
+// UseCase runs a multi-turn agent loop to author and validate a NAOKIFILE.
+type UseCase struct {
+	envProvider output.EnvironmentsProvider
+	repos       output.VCSRepositoryRepository
+	vcs         output.VCSProviderRegistry
+	virtuals    output.NaokifileRepository
+	loop        agentloopsvc.AgentLoop
+	llm         output.LLMClient
+	parser      output.NaokifileParser
+	webSearch   output.WebSearchProvider
+	webFetch    output.WebFetchProvider
+	commit      *commit.UseCase
+	cfg         Config
+}
+
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+func NewUseCase(
+	envProvider output.EnvironmentsProvider,
+	repos output.VCSRepositoryRepository,
+	vcs output.VCSProviderRegistry,
+	virtuals output.NaokifileRepository,
+	loop agentloopsvc.AgentLoop,
+	llm output.LLMClient,
+	parser output.NaokifileParser,
+	webSearch output.WebSearchProvider,
+	webFetch output.WebFetchProvider,
+	commit *commit.UseCase,
+	cfg Config,
+) *UseCase {
+	return &UseCase{
+		envProvider: envProvider,
+		repos:       repos,
+		vcs:         vcs,
+		virtuals:    virtuals,
+		loop:        loop,
+		llm:         llm,
+		parser:      parser,
+		webSearch:   webSearch,
+		webFetch:    webFetch,
+		commit:      commit,
+		cfg:         cfg.withDefaults(),
+	}
+}

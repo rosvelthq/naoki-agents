@@ -67,7 +67,6 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 			uc.VCSPullRequestWebhook,
 			uc.VCSPullRequestReviewWebhook,
 			uc.VCSPullRequestReviewCommentWebhook,
-			uc.VCSIssueCommentWebhook,
 			uc.VCSPushWebhook,
 		)
 	}
@@ -88,11 +87,6 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		}
 	}
 
-	var jobsHandler *platform.JobsHandler
-	if uc.ListJobsByTicket != nil {
-		jobsHandler = platform.NewJobsHandler(uc.ListJobsByTicket)
-	}
-
 	var repositoriesHandler *platform.RepositoriesHandler
 	if d.Repos.Template != nil {
 		repositoriesHandler = platform.NewRepositoriesHandler(
@@ -101,5 +95,5 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		)
 	}
 
-	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, jobsHandler, orgsHandler, prjMembersHandler, rolesHandler, repositoriesHandler, catalogHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 }

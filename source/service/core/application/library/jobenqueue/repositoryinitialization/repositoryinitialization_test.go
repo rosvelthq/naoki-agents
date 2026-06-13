@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
-	repoinitpayload "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/library/payload"
+	repoinitpayload "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/library/payload"
 )
 
 func TestJobRequest_DecodeContract(t *testing.T) {

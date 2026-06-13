@@ -47,11 +47,8 @@ type VCSProvider interface {
 
 	// Issues
 	//
-	// CreateIssueComment always posts as the installation identity (the bot).
 	// There is no "post as user" path — sync flows do not need it.
 	GetIssue(ctx context.Context, owner, repo string, number int) (*vcs.Issue, error)
-	ListIssueComments(ctx context.Context, owner, repo string, number int) ([]vcs.IssueComment, error)
-	CreateIssueComment(ctx context.Context, owner, repo string, number int, body string) (*vcs.IssueComment, error)
 
 	// Repository creation
 	//

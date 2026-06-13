@@ -1,5 +1,7 @@
 # Modules
 
+> **Status — in transition.** Module table, edge rules, and anti-patterns below remain authoritative. **Use case path depth** (`resources/` / `capabilities/` / `{subject}/`) and service placement → [rules/usecases/](../rules/usecases/) (RUC-01) and [rules/services/](../rules/services/) (RSC-01). Steps that say `usecases/<module>/<verb>/` or `services/<name>/` describe **legacy layout** on `main`.
+
 The service is partitioned into 7 modules. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination. The partition is enforced at the directory level — use cases live under their module's directory; services sit alongside.
 
 ## Why modules
@@ -52,20 +54,22 @@ core/application/
 │   ├── identity/        capabilities/authentication/{signin,signup}, otp/{send,verify}
 │   │                    + services/authprovision (first-login provisioning)
 │   ├── organizations/   resources/organizations/*, resources/members/*, resources/invites/*, resources/roles/list; capabilities/invites/accept
-│   ├── projects/        create, get, list, delete, directives/*, envs/*, secrets/*, projecterrs
-│   ├── tickets/         create, get, list, update, delete, trackers/*, labels/*, relations/*,
-│   │                    threads/*, messages/*, evaluation/*, execution/*, decomposition/*, codereview/*
+│   ├── projects/        resources/projects/*, resources/members/*, resources/envs/*,
+│   │                    resources/secrets/*; capabilities/backlog/*; directives/* (legacy);
+│   │                    projecterrs
+│   ├── tickets/         resources/*; capabilities/ticketsevaluation/*, ticketsexecution/*,
+│   │                    decomposition/*, codereview/*
 │   ├── vcs/             installations/*, oauth/*, repositories/*, webhooks/*
 │   ├── workspace/       build_image, smoke_image, persist_virtual_draft, evaluate_repo,
 │   │                    propose_naokifile, bootstrap, library, posix_shell_steps
-│   └── orchestrator/    enqueue, listbyticket; capabilities/email/send (SEND_EMAIL worker)
+│   └── (orchestrator use cases retired — eval enqueue in services/ticketmove; sendemail under outbound/)
 └── services/
     ├── projects/        RuntimeResolver + declared-requirements aggregation
-    ├── tickets/         Ticket lifecycle state machine (transition)
+    ├── ticketmove/      Ticket moves, cascades, evaluation enqueue, outbound check
     ├── workspace/       NAOKIFILE blob resolver
     ├── jobdispatch/     JobDispatchService (enqueue via library/jobenqueue)
-    ├── auth/            Auth provider orchestration
-    ├── logging/         Logger group builders
+    ├── authprovision/   First-login account + org provisioning
+    └── logging/         Logger group builders
 ```
 
 Full tree with every leaf package is in [../reference/use-cases.md](../reference/use-cases.md).
@@ -88,7 +92,7 @@ Decision checklist:
 
 The 5 service extractions from the modularization were driven by this checklist:
 
-- **`services/tickets`** — the transition state machine is called by ticket update AND by the evaluation pipeline (same module, but reusable domain logic)
+- **`services/ticketmove`** — ticket moves, cascades, and evaluation enqueue are shared by HTTP transition and repo-link paths
 - **`services/workspace`** — the blob resolver is called by `evaluate_repo` AND by the worker handler directly (cross-module)
 - **`services/jobdispatch`** — enqueue is called by link/push/transition paths and ticket pipelines via `library/jobenqueue/<kind>/JobRequest`
 - **`services/projects`** — runtime env resolution is called by evaluation AND execution (cross-module)

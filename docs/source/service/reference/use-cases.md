@@ -1,6 +1,6 @@
 # Use-case reference
 
-Every package under `core/application/usecases/` listed by domain. Each use case is a struct with a `NewUseCase(...)` constructor and a single `Execute(ctx, cmd) (Response, error)` method, in its own package with `{prefix}_command.go`, `{prefix}_response.go`, `{prefix}_usecase.go`, `{prefix}_execute.go`, `{prefix}_test.go` (see `use-case-scaffold.mdc`).
+Every package under `core/application/usecases/` listed by domain. Each use case is a struct with a `NewUseCase(...)` constructor and a single `Execute(ctx, cmd) (Response, error)` method, in its own package with `{prefix}_command.go`, `{prefix}_response.go`, `{prefix}_usecase.go`, `{prefix}_execute.go`, `{prefix}_test.go` (see [RUC-02](../rules/usecases/ruc-02-package-scaffold.md) and [RUC-03](../rules/usecases/ruc-03-code-shape.md)).
 
 For layering rules, read [architecture/README.md](../architecture/README.md). This page is the package index.
 
@@ -38,69 +38,137 @@ Layout: `organizations/resources/` + `organizations/capabilities/invites/accept`
 
 ## projects/
 
+Layout: `projects/resources/` (CRUD + sub-entities) + `projects/capabilities/` (backlog).
+
+### projects/resources/projects/
+
 | Package | Purpose |
 |---|---|
-| `projects/create` | Create a project under an org. |
-| `projects/list` | List projects visible to the account. |
-| `projects/get` | Fetch one project. |
-| `projects/delete` | Delete a project (cascades through repository). |
-| `projects/directives/{add,list,remove}` | Per-project directives (`COMMAND`, `CONVENTION`, `RULE`, `WORKFLOW`, `GUIDE`). |
-| `projects/envs/{delete,list,upsert,envstest}` | Per-project environment variables backing WORKFLOWS.RUNTIME. |
-| `projects/secrets/{delete,list,secretstest,upsert}` | Per-project secret references resolved via the vault. |
+| `projects/resources/projects/create` | Create a project under an org. |
+| `projects/resources/projects/list` | List projects visible to the account. |
+| `projects/resources/projects/get` | Fetch one project. |
+| `projects/resources/projects/delete` | Delete a project (cascades through repository). |
+
+### projects/resources/{members,envs,secrets,roles}/
+
+| Package | Purpose |
+|---|---|
+| `projects/resources/members/{add,list,update,remove}` | Project membership. |
+| `projects/resources/envs/{delete,list,upsert}` | Per-project environment variables backing WORKFLOWS.RUNTIME. |
+| `projects/resources/secrets/{delete,list,upsert}` | Per-project secret references resolved via the vault. |
+| `projects/resources/roles/list` | Project role catalog. |
+
+### projects/capabilities/backlog/
+
+| Package | Purpose |
+|---|---|
+| `projects/capabilities/backlog/generate` | LLM draft backlog from name + description. |
+| `projects/capabilities/backlog/create` | Materialize project + tickets from generated backlog. |
+
+### Other
+
+| Package | Purpose |
+|---|---|
 | `projects/projecterrs` | Shared sentinel errors for the projects module. |
 
 ## tickets/
 
-| Package | Purpose |
-|---|---|
-| `tickets/create` | Create a ticket inside a tracker. |
-| `tickets/get` / `tickets/list` | Read. |
-| `tickets/update` | Patch ticket fields. |
-| `tickets/delete` | Delete a ticket. |
-| `tickets/labels/{add,remove,list}` | Label operations. |
-| `tickets/relations/{add,remove,list}` | Parent / blocker / dependent edges. |
-| `tickets/threads/{create,list}` | Conversation threads attached to a ticket. |
-| `tickets/messages/{create,list}` | Messages within a thread. |
+Layout: `tickets/resources/` (CRUD + sub-entities) + `tickets/capabilities/` (job pipelines).
 
-### tickets/trackers/
+### tickets/resources/tickets/
 
 | Package | Purpose |
 |---|---|
-| `tickets/trackers/{list,get,delete}` | Tracker aggregate read/delete. |
+| `tickets/resources/tickets/create` | Create a ticket inside a tracker. |
+| `tickets/resources/tickets/get` | Fetch one ticket. |
+| `tickets/resources/tickets/list` | List tickets in a tracker. |
+| `tickets/resources/tickets/update` | Patch ticket fields. |
+| `tickets/resources/tickets/delete` | Delete a ticket. |
 
-### tickets/evaluation/
-
-The three-step pipeline orchestrated by the `evaluation` worker.
-
-| Package | Purpose |
-|---|---|
-| `tickets/evaluation/process` | Build prompt, call `LLMClient`, return verdict / complexity / confidence. |
-| `tickets/evaluation/apply` | Persist evaluation row + transition the ticket inside one `WithTx` block. Compensation would duplicate state, so apply errors are terminal. |
-| `tickets/evaluation/publish` | Comment back on the ticket with the verdict. Idempotent: failure leaves the ticket in `Succeeded` with a publish note. |
-
-### tickets/execution/
+### tickets/resources/labels/
 
 | Package | Purpose |
 |---|---|
-| `tickets/execution/process` | Build the runtime environment, bootstrap a container, run POSIX shell steps. |
-| `tickets/execution/apply` | Persist execution result + transition the ticket. |
-| `tickets/execution/publish` | Comment back on the ticket with the result. |
-| `library/tools` | Agent-loop tool catalog and dispatcher (execution, evaluation, …). |
+| `tickets/resources/labels/add` | Add a label. |
+| `tickets/resources/labels/list` | List labels on a ticket. |
+| `tickets/resources/labels/remove` | Remove a label. |
 
-### tickets/codereview/
-
-| Package | Purpose |
-|---|---|
-| `tickets/codereview/process` | Run code review steps against a PR. |
-| `tickets/codereview/apply` | Persist review result + transition the ticket. |
-| `tickets/codereview/publish` | Post review comments back to the PR. |
-
-### tickets/decomposition/
+### tickets/resources/relations/
 
 | Package | Purpose |
 |---|---|
-| `tickets/decomposition/process` | Run decomposition steps to break a ticket into subtasks. |
-| `tickets/decomposition/apply` | Persist decomposition result. |
+| `tickets/resources/relations/add` | Add parent / blocker / dependent edge. |
+| `tickets/resources/relations/list` | List relations on a ticket. |
+| `tickets/resources/relations/remove` | Remove a relation. |
+
+### tickets/resources/threads/
+
+| Package | Purpose |
+|---|---|
+| `tickets/resources/threads/create` | Create a conversation thread on a ticket. |
+| `tickets/resources/threads/list` | List threads on a ticket. |
+
+### tickets/resources/messages/
+
+| Package | Purpose |
+|---|---|
+| `tickets/resources/messages/create` | Post a message in a thread. |
+| `tickets/resources/messages/list` | List messages in a thread. |
+
+### tickets/resources/trackers/
+
+| Package | Purpose |
+|---|---|
+| `tickets/resources/trackers/list` | List trackers in a project. |
+| `tickets/resources/trackers/get` | Fetch one tracker. |
+| `tickets/resources/trackers/delete` | Delete a tracker. |
+
+### tickets/resources/events/
+
+| Package | Purpose |
+|---|---|
+| `tickets/resources/events/list` | List ticket audit events (`tkt_events`). Golden ref for ticket **resources** RUC-01 + RUC-02. |
+
+### tickets/capabilities/ticketsevaluation/
+
+Three-step pipeline orchestrated by the `evaluation` worker (`TICKETS_EVALUATION`).
+
+| Package | Purpose |
+|---|---|
+| `tickets/capabilities/ticketsevaluation/process` | Build prompt, call `LLMClient`, return verdict / complexity / confidence. |
+| `tickets/capabilities/ticketsevaluation/apply` | Persist evaluation row + transition the ticket inside one `WithTx` block. Compensation would duplicate state, so apply errors are terminal. |
+| `tickets/capabilities/ticketsevaluation/publish` | Comment back on the ticket with the verdict. Idempotent: failure leaves the ticket in `Succeeded` with a publish note. |
+
+### tickets/capabilities/ticketsexecution/
+
+Three-step pipeline orchestrated by the `execution` worker (`TICKETS_EXECUTION`).
+
+| Package | Purpose |
+|---|---|
+| `tickets/capabilities/ticketsexecution/process` | Build the runtime environment, bootstrap a container, run POSIX shell steps. |
+| `tickets/capabilities/ticketsexecution/apply` | Persist execution result + transition the ticket. |
+| `tickets/capabilities/ticketsexecution/publish` | Comment back on the ticket with the result; open PRs. |
+
+Agent-loop tool catalog: `core/application/library/tools` (not under this module tree).
+
+### tickets/capabilities/decomposition/
+
+Two-step pipeline orchestrated by the `decomposition` worker (`DECOMPOSITION`).
+
+| Package | Purpose |
+|---|---|
+| `tickets/capabilities/decomposition/process` | Run decomposition steps to break a ticket into subtasks. |
+| `tickets/capabilities/decomposition/apply` | Persist decomposition result and create child tickets. |
+
+### tickets/capabilities/codereview/
+
+Three-step pipeline orchestrated by the `codereview` worker (`CODE_REVIEW`).
+
+| Package | Purpose |
+|---|---|
+| `tickets/capabilities/codereview/process` | Run code review steps against a PR. |
+| `tickets/capabilities/codereview/apply` | Persist review result + transition the ticket. |
+| `tickets/capabilities/codereview/publish` | Post review comments back to the PR. |
 
 ## vcs/
 
@@ -139,29 +207,26 @@ The three-step pipeline orchestrated by the `evaluation` worker.
 | `workspace/posix_shell_steps` | Run NAOKIFILE-style RUN strings inside a bootstrapped container. |
 | `workspace/library` | Shared constants and pure helpers for workspace use cases. |
 
-## orchestrator/
+## outbound/
 
 | Package | Purpose |
 |---|---|
-| `orchestrator/enqueue` | Workable-rule gate + `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest`); used on transition into TODO. |
-| `orchestrator/listbyticket` | Read-model for `GET /v1/jobs?ticket_id=…`. |
-| `orchestrator/capabilities/email/send` | `SEND_EMAIL` worker: SMTP delivery from job payload. |
+| `outbound/check` | OUTBOUND_CHECK worker: notifier dispatch. |
+| `outbound/sendemail` | `SEND_EMAIL` worker: SMTP delivery from job payload. |
 
 ## Services
-
-These live under `core/application/services/`. They coordinate across modules or contain reusable domain logic called by multiple consumers.
 
 | Service | Purpose |
 |---|---|
 | `services/authprovision` | First-login Naoki account + Personal org provisioning after Supabase session (`FinalizeSession`). Used by signin, signup, verify OTP. |
 | `services/projects` | Runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation (diff NAOKIFILE declarations against configured envs/secrets). |
-| `services/tickets` | Ticket lifecycle state machine — transitions between BACKLOG/TODO/DOING/REVIEWING/DONE. Called by every ticket mutation. |
+| `services/ticketmove` | Org-scoped ticket moves (status, substatus, agentic, cascades, evaluation enqueue, outbound check, broadcast). `EvalEnqueuer` gates workable evaluation jobs. |
 | `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence). |
 | `services/jobdispatch` | `JobDispatchService.Enqueue` — persists `library/jobenqueue/<kind>/JobRequest` rows via `output.JobQueue`. |
 
 ## Conventions
 
-- **Domain naming, not channel naming.** Evaluation lives under `tickets/evaluation/`, not `orchestrator/evaluation/`. The fact that it runs as a queued job is an adapter detail.
+- **Domain naming, not channel naming.** Evaluation lives under `tickets/capabilities/ticketsevaluation/`, not `orchestrator/enqueue/`. The fact that it runs as a queued job is an adapter detail.
 - **Empty `Response{}` for void verbs.** Even delete and cleanup return `(*Response, error)` so the call shape is uniform across the codebase.
 - **Local interfaces for orchestration.** Use cases that compose other use cases declare narrow interfaces *inside* their package and accept fakes in tests, instead of importing the concrete `*UseCase` type.
 - **Sentinel errors at the use case.** When callers need to branch on outcome (e.g. `ErrNotFound`, `ErrInvalidDraft`), the sentinel is exported by the use case package itself and wrapped on return.

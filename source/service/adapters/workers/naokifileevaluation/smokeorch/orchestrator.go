@@ -1,4 +1,4 @@
-// Package smokeorch is the [finalize_repo_eval.SmokeRunner]
+// Package smokeorch is the [finalize.SmokeRunner]
 // adapter that wires the project-level smoke phase into the
 // build pipeline.
 //
@@ -26,13 +26,13 @@ import (
 	domainlog "naokiagents/service/core/domain/log"
 
 	resolveenv "naokiagents/service/core/application/services/projects"
-	"naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
-	"naokiagents/service/core/application/usecases/workspace/smoke_image"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
 )
 
-// Orchestrator implements [finalize_repo_eval.SmokeRunner].
+// Orchestrator implements [finalize.SmokeRunner].
 type Orchestrator struct {
 	repos      output.VCSRepositoryRepository
 	links      output.VCSRepositoryLinkRepository
@@ -40,7 +40,7 @@ type Orchestrator struct {
 	envs       output.ProjectEnvRepository
 	resolveEnv resolveenv.Service
 	builds     output.RepoImageBuildRepository
-	smoke      *smoke_repo_image.UseCase
+	smoke      *smoke.UseCase
 	logger     output.Logger
 	now        func() time.Time
 }
@@ -53,7 +53,7 @@ func New(
 	envs output.ProjectEnvRepository,
 	resolveEnv resolveenv.Service,
 	builds output.RepoImageBuildRepository,
-	smoke *smoke_repo_image.UseCase,
+	smoke *smoke.UseCase,
 	logger output.Logger,
 	now func() time.Time,
 ) *Orchestrator {
@@ -70,10 +70,10 @@ func New(
 	}
 }
 
-var _ finalize_repo_eval.SmokeRunner = (*Orchestrator)(nil)
+var _ finalize.SmokeRunner = (*Orchestrator)(nil)
 
 // SmokeAfterBuild runs project-level smoke for a succeeded build.
-func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize_repo_eval.SmokeInput) (*finalize_repo_eval.SmokeFailure, error) {
+func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInput) (*finalize.SmokeFailure, error) {
 	build, err := o.builds.GetByFingerprint(ctx, in.RepositoryID, in.Fingerprint)
 	if err != nil {
 		return nil, fmt.Errorf("smokeorch: lookup build: %w", err)
@@ -126,7 +126,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize_repo_eva
 				"unbound_envs", resolved.UnboundEnvVars,
 				"unresolved_secrets", resolved.UnresolvedRefs,
 			)))
-		return nil, fmt.Errorf("%w: %s", finalize_repo_eval.ErrAwaitingConfiguration, msg)
+		return nil, fmt.Errorf("%w: %s", finalize.ErrAwaitingConfiguration, msg)
 	}
 
 	repo, err := o.repos.GetByID(ctx, in.RepositoryID)
@@ -162,7 +162,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize_repo_eva
 	}
 	defer gz.Close()
 
-	res, err := o.smoke.Execute(ctx, smoke_repo_image.Command{
+	res, err := o.smoke.Execute(ctx, smoke.Command{
 		BuildID:         build.ID,
 		RepositoryID:    in.RepositoryID,
 		Fingerprint:     in.Fingerprint,
@@ -177,8 +177,8 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize_repo_eva
 		// Tool-class failures are wrapped with ErrSmokeFailed; the
 		// worker translates *SmokeFailure into FeedbackSmokeFailed.
 		// Anything else is infra-class — bubble it up.
-		if errors.Is(err, smoke_repo_image.ErrSmokeFailed) {
-			return &finalize_repo_eval.SmokeFailure{
+		if errors.Is(err, smoke.ErrSmokeFailed) {
+			return &finalize.SmokeFailure{
 				Workflow: res.FailedIn,
 				LogTail:  res.LogTail,
 			}, nil

@@ -6,8 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
-	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
+	create "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	list "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 )
 
 // LinkRepository persists a repo→project binding after the live OAuth check
@@ -45,7 +45,7 @@ func (h *Handler) LinkRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.linkRepository.Execute(r.Context(), linkrepository.Command{
+	resp, err := h.linkRepository.Execute(r.Context(), create.Command{
 		UserID:                 acct.ID,
 		OrganizationID:         orgID,
 		ProjectID:              projectID,
@@ -84,11 +84,11 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "project id is required")
 		return
 	}
-	resp, err := h.listRepositoryLinks.Execute(r.Context(), listrepositorylinks.Command{
+	resp, err := h.listRepositoryLinks.Execute(r.Context(), list.Command{
 		OrganizationID: orgID, ProjectID: projectID,
 	})
 	if err != nil {
-		if errors.Is(err, listrepositorylinks.ErrProjectNotFound) {
+		if errors.Is(err, list.ErrProjectNotFound) {
 			httputil.WriteError(w, http.StatusNotFound, err.Error())
 			return
 		}
@@ -119,17 +119,17 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 // are still safe because the caller already proved tenant membership.
 func writeLinkError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, linkrepository.ErrProjectNotFound):
+	case errors.Is(err, create.ErrProjectNotFound):
 		httputil.WriteError(w, http.StatusNotFound, "project not found in this organization")
-	case errors.Is(err, linkrepository.ErrInstallationUnknown):
+	case errors.Is(err, create.ErrInstallationUnknown):
 		httputil.WriteError(w, http.StatusNotFound, "installation is not registered in Naoki")
-	case errors.Is(err, linkrepository.ErrNoIdentity):
+	case errors.Is(err, create.ErrNoIdentity):
 		httputil.WriteError(w, http.StatusForbidden, "connect GitHub first")
-	case errors.Is(err, linkrepository.ErrRepoNotLinkable):
+	case errors.Is(err, create.ErrRepoNotLinkable):
 		httputil.WriteError(w, http.StatusForbidden, "you cannot link this repository under this installation")
-	case errors.Is(err, linkrepository.ErrPermissionTooLow):
+	case errors.Is(err, create.ErrPermissionTooLow):
 		httputil.WriteError(w, http.StatusForbidden, "you do not have the required permission on this repository")
-	case errors.Is(err, linkrepository.ErrAlreadyLinked):
+	case errors.Is(err, create.ErrAlreadyLinked):
 		httputil.WriteError(w, http.StatusConflict, "repository is already linked to this project")
 	default:
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())

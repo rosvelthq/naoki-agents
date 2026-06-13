@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
+	complete "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
 )
 
 // CompleteGitHubInstall is the post-install callback. GitHub redirects the
@@ -25,7 +25,7 @@ func (h *Handler) CompleteGitHubInstall(w http.ResponseWriter, r *http.Request) 
 	state := r.URL.Query().Get("state")
 	externalID := r.URL.Query().Get("installation_id")
 
-	resp, err := h.completeGitHubInstall.Execute(r.Context(), completeinstall.Command{
+	resp, err := h.completeGitHubInstall.Execute(r.Context(), complete.Command{
 		State:               state,
 		ExternalID:          externalID,
 		AuthenticatedUserID: acct.ID,

@@ -57,10 +57,10 @@ Optional [`IsHandleable`](../../../../source/service/adapters/workers/handler.go
 
 | `job.Kind` | Package | Orchestrates | Flow doc |
 |------------|---------|--------------|----------|
-| `TICKETS_EVALUATION` | `evaluation/` | `tickets/evaluation/{process,apply,publish}` | [run-ticket-evaluation](../flows/jobs/run-ticket-evaluation.md) |
-| `DECOMPOSITION` | `decomposition/` | `tickets/decomposition/{process,apply}` | [run-ticket-decomposition](../flows/jobs/run-ticket-decomposition.md) |
-| `TICKETS_EXECUTION` | `execution/` | `tickets/execution/{process,apply,publish}` | [run-ticket-execution](../flows/jobs/run-ticket-execution.md) |
-| `CODE_REVIEW` | `codereview/` | `tickets/codereview/{process,apply,publish}` | [run-code-review](../flows/jobs/run-code-review.md) |
+| `TICKETS_EVALUATION` | `evaluation/` | `tickets/capabilities/ticketsevaluation/{process,apply}` | [run-ticket-evaluation](../flows/jobs/run-ticket-evaluation.md) |
+| `DECOMPOSITION` | `decomposition/` | `tickets/capabilities/decomposition/{process,apply}` | [run-ticket-decomposition](../flows/jobs/run-ticket-decomposition.md) |
+| `TICKETS_EXECUTION` | `execution/` | `tickets/capabilities/ticketsexecution/{process,apply,publish}` | [run-ticket-execution](../flows/jobs/run-ticket-execution.md) |
+| `CODE_REVIEW` | `codereview/` | `tickets/capabilities/codereview/{process,apply,publish}` | [run-code-review](../flows/jobs/run-code-review.md) |
 | `NAOKIFILE_EVALUATION` | `naokifileevaluation/` | `workspace/*`, image build, optional agent loop | [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md) |
 | `REPOSITORY_INITIALIZATION` | `repositoryinitialization/` | template scaffold + push | [create-repository-from-template](../flows/vcs/repositories/create-repository-from-template.md) |
 | `SEND_EMAIL` | `emailsender/` | SMTP send for org invites | [send-invite-email](../flows/jobs/send-invite-email.md) |
@@ -69,7 +69,7 @@ Kinds without a registered handler are never claimed. Wiring is skipped when pre
 
 ## Evaluation handler notes
 
-`evaluation/handler.go`: **process** errors may retry (crash-class); **apply** errors are terminal; **publish** failures often complete as `SUCCEEDED` with a publish note (idempotent retry on a later run).
+`evaluation/handler.go`: **process** errors may retry (crash-class); **apply** errors are terminal (no queue retry).
 
 ## NAOKIFILE evaluation
 

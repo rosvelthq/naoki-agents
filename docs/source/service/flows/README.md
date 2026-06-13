@@ -44,14 +44,13 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **projects** | Project lifecycle, members, directives, env vars and secrets, declared runtime requirements. |
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
 | **tickets** | Trackers, tickets, status transitions, labels, relations, discussion threads. |
-| **orchestrator** | List jobs for a ticket (observability). |
 | **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, push queue, container reaper. |
 
 **Code anchors:** routes are registered in `source/service/adapters/httpapi/platform/routes.go`; OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
 
 ---
 
-## HTTP routes — 71
+## HTTP routes — 70
 
 ### runtime — health (1)
 
@@ -183,12 +182,6 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), label
 | 68 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
 | 69 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
 | 70 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
-
-### orchestrator — job visibility (1)
-
-| # | Method | Path | Flow |
-|---|--------|------|------|
-| 71 | GET | `/v1/jobs` | [list-jobs-by-ticket](orchestrator/list-jobs-by-ticket.md) |
 
 ---
 

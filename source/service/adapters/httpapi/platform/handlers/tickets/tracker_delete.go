@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 )
 
 func (h *Handler) DeleteTracker(w http.ResponseWriter, r *http.Request) {

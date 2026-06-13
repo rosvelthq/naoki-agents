@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	start "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 )
 
 // StartGitHubInstall produces a signed `state` and returns the GitHub App
@@ -26,7 +26,7 @@ func (h *Handler) StartGitHubInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.startGitHubInstall.Execute(r.Context(), startinstall.Command{
+	resp, err := h.startGitHubInstall.Execute(r.Context(), start.Command{
 		UserID:                   acct.ID,
 		InitiatingOrganizationID: req.InitiatingOrganizationID,
 	})

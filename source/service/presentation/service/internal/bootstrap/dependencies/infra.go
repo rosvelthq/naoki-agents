@@ -6,7 +6,7 @@ import (
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -26,6 +26,6 @@ type InfraDeps struct {
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
 	BroadcastPublisher output.BroadcastPublisher
-	GitHubPushInbox    <-chan pushevent.Command
-	DispatchGitHubPush func(context.Context, pushevent.Command) error
+	GitHubPushInbox    <-chan push.Command
+	DispatchGitHubPush func(context.Context, push.Command) error
 }

@@ -23,7 +23,7 @@ Naoki only picks up a ticket when **both** are true:
 
 If either is false, the ticket is still a valid ticket — users can transition it, comment on it, label it — but no evaluation job is enqueued.
 
-This is checked in `core/application/usecases/orchestrator/enqueue/use_case.go`. If the ticket is not workable, the use case returns `Response{Enqueued: false}` and does **not** fail. The caller (typically the transition use case) treats that as normal.
+This is checked in `services/ticketmove.EvalEnqueuer`. If the ticket is not workable, it returns `Enqueued: false` and does **not** fail. The caller (`TicketMoveService`) treats that as normal.
 
 ## Ticket status machine
 

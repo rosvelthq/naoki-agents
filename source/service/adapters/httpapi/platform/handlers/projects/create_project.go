@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	createproject "naokiagents/service/core/application/usecases/projects/create"
+	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 )
 
 func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {

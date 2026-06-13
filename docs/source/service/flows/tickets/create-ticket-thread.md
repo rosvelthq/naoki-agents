@@ -52,4 +52,4 @@ Inserts thread row.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/thread_create.go` |
-| Use case | `core/application/usecases/tickets/threads/create/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/threads/create/create_thread_usecase.go` |

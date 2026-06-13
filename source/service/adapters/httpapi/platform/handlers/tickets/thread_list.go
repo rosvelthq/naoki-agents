@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
+	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
 )
 
 func (h *Handler) ListThreads(w http.ResponseWriter, r *http.Request) {

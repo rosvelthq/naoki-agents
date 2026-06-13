@@ -4,16 +4,16 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	createproject "naokiagents/service/core/application/usecases/projects/create"
-	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
-	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	getproject "naokiagents/service/core/application/usecases/projects/get"
-	listprojects "naokiagents/service/core/application/usecases/projects/list"
+	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
+	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
+	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
 )
 
 type Handler struct {
 	createProject     *createproject.UseCase
-	createFromBacklog *createfrombacklog.UseCase
+	createFromBacklog *createbacklog.UseCase
 	listProjects      *listprojects.UseCase
 	getProject        *getproject.UseCase
 	deleteProject     *deleteproject.UseCase
@@ -21,7 +21,7 @@ type Handler struct {
 
 func NewHandler(
 	createProject *createproject.UseCase,
-	createFromBacklog *createfrombacklog.UseCase,
+	createFromBacklog *createbacklog.UseCase,
 	listProjects *listprojects.UseCase,
 	getProject *getproject.UseCase,
 	deleteProject *deleteproject.UseCase,

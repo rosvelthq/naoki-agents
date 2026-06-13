@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
+	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
 )
 
 func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {

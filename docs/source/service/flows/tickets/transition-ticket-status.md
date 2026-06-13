@@ -37,18 +37,18 @@ Path: `core/application/services/ticketmove/` (`svc_move.go`, `svc_cascade.go`).
 5. `TxManager.Begin` when configured (production bootstrap passes `tx`).
 6. `moveWithCascade(txCtx, ticketID, cmd)` — `Ticket.ApplyMove` per step, `TicketRepository.Update`, blocking/unblocking/parent-done cascades (`svc_cascade.go`).
 7. Reload ticket after transition.
-8. **Enqueue branch:** if `enqueueEval != nil` and `t.Status == StatusTodo`, call `orchestrator/enqueue.Execute(txCtx, { TicketID })`; may apply a follow-up `ApplyMove` for `agentic = REEVALUATING` when re-enqueueing.
+8. **Enqueue branch:** if `evalEnqueuer != nil` and `t.Status == StatusTodo`, call `ticketmove.EvalEnqueuer.EnqueueIfWorkable(txCtx, ticketID)`; may apply a follow-up `ApplyMove` for `agentic = REEVALUATING` when re-enqueueing.
 9. **Outbound:** when job queue is wired, enqueue `OUTBOUND_CHECK` (idempotent per ticket) inside the same tx — worker lifecycle: [run-outbound-check.md](../jobs/run-outbound-check.md).
 10. `tx.Commit` on success; deferred rollback on failure.
 11. Post-commit: broadcast `TICKET_STATUS_CHANGED` per move in the cascade result.
 
 ### Enqueue (same transaction)
 
-`enqueue.UseCase` (not duplicated here — worker lifecycle: [run-ticket-evaluation.md](../jobs/run-ticket-evaluation.md)):
+`ticketmove.EvalEnqueuer.EnqueueIfWorkable` (not duplicated here — worker lifecycle: [run-ticket-evaluation.md](../jobs/run-ticket-evaluation.md)):
 
-- Skips silently (`Enqueued: false`) unless ticket is **TODO** and `assignedAgentId` is the Naoki fullstack agent ID.
+- Skips silently (`Enqueued: false`) unless ticket is **TODO** and assigned to the Naoki fullstack agent (`HasActiveAssignment`).
 - Requires at least one VCS repo link on the project (`VCSRepositoryLinkRepository.ListByProject`).
-- Builds `job.KindEvaluation` with idempotency key `ticket:{id}:tickets_evaluation` (`enqueue.idempotency` lowercases `KindEvaluation`), `LockKey` `project:{projectId}`.
+- Builds `job.KindEvaluation` (`TICKETS_EVALUATION`) with idempotency key `ticket:{id}:tickets_evaluation`, `LockKey` `project:{projectId}`.
 - `JobDispatchService.Enqueue` with `library/jobenqueue/ticketsevaluation.JobRequest` inserts the queue row.
 
 If enqueue fails, the whole transaction rolls back and status change is not committed.
@@ -60,7 +60,7 @@ If enqueue fails, the whole transaction rolls back and status change is not comm
 - `output.OrgSubStatusRepository` (optional substatus registry)
 - `output.TxManager` — begin/commit
 - `output.VCSRepositoryLinkRepository.ListByProject` (enqueue)
-- `JobDispatchService` via `orchestrator/enqueue` (evaluation) and `services/ticketmove` (`outboundcheck.JobRequest`)
+- `JobDispatchService` via `ticketmove.EvalEnqueuer` (evaluation) and `services/ticketmove` (`outboundcheck.JobRequest`)
 - `interfaces.BroadcastService` (post-commit)
 
 ## Effects
@@ -84,5 +84,5 @@ If enqueue fails, the whole transaction rolls back and status change is not comm
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/transition_ticket.go` |
 | Service | `core/application/services/ticketmove/` |
 | Domain apply | `core/domain/ticket/ticket.go` (`ApplyMove`), `core/domain/ticket/move.go` (`MoveCommand`) |
-| Enqueue | `core/application/usecases/orchestrator/enqueue/use_case.go` |
+| Enqueue | `core/application/services/ticketmove/enqueue_eval.go` |
 | Job doc | `../jobs/run-ticket-evaluation.md` |

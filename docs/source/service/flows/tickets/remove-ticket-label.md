@@ -53,4 +53,4 @@ Deletes label association.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/label_remove.go` |
-| Use case | `core/application/usecases/tickets/labels/remove/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/labels/remove/remove_label_usecase.go` |

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
-	evalpayload "naokiagents/service/core/application/usecases/tickets/evaluation/library/payload"
+	evalpayload "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library/payload"
 )
 
 func TestJobRequest_PayloadBytes(t *testing.T) {

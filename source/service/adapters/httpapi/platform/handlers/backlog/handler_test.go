@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	backloghandler "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
-	"naokiagents/service/core/application/usecases/backlog/generate"
+	"naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	domainbacklog "naokiagents/service/core/domain/backlog"
 	"naokiagents/service/core/ports/output"
 )

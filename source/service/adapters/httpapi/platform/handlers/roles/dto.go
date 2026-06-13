@@ -2,7 +2,7 @@ package roles
 
 import (
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
-	listprojectroles "naokiagents/service/core/application/usecases/projects/roles/list"
+	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 )

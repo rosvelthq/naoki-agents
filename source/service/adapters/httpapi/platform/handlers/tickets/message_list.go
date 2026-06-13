@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listmessages "naokiagents/service/core/application/usecases/tickets/messages/list"
+	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
 )
 
 func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {

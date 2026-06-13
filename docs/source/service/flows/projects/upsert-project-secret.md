@@ -33,7 +33,7 @@ Route: `PUT /v1/projects/{projectId}/secrets/{name}` → `projectRuntimeH.Upsert
 
 ## Use case (`secretsupsert.UseCase.Execute`)
 
-`usecases/projects/secrets/upsert/use_case.go`:
+`usecases/projects/resources/secrets/upsert/upsert_secret_execute.go`:
 
 1. `nameRE` — `^[A-Za-z_][A-Za-z0-9_]*$` — fail → `invalid secret name` → **400**
 2. `strings.TrimSpace(cmd.Reference)` empty → `reference is required` → **400**
@@ -68,5 +68,5 @@ Writes encrypted ciphertext and `key_id` to `wsp_secrets`; updates `reference` a
 | Route | `adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projectruntime/secrets.go` |
 | DTO | `handlers/projectruntime/dto.go` |
-| Use case | `usecases/projects/secrets/upsert/use_case.go` |
+| Use case | `usecases/projects/resources/secrets/upsert/upsert_secret_usecase.go` |
 | Vault | `adapters/repositories/projectsecretvault/postgresql/vault.go` |

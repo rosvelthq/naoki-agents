@@ -37,7 +37,7 @@ Steps in `create_project.go`:
 
 ## Use case (`createproject.UseCase.Execute`)
 
-File: `source/service/core/application/usecases/projects/create/use_case.go`.
+File: `source/service/core/application/usecases/projects/resources/projects/create/create_project_execute.go`.
 
 1. Build `project.Project{Name, OrganizationID}`.
 2. `h.projects.Create(ctx, p)` → `output.ProjectRepository` returns new `projectID`.
@@ -74,7 +74,7 @@ Either repository failure wraps and surfaces as handler 400.
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/projects/create_project.go` |
 | DTO | `source/service/adapters/httpapi/platform/handlers/projects/dto.go` |
-| Use case | `source/service/core/application/usecases/projects/create/use_case.go` |
+| Use case | `source/service/core/application/usecases/projects/resources/projects/create/create_project_usecase.go` |
 | Port | `source/service/core/ports/output/projectregistry.go` |
 | Repo | `source/service/adapters/repositories/projectrepository/postgresql/` |
 | Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` |

@@ -55,4 +55,4 @@ Inserts relation row. No job enqueue from this route.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/relation_add.go` |
-| Use case | `core/application/usecases/tickets/relations/add/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/relations/add/add_relation_usecase.go` |

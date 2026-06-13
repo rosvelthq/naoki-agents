@@ -27,7 +27,7 @@ Part of `projectRuntimeH` block in `routes.go`, registered when `projectRuntimeH
 
 ## Use case (`secretslist.UseCase.Execute`)
 
-`usecases/projects/secrets/list/use_case.go`:
+`usecases/projects/resources/secrets/list/list_secrets_execute.go`:
 
 1. `projects.GetByID` — nil → `ErrProjectNotFound`
 2. `vault.ListMetadata(ctx, p.ID)` → `output.ProjectSecretVault`
@@ -52,5 +52,5 @@ Read-only metadata query against vault storage.
 
 | Handler | `handlers/projectruntime/secrets.go` |
 | DTO | `handlers/projectruntime/dto.go` |
-| Use case | `usecases/projects/secrets/list/use_case.go` |
+| Use case | `usecases/projects/resources/secrets/list/list_secrets_usecase.go` |
 | Vault | `adapters/repositories/projectsecretvault/` (package under adapters) |

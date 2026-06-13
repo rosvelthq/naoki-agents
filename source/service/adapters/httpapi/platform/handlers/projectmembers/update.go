@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	updateprojectmember "naokiagents/service/core/application/usecases/projects/members/update"
+	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
 )
 
 func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {

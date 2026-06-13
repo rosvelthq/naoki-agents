@@ -144,9 +144,9 @@ curl -X POST http://localhost:8080/v1/tickets/<ticketId>/transition \
 Three watch windows (in separate terminals) make it obvious:
 
 ```bash
-# 1. The job row — should go QUEUED → RUNNING → SUCCEEDED in ~30s.
-watch -n1 'curl -s "http://localhost:8080/v1/jobs?ticket_id=<ticketId>" \
-  -H "Authorization: Bearer $TOKEN" -H "X-Organization-Id: <orgId>" | jq'
+# 1. The job row — should go QUEUED → RUNNING → FINISHED in ~30s.
+#    GET /v1/jobs was removed; query orc_jobs directly:
+watch -n1 'psql "$DATABASE_URL" -t -c "SELECT id, kind, status, attempt FROM orc_jobs WHERE payload::jsonb @> '\''{\"tickets\":[\"<ticketId>\"]}'\''::jsonb ORDER BY created_at DESC LIMIT 3"'
 
 # 2. The container lifecycle.
 watch -n1 'docker ps --filter label=naoki.job_id'
@@ -171,8 +171,8 @@ comment with:
 _Posted by naoki[bot] • job <jobID>_
 ```
 
-`GET /v1/jobs?ticket_id=...` also returns the final row with
-`status=SUCCEEDED`.
+Query `orc_jobs` (or inspect the SYSTEM thread comment below) for the
+final row with `status=FINISHED` and a succeeded log entry.
 
 ---
 

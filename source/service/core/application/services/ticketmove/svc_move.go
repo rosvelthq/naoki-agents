@@ -8,7 +8,6 @@ import (
 
 	"naokiagents/service/core/application/services/ticketmove/library"
 	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
-	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -74,8 +73,8 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 		return nil, fmt.Errorf("%w: get ticket after move: %w", output.ErrInfrastructure, err)
 	}
 
-	if s.enqueueEval != nil && t.Status == ticket.StatusToDo {
-		enqResp, err := s.enqueueEval.Execute(txCtx, enqueue.Command{TicketID: t.ID})
+	if s.evalEnqueuer != nil && t.Status == ticket.StatusToDo {
+		enqResp, err := s.evalEnqueuer.EnqueueIfWorkable(txCtx, t.ID)
 		if err != nil {
 			return nil, fmt.Errorf("%w: enqueue evaluation: %w", output.ErrInfrastructure, err)
 		}

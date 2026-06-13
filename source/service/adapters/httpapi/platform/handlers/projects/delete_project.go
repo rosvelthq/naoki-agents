@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
+	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 )
 
 func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {

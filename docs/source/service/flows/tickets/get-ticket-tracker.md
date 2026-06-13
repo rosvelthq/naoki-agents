@@ -54,4 +54,4 @@ Read-only.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/tracker_get.go`, `handler.go` (`projectIDByTracker`, `forbid`) |
-| Use case | `core/application/usecases/tickets/trackers/get/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/trackers/get/get_tracker_usecase.go` |

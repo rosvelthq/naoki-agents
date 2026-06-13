@@ -9,8 +9,8 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
-	generatebacklog "naokiagents/service/core/application/usecases/backlog/generate"
-	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
@@ -23,12 +23,12 @@ import (
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
-	naokifileevalprocess "naokiagents/service/core/application/usecases/workspace/naokifileevaluation/process"
+	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
-	repoinitprocess "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/process"
+	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
 	jobreadiness "naokiagents/service/core/application/services/jobreadiness"
@@ -37,29 +37,27 @@ import (
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
-	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
-	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
-	applycodereview "naokiagents/service/core/application/usecases/tickets/codereview/apply"
-	processcodereview "naokiagents/service/core/application/usecases/tickets/codereview/process"
-	publishcodereview "naokiagents/service/core/application/usecases/tickets/codereview/publish"
-	sendemail "naokiagents/service/core/application/usecases/orchestrator/capabilities/email/send"
-	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
-	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
-	applyevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/apply"
-	processevaluation "naokiagents/service/core/application/usecases/tickets/evaluation/process"
-	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
-	publishexecution "naokiagents/service/core/application/usecases/tickets/execution/publish"
-	updateticket "naokiagents/service/core/application/usecases/tickets/update"
-	wsbootstrap "naokiagents/service/core/application/usecases/workspace/bootstrap"
-	buildimage "naokiagents/service/core/application/usecases/workspace/build_image"
-	commitvolatile "naokiagents/service/core/application/usecases/workspace/commit_volatile_naokifile"
-	evaluaterepouc "naokiagents/service/core/application/usecases/workspace/evaluate_repo"
-	finalizerepoeval "naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
-	naokifileagentuc "naokiagents/service/core/application/usecases/workspace/naokifileagent"
-	persistvirtual "naokiagents/service/core/application/usecases/workspace/persist_virtual_draft"
-	wsshellsteps "naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
-	smokerepoimage "naokiagents/service/core/application/usecases/workspace/smoke_image"
+	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
+	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
+	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
+	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
+	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
+	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process"
+	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
+	processexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process"
+	publishexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish"
+	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
+	wsbootstrap "naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
+	buildimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
+	commitvolatile "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
+	evaluaterepouc "naokiagents/service/core/application/usecases/workspace/capabilities/repository/evaluate"
+	finalizerepoeval "naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
+	naokifileagentuc "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run"
+	persistvirtual "naokiagents/service/core/application/usecases/workspace/resources/drafts/persist"
+	wsshellsteps "naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
+	smokerepoimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
@@ -74,7 +72,6 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	// ── Worker pool ─────────────────────────────────────────────
 	jobQueue := output.JobQueue(s.jobQueueAll)
 	d.Infra.JobQueue = jobQueue
-	d.UseCases.ListJobsByTicket = listbyticket.NewUseCase(s.jobQueueAll)
 	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger)
 
 	if s.emailSender != nil {
@@ -91,10 +88,10 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	d.UseCases.GenerateBacklog = generatebacklog.NewUseCase(llmReg.Client(backlogProvider))
 
 	// ── Enqueue eval (needed by repoinitprocess and ticket move) ────────
-	var enqueueEvalUC *enqueue.UseCase
+	var evalEnqueuer *ticketmove.EvalEnqueuer
 	if cfg.Jobs.Enabled {
-		enqueueEvalUC = enqueue.NewUseCase(
-			r.Ticket, r.TicketAgent, r.TicketTracker, r.VCSRepoLink, d.Services.JobDispatch, enqueue.Config{},
+		evalEnqueuer = ticketmove.NewEvalEnqueuer(
+			r.Ticket, r.TicketAgent, r.TicketTracker, r.VCSRepoLink, d.Services.JobDispatch,
 		)
 	}
 
@@ -156,7 +153,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			commitUC,
 			naokifileagentuc.Config{MaxSetFailures: naokifileagentuc.DefaultMaxSetFailures},
 		)
-		evalProc := naokifileevalprocess.NewUseCase(
+		evalProc := naokifileeval.NewUseCase(
 			evaluateRepoUC, finalizeUC, naokiAgentUC, logger,
 		)
 		evalHandler := naokifileevalworker.New(evalProc)
@@ -169,7 +166,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 			r.VCSRepository, r.VCSRepoLink, s.txMgr,
 			d.Services.JobDispatch,
 			logger,
-			enqueueEvalUC, r.Ticket, r.TicketTracker,
+			evalEnqueuer, r.Ticket, r.TicketTracker,
 		)
 		pool.Register(repoinitworker.New(repoInitProc, d.Services.Broadcast), 1)
 		pool.Register(evalHandler, 5)
@@ -212,7 +209,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	// ── Ticket move service (workers + UpdateTicket) ──
 	var reaperW *evaluationworker.Reaper
 	d.Services.TicketMove = ticketmove.NewTicketMoveService(
-		r.TicketTracker, r.Ticket, s.txMgr, enqueueEvalUC,
+		r.TicketTracker, r.Ticket, s.txMgr, evalEnqueuer,
 		r.OrgSubStatus, d.Services.JobDispatch, d.Services.Broadcast,
 	)
 	d.Services.DependencyAnalyzer = dependencyanalyzer.New(dependencyanalyzer.Deps{
@@ -341,7 +338,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	}
 
 	// ── Create project from backlog ──────────────────────────────
-	d.UseCases.CreateProjectFromBacklog = createfrombacklog.NewUseCase(
+	d.UseCases.CreateProjectFromBacklog = createbacklog.NewUseCase(
 		d.UseCases.CreateProject,
 		d.UseCases.CreateTicket,
 		r.TicketTracker,
@@ -352,5 +349,4 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	// ── Final worker state ──────────────────────────────────────
 	d.Infra.WorkerPool = pool
 	d.Infra.Reaper = reaperW
-	d.UseCases.EnqueueEval = enqueueEvalUC
 }

@@ -1,6 +1,6 @@
 package projects
 
-import getproject "naokiagents/service/core/application/usecases/projects/get"
+import getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 
 type CreateProjectRequest struct {
 	Name string `json:"name"`

@@ -24,12 +24,12 @@
 // Encode: jobenqueue/<kind>/JobPayload and JobRequest.PayloadBytes.
 // Decode owner per kind (keep JSON fields in sync):
 //
-//   - TICKETS_EVALUATION → usecases/tickets/evaluation/library/payload
-//   - TICKETS_EXECUTION → usecases/tickets/execution/library/payload
-//   - DECOMPOSITION → usecases/tickets/decomposition/library/payload
-//   - CODE_REVIEW → usecases/tickets/codereview/library/payload
-//   - NAOKIFILE_EVALUATION → usecases/workspace/naokifileevaluation/library/payload
-//   - REPOSITORY_INITIALIZATION → usecases/vcs/repositoryinitialization/library/payload
+//   - TICKETS_EVALUATION → usecases/tickets/capabilities/ticketsevaluation/library/payload
+//   - TICKETS_EXECUTION → usecases/tickets/capabilities/ticketsexecution/library/payload
+//   - DECOMPOSITION → usecases/tickets/capabilities/decomposition/library/payload
+//   - CODE_REVIEW → usecases/tickets/capabilities/codereview/library/payload
+//   - NAOKIFILE_EVALUATION → usecases/workspace/capabilities/naokifile/evaluation/library/payload
+//   - REPOSITORY_INITIALIZATION → usecases/vcs/capabilities/repositoryinitialization/library/payload
 //   - SEND_EMAIL → domain/job (UnmarshalEmailPayload)
 //   - OUTBOUND_CHECK → domain/job (UnmarshalOutboundCheckPayload)
 //

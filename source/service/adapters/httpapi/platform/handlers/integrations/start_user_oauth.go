@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
+	start "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 )
 
 // StartGitHubUserOAuth signs a fresh state (tenant + account + expiry) and
@@ -42,7 +42,7 @@ func (h *Handler) StartGitHubUserOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.startUserOAuth.Execute(r.Context(), startuseroauth.Command{
+	resp, err := h.startUserOAuth.Execute(r.Context(), start.Command{
 		UserID: acct.ID, OrganizationID: orgID,
 	})
 	if err != nil {

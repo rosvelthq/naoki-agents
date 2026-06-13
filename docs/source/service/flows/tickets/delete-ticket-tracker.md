@@ -54,4 +54,4 @@ Deletes tracker row (and DB-level dependents per adapter implementation). No job
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/tracker_delete.go` |
-| Use case | `core/application/usecases/tickets/trackers/delete/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/trackers/delete/delete_tracker_usecase.go` |

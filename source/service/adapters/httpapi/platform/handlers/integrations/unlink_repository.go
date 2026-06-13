@@ -6,7 +6,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
+	uncreate "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
 )
 
 func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
@@ -26,14 +26,14 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := h.unlinkRepository.Execute(r.Context(), unlinkrepository.Command{
+	_, err := h.unlinkRepository.Execute(r.Context(), uncreate.Command{
 		OrganizationID: orgID,
 		ProjectID:      projectID,
 		LinkID:         linkID,
 	})
 	if err != nil {
 		switch {
-		case errors.Is(err, unlinkrepository.ErrProjectNotFound), errors.Is(err, unlinkrepository.ErrLinkNotFound):
+		case errors.Is(err, uncreate.ErrProjectNotFound), errors.Is(err, uncreate.ErrLinkNotFound):
 			httputil.WriteError(w, http.StatusNotFound, err.Error())
 		default:
 			httputil.WriteError(w, http.StatusBadRequest, err.Error())

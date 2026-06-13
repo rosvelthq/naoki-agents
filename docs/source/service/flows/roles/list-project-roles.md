@@ -33,7 +33,7 @@ Bootstrap: `listPrjRoles := listprojectroles.NewUseCase(prjRoles)` with `prjrole
 
 ## Use case — `projects/roles/list`
 
-`usecases/projects/roles/list/use_case.go`:
+`usecases/projects/resources/roles/list/list_roles_execute.go`:
 
 1. `prjRoles.ListRoles(ctx)` — all rows from `prj_roles`.
 2. For each role: `prjRoles.GetPermissions(ctx, role.ID)` — join `prj_permissions` / `prj_role_permissions`.
@@ -65,5 +65,5 @@ Read-only Postgres. No jobs.
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/roles/list_prj_roles.go` |
 | DTO mapping | `source/service/adapters/httpapi/platform/handlers/roles/dto.go` |
-| UC | `source/service/core/application/usecases/projects/roles/list/use_case.go` |
+| UC | `source/service/core/application/usecases/projects/resources/roles/list/list_roles_usecase.go` |
 | Handler wiring | `source/service/adapters/httpapi/platform/handlers/roles/handler.go`, `platform.go` — `NewRolesHandler` |

@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listtickets "naokiagents/service/core/application/usecases/tickets/list"
+	listtickets "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
 )
 
 func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {

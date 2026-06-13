@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -14,8 +13,7 @@ import (
 // validation, cascades, enqueue, broadcast.
 //
 // Use cases depend on this application service directly (not ports/input).
-// That avoids an import cycle (ticketmove → enqueue → evalpayload) while
-// keeping org-scoped side effects in one place. Status transition rules live
+// That avoids an import cycle while keeping org-scoped side effects in one place. Status transition rules live
 // on ticket.Ticket.ApplyMove; cascade propagation is implemented in this package.
 type TicketMoveService interface {
 	Move(ctx context.Context, orgID, ticketID string, m ticket.MoveCommand) (*MoveResult, error)
@@ -26,7 +24,7 @@ type ticketMoveService struct {
 	tickets        output.TicketRepository
 	subStatuses    output.OrgSubStatusRepository
 	tx             output.TxManager
-	enqueueEval    *enqueue.UseCase
+	evalEnqueuer   *EvalEnqueuer
 	dispatch       interfaces.JobDispatchService
 	broadcast      interfaces.BroadcastService
 	outboundEnable  bool
@@ -42,13 +40,13 @@ var (
 	ErrInvalidMove = errors.New("invalid ticket move")
 )
 
-// NewTicketMoveService wires the service. tx and enqueueEval may be nil in tests.
+// NewTicketMoveService wires the service. tx and evalEnqueuer may be nil in tests.
 // When dispatch is non-nil, every successful move enqueues OUTBOUND_CHECK for the ticket.
 func NewTicketMoveService(
 	trackers output.TicketTrackerRepository,
 	tickets output.TicketRepository,
 	tx output.TxManager,
-	enqueueEval *enqueue.UseCase,
+	evalEnqueuer *EvalEnqueuer,
 	subStatuses output.OrgSubStatusRepository,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
@@ -58,7 +56,7 @@ func NewTicketMoveService(
 		tickets:        tickets,
 		subStatuses:    subStatuses,
 		tx:             tx,
-		enqueueEval:    enqueueEval,
+		evalEnqueuer:   evalEnqueuer,
 		dispatch:       dispatch,
 		broadcast:      broadcast,
 		outboundEnable: dispatch != nil,

@@ -9,7 +9,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, jobsH *JobsHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, repositoriesH *RepositoriesHandler, catalogH *CatalogHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	if backlogH != nil {
@@ -239,11 +239,6 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
 
-	// Jobs (read).
-	if jobsH != nil {
-		orgProtected.HandleFunc("GET /v1/jobs", jobsH.ListByTicket)
-	}
-
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
 	protected.Handle("/v1/projects", orgMw(orgProtected))
 	protected.Handle("/v1/organizations/", orgMw(orgProtected))
@@ -259,11 +254,6 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
-	if jobsH != nil {
-		protected.Handle("GET /v1/jobs", orgMw(orgProtected))
-		protected.Handle("/v1/jobs/", orgMw(orgProtected))
-	}
-
 	// Org-scoped integration routes. The auth-only install/oauth callback
 	// routes above use more specific method+path patterns, which Go 1.22's
 	// ServeMux precedes over this prefix handler — that keeps the install

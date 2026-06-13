@@ -8,9 +8,9 @@ import (
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobresult"
-	applydecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/apply"
-	decomppayload "naokiagents/service/core/application/usecases/tickets/decomposition/library/payload"
-	processdecomposition "naokiagents/service/core/application/usecases/tickets/decomposition/process"
+	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
+	decomppayload "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/library/payload"
+	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
 	"naokiagents/service/core/domain/job"
 )
 

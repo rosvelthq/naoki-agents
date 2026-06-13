@@ -14,10 +14,11 @@ import (
 	"naokiagents/service/core/application/library/jobresult"
 	"naokiagents/service/core/application/library/tracing"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
-	applyexecution "naokiagents/service/core/application/usecases/tickets/execution/apply"
-	executionpayload "naokiagents/service/core/application/usecases/tickets/execution/library/payload"
-	processexecution "naokiagents/service/core/application/usecases/tickets/execution/process"
-	publishexecution "naokiagents/service/core/application/usecases/tickets/execution/publish"
+	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
+	applyexecutionlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply/library"
+	executionpayload "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library/payload"
+	processexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process"
+	publishexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -148,7 +149,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 					URL:     pr.URL,
 				}
 			}
-			recordResp, recordErr = h.apply.RecordExecutedEvent(ctx, applyexecution.RecordCommand{
+			recordResp, recordErr = h.apply.RecordExecutedEvent(ctx, applyexecutionlib.RecordCommand{
 				JobID: j.ID, Attempt: result.Attempt, FinalMessage: result.FinalMessage,
 				PullRequests: pullRequests,
 			})

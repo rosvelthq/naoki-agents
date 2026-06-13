@@ -12,8 +12,8 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/core/application/usecases/testutil"
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -49,9 +49,9 @@ func newHandler(successRedirect string) *integrations.Handler {
 	repo := &testutil.MockVCSInstallationRepository{
 		UpsertFn: func(_ context.Context, _ vcs.Installation) (string, error) { return "row-1", nil },
 	}
-	start := startinstall.NewUseCase(startinstall.Config{AppSlug: "naoki-test"}, signer)
-	complete := completeinstall.NewUseCase(signer, app, repo)
-	return integrations.NewHandler(start, complete, successRedirect)
+	startUC := startinstall.NewUseCase(startinstall.Config{AppSlug: "naoki-test"}, signer)
+	completeUC := completeinstall.NewUseCase(signer, app, repo)
+	return integrations.NewHandler(startUC, completeUC, successRedirect)
 }
 
 func TestStartGitHubInstall_Success(t *testing.T) {

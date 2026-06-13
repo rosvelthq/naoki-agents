@@ -1,13 +1,11 @@
 package dependencies
 
 import (
-	generatebacklog "naokiagents/service/core/application/usecases/backlog/generate"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
 	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
-	"naokiagents/service/core/application/usecases/orchestrator/enqueue"
-	listbyticket "naokiagents/service/core/application/usecases/orchestrator/listbyticket"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
 	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
@@ -39,57 +37,56 @@ import (
 	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
 	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
-	createproject "naokiagents/service/core/application/usecases/projects/create"
-	createfrombacklog "naokiagents/service/core/application/usecases/projects/createfrombacklog"
-	deleteproject "naokiagents/service/core/application/usecases/projects/delete"
-	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
-	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
-	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
-	getproject "naokiagents/service/core/application/usecases/projects/get"
-	listprojects "naokiagents/service/core/application/usecases/projects/list"
-	addprjmember "naokiagents/service/core/application/usecases/projects/members/add"
-	listprjmembers "naokiagents/service/core/application/usecases/projects/members/list"
-	removeprjmember "naokiagents/service/core/application/usecases/projects/members/remove"
-	updateprjmember "naokiagents/service/core/application/usecases/projects/members/update"
-	listprjroles "naokiagents/service/core/application/usecases/projects/roles/list"
-	secretsdelete "naokiagents/service/core/application/usecases/projects/secrets/delete"
-	secretslist "naokiagents/service/core/application/usecases/projects/secrets/list"
-	secretsupsert "naokiagents/service/core/application/usecases/projects/secrets/upsert"
-	createticket "naokiagents/service/core/application/usecases/tickets/create"
-	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
-	getticket "naokiagents/service/core/application/usecases/tickets/get"
-	addlabel "naokiagents/service/core/application/usecases/tickets/labels/add"
-	listlabels "naokiagents/service/core/application/usecases/tickets/labels/list"
-	removelabel "naokiagents/service/core/application/usecases/tickets/labels/remove"
-	listtickets "naokiagents/service/core/application/usecases/tickets/list"
-	createmessage "naokiagents/service/core/application/usecases/tickets/messages/create"
-	listmessages "naokiagents/service/core/application/usecases/tickets/messages/list"
+	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
+	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
+	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
+	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
+	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
+	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	addprjmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
+	listprjmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
+	removeprjmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
+	updateprjmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
+	listprjroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
+	secretsdelete "naokiagents/service/core/application/usecases/projects/resources/secrets/delete"
+	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
+	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
+	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
+	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
+	getticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/get"
+	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
+	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
+	removelabel "naokiagents/service/core/application/usecases/tickets/resources/labels/remove"
+	listtickets "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
+	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
+	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
-	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
-	listrelations "naokiagents/service/core/application/usecases/tickets/relations/list"
-	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
-	createthread "naokiagents/service/core/application/usecases/tickets/threads/create"
-	listthreads "naokiagents/service/core/application/usecases/tickets/threads/list"
-	deletetracker "naokiagents/service/core/application/usecases/tickets/trackers/delete"
-	gettracker "naokiagents/service/core/application/usecases/tickets/trackers/get"
-	listtrackers "naokiagents/service/core/application/usecases/tickets/trackers/list"
-	updateticket "naokiagents/service/core/application/usecases/tickets/update"
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
-	listinsts "naokiagents/service/core/application/usecases/vcs/installations/list"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	completeoauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
-	startoauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
-	initializerepo "naokiagents/service/core/application/usecases/vcs/repositories/initialize"
-	linkrepo "naokiagents/service/core/application/usecases/vcs/repositories/link"
-	listinstrepos "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
-	listrepolinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
-	unlinkrepo "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
-	installevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
-	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
-	prreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
-	prreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
-	prevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
+	listrelations "naokiagents/service/core/application/usecases/tickets/resources/relations/list"
+	removerelation "naokiagents/service/core/application/usecases/tickets/resources/relations/remove"
+	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
+	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
+	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
+	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
+	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
+	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
+	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
+	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
+	installationwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
+	mergereviewwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
+	mergecommentwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
+	mergerequestwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 )
 
 type UseCaseDeps struct {
@@ -134,7 +131,7 @@ type UseCaseDeps struct {
 	DeleteDirective    *deletedirective.UseCase
 
 	CreateProject            *createproject.UseCase
-	CreateProjectFromBacklog *createfrombacklog.UseCase
+	CreateProjectFromBacklog *createbacklog.UseCase
 	ListProjects             *listprojects.UseCase
 	GetProject               *getproject.UseCase
 	DeleteProject            *deleteproject.UseCase
@@ -176,17 +173,13 @@ type UseCaseDeps struct {
 	CompleteVCSOAuth                   *completeoauth.UseCase
 	ListVCSInstallations               *listinsts.UseCase
 	ListVCSInstallationRepos           *listinstrepos.UseCase
-	LinkVCSRepository                  *linkrepo.UseCase
-	UnlinkVCSRepository                *unlinkrepo.UseCase
+	LinkVCSRepository                  *createlink.UseCase
+	UnlinkVCSRepository                *deletelink.UseCase
 	ListVCSRepositoryLinks             *listrepolinks.UseCase
 	InitializeVCSRepository            *initializerepo.UseCase
-	VCSInstallationWebhook             *installevent.UseCase
-	VCSPullRequestWebhook              *prevent.UseCase
-	VCSPullRequestReviewWebhook        *prreviewevent.UseCase
-	VCSPullRequestReviewCommentWebhook *prreviewcommentevent.UseCase
-	VCSIssueCommentWebhook             *issuecommentevent.UseCase
-	VCSPushWebhook                     *pushevent.UseCase
-
-	ListJobsByTicket *listbyticket.UseCase
-	EnqueueEval      *enqueue.UseCase
+	VCSInstallationWebhook             *installationwebhook.UseCase
+	VCSPullRequestWebhook              *mergerequestwebhook.UseCase
+	VCSPullRequestReviewWebhook        *mergereviewwebhook.UseCase
+	VCSPullRequestReviewCommentWebhook *mergecommentwebhook.UseCase
+	VCSPushWebhook                     *pushwebhook.UseCase
 }

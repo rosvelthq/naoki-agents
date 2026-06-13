@@ -6,8 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
+	list "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 )
 
 // ListUserInstallations surfaces the installations visible to the user via
@@ -23,9 +23,9 @@ func (h *Handler) ListUserInstallations(w http.ResponseWriter, r *http.Request) 
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
 		return
 	}
-	resp, err := h.listUserInstallations.Execute(r.Context(), listuserinstallations.Command{UserID: acct.ID})
+	resp, err := h.listUserInstallations.Execute(r.Context(), list.Command{UserID: acct.ID})
 	if err != nil {
-		if errors.Is(err, listuserinstallations.ErrNoIdentity) {
+		if errors.Is(err, list.ErrNoIdentity) {
 			httputil.WriteError(w, http.StatusForbidden, "connect GitHub first")
 			return
 		}
@@ -67,9 +67,9 @@ func (h *Handler) ListInstallationRepositories(w http.ResponseWriter, r *http.Re
 		return
 	}
 	resp, err := h.listInstallationRepositories.Execute(r.Context(),
-		listinstallationrepositories.Command{UserID: acct.ID, ExternalInstallationID: extID})
+		listforinstallation.Command{UserID: acct.ID, ExternalInstallationID: extID})
 	if err != nil {
-		if errors.Is(err, listinstallationrepositories.ErrNoIdentity) {
+		if errors.Is(err, listforinstallation.ErrNoIdentity) {
 			httputil.WriteError(w, http.StatusForbidden, "connect GitHub first")
 			return
 		}

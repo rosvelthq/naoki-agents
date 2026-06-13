@@ -10,17 +10,17 @@ Runs the agentic implementation loop for a single ticket in repo image(s), recor
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EVALUATION apply (MEDIUM_OR_LOWER) | `evaluation/apply` |
-| CODE_REVIEW apply (REJECT retry) | `codereview/apply` |
+| TICKETS_EVALUATION apply (MEDIUM_OR_LOWER) | `tickets/capabilities/ticketsevaluation/apply` |
+| CODE_REVIEW apply (REJECT retry) | `tickets/capabilities/codereview/apply` |
 | `scripts/service/jobsgen` | Backfill |
 
-**Payload** (`execution/library/payload`):
+**Payload** (`tickets/capabilities/ticketsexecution/library/payload`):
 
 ```json
 { "ticket_id": "<uuid>", "evaluation_ref": "<tkt_events.id optional>" }
 ```
 
-Legacy jobs may still use the evaluation shape `{ "tickets": ["<uuid>"], "summary_ref": "..." }` — decoded by `execution/library/payload.DecodePayload`.
+Legacy jobs may still use the evaluation shape `{ "tickets": ["<uuid>"], "summary_ref": "..." }` — decoded by `tickets/capabilities/ticketsexecution/library/payload.DecodePayload`.
 
 **IsHandleable:** blocks until every linked repo has a succeeded `repo_image_build` (parity with evaluation). Project with no linked repos → `WorkerBlockCritical` (UNWORKABLE). Pending image → snooze **5 minutes**. Process may still return `StoppedReasonNoRepoImage` for race windows; handler maps that to `ErrBlocked` → same 5-minute snooze.
 
@@ -30,15 +30,15 @@ Standard pool (`pool.go`):
 
 - **process** crash-class → `Fail` (retry).
 - **No repo image** — `workers.ErrBlocked` or IsHandleable minor block → snooze **5 minutes**.
-- **apply / publish** — terminal classification via `execution/library/joboutcome` (FAILED / UNWORKABLE / SUCCEEDED).
+- **apply / publish** — terminal classification via `tickets/capabilities/ticketsexecution/library/joboutcome` (FAILED / UNWORKABLE / SUCCEEDED).
 
 ## Handle phases
 
 Adapter: `adapters/workers/execution.Handler` — **process → apply → publish → record**.
 
-### 1. Process — `tickets/execution/process`
+### 1. Process — `tickets/capabilities/ticketsexecution/process`
 
-Single use case package (`command.go`, `response.go`, `use_case.go`, `use_case_test.go`). Orchestrates preflight → begin run → workspaces → agent loop → capture/push.
+Scaffold: `process_ticketsexecution_*.go` + `process/library/`. Orchestrates preflight → begin run → workspaces → agent loop → capture/push.
 
 - Hatsu agent loop on `LLMAgent`; container work via `EnvironmentsProvider`.
 - Evaluation summary loaded from `tkt_events` when `evaluation_ref` is set.
@@ -46,7 +46,7 @@ Single use case package (`command.go`, `response.go`, `use_case.go`, `use_case_t
 - **Post-publish dependency check** (after PR open, before CODE_REVIEW enqueue): analyzes paths from workspace diffs; auto-block **> 0.7** → `ApplyBlocker`, PR kept, no CODE_REVIEW.
 - Prompt helpers: `process/library/`.
 
-### 2. Apply — `tickets/execution/apply`
+### 2. Apply — `tickets/capabilities/ticketsexecution/apply`
 
 Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 
@@ -60,7 +60,7 @@ Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 - Appends `tkt_events` row (`Kind=EXECUTED`) with attempt metadata + PR refs (no diffs in payload).
 - Replay with the same attempt ID reuses the existing row (no duplicate).
 
-### 3. Publish — `tickets/execution/publish`
+### 3. Publish — `tickets/capabilities/ticketsexecution/publish`
 
 Scaffold: `publish_ticketsexecution_*.go` + `library/` (formatters, route indexes).
 
@@ -71,7 +71,7 @@ Scaffold: `publish_ticketsexecution_*.go` + `library/` (formatters, route indexe
 
 ## Investigation tickets
 
-Same job kind (`TICKETS_EXECUTION`) — no separate queue kind. Set `tickets.purpose = INVESTIGATION` on the ticket. The agent prompt forbids commits/deltas; `execution/library/joboutcome` allows SUCCEEDED without PR/diff. Workspaces still require linked repos and succeeded image builds (same as implementation tickets).
+Same job kind (`TICKETS_EXECUTION`) — no separate queue kind. Set `tickets.purpose = INVESTIGATION` on the ticket. The agent prompt forbids commits/deltas; `tickets/capabilities/ticketsexecution/library/joboutcome` allows SUCCEEDED without PR/diff. Workspaces still require linked repos and succeeded image builds (same as implementation tickets).
 
 ## Bootstrap registration
 
@@ -97,10 +97,10 @@ Same job kind (`TICKETS_EXECUTION`) — no separate queue kind. Set `tickets.pur
 | Area | Path |
 |------|------|
 | Handler | `adapters/workers/execution/handler.go` |
-| Payload | `usecases/tickets/execution/library/payload/` |
-| Process | `usecases/tickets/execution/process/` (`process_ticketsexecution_*.go` + `library/`) |
-| Apply | `usecases/tickets/execution/apply/` (`apply_ticketsexecution_*.go` + `library/transitions.go`) |
-| Publish | `usecases/tickets/execution/publish/` (`publish_ticketsexecution_*.go` + `library/`) |
-| Job log matrix | `usecases/tickets/execution/library/joboutcome/` |
+| Payload | `usecases/tickets/capabilities/ticketsexecution/library/payload/` |
+| Process | `usecases/tickets/capabilities/ticketsexecution/process/` (`process_ticketsexecution_*.go` + `library/`) |
+| Apply | `usecases/tickets/capabilities/ticketsexecution/apply/` (`apply_ticketsexecution_*.go` + `library/transitions.go`) |
+| Publish | `usecases/tickets/capabilities/ticketsexecution/publish/` (`publish_ticketsexecution_*.go` + `library/`) |
+| Job log matrix | `usecases/tickets/capabilities/ticketsexecution/library/joboutcome/` |
 | Worker delegate | `adapters/workers/jobstatus.go` (`FromExecutionAttempt`) |
 | Wire | `presentation/service/internal/bootstrap/wire/workers.go` |

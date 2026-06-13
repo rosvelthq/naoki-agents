@@ -9,7 +9,7 @@
 //     done by source/service/core/application/usecases/repos/enqueue_evaluation.
 //
 //   - EVALUATION (ticket) — one per ticket that satisfies the workable rule
-//     used by source/service/core/application/usecases/orchestrator/enqueue:
+//     used by services/ticketmove.EvalEnqueuer:
 //
 //     ticket.status = 'TO_DO'
 //     AND ticket has an ACTIVE org agent assignment (tkt_ticket_agents)

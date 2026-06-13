@@ -27,7 +27,7 @@ HTTP doc: [invite-organization-member.md](../organizations/invite-organization-m
 Adapter: `adapters/workers/emailsender.Handler` (thin driving adapter).
 
 1. `job.UnmarshalEmailPayload` — failure → `Complete(UNWORKABLE, "bad payload: …")`
-2. `orchestrator/capabilities/email/send.UseCase.Execute` — maps payload → `EmailSender.Send`
+2. `outbound/sendemail.UseCase.Execute` — maps payload → `EmailSender.Send`
 3. Use case outcome → `Complete(SUCCEEDED | FAILED | UNWORKABLE, note)`
 
 No `IsHandleable`, no crash-class `Fail` path (SMTP errors are tool-class Failed, not queue retry).
@@ -60,7 +60,7 @@ No domain tables updated by the worker itself.
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/emailsender/handler.go` |
-| Use case | `source/service/core/application/usecases/orchestrator/capabilities/email/send/` |
+| Use case | `source/service/core/application/usecases/outbound/sendemail/` |
 | Payload | `source/service/core/domain/job/email_payload.go` |
 | Invite enqueue | `source/service/core/application/usecases/organizations/resources/invites/create/create_invite_execute.go` |
 | SMTP adapter | `source/service/adapters/emailsender/smtp/` |

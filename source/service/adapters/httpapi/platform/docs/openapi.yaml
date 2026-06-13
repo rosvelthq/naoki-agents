@@ -2401,37 +2401,6 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
-  /v1/jobs:
-    get:
-      operationId: listJobsByTicket
-      summary: List background jobs for a ticket
-      description: Requires `ticket_id` query parameter. Returns orchestrator queue items scoped to the organization.
-      tags: [Jobs]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - name: ticket_id
-          in: query
-          required: true
-          schema:
-            type: string
-            format: uuid
-          description: Ticket whose jobs to list.
-      responses:
-        "200":
-          description: Job list.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ListJobsResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
 components:
   securitySchemes:
     bearerAuth:
@@ -3274,33 +3243,6 @@ components:
       properties:
         job_id:
           type: string
-
-    Job:
-      type: object
-      required: [id, kind, status, attempt, maxAttempts, createdAt]
-      properties:
-        id:
-          type: string
-        kind:
-          type: string
-        status:
-          type: string
-        attempt:
-          type: integer
-        maxAttempts:
-          type: integer
-        createdAt:
-          type: string
-          format: date-time
-
-    ListJobsResponse:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/Job"
 
     # ── Projects ────────────────────────────────────────────────────
     CreateProjectRequest:

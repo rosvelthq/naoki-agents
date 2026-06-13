@@ -1,15 +1,15 @@
 package integrations
 
 import (
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
-	listuserinstallations "naokiagents/service/core/application/usecases/vcs/installations/list"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
-	startuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
-	linkrepository "naokiagents/service/core/application/usecases/vcs/repositories/link"
-	listinstallationrepositories "naokiagents/service/core/application/usecases/vcs/repositories/list_installation"
-	listrepositorylinks "naokiagents/service/core/application/usecases/vcs/repositories/list_links"
-	unlinkrepository "naokiagents/service/core/application/usecases/vcs/repositories/unlink"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
+	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
+	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 )
 
 // Handler hosts the integrations endpoints. The GitHub App install flow and
@@ -22,13 +22,13 @@ type Handler struct {
 	successRedirectURL    string
 
 	// User OAuth (plan 07). Optional — nil if user OAuth is not configured.
-	startUserOAuth               *startuseroauth.UseCase
-	completeUserOAuth            *completeuseroauth.UseCase
-	listUserInstallations        *listuserinstallations.UseCase
-	listInstallationRepositories *listinstallationrepositories.UseCase
-	linkRepository               *linkrepository.UseCase
-	unlinkRepository             *unlinkrepository.UseCase
-	listRepositoryLinks          *listrepositorylinks.UseCase
+	startUserOAuth               *startoauth.UseCase
+	completeUserOAuth            *completeoauth.UseCase
+	listUserInstallations        *listinstallations.UseCase
+	listInstallationRepositories *listforinstallation.UseCase
+	linkRepository               *createlink.UseCase
+	unlinkRepository             *deletelink.UseCase
+	listRepositoryLinks          *listrepolinks.UseCase
 
 	// oauthCallbackRedirectURL is the frontend URL that GitHub should
 	// redirect to after OAuth. When GitHub is misconfigured to point at
@@ -54,13 +54,13 @@ func NewHandler(
 // UserOAuthDeps groups the plan-07 use cases so the wiring of Handler stays
 // readable. Any nil field disables the corresponding HTTP endpoint.
 type UserOAuthDeps struct {
-	Start                        *startuseroauth.UseCase
-	Complete                     *completeuseroauth.UseCase
-	ListUserInstallations        *listuserinstallations.UseCase
-	ListInstallationRepositories *listinstallationrepositories.UseCase
-	LinkRepository               *linkrepository.UseCase
-	UnlinkRepository             *unlinkrepository.UseCase
-	ListRepositoryLinks          *listrepositorylinks.UseCase
+	Start                        *startoauth.UseCase
+	Complete                     *completeoauth.UseCase
+	ListUserInstallations        *listinstallations.UseCase
+	ListInstallationRepositories *listforinstallation.UseCase
+	LinkRepository               *createlink.UseCase
+	UnlinkRepository             *deletelink.UseCase
+	ListRepositoryLinks          *listrepolinks.UseCase
 	OAuthCallbackRedirectURL     string
 }
 

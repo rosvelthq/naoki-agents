@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	removerelation "naokiagents/service/core/application/usecases/tickets/relations/remove"
+	removerelation "naokiagents/service/core/application/usecases/tickets/resources/relations/remove"
 )
 
 func (h *Handler) RemoveRelation(w http.ResponseWriter, r *http.Request) {

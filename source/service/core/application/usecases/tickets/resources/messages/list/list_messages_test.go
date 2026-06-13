@@ -1,0 +1,62 @@
+package list_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"naokiagents/service/core/application/usecases/testutil"
+	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
+	"naokiagents/service/core/domain/ticket"
+)
+
+func TestExecute_HappyPath(t *testing.T) {
+	now := time.Now()
+	tickets := &testutil.MockTicketRepository{
+		ListMessagesFn: func(_ context.Context, threadID string, _, _ int) ([]ticket.Message, int, error) {
+			if threadID != "thread-1" {
+				t.Errorf("ThreadID = %q, want %q", threadID, "thread-1")
+			}
+			return []ticket.Message{
+				{ID: "msg-1", ThreadID: "thread-1", Author: ticket.AuthorUser, Message: "Hello", CreatedAt: now},
+				{ID: "msg-2", ThreadID: "thread-1", Author: ticket.AuthorSystem, Message: "Hi", CreatedAt: now},
+			}, 2, nil
+		},
+	}
+
+	uc := listmessages.NewUseCase(tickets)
+	resp, err := uc.Execute(context.Background(), listmessages.Command{
+		AccountID: "a-1",
+		ThreadID:  "thread-1",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(resp.Items) != 2 {
+		t.Fatalf("len(Items) = %d, want 2", len(resp.Items))
+	}
+	if resp.Items[0].ID != "msg-1" {
+		t.Errorf("Items[0].ID = %q, want %q", resp.Items[0].ID, "msg-1")
+	}
+	if resp.Items[0].Message != "Hello" {
+		t.Errorf("Items[0].Message = %q, want %q", resp.Items[0].Message, "Hello")
+	}
+}
+
+func TestExecute_RepoError(t *testing.T) {
+	tickets := &testutil.MockTicketRepository{
+		ListMessagesFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Message, int, error) {
+			return nil, 0, errors.New("db error")
+		},
+	}
+
+	uc := listmessages.NewUseCase(tickets)
+	_, err := uc.Execute(context.Background(), listmessages.Command{
+		AccountID: "a-1",
+		ThreadID:  "thread-1",
+	})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+}

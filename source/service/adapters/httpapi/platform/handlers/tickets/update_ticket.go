@@ -5,7 +5,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
-	updateticket "naokiagents/service/core/application/usecases/tickets/update"
+	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
 )
 
 func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {

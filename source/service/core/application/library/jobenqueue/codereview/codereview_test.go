@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
-	codereviewpayload "naokiagents/service/core/application/usecases/tickets/codereview/library/payload"
+	codereviewpayload "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library/payload"
 )
 
 func TestJobRequest_DecodeContract(t *testing.T) {

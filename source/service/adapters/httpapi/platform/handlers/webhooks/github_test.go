@@ -13,12 +13,11 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/core/application/usecases/testutil"
-	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
-	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
-	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	installation "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
+	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
+	mergecomment "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
+	mergerequest "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/domain/vcs"
 )
 
@@ -31,12 +30,11 @@ func signPayload(secret string, payload []byte) string {
 func newHandler(installRepo *testutil.MockVCSInstallationRepository) *webhooks.Handler {
 	return webhooks.NewHandler(
 		"super-secret",
-		installationevent.NewUseCase(installRepo),
-		pullrequestevent.NewUseCase(),
-		pullrequestreviewevent.NewUseCase(),
-		pullrequestreviewcommentevent.NewUseCase(),
-		issuecommentevent.NewUseCase(),
-		pushevent.NewUseCase(nil, nil, nil, nil),
+		installation.NewUseCase(installRepo),
+		mergerequest.NewUseCase(),
+		mergereview.NewUseCase(),
+		mergecomment.NewUseCase(),
+		push.NewUseCase(nil, nil, nil, nil),
 	)
 }
 
@@ -194,7 +192,7 @@ func TestGitHub_UnknownEventReturns200(t *testing.T) {
 }
 
 func TestGitHub_NilUseCase_NoOp(t *testing.T) {
-	h := webhooks.NewHandler("super-secret", nil, nil, nil, nil, nil, nil)
+	h := webhooks.NewHandler("super-secret", nil, nil, nil, nil, nil)
 	rec := sendEvent(t, h, "installation", installationPayload("created"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -258,24 +256,6 @@ func TestGitHub_PullRequestReviewComment_Returns200(t *testing.T) {
 		"comment": map[string]any{
 			"id":   555,
 			"body": "nit",
-			"user": map[string]any{"login": "commenter"},
-		},
-		"repository":   map[string]any{"id": 9, "full_name": "octo/nine"},
-		"installation": map[string]any{"id": 12345},
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestGitHub_IssueComment_Returns200(t *testing.T) {
-	h := newHandler(defaultRepo())
-	rec := sendEvent(t, h, "issue_comment", map[string]any{
-		"action": "created",
-		"issue":  map[string]any{"number": 7},
-		"comment": map[string]any{
-			"id":   999,
-			"body": "hello",
 			"user": map[string]any{"login": "commenter"},
 		},
 		"repository":   map[string]any{"id": 9, "full_name": "octo/nine"},

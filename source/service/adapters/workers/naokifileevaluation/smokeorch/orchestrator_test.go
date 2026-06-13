@@ -12,8 +12,8 @@ import (
 
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/testutil"
-	"naokiagents/service/core/application/usecases/workspace/finalize_repo_eval"
-	"naokiagents/service/core/application/usecases/workspace/smoke_image"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/projectenv"
 	"naokiagents/service/core/domain/repoimagebuild"
@@ -99,7 +99,7 @@ func makeTarGz(t *testing.T) io.ReadCloser {
 func TestSmokeAfterBuild_UsesLinkDefaultBranchForTarball(t *testing.T) {
 	builds := &fakeBuilds{row: &repoimagebuild.Build{ID: "b-1"}}
 	smoker := &fakeSmoker{}
-	smokeUC := smoke_repo_image.NewUseCase(smoker, builds, func() time.Time { return time.Unix(0, 0) })
+	smokeUC := smoke.NewUseCase(smoker, builds, func() time.Time { return time.Unix(0, 0) })
 
 	var gotRef string
 	provider := &testutil.MockVCSProvider{
@@ -129,7 +129,7 @@ func TestSmokeAfterBuild_UsesLinkDefaultBranchForTarball(t *testing.T) {
 	}
 	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewService(nil, nil, nil, nil, nil, nil), builds, smokeUC, nil, nil)
 
-	_, err := orch.SmokeAfterBuild(context.Background(), finalize_repo_eval.SmokeInput{
+	_, err := orch.SmokeAfterBuild(context.Background(), finalize.SmokeInput{
 		RepositoryID: "r-1",
 		Fingerprint:  "fp-1",
 		Digest:       "sha256:abc",
@@ -145,7 +145,7 @@ func TestSmokeAfterBuild_UsesLinkDefaultBranchForTarball(t *testing.T) {
 
 func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 	builds := &fakeBuilds{row: &repoimagebuild.Build{ID: "b-1"}}
-	smokeUC := smoke_repo_image.NewUseCase(&fakeSmoker{}, builds, func() time.Time { return time.Unix(0, 0) })
+	smokeUC := smoke.NewUseCase(&fakeSmoker{}, builds, func() time.Time { return time.Unix(0, 0) })
 
 	tarballCalls := 0
 	provider := &testutil.MockVCSProvider{
@@ -170,7 +170,7 @@ func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 	}
 	orch := New(repos, links, registry, &fakeEnvs{}, resolveenv.NewService(nil, nil, nil, nil, nil, nil), builds, smokeUC, nil, nil)
 
-	_, err := orch.SmokeAfterBuild(context.Background(), finalize_repo_eval.SmokeInput{
+	_, err := orch.SmokeAfterBuild(context.Background(), finalize.SmokeInput{
 		RepositoryID: "r-1",
 		Fingerprint:  "fp-1",
 		Digest:       "sha256:abc",
@@ -183,7 +183,7 @@ func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 			},
 		},
 	})
-	if !errors.Is(err, finalize_repo_eval.ErrAwaitingConfiguration) {
+	if !errors.Is(err, finalize.ErrAwaitingConfiguration) {
 		t.Fatalf("err = %v, want ErrAwaitingConfiguration", err)
 	}
 	if tarballCalls != 0 {

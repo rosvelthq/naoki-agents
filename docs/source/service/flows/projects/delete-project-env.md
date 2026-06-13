@@ -33,7 +33,7 @@ Route: `DELETE /v1/projects/{projectId}/envs/{name}` → `projectRuntimeH.Delete
 
 ## Use case (`envsdelete.UseCase.Execute`)
 
-`usecases/projects/envs/delete/use_case.go`:
+`usecases/projects/resources/envs/delete/delete_env_execute.go`:
 
 1. `projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)`
    - DB error → `fmt.Errorf("get project: %w", err)` → handler **500**
@@ -69,6 +69,6 @@ Deletes matching row in `wsp_envs` when present; idempotent at HTTP layer (missi
 | Route | `adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projectruntime/envs.go` |
 | Status helper | `handlers/projectruntime/handler.go` (`statusFor`) |
-| Use case | `usecases/projects/envs/delete/use_case.go` |
+| Use case | `usecases/projects/resources/envs/delete/delete_env_usecase.go` |
 | Errors | `usecases/projects/projecterrs/errors.go` |
 | Env repo | `adapters/repositories/projectenvrepository/postgresql/repository.go` |

@@ -10,9 +10,9 @@ thread SYSTEM del ticket después de abrir el PR.
 Cuando un EXECUTION job termina con éxito:
 
 1. `process` genera un `Result` con `Attempt`, `RepoKey`, `BaseBranch`, `InstallationID`
-2. `publish/use_case.go:openOrUpdatePR` abre (o actualiza) el PR en GitHub
-3. `publish/use_case.go:postTrackerComment` publica un comentario en el thread SYSTEM del ticket
-4. `publish/formatter.go:FormatTrackerComment` ya renderiza `**Pull request:** <url>`
+2. `publish/publish_ticketsexecution_execute.go:openOrUpdatePR` abre (o actualiza) el PR en GitHub
+3. `publish/publish_ticketsexecution_execute.go:postTrackerComment` publica un comentario en el thread SYSTEM del ticket
+4. `publish/library/formatter.go:FormatTrackerComment` ya renderiza `**Pull request:** <url>`
 
 El preview URL no existe en ningún lado del sistema hoy.
 
@@ -35,7 +35,7 @@ Estas dos vars son suficientes para construir la preview URL determinísticament
 
 ### 2. Pasar la config al publish use case
 
-Archivo: `source/service/core/application/usecases/tickets/execution/publish/use_case.go`
+Archivo: `source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_usecase.go`
 
 Agregar un campo `VercelPreview` al struct `UseCase`:
 
@@ -57,7 +57,7 @@ Actualizar `NewUseCase` para aceptar `*VercelPreviewConfig`.
 
 ### 3. Construir la preview URL
 
-Archivo: `source/service/core/application/usecases/tickets/execution/publish/use_case.go`
+Archivo: `source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_usecase.go`
 
 Después de `openOrUpdatePR` (línea ~109), construir la URL:
 
@@ -87,7 +87,7 @@ func vercelBranchSlug(branch string) string {
 
 ### 4. Pasar la preview URL al formatter
 
-Archivo: `source/service/core/application/usecases/tickets/execution/publish/formatter.go`
+Archivo: `source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library/formatter.go`
 
 Modificar `FormatTrackerComment` — agregar parámetro `previewURL string`:
 
@@ -104,11 +104,11 @@ func FormatTrackerComment(att ticketexecution.Attempt, finalMessage, prURL, prev
 }
 ```
 
-Actualizar la llamada en `use_case.go:postTrackerComment` para pasar `previewURL`.
+Actualizar la llamada en `publish_ticketsexecution_execute.go:postTrackerComment` para pasar `previewURL`.
 
 ### 5. Actualizar `postTrackerComment`
 
-Archivo: `source/service/core/application/usecases/tickets/execution/publish/use_case.go`
+Archivo: `source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_usecase.go`
 
 Cambiar la firma y la llamada:
 
@@ -147,7 +147,7 @@ publishUC := publish.NewUseCase(ticketRepo, execRepo, vcsRegistry, vercelCfg)
 
 ### 7. Tests
 
-Archivo: `source/service/core/application/usecases/tickets/execution/publish/use_case_test.go`
+Archivo: `source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_test.go`
 
 - Test existente: pasar `nil` como `VercelPreviewConfig` — sin cambios en output.
 - Test nuevo: pasar config con team=`"myteam"`, project=`"myapp"`, branch=`"naoki/feat-login"` → assert que el comment contiene `**Preview:** https://myapp-git-naoki-feat-login-myteam.vercel.app`.
@@ -159,9 +159,10 @@ Archivo: `source/service/core/application/usecases/tickets/execution/publish/use
 
 | Archivo | Cambio |
 |---|---|
-| `publish/use_case.go` | `VercelPreviewConfig`, `vercelBranchSlug`, wiring en `Execute` |
-| `publish/formatter.go` | `FormatTrackerComment` recibe `previewURL` |
-| `publish/use_case_test.go` | Tests nuevos |
+| `publish/publish_ticketsexecution_usecase.go` | `VercelPreviewConfig`, wiring en constructor |
+| `publish/publish_ticketsexecution_execute.go` | `vercelBranchSlug`, `postTrackerComment` |
+| `publish/library/formatter.go` | `FormatTrackerComment` recibe `previewURL` |
+| `publish/publish_ticketsexecution_test.go` | Tests nuevos |
 | `bootstrap/bootstrap.go` | Lee env vars, pasa config |
 | `.env.example` | Documenta las 2 vars nuevas |
 

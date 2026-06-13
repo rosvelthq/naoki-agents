@@ -52,5 +52,5 @@ Inserts ticket row. Does not enqueue evaluation (enqueue runs only on transition
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/create_ticket.go`, `dto.go` |
-| Use case | `core/application/usecases/tickets/create/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/tickets/create/create_ticket_usecase.go` |
 | Domain | `core/domain/ticket` (`NewTicket`) |

@@ -1,10 +1,10 @@
 package workers
 
 import (
-	codereviewjoboutcome "naokiagents/service/core/application/usecases/tickets/codereview/library/joboutcome"
-	decompjoboutcome "naokiagents/service/core/application/usecases/tickets/decomposition/library/joboutcome"
-	evaljoboutcome "naokiagents/service/core/application/usecases/tickets/evaluation/library/joboutcome"
-	"naokiagents/service/core/application/usecases/tickets/execution/library/joboutcome"
+	codereviewjoboutcome "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library/joboutcome"
+	decompjoboutcome "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/library/joboutcome"
+	evaljoboutcome "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library/joboutcome"
+	"naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library/joboutcome"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"

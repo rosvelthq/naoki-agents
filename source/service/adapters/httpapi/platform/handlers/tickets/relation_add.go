@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	addrelation "naokiagents/service/core/application/usecases/tickets/relations/add"
+	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
 )
 
 func (h *Handler) AddRelation(w http.ResponseWriter, r *http.Request) {

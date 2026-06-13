@@ -54,4 +54,4 @@ Deletes relation row.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/relation_remove.go` |
-| Use case | `core/application/usecases/tickets/relations/remove/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/relations/remove/remove_relation_usecase.go` |

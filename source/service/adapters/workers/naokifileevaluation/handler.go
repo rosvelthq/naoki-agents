@@ -4,16 +4,16 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
-	naokifileevalprocess "naokiagents/service/core/application/usecases/workspace/naokifileevaluation/process"
+	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
 	"naokiagents/service/core/domain/job"
 )
 
 type Handler struct {
-	process *naokifileevalprocess.UseCase
+	eval *naokifileeval.UseCase
 }
 
-func New(process *naokifileevalprocess.UseCase) *Handler {
-	return &Handler{process: process}
+func New(eval *naokifileeval.UseCase) *Handler {
+	return &Handler{eval: eval}
 }
 
 var _ interfaces.WorkerHandler = (*Handler)(nil)
@@ -25,7 +25,7 @@ func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.Worke
 }
 
 func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
-	resp, err := h.process.Execute(ctx, naokifileevalprocess.Command{JobID: j.ID, Attempt: j.Attempt, Payload: j.Payload})
+	resp, err := h.eval.Execute(ctx, naokifileeval.Command{JobID: j.ID, Attempt: j.Attempt, Payload: j.Payload})
 	if err != nil {
 		return interfaces.WorkerHandlerResult{}, err
 	}

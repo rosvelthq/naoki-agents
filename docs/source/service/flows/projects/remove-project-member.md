@@ -33,7 +33,7 @@ Note: use case does not receive `OrganizationID`; project scope is enforced by R
 
 ## Use case (`removeprojectmember.UseCase.Execute`)
 
-`usecases/projects/members/remove/use_case.go`:
+`usecases/projects/resources/members/remove/remove_member_execute.go`:
 
 1. `cmd.ProjectID == "" || cmd.AccountID == ""` → `project id and account id are required` → **400**
 2. `prjMembers.Remove(ctx, projectID, accountID)`
@@ -64,5 +64,5 @@ Deletes row from `prj_members` when present.
 |-------|------|
 | Route | `adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projectmembers/remove.go` |
-| Use case | `usecases/projects/members/remove/use_case.go` |
+| Use case | `usecases/projects/resources/members/remove/remove_member_usecase.go` |
 | Repo | `adapters/repositories/projectmemberrepository/postgresql/remove.go` |

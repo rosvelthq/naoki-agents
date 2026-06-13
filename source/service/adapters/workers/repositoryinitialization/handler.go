@@ -5,8 +5,8 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	repoinitpayload "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/library/payload"
-	repoinitprocess "naokiagents/service/core/application/usecases/vcs/repositoryinitialization/process"
+	repoinitpayload "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/library/payload"
+	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
 	"naokiagents/service/core/domain/job"
 )
 

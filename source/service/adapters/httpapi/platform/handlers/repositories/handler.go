@@ -10,7 +10,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	initializerepo "naokiagents/service/core/application/usecases/vcs/repositories/initialize"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	"naokiagents/service/core/domain/template"
 	"naokiagents/service/core/ports/output"
 )

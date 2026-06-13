@@ -53,4 +53,4 @@ Read-only.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/label_list.go` |
-| Use case | `core/application/usecases/tickets/labels/list/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/labels/list/list_labels_usecase.go` |

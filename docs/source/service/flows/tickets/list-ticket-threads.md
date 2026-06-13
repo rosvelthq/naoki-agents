@@ -52,4 +52,4 @@ Read-only.
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/tickets/thread_list.go` |
-| Use case | `core/application/usecases/tickets/threads/list/use_case.go` |
+| Use case | `core/application/usecases/tickets/resources/threads/list/list_threads_usecase.go` |

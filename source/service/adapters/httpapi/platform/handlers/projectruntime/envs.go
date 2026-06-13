@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	envsdelete "naokiagents/service/core/application/usecases/projects/envs/delete"
-	envslist "naokiagents/service/core/application/usecases/projects/envs/list"
-	envsupsert "naokiagents/service/core/application/usecases/projects/envs/upsert"
+	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
+	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
+	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
 )
 
 func (h *Handler) ListEnvs(w http.ResponseWriter, r *http.Request) {

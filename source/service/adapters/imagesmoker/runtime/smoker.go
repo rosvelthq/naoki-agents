@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/application/usecases/workspace/bootstrap"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/library"
-	"naokiagents/service/core/application/usecases/workspace/posix_shell_steps"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
@@ -108,7 +108,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	start := time.Now()
 
 	bootUC := bootstrap.NewUseCase(s.provider)
-	runUC := posix_shell_steps.NewUseCase()
+	runUC := shellsteps.NewUseCase()
 
 	// Bootstrap with an ephemeral workspace — no host bind mount.
 	wsOut, err := bootUC.Execute(ctx, bootstrap.Command{
@@ -159,7 +159,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	}
 
 	if len(in.Setup) > 0 {
-		setupOut, err := runUC.Execute(ctx, posix_shell_steps.Command{
+		setupOut, err := runUC.Execute(ctx, shellsteps.Command{
 			Environment: sess.Environment(),
 			WorkingDir:  sess.ExecWorkingDir(),
 			Steps:       in.Setup,
@@ -182,7 +182,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	}
 
 	if len(in.Smoke) > 0 {
-		smokeOut, err := runUC.Execute(ctx, posix_shell_steps.Command{
+		smokeOut, err := runUC.Execute(ctx, shellsteps.Command{
 			Environment: sess.Environment(),
 			WorkingDir:  sess.ExecWorkingDir(),
 			Steps:       in.Smoke,

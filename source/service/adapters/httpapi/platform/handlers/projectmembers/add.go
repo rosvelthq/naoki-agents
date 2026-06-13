@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	addprojectmember "naokiagents/service/core/application/usecases/projects/members/add"
+	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
 )
 
 func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {

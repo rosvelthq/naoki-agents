@@ -31,7 +31,7 @@ Route: `DELETE /v1/projects/{projectId}/secrets/{name}` → `projectRuntimeH.Del
 
 ## Use case (`secretsdelete.UseCase.Execute`)
 
-`usecases/projects/secrets/delete/use_case.go`:
+`usecases/projects/resources/secrets/delete/delete_secret_execute.go`:
 
 1. `projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)`
    - DB error → `get project: %w` → **500**
@@ -66,5 +66,5 @@ Removes ciphertext/metadata row from `wsp_secrets` when present.
 |-------|------|
 | Route | `adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projectruntime/secrets.go` |
-| Use case | `usecases/projects/secrets/delete/use_case.go` |
+| Use case | `usecases/projects/resources/secrets/delete/delete_secret_usecase.go` |
 | Vault | `adapters/repositories/projectsecretvault/postgresql/vault.go` |

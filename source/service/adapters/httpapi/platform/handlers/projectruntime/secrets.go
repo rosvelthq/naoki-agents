@@ -4,9 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	secretsdelete "naokiagents/service/core/application/usecases/projects/secrets/delete"
-	secretslist "naokiagents/service/core/application/usecases/projects/secrets/list"
-	secretsupsert "naokiagents/service/core/application/usecases/projects/secrets/upsert"
+	secretsdelete "naokiagents/service/core/application/usecases/projects/resources/secrets/delete"
+	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
+	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
 )
 
 func (h *Handler) ListSecrets(w http.ResponseWriter, r *http.Request) {

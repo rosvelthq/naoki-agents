@@ -1,5 +1,7 @@
 # Service architecture
 
+> **Status — in transition.** Hexagonal layers, module ownership, and “what goes where” at a high level remain here. **Application scaffold rules** (use case paths, `{prefix}_*` files, service `{group}/{service}/` layout, interfaces) are authoritative in [rules/usecases/](../rules/usecases/) (RUC) and [rules/services/](../rules/services/) (RSC). Sections below that describe `command.go` / `use_case.go` or shallow `usecases/<module>/<verb>/` paths describe **legacy code on `main`**, not new packages.
+
 `source/service/` follows hexagonal (ports & adapters) architecture. The rule: dependencies point inward. The domain knows nothing about HTTP, Postgres, or GitHub — only the outermost layers do.
 
 ## Layers
@@ -49,7 +51,7 @@ Adding a new external dependency means adding an output port here first, then im
 
 ### `core/application/`
 
-Use cases and services. Each use case lives in its own package under `usecases/<domain>/<verb>/` — grouped by **domain concept**, not by delivery channel. Evaluation lives under `usecases/tickets/evaluation/` because the concept is "evaluating a ticket"; the fact that it runs as a queued job is an adapter-level detail.
+Use cases and services. Each use case lives in its own package under `usecases/<domain>/<verb>/` — grouped by **domain concept**, not by delivery channel. Evaluation lives under `usecases/tickets/capabilities/ticketsevaluation/` because the concept is "evaluating a ticket"; the fact that it runs as a queued job is an adapter-level detail.
 
 Each use case package exposes four files: `command.go`, `response.go`, `use_case.go`, `use_case_test.go`.
 

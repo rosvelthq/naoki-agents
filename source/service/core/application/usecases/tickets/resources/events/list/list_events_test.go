@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	"naokiagents/service/core/application/usecases/testutil"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"

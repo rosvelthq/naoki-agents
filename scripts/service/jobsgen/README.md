@@ -15,7 +15,7 @@ missing the jobs the workers should be picking up.
 Both shapes match the live use cases byte-for-byte:
 
 - `source/service/core/application/usecases/repos/enqueue_evaluation`
-- `source/service/core/application/usecases/orchestrator/enqueue`
+- `source/service/core/application/services/ticketmove/enqueue_eval.go`
 
 ## Usage
 

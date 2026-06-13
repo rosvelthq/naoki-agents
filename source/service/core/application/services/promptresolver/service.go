@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	evalprompt "naokiagents/service/core/application/usecases/tickets/evaluation/process/library"
-	execprompt "naokiagents/service/core/application/usecases/tickets/execution/process/library"
+	evalprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
+	execprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"

@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	listlabels "naokiagents/service/core/application/usecases/tickets/labels/list"
+	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
 )
 
 func (h *Handler) ListLabels(w http.ResponseWriter, r *http.Request) {

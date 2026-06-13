@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
-	sendemail "naokiagents/service/core/application/usecases/orchestrator/capabilities/email/send"
+	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	"naokiagents/service/core/domain/job"
 )
 

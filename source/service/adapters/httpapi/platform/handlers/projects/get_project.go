@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	getproject "naokiagents/service/core/application/usecases/projects/get"
+	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 )
 
 func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {

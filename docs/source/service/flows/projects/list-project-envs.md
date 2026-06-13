@@ -27,7 +27,7 @@ Registered only when `projectRuntimeH != nil` in `RegisterRoutes` (`routes.go` l
 
 ## Use case (`envslist.UseCase.Execute`)
 
-`usecases/projects/envs/list/use_case.go`:
+`usecases/projects/resources/envs/list/list_envs_execute.go`:
 
 1. `projects.GetByID(org, project)` — nil → `projecterrs.ErrProjectNotFound`
 2. `envs.ListByProject(ctx, p.ID)` → `output.ProjectEnvRepository`
@@ -52,5 +52,5 @@ Read-only.
 
 | Handler | `handlers/projectruntime/envs.go` |
 | Handler helper | `handlers/projectruntime/handler.go` (`statusFor`) |
-| Use case | `usecases/projects/envs/list/use_case.go` |
+| Use case | `usecases/projects/resources/envs/list/list_envs_usecase.go` |
 | Repo | `adapters/repositories/projectenvrepository/postgresql/` |

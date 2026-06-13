@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	deleteticket "naokiagents/service/core/application/usecases/tickets/delete"
+	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
 )
 
 func (h *Handler) DeleteTicket(w http.ResponseWriter, r *http.Request) {

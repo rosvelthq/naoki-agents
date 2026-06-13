@@ -2,8 +2,8 @@
 
 Per-ticket evaluation target for the `workbench` fixture. Pairs every seeded
 ticket with the outcome the dataset is intended to exercise on the
-`EVALUATION` ticket job (see
-`source/service/core/application/usecases/tickets/evaluation/process/use_case.go`
+`TICKETS_EVALUATION` job (see
+`source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/process_ticketsevaluation_execute.go`
 and `source/service/core/domain/ticket/verdict.go`).
 
 The expected outcome is the **branch the dataset is designed to pressure**,

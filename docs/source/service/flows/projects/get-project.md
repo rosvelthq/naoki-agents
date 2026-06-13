@@ -28,7 +28,7 @@ Route: `routes.go` — `requirePrjPerm("project", "read")(projectsH.GetProject)`
 
 ## Use case (`getproject.UseCase.Execute`)
 
-`usecases/projects/get/use_case.go`:
+`usecases/projects/resources/projects/get/get_project_execute.go`:
 
 1. `h.projects.GetByID(ctx, organizationID, projectID)` — nil project → `fmt.Errorf("project not found: %s", …)`
 2. `h.projects.ListDirectives(ctx, p.ID, nil, 0, 0)` — all directives, no kind filter, no pagination window
@@ -56,4 +56,4 @@ Read-only.
 | Route | `routes.go` |
 | Permission | `internal/middleware/permission.go` |
 | Handler | `handlers/projects/get_project.go` |
-| Use case | `usecases/projects/get/use_case.go` |
+| Use case | `usecases/projects/resources/projects/get/get_project_usecase.go` |

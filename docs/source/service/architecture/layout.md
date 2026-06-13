@@ -1,5 +1,7 @@
 # Source layout
 
+> **Status — in transition.** Directory map and adapter inventory below stay useful. Use case and service **scaffold** (depth, file names, prefixes, `{group}/`) → [rules/usecases/](../rules/usecases/) and [rules/services/](../rules/services/). The four-file `command.go` / `use_case.go` blocks describe **legacy packages**, not new code.
+
 Directory guide for `source/service/`. Layer rules and “what goes where” at a high level: [README.md](./README.md).
 
 **Dependencies point inward** — enforced by one `go.mod` per leaf package so `core/domain` cannot import adapters.
@@ -68,14 +70,14 @@ use_case.go        struct with deps + Execute(ctx, cmd) (*Response, error)
 use_case_test.go   unit tests
 ```
 
-Grouped by domain, not delivery channel (`tickets/evaluation/`, not `jobs/evaluation/`). Full package index: [../reference/use-cases.md](../reference/use-cases.md).
+Grouped by domain, not delivery channel (`tickets/capabilities/ticketsevaluation/`, not `jobs/evaluation/`). Full package index: [../reference/use-cases.md](../reference/use-cases.md).
 
 ### `core/application/services/`
 
 Cross-module coordination or reusable domain logic called by multiple consumers:
 
 - `services/projects` — runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation.
-- `services/tickets` — ticket lifecycle state machine.
+- `services/ticketmove` — ticket moves, cascades, evaluation enqueue.
 - `services/workspace` — NAOKIFILE blob resolver (repo blob > database draft).
 - `services/jobdispatch` — application enqueue: `JobDispatchService` + `library/jobenqueue/<kind>/`.
 - `services/auth` — auth provider orchestration.

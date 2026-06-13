@@ -5,13 +5,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	completeinstall "naokiagents/service/core/application/usecases/vcs/installations/complete"
-	startinstall "naokiagents/service/core/application/usecases/vcs/installations/start"
-	completeoauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
-	startoauth "naokiagents/service/core/application/usecases/vcs/oauth/start"
-	installevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
-	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
+	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
+	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	installationwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
+	mergerequestwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
@@ -83,9 +83,9 @@ func minimalDepsForMux() *dependencies.Dependencies {
 			CompleteVCSInstall:     &completeinstall.UseCase{},
 			StartVCSOAuth:          &startoauth.UseCase{},
 			CompleteVCSOAuth:       &completeoauth.UseCase{},
-			VCSInstallationWebhook: &installevent.UseCase{},
-			VCSPullRequestWebhook:  &pullrequestevent.UseCase{},
-			VCSPushWebhook:         &pushevent.UseCase{},
+			VCSInstallationWebhook: &installationwebhook.UseCase{},
+			VCSPullRequestWebhook:  &mergerequestwebhook.UseCase{},
+			VCSPushWebhook:         &pushwebhook.UseCase{},
 		},
 	}
 }

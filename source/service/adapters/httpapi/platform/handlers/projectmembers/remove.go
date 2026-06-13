@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	removeprojectmember "naokiagents/service/core/application/usecases/projects/members/remove"
+	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
 )
 
 func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {

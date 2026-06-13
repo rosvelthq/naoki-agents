@@ -28,7 +28,7 @@ Route: `routes.go` — `requirePrjPerm("project", "delete")(projectsH.DeleteProj
 
 ## Use case (`deleteproject.UseCase.Execute`)
 
-`usecases/projects/delete/use_case.go`:
+`usecases/projects/resources/projects/delete/delete_project_execute.go`:
 
 1. `h.projects.Delete(ctx, cmd.OrganizationID, cmd.ProjectID)` — single repository call
 2. Return empty `Response`
@@ -54,5 +54,5 @@ Removes project row (and DB-level dependents per migration/FK rules in postgres 
 | Layer | Path |
 |-------|------|
 | Handler | `handlers/projects/delete_project.go` |
-| Use case | `usecases/projects/delete/use_case.go` |
+| Use case | `usecases/projects/resources/projects/delete/delete_project_usecase.go` |
 | Repo | `adapters/repositories/projectrepository/postgresql/` |

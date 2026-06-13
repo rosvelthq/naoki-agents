@@ -1,12 +1,11 @@
 package webhooks
 
 import (
-	installationevent "naokiagents/service/core/application/usecases/vcs/webhooks/installation"
-	issuecommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/issuecomment"
-	pullrequestreviewevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreview"
-	pullrequestreviewcommentevent "naokiagents/service/core/application/usecases/vcs/webhooks/prreviewcomment"
-	pullrequestevent "naokiagents/service/core/application/usecases/vcs/webhooks/pullrequest"
-	pushevent "naokiagents/service/core/application/usecases/vcs/webhooks/push"
+	installation "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
+	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
+	mergecomment "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
+	mergerequest "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 )
 
 // Handler receives and validates incoming VCS webhooks, then dispatches to
@@ -17,12 +16,11 @@ import (
 // real logic in.
 type Handler struct {
 	githubSecret                  []byte
-	installationEvent             *installationevent.UseCase
-	pullRequestEvent              *pullrequestevent.UseCase
-	pullRequestReviewEvent        *pullrequestreviewevent.UseCase
-	pullRequestReviewCommentEvent *pullrequestreviewcommentevent.UseCase
-	issueCommentEvent             *issuecommentevent.UseCase
-	pushEvent                     *pushevent.UseCase
+	installationEvent             *installation.UseCase
+	pullRequestEvent              *mergerequest.UseCase
+	pullRequestReviewEvent        *mergereview.UseCase
+	pullRequestReviewCommentEvent *mergecomment.UseCase
+	pushEvent                     *push.UseCase
 }
 
 // NewHandler creates a webhook handler. Pass nil or empty secret to disable
@@ -30,12 +28,11 @@ type Handler struct {
 // case pointers may be nil — the corresponding event is still acked with 200.
 func NewHandler(
 	githubWebhookSecret string,
-	installationEvent *installationevent.UseCase,
-	pullRequestEvent *pullrequestevent.UseCase,
-	pullRequestReviewEvent *pullrequestreviewevent.UseCase,
-	pullRequestReviewCommentEvent *pullrequestreviewcommentevent.UseCase,
-	issueCommentEvent *issuecommentevent.UseCase,
-	pushEvent *pushevent.UseCase,
+	installationEvent *installation.UseCase,
+	pullRequestEvent *mergerequest.UseCase,
+	pullRequestReviewEvent *mergereview.UseCase,
+	pullRequestReviewCommentEvent *mergecomment.UseCase,
+	pushEvent *push.UseCase,
 ) *Handler {
 	return &Handler{
 		githubSecret:                  []byte(githubWebhookSecret),
@@ -43,7 +40,6 @@ func NewHandler(
 		pullRequestEvent:              pullRequestEvent,
 		pullRequestReviewEvent:        pullRequestReviewEvent,
 		pullRequestReviewCommentEvent: pullRequestReviewCommentEvent,
-		issueCommentEvent:             issueCommentEvent,
 		pushEvent:                     pushEvent,
 	}
 }

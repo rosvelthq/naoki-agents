@@ -8,7 +8,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	completeuseroauth "naokiagents/service/core/application/usecases/vcs/oauth/complete"
+	complete "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
 )
 
 // CompleteGitHubUserOAuth finishes the OAuth handshake. GitHub redirects the
@@ -41,7 +41,7 @@ func (h *Handler) CompleteGitHubUserOAuth(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	resp, err := h.completeUserOAuth.Execute(r.Context(), completeuseroauth.Command{
+	resp, err := h.completeUserOAuth.Execute(r.Context(), complete.Command{
 		Code: req.Code, State: req.State, AuthenticatedUserID: acct.ID,
 	})
 	if err != nil {

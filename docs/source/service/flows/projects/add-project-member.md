@@ -27,7 +27,7 @@ Route: `routes.go` — `prjMembersH.AddMember`.
 
 ## Use case (`addprojectmember.UseCase.Execute`)
 
-`usecases/projects/members/add/use_case.go`:
+`usecases/projects/resources/members/add/add_member_execute.go`:
 
 1. Require non-empty `projectID` and `accountID`
 2. `uc.projects.GetOrgIDByProjectID(ctx, projectID)` — empty org → `"project not found"`
@@ -62,4 +62,4 @@ Inserts project membership row linking account to role.
 | Layer | Path |
 |-------|------|
 | Handler | `handlers/projectmembers/add.go` |
-| Use case | `usecases/projects/members/add/use_case.go` |
+| Use case | `usecases/projects/resources/members/add/add_member_usecase.go` |

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	workeractivitylib "naokiagents/service/core/application/library/workeractivity"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/promptresolver"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -317,7 +318,8 @@ func (l *loopStub) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsv
 		payload := map[string]any{
 			"tickets": []map[string]any{{
 				"ticket_id":  "t-1",
-				"complexity": "STANDARD",
+				"effort": "MODERATE",
+				"verdict": "EXECUTE",
 				"confidence": 85,
 				"summary":    "Add CRUD endpoints for todos and a small UI.",
 				"reasoning":  "Single-repo project with clear acceptance criteria.",
@@ -461,7 +463,8 @@ const goodLLMResponse = `{
   "tickets": [
     {
       "ticket_id": "t-1",
-      "complexity": "STANDARD",
+      "effort": "MODERATE",
+      "verdict": "EXECUTE",
       "confidence": 85,
       "summary": "Add CRUD endpoints for todos and a small UI.",
       "reasoning": "Single-repo project with clear acceptance criteria."
@@ -507,7 +510,7 @@ func newFixture(t *testing.T) fixture {
 		},
 	}
 	resolver := promptresolver.NewService(orgAgents, &testutil.MockOrgSkillRepository{}, orgDirectives)
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, llm, nil, nil, tk, tr, ln, in, nil, resolver, nil)
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, ln, in, nil, resolver, nil)
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 
@@ -529,7 +532,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Fatalf("Tickets = %d", len(res.Tickets))
 	}
 	te := res.Tickets[0]
-	if te.TicketID != "t-1" || te.Complexity != ticket.ComplexityStandard || te.Confidence != 85 {
+	if te.TicketID != "t-1" || te.Effort != ticket.EffortModerate || te.Verdict != ticket.VerdictExecute || te.Confidence != 85 {
 		t.Errorf("evaluation wrong: %+v", te)
 	}
 	if !strings.Contains(te.Summary, "CRUD") {

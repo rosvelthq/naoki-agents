@@ -18,6 +18,7 @@ type UseCase struct {
 	vcs            output.VCSProviderRegistry
 	loop           agentloopsvc.AgentLoop
 	broadcast      interfaces.BroadcastService
+	workerActivity interfaces.WorkerActivityService
 	llm            output.LLMClient
 	webSearch      output.WebSearchProvider
 	webFetch       output.WebFetchProvider
@@ -37,6 +38,7 @@ func NewUseCase(
 	vcs output.VCSProviderRegistry,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
+	workerActivity interfaces.WorkerActivityService,
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
@@ -56,6 +58,7 @@ func NewUseCase(
 		vcs:            vcs,
 		loop:           loop,
 		broadcast:      broadcast,
+		workerActivity: workerActivity,
 		llm:            llm,
 		webSearch:      webSearch,
 		webFetch:       webFetch,

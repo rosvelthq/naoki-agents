@@ -130,7 +130,7 @@ func seedFixture() (*fakeTickets, Command) {
 		JobID:    "job-1",
 		RepoKeys: []string{"octocat/hello"},
 		Tickets: []evallib.TicketEvaluation{{
-			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 85,
+			TicketID: "tk-1", Effort: ticket.EffortModerate, Verdict: ticket.VerdictExecute, Confidence: 85,
 			Summary: "1. Do X",
 		}},
 	}

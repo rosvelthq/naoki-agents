@@ -8,7 +8,7 @@ import (
 
 func BuildEvaluatedPayload(
 	verdict ticket.EvaluationVerdict,
-	complexity ticket.ComplexityTier,
+	effort ticket.Effort,
 	confidence int,
 	summary, reasoning string,
 	repoKeys []string,
@@ -18,7 +18,7 @@ func BuildEvaluatedPayload(
 		DisplayMessage:   buildEvaluatedDisplay(display),
 		TechnicalMessage: evaldisplay.FormatTechnicalMessage(summary, reasoning, repoKeys),
 		Verdict:          string(verdict),
-		Complexity:       string(complexity),
+		Effort:           string(effort),
 		Confidence:       confidence,
 	}
 }

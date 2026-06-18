@@ -14,7 +14,8 @@ type llmEvaluationOutput struct {
 
 type llmTicketEval struct {
 	TicketID   string `json:"ticket_id"`
-	Complexity string `json:"complexity"`
+	Effort     string `json:"effort"`
+	Verdict    string `json:"verdict"`
 	Confidence int    `json:"confidence"`
 	Summary    string `json:"summary"`
 	Reasoning  string `json:"reasoning,omitempty"`
@@ -58,7 +59,11 @@ func ParseEvaluation(raw string, expected []string) ([]TicketEvaluation, error) 
 			return nil, fmt.Errorf("parse evaluation: duplicate ticket id %q", t.TicketID)
 		}
 		seen[t.TicketID] = true
-		complexity, err := ticket.ParseComplexityTier(t.Complexity)
+		effort, err := ticket.ParseEffort(t.Effort)
+		if err != nil {
+			return nil, fmt.Errorf("parse evaluation: tickets[%d]: %w", i, err)
+		}
+		verdict, err := parseLLMVerdict(t.Verdict)
 		if err != nil {
 			return nil, fmt.Errorf("parse evaluation: tickets[%d]: %w", i, err)
 		}
@@ -70,7 +75,8 @@ func ParseEvaluation(raw string, expected []string) ([]TicketEvaluation, error) 
 		}
 		res = append(res, TicketEvaluation{
 			TicketID:   t.TicketID,
-			Complexity: complexity,
+			Effort:     effort,
+			Verdict:    verdict,
 			Confidence: t.Confidence,
 			Summary:    strings.TrimSpace(t.Summary),
 			Reasoning:  strings.TrimSpace(t.Reasoning),
@@ -82,6 +88,19 @@ func ParseEvaluation(raw string, expected []string) ([]TicketEvaluation, error) 
 		}
 	}
 	return res, nil
+}
+
+// parseLLMVerdict validates verdict values from submit_evaluation payloads.
+// Legacy aliases (MEDIUM_OR_LOWER, COMPLEX) are rejected here — use
+// [ticket.ParseEvaluationVerdict] when reading historical events/rows.
+func parseLLMVerdict(s string) (ticket.EvaluationVerdict, error) {
+	v := ticket.EvaluationVerdict(s)
+	switch v {
+	case ticket.VerdictExecute, ticket.VerdictDecompose, ticket.VerdictAmbiguous, ticket.VerdictUnworkable:
+		return v, nil
+	default:
+		return "", fmt.Errorf("invalid evaluation verdict: %q", s)
+	}
 }
 
 func extractJSONObject(s string) (string, error) {

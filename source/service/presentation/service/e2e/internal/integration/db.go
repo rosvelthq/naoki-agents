@@ -92,11 +92,11 @@ func ProjectIDByOrganizationAndName(t *testing.T, db *sql.DB, orgID, name string
 
 // DirectiveIDByOrganizationKindName resolves an org directive primary key.
 // SetTicketAIMetadata simulates AI / internal persistence of read-only ticket fields (not settable via public create/update JSON).
-func SetTicketAIMetadata(t *testing.T, db *sql.DB, ticketID string, confidence int, complexity string) {
+func SetTicketAIMetadata(t *testing.T, db *sql.DB, ticketID string, confidence int, effort string) {
 	t.Helper()
 	_, err := db.ExecContext(context.Background(),
-		`UPDATE tkt_tickets SET confidence = $1, complexity = $2, updated_at = now() WHERE id = $3`,
-		confidence, complexity, ticketID,
+		`UPDATE tkt_tickets SET confidence = $1, effort = $2, updated_at = now() WHERE id = $3`,
+		confidence, effort, ticketID,
 	)
 	if err != nil {
 		t.Fatalf("set ticket AI metadata: %v", err)

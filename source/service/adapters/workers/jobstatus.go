@@ -27,8 +27,8 @@ func FromEvaluationErrors(applyErr error) (job.LogStatus, string) {
 }
 
 // FromDecompositionApply delegates to application-layer joboutcome rules.
-func FromDecompositionApply(applyErr error, depthExceeded bool) (job.LogStatus, string) {
-	return decompjoboutcome.FromApply(applyErr, depthExceeded)
+func FromDecompositionApply(applyErr error, fallbackExecution bool) (job.LogStatus, string) {
+	return decompjoboutcome.FromApply(applyErr, fallbackExecution)
 }
 
 // FromCodeReviewErrors delegates to application-layer joboutcome rules.

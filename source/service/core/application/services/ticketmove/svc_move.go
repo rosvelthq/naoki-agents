@@ -127,7 +127,7 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 		Agentic:         t.Agentic,
 		Priority:        t.Priority,
 		Confidence:      t.Confidence,
-		Complexity:      t.Complexity,
+		Effort:          t.Effort,
 		BlockedEvents:   result.BlockedEvents,
 		UnblockedEvents: result.UnblockedEvents,
 	}, nil

@@ -54,7 +54,7 @@ type Ticket struct {
 	Substatus       string
 	Priority        int
 	AssignedAgentID string // "" or FullstackAgentID
-	Complexity      string // "" | SIMPLE | STANDARD | COMPLEX
+	Effort      string // "" | LIGHT | MODERATE | HEAVY
 	Confidence      int    // 0 (unset) or 1..100
 	Labels          []string
 }

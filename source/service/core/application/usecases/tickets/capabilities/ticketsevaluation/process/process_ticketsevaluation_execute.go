@@ -221,7 +221,7 @@ func (u *UseCase) runAgent(
 	if err != nil {
 		return nil, fmt.Errorf("resolve system prompt: %w", err)
 	}
-	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
+	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system},

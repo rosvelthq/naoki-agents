@@ -34,10 +34,10 @@ type Ticket struct {
 	Name        string
 	Description string
 	Priority    int
-	// Confidence and Complexity are set by AI / internal jobs (not via user-facing create/update).
+	// Confidence and Effort are set by AI / internal jobs (not via user-facing create/update).
 	// They are returned in API responses for display.
-	Confidence       *int
-	Complexity       *ComplexityTier
+	Confidence *int
+	Effort     *Effort
 	CreatorAccountID *string
 	// AssignedAgentID points at an org catalog agent (tkt_ticket_agents). Nil means
 	// unassigned. Enqueue treats a ticket as workable when status is TODO and an

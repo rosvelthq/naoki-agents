@@ -122,6 +122,8 @@ func (q *Queue) Claim(ctx context.Context, workerID string, kinds []job.Kind) (j
 		return job.Job{}, job.JobLog{}, output.ErrNoJob
 	}
 	pick.Status = job.StatusRunning
+	now = q.Now()
+	pick.LastActivityAt = &now
 
 	q.seq++
 	logEntry := &job.JobLog{
@@ -250,6 +252,22 @@ func (q *Queue) GetByID(_ context.Context, jobID string) (*job.Job, error) {
 	return &cp, nil
 }
 
+// GetByIDs returns jobs keyed by ID. Missing IDs are omitted.
+func (q *Queue) GetByIDs(_ context.Context, jobIDs []string) (map[string]*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make(map[string]*job.Job, len(jobIDs))
+	for _, id := range jobIDs {
+		j, ok := q.jobs[id]
+		if !ok {
+			continue
+		}
+		cp := *j
+		out[id] = &cp
+	}
+	return out, nil
+}
+
 // ListByTicketID returns every job whose payload.tickets array contains
 // ticketID, newest first.
 func (q *Queue) ListByTicketID(_ context.Context, ticketID string) ([]job.Job, error) {
@@ -270,6 +288,24 @@ func (q *Queue) ListByTicketID(_ context.Context, ticketID string) ([]job.Job, e
 		}
 	}
 	return out, nil
+}
+
+func (q *Queue) TouchActivityBatch(_ context.Context, jobIDs []string) error {
+	if len(jobIDs) == 0 {
+		return nil
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := q.Now()
+	for _, id := range jobIDs {
+		j, ok := q.jobs[id]
+		if !ok || j.Status != job.StatusRunning {
+			continue
+		}
+		t := now
+		j.LastActivityAt = &t
+	}
+	return nil
 }
 
 func payloadMentionsTicket(payload []byte, ticketID string) bool {

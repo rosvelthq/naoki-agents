@@ -80,7 +80,11 @@ func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { p
 func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
+	return map[string]*job.Job{}, nil
+}
 func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
 
 func TestJobRequest_Dispatch(t *testing.T) {
 	fq := &fakeQueue{}

@@ -364,10 +364,10 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, crea
 		_, err := deps.DB.ExecContext(ctx,
 			`UPDATE tkt_tickets
 			 SET status = $2, substatus = $3, description = $4, priority = $5,
-			     complexity = $6, confidence = $7, updated_at = now()
+			     effort = $6, confidence = $7, updated_at = now()
 			 WHERE id = $1`,
 			id, t.Status, t.Substatus, t.Description, t.Priority,
-			nullableText(t.Complexity), nullableInt(t.Confidence),
+			nullableText(t.Effort), nullableInt(t.Confidence),
 		)
 		if err != nil {
 			return "", fmt.Errorf("refresh ticket: %w", err)
@@ -383,11 +383,11 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, crea
 	err = deps.DB.QueryRowContext(ctx,
 		`INSERT INTO tkt_tickets (
 		    ticket_tracker_id, status, substatus, name, description, priority,
-		    creator_account_id, complexity, confidence, created_at, updated_at
+		    creator_account_id, effort, confidence, created_at, updated_at
 		 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now())
 		 RETURNING id`,
 		trackerID, t.Status, t.Substatus, t.Name, t.Description, t.Priority,
-		creatorID, nullableText(t.Complexity), nullableInt(t.Confidence),
+		creatorID, nullableText(t.Effort), nullableInt(t.Confidence),
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert ticket: %w", err)

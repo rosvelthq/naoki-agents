@@ -3,9 +3,11 @@ package apply
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
+	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	decompapplib "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -35,9 +37,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.ParentID == "" {
 		return resp, fmt.Errorf("applydecomposition: ParentID is required")
 	}
-	if len(cmd.Children) == 0 {
-		return resp, fmt.Errorf("applydecomposition: no children")
-	}
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{cmd.ParentID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition),
@@ -52,37 +51,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, fmt.Errorf("parent ticket not found: %s", cmd.ParentID)
 	}
 
-	// 1. Depth gate. Walk ancestors via CHILD_OF and refuse past the cap.
 	depth, err := u.depthOf(ctx, parent.ID)
 	if err != nil {
 		return resp, fmt.Errorf("compute depth: %w", err)
 	}
 	if depth >= MaxDecompositionDepth {
-		// Audit-only path: record the refusal so the failure is visible
-		// in the audit table, but skip child creation, parent
-		// transition, and follow-up enqueues.
-		ref := cmd.JobID
-		decID, derr := u.appendDecomposition(ctx, cmd.JobID, parent.ID, ticketdecomposition.Attempt{
-			ParentTicketID: parent.ID,
-			JobID:          cmd.JobID,
-			Summary:        cmd.Summary,
-			Reasoning:      DepthExceededNote,
-			ChildTicketIDs: nil,
-			Source:         ticketdecomposition.SourceAutomated,
-			SourceRef:      &ref,
-		}, ticketevent.StatusInfo)
-		if derr != nil {
-			return resp, fmt.Errorf("audit depth-exceeded: %w", derr)
-		}
-		resp.DecompositionID = decID
-		resp.DepthExceeded = true
-		return resp, nil
+		return u.fallbackToExecution(ctx, cmd, parent, DepthExceededNote, true)
+	}
+	if len(cmd.Children) == 0 {
+		return u.fallbackToExecution(ctx, cmd, parent, ExecuteAsUnitNote, false)
 	}
 
-	// 2. Create child tickets, inheriting tracker_id and org agent assignment,
-	//    priority from the parent. Status starts at TODO so the
-	//    follow-up EVALUATION job's worker rule (workable = TODO+Naoki)
-	//    matches immediately.
 	childIDs := make([]string, 0, len(cmd.Children))
 	for i, c := range cmd.Children {
 		child, err := ticket.NewTicket(parent.TicketTrackerID, c.Title, c.Body)
@@ -140,12 +119,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		childIDs = append(childIDs, id)
 	}
 
-	// 3. Atomic CHILD_OF link batch.
 	if err := u.tickets.LinkChildren(ctx, parent.ID, childIDs); err != nil {
 		return resp, fmt.Errorf("link children: %w", err)
 	}
 
-	// 4. Append the audit row.
 	ref := cmd.JobID
 	decID, err := u.appendDecomposition(ctx, cmd.JobID, parent.ID, ticketdecomposition.Attempt{
 		ParentTicketID: parent.ID,
@@ -160,7 +137,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, fmt.Errorf("append ticket_decomposition event: %w", err)
 	}
 
-	// 5. Move parent → BLOCKED + DECOMPOSING (parent waits for children).
 	if u.ticketMove != nil {
 		tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
 		if err != nil {
@@ -181,10 +157,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
-	// 6. Enqueue one EVALUATION job per child. Each child re-enters the
-	//    flow exactly like a freshly-created ticket — the agent re-scores
-	//    it, and the apply step branches into DECOMPOSITION/EXECUTION as
-	//    usual. The depth gate above stops runaway nesting.
 	enqueued := make([]string, 0, len(childIDs))
 	for _, id := range childIDs {
 		jobID, err := u.enqueueEvaluation(ctx, parent, id)
@@ -200,6 +172,84 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return resp, nil
 }
 
+// fallbackToExecution records why split was skipped and enqueues EXECUTION so
+// COMPLEX tickets never stall BLOCKED without a downstream job (IP-191 lesson).
+func (u *UseCase) fallbackToExecution(
+	ctx context.Context,
+	cmd Command,
+	parent *ticket.Ticket,
+	auditReason string,
+	depthExceeded bool,
+) (Response, error) {
+	var resp Response
+	if strings.TrimSpace(cmd.EvaluationRef) == "" {
+		return resp, fmt.Errorf("applydecomposition: EvaluationRef required for execution fallback")
+	}
+
+	ref := cmd.JobID
+	decID, err := u.appendDecomposition(ctx, cmd.JobID, parent.ID, ticketdecomposition.Attempt{
+		ParentTicketID: parent.ID,
+		JobID:          cmd.JobID,
+		Summary:        cmd.Summary,
+		Reasoning:      auditReason,
+		ChildTicketIDs: nil,
+		Source:         ticketdecomposition.SourceAutomated,
+		SourceRef:      &ref,
+	}, ticketevent.StatusInfo)
+	if err != nil {
+		return resp, fmt.Errorf("audit decomposition fallback: %w", err)
+	}
+
+	if err := u.moveParentToExecutionReady(ctx, parent); err != nil {
+		return resp, err
+	}
+
+	execJobID, err := u.enqueueExecution(ctx, parent, cmd.EvaluationRef)
+	if err != nil {
+		return resp, err
+	}
+
+	resp.DecompositionID = decID
+	resp.DepthExceeded = depthExceeded
+	resp.FallbackExecution = true
+	resp.EnqueuedJobIDs = []string{execJobID}
+	return resp, nil
+}
+
+func (u *UseCase) moveParentToExecutionReady(ctx context.Context, parent *ticket.Ticket) error {
+	if u.ticketMove == nil {
+		return nil
+	}
+	tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
+	if err != nil {
+		return fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
+	}
+	evaluated := ticket.AgenticEvaluated
+	if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, parent.ID, ticket.MoveCommand{
+		Status:    ticket.StatusToDo,
+		Substatus: string(ticket.StatusToDo),
+		Agentic:   &evaluated,
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindDecomposition)},
+		Reason:    "decomposition skipped — execution fallback",
+	}); err != nil {
+		return fmt.Errorf("transition parent for execution fallback: %w", err)
+	}
+	return nil
+}
+
+func (u *UseCase) enqueueExecution(ctx context.Context, parent *ticket.Ticket, evaluationRef string) (string, error) {
+	ref := evaluationRef
+	req := execenqueue.JobRequest{TicketID: parent.ID, EvaluationRef: &ref}
+	stored, err := u.dispatch.Enqueue(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	return stored[0].ID, nil
+}
+
 // depthOf walks CHILD_OF ancestors of ticketID and returns the number of
 // hops to the root (0 = root, 1 = direct child of a decomposed ticket,
 // etc.). The walk is bounded by MaxDecompositionDepth+1 so a corrupted
@@ -207,9 +257,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 func (u *UseCase) depthOf(ctx context.Context, ticketID string) (int, error) {
 	cur := ticketID
 	for hop := 0; hop <= MaxDecompositionDepth+1; hop++ {
-		// ListRelations returns both incoming and outgoing edges. The
-		// "Parent" edge for `cur` is a CHILD_OF row where
-		// FromTicketID == cur (cur is the child of ToTicketID).
 		rels, _, err := u.tickets.ListRelations(ctx, cur, 0, 0)
 		if err != nil {
 			return 0, err
@@ -226,15 +273,9 @@ func (u *UseCase) depthOf(ctx context.Context, ticketID string) (int, error) {
 		}
 		cur = parentID
 	}
-	// Past the safety bound — treat as "definitely too deep".
 	return MaxDecompositionDepth + 1, nil
 }
 
-// enqueueEvaluation writes a minimal EVALUATION job referencing the new
-// child by id. Lock key is "project:<id>" so sibling evaluations within
-// the same project serialize — matches the convention in
-// `usecases/jobs/enqueue` so two projects can run in parallel but two
-// children of the same project cannot collide on the eval environment.
 func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, childID string) (string, error) {
 	req := evalenqueue.JobRequest{Tickets: []string{childID}}
 	if projectID, err := u.resolveProjectID(ctx, parent); err != nil {
@@ -249,9 +290,6 @@ func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, 
 	return stored[0].ID, nil
 }
 
-// resolveProjectID returns the parent ticket's tracker.project_id, used
-// as the per-project lock key on enqueued jobs. Empty (with nil error)
-// when the tracker is missing.
 func (u *UseCase) resolveProjectID(ctx context.Context, parent *ticket.Ticket) (string, error) {
 	tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID)
 	if err != nil {

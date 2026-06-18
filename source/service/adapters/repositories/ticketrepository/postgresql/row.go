@@ -11,7 +11,7 @@ func ticketFromScannable(
 	id, trackerID, status, substatus, name, description string,
 	priority int,
 	confidence sql.NullInt64,
-	complexity sql.NullString,
+	effort sql.NullString,
 	creator sql.NullString,
 	assignedAgent sql.NullString,
 	due sql.NullTime,
@@ -39,9 +39,9 @@ func ticketFromScannable(
 		c := int(confidence.Int64)
 		tk.Confidence = &c
 	}
-	if complexity.Valid {
-		ct := ticket.ComplexityTier(complexity.String)
-		tk.Complexity = &ct
+	if effort.Valid {
+		e := ticket.Effort(effort.String)
+		tk.Effort = &e
 	}
 	if creator.Valid {
 		s := creator.String

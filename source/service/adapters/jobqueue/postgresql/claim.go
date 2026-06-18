@@ -33,8 +33,9 @@ func (r *Repository) Claim(ctx context.Context, workerID string, kinds []job.Kin
 
 	claimSQL := `
 		UPDATE orc_jobs
-		SET status     = 'RUNNING',
-		    updated_at = now()
+		SET status            = 'RUNNING',
+		    last_activity_at  = now(),
+		    updated_at        = now()
 		WHERE id = (
 			SELECT id FROM orc_jobs AS q
 			WHERE status = 'QUEUED'` + kindFilter + `

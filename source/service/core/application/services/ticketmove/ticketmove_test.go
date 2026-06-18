@@ -36,9 +36,13 @@ func (stubJobQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
 	panic("unused")
 }
 func (stubJobQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (stubJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
+	return map[string]*job.Job{}, nil
+}
 func (stubJobQueue) Snooze(context.Context, string, string, time.Time) error {
 	panic("unused")
 }
+func (stubJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }
 
 func moveStatus(sm ticketmove.TicketMoveService, orgID, ticketID string, next ticket.Status) (*ticketmove.MoveResult, error) {
 	return sm.Move(context.Background(), orgID, ticketID, ticket.MoveCommand{

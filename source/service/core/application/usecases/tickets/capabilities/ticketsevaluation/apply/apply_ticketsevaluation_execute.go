@@ -64,11 +64,11 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	}
 	orgID := tracker.OrganizationID
 
-	verdict := ticket.DeriveVerdict(e.Complexity, e.Confidence, u.cfg.AmbiguityThreshold)
+	verdict := ticket.NormalizeVerdict(e.Verdict, e.Confidence, u.cfg.AmbiguityThreshold)
 
-	complexity := e.Complexity
+	effort := e.Effort
 	confidence := e.Confidence
-	t.Complexity = &complexity
+	t.Effort = &effort
 	t.Confidence = &confidence
 
 	if err := u.tickets.Update(ctx, *t); err != nil {
@@ -76,10 +76,14 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	}
 
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindEvaluation)}
-	if verdict == ticket.VerdictAmbiguous || verdict == ticket.VerdictComplex {
+	switch verdict {
+	case ticket.VerdictAmbiguous, ticket.VerdictDecompose, ticket.VerdictUnworkable:
 		ag := ticket.AgenticAmbiguous
-		if verdict == ticket.VerdictComplex {
+		switch verdict {
+		case ticket.VerdictDecompose:
 			ag = ticket.AgenticComplex
+		case ticket.VerdictUnworkable:
+			ag = ticket.AgenticUnworkable
 		}
 		if u.ticketMove != nil {
 			if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
@@ -92,16 +96,18 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 				return "", "", fmt.Errorf("ticket %s: move to blocked: %w", e.TicketID, err)
 			}
 		}
-	} else if t.Status == ticket.StatusToDo && u.ticketMove != nil {
-		evaluated := ticket.AgenticEvaluated
-		if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
-			Status:    ticket.StatusToDo,
-			Substatus: string(ticket.StatusToDo),
-			Agentic:   &evaluated,
-			Actor:     botActor,
-			Reason:    "evaluation job finished",
-		}); err != nil {
-			return "", "", fmt.Errorf("ticket %s: move evaluated: %w", e.TicketID, err)
+	case ticket.VerdictExecute:
+		if t.Status == ticket.StatusToDo && u.ticketMove != nil {
+			evaluated := ticket.AgenticEvaluated
+			if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
+				Status:    ticket.StatusToDo,
+				Substatus: string(ticket.StatusToDo),
+				Agentic:   &evaluated,
+				Actor:     botActor,
+				Reason:    "evaluation job finished",
+			}); err != nil {
+				return "", "", fmt.Errorf("ticket %s: move evaluated: %w", e.TicketID, err)
+			}
 		}
 	}
 
@@ -125,7 +131,7 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 		Status:   status,
 		JobID:    jobID,
 		Payload: evalapplib.BuildEvaluatedPayload(
-			verdict, e.Complexity, e.Confidence, e.Summary, e.Reasoning, repoKeys,
+			verdict, e.Effort, e.Confidence, e.Summary, e.Reasoning, repoKeys,
 		),
 	})
 	if err != nil {
@@ -134,9 +140,9 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	evalID = ids[0]
 
 	switch verdict {
-	case ticket.VerdictComplex:
+	case ticket.VerdictDecompose:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)
-	case ticket.VerdictMediumOrLower:
+	case ticket.VerdictExecute:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindExecution, e.TicketID, evalID)
 	}
 	if err != nil {

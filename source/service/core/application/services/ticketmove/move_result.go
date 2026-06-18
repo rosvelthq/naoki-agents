@@ -12,7 +12,7 @@ type MoveResult struct {
 	Agentic         *ticket.Agentic
 	Priority        int
 	Confidence      *int
-	Complexity      *ticket.ComplexityTier
+	Effort          *ticket.Effort
 	BlockedEvents   []ticket.TicketBlocked
 	UnblockedEvents []ticket.TicketUnblocked
 }

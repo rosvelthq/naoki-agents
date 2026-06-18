@@ -52,8 +52,8 @@ func Format(ticketTitle string, in FormatInput) string {
 		b.WriteString("_No ticket evaluation was produced._\n\n")
 	}
 	for _, t := range in.Tickets {
-		fmt.Fprintf(&b, "**Complexity:** %s &nbsp;&nbsp; **Confidence:** %d/100\n\n",
-			t.Complexity, t.Confidence)
+		fmt.Fprintf(&b, "**Effort:** %s &nbsp;&nbsp; **Confidence:** %d/100\n\n",
+			t.Effort, t.Confidence)
 		b.WriteString("**Summary**\n\n")
 		b.WriteString(truncate(strings.TrimSpace(t.Summary), maxSummaryChars))
 		b.WriteString("\n\n")

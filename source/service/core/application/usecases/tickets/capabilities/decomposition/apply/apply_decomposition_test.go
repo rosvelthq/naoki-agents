@@ -225,7 +225,11 @@ func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { p
 func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
+	return map[string]*job.Job{}, nil
+}
 func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
 
 // --- helpers ---
 
@@ -266,10 +270,11 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 
 func threeChildCommand() Command {
 	return Command{
-		JobID:     "job-X",
-		ParentID:  "p-1",
-		Summary:   "split into three",
-		Reasoning: "three surfaces",
+		JobID:         "job-X",
+		ParentID:      "p-1",
+		EvaluationRef: "eval-1",
+		Summary:       "split into three",
+		Reasoning:     "three surfaces",
 		Children: []decomplib.ChildTicket{
 			{Title: "Refactor auth handlers", Body: "auth body", Labels: []string{"backend"}},
 			{Title: "Extract session store", Body: "session body"},
@@ -368,70 +373,80 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 }
 
-func TestExecute_ZeroChildrenIsError(t *testing.T) {
-	_, fd, fq, uc := newSeed()
-	res := threeChildCommand()
-	res.Children = nil
-
-	_, err := uc.Execute(context.Background(), res)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if len(fd.rows) != 0 {
-		t.Errorf("audit row written despite error: %v", fd.rows)
-	}
-	if len(fq.enqueues) != 0 {
-		t.Errorf("jobs enqueued despite error")
-	}
-}
-
-func TestExecute_DepthExceeded_SkipsCreatesButAuditsRefusal(t *testing.T) {
+func TestExecute_ZeroChildren_FallbackExecution(t *testing.T) {
 	ft, fd, fq, uc := newSeed()
-	// Pretend the parent already has a chain of 2 ancestor decompositions:
-	// the first ListRelations returns its parent, the next its
-	// grandparent, and the third no parent. We seed only the immediate
-	// CHILD_OF row; the depth walker will then ListRelations on the
-	// new "current" id, which the fake doesn't recognise (returns nil) —
-	// so we patch ListRelations to track depth via the cur id.
-	ft.parentRels = []ticket.Relation{
-		{Type: ticket.RelationChildOf, FromTicketID: "p-1", ToTicketID: "ancestor-1"},
-	}
-	// Override the fake to also return a parent edge for ancestor-1, no
-	// edge for ancestor-2 (depth 2). That makes depthOf(p-1) == 2 ⇒
-	// MaxDecompositionDepth, refuse.
-	uc.tickets = &depthTickets{base: ft, chain: map[string]string{
-		"p-1":        "ancestor-1",
-		"ancestor-1": "ancestor-2",
-	}}
+	cmd := threeChildCommand()
+	cmd.Children = nil
 
-	resp, err := uc.Execute(context.Background(), threeChildCommand())
+	resp, err := uc.Execute(context.Background(), cmd)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !resp.DepthExceeded {
-		t.Errorf("DepthExceeded = false, want true")
+	if !resp.FallbackExecution {
+		t.Errorf("FallbackExecution = false, want true")
+	}
+	if len(resp.ChildTicketIDs) != 0 {
+		t.Errorf("created children: %v", resp.ChildTicketIDs)
+	}
+	if len(fd.rows) != 1 {
+		t.Fatalf("audit rows = %d, want 1", len(fd.rows))
+	}
+	if fd.rows[0].Reasoning != ExecuteAsUnitNote {
+		t.Errorf("audit reasoning = %q, want %q", fd.rows[0].Reasoning, ExecuteAsUnitNote)
+	}
+	if len(fq.enqueues) != 1 {
+		t.Fatalf("enqueues = %d, want 1 execution", len(fq.enqueues))
+	}
+	if fq.enqueues[0].Kind != job.KindExecution {
+		t.Errorf("enqueue kind = %q, want EXECUTION", fq.enqueues[0].Kind)
+	}
+	if ft.updated == nil || ft.updated.Status != ticket.StatusToDo {
+		t.Errorf("parent should be TODO for execution, got %+v", ft.updated)
+	}
+}
+
+func TestExecute_ZeroChildren_RequiresEvaluationRef(t *testing.T) {
+	_, _, _, uc := newSeed()
+	cmd := threeChildCommand()
+	cmd.Children = nil
+	cmd.EvaluationRef = ""
+
+	if _, err := uc.Execute(context.Background(), cmd); err == nil {
+		t.Fatal("expected error without EvaluationRef")
+	}
+}
+
+func TestExecute_DepthExceeded_FallbackExecution(t *testing.T) {
+	ft, fd, fq, uc := newSeed()
+	ft.parentRels = []ticket.Relation{
+		{Type: ticket.RelationChildOf, FromTicketID: "p-1", ToTicketID: "ancestor-1"},
+	}
+	uc.tickets = &depthTickets{base: ft, chain: map[string]string{
+		"p-1": "ancestor-1",
+	}}
+	cmd := threeChildCommand()
+
+	resp, err := uc.Execute(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !resp.DepthExceeded || !resp.FallbackExecution {
+		t.Errorf("DepthExceeded=%v FallbackExecution=%v", resp.DepthExceeded, resp.FallbackExecution)
 	}
 	if len(resp.ChildTicketIDs) != 0 {
 		t.Errorf("created children despite depth gate: %v", resp.ChildTicketIDs)
 	}
-	if len(fq.enqueues) != 0 {
-		t.Errorf("enqueued jobs despite depth gate")
+	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindExecution {
+		t.Errorf("expected one EXECUTION enqueue, got %+v", fq.enqueues)
 	}
-
-	// Audit row IS written (it records the refusal).
 	if len(fd.rows) != 1 {
 		t.Fatalf("audit rows = %d, want 1", len(fd.rows))
 	}
 	if fd.rows[0].Reasoning != DepthExceededNote {
 		t.Errorf("audit reasoning = %q, want %q", fd.rows[0].Reasoning, DepthExceededNote)
 	}
-	if len(fd.rows[0].ChildTicketIDs) != 0 {
-		t.Errorf("audit child ids non-empty on refusal: %v", fd.rows[0].ChildTicketIDs)
-	}
-
-	// Parent NOT transitioned.
-	if ft.updated != nil {
-		t.Errorf("parent updated despite depth gate: %+v", ft.updated)
+	if ft.updated == nil || ft.updated.Status != ticket.StatusToDo {
+		t.Errorf("parent should be TODO for execution fallback, got %+v", ft.updated)
 	}
 }
 

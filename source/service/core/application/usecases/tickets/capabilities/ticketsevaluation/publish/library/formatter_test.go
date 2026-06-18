@@ -36,7 +36,7 @@ func TestFormat_Golden(t *testing.T) {
 		JobID:    "job-1",
 		RepoKeys: []string{"octocat/hello"},
 		Tickets: []evallib.TicketEvaluation{{
-			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 85,
+			TicketID: "tk-1", Effort: ticket.EffortModerate, Verdict: ticket.VerdictExecute, Confidence: 85,
 			Summary: "1. Add CRUD endpoints\n2. Wire up the UI",
 		}},
 	}
@@ -45,7 +45,7 @@ func TestFormat_Golden(t *testing.T) {
 	wantSubstrings := []string{
 		Marker("job-1"),
 		"### Naoki Evaluation — Make the thing",
-		"**Complexity:** STANDARD",
+		"**Effort:** MODERATE",
 		"**Confidence:** 85/100",
 		"1. Add CRUD endpoints",
 		"**Repositories inspected**",
@@ -67,7 +67,7 @@ func TestFormat_RepoKeysSorted(t *testing.T) {
 		JobID:    "job-2",
 		RepoKeys: []string{"zz/last", "aa/first"},
 		Tickets: []evallib.TicketEvaluation{{
-			TicketID: "tk-1", Complexity: ticket.ComplexitySimple, Confidence: 90, Summary: "x",
+			TicketID: "tk-1", Effort: ticket.EffortLight, Verdict: ticket.VerdictExecute, Confidence: 90, Summary: "x",
 		}},
 	}
 	got := Format("T", in)
@@ -81,7 +81,7 @@ func TestFormat_TruncatesOversizedSummary(t *testing.T) {
 	in := FormatInput{
 		JobID: "job-4",
 		Tickets: []evallib.TicketEvaluation{{
-			TicketID: "tk-1", Complexity: ticket.ComplexityStandard, Confidence: 80, Summary: huge,
+			TicketID: "tk-1", Effort: ticket.EffortModerate, Verdict: ticket.VerdictExecute, Confidence: 80, Summary: huge,
 		}},
 	}
 	got := Format("T", in)

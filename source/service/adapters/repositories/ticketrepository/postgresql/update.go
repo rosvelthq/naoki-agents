@@ -20,9 +20,9 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 	if t.Confidence != nil {
 		confidence = *t.Confidence
 	}
-	var complexity any
-	if t.Complexity != nil {
-		complexity = string(*t.Complexity)
+	var effort any
+	if t.Effort != nil {
+		effort = string(*t.Effort)
 	}
 
 	var purpose any
@@ -49,7 +49,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 			description = $5,
 			priority = $6,
 			confidence = $7,
-			complexity = $8,
+			effort = $8,
 			creator_account_id = $9,
 			due_date = $10,
 			purpose = $11,
@@ -62,7 +62,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		t.Description,
 		t.Priority,
 		confidence,
-		complexity,
+		effort,
 		creator,
 		due,
 		purpose,

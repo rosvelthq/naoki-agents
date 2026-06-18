@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"context"
 	"testing"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
@@ -15,7 +16,7 @@ func TestWireWorkers_MinimalConfigDoesNotPanic(t *testing.T) {
 	}
 	s := &state{}
 
-	WireWorkers(deps.Config, deps, s)
+	WireWorkers(deps.Config, deps, s, context.Background())
 
 	if deps.Infra.WorkerPool == nil {
 		t.Fatal("expected worker pool")

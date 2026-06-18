@@ -1,8 +1,8 @@
 package library
 
 const (
-	MinChildren       = 2
-	MaxChildren       = 10
+	MinChildren       = 0 // parser accept-floor: empty "children" is valid
+	MaxChildren       = 5
 	MaxTitleLength    = 200
 	MaxLabelsPerChild = 8
 )

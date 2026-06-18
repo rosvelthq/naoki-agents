@@ -26,7 +26,7 @@ func main() {
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
 
-	deps, err := bootstrap.Bootstrap(cfg)
+	deps, err := bootstrap.Bootstrap(cfg, workerCtx)
 	if err != nil {
 		log.Fatalf("bootstrap: %v", err)
 	}

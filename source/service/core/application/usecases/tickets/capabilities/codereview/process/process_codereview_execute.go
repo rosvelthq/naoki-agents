@@ -89,7 +89,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.TicketID != "" {
 		ticketIDs = []string{cmd.TicketID}
 	}
-	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, ticketIDs, cmd.JobID, string(job.KindCodeReview))
+	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, ticketIDs, cmd.JobID, string(job.KindCodeReview))
 	loopResponse, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: proclib.SystemPrompt},

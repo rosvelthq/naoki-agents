@@ -6,19 +6,29 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-func TestParseComplexityTier(t *testing.T) {
+func TestParseEffort(t *testing.T) {
 	t.Parallel()
-	got, err := ticket.ParseComplexityTier("STANDARD")
+	got, err := ticket.ParseEffort("MODERATE")
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if got != ticket.ComplexityStandard {
+	if got != ticket.EffortModerate {
 		t.Fatalf("got %q", got)
 	}
-	if _, err := ticket.ParseComplexityTier("MEDIUM"); err == nil {
-		t.Fatal("legacy MEDIUM tier must no longer parse")
+	for _, legacy := range []struct{ in string; want ticket.Effort }{
+		{"SIMPLE", ticket.EffortLight},
+		{"STANDARD", ticket.EffortModerate},
+		{"COMPLEX", ticket.EffortHeavy},
+	} {
+		got, err := ticket.ParseEffort(legacy.in)
+		if err != nil || got != legacy.want {
+			t.Fatalf("%s: got %q err=%v", legacy.in, got, err)
+		}
 	}
-	if _, err := ticket.ParseComplexityTier("nope"); err == nil {
+	if _, err := ticket.ParseEffort("MEDIUM"); err == nil {
+		t.Fatal("legacy MEDIUM tier must not parse")
+	}
+	if _, err := ticket.ParseEffort("nope"); err == nil {
 		t.Fatal("expected error")
 	}
 }

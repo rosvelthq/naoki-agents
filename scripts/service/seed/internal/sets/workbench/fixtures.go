@@ -62,7 +62,7 @@ instructions, and an architecture sketch — to be written once the stack is
 picked. For now: a one-paragraph summary of what this service is, and a
 placeholder section for run instructions.`,
 				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
-				Complexity: "SIMPLE", Confidence: 92,
+				Effort: "LIGHT", Confidence: 92,
 				Labels: []string{"docs"},
 			},
 			{
@@ -71,7 +71,7 @@ placeholder section for run instructions.`,
 ` + "`# nsb-hourslogger-frontend`" + `. Replace it with a project overview and a
 placeholder run-instructions section, mirroring the backend README change.`,
 				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
-				Complexity: "SIMPLE", Confidence: 92,
+				Effort: "LIGHT", Confidence: 92,
 				Labels: []string{"docs"},
 			},
 			{
@@ -84,7 +84,7 @@ nothing is scaffolded yet.
 Deliver a short ADR-style note documenting the choice and the reasoning.
 Expected to land as an L2 decision (propose, await approval).`,
 				Status: "TO_DO", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 50,
+				Effort: "MODERATE", Confidence: 50,
 				Labels: []string{"decision", "backend"},
 			},
 			{
@@ -95,7 +95,7 @@ choice.
 
 Produce an ADR-style note. Expected L2 (decision + approval).`,
 				Status: "TO_DO", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 55,
+				Effort: "MODERATE", Confidence: 55,
 				Labels: []string{"decision", "frontend"},
 			},
 			{
@@ -105,7 +105,7 @@ standard project skeleton: dependency manifest, a hello-world HTTP handler, a
 health endpoint, a test that exercises the handler, and a CI placeholder. No
 domain logic yet — this ticket is purely the layout.`,
 				Status: "BACKLOG", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 70,
+				Effort: "MODERATE", Confidence: 70,
 				Labels: []string{"setup", "backend"},
 			},
 			{
@@ -114,7 +114,7 @@ domain logic yet — this ticket is purely the layout.`,
 the standard scaffold: package manifest, a landing page, a router/route, a
 placeholder timesheet view, and a CI placeholder. No business logic yet.`,
 				Status: "BACKLOG", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 70,
+				Effort: "MODERATE", Confidence: 70,
 				Labels: []string{"setup", "frontend"},
 			},
 			{
@@ -132,7 +132,7 @@ placeholder timesheet view, and a CI placeholder. No business logic yet.`,
 Cross-cuts both repos and several subsystems. Expected to be decomposed into
 sub-tickets per slice.`,
 				Status: "BACKLOG", Priority: 3, AssignedAgentID: agent,
-				Complexity: "COMPLEX", Confidence: 65,
+				Effort: "HEAVY", Confidence: 65,
 				Labels: []string{"feature", "complex"},
 			},
 			{
@@ -145,7 +145,7 @@ priority is given between the two axes.
 Expected outcome: low confidence — the LLM evaluator should flag this as
 ambiguous and route it to BLOCKED.`,
 				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 30,
+				Effort: "MODERATE", Confidence: 30,
 				Labels: []string{"ambiguous"},
 			},
 			{
@@ -155,7 +155,7 @@ the chosen database's native full-text capability (Postgres to_tsvector,
 etc.). Return matched entries with highlights. Frontend wires a search box on
 the entries view.`,
 				Status: "BACKLOG", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 75,
+				Effort: "MODERATE", Confidence: 75,
 				Labels: []string{"feature", "search"},
 			},
 		},
@@ -181,7 +181,7 @@ func osakaPersonalWiki() Project {
 framework (e.g. Astro / Next), generate the project, and add static index,
 edit-page, and view-page routes. README updated with run instructions.`,
 				Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
-				Complexity: "SIMPLE", Confidence: 90,
+				Effort: "LIGHT", Confidence: 90,
 				Labels: []string{"setup", "frontend"},
 			},
 			{
@@ -189,7 +189,7 @@ edit-page, and view-page routes. README updated with run instructions.`,
 				Description: `Full-text search across stored wiki pages with title +
 snippet results. Builds on the routing/landing scaffold from wiki-init.`,
 				Status: "BACKLOG", Priority: 2, AssignedAgentID: agent,
-				Complexity: "STANDARD", Confidence: 70,
+				Effort: "MODERATE", Confidence: 70,
 				Labels: []string{"feature", "search"},
 			},
 		},
@@ -233,7 +233,7 @@ func vancouverMicroservices() Project {
 the service is up. The endpoint should be unauthenticated, reachable by the
 load balancer, and covered by a basic test.`,
 				Status: "TO_DO", Priority: 1,
-				Complexity: "SIMPLE", Confidence: 92,
+				Effort: "LIGHT", Confidence: 92,
 				Labels: []string{"feature", "backend"},
 			},
 			{
@@ -251,7 +251,7 @@ of any per-service ad-hoc auth.
 
 Expected to break into sub-tickets per service.`,
 				Status: "TO_DO", Priority: 3,
-				Complexity: "COMPLEX", Confidence: 60,
+				Effort: "HEAVY", Confidence: 60,
 			},
 			{
 				Key: "mcrs-notifications", Name: "Build a complete notifications subsystem in nsb-mcrs-notifications-service (Java/Spring)",
@@ -262,7 +262,7 @@ Java/Spring service is the system of record; nsb-mcrs-billing-service
 nsb-mcrs-frontend (currently empty) will gain the settings UI. Cross-cuts
 domain, transport, and persistence layers.`,
 				Status: "TO_DO", Priority: 3,
-				Complexity: "COMPLEX", Confidence: 60,
+				Effort: "HEAVY", Confidence: 60,
 			},
 			{
 				Key: "mcrs-multi-tenant", Name: "Introduce multi-tenancy across the mcrs cluster",
@@ -273,7 +273,7 @@ Java notifications service, an admin tenant-switcher in the (future)
 nsb-mcrs-frontend, and a data-migration plan for the existing single-tenant
 install.`,
 				Status: "BACKLOG", Priority: 3,
-				Complexity: "COMPLEX", Confidence: 60,
+				Effort: "HEAVY", Confidence: 60,
 			},
 			{
 				Key: "mcrs-observability", Name: "Add distributed tracing, structured logging, and dashboards across the mcrs cluster",
@@ -282,7 +282,7 @@ mcrs service (C#, Python, Java, plus the future JS frontend), ship to a
 central collector, and stand up Grafana dashboards for the core SLOs (request
 latency, error rate, queue depth). Each runtime has its own SDK to wire in.`,
 				Status: "TO_DO", Priority: 2,
-				Complexity: "COMPLEX", Confidence: 65,
+				Effort: "HEAVY", Confidence: 65,
 			},
 		},
 	}
@@ -304,7 +304,7 @@ framework.
 Cross-cuts protocol, persistence, UI state, and reconnection — expected to
 require sub-division into transport, persistence, and UI tickets.`,
 				Status: "TO_DO", Priority: 3,
-				Complexity: "COMPLEX", Confidence: 60,
+				Effort: "HEAVY", Confidence: 60,
 			},
 			{
 				Key: "chat-presence", Name: "Implement presence + typing indicators across the chat app",
@@ -313,7 +313,7 @@ indicators across nsb-chatapp-frontend and the Kotlin/Spring
 nsb-chatapp-backend. Touches session tracking, an ephemeral pub/sub channel
 (likely Redis), and several future UI surfaces.`,
 				Status: "BACKLOG", Priority: 2,
-				Complexity: "COMPLEX", Confidence: 60,
+				Effort: "HEAVY", Confidence: 60,
 			},
 		},
 	}
@@ -468,7 +468,7 @@ func shanghaiPersonalNotes() Project {
 				Description: `Single-character README fix. No behaviour change, no design
 choice. Expected classification: L0 (trivial — execute without comment).`,
 				Status: "TO_DO", Priority: 1,
-				Complexity: "SIMPLE", Confidence: 95,
+				Effort: "LIGHT", Confidence: 95,
 			},
 			{
 				Key: "nts-l1-sort", Name: "Pick a default sort order for the planned notes list view",
@@ -479,7 +479,7 @@ reasoning in a short ADR note.
 Expected classification: L1 (tactical — execute, log a KindDecision
 comment).`,
 				Status: "TO_DO", Priority: 1,
-				Complexity: "SIMPLE", Confidence: 80,
+				Effort: "LIGHT", Confidence: 80,
 			},
 			{
 				Key: "nts-l2-new-dep", Name: "Add a Redis-backed cache layer to the nsb-notes-app architecture",
@@ -492,7 +492,7 @@ Expected classification: L2 (strategic — propose, block until human
 approval). The project-level directive 'no-new-deps-without-approval' should
 reinforce this.`,
 				Status: "TO_DO", Priority: 2,
-				Complexity: "STANDARD", Confidence: 65,
+				Effort: "MODERATE", Confidence: 65,
 			},
 			{
 				Key: "nts-l2-api-shape", Name: "Decide the public API payload casing for nsb-notes-app (snake_case vs camelCase)",
@@ -503,7 +503,7 @@ choice breaks every integration.
 Expected classification: L2 (strategic — propose with rationale, block until
 human approval).`,
 				Status: "TO_DO", Priority: 2,
-				Complexity: "STANDARD", Confidence: 65,
+				Effort: "MODERATE", Confidence: 65,
 			},
 			{
 				Key: "nts-l3-ambiguous", Name: "Make the planned nsb-notes-app sync 'fast and secure'",
@@ -514,7 +514,7 @@ paths exist (weaker hashing, looser auth) but trade off security.
 Expected classification: L3 (escalation — block, post a KindBlocker comment
 with the contradiction analysis).`,
 				Status: "TO_DO", Priority: 1,
-				Complexity: "STANDARD", Confidence: 30,
+				Effort: "MODERATE", Confidence: 30,
 			},
 			{
 				Key: "nts-precedent", Name: "Pick a Go testing assertion library for nsb-notes-app once the backend is scaffolded",
@@ -523,7 +523,7 @@ project-level directive 'use-testify' (CONVENTION) already documents the
 standardisation across the wider codebase. The precedent lookup should drop
 this from L1 to L0 (apply the existing convention without re-litigating).`,
 				Status: "TO_DO", Priority: 1,
-				Complexity: "SIMPLE", Confidence: 80,
+				Effort: "LIGHT", Confidence: 80,
 			},
 		},
 		Directives: []Directive{
@@ -557,7 +557,7 @@ that handles OCR + storage end-to-end.
 Build-vs-buy decision — analyzer should classify as L2 and propose with a
 migration plan.`,
 				Status: "TO_DO", Priority: 2,
-				Complexity: "STANDARD", Confidence: 50,
+				Effort: "MODERATE", Confidence: 50,
 			},
 			{
 				Key: "exp-sync-model", Name: "Decide sync model for nsb-expense-tracker: cloud-sync vs local-first",
@@ -568,7 +568,7 @@ more complex).
 Architectural decision touching every persistence path — analyzer should
 classify as L2.`,
 				Status: "BACKLOG", Priority: 2,
-				Complexity: "STANDARD", Confidence: 45,
+				Effort: "MODERATE", Confidence: 45,
 			},
 		},
 	}

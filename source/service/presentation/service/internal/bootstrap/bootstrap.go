@@ -1,13 +1,16 @@
 package bootstrap
 
 import (
+	"context"
+
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/wire"
 )
 
 // Bootstrap wires the full dependency graph from a Config.
-func Bootstrap(cfg config.Config) (*dependencies.Dependencies, error) {
+// workerCtx controls background worker lifetimes (pool, reaper, activity flush).
+func Bootstrap(cfg config.Config, workerCtx context.Context) (*dependencies.Dependencies, error) {
 	deps := &dependencies.Dependencies{Config: cfg}
 
 	state, err := wire.WireInfra(cfg, deps)
@@ -20,7 +23,7 @@ func Bootstrap(cfg config.Config) (*dependencies.Dependencies, error) {
 		deps.Close()
 		return nil, err
 	}
-	wire.WireWorkers(cfg, deps, state)
+	wire.WireWorkers(cfg, deps, state, workerCtx)
 
 	return deps, nil
 }

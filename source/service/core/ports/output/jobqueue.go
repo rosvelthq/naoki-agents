@@ -65,4 +65,12 @@ type JobQueue interface {
 	// GetByID returns the job with the given ID, or (nil, nil) when no
 	// row exists.
 	GetByID(ctx context.Context, jobID string) (*job.Job, error)
+
+	// GetByIDs returns jobs keyed by ID. Missing IDs are omitted.
+	// Empty slice returns an empty map.
+	GetByIDs(ctx context.Context, jobIDs []string) (map[string]*job.Job, error)
+
+	// TouchActivityBatch sets last_activity_at = now() for RUNNING jobs in ids.
+	// Missing or non-RUNNING ids are skipped. Empty slice is a no-op.
+	TouchActivityBatch(ctx context.Context, jobIDs []string) error
 }

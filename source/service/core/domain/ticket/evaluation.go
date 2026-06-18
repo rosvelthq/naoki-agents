@@ -21,7 +21,7 @@ type Evaluation struct {
 	ID         string
 	TicketID   string
 	Verdict    EvaluationVerdict
-	Complexity ComplexityTier // may be empty when verdict == AMBIGUOUS
+	Effort     Effort // may be empty when verdict == AMBIGUOUS
 	Confidence int            // 0..100
 	Summary    string
 	Reasoning  string

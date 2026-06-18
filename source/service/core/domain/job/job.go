@@ -44,6 +44,8 @@ type Job struct {
 	ClaimableAt time.Time
 	ExpiresAt   *time.Time
 	CreatedAt   time.Time
+	// LastActivityAt is the last worker liveness signal while RUNNING.
+	LastActivityAt *time.Time
 }
 
 // JobLog is one operational entry in the append-only orc_job_logs table.

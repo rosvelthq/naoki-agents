@@ -3584,10 +3584,10 @@ components:
         integration:
           $ref: "#/components/schemas/TrackerIntegration"
 
-    ComplexityTier:
+    EffortTier:
       type: string
-      enum: [SIMPLE, STANDARD, COMPLEX]
-      description: Coarse size estimate (AI / internal; read-only in API responses).
+      enum: [LIGHT, MODERATE, HEAVY]
+      description: Coarse effort estimate (AI / internal; read-only in API responses).
 
     AgenticTier:
       type: string
@@ -3641,11 +3641,11 @@ components:
               minimum: 0
               maximum: 100
             - type: "null"
-        complexity:
+        effort:
           readOnly: true
           description: Set by AI / internal jobs; omitted when unset.
           oneOf:
-            - $ref: "#/components/schemas/ComplexityTier"
+            - $ref: "#/components/schemas/EffortTier"
             - type: "null"
         assignedAgentId:
           type: string
@@ -3686,11 +3686,11 @@ components:
               minimum: 0
               maximum: 100
             - type: "null"
-        complexity:
+        effort:
           readOnly: true
           description: Set by AI / internal jobs; omitted when unset.
           oneOf:
-            - $ref: "#/components/schemas/ComplexityTier"
+            - $ref: "#/components/schemas/EffortTier"
             - type: "null"
         dueDate:
           oneOf:
@@ -3711,7 +3711,7 @@ components:
     CreateTicketRequest:
       type: object
       description: >
-        Does not accept confidence or complexity; those are set by AI / internal jobs and read
+        Does not accept confidence or effort; those are set by AI / internal jobs and read
         only on ticket responses.
       required: [name, description]
       properties:
@@ -3727,7 +3727,7 @@ components:
     UpdateTicketRequest:
       type: object
       description: >
-        Does not accept confidence or complexity; those are read-only in responses.
+        Does not accept confidence or effort; those are read-only in responses.
       properties:
         name:
           type: string

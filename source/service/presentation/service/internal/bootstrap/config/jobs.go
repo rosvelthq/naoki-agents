@@ -1,15 +1,21 @@
 package config
 
-import "naokiagents/service/presentation/service/internal/bootstrap/env"
+import (
+	"fmt"
+	"time"
+
+	"naokiagents/service/presentation/service/internal/bootstrap/env"
+)
 
 type JobsConfig struct {
-	Enabled      bool
-	DefaultModel string
-	Eval         EvalJobsConfig
+	Enabled       bool
+	DefaultModel  string
+	Eval          EvalJobsConfig
 	Decomposition DecompositionJobsConfig
-	Execution    ExecutionJobsConfig
-	CodeReview   CodeReviewJobsConfig
+	Execution     ExecutionJobsConfig
+	CodeReview    CodeReviewJobsConfig
 	NaokifileEval NaokifileEvalJobsConfig
+	ReaperStaleAge time.Duration
 }
 
 type EvalJobsConfig struct {
@@ -68,14 +74,19 @@ func loadJobs() (JobsConfig, error) {
 	if err != nil {
 		return JobsConfig{}, err
 	}
+	reaperStale, err := loadReaperStaleAge()
+	if err != nil {
+		return JobsConfig{}, err
+	}
 	return JobsConfig{
-		Enabled:       env.GetBool("NAOKI_JOBS_ENABLED").Default(false),
-		DefaultModel:  defaultModel,
-		Eval:          eval,
-		Decomposition: decomp,
-		Execution:     exec,
-		CodeReview:      cr,
-		NaokifileEval:   naoki,
+		Enabled:        env.GetBool("NAOKI_JOBS_ENABLED").Default(false),
+		DefaultModel:   defaultModel,
+		Eval:           eval,
+		Decomposition:  decomp,
+		Execution:      exec,
+		CodeReview:     cr,
+		NaokifileEval:  naoki,
+		ReaperStaleAge: reaperStale,
 	}, nil
 }
 
@@ -144,4 +155,13 @@ func loadNaokifileEvalJobs() (NaokifileEvalJobsConfig, error) {
 	return NaokifileEvalJobsConfig{
 		Model: env.GetString("NAOKI_NAOKIFILE_EVAL_MODEL").Default(""),
 	}, nil
+}
+
+func loadReaperStaleAge() (time.Duration, error) {
+	raw := env.GetString("NAOKI_REAPER_STALE_AGE").Default("1h")
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("NAOKI_REAPER_STALE_AGE: invalid duration %q", raw)
+	}
+	return d, nil
 }

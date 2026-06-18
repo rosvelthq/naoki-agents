@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	evalprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
+	decompprompt "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library"
 	execprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
@@ -139,6 +140,10 @@ func appendJobSystemFrame(b *strings.Builder, in Input) {
 	case string(job.KindEvaluation):
 		b.WriteString("\n")
 		b.WriteString(strings.TrimSpace(evalprompt.SystemPrompt))
+		b.WriteString("\n")
+	case string(job.KindDecomposition):
+		b.WriteString("\n")
+		b.WriteString(strings.TrimSpace(decompprompt.SystemPrompt))
 		b.WriteString("\n")
 	case string(job.KindExecution):
 		b.WriteString("\n")

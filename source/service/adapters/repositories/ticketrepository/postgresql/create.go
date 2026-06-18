@@ -20,9 +20,9 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 	if t.Confidence != nil {
 		confidence = *t.Confidence
 	}
-	var complexity any
-	if t.Complexity != nil {
-		complexity = string(*t.Complexity)
+	var effort any
+	if t.Effort != nil {
+		effort = string(*t.Effort)
 	}
 
 	var purpose any
@@ -45,7 +45,7 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 		`INSERT INTO tkt_tickets (
 			ticket_tracker_id, status, substatus, agentic,
 			name, description, priority,
-			confidence, complexity,
+			confidence, effort,
 			creator_account_id, due_date, purpose,
 			created_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
@@ -58,7 +58,7 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 		t.Description,
 		t.Priority,
 		confidence,
-		complexity,
+		effort,
 		creator,
 		due,
 		purpose,

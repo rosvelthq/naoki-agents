@@ -32,7 +32,7 @@ func NewRepository(pg *postgresql.Client) *Repository {
 const jobColumns = `
 	id, idempotency, kind, status, payload, COALESCE(result, '{}'::jsonb), priority,
 	lock_key, attempt, max_attempts,
-	claimable_at, expires_at, created_at`
+	claimable_at, expires_at, created_at, last_activity_at`
 
 // jobLogColumns is the canonical SELECT list for orc_job_logs.
 const jobLogColumns = `
@@ -44,17 +44,18 @@ func scanJob(row interface {
 	Scan(dest ...any) error
 }) (job.Job, error) {
 	var (
-		j         job.Job
-		kind      string
-		status    string
-		lockKey   sql.NullString
-		result    []byte
-		expiresAt sql.NullTime
+		j              job.Job
+		kind           string
+		status         string
+		lockKey        sql.NullString
+		result         []byte
+		expiresAt      sql.NullTime
+		lastActivityAt sql.NullTime
 	)
 	if err := row.Scan(
 		&j.ID, &j.Idempotency, &kind, &status, &j.Payload, &result, &j.Priority,
 		&lockKey, &j.Attempt, &j.MaxAttempts,
-		&j.ClaimableAt, &expiresAt, &j.CreatedAt,
+		&j.ClaimableAt, &expiresAt, &j.CreatedAt, &lastActivityAt,
 	); err != nil {
 		return job.Job{}, fmt.Errorf("scan job: %w", err)
 	}
@@ -67,6 +68,10 @@ func scanJob(row interface {
 	if expiresAt.Valid {
 		t := expiresAt.Time
 		j.ExpiresAt = &t
+	}
+	if lastActivityAt.Valid {
+		t := lastActivityAt.Time
+		j.LastActivityAt = &t
 	}
 	return j, nil
 }

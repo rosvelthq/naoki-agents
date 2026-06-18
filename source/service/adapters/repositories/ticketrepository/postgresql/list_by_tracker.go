@@ -12,7 +12,7 @@ import (
 func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT t.id, t.ticket_tracker_id, t.status, t.substatus, t.name, t.description, t.priority,
-			t.confidence, t.complexity,
+			t.confidence, t.effort,
 			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
 			t.created_at, t.updated_at,
 			count(*) OVER() AS total
@@ -35,7 +35,7 @@ func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, 
 			rowID, trackerID, status, substatus, name, description string
 			priority                                               int
 			confidence                                             sql.NullInt64
-			complexity                                             sql.NullString
+			effort                                             sql.NullString
 			creator                                                sql.NullString
 			assignedAgent                                          sql.NullString
 			due                                                    sql.NullTime
@@ -45,13 +45,13 @@ func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, 
 		)
 		if err := rows.Scan(
 			&rowID, &trackerID, &status, &substatus, &name, &description, &priority,
-			&confidence, &complexity,
+			&confidence, &effort,
 			&creator, &assignedAgent, &due, &purpose, &agentic,
 			&createdAt, &updatedAt, &total,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan ticket: %w", err)
 		}
-		t := ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, complexity, creator, assignedAgent, due, purpose, agentic, createdAt, updatedAt)
+		t := ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, createdAt, updatedAt)
 		items = append(items, *t)
 	}
 	return items, total, rows.Err()

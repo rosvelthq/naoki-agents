@@ -34,9 +34,22 @@ Enqueue shapes (keys, payloads) are owned by each use case — see [flows/jobs/r
 2. Optional `kinds` filter — each worker pool goroutine group passes its handler's kind only.
 3. **`FOR UPDATE SKIP LOCKED`** — concurrent workers do not block each other on different rows.
 4. Lock-key check against `orc_job_logs` where `status = 'RUNNING'`.
-5. Promotes the row to `RUNNING` and inserts a `RUNNING` log row (`locked_by`, `locked_key`, `attempt`).
+5. Promotes the row to `RUNNING`, sets `last_activity_at = now()`, and inserts a `RUNNING` log row (`locked_by`, `locked_key`, `attempt`).
 
 Returns [`ErrNoJob`](../../../../source/service/core/ports/output/jobqueue.go) when nothing is claimable (workers sleep and retry).
+
+## Worker liveness (`last_activity_at`)
+
+Column on `orc_jobs` (migration `20260617191657_add_orc_jobs_last_activity_at.sql`):
+
+- Set on **Claim** and refreshed by **`TouchActivityBatch`** while the job is `RUNNING`.
+- Workers accumulate job IDs in memory; `workeractivity` flushes them in bulk every **30s** (and once on shutdown).
+- Container reaper uses `last_activity_at` for stale-age decisions — works across load-balanced API replicas.
+
+| Method | When |
+|--------|------|
+| **GetByIDs** | Container reaper batch lookup per sweep |
+| **TouchActivityBatch** | Periodic flush from `workeractivity`; empty slice is no-op |
 
 ## Complete, Fail, Snooze, Cancel
 

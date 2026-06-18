@@ -14,7 +14,7 @@ import (
 func ticketColumns() []string {
 	return []string{
 		"id", "ticket_tracker_id", "status", "substatus", "name", "description", "priority",
-		"confidence", "complexity",
+		"confidence", "effort",
 		"creator_account_id", "agent_id", "due_date", "purpose", "agentic",
 		"created_at", "updated_at",
 	}

@@ -7,6 +7,7 @@ import (
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -20,6 +21,7 @@ type InfraDeps struct {
 	VCSOAuthRedirectURL          string
 
 	WorkerPool         *pkgworkers.Pool
+	WorkerActivity     interfaces.WorkerActivityService
 	Reaper             *evaluationworker.Reaper
 	JobQueue           output.JobQueue
 	LLMRegistry        *llmregistry.Registry

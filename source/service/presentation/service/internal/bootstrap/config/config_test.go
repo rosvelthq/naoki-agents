@@ -78,6 +78,18 @@ func TestLoad_RejectsInvalidExecutionMaxTokens(t *testing.T) {
 	}
 }
 
+func TestLoad_RejectsInvalidReaperStaleAge(t *testing.T) {
+	t.Setenv("NAOKI_REAPER_STALE_AGE", "not-a-duration")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "NAOKI_REAPER_STALE_AGE") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestLoad_ApplicationPortNumeric(t *testing.T) {
 	t.Setenv("PRESENTATION_PORT", "3001")
 

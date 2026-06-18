@@ -63,6 +63,6 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 		Agentic:    AgenticString(resp.Agentic),
 		Priority:   resp.Priority,
 		Confidence: resp.Confidence,
-		Complexity: ComplexityString(resp.Complexity),
+		Effort:     EffortString(resp.Effort),
 	})
 }

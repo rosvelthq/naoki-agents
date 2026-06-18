@@ -114,7 +114,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
 			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("resolve system prompt: %v", err), out), nil
 	}
-	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
+	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system},

@@ -22,7 +22,7 @@ type ticketSummaryDTO struct {
 	Status      string  `json:"status"`
 	Priority    int     `json:"priority"`
 	Confidence  *int    `json:"confidence,omitempty"`
-	Complexity  *string `json:"complexity,omitempty"`
+	Effort     *string `json:"effort,omitempty"`
 }
 
 type ticketDTO struct {
@@ -32,7 +32,7 @@ type ticketDTO struct {
 	Status      string  `json:"status"`
 	Priority    int     `json:"priority"`
 	Confidence  *int    `json:"confidence,omitempty"`
-	Complexity  *string `json:"complexity,omitempty"`
+	Effort     *string `json:"effort,omitempty"`
 }
 
 func createProjectAndTrackerID(t *testing.T, baseURL, token, orgID string) (projectID, trackerID string) {
@@ -206,15 +206,15 @@ func TestHTTPAPI_Tickets_ReadOnlyMetadataReturned(t *testing.T) {
 		t.Fatal("empty ticket id")
 	}
 
-	integration.SetTicketAIMetadata(t, deps.DB, ticketID, 88, "COMPLEX")
+	integration.SetTicketAIMetadata(t, deps.DB, ticketID, 88, "HEAVY")
 
 	resGet := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/tickets/"+ticketID, nil, sess.AccessToken, orgID)
 	if resGet.StatusCode != http.StatusOK {
 		t.Fatalf("GET: %d %s", resGet.StatusCode, httpclient.ReadBody(t, resGet))
 	}
 	got := httpclient.DecodeJSON[ticketDTO](t, httpclient.ReadBody(t, resGet))
-	if got.Confidence == nil || *got.Confidence != 88 || got.Complexity == nil || *got.Complexity != "COMPLEX" {
-		t.Fatalf("GET ticket metadata = conf=%v comp=%v", got.Confidence, got.Complexity)
+	if got.Confidence == nil || *got.Confidence != 88 || got.Effort == nil || *got.Effort != "HEAVY" {
+		t.Fatalf("GET ticket metadata = conf=%v effort=%v", got.Confidence, got.Effort)
 	}
 
 	resList := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/ticket-trackers/"+trackerID+"/tickets?offset=0&limit=50", nil, sess.AccessToken, orgID)
@@ -231,7 +231,7 @@ func TestHTTPAPI_Tickets_ReadOnlyMetadataReturned(t *testing.T) {
 			break
 		}
 	}
-	if found == nil || found.Confidence == nil || *found.Confidence != 88 || found.Complexity == nil || *found.Complexity != "COMPLEX" {
+	if found == nil || found.Confidence == nil || *found.Confidence != 88 || found.Effort == nil || *found.Effort != "HEAVY" {
 		t.Fatalf("list item metadata = %+v", found)
 	}
 

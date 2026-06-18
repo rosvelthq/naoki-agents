@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"sync"
@@ -32,7 +33,7 @@ func Dependencies(t *testing.T) *dependencies.Dependencies {
 			depsErr = fmt.Errorf("SUPABASE_PUBLISHABLE_KEY is required for integration tests")
 			return
 		}
-		rootDeps, depsErr = bootstrap.Bootstrap(cfg)
+		rootDeps, depsErr = bootstrap.Bootstrap(cfg, context.Background())
 	})
 	if depsErr != nil {
 		t.Fatalf("bootstrap: %v", depsErr)

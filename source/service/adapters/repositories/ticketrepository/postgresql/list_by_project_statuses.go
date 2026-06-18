@@ -19,7 +19,7 @@ func (r *Repository) ListByProjectAndStatuses(ctx context.Context, projectID str
 
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT t.id, t.ticket_tracker_id, t.status, t.substatus, t.name, t.description, t.priority,
-			t.confidence, t.complexity,
+			t.confidence, t.effort,
 			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
 			t.created_at, t.updated_at
 		 FROM tkt_tickets t
@@ -40,7 +40,7 @@ func (r *Repository) ListByProjectAndStatuses(ctx context.Context, projectID str
 			rowID, trackerID, status, substatus, name, description string
 			priority                                               int
 			confidence                                             sql.NullInt64
-			complexity                                             sql.NullString
+			effort                                             sql.NullString
 			creator                                                sql.NullString
 			assignedAgent                                          sql.NullString
 			due                                                    sql.NullTime
@@ -50,13 +50,13 @@ func (r *Repository) ListByProjectAndStatuses(ctx context.Context, projectID str
 		)
 		if err := rows.Scan(
 			&rowID, &trackerID, &status, &substatus, &name, &description, &priority,
-			&confidence, &complexity,
+			&confidence, &effort,
 			&creator, &assignedAgent, &due, &purpose, &agentic,
 			&createdAt, &updatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan ticket: %w", err)
 		}
-		t := ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, complexity, creator, assignedAgent, due, purpose, agentic, createdAt, updatedAt)
+		t := ticketFromScannable(rowID, trackerID, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, createdAt, updatedAt)
 		items = append(items, *t)
 	}
 	return items, rows.Err()

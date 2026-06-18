@@ -50,7 +50,7 @@ func ticketSummaryFromUpdate(resp updateticket.Response) TicketSummaryDTO {
 		Agentic:         AgenticString(resp.Agentic),
 		Priority:        resp.Priority,
 		Confidence:      resp.Confidence,
-		Complexity:      ComplexityString(resp.Complexity),
+		Effort:          EffortString(resp.Effort),
 		AssignedAgentID: resp.AssignedAgentID,
 	}
 }

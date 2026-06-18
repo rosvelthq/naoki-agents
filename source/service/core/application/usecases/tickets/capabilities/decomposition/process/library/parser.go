@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 type llmDecompositionOutput struct {
@@ -41,14 +42,16 @@ func ParseDecomposition(raw string) (Parsed, error) {
 		if title == "" {
 			return Parsed{}, fmt.Errorf("parse decomposition: children[%d].title is empty", i)
 		}
-		if len(title) > MaxTitleLength {
+		if n := utf8.RuneCountInString(title); n > MaxTitleLength {
 			return Parsed{}, fmt.Errorf("parse decomposition: children[%d].title %d chars > max %d",
-				i, len(title), MaxTitleLength)
+				i, n, MaxTitleLength)
 		}
-		if seen[title] {
+		// Normalize for the "no duplicates" rule: case- and whitespace-insensitive.
+		key := strings.ToLower(strings.Join(strings.Fields(title), " "))
+		if seen[key] {
 			return Parsed{}, fmt.Errorf("parse decomposition: duplicate child title %q", title)
 		}
-		seen[title] = true
+		seen[key] = true
 
 		childBody := strings.TrimSpace(c.Body)
 		if childBody == "" {

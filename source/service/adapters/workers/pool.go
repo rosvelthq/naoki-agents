@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
+	workeractivitylib "naokiagents/service/core/application/library/workeractivity"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
@@ -42,6 +43,10 @@ type PoolConfig struct {
 	// ErrorBackoff is how long a worker sleeps after a Claim returns
 	// an unexpected error. Default 5s.
 	ErrorBackoff time.Duration
+
+	// ActivityHeartbeatInterval is how often in-job heartbeats touch worker activity.
+	// Default [workeractivitylib.DefaultFlushInterval].
+	ActivityHeartbeatInterval time.Duration
 }
 
 func (c PoolConfig) withDefaults() PoolConfig {
@@ -54,6 +59,9 @@ func (c PoolConfig) withDefaults() PoolConfig {
 	if c.ErrorBackoff <= 0 {
 		c.ErrorBackoff = 5 * time.Second
 	}
+	if c.ActivityHeartbeatInterval <= 0 {
+		c.ActivityHeartbeatInterval = workeractivitylib.DefaultFlushInterval
+	}
 	return c
 }
 
@@ -61,10 +69,11 @@ func (c PoolConfig) withDefaults() PoolConfig {
 // registered [interfaces.WorkerHandler]. Each group calls Claim filtered to its own kind,
 // so a backlog of slow-kind jobs can't block fast-kind progress.
 type Pool struct {
-	queue    output.JobQueue
-	cfg      PoolConfig
-	logger   output.Logger
-	handlers map[job.Kind]handlerEntry
+	queue          output.JobQueue
+	cfg            PoolConfig
+	logger         output.Logger
+	workerActivity interfaces.WorkerActivityService
+	handlers       map[job.Kind]handlerEntry
 
 	// sleep is overrideable in tests so the loop can be exercised
 	// without real waits.
@@ -77,16 +86,20 @@ type handlerEntry struct {
 }
 
 // NewPool starts with no handlers registered. A nil logger discards output.
-func NewPool(queue output.JobQueue, cfg PoolConfig, logger output.Logger) *Pool {
+func NewPool(queue output.JobQueue, cfg PoolConfig, logger output.Logger, workerActivity interfaces.WorkerActivityService) *Pool {
 	if logger == nil {
 		logger = output.Discard
 	}
+	if workerActivity == nil {
+		workerActivity = workeractivitylib.Noop
+	}
 	return &Pool{
-		queue:    queue,
-		cfg:      cfg.withDefaults(),
-		logger:   logger,
-		handlers: map[job.Kind]handlerEntry{},
-		sleep:    contextSleep,
+		queue:          queue,
+		cfg:            cfg.withDefaults(),
+		logger:         logger,
+		workerActivity: workerActivity,
+		handlers:       map[job.Kind]handlerEntry{},
+		sleep:          contextSleep,
 	}
 }
 
@@ -196,6 +209,9 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 		}
 	}
 
+	p.workerActivity.Touch(ctx, j.ID)
+	stopHeartbeat := p.startJobHeartbeat(ctx, j.ID)
+	defer stopHeartbeat()
 	result, runErr := h.Handle(ctx, j)
 
 	// Cancellation: if the handler *itself* reported cancellation we
@@ -277,4 +293,24 @@ func contextSleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-t.C:
 	}
+}
+
+func (p *Pool) startJobHeartbeat(ctx context.Context, jobID string) (stop func()) {
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ticker := time.NewTicker(p.cfg.ActivityHeartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				p.workerActivity.Touch(ctx, jobID)
+			}
+		}
+	}()
+	return func() { once.Do(func() { close(done) }) }
 }

@@ -32,6 +32,7 @@ func TestBroadcastRunEvents_UsesHumanToolStrings(t *testing.T) {
 	tool := websearch.New(nil)
 	events := ticketloop.BroadcastRunEvents(
 		broadcast,
+		nil,
 		[]string{"ticket-1"},
 		"job-1",
 		"TICKETS_EXECUTION",
@@ -73,6 +74,7 @@ func TestBroadcastRunEvents_TruncatesToolErrors(t *testing.T) {
 	tool := websearch.New(nil)
 	events := ticketloop.BroadcastRunEvents(
 		broadcast,
+		nil,
 		[]string{"ticket-1"},
 		"job-1",
 		"TICKETS_EXECUTION",
@@ -92,7 +94,7 @@ func TestBroadcastRunEvents_TruncatesToolErrors(t *testing.T) {
 }
 
 func TestBroadcastRunEvents_NilServiceIsNoop(t *testing.T) {
-	events := ticketloop.BroadcastRunEvents(nil, []string{"ticket-1"}, "job-1", "KIND")
+	events := ticketloop.BroadcastRunEvents(nil, nil, []string{"ticket-1"}, "job-1", "KIND")
 	if events.OnToolCall != nil || events.OnToolResult != nil {
 		t.Fatal("expected empty run events")
 	}
@@ -103,6 +105,7 @@ func TestBroadcastRunEvents_StopReasonInResult(t *testing.T) {
 	tool := websearch.New(nil)
 	events := ticketloop.BroadcastRunEvents(
 		broadcast,
+		nil,
 		[]string{"ticket-1"},
 		"job-1",
 		"TICKETS_EXECUTION",
@@ -121,6 +124,7 @@ func TestBroadcastRunEvents_UnknownToolFallsBackToName(t *testing.T) {
 	broadcast := &recordingBroadcast{}
 	events := ticketloop.BroadcastRunEvents(
 		broadcast,
+		nil,
 		[]string{"ticket-1"},
 		"job-1",
 		"TICKETS_EXECUTION",

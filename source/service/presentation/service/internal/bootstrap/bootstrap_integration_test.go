@@ -3,6 +3,7 @@
 package bootstrap_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,7 +24,7 @@ func TestIntegration_Bootstrap_RealEnv(t *testing.T) {
 		t.Fatalf("config.Load: %v", err)
 	}
 
-	deps, err := bootstrap.Bootstrap(cfg)
+	deps, err := bootstrap.Bootstrap(cfg, context.Background())
 	if err != nil {
 		t.Fatalf("Bootstrap: %v", err)
 	}
@@ -58,7 +59,7 @@ func TestIntegration_Bootstrap_RejectsSlugWithoutInstallSecret(t *testing.T) {
 	cfg.GitHub.App.Slug = "integration-test-slug"
 	cfg.GitHub.App.InstallStateSecret = ""
 
-	_, err = bootstrap.Bootstrap(cfg)
+	_, err = bootstrap.Bootstrap(cfg, context.Background())
 	if err == nil {
 		t.Fatal("expected bootstrap to fail")
 	}
@@ -76,7 +77,7 @@ func TestIntegration_ConfigureHTTPMux_HealthViaHarnessDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps, err := bootstrap.Bootstrap(cfg)
+	deps, err := bootstrap.Bootstrap(cfg, context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

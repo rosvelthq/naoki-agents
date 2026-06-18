@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -59,12 +60,13 @@ import (
 	wsshellsteps "naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	smokerepoimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
+	workeractivitysvc "naokiagents/service/core/application/services/workeractivity"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/ports/output"
 )
 
-func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
+func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, workerCtx context.Context) {
 	r := d.Repos
 	vcsReg := d.Infra.VCSRegistry
 	logger := s.logger
@@ -72,7 +74,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 	// ── Worker pool ─────────────────────────────────────────────
 	jobQueue := output.JobQueue(s.jobQueueAll)
 	d.Infra.JobQueue = jobQueue
-	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger)
+	workerActivity := workeractivitysvc.NewService(workerCtx, jobQueue)
+	d.Infra.WorkerActivity = workerActivity
+	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger, workerActivity)
 
 	if s.emailSender != nil {
 		sendEmailUC := sendemail.NewUseCase(s.emailSender)
@@ -241,7 +245,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				Model: evalModel,
 			}, logger)
 			evalUC := processevaluation.NewUseCase(
-				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, llmReg.ClientForModel(evalModel),
+				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, workerActivity, llmReg.ClientForModel(evalModel),
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
 				d.Services.TicketMove, d.Services.PromptResolver, nil,
@@ -257,12 +261,15 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 				),
 				cfg.Jobs.Eval.Workers,
 			)
-			reaperW = evaluationworker.NewReaper(d.Infra.EnvironmentsProvider, evaluationworker.ReaperConfig{}, nil)
+			reaperW = evaluationworker.NewReaper(d.Infra.EnvironmentsProvider, jobQueue, evaluationworker.ReaperConfig{
+				ReapAge: cfg.Jobs.ReaperStaleAge,
+			}, nil)
 
 			// DECOMPOSITION
 			decompModel := cfg.Jobs.ModelFor(job.KindDecomposition)
 			decompProcUC := processdecomposition.NewUseCase(
-				llmReg.ClientForModel(decompModel), d.Services.Broadcast, r.Ticket, r.TicketEvent,
+				llmReg.ClientForModel(decompModel), d.Services.Broadcast, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.TicketEvent,
+				d.Services.PromptResolver,
 				processdecomposition.Config{Model: decompModel},
 			)
 			decompApplyUC := applydecomposition.NewUseCase(
@@ -289,7 +296,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 
 			procExecUC := processexecution.NewUseCase(
 				d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-				r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, llmReg.ClientForModel(execModel),
+				r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, workerActivity, llmReg.ClientForModel(execModel),
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				wsshellsteps.NewUseCase(),
 				d.Services.TicketMove,
@@ -318,7 +325,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state) {
 					Model: crModel,
 				}, logger)
 				procCRUC := processcodereview.NewUseCase(
-					vcsReg, r.Ticket, r.TicketTracker, crLoop, d.Services.Broadcast, llmReg.ClientForModel(crModel),
+					vcsReg, r.Ticket, r.TicketTracker, crLoop, d.Services.Broadcast, workerActivity, llmReg.ClientForModel(crModel),
 					d.Infra.WebSearch, d.Infra.WebFetch, d.Services.TicketMove,
 					processcodereview.Config{Threshold: cfg.Jobs.CodeReview.Threshold},
 				)

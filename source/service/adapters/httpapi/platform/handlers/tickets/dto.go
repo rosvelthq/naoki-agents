@@ -7,12 +7,12 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// ComplexityString serializes tier for JSON responses (read-only fields).
-func ComplexityString(ct *ticket.ComplexityTier) *string {
-	if ct == nil {
+// EffortString serializes effort for JSON responses (read-only fields).
+func EffortString(e *ticket.Effort) *string {
+	if e == nil {
 		return nil
 	}
-	s := string(*ct)
+	s := string(*e)
 	return &s
 }
 
@@ -82,7 +82,7 @@ type TicketDTO struct {
 	Agentic         *string    `json:"agentic,omitempty"`
 	Priority        int        `json:"priority"`
 	Confidence      *int       `json:"confidence,omitempty"`
-	Complexity      *string    `json:"complexity,omitempty"`
+	Effort          *string    `json:"effort,omitempty"`
 	AssignedAgentID *string    `json:"assignedAgentId,omitempty"`
 	DueDate         *time.Time `json:"dueDate,omitempty"`
 	CreatedAt       time.Time  `json:"createdAt"`
@@ -97,7 +97,7 @@ type TicketSummaryDTO struct {
 	Agentic         *string `json:"agentic,omitempty"`
 	Priority        int     `json:"priority"`
 	Confidence      *int    `json:"confidence,omitempty"`
-	Complexity      *string `json:"complexity,omitempty"`
+	Effort          *string `json:"effort,omitempty"`
 	AssignedAgentID *string `json:"assignedAgentId,omitempty"`
 }
 

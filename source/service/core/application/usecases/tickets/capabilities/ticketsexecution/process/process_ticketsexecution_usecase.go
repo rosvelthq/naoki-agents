@@ -30,6 +30,7 @@ type UseCase struct {
 	projectEnvs    output.ProjectEnvRepository
 	loop           agentloopsvc.AgentLoop
 	broadcast      interfaces.BroadcastService
+	workerActivity interfaces.WorkerActivityService
 	llm            output.LLMClient
 	webSearch      output.WebSearchProvider
 	webFetch       output.WebFetchProvider
@@ -57,6 +58,7 @@ func NewUseCase(
 	projectEnvs output.ProjectEnvRepository,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
+	workerActivity interfaces.WorkerActivityService,
 	llm output.LLMClient,
 	webSearch output.WebSearchProvider,
 	webFetch output.WebFetchProvider,
@@ -83,6 +85,7 @@ func NewUseCase(
 		projectEnvs:    projectEnvs,
 		loop:           loop,
 		broadcast:      broadcast,
+		workerActivity: workerActivity,
 		llm:            llm,
 		webSearch:      webSearch,
 		webFetch:       webFetch,

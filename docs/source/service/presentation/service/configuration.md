@@ -70,6 +70,7 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 | `NAOKI_EXECUTION_WORKERS` | `1` | |
 | `NAOKI_EXECUTION_MAX_TOKENS` | `10000000` | `0` disables cumulative token cap. |
 | `NAOKI_EXECUTION_MAX_ITERATIONS` | `200` | |
+| `NAOKI_REAPER_STALE_AGE` | `1h` | Max worker inactivity before container reaper removes a workspace (`time.ParseDuration`, e.g. `30m`, `90m`). |
 | `NAOKI_CODE_REVIEW_*` | see defaults in config | Workers, threshold, auto-merge. |
 | `NAOKI_GITHUB_PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
 

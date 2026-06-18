@@ -131,8 +131,8 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 		Description: "the current auth code is tangled and needs splitting",
 	}}
 	payload, err := json.Marshal(evalapplib.BuildEvaluatedPayload(
-		ticket.VerdictComplex,
-		ticket.ComplexityComplex,
+		ticket.VerdictDecompose,
+		ticket.EffortHeavy,
 		90,
 		"split auth, session, and UI surfaces",
 		"each surface has independent owners",
@@ -146,7 +146,7 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 			ID: "eval-1", TicketID: "tkt-1", Kind: ticketevent.KindEvaluated, Payload: payload,
 		},
 	}}
-	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, events, process.Config{}), llm
+	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, nil, nil, events, nil, process.Config{}), llm
 }
 
 func mustExecute(t *testing.T, uc *process.UseCase) process.Response {
@@ -226,19 +226,6 @@ func TestExecute_MalformedJSON(t *testing.T) {
 	}
 }
 
-func TestExecute_TooFewChildren(t *testing.T) {
-	body := `{"summary":"s","reasoning":"r","children":[
-		{"title":"only one","body":"b"}
-	]}`
-	uc, _ := newFixture(t, body, nil)
-	_, err := uc.Execute(context.Background(), process.Command{
-		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
-	})
-	if err == nil || !strings.Contains(err.Error(), "outside [2,10]") {
-		t.Fatalf("err = %v, want out-of-range", err)
-	}
-}
-
 func TestExecute_TooManyChildren(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString(`{"summary":"s","reasoning":"r","children":[`)
@@ -246,7 +233,6 @@ func TestExecute_TooManyChildren(t *testing.T) {
 		if i > 0 {
 			sb.WriteString(",")
 		}
-		// Unique titles so the count check trips, not the dup check.
 		fmtChild(&sb, i)
 	}
 	sb.WriteString(`]}`)
@@ -254,8 +240,22 @@ func TestExecute_TooManyChildren(t *testing.T) {
 	_, err := uc.Execute(context.Background(), process.Command{
 		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})
-	if err == nil || !strings.Contains(err.Error(), "outside [2,10]") {
+	if err == nil || !strings.Contains(err.Error(), "outside [0,5]") {
 		t.Fatalf("err = %v, want out-of-range", err)
+	}
+}
+
+func TestExecute_EmptyChildrenAllowed(t *testing.T) {
+	body := `{"summary":"bounded plan","reasoning":"single pass","children":[]}`
+	uc, _ := newFixture(t, body, nil)
+	res, err := uc.Execute(context.Background(), process.Command{
+		JobID: "j", TicketID: "tkt-1", EvaluationRef: "eval-1",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.Children) != 0 {
+		t.Fatalf("len(Children) = %d, want 0", len(res.Children))
 	}
 }
 

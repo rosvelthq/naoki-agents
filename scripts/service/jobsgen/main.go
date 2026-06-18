@@ -300,11 +300,11 @@ func insertNaokifileJob(ctx context.Context, db *sql.DB, repositoryID string) (b
 // `ticket:<id>:decomposition`, lock key `project:<id>` — matches the
 // apply use case so Pool/jobsgen agree.
 //
-// Depth cap: applydecomposition.MaxDecompositionDepth (= 2). The walk is
+// Depth cap: applydecomposition.MaxDecompositionDepth (= 1). The walk is
 // bounded by `cap` hops via a recursive CTE so a corrupted ancestry
 // cycle cannot loop.
 func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout *os.File) (detected, inserted int, err error) {
-	const maxDepth = 2
+	const maxDepth = 1
 	// The CTE walks ancestors of each candidate ticket up to maxDepth+1
 	// hops. We refuse if depth >= maxDepth (i.e. children would be at
 	// depth >= maxDepth+1).

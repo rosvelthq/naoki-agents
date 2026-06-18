@@ -82,6 +82,10 @@ func (q *fakeQueue) Snooze(_ context.Context, id, note string, _ time.Time) erro
 func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
 func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (q *fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
+	return map[string]*job.Job{}, nil
+}
+func (q *fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
 
 var _ output.JobQueue = (*fakeQueue)(nil)
 
@@ -117,7 +121,7 @@ func TestPool_DispatchesBasedOnKind(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	evalHandler.onCall = func(job.Job) { cancel() }
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(evalHandler, 1)
 	p.Register(execHandler, 1)
 	p.sleep = func(context.Context, time.Duration) {}
@@ -155,7 +159,7 @@ func TestPool_IsolatesKindBacklog(t *testing.T) {
 	// Block evaluation workers so the backlog lingers for the duration.
 	slow.onCall = func(job.Job) { <-ctx.Done() }
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(slow, 1)
 	p.Register(fast, 1)
 	p.sleep = func(context.Context, time.Duration) {}
@@ -173,7 +177,7 @@ func TestPool_HonorsHandlerResultFailed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(h, 1)
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
@@ -193,7 +197,7 @@ func TestPool_CrashClassErrorTriggersFail(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(h, 1)
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
@@ -213,7 +217,7 @@ func TestPool_ToolErrorCompletesFailed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(h, 1)
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
@@ -233,7 +237,7 @@ func TestPool_CancelledJobSkipsTerminalWrite(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(h, 1)
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
@@ -247,7 +251,7 @@ func TestPool_EmptyQueueBacksOff(t *testing.T) {
 	q := &fakeQueue{}
 	h := &stubHandler{kind: job.KindEvaluation}
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
 	p.Register(h, 1)
 
 	var slept atomic.Int32
@@ -268,7 +272,7 @@ func TestPool_ClaimErrorBacksOff(t *testing.T) {
 	q := &fakeQueue{claimErr: errors.New("db down")}
 	h := &stubHandler{kind: job.KindEvaluation}
 
-	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond, ErrorBackoff: time.Millisecond}, nil)
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond, ErrorBackoff: time.Millisecond}, nil, nil)
 	p.Register(h, 1)
 
 	var slept atomic.Int32

@@ -14,8 +14,8 @@ func TestFromApply(t *testing.T) {
 		t.Fatalf("ok: %v %q", st, note)
 	}
 	st, note = joboutcome.FromApply(nil, true)
-	if st != job.LogStatusSucceeded || note != joboutcome.DepthExceededNote {
-		t.Fatalf("depth: %v %q", st, note)
+	if st != job.LogStatusSucceeded || note != joboutcome.FallbackExecutionNote {
+		t.Fatalf("fallback: %v %q", st, note)
 	}
 	st, _ = joboutcome.FromApply(errors.New("boom"), false)
 	if st != job.LogStatusFailed {

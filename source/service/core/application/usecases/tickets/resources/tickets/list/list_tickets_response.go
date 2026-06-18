@@ -13,7 +13,7 @@ type TicketSummary struct {
 	Agentic         *ticket.Agentic
 	Priority        int
 	Confidence      *int
-	Complexity      *ticket.ComplexityTier
+	Effort          *ticket.Effort
 	AssignedAgentID *string
 }
 

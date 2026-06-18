@@ -65,7 +65,14 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 
 	ctrCfg := environmentConfigToContainer(cfg)
 	var networkName, containerName string
+	imageReady := false
 	if cfg.NetworkMode == output.NetworkBridge {
+		// Pull before creating the job network so PruneOrphanJobNetworks cannot
+		// remove an idle njob-* network during a slow image pull.
+		if err := g.rt.pullImage(ctx, ctrCfg.Image); err != nil {
+			return nil, err
+		}
+		imageReady = true
 		var err error
 		networkName, err = g.rt.ensureJobNetwork(ctx, cfg.JobID)
 		if err != nil {
@@ -74,7 +81,7 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 		containerName = jobContainerName(cfg.JobID, key)
 		ctrCfg.Labels = withDockerDesktopGroupingLabels(ctrCfg.Labels, cfg.JobID, key)
 	}
-	id, err := g.rt.createSessionContainer(ctx, ctrCfg, networkName, containerName)
+	id, err := g.rt.createSessionContainer(ctx, ctrCfg, networkName, containerName, imageReady)
 	if err != nil {
 		return nil, err
 	}

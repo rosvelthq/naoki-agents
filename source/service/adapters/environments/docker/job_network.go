@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -13,8 +14,43 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+const (
+	labelJobID      = "naoki.job_id"
+	labelCreatedAt  = "naoki.created_at"
+	orphanJobNetworkGrace = 5 * time.Minute
+)
+
 func jobNetworkName(jobID string) string {
 	return "njob-" + jobID
+}
+
+func jobNetworkLabels(jobID string, now time.Time) map[string]string {
+	return map[string]string{
+		labelJobID:     jobID,
+		labelCreatedAt: now.UTC().Format(time.RFC3339Nano),
+	}
+}
+
+func isProtectedOrphanJobNetwork(n network.Summary, now time.Time) bool {
+	if len(n.Containers) > 0 {
+		return true
+	}
+	if n.Labels == nil {
+		return false
+	}
+	jobID := n.Labels[labelJobID]
+	if jobID == "" {
+		return false
+	}
+	createdAtStr := n.Labels[labelCreatedAt]
+	if createdAtStr == "" {
+		return true
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, createdAtStr)
+	if err != nil {
+		return true
+	}
+	return now.Sub(createdAt) < orphanJobNetworkGrace
 }
 
 func jobContainerName(jobID, key string) string {
@@ -28,7 +64,9 @@ func (r *Runtime) ensureJobNetwork(ctx context.Context, jobID string) (string, e
 	} else if !dockererr.IsNotFound(err) {
 		return "", translateError(err)
 	}
-	_, err := r.cli.NetworkCreate(ctx, name, network.CreateOptions{})
+	_, err := r.cli.NetworkCreate(ctx, name, network.CreateOptions{
+		Labels: jobNetworkLabels(jobID, time.Now()),
+	})
 	if err == nil {
 		return name, nil
 	}
@@ -55,8 +93,9 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 		return translateError(err)
 	}
 	var failed int
+	now := time.Now()
 	for _, n := range nets {
-		if len(n.Containers) > 0 {
+		if isProtectedOrphanJobNetwork(n, now) {
 			continue
 		}
 		if err := r.cli.NetworkRemove(ctx, n.ID); err != nil {
@@ -72,7 +111,8 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 }
 
 // createSessionContainer provisions a container for [EnvironmentsGroup.Boot].
-func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfig, networkName, containerName string) (string, error) {
+// When imageReady is true the image was already pulled (bridge bootstrap path).
+func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfig, networkName, containerName string, imageReady bool) (string, error) {
 	if cfg.Image == "" {
 		return "", fmt.Errorf("container image is required: %w", output.ErrImageNotFound)
 	}
@@ -82,8 +122,10 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 	if cfg.NetworkMode == output.NetworkBridge && cfg.JobID == "" {
 		return "", output.ErrJobIDRequiredForBridge
 	}
-	if err := r.pullImage(ctx, cfg.Image); err != nil {
-		return "", err
+	if !imageReady {
+		if err := r.pullImage(ctx, cfg.Image); err != nil {
+			return "", err
+		}
 	}
 
 	envSlice := make([]string, 0, len(cfg.Env))

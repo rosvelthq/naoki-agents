@@ -22,13 +22,22 @@ Registration and goroutine counts: `presentation/service/internal/bootstrap/boot
 
 ## Pool
 
-One goroutine group per registered `job.Kind`. Each group calls `JobQueue.Claim` filtered to that kind so a slow backlog cannot starve fast kinds.
+One goroutine group per registered `job.Kind`. Each group calls `JobQueue.Claim` filtered to that kind so a slow backlog cannot starve fast kinds. **`TICKETS_EXECUTION`** uses [`ClaimExecution`](../../../../source/service/core/ports/output/jobqueue.go) with per-org and instance-wide RUNNING caps (see [job-queue.md](./job-queue.md#execution-concurrency-tickets_execution)).
 
 | Setting | Default |
 |---------|---------|
 | `WorkerID` | `naoki-worker` (suffixed `-<kind>-<n>` per goroutine) |
 | `IdleBackoff` | 2s after `ErrNoJob` |
 | `ErrorBackoff` | 5s after claim errors |
+
+### Execution worker env
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `WORKERS__EXECUTION__TOTAL_COUNT` | `1` | Goroutine count and global `RUNNING` cap for `TICKETS_EXECUTION`. |
+| `WORKERS__EXECUTION__PER_ORGANIZATION_COUNT` | `1` | Per-org `RUNNING` cap; clamped to `TOTAL_COUNT` at boot. |
+
+Replaces the removed `NAOKI_EXECUTION_WORKERS`. Full list: [configuration.md](../presentation/service/configuration.md).
 
 ## Handler contract
 

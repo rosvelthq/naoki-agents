@@ -38,6 +38,28 @@ Enqueue shapes (keys, payloads) are owned by each use case — see [flows/jobs/r
 
 Returns [`ErrNoJob`](../../../../source/service/core/ports/output/jobqueue.go) when nothing is claimable (workers sleep and retry).
 
+## Execution concurrency (`TICKETS_EXECUTION`)
+
+Execution workers use [`ExecutionJobClaimer.ClaimExecution`](../../../../source/service/core/ports/output/jobqueue.go) instead of generic `Claim`. Caps are enforced at claim time — enqueue and idempotency (`ticket:{id}:tickets_execution`) are unchanged.
+
+| Env var | Role |
+|---------|------|
+| `WORKERS__EXECUTION__TOTAL_COUNT` | Max `RUNNING` execution jobs instance-wide; also the execution worker goroutine count. |
+| `WORKERS__EXECUTION__PER_ORGANIZATION_COUNT` | Max `RUNNING` execution jobs per organization. Clamped to `TOTAL_COUNT` at boot when greater. |
+
+Scheduling is **FCFS** among claimable rows that pass both caps. When an org or the instance is at cap, candidate rows are **skipped** (remain `QUEUED`) rather than claimed.
+
+**Cap enforcement is best-effort.** Counts are checked in the claim query without serializing all concurrent claimers. Under parallel workers or multiple API replicas, `RUNNING` can briefly exceed the configured caps (typically by at most the number of simultaneous claim attempts). Stricter guarantees require a follow-up (advisory locks, `SERIALIZABLE`, or post-lock revalidation).
+
+Organization is resolved at claim time via SQL join — `orc_jobs` has no `organization_id` column:
+
+```text
+payload.ticket_id (or legacy payload.tickets[0])
+  → tkt_tickets → tkt_trackers → prj_projects.organization_id
+```
+
+Rows with invalid or missing ticket references are not claimable (payload ticket id is matched as text against `tkt_tickets.id` — malformed values are skipped without failing the claim query).
+
 ## Worker liveness (`last_activity_at`)
 
 Column on `orc_jobs` (migration `20260617191657_add_orc_jobs_last_activity_at.sql`):
@@ -86,5 +108,6 @@ If a process dies mid-handler without `Complete` / `Fail`, the job stays `RUNNIN
 |-------|------|
 | Port | `core/ports/output/jobqueue.go` |
 | Enqueue / Claim / Complete / Fail / Snooze | `adapters/jobqueue/postgresql/*.go` |
+| Execution claim (org + global caps) | `adapters/jobqueue/postgresql/claim_execution.go` |
 | Pool | `adapters/workers/pool.go` |
 | Migration | `supabase/migrations/20260509055816_create_orchestrator_tables.sql` |

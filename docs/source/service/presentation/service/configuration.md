@@ -67,7 +67,8 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 | `NAOKI_EVAL_IMAGE` | adapter default | OCI image for evaluation containers. |
 | `NAOKI_EVAL_WORKERS` | `3` | |
 | `NAOKI_DECOMPOSITION_WORKERS` | `1` | |
-| `NAOKI_EXECUTION_WORKERS` | `1` | |
+| `WORKERS__EXECUTION__TOTAL_COUNT` | `1` | Max `TICKETS_EXECUTION` jobs in `RUNNING` instance-wide; also execution worker goroutine count. `0` disables execution workers. |
+| `WORKERS__EXECUTION__PER_ORGANIZATION_COUNT` | `1` | Max `TICKETS_EXECUTION` jobs in `RUNNING` per organization. Clamped to `TOTAL_COUNT` at boot when greater. |
 | `NAOKI_EXECUTION_MAX_TOKENS` | `10000000` | `0` disables cumulative token cap. |
 | `NAOKI_EXECUTION_MAX_ITERATIONS` | `200` | |
 | `NAOKI_REAPER_STALE_AGE` | `1h` | Max worker inactivity before container reaper removes a workspace (`time.ParseDuration`, e.g. `30m`, `90m`). |

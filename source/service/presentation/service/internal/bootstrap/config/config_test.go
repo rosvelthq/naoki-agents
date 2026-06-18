@@ -22,11 +22,72 @@ func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
 	if cfg.Jobs.Eval.Workers != 3 {
 		t.Fatalf("Eval.Workers = %d", cfg.Jobs.Eval.Workers)
 	}
+	if cfg.Jobs.Execution.TotalCount != 1 {
+		t.Fatalf("Execution.TotalCount = %d", cfg.Jobs.Execution.TotalCount)
+	}
+	if cfg.Jobs.Execution.PerOrganizationCount != 1 {
+		t.Fatalf("Execution.PerOrganizationCount = %d", cfg.Jobs.Execution.PerOrganizationCount)
+	}
 	if cfg.SMTP.Port != 587 {
 		t.Fatalf("SMTP.Port = %d", cfg.SMTP.Port)
 	}
 	if cfg.Application.Port != ":8080" && !strings.Contains(cfg.Application.Port, "8080") {
 		t.Fatalf("Application.Port = %q", cfg.Application.Port)
+	}
+}
+
+func TestLoad_ExecutionWorkerCapsClamp(t *testing.T) {
+	t.Setenv("WORKERS__EXECUTION__TOTAL_COUNT", "2")
+	t.Setenv("WORKERS__EXECUTION__PER_ORGANIZATION_COUNT", "5")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs.Execution.TotalCount != 2 {
+		t.Fatalf("TotalCount = %d, want 2", cfg.Jobs.Execution.TotalCount)
+	}
+	if cfg.Jobs.Execution.PerOrganizationCount != 2 {
+		t.Fatalf("PerOrganizationCount = %d, want 2 (clamped)", cfg.Jobs.Execution.PerOrganizationCount)
+	}
+}
+
+func TestLoad_AllowsZeroExecutionTotalCount(t *testing.T) {
+	t.Setenv("WORKERS__EXECUTION__TOTAL_COUNT", "0")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs.Execution.TotalCount != 0 {
+		t.Fatalf("TotalCount = %d, want 0", cfg.Jobs.Execution.TotalCount)
+	}
+	if cfg.Jobs.Execution.PerOrganizationCount != 0 {
+		t.Fatalf("PerOrganizationCount = %d, want 0 (clamped to total)", cfg.Jobs.Execution.PerOrganizationCount)
+	}
+}
+
+func TestLoad_RejectsNegativeExecutionTotalCount(t *testing.T) {
+	t.Setenv("WORKERS__EXECUTION__TOTAL_COUNT", "-1")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "WORKERS__EXECUTION__TOTAL_COUNT") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLoad_RejectsInvalidExecutionPerOrgCount(t *testing.T) {
+	t.Setenv("WORKERS__EXECUTION__PER_ORGANIZATION_COUNT", "-1")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "WORKERS__EXECUTION__PER_ORGANIZATION_COUNT") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

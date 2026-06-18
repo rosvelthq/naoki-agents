@@ -47,6 +47,14 @@ type PoolConfig struct {
 	// ActivityHeartbeatInterval is how often in-job heartbeats touch worker activity.
 	// Default [workeractivitylib.DefaultFlushInterval].
 	ActivityHeartbeatInterval time.Duration
+
+	// ExecutionTotalCount is the instance-wide RUNNING cap passed to
+	// [output.ExecutionJobClaimer.ClaimExecution]. Zero disables capped claim.
+	ExecutionTotalCount int
+
+	// ExecutionPerOrganizationCount is the per-org RUNNING cap for execution
+	// workers. Zero disables capped claim.
+	ExecutionPerOrganizationCount int
 }
 
 func (c PoolConfig) withDefaults() PoolConfig {
@@ -112,10 +120,29 @@ func (p *Pool) Register(h interfaces.WorkerHandler, size int) {
 	p.handlers[h.Kind()] = handlerEntry{h: h, size: size}
 }
 
+func (p *Pool) validateExecutionClaimer() error {
+	entry, ok := p.handlers[job.KindExecution]
+	if !ok || entry.size == 0 {
+		return nil
+	}
+	if p.cfg.ExecutionTotalCount <= 0 || p.cfg.ExecutionPerOrganizationCount <= 0 {
+		return nil
+	}
+	if _, ok := p.queue.(output.ExecutionJobClaimer); !ok {
+		return fmt.Errorf("execution workers with caps require queue implementing ExecutionJobClaimer")
+	}
+	return nil
+}
+
 // Run blocks until ctx is cancelled, spinning each kind's goroutines.
 func (p *Pool) Run(ctx context.Context) {
 	if len(p.handlers) == 0 {
 		p.logger.Log(domainlog.NewWarn("worker pool started with no registered handlers; nothing to claim"))
+		return
+	}
+	if err := p.validateExecutionClaimer(); err != nil {
+		p.logger.Log(domainlog.NewError("worker pool configuration invalid",
+			domainlog.Field("err", err.Error())))
 		return
 	}
 
@@ -157,7 +184,15 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h inter
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		j, _, err := p.queue.Claim(ctx, workerID, kinds)
+		var j job.Job
+		var err error
+		if kind == job.KindExecution &&
+			p.cfg.ExecutionTotalCount > 0 && p.cfg.ExecutionPerOrganizationCount > 0 {
+			eq := p.queue.(output.ExecutionJobClaimer)
+			j, _, err = eq.ClaimExecution(ctx, workerID, p.cfg.ExecutionPerOrganizationCount, p.cfg.ExecutionTotalCount)
+		} else {
+			j, _, err = p.queue.Claim(ctx, workerID, kinds)
+		}
 		if err != nil {
 			if errors.Is(err, output.ErrNoJob) {
 				p.sleep(ctx, p.cfg.IdleBackoff)

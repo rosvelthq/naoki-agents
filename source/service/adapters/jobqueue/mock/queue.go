@@ -21,6 +21,7 @@ import (
 var jsonUnmarshal = json.Unmarshal
 
 var _ output.JobQueue = (*Queue)(nil)
+var _ output.ExecutionJobClaimer = (*Queue)(nil)
 
 type Queue struct {
 	mu   sync.Mutex
@@ -29,6 +30,9 @@ type Queue struct {
 	logs map[string]*job.JobLog // keyed by log ID
 	// now is overridable so tests can pin time without touching the clock.
 	Now func() time.Time
+	// TicketOrg resolves ticket_id to organization_id for ClaimExecution.
+	// When nil, ClaimExecution treats jobs without resolvable org as unclaimable.
+	TicketOrg func(ticketID string) (orgID string, ok bool)
 }
 
 func New() *Queue {
@@ -62,7 +66,9 @@ func (q *Queue) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
 	if stored.MaxAttempts <= 0 {
 		stored.MaxAttempts = job.DefaultMaxAttempts
 	}
-	stored.CreatedAt = q.Now()
+	if stored.CreatedAt.IsZero() {
+		stored.CreatedAt = q.Now()
+	}
 	stored.ClaimableAt = q.Now()
 	if len(stored.Payload) == 0 {
 		stored.Payload = []byte("{}")
@@ -114,7 +120,7 @@ func (q *Queue) Claim(ctx context.Context, workerID string, kinds []job.Kind) (j
 				continue
 			}
 		}
-		if pick == nil || j.CreatedAt.Before(pick.CreatedAt) {
+		if pick == nil || higherPriority(j, pick) {
 			pick = j
 		}
 	}
@@ -137,6 +143,121 @@ func (q *Queue) Claim(ctx context.Context, workerID string, kinds []job.Kind) (j
 	}
 	q.logs[logEntry.ID] = logEntry
 	return *pick, *logEntry, nil
+}
+
+func higherPriority(candidate, current *job.Job) bool {
+	if candidate.Priority != current.Priority {
+		return candidate.Priority > current.Priority
+	}
+	return candidate.CreatedAt.Before(current.CreatedAt)
+}
+
+// ClaimExecution mirrors Postgres execution claim caps using TicketOrg for org resolution.
+func (q *Queue) ClaimExecution(ctx context.Context, workerID string, perOrgCap, totalCap int) (job.Job, job.JobLog, error) {
+	if perOrgCap <= 0 || totalCap <= 0 {
+		return job.Job{}, job.JobLog{}, fmt.Errorf("claim execution: caps must be positive")
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	globalRunning := 0
+	orgRunning := map[string]int{}
+	for _, j := range q.jobs {
+		if j.Status != job.StatusRunning || j.Kind != job.KindExecution {
+			continue
+		}
+		globalRunning++
+		if q.TicketOrg == nil {
+			continue
+		}
+		ticketID, ok := executionTicketIDFromPayload(j.Payload)
+		if !ok {
+			continue
+		}
+		orgID, ok := q.TicketOrg(ticketID)
+		if ok {
+			orgRunning[orgID]++
+		}
+	}
+	if globalRunning >= totalCap {
+		return job.Job{}, job.JobLog{}, output.ErrNoJob
+	}
+
+	now := q.Now()
+	var pick *job.Job
+	for _, j := range q.jobs {
+		if j.Status != job.StatusQueued || j.Kind != job.KindExecution {
+			continue
+		}
+		if j.ClaimableAt.After(now) {
+			continue
+		}
+		if j.ExpiresAt != nil && !j.ExpiresAt.After(now) {
+			continue
+		}
+		if j.LockKey != "" {
+			conflict := false
+			for _, l := range q.logs {
+				if l.Status == job.LogStatusRunning && l.LockedKey == j.LockKey {
+					conflict = true
+					break
+				}
+			}
+			if conflict {
+				continue
+			}
+		}
+		ticketID, ok := executionTicketIDFromPayload(j.Payload)
+		if !ok || q.TicketOrg == nil {
+			continue
+		}
+		orgID, ok := q.TicketOrg(ticketID)
+		if !ok {
+			continue
+		}
+		if orgRunning[orgID] >= perOrgCap {
+			continue
+		}
+		if pick == nil || higherPriority(j, pick) {
+			pick = j
+		}
+	}
+	if pick == nil {
+		return job.Job{}, job.JobLog{}, output.ErrNoJob
+	}
+	pick.Status = job.StatusRunning
+	now = q.Now()
+	pick.LastActivityAt = &now
+
+	q.seq++
+	logEntry := &job.JobLog{
+		ID:        "log-" + strconv.Itoa(q.seq),
+		JobID:     pick.ID,
+		Status:    job.LogStatusRunning,
+		LockedBy:  workerID,
+		LockedKey: pick.LockKey,
+		Attempt:   pick.Attempt,
+		StartedAt: now,
+	}
+	q.logs[logEntry.ID] = logEntry
+	return *pick, *logEntry, nil
+}
+
+func executionTicketIDFromPayload(payload []byte) (string, bool) {
+	var p struct {
+		TicketID string   `json:"ticket_id"`
+		Tickets  []string `json:"tickets"`
+	}
+	if err := jsonUnmarshal(payload, &p); err != nil {
+		return "", false
+	}
+	if p.TicketID != "" {
+		return p.TicketID, true
+	}
+	if len(p.Tickets) == 1 && p.Tickets[0] != "" {
+		return p.Tickets[0], true
+	}
+	return "", false
 }
 
 func (q *Queue) Complete(ctx context.Context, jobID string, logStatus job.LogStatus, note string, result json.RawMessage) error {

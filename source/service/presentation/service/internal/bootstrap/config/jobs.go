@@ -8,13 +8,13 @@ import (
 )
 
 type JobsConfig struct {
-	Enabled       bool
-	DefaultModel  string
-	Eval          EvalJobsConfig
-	Decomposition DecompositionJobsConfig
-	Execution     ExecutionJobsConfig
-	CodeReview    CodeReviewJobsConfig
-	NaokifileEval NaokifileEvalJobsConfig
+	Enabled        bool
+	DefaultModel   string
+	Eval           EvalJobsConfig
+	Decomposition  DecompositionJobsConfig
+	Execution      ExecutionJobsConfig
+	CodeReview     CodeReviewJobsConfig
+	NaokifileEval  NaokifileEvalJobsConfig
 	ReaperStaleAge time.Duration
 }
 
@@ -30,10 +30,11 @@ type DecompositionJobsConfig struct {
 }
 
 type ExecutionJobsConfig struct {
-	Model         string
-	Workers       int
-	MaxTokens     int
-	MaxIterations int
+	Model                string
+	TotalCount           int
+	PerOrganizationCount int
+	MaxTokens            int
+	MaxIterations        int
 }
 
 type CodeReviewJobsConfig struct {
@@ -114,9 +115,16 @@ func loadDecompositionJobs() (DecompositionJobsConfig, error) {
 }
 
 func loadExecutionJobs() (ExecutionJobsConfig, error) {
-	workers, err := env.GetInt("NAOKI_EXECUTION_WORKERS").PositiveDefault(1)
+	total, err := env.GetInt("WORKERS__EXECUTION__TOTAL_COUNT").NonNegativeDefault(1)
 	if err != nil {
 		return ExecutionJobsConfig{}, err
+	}
+	perOrg, err := env.GetInt("WORKERS__EXECUTION__PER_ORGANIZATION_COUNT").NonNegativeDefault(1)
+	if err != nil {
+		return ExecutionJobsConfig{}, err
+	}
+	if perOrg > total {
+		perOrg = total
 	}
 	maxTokens, err := env.GetInt("NAOKI_EXECUTION_MAX_TOKENS").PositiveDefault(10_000_000)
 	if err != nil {
@@ -127,10 +135,11 @@ func loadExecutionJobs() (ExecutionJobsConfig, error) {
 		return ExecutionJobsConfig{}, err
 	}
 	return ExecutionJobsConfig{
-		Model:         env.GetString("NAOKI_EXECUTION_MODEL").Default(""),
-		Workers:       workers,
-		MaxTokens:     maxTokens,
-		MaxIterations: maxIter,
+		Model:                env.GetString("NAOKI_EXECUTION_MODEL").Default(""),
+		TotalCount:           total,
+		PerOrganizationCount: perOrg,
+		MaxTokens:            maxTokens,
+		MaxIterations:        maxIter,
 	}, nil
 }
 

@@ -87,7 +87,27 @@ func (q *fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, er
 }
 func (q *fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
 
-var _ output.JobQueue = (*fakeQueue)(nil)
+type executionClaimQueue struct {
+	fakeQueue
+	claimExecutionCalls atomic.Int32
+	claimCalls          atomic.Int32
+}
+
+func (q *executionClaimQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Job, job.JobLog, error) {
+	q.claimCalls.Add(1)
+	return q.fakeQueue.Claim(context.Background(), "", kinds)
+}
+
+func (q *executionClaimQueue) ClaimExecution(_ context.Context, _ string, perOrgCap, totalCap int) (job.Job, job.JobLog, error) {
+	q.claimExecutionCalls.Add(1)
+	if perOrgCap != 2 || totalCap != 3 {
+		return job.Job{}, job.JobLog{}, output.ErrNoJob
+	}
+	return q.fakeQueue.Claim(context.Background(), "", []job.Kind{job.KindExecution})
+}
+
+var _ output.JobQueue = (*executionClaimQueue)(nil)
+var _ output.ExecutionJobClaimer = (*executionClaimQueue)(nil)
 
 // stubHandler records calls and lets tests control the return.
 type stubHandler struct {
@@ -108,6 +128,52 @@ func (h *stubHandler) Handle(_ context.Context, j job.Job) (interfaces.WorkerHan
 		h.onCall(j)
 	}
 	return h.result, h.err
+}
+
+func TestPool_ExecutionRequiresClaimerWhenCapped(t *testing.T) {
+	q := &fakeQueue{jobs: []job.Job{{ID: "x-1", Kind: job.KindExecution}}}
+	h := &stubHandler{kind: job.KindExecution}
+
+	p := NewPool(q, PoolConfig{
+		ExecutionTotalCount:           2,
+		ExecutionPerOrganizationCount: 1,
+	}, nil, nil)
+	p.Register(h, 1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	p.Run(ctx)
+
+	if h.calls.Load() != 0 {
+		t.Errorf("pool must not run execution workers without ExecutionJobClaimer; calls = %d", h.calls.Load())
+	}
+}
+
+func TestPool_ExecutionUsesClaimExecution(t *testing.T) {
+	q := &executionClaimQueue{fakeQueue: fakeQueue{jobs: []job.Job{
+		{ID: "x-1", Kind: job.KindExecution},
+	}}}
+
+	h := &stubHandler{kind: job.KindExecution, result: interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	h.onCall = func(job.Job) { cancel() }
+
+	p := NewPool(q, PoolConfig{
+		IdleBackoff:                   time.Millisecond,
+		ExecutionTotalCount:           3,
+		ExecutionPerOrganizationCount: 2,
+	}, nil, nil)
+	p.Register(h, 1)
+	p.sleep = func(context.Context, time.Duration) {}
+	p.Run(ctx)
+
+	if q.claimExecutionCalls.Load() != 1 {
+		t.Errorf("ClaimExecution calls = %d, want 1", q.claimExecutionCalls.Load())
+	}
+	if q.claimCalls.Load() != 0 {
+		t.Errorf("generic Claim calls = %d, want 0", q.claimCalls.Load())
+	}
 }
 
 func TestPool_DispatchesBasedOnKind(t *testing.T) {

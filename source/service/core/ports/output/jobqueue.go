@@ -13,6 +13,12 @@ import (
 // rows. Workers treat it as "sleep and retry", not a failure.
 var ErrNoJob = errors.New("jobqueue: no claimable job")
 
+// ExecutionJobClaimer is an optional extension for TICKETS_EXECUTION workers
+// that enforce per-organization and instance-wide RUNNING caps at claim time.
+type ExecutionJobClaimer interface {
+	ClaimExecution(ctx context.Context, workerID string, perOrgCap, totalCap int) (job.Job, job.JobLog, error)
+}
+
 // JobQueue is the output port for the persistent unit-of-work queue. The
 // implementation is expected to be transactional — callers supply a
 // tx-bound context (via [TxManager]) when an enqueue must be atomic with

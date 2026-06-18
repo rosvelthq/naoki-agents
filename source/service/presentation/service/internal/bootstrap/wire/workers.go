@@ -76,7 +76,10 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	d.Infra.JobQueue = jobQueue
 	workerActivity := workeractivitysvc.NewService(workerCtx, jobQueue)
 	d.Infra.WorkerActivity = workerActivity
-	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{}, logger, workerActivity)
+	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{
+		ExecutionTotalCount:           cfg.Jobs.Execution.TotalCount,
+		ExecutionPerOrganizationCount: cfg.Jobs.Execution.PerOrganizationCount,
+	}, logger, workerActivity)
 
 	if s.emailSender != nil {
 		sendEmailUC := sendemail.NewUseCase(s.emailSender)
@@ -310,13 +313,15 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				r.Ticket, r.TicketTracker, vcsReg, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
 				d.Services.DependencyAnalyzer,
 			)
-			pool.Register(
-				broadcastdecorators.WithTicketJobBroadcast(
-					executionworker.New(procExecUC, applyExecUC, publishExecUC, imageReadiness).WithLogger(logger),
-					d.Services.Broadcast,
-				),
-				cfg.Jobs.Execution.Workers,
-			)
+			if cfg.Jobs.Execution.TotalCount > 0 {
+				pool.Register(
+					broadcastdecorators.WithTicketJobBroadcast(
+						executionworker.New(procExecUC, applyExecUC, publishExecUC, imageReadiness).WithLogger(logger),
+						d.Services.Broadcast,
+					),
+					cfg.Jobs.Execution.TotalCount,
+				)
+			}
 
 			// CODE_REVIEW
 			if vcsReg != nil {

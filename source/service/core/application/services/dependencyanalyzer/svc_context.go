@@ -46,6 +46,7 @@ func (s *service) loadAnalyzeContext(ctx context.Context, ticketID string) (*ana
 	}
 
 	peers, err := s.deps.Tickets.ListByProjectAndStatuses(ctx, tracker.ProjectID, []ticket.Status{
+		ticket.StatusToDo,
 		ticket.StatusInProgress,
 		ticket.StatusInReview,
 	})

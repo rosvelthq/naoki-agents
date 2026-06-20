@@ -12,6 +12,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	"naokiagents/service/core/application/library/tracing"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	resolveenv "naokiagents/service/core/application/services/projects"
@@ -115,11 +116,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("resolve system prompt: %v", err), out), nil
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
+	jobScope := proclib.JobScopeFromTracker(tracker, cmd.TicketID)
+	naokiHost := naoki.NewHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
-			{Role: output.LLMRoleSystem, Content: system},
+			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
 		},
-		Tools:     proclib.ExecutionLoopTools(host, u.webSearch, u.webFetch),
+		Tools:     proclib.ExecutionLoopTools(host, naokiHost, u.webSearch, u.webFetch),
 		LLMClient: u.llm,
 		Events:    &loopEvents,
 	})

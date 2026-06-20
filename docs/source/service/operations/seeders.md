@@ -13,6 +13,9 @@ explicitly from the CLI.
 ## Available sets
 
 - `demo`: minimal tenant for the UOne demo flow.
+- `blocker-lab`: stages the Alajuela Kanban Board textual-reference blocker
+  scenario on top of `workbench` (auto-runs `workbench` when tickets are
+  missing). For manual QA of dependency preflight / IN_PROGRESS guard.
 - `workbench`: multi-tenant fixture set used for workbench and intelligence
 flows.
 
@@ -30,6 +33,9 @@ go run -C scripts/service/seed . demo
 
 # Seed workbench fixture data
 go run -C scripts/service/seed . workbench
+
+# Stage Alajuela blocker detection QA (includes workbench when needed)
+go run -C scripts/service/seed . blocker-lab
 ```
 
 The seeder reads `DATABASE_URL`, `SUPABASE_URL`, and
@@ -91,6 +97,31 @@ What changes in the database after each set runs.
 - Creates or reuses one internal tracker (`UOne Tracker`).
 - Creates or reuses the built-in `Naoki Fullstack` agent fixture.
 - Creates or reconciles one demo ticket in `TODO`, assigned to the seeded agent.
+
+### `blocker-lab` result snapshot
+
+Prerequisite: `workbench` fixtures (applied automatically on first run if
+Alajuela Kanban tickets are absent).
+
+After apply:
+
+- **Organization:** `Alajuela` (`alajuela@example.com`, password = email)
+- **Project:** Kanban Board
+- **Both peers:** auth design + auth rate limit → `TO_DO`
+- **Dependent:** rate-limit ticket assigned to Naoki Fullstack
+- **Job:** `TICKETS_EVALUATION` queued on the dependent (idempotent re-run)
+
+**Automatic check (workers required)**
+
+1. `go run -C scripts/service/seed . blocker-lab`
+2. Start the service with `NAOKI_JOBS_ENABLED=true` and a running job runtime.
+3. When the evaluation worker picks up the job, `WireOnStart` blocks the dependent
+   (`BLOCKED` + `agentic=DEPENDENCY`) while the auth design ticket is still open.
+4. When the blocker reaches `DONE`, cascade unblocks the dependent to `TO_DO` and
+   re-enqueues `TICKETS_EVALUATION`.
+
+Re-running `blocker-lab` clears the staged relation, restores TODO statuses,
+and re-enqueues evaluation when no active job exists.
 
 ### `workbench` result snapshot
 
@@ -175,6 +206,13 @@ lookup/list behavior.
 (database connection, Supabase auth client) passed to seed sets.
 - `scripts/service/seed/internal/supabaseauth/client.go`: Supabase
 signup/login client used by account seeders.
+
+### Blocker lab set
+
+- `scripts/service/seed/internal/sets/blockerlab/seed.go`: orchestrator;
+  runs `workbench` when Alajuela Kanban tickets are missing.
+- `scripts/service/seed/internal/sets/blockerlab/scenarios.go`: textual
+  reference scenario (auth design → rate limit).
 
 ### Demo set
 

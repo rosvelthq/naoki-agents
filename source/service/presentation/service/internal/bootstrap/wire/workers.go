@@ -250,9 +250,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			evalUC := processevaluation.NewUseCase(
 				d.Infra.EnvironmentsProvider, vcsReg, evalLoop, d.Services.Broadcast, workerActivity, llmReg.ClientForModel(evalModel),
 				d.Infra.WebSearch, d.Infra.WebFetch,
-				r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-				d.Services.TicketMove, d.Services.PromptResolver, nil,
-			)
+				r.Ticket, r.TicketTracker, r.TicketEvent, r.Project, r.VCSRepoLink, r.VCSInstallation,
+				d.Services.TicketMove, d.Services.DependencyAnalyzer, d.Services.PromptResolver, nil,
+			).WithLogger(logger)
 			applyUC := applyevaluation.NewUseCase(
 				r.Ticket, r.TicketTracker, d.Services.TicketEventAppend, d.Services.JobDispatch, d.Services.Broadcast,
 				d.Services.TicketMove, applyevaluation.Config{},
@@ -299,7 +299,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 			procExecUC := processexecution.NewUseCase(
 				d.Infra.EnvironmentsProvider, vcsReg, r.Ticket, r.TicketTracker, r.VCSRepoLink, r.VCSInstallation,
-				r.RepoImageBuild, r.TicketEvent, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, workerActivity, llmReg.ClientForModel(execModel),
+				r.RepoImageBuild, r.TicketEvent, r.Project, resolveNFUC, s.parser, resolveRTUC, r.ProjectEnv, loop, d.Services.Broadcast, workerActivity, llmReg.ClientForModel(execModel),
 				d.Infra.WebSearch, d.Infra.WebFetch,
 				wsshellsteps.NewUseCase(),
 				d.Services.TicketMove,

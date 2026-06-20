@@ -24,6 +24,7 @@ type UseCase struct {
 	installations  output.VCSInstallationRepository
 	imageBuilds    output.RepoImageBuildRepository
 	events         output.TicketEventRepository
+	projects       output.ProjectRepository
 	naokifileRes   resolvenaokifile.Service
 	naokifilePars  output.NaokifileParser
 	envResolver    resolveenv.Service
@@ -52,6 +53,7 @@ func NewUseCase(
 	installations output.VCSInstallationRepository,
 	imageBuilds output.RepoImageBuildRepository,
 	events output.TicketEventRepository,
+	projects output.ProjectRepository,
 	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
 	envResolver resolveenv.Service,
@@ -79,6 +81,7 @@ func NewUseCase(
 		installations:  installations,
 		imageBuilds:    imageBuilds,
 		events:         events,
+		projects:       projects,
 		naokifileRes:   naokifileRes,
 		naokifilePars:  naokifilePars,
 		envResolver:    envResolver,

@@ -42,6 +42,7 @@ Scaffold: `process_ticketsexecution_*.go` + `process/library/`. Orchestrates pre
 
 - Hatsu agent loop on `LLMAgent`; container work via `EnvironmentsProvider`.
 - Evaluation summary loaded from `tkt_events` when `evaluation_ref` is set.
+- Agent loop includes read-only **`naoki_*` tools** (same `library/ticketcontext/` gate as evaluation). On re-runs or tickets with history, the prompt directs the agent to call `naoki_get_ticket` and `naoki_list_activity` before editing code.
 - **Dependency preflight** (after infra gates, before `openAttempt`): `dependencyanalyzer` scans project peers (`IN_PROGRESS` / `IN_REVIEW`) and open Naoki PR branches (`naoki/exec/{ticketId}/1`). Confidence **> 0.7** → `ApplyBlocker` + gate `StoppedReasonBlockedDependency` (no agent loop). **0.3–0.7** → append `DEPENDENCY_HINT` event only.
 - **Post-publish dependency check** (after PR open, before CODE_REVIEW enqueue): analyzes paths from workspace diffs; auto-block **> 0.7** → `ApplyBlocker`, PR kept, no CODE_REVIEW.
 - Prompt helpers: `process/library/`.
@@ -77,7 +78,7 @@ Same job kind (`TICKETS_EXECUTION`) — no separate queue kind. Set `tickets.pur
 
 `presentation/service/internal/bootstrap/wire/workers.go` (when LLMAgent + jobs enabled):
 
-- `processexecution.NewUseCase(...)` — includes `TicketEvent` repo for evaluation summary
+- `processexecution.NewUseCase(...)` — includes `TicketEvent` and `Project` repos for evaluation summary and `naoki_list_tickets` org scope
 - `applyexecution`, `publishexecution`
 - `executionworker.New(..., Ticket, TicketTracker, VCSRepoLink, RepoImageBuild)`
 

@@ -8,6 +8,7 @@ import (
 
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
@@ -41,14 +42,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketIDs[0])
 	}
 
+	tracker, err := u.trackers.GetByID(ctx, primary.TicketTrackerID)
+	if err != nil {
+		return Response{}, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return Response{}, fmt.Errorf("tracker not found: %s", primary.TicketTrackerID)
+	}
+
 	if u.ticketMove != nil {
-		tracker, err := u.trackers.GetByID(ctx, primary.TicketTrackerID)
-		if err != nil {
-			return Response{}, fmt.Errorf("get tracker: %w", err)
-		}
-		if tracker == nil {
-			return Response{}, fmt.Errorf("tracker not found: %s", primary.TicketTrackerID)
-		}
 		evaluating := ticket.AgenticEvaluating
 		if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, primary.ID, ticket.MoveCommand{
 			Status:    ticket.StatusToDo,
@@ -58,6 +60,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			Reason:    "evaluation job started",
 		}); err != nil {
 			return Response{}, fmt.Errorf("ticket %s: move evaluating: %w", primary.ID, err)
+		}
+	}
+
+	if u.dependencyAnalyzer != nil {
+		if err := u.dependencyAnalyzer.WireOnStart(ctx, tracker.OrganizationID, primary.ID, cmd.JobID); err != nil {
+			return Response{}, fmt.Errorf("wire dependencies: %w", err)
 		}
 	}
 
@@ -222,17 +230,21 @@ func (u *UseCase) runAgent(
 		return nil, fmt.Errorf("resolve system prompt: %w", err)
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
+	jobScope := proclib.JobScopeFromTracker(tracker, primary.ID)
+	naokiHost := naoki.NewHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log))
+	tools := []agentloopsvc.Tool{
+		proclib.SubmitEvaluationTool(expectedTickets),
+		websearch.New(u.webSearch),
+		webfetch.New(u.webFetch),
+		virtualgiveup.New(),
+	}
+	tools = append(tools, naoki.NaokiTools(naokiHost)...)
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
-			{Role: output.LLMRoleSystem, Content: system},
+			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
 			{Role: output.LLMRoleUser, Content: user},
 		},
-		Tools: []agentloopsvc.Tool{
-			proclib.SubmitEvaluationTool(expectedTickets),
-			websearch.New(u.webSearch),
-			webfetch.New(u.webFetch),
-			virtualgiveup.New(),
-		},
+		Tools: tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
 	})

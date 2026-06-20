@@ -78,14 +78,14 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindEvaluation)}
 	switch verdict {
 	case ticket.VerdictAmbiguous, ticket.VerdictDecompose, ticket.VerdictUnworkable:
-		ag := ticket.AgenticAmbiguous
-		switch verdict {
-		case ticket.VerdictDecompose:
-			ag = ticket.AgenticComplex
-		case ticket.VerdictUnworkable:
-			ag = ticket.AgenticUnworkable
-		}
-		if u.ticketMove != nil {
+		if !evalapplib.IsDependencyBlocked(t) && u.ticketMove != nil {
+			ag := ticket.AgenticAmbiguous
+			switch verdict {
+			case ticket.VerdictDecompose:
+				ag = ticket.AgenticComplex
+			case ticket.VerdictUnworkable:
+				ag = ticket.AgenticUnworkable
+			}
 			if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
 				Status:    ticket.StatusBlocked,
 				Substatus: string(ticket.StatusBlocked),
@@ -143,7 +143,9 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	case ticket.VerdictDecompose:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)
 	case ticket.VerdictExecute:
-		nextJobID, err = u.enqueueFollowUp(ctx, job.KindExecution, e.TicketID, evalID)
+		if !evalapplib.IsDependencyBlocked(t) {
+			nextJobID, err = u.enqueueFollowUp(ctx, job.KindExecution, e.TicketID, evalID)
+		}
 	}
 	if err != nil {
 		return "", "", err

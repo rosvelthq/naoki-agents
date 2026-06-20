@@ -665,6 +665,9 @@ func (m mockPublishDependencyAnalyzer) ApplySuggestions(context.Context, string,
 func (m mockPublishDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string, string) error {
 	return nil
 }
+func (m mockPublishDependencyAnalyzer) WireOnStart(context.Context, string, string, string) error {
+	return nil
+}
 func (m mockPublishDependencyAnalyzer) PreflightCheck(context.Context, string, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }

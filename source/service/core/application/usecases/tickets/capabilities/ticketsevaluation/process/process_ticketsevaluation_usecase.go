@@ -7,6 +7,7 @@ package process
 import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
@@ -24,11 +25,15 @@ type UseCase struct {
 	webFetch       output.WebFetchProvider
 	tickets        output.TicketRepository
 	trackers       output.TicketTrackerRepository
+	events         output.TicketEventRepository
+	projects       output.ProjectRepository
 	links          output.VCSRepositoryLinkRepository
 	installations  output.VCSInstallationRepository
-	ticketMove     ticketmove.TicketMoveService
-	promptResolver promptresolver.Service
+	ticketMove           ticketmove.TicketMoveService
+	dependencyAnalyzer   dependencyanalyzer.Service
+	promptResolver       promptresolver.Service
 	shellUC        *shellsteps.UseCase
+	log            output.Logger
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -44,9 +49,12 @@ func NewUseCase(
 	webFetch output.WebFetchProvider,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
+	events output.TicketEventRepository,
+	projects output.ProjectRepository,
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
 	ticketMove ticketmove.TicketMoveService,
+	dependencyAnalyzer dependencyanalyzer.Service,
 	promptResolver promptresolver.Service,
 	shellUC *shellsteps.UseCase,
 ) *UseCase {
@@ -64,10 +72,21 @@ func NewUseCase(
 		webFetch:       webFetch,
 		tickets:        tickets,
 		trackers:       trackers,
+		events:         events,
+		projects:       projects,
 		links:          links,
 		installations:  installations,
-		ticketMove:     ticketMove,
-		promptResolver: promptResolver,
+		ticketMove:           ticketMove,
+		dependencyAnalyzer:   dependencyAnalyzer,
+		promptResolver:       promptResolver,
 		shellUC:        shellUC,
+		log:            output.Discard,
 	}
+}
+
+func (u *UseCase) WithLogger(l output.Logger) *UseCase {
+	if l != nil {
+		u.log = l
+	}
+	return u
 }

@@ -19,6 +19,17 @@ func (s *service) ApplyBlocker(ctx context.Context, orgID, dependentTicketID str
 		return fmt.Errorf("dependencyanalyzer: dependent and blocker ticket ids required")
 	}
 
+	blockerTicket, err := s.deps.Tickets.GetByID(ctx, blocker.BlockerTicketID)
+	if err != nil {
+		return fmt.Errorf("get blocker ticket: %w", err)
+	}
+	if blockerTicket == nil {
+		return fmt.Errorf("dependencyanalyzer: blocker ticket not found")
+	}
+	if !blockerStillOpen(blockerTicket) {
+		return nil
+	}
+
 	rels, err := s.collectBlockedByRelations(ctx, dependentTicketID, blocker.BlockerTicketID)
 	if err != nil {
 		return err
@@ -27,12 +38,15 @@ func (s *service) ApplyBlocker(ctx context.Context, orgID, dependentTicketID str
 		return ErrCycleDetected
 	}
 
-	if _, err := s.deps.Tickets.AddRelation(ctx, ticket.Relation{
-		FromTicketID: dependentTicketID,
-		ToTicketID:   blocker.BlockerTicketID,
-		Type:         ticket.RelationBlockedBy,
-	}); err != nil {
-		return fmt.Errorf("add BLOCKED_BY relation: %w", err)
+	hasEdge := hasBlockedByEdge(rels, dependentTicketID, blocker.BlockerTicketID)
+	if !hasEdge {
+		if _, err := s.deps.Tickets.AddRelation(ctx, ticket.Relation{
+			FromTicketID: dependentTicketID,
+			ToTicketID:   blocker.BlockerTicketID,
+			Type:         ticket.RelationBlockedBy,
+		}); err != nil {
+			return fmt.Errorf("add BLOCKED_BY relation: %w", err)
+		}
 	}
 
 	dep, err := s.deps.Tickets.GetByID(ctx, dependentTicketID)
@@ -43,7 +57,7 @@ func (s *service) ApplyBlocker(ctx context.Context, orgID, dependentTicketID str
 		return fmt.Errorf("dependencyanalyzer: dependent ticket not found")
 	}
 
-	if dep.Status == ticket.StatusBlocked {
+	if dep.Status == ticket.StatusBlocked && dep.Agentic != nil && *dep.Agentic == ticket.AgenticDependency {
 		return nil
 	}
 	if !shouldMoveToBlocked(dep) {
@@ -66,7 +80,17 @@ func (s *service) ApplyBlocker(ctx context.Context, orgID, dependentTicketID str
 
 func shouldMoveToBlocked(t *ticket.Ticket) bool {
 	if t.Status == ticket.StatusBlocked {
-		return false
+		if t.Agentic == nil {
+			return false
+		}
+		switch *t.Agentic {
+		case ticket.AgenticDependency:
+			return false
+		case ticket.AgenticAmbiguous, ticket.AgenticComplex, ticket.AgenticDecomposing, ticket.AgenticUnworkable:
+			return true
+		default:
+			return false
+		}
 	}
 	if t.Agentic == nil {
 		return true
@@ -77,6 +101,24 @@ func shouldMoveToBlocked(t *ticket.Ticket) bool {
 	default:
 		return true
 	}
+}
+
+func blockerStillOpen(t *ticket.Ticket) bool {
+	switch t.Status {
+	case ticket.StatusDone, ticket.StatusDelivered, ticket.StatusCancelled:
+		return false
+	default:
+		return true
+	}
+}
+
+func hasBlockedByEdge(rels []ticket.Relation, dependentID, blockerID string) bool {
+	for _, r := range rels {
+		if r.Type == ticket.RelationBlockedBy && r.FromTicketID == dependentID && r.ToTicketID == blockerID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *service) collectBlockedByRelations(ctx context.Context, dependentID, blockerID string) ([]ticket.Relation, error) {

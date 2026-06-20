@@ -347,6 +347,9 @@ func (m mockDependencyAnalyzer) ApplySuggestions(context.Context, string, string
 func (m mockDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string, string) error {
 	return nil
 }
+func (m mockDependencyAnalyzer) WireOnStart(context.Context, string, string, string) error {
+	return nil
+}
 func (m mockDependencyAnalyzer) PreflightCheck(_ context.Context, _, _, _ string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return m.prefBlocker, m.prefErr
 }

@@ -2,6 +2,8 @@ package library
 
 import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
 	fseditfile "naokiagents/service/core/application/library/tools/namespaces/fs/editfile"
 	fsfindfiles "naokiagents/service/core/application/library/tools/namespaces/fs/findfiles"
@@ -27,21 +29,21 @@ import (
 )
 
 // ExecutionLoopTools is the tool surface for the ticket execution agent loop.
-func ExecutionLoopTools(host *agentlooptools.Host, webSearch output.WebSearchProvider, webFetch output.WebFetchProvider) []agentloopsvc.Tool {
-	return []agentloopsvc.Tool{
-		fsreadfile.New(host),
-		fseditfile.New(host),
-		fswritefile.New(host),
-		fsapplypatch.New(host),
-		fslistdir.New(host),
-		fsfindfiles.New(host),
-		fsgrep.New(host),
-		shellrun.New(host),
-		gitstatus.New(host),
-		gitdiff.New(host),
-		gitlog.New(host),
-		gitcommit.New(host),
-		webhttprequest.New(host),
+func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.Host, webSearch output.WebSearchProvider, webFetch output.WebFetchProvider) []agentloopsvc.Tool {
+	tools := []agentloopsvc.Tool{
+		fsreadfile.New(workspaceHost),
+		fseditfile.New(workspaceHost),
+		fswritefile.New(workspaceHost),
+		fsapplypatch.New(workspaceHost),
+		fslistdir.New(workspaceHost),
+		fsfindfiles.New(workspaceHost),
+		fsgrep.New(workspaceHost),
+		shellrun.New(workspaceHost),
+		gitstatus.New(workspaceHost),
+		gitdiff.New(workspaceHost),
+		gitlog.New(workspaceHost),
+		gitcommit.New(workspaceHost),
+		webhttprequest.New(workspaceHost),
 		websearch.New(webSearch),
 		webfetch.New(webFetch),
 		virtualdone.New(),
@@ -50,4 +52,8 @@ func ExecutionLoopTools(host *agentlooptools.Host, webSearch output.WebSearchPro
 		virtualreportblocked.New(),
 		virtualreportproblem.New(),
 	}
+	if naokiHost != nil {
+		tools = append(tools, naoki.NaokiTools(naokiHost)...)
+	}
+	return tools
 }

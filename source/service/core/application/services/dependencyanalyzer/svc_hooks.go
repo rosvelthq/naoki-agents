@@ -35,6 +35,24 @@ func (s *service) PostPublishCheck(ctx context.Context, orgID, ticketID, jobID s
 	return blocker, nil
 }
 
+// WireOnStart analyzes project peers and persists high-confidence BLOCKED_BY
+// edges (moving the dependent to BLOCKED with agentic=DEPENDENCY when the
+// blocker is still open) plus suggest-band dependency hints. Runs at evaluation
+// job start before the agent loop.
+func (s *service) WireOnStart(ctx context.Context, orgID, ticketID, jobID string) error {
+	result, err := s.AnalyzeDependencies(ctx, ticketID)
+	if err != nil {
+		return err
+	}
+	top := topAutoBlocker(result.Blockers)
+	if top != nil {
+		if err := s.ApplyBlocker(ctx, orgID, ticketID, *top); err != nil {
+			return err
+		}
+	}
+	return s.ApplySuggestions(ctx, orgID, ticketID, jobID, suggestBlockers(result.Blockers))
+}
+
 func (s *service) runAutoBlock(ctx context.Context, orgID, ticketID, jobID string) (*DetectedBlocker, error) {
 	result, err := s.AnalyzeDependencies(ctx, ticketID)
 	if err != nil {

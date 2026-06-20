@@ -305,6 +305,48 @@ func TestExecute_LowConfidence_AmbiguousBlocksNoEnqueue(t *testing.T) {
 	}
 }
 
+func TestExecute_ExecuteVerdict_KeepsDependencyBlocked_NoExecutionEnqueue(t *testing.T) {
+	dep := ticket.AgenticDependency
+	ft, fe, fq, uc := seed(ticket.StatusBlocked)
+	ft.t.Agentic = &dep
+	if _, err := uc.Execute(context.Background(), cmd(ticket.EffortModerate, ticket.VerdictExecute, 85)); err != nil {
+		t.Fatal(err)
+	}
+	if ft.t.Status != ticket.StatusBlocked {
+		t.Errorf("status = %s, want BLOCKED", ft.t.Status)
+	}
+	if ft.t.Agentic == nil || *ft.t.Agentic != ticket.AgenticDependency {
+		t.Errorf("agentic = %v, want DEPENDENCY", ft.t.Agentic)
+	}
+	if fe.rows[0].Verdict != ticket.VerdictExecute {
+		t.Errorf("verdict = %s, want EXECUTE", fe.rows[0].Verdict)
+	}
+	if len(fq.enqueues) != 0 {
+		t.Errorf("dependency-blocked execute must not enqueue execution: %+v", fq.enqueues)
+	}
+}
+
+func TestExecute_AmbiguousVerdict_KeepsDependencyBlocked(t *testing.T) {
+	dep := ticket.AgenticDependency
+	ft, fe, fq, uc := seed(ticket.StatusBlocked)
+	ft.t.Agentic = &dep
+	if _, err := uc.Execute(context.Background(), cmd(ticket.EffortModerate, ticket.VerdictExecute, 30)); err != nil {
+		t.Fatal(err)
+	}
+	if ft.updated.Status != ticket.StatusBlocked {
+		t.Errorf("status = %s, want BLOCKED", ft.updated.Status)
+	}
+	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticDependency {
+		t.Errorf("agentic = %v, want DEPENDENCY", ft.updated.Agentic)
+	}
+	if fe.rows[0].Verdict != ticket.VerdictAmbiguous {
+		t.Errorf("verdict = %s, want AMBIGUOUS", fe.rows[0].Verdict)
+	}
+	if len(fq.enqueues) != 0 {
+		t.Errorf("dependency-blocked ambiguous must not enqueue: %+v", fq.enqueues)
+	}
+}
+
 func TestExecute_Unworkable_BlocksNoEnqueue(t *testing.T) {
 	ft, fe, fq, uc := seed(ticket.StatusToDo)
 	if _, err := uc.Execute(context.Background(), cmd(ticket.EffortModerate, ticket.VerdictUnworkable, 90)); err != nil {

@@ -68,6 +68,19 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 		return nil, fmt.Errorf("%w: move: %w", output.ErrInfrastructure, err)
 	}
 
+	if s.evalEnqueuer != nil && len(result.UnblockedEvents) > 0 {
+		seen := make(map[string]struct{}, len(result.UnblockedEvents))
+		for _, ev := range result.UnblockedEvents {
+			if _, ok := seen[ev.TicketID]; ok {
+				continue
+			}
+			seen[ev.TicketID] = struct{}{}
+			if _, err := s.evalEnqueuer.EnqueueIfWorkable(txCtx, ev.TicketID); err != nil {
+				return nil, fmt.Errorf("%w: enqueue evaluation for unblocked ticket: %w", output.ErrInfrastructure, err)
+			}
+		}
+	}
+
 	t, err = s.tickets.GetByID(txCtx, ticketID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: get ticket after move: %w", output.ErrInfrastructure, err)

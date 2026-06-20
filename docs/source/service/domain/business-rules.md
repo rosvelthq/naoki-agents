@@ -120,15 +120,28 @@ Cross-ticket dependency detection in the **same project** (not per tracker). Hoo
 
 | Confidence | Action |
 |---|---|
-| **> 0.7** | `ApplyBlocker`: `BLOCKED_BY` relation; dependent → `BLOCKED` with `agentic=DEPENDENCY` (unless already blocked for another reason — relation only) |
+| **> 0.7** | `ApplyBlocker`: `BLOCKED_BY` relation; dependent → `BLOCKED` with `agentic=DEPENDENCY` (unless already dependency-blocked) |
 | **0.3 – 0.7** | Append `tkt_events` `DEPENDENCY_HINT` (`status=INFO`); no status change |
 | **< 0.3** | Log only |
 
-**Hooks:** execution process preflight (before `openAttempt`); manual move to `IN_PROGRESS`; execution publish post-publish check (after PR open, before CODE_REVIEW enqueue).
+**Hooks:** evaluation process `WireOnStart` (before agent loop — wire + `BLOCKED`/`DEPENDENCY` when blocker still open); execution process preflight; manual move to `IN_PROGRESS`; execution publish post-publish check.
 
-**Peers:** tickets in `IN_PROGRESS` or `IN_REVIEW` on any tracker in the project, plus open Naoki PR files on linked repos (`naoki/exec/{ticketId}/1`).
+**Evaluation apply:** when the ticket is already `BLOCKED` with `agentic=DEPENDENCY`, evaluation verdicts `AMBIGUOUS`/`COMPLEX`/`UNWORKABLE` do **not** overwrite the dependency block.
+
+**Cascade:** when a blocker reaches `DONE`, dependents with `agentic=DEPENDENCY` auto-unblock to `TO_DO` and re-enqueue `TICKETS_EVALUATION` when workable.
 
 **Blockers:** stored as `tkt_relations` `BLOCKED_BY` edges only — no arrays on the ticket aggregate.
+
+## Agent ticket context tools (`naoki_*`, Phase 2A)
+
+Read-only virtual tools in **TICKETS_EVALUATION** and **TICKETS_EXECUTION** agent loops. All reads go through `library/ticketcontext/` — tools must not call `TicketRepository.GetByID` directly.
+
+| Scope | Rule |
+|---|---|
+| **Hard — organization** | `JobScope.OrganizationID` from the primary ticket's tracker. Cross-org ticket id → same response as missing (`naoki: ticket not found or not accessible`). |
+| **Soft — project** | Default list scope = job project. `naoki_get_ticket` / threads / relations / activity allowed cross-project within the same org. `naoki_list_tickets(scope=organization)` capped (≤10 projects, limit ≤50). |
+
+Tool parameters must not accept `organization_id`, `org_id`, or free `project_id` overrides. `JobScope` is built in bootstrap/worker wiring, never from LLM args.
 
 ## Hard invariants checked at construction
 

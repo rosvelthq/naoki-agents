@@ -12,6 +12,16 @@ package — seeding is explicit and out-of-band.
   tracker (`UOne Tracker`), the built-in `Naoki Fullstack` agent, and one
   ticket in `TODO` assigned to that agent. Linking a real GitHub
   repository is done from the workbench, not the seed.
+- `blocker-lab` — stages the Alajuela / Kanban Board **textual reference**
+  blocker scenario and enqueues `TICKETS_EVALUATION` on the dependent ticket.
+  Requires the workbench fixtures (runs `workbench` automatically when Alajuela
+  tickets are missing). After apply:
+  - both auth tickets → `TO_DO` (board stays on TODO)
+  - dependent → Naoki Fullstack assigned + evaluation job queued
+  Login: `alajuela@example.com` / password = email. With workers running, evaluation
+  `WireOnStart` blocks the dependent (`BLOCKED` + `agentic=DEPENDENCY`) while the
+  auth design ticket is open; when the blocker reaches `DONE`, cascade unblocks and
+  re-enqueues evaluation on the dependent.
 - `workbench` — five distinct tenants used to drive end-to-end flows from
   the workbench against the IP-205 intelligence features
   ([IP-191](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-191%20Blocker%20and%20Dependency%20Detection),
@@ -66,6 +76,9 @@ Run `go run -C scripts/service/seed . --list` to enumerate registered sets.
 ```
 # Seed the UOne demo tenant.
 go run -C scripts/service/seed . demo
+
+# Stage Alajuela blocker QA (runs workbench first when needed).
+go run -C scripts/service/seed . blocker-lab
 
 # Dry-list the registered sets.
 go run -C scripts/service/seed . --list

@@ -27,6 +27,9 @@ type Service interface {
 	ApplyBlocker(ctx context.Context, orgID, dependentTicketID string, blocker DetectedBlocker) error
 	ApplySuggestions(ctx context.Context, orgID, ticketID, jobID string, blockers []DetectedBlocker) error
 	BeforeMoveToInProgress(ctx context.Context, orgID, ticketID string) error
+	// WireOnStart persists high-confidence BLOCKED_BY edges and moves the dependent
+	// to BLOCKED with agentic=DEPENDENCY when the blocker is still open.
+	WireOnStart(ctx context.Context, orgID, ticketID, jobID string) error
 	PreflightCheck(ctx context.Context, orgID, ticketID, jobID string) (*DetectedBlocker, error)
 	// PostPublishCheck compares shipped diff paths with peer open exec PR file lists.
 	//

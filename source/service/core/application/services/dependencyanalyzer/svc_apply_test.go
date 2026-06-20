@@ -26,6 +26,10 @@ func (m *recordingMove) Move(_ context.Context, _ string, _ string, cmd ticket.M
 	return &ticketmove.MoveResult{Status: string(cmd.Status)}, nil
 }
 
+func openBlocker(id string) *ticket.Ticket {
+	return &ticket.Ticket{ID: id, Status: ticket.StatusInProgress, TicketTrackerID: "trk"}
+}
+
 func TestApplyBlocker_NewBlockedWithDependency(t *testing.T) {
 	dep := &ticket.Ticket{ID: "dep", Status: ticket.StatusToDo}
 	var relations []ticket.Relation
@@ -34,6 +38,9 @@ func TestApplyBlocker_NewBlockedWithDependency(t *testing.T) {
 			if id == dep.ID {
 				cp := *dep
 				return &cp, nil
+			}
+			if id == "blk" {
+				return openBlocker(id), nil
 			}
 			return nil, nil
 		},
@@ -60,6 +67,40 @@ func TestApplyBlocker_NewBlockedWithDependency(t *testing.T) {
 	}
 	if move.moves[0].Agentic == nil || *move.moves[0].Agentic != ticket.AgenticDependency {
 		t.Fatalf("agentic = %v", move.moves[0].Agentic)
+	}
+}
+
+func TestApplyBlocker_InProgressMovesToBlocked(t *testing.T) {
+	dep := &ticket.Ticket{ID: "dep", Status: ticket.StatusInProgress}
+	var relations []ticket.Relation
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			if id == dep.ID {
+				cp := *dep
+				return &cp, nil
+			}
+			if id == "blk" {
+				return openBlocker(id), nil
+			}
+			return nil, nil
+		},
+		AddRelationFn: func(_ context.Context, r ticket.Relation) (string, error) {
+			relations = append(relations, r)
+			return "rel-1", nil
+		},
+		ListRelationsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Relation, int, error) {
+			return relations, len(relations), nil
+		},
+	}
+	move := &recordingMove{}
+	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
+	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+		BlockerTicketID: "blk", Reason: "overlap",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(move.moves) != 1 || move.moves[0].Status != ticket.StatusBlocked {
+		t.Fatalf("moves = %+v", move.moves)
 	}
 }
 
@@ -106,6 +147,9 @@ func TestApplyBlocker_AlreadyBlockedHuman_NoMove(t *testing.T) {
 			if id == dep.ID {
 				cp := *dep
 				return &cp, nil
+			}
+			if id == "blk" {
+				return openBlocker(id), nil
 			}
 			return nil, nil
 		},
@@ -440,6 +484,9 @@ func TestPreflightCheck_AutoBlocksAboveThreshold(t *testing.T) {
 				cp := *dep
 				return &cp, nil
 			}
+			if id == "peer-140" {
+				return openBlocker(id), nil
+			}
 			return nil, nil
 		},
 		ListByProjectAndStatusesFn: func(_ context.Context, _ string, _ []ticket.Status) ([]ticket.Ticket, error) {
@@ -472,6 +519,136 @@ func TestPreflightCheck_AutoBlocksAboveThreshold(t *testing.T) {
 	if len(move.moves) != 1 || move.moves[0].Status != ticket.StatusBlocked {
 		t.Fatalf("moves = %+v", move.moves)
 	}
+	if move.moves[0].Agentic == nil || *move.moves[0].Agentic != ticket.AgenticDependency {
+		t.Fatalf("agentic = %v", move.moves[0].Agentic)
+	}
+}
+
+func TestWireOnStart_BlocksTodoPeerWithDependency(t *testing.T) {
+	dep := &ticket.Ticket{
+		ID: "dep", TicketTrackerID: "trk",
+		Description: "Must follow the design in: Design the auth module for nsb-kanban-backend (token issuance + middleware).",
+		Status: ticket.StatusToDo,
+	}
+	peer := ticket.Ticket{
+		ID: "peer-design", TicketTrackerID: "trk",
+		Name: "Design the auth module for nsb-kanban-backend (token issuance + middleware)",
+		Status: ticket.StatusToDo,
+	}
+	move := &recordingMove{}
+	var relations []ticket.Relation
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			if id == dep.ID {
+				cp := *dep
+				return &cp, nil
+			}
+			if id == peer.ID {
+				cp := peer
+				return &cp, nil
+			}
+			return nil, nil
+		},
+		ListByProjectAndStatusesFn: func(_ context.Context, _ string, _ []ticket.Status) ([]ticket.Ticket, error) {
+			return []ticket.Ticket{*dep, peer}, nil
+		},
+		AddRelationFn: func(_ context.Context, r ticket.Relation) (string, error) {
+			relations = append(relations, r)
+			return "rel-1", nil
+		},
+		ListRelationsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Relation, int, error) {
+			return relations, len(relations), nil
+		},
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+		},
+	}
+	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, Trackers: trackers, TicketMove: move})
+	if err := svc.WireOnStart(context.Background(), "org", dep.ID, "job-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(relations) != 1 || relations[0].Type != ticket.RelationBlockedBy {
+		t.Fatalf("relations = %+v", relations)
+	}
+	if len(move.moves) != 1 || move.moves[0].Status != ticket.StatusBlocked {
+		t.Fatalf("moves = %+v", move.moves)
+	}
+	if move.moves[0].Agentic == nil || *move.moves[0].Agentic != ticket.AgenticDependency {
+		t.Fatalf("agentic = %v", move.moves[0].Agentic)
+	}
+}
+
+func TestApplyBlocker_IdempotentWhenEdgeExists(t *testing.T) {
+	dep := &ticket.Ticket{ID: "dep", Status: ticket.StatusBlocked}
+	ambig := ticket.AgenticAmbiguous
+	dep.Agentic = &ambig
+	existing := []ticket.Relation{
+		{ID: "r-1", FromTicketID: "dep", ToTicketID: "blk", Type: ticket.RelationBlockedBy},
+	}
+	move := &recordingMove{}
+	addCalled := false
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			if id == "dep" {
+				cp := *dep
+				return &cp, nil
+			}
+			if id == "blk" {
+				return &ticket.Ticket{ID: "blk", Status: ticket.StatusInProgress}, nil
+			}
+			return nil, nil
+		},
+		AddRelationFn: func(_ context.Context, _ ticket.Relation) (string, error) {
+			addCalled = true
+			return "rel-new", nil
+		},
+		ListRelationsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Relation, int, error) {
+			return existing, len(existing), nil
+		},
+	}
+	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
+	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+		BlockerTicketID: "blk", Reason: "name reference",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if addCalled {
+		t.Fatal("AddRelation should be skipped when edge exists")
+	}
+	if len(move.moves) != 1 || move.moves[0].Agentic == nil || *move.moves[0].Agentic != ticket.AgenticDependency {
+		t.Fatalf("should upgrade to DEPENDENCY, moves = %+v", move.moves)
+	}
+}
+
+func TestApplyBlocker_SkipsWhenBlockerDone(t *testing.T) {
+	dep := &ticket.Ticket{ID: "dep", Status: ticket.StatusToDo}
+	move := &recordingMove{}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			if id == "dep" {
+				cp := *dep
+				return &cp, nil
+			}
+			if id == "blk" {
+				return &ticket.Ticket{ID: "blk", Status: ticket.StatusDone}, nil
+			}
+			return nil, nil
+		},
+		ListRelationsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Relation, int, error) {
+			return nil, 0, nil
+		},
+	}
+	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
+	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+		BlockerTicketID: "blk", Reason: "name reference",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("expected no move when blocker done, moves = %+v", move.moves)
+	}
 }
 
 func TestPostPublishCheck_BlocksOnHighOverlap(t *testing.T) {
@@ -483,6 +660,10 @@ func TestPostPublishCheck_BlocksOnHighOverlap(t *testing.T) {
 		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
 			if id == self.ID {
 				cp := *self
+				return &cp, nil
+			}
+			if id == peerID {
+				cp := peer
 				return &cp, nil
 			}
 			return nil, nil
@@ -545,6 +726,9 @@ func TestBeforeMoveToInProgress_BlocksOnConflict(t *testing.T) {
 		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
 			if id == "dep" {
 				return &ticket.Ticket{ID: "dep", TicketTrackerID: "trk", Description: "depends on NK-77"}, nil
+			}
+			if id == "peer" {
+				return openBlocker(id), nil
 			}
 			return nil, nil
 		},

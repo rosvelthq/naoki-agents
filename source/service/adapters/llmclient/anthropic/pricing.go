@@ -30,6 +30,20 @@ func computeCost(model string, prompt, completion int) float64 {
 	return float64(prompt)/1_000_000*p.inputPer1M + float64(completion)/1_000_000*p.outputPer1M
 }
 
+const (
+	cacheReadMultiplier  = 0.10
+	cacheWriteMultiplier = 1.25
+)
+
+func cacheCost(model string, cacheRead, cacheWrite int) float64 {
+	p, ok := pricingTable[model]
+	if !ok {
+		return 0
+	}
+	return float64(cacheRead)/1_000_000*p.inputPer1M*cacheReadMultiplier +
+		float64(cacheWrite)/1_000_000*p.inputPer1M*cacheWriteMultiplier
+}
+
 // Context window and max output per model. Source: https://docs.anthropic.com/en/docs/about-claude/models (2025-05).
 // 95% margin applied following deepseek convention.
 var modelLimitsTable = map[string]struct {

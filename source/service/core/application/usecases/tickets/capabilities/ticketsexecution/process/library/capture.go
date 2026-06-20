@@ -57,6 +57,7 @@ func CaptureDiff(ctx context.Context, env output.Environment, baseSHA string) (d
 }
 
 // StatusForReason maps loop stop reasons to terminal attempt status (apply relies on this).
+// BUDGET_TOKENS is retained for API stability; hatsu uses a soft token nudge and no longer hard-stops on tokens.
 func StatusForReason(r ticketexecution.StoppedReason) ticketexecution.Status {
 	switch r {
 	case ticketexecution.StoppedReasonDone:
@@ -64,7 +65,11 @@ func StatusForReason(r ticketexecution.StoppedReason) ticketexecution.Status {
 	case ticketexecution.StoppedReasonGaveUp,
 		ticketexecution.StoppedReasonNeedsClarification,
 		ticketexecution.StoppedReasonBlockedExternal,
-		ticketexecution.StoppedReasonCriticalProblem:
+		ticketexecution.StoppedReasonCriticalProblem,
+		ticketexecution.StoppedReasonBudgetTokens,
+		ticketexecution.StoppedReasonBudgetIterations,
+		ticketexecution.StoppedReasonBudgetWallClock,
+		ticketexecution.StoppedReasonStalled:
 		return ticketexecution.StatusGaveUp
 	case ticketexecution.StoppedReasonCancelled:
 		return ticketexecution.StatusAborted

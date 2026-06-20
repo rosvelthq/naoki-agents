@@ -19,16 +19,12 @@ func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
 			return s.result(agentloop.StopCancelled)
 		}
 
-		if reason, hit := s.budgetGuard(); hit {
-			switch reason {
-			case "iterations":
-				return s.result(agentloop.StopBudgetIterations)
-			case "tokens":
-				return s.result(agentloop.StopBudgetTokens)
-			}
+		if _, hit := s.budgetGuard(); hit {
+			return s.result(agentloop.StopBudgetIterations)
 		}
 
 		s.nudgeIfNeeded()
+		s.compactIfNeeded()
 		s.iterate()
 
 		resp, err := s.callLLM(ctx)
@@ -115,7 +111,8 @@ func (s *loopState) callLLM(ctx context.Context) (output.LLMSendResponse, error)
 	// Retry policy is delegated to the LLM adapter.
 	// The loop intentionally does a single send per iteration.
 	return s.llm.SendMessage(ctx, s.messages, toolSchemas(s.tools), output.LLMSendOptions{
-		Model:       s.cfg.Model,
-		Temperature: s.cfg.Temperature,
+		Model:          s.cfg.Model,
+		Temperature:    s.cfg.Temperature,
+		ReusablePrefix: s.cfg.ReusablePrefix,
 	})
 }

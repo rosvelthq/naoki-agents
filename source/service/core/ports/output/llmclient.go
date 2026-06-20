@@ -44,9 +44,10 @@ type LLMMessage struct {
 
 // LLMCompleteOptions tunes a single Complete call. Zero values mean adapter default.
 type LLMCompleteOptions struct {
-	Model       string
-	Temperature float64
-	MaxTokens   int
+	Model          string
+	Temperature    float64
+	MaxTokens      int
+	ReusablePrefix bool
 }
 
 // LLMSendOptions tunes a single SendMessage call. Same shape as Complete options.
@@ -98,11 +99,17 @@ type ModelLimits struct {
 }
 
 // LLMTokenUsage accounts for tokens consumed by one LLM call.
+//
+// CacheReadTokens and CacheCreationTokens report prompt-cache activity where the
+// provider exposes it (0 otherwise). They are informational: PromptTokens already
+// reflects only the non-cached input billed for this call.
 type LLMTokenUsage struct {
-	PromptTokens     int
-	CompletionTokens int
-	TotalTokens      int
-	CostUSD          float64
+	PromptTokens        int
+	CompletionTokens    int
+	TotalTokens         int
+	CostUSD             float64
+	CacheReadTokens     int
+	CacheCreationTokens int
 }
 
 // Sentinel errors for SendMessage implementations.

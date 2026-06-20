@@ -3,6 +3,7 @@ package config_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 )
@@ -135,6 +136,42 @@ func TestLoad_RejectsInvalidExecutionMaxTokens(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	if !strings.Contains(err.Error(), "NAOKI_EXECUTION_MAX_TOKENS") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLoad_ExecutionMaxWallClockDefault(t *testing.T) {
+	t.Setenv("NAOKI_EXECUTION_MAX_WALLCLOCK", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs.Execution.MaxWallClock != 30*time.Minute {
+		t.Fatalf("MaxWallClock = %s, want 30m", cfg.Jobs.Execution.MaxWallClock)
+	}
+}
+
+func TestLoad_CodeReviewThresholdDefault(t *testing.T) {
+	t.Setenv("NAOKI_CODE_REVIEW_THRESHOLD", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs.CodeReview.Threshold != 70 {
+		t.Fatalf("CodeReview.Threshold = %d, want 70", cfg.Jobs.CodeReview.Threshold)
+	}
+}
+
+func TestLoad_RejectsInvalidExecutionMaxWallClock(t *testing.T) {
+	t.Setenv("NAOKI_EXECUTION_MAX_WALLCLOCK", "nope")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "NAOKI_EXECUTION_MAX_WALLCLOCK") {
 		t.Fatalf("error = %v", err)
 	}
 }

@@ -21,6 +21,7 @@ import (
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	virtualreportblocked "naokiagents/service/core/application/library/tools/namespaces/virtual/reportblocked"
 	virtualreportproblem "naokiagents/service/core/application/library/tools/namespaces/virtual/reportproblem"
+	virtualupdateplan "naokiagents/service/core/application/library/tools/namespaces/virtual/updateplan"
 	webhttprequest "naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
@@ -46,6 +47,7 @@ func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.
 		webhttprequest.New(workspaceHost),
 		websearch.New(webSearch),
 		webfetch.New(webFetch),
+		virtualupdateplan.New(),
 		virtualdone.New(),
 		virtualgiveup.New(),
 		virtualaskclarification.New(),

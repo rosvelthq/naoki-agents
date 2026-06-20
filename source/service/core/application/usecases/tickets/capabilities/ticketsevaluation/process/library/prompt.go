@@ -37,9 +37,9 @@ func BuildUserPrompt(
 	b.WriteString(`Field rules:
 - "effort" reflects how much work the entire job (all repos together) requires: LIGHT, MODERATE, or HEAVY.
 - HEAVY does not imply decomposition — a large but cohesive change can be HEAVY with verdict EXECUTE.
-- "verdict" is your branching decision:
-    EXECUTE — one agent run can deliver the ticket.
-    DECOMPOSE — split into ≥2 independent units before execution (multi-module epic, separable workstreams).
+- "verdict" is your branching decision. DEFAULT TO EXECUTE — the execution agent plans the work into an internal checklist and implements it step by step, so a long, detailed spec is NOT a reason to decompose.
+    EXECUTE — one agent run can deliver the ticket, even if it is HEAVY with many parts. A single screen/page/feature area (e.g. a hero section with nav, headline, and a search box) is ALWAYS EXECUTE no matter how many components it lists.
+    DECOMPOSE — reserve for genuinely separable workstreams that each ship on their own: distinct modules, distinct repos, or independent backend-vs-frontend streams that would be merged separately. Do NOT decompose just because the spec is long or lists many UI details.
     AMBIGUOUS — the ticket spec lacks clarity; you would ask questions before proceeding.
     UNWORKABLE — intrinsically infeasible (missing module, contradictory spec).
 - "confidence" is 0..100; below 60 signals you would prefer to ask questions before proceeding.
@@ -61,9 +61,15 @@ Given the ticket and the repositories listed below, decide:
    State explicitly whether the ticket is UI/frontend, backend/API, or both.
    Include order of operations and files or areas to touch.
 
-Effort and verdict are independent: HEAVY + EXECUTE is valid for a large but
-cohesive change (e.g. one UI page with many components). Choose DECOMPOSE only
-when ≥2 independent units would reduce execution risk.
+Effort and verdict are independent: HEAVY + EXECUTE is the right call for a large
+but cohesive change (e.g. one UI page with many components). The execution agent
+plans the ticket into an ordered checklist and works it step by step, so length
+and detail are NOT reasons to decompose.
+
+Default to EXECUTE. Choose DECOMPOSE only when the ticket contains ≥2 genuinely
+separable workstreams that each ship on their own — distinct modules, distinct
+repos, or independent backend-vs-frontend streams. A single screen, page, or
+feature area is always EXECUTE, however many components it lists.
 
 When ready, call submit_evaluation with the exact JSON shape requested by the user message.
 Do not answer with plain text.`

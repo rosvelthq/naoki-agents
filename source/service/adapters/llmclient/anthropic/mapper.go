@@ -73,6 +73,24 @@ func toAPIMessages(msgs []output.LLMMessage) (system string, messages []msg) {
 	return strings.Join(sysParts, "\n\n"), messages
 }
 
+func applyPromptCache(req *messagesRequest, system string, enabled bool) {
+	if !enabled {
+		if system != "" {
+			req.System = system
+		}
+		return
+	}
+	if system != "" {
+		req.System = []systemBlock{{Type: "text", Text: system, CacheControl: ephemeral()}}
+	}
+	if n := len(req.Messages); n > 0 {
+		blocks := req.Messages[n-1].Content
+		if len(blocks) > 0 {
+			blocks[len(blocks)-1].CacheControl = ephemeral()
+		}
+	}
+}
+
 // canMergeToolResult reports whether the last message is a user turn composed
 // entirely of tool_result blocks (safe to append another tool_result).
 func canMergeToolResult(msgs []msg) bool {
@@ -140,10 +158,12 @@ func fromCompleteResponse(resp messagesResponse, model string) (output.LLMComple
 	return output.LLMCompleteResult{
 		Content: text.String(),
 		Usage: output.LLMTokenUsage{
-			PromptTokens:     resp.Usage.InputTokens,
-			CompletionTokens: resp.Usage.OutputTokens,
-			TotalTokens:      total,
-			CostUSD:          computeCost(model, resp.Usage.InputTokens, resp.Usage.OutputTokens),
+			PromptTokens:        resp.Usage.InputTokens,
+			CompletionTokens:    resp.Usage.OutputTokens,
+			TotalTokens:         total,
+			CostUSD:             computeCost(model, resp.Usage.InputTokens, resp.Usage.OutputTokens) + cacheCost(model, resp.Usage.CacheReadInputTokens, resp.Usage.CacheCreationInputTokens),
+			CacheReadTokens:     resp.Usage.CacheReadInputTokens,
+			CacheCreationTokens: resp.Usage.CacheCreationInputTokens,
 		},
 	}, nil
 }
@@ -183,10 +203,12 @@ func fromSendResponse(resp messagesResponse, model string) (output.LLMSendRespon
 		ToolCalls:        calls,
 		FinishReason:     fromAPIStopReason(resp.StopReason, len(calls) > 0),
 		Usage: output.LLMTokenUsage{
-			PromptTokens:     resp.Usage.InputTokens,
-			CompletionTokens: resp.Usage.OutputTokens,
-			TotalTokens:      total,
-			CostUSD:          computeCost(model, resp.Usage.InputTokens, resp.Usage.OutputTokens),
+			PromptTokens:        resp.Usage.InputTokens,
+			CompletionTokens:    resp.Usage.OutputTokens,
+			TotalTokens:         total,
+			CostUSD:             computeCost(model, resp.Usage.InputTokens, resp.Usage.OutputTokens) + cacheCost(model, resp.Usage.CacheReadInputTokens, resp.Usage.CacheCreationInputTokens),
+			CacheReadTokens:     resp.Usage.CacheReadInputTokens,
+			CacheCreationTokens: resp.Usage.CacheCreationInputTokens,
 		},
 	}, nil
 }

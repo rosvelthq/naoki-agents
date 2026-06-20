@@ -35,6 +35,7 @@ type ExecutionJobsConfig struct {
 	PerOrganizationCount int
 	MaxTokens            int
 	MaxIterations        int
+	MaxWallClock         time.Duration
 }
 
 type CodeReviewJobsConfig struct {
@@ -134,13 +135,30 @@ func loadExecutionJobs() (ExecutionJobsConfig, error) {
 	if err != nil {
 		return ExecutionJobsConfig{}, err
 	}
+	maxWallClock, err := loadExecutionMaxWallClock()
+	if err != nil {
+		return ExecutionJobsConfig{}, err
+	}
 	return ExecutionJobsConfig{
 		Model:                env.GetString("NAOKI_EXECUTION_MODEL").Default(""),
 		TotalCount:           total,
 		PerOrganizationCount: perOrg,
 		MaxTokens:            maxTokens,
 		MaxIterations:        maxIter,
+		MaxWallClock:           maxWallClock,
 	}, nil
+}
+
+// loadExecutionMaxWallClock caps a single ticket execution attempt. The loop
+// fires escalating soft-landing nudges before this so the agent commits and ends
+// cleanly; the hard cap is the safety net.
+func loadExecutionMaxWallClock() (time.Duration, error) {
+	raw := env.GetString("NAOKI_EXECUTION_MAX_WALLCLOCK").Default("30m")
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("NAOKI_EXECUTION_MAX_WALLCLOCK: invalid duration %q", raw)
+	}
+	return d, nil
 }
 
 func loadCodeReviewJobs() (CodeReviewJobsConfig, error) {

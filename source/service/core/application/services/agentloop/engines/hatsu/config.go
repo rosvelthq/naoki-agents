@@ -15,16 +15,23 @@ type Config struct {
 	MaxToolFailures     int
 	StallThreshold      int
 	NoProgressThreshold int
+
+	CompactionThresholdBytes int
+	KeepRecentToolResults    int
+	ReusablePrefix           bool
 }
 
 func DefaultConfig() Config {
 	return Config{
-		Temperature:         0.3,
-		MaxIterations:       200,
-		MaxWallClock:        30 * time.Minute,
-		MaxToolFailures:     3,
-		StallThreshold:      3,
-		NoProgressThreshold: 5,
+		Temperature:              0.3,
+		MaxIterations:            200,
+		MaxWallClock:             30 * time.Minute,
+		MaxToolFailures:          3,
+		StallThreshold:           3,
+		NoProgressThreshold:      5,
+		CompactionThresholdBytes: 0,
+		KeepRecentToolResults:    8,
+		ReusablePrefix:           false,
 	}
 }
 
@@ -47,6 +54,12 @@ func (c Config) withDefaults() Config {
 	}
 	if c.NoProgressThreshold == 0 {
 		c.NoProgressThreshold = d.NoProgressThreshold
+	}
+	if c.CompactionThresholdBytes == 0 {
+		c.CompactionThresholdBytes = d.CompactionThresholdBytes
+	}
+	if c.KeepRecentToolResults == 0 {
+		c.KeepRecentToolResults = d.KeepRecentToolResults
 	}
 	return c
 }

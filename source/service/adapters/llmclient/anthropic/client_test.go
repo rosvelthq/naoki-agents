@@ -207,3 +207,52 @@ func TestModelLimits(t *testing.T) {
 		t.Errorf("known model = %+v", got)
 	}
 }
+
+func TestSendMessage_PromptCacheEnabled(t *testing.T) {
+	var gotBody []byte
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotBody = readAll(r)
+		fmt.Fprint(w, `{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",`+
+			`"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":900,"cache_creation_input_tokens":100}}`)
+	})
+	resp, err := c.SendMessage(context.Background(),
+		[]output.LLMMessage{
+			{Role: output.LLMRoleSystem, Content: "be helpful"},
+			{Role: output.LLMRoleUser, Content: "hi"},
+		}, nil, output.LLMSendOptions{ReusablePrefix: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(gotBody)
+	if !strings.Contains(s, `"cache_control"`) || !strings.Contains(s, `"type":"ephemeral"`) {
+		t.Errorf("expected ephemeral cache_control breakpoint: %s", s)
+	}
+	if strings.Contains(s, `"system":"be helpful"`) {
+		t.Errorf("system should be structured (array) when caching: %s", s)
+	}
+	if resp.Usage.CacheReadTokens != 900 || resp.Usage.CacheCreationTokens != 100 {
+		t.Errorf("cache usage not mapped: %+v", resp.Usage)
+	}
+}
+
+func TestSendMessage_PromptCacheDisabledKeepsStringSystem(t *testing.T) {
+	var gotBody []byte
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotBody = readAll(r)
+		fmt.Fprint(w, `{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	})
+	if _, err := c.SendMessage(context.Background(),
+		[]output.LLMMessage{
+			{Role: output.LLMRoleSystem, Content: "be helpful"},
+			{Role: output.LLMRoleUser, Content: "hi"},
+		}, nil, output.LLMSendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s := string(gotBody)
+	if !strings.Contains(s, `"system":"be helpful"`) {
+		t.Errorf("system should be a plain string without caching: %s", s)
+	}
+	if strings.Contains(s, `"cache_control"`) {
+		t.Errorf("no cache_control expected when caching disabled: %s", s)
+	}
+}

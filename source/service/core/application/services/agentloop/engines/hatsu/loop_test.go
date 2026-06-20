@@ -20,11 +20,13 @@ type fakeAgent struct {
 	responses []output.LLMSendResponse
 	errs      []error
 	calls     int
+	lastOpts  output.LLMSendOptions
 }
 
 func (f *fakeAgent) SendMessage(_ context.Context, _ []output.LLMMessage,
-	_ []output.ToolSchema, _ output.LLMSendOptions,
+	_ []output.ToolSchema, opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
+	f.lastOpts = opts
 	idx := f.calls
 	f.calls++
 	if idx < len(f.errs) && f.errs[idx] != nil {
@@ -171,7 +173,7 @@ func TestRun_IterationCap(t *testing.T) {
 	}
 }
 
-func TestRun_TokenCap(t *testing.T) {
+func TestRun_TokenBudgetDoesNotHardStop(t *testing.T) {
 	agent := &fakeAgent{responses: []output.LLMSendResponse{{
 		Content:      "keep going",
 		FinishReason: output.FinishLength,
@@ -179,13 +181,43 @@ func TestRun_TokenCap(t *testing.T) {
 	}}}
 	e := New(Config{}, nil)
 	in := newRunInput(agent)
-	in.Options.MaxTokens = 100
+	in.Options.MaxTokens = 100   // immediately exceeded
+	in.Options.MaxIterations = 5 // the real hard bound
 	res, err := e.Run(context.Background(), in)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.StopReason != agentloop.StopBudgetTokens {
-		t.Fatalf("StopReason = %q, want BUDGET_TOKENS", res.StopReason)
+	if res.StopReason == agentloop.StopBudgetTokens {
+		t.Fatalf("token budget must not hard-stop; got %q", res.StopReason)
+	}
+	if res.StopReason != agentloop.StopBudgetIterations {
+		t.Fatalf("StopReason = %q, want BUDGET_ITERATIONS", res.StopReason)
+	}
+}
+
+func TestRun_ReusablePrefixRespectsConfig(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{{
+		Content:      "done",
+		FinishReason: output.FinishStop,
+	}}}
+	e := New(Config{ReusablePrefix: true}, nil)
+	if _, err := e.Run(context.Background(), newRunInput(agent)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !agent.lastOpts.ReusablePrefix {
+		t.Fatal("expected ReusablePrefix true when configured")
+	}
+
+	agent = &fakeAgent{responses: []output.LLMSendResponse{{
+		Content:      "done",
+		FinishReason: output.FinishStop,
+	}}}
+	e = New(Config{}, nil)
+	if _, err := e.Run(context.Background(), newRunInput(agent)); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if agent.lastOpts.ReusablePrefix {
+		t.Fatal("expected ReusablePrefix false by default")
 	}
 }
 

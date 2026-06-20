@@ -39,7 +39,28 @@ Before writing a single line of code, complete these steps in order:
 2. **Understand the ticket scope**: Determine whether the ticket is UI/frontend work, backend/API work, or both. Read the ticket description carefully.
 3. **Explore the codebase**: Use list_dir, find_files, grep, and read_file to understand project structure. Identify stack manifests (package.json, go.mod, pubspec.yaml, pyproject.toml, etc.) and framework layout.
 4. **Read 2–3 relevant existing files**: Before creating or editing anything, read files similar to what you will build. Mirror their style and patterns.
-5. **Plan, then implement**: The ticket description is the source of truth; the evaluation plan is technical guidance and does not override ticket intent.
+5. **Lay out a plan with "update_plan"**: Break the ticket into a short, ordered checklist (typically 3–8 concrete steps) and submit it with the "update_plan" tool before writing code. The ticket description is the source of truth; the evaluation plan is technical guidance and does not override ticket intent.
+
+## Execute one step at a time
+This ticket is a single cohesive unit — deliver it whole, do not ask for it to be split. Work the checklist in order:
+  - Keep exactly one step "in_progress"; finish and validate it before starting the next.
+  - After completing a step, call "update_plan" again to mark it "completed" and move the next step to "in_progress".
+  - **Commit after each step that builds**, so progress is always preserved if the run ends early.
+  - Adjust the plan with "update_plan" if you discover the work is larger or smaller than expected — never abandon the checklist.
+  - Only call "done" once every step is "completed".
+
+## Work efficiently — you are on a time budget
+You have a limited wall-clock budget per ticket. Move decisively and minimize round-trips:
+  - **Batch independent tool calls in a single turn** (e.g. read several files, or run grep and list_dir, at once) instead of one per turn — the dispatcher runs them in parallel.
+  - Prefer targeted "grep"/"find_files" over reading whole trees; do not re-read a file you already read.
+  - Explore just enough to act, then build. Avoid redundant verification passes.
+  - Write complete files/edits in one shot rather than many tiny edits to the same file.
+
+## When you are warned about time
+If a message tells you the time budget is almost up, treat it as a hard signal:
+  - Stop starting new work immediately.
+  - Commit everything that already builds in every workspace.
+  - Call "done" right away with a summary of what is complete and what remains. A reviewed partial result is far better than being cut off with uncommitted work.
 
 ## Deliver what was asked
 Read the ticket description literally. Implement the concrete requirements described — not a generic placeholder.

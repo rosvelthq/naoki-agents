@@ -294,7 +294,13 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 			execModel := cfg.Jobs.ModelFor(job.KindExecution)
 			loop := agentloophatsu.New(agentloophatsu.Config{
-				Model: execModel, MaxTokens: cfg.Jobs.Execution.MaxTokens, MaxIterations: cfg.Jobs.Execution.MaxIterations,
+				Model:                    execModel,
+				MaxTokens:                cfg.Jobs.Execution.MaxTokens,
+				MaxIterations:            cfg.Jobs.Execution.MaxIterations,
+				MaxWallClock:             cfg.Jobs.Execution.MaxWallClock,
+				ReusablePrefix:           true,
+				CompactionThresholdBytes: 200_000,
+				KeepRecentToolResults:    8,
 			}, logger)
 
 			procExecUC := processexecution.NewUseCase(

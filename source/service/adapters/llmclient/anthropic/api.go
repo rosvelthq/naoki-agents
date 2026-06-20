@@ -3,13 +3,25 @@ package anthropic
 import "encoding/json"
 
 type messagesRequest struct {
-	Model       string         `json:"model"`
-	System      string         `json:"system,omitempty"`
-	Messages    []msg          `json:"messages"`
-	Tools       []tool         `json:"tools,omitempty"`
-	MaxTokens   int            `json:"max_tokens"`
-	Temperature *float64       `json:"temperature,omitempty"`
-	Stream      bool           `json:"stream"`
+	Model       string   `json:"model"`
+	System      any      `json:"system,omitempty"` // string, or []systemBlock when caching
+	Messages    []msg    `json:"messages"`
+	Tools       []tool   `json:"tools,omitempty"`
+	MaxTokens   int      `json:"max_tokens"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	Stream      bool     `json:"stream"`
+}
+
+type cacheControl struct {
+	Type string `json:"type"` // "ephemeral"
+}
+
+func ephemeral() *cacheControl { return &cacheControl{Type: "ephemeral"} }
+
+type systemBlock struct {
+	Type         string        `json:"type"` // "text"
+	Text         string        `json:"text"`
+	CacheControl *cacheControl `json:"cache_control,omitempty"`
 }
 
 type msg struct {
@@ -18,13 +30,14 @@ type msg struct {
 }
 
 type contentBlock struct {
-	Type      string          `json:"type"` // text | tool_use | tool_result | thinking
-	Text      string          `json:"text,omitempty"`
-	ID        string          `json:"id,omitempty"`          // tool_use
-	Name      string          `json:"name,omitempty"`        // tool_use
-	Input     json.RawMessage `json:"input,omitempty"`       // tool_use (object, not string)
-	ToolUseID string          `json:"tool_use_id,omitempty"` // tool_result
-	Content   string          `json:"content,omitempty"`     // tool_result
+	Type         string          `json:"type"` // text | tool_use | tool_result | thinking
+	Text         string          `json:"text,omitempty"`
+	ID           string          `json:"id,omitempty"`          // tool_use
+	Name         string          `json:"name,omitempty"`        // tool_use
+	Input        json.RawMessage `json:"input,omitempty"`       // tool_use (object, not string)
+	ToolUseID    string          `json:"tool_use_id,omitempty"` // tool_result
+	Content      string          `json:"content,omitempty"`     // tool_result
+	CacheControl *cacheControl   `json:"cache_control,omitempty"` // only for Anthropic 
 }
 
 type tool struct {
@@ -39,8 +52,10 @@ type messagesResponse struct {
 	Content    []contentBlock `json:"content"`
 	StopReason string         `json:"stop_reason"`
 	Usage      struct {
-		InputTokens  int `json:"input_tokens"`
-		OutputTokens int `json:"output_tokens"`
+		InputTokens              int `json:"input_tokens"`
+		OutputTokens             int `json:"output_tokens"`
+		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+		CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 	} `json:"usage"`
 }
 

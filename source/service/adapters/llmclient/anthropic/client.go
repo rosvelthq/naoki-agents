@@ -67,11 +67,11 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	system, apiMsgs := toAPIMessages(messages)
 	req := messagesRequest{
 		Model:     model,
-		System:    system,
 		Messages:  apiMsgs,
 		MaxTokens: maxTokens,
 		Stream:    false,
 	}
+	applyPromptCache(&req, system, opts.ReusablePrefix)
 	if opts.Temperature != 0 {
 		t := opts.Temperature
 		req.Temperature = &t
@@ -106,12 +106,12 @@ func (c *Client) SendMessage(
 	system, apiMsgs := toAPIMessages(msgs)
 	req := messagesRequest{
 		Model:     model,
-		System:    system,
 		Messages:  apiMsgs,
 		Tools:     toAPITools(tools),
 		MaxTokens: maxTokens,
 		Stream:    false,
 	}
+	applyPromptCache(&req, system, opts.ReusablePrefix)
 	if opts.Temperature != 0 {
 		t := opts.Temperature
 		req.Temperature = &t

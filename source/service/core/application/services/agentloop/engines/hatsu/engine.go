@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
@@ -43,6 +44,7 @@ func (e *Engine) Run(ctx context.Context, in agentloop.RunInput) (agentloop.RunR
 		failures:    make(map[failureKey]int),
 		stall:       newStallDetector(cfg.StallThreshold, cfg.NoProgressThreshold),
 		tokenBudget: cfg.MaxTokens,
+		startedAt:   time.Now(),
 		logger:      e.logger,
 		events:      in.Events,
 	}
@@ -80,11 +82,15 @@ type loopState struct {
 	logger      output.Logger
 	events      *agentloop.RunEvents
 
-	iterations  int
-	totalTokens int
-	totalCost   float64
-	lastContent string
-	nudgeFired  bool
+	startedAt time.Time
+
+	iterations          int
+	totalTokens         int
+	totalCost           float64
+	lastContent         string
+	nudgeFired          bool
+	deadlineNudge1Fired bool
+	deadlineNudge2Fired bool
 }
 
 func (s *loopState) iterate() { s.iterations++ }
@@ -93,23 +99,67 @@ func (s *loopState) budgetGuard() (string, bool) {
 	if s.cfg.MaxIterations > 0 && s.iterations >= s.cfg.MaxIterations {
 		return "iterations", true
 	}
-	if s.tokenBudget > 0 && s.totalTokens >= s.tokenBudget {
-		return "tokens", true
-	}
 	return "", false
 }
 
+const (
+	tokenBudgetFraction   = 0.75 // single token-budget nudge
+	softDeadlineFraction  = 0.60 // first, gentle wall-clock nudge
+	finalDeadlineFraction = 0.85 // second, forceful wall-clock nudge
+)
+
+func wrapUpInstruction(detail string) string {
+	return "You are approaching the " + detail + ". Stop starting new work. " +
+		"Finalize and preserve what you already have, then end the task cleanly now. " +
+		"Do not rush new changes."
+}
+
+func finalWrapUpInstruction() string {
+	return "TIME IS ALMOST UP. Stop immediately — do not start or continue any new work. " +
+		"Preserve and finalize everything you have already completed and that builds, then " +
+		"END THE TASK NOW with a summary of what is complete and what remains. Acting now is " +
+		"mandatory; if you keep working you will be cut off and lose unfinished changes."
+}
+
 func (s *loopState) nudgeIfNeeded() {
+	s.tokenNudgeIfNeeded()
+	s.deadlineNudgeIfNeeded()
+}
+
+func (s *loopState) tokenNudgeIfNeeded() {
 	if s.nudgeFired || s.tokenBudget <= 0 {
 		return
 	}
-	threshold := int(float64(s.tokenBudget) * 0.75)
-	if s.totalTokens >= threshold {
+	if s.totalTokens >= int(float64(s.tokenBudget)*tokenBudgetFraction) {
 		s.nudgeFired = true
 		s.messages = append(s.messages, output.LLMMessage{
-			Role: output.LLMRoleUser,
-			Content: "You are approaching the token budget. Wrap up and call 'done' soon. " +
-				budgetHint(s.totalTokens, s.tokenBudget),
+			Role:    output.LLMRoleUser,
+			Content: wrapUpInstruction("token budget") + " " + budgetHint(s.totalTokens, s.tokenBudget),
+		})
+	}
+}
+
+func (s *loopState) deadlineNudgeIfNeeded() {
+	if s.cfg.MaxWallClock <= 0 || s.startedAt.IsZero() {
+		return
+	}
+	elapsed := time.Since(s.startedAt)
+	budget := float64(s.cfg.MaxWallClock)
+
+	if !s.deadlineNudge2Fired && elapsed >= time.Duration(budget*finalDeadlineFraction) {
+		s.deadlineNudge2Fired = true
+		s.deadlineNudge1Fired = true // subsumes the gentle stage
+		s.messages = append(s.messages, output.LLMMessage{
+			Role:    output.LLMRoleUser,
+			Content: finalWrapUpInstruction(),
+		})
+		return
+	}
+	if !s.deadlineNudge1Fired && elapsed >= time.Duration(budget*softDeadlineFraction) {
+		s.deadlineNudge1Fired = true
+		s.messages = append(s.messages, output.LLMMessage{
+			Role:    output.LLMRoleUser,
+			Content: wrapUpInstruction("time budget"),
 		})
 	}
 }

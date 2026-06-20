@@ -65,8 +65,8 @@ func (h *Handler) svcLog() output.Logger {
 
 var _ interfaces.WorkerHandler = (*Handler)(nil)
 
-// imageBuildSnooze matches pool.go ErrBlocked snooze for NO_REPO_IMAGE races.
-const imageBuildSnooze = 5 * time.Minute
+// readinessSnooze matches pool.go ErrBlocked snooze for transient gates.
+const readinessSnooze = 5 * time.Minute
 
 func (Handler) Kind() job.Kind { return job.KindExecution }
 
@@ -80,8 +80,14 @@ func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.Worke
 	if payload.TicketID == "" {
 		return interfaces.WorkerReadyResult{Pass: false, Reason: "payload has no ticket_id", BlockKind: interfaces.WorkerBlockCritical}, nil
 	}
-	return h.readiness.ForTicketImageBuilds(ctx, payload.TicketID, interfaces.ImageBuildReadyOpts{
-		PendingSnooze: imageBuildSnooze,
+	res, err := h.readiness.ForTicketImageBuilds(ctx, payload.TicketID, interfaces.ImageBuildReadyOpts{
+		PendingSnooze: readinessSnooze,
+	})
+	if err != nil || !res.Pass {
+		return res, err
+	}
+	return h.readiness.ForTicketOpenBlockers(ctx, payload.TicketID, interfaces.BlockerReadyOpts{
+		PendingSnooze: readinessSnooze,
 	})
 }
 

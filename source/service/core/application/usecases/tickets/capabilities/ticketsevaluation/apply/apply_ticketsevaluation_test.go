@@ -22,14 +22,22 @@ import (
 )
 
 type fakeTickets struct {
-	t       *ticket.Ticket
-	updated *ticket.Ticket
-	err     error
+	t        *ticket.Ticket
+	updated  *ticket.Ticket
+	err      error
+	blockers []ticket.Relation
+	byID     map[string]*ticket.Ticket
 }
 
 func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.byID != nil {
+		if t := f.byID[id]; t != nil {
+			cp := *t
+			return &cp, nil
+		}
 	}
 	if f.t == nil || f.t.ID != id {
 		return nil, nil
@@ -94,7 +102,12 @@ func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.R
 	panic("unused")
 }
 func (*fakeTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
-func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
+func (f *fakeTickets) ListBlockers(_ context.Context, ticketID string) ([]ticket.Relation, error) {
+	if f.t != nil && f.t.ID == ticketID {
+		return f.blockers, nil
+	}
+	return nil, nil
+}
 func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
 	panic("unused")
 }
@@ -302,6 +315,23 @@ func TestExecute_LowConfidence_AmbiguousBlocksNoEnqueue(t *testing.T) {
 	}
 	if len(fq.enqueues) != 0 {
 		t.Errorf("ambiguous must not enqueue from apply (outbound via ticketmove): %+v", fq.enqueues)
+	}
+}
+
+func TestExecute_ExecuteVerdict_OpenBlocker_NoExecutionEnqueue(t *testing.T) {
+	ft, fe, fq, uc := seed(ticket.StatusToDo)
+	ft.blockers = []ticket.Relation{{FromTicketID: "t-1", ToTicketID: "blocker-1", Type: ticket.RelationBlockedBy}}
+	ft.byID = map[string]*ticket.Ticket{
+		"blocker-1": {ID: "blocker-1", Status: ticket.StatusToDo},
+	}
+	if _, err := uc.Execute(context.Background(), cmd(ticket.EffortModerate, ticket.VerdictExecute, 85)); err != nil {
+		t.Fatal(err)
+	}
+	if fe.rows[0].Verdict != ticket.VerdictExecute {
+		t.Errorf("verdict = %s, want EXECUTE", fe.rows[0].Verdict)
+	}
+	if len(fq.enqueues) != 0 {
+		t.Errorf("open BLOCKED_BY must not enqueue execution: %+v", fq.enqueues)
 	}
 }
 

@@ -233,6 +233,31 @@ func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_WrongStatus(t *testing.T) {
 	}
 }
 
+func TestEvalEnqueuer_EnqueueIfWorkable_BlockedDependency(t *testing.T) {
+	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	dep := ticket.AgenticDependency
+	ft.t.Status = ticket.StatusBlocked
+	ft.t.Agentic = &dep
+	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Enqueued || len(fq.enqueues) != 1 {
+		t.Fatalf("blocked dependency ticket should enqueue eval, got %+v enqueues=%d", resp, len(fq.enqueues))
+	}
+}
+
+func TestEvalEnqueuer_EnqueueIfWorkable_BlockedNonDependency(t *testing.T) {
+	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	unworkable := ticket.AgenticUnworkable
+	ft.t.Status = ticket.StatusBlocked
+	ft.t.Agentic = &unworkable
+	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
+	if err != nil || resp.Enqueued || len(fq.enqueues) != 0 {
+		t.Errorf("non-dependency blocked ticket must not enqueue, got resp=%+v err=%v enqueues=%d", resp, err, len(fq.enqueues))
+	}
+}
+
 func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_NoAgent(t *testing.T) {
 	_, _, fta, _, fq, enq := seedEvalEnqueuer()
 	fta.active = false

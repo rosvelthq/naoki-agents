@@ -143,7 +143,11 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	case ticket.VerdictDecompose:
 		nextJobID, err = u.enqueueFollowUp(ctx, job.KindDecomposition, e.TicketID, evalID)
 	case ticket.VerdictExecute:
-		if !evalapplib.IsDependencyBlocked(t) {
+		skip, err := evalapplib.ShouldSkipExecutionEnqueue(ctx, u.tickets, t)
+		if err != nil {
+			return "", "", fmt.Errorf("ticket %s: check execution gate: %w", e.TicketID, err)
+		}
+		if !skip {
 			nextJobID, err = u.enqueueFollowUp(ctx, job.KindExecution, e.TicketID, evalID)
 		}
 	}

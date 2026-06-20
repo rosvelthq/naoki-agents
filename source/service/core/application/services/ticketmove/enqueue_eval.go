@@ -88,14 +88,29 @@ func (e *EvalEnqueuer) EnqueueIfWorkable(ctx context.Context, ticketID string) (
 }
 
 func (e *EvalEnqueuer) isWorkable(ctx context.Context, t *ticket.Ticket) (bool, error) {
-	if t.Status != ticket.StatusToDo {
-		return false, nil
-	}
 	ok, err := e.ticketAgents.HasActiveAssignment(ctx, t.ID)
 	if err != nil {
 		return false, fmt.Errorf("check ticket agent: %w", err)
 	}
-	return ok, nil
+	if !ok {
+		return false, nil
+	}
+	switch t.Status {
+	case ticket.StatusToDo:
+		return true, nil
+	case ticket.StatusBlocked:
+		if t.Agentic == nil {
+			return false, nil
+		}
+		switch *t.Agentic {
+		case ticket.AgenticDependency, ticket.AgenticProactive:
+			return true, nil
+		default:
+			return false, nil
+		}
+	default:
+		return false, nil
+	}
 }
 
 func (e *EvalEnqueuer) resolveProjectWithRepoLinks(ctx context.Context, t *ticket.Ticket) (string, error) {

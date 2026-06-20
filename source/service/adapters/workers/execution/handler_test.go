@@ -54,10 +54,18 @@ func hasKey(shared *[]func(domainlog.Unknown) domainlog.Unknown, key string) boo
 }
 
 type stubTickets struct {
-	t *ticket.Ticket
+	t        *ticket.Ticket
+	blockers []ticket.Relation
+	byID     map[string]*ticket.Ticket
 }
 
 func (s stubTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
+	if s.byID != nil {
+		if t := s.byID[id]; t != nil {
+			cp := *t
+			return &cp, nil
+		}
+	}
 	if s.t == nil || s.t.ID != id {
 		return nil, nil
 	}
@@ -94,8 +102,11 @@ func (stubTickets) ListRelations(context.Context, string, int, int) ([]ticket.Re
 	panic("unused")
 }
 func (stubTickets) ListChildren(context.Context, string) ([]ticket.Relation, error) { panic("unused") }
-func (stubTickets) ListBlockers(context.Context, string) ([]ticket.Relation, error) {
-	panic("unused")
+func (s stubTickets) ListBlockers(_ context.Context, ticketID string) ([]ticket.Relation, error) {
+	if s.t != nil && s.t.ID == ticketID {
+		return s.blockers, nil
+	}
+	return nil, nil
 }
 func (stubTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
 	panic("unused")
@@ -336,8 +347,44 @@ func TestIsHandleable_PendingImageSnoozesFiveMinutes(t *testing.T) {
 	if rr.Pass || rr.BlockKind != interfaces.WorkerBlockMinor {
 		t.Fatalf("got %+v", rr)
 	}
-	if rr.SnoozeDuration != imageBuildSnooze {
-		t.Errorf("snooze = %v, want %v", rr.SnoozeDuration, imageBuildSnooze)
+	if rr.SnoozeDuration != readinessSnooze {
+		t.Errorf("snooze = %v, want %v", rr.SnoozeDuration, readinessSnooze)
+	}
+}
+
+func TestIsHandleable_OpenBlockerSnoozesFiveMinutes(t *testing.T) {
+	h := New(nil, nil, nil, readinessFrom(
+		stubTickets{
+			t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1"},
+			blockers: []ticket.Relation{
+				{FromTicketID: "t-1", ToTicketID: "blocker-1", Type: ticket.RelationBlockedBy},
+			},
+			byID: map[string]*ticket.Ticket{
+				"blocker-1": {ID: "blocker-1", Status: ticket.StatusToDo},
+			},
+		},
+		stubTrackers{tr: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "prj-1"}},
+		stubLinks{rows: []vcs.RepositoryLinkWithRepo{{
+			Repository: vcs.Repository{ID: "repo-1", FullName: "acme/app"},
+		}}},
+		stubImageBuilds{byRepo: map[string]*repoimagebuild.Build{
+			"repo-1": {Status: repoimagebuild.StatusSucceeded, Digest: "sha256:abc"},
+		}},
+	))
+	rr, err := h.IsHandleable(context.Background(), job.Job{
+		Payload: []byte(`{"ticket_id":"t-1"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rr.Pass || rr.BlockKind != interfaces.WorkerBlockMinor {
+		t.Fatalf("got %+v", rr)
+	}
+	if rr.SnoozeDuration != readinessSnooze {
+		t.Errorf("snooze = %v, want %v", rr.SnoozeDuration, readinessSnooze)
+	}
+	if !strings.Contains(rr.Reason, "BLOCKED_BY") {
+		t.Errorf("reason = %q", rr.Reason)
 	}
 }
 

@@ -7,7 +7,10 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-const elidedNotice = "[earlier tool output elided to conserve context]"
+const (
+	elidedNotice      = "[earlier tool output elided to conserve context]"
+	updatePlanToolName = "update_plan"
+)
 
 const compactedMarkerLen = len(elidedNotice) + 40
 
@@ -30,6 +33,9 @@ func (s *loopState) compactIfNeeded() {
 	cutoff := len(toolIdx) - keep
 	for n := 0; n < cutoff; n++ {
 		i := toolIdx[n]
+		if s.isPinnedToolResult(s.messages[i]) {
+			continue
+		}
 		if len(s.messages[i].Content) <= compactedMarkerLen {
 			continue // already compact — keep the prefix stable
 		}
@@ -47,6 +53,13 @@ func (s *loopState) conversationBytes() int {
 
 func isToolResult(role output.LLMMessageRole) bool {
 	return strings.HasPrefix(string(role), "tool:")
+}
+
+func (s *loopState) isPinnedToolResult(m output.LLMMessage) bool {
+	if s.latestUpdatePlanCallID == "" {
+		return false
+	}
+	return m.Role == toolResultRole(s.latestUpdatePlanCallID)
 }
 
 func elide(content string) string {

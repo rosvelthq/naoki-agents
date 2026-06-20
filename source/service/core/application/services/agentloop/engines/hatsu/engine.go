@@ -91,6 +91,10 @@ type loopState struct {
 	nudgeFired          bool
 	deadlineNudge1Fired bool
 	deadlineNudge2Fired bool
+
+	// latestUpdatePlanCallID pins the most recent update_plan tool result so
+	// compaction never elides the agent's active checklist.
+	latestUpdatePlanCallID string
 }
 
 func (s *loopState) iterate() { s.iterations++ }

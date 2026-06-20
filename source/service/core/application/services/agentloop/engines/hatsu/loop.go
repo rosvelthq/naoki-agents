@@ -69,6 +69,11 @@ func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
 		}
 
 		results := s.executeBatch(ctx, resp.ToolCalls)
+		for i, tc := range resp.ToolCalls {
+			if tc.Name == updatePlanToolName {
+				s.latestUpdatePlanCallID = results[i].callID
+			}
+		}
 		for _, r := range results {
 			s.messages = append(s.messages, output.LLMMessage{
 				Role:    toolResultRole(r.callID),

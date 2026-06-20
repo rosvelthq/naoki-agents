@@ -52,6 +52,29 @@ func TestCompaction_ElidesOldKeepsRecentAndStructure(t *testing.T) {
 	}
 }
 
+func TestCompaction_PreservesLatestUpdatePlan(t *testing.T) {
+	plan := bigToolResult("plan", 5_000)
+	s := &loopState{
+		cfg: Config{CompactionThresholdBytes: 1_000, KeepRecentToolResults: 0},
+		messages: []output.LLMMessage{
+			bigToolResult("old-plan", 5_000),
+			{Role: output.LLMRoleAssistant, Content: "working"},
+			bigToolResult("read-1", 5_000),
+			bigToolResult("read-2", 5_000),
+			plan,
+		},
+		latestUpdatePlanCallID: "plan",
+	}
+	s.compactIfNeeded()
+
+	if !strings.HasPrefix(s.messages[0].Content, elidedNotice) {
+		t.Errorf("old tool result should be elided: %q", s.messages[0].Content[:40])
+	}
+	if len(s.messages[4].Content) != 5_000 {
+		t.Errorf("latest update_plan must stay intact: %d bytes", len(s.messages[4].Content))
+	}
+}
+
 func TestCompaction_Idempotent(t *testing.T) {
 	s := &loopState{
 		cfg: Config{CompactionThresholdBytes: 1_000, KeepRecentToolResults: 0},

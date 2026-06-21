@@ -26,7 +26,7 @@ func (*Tool) Schema() output.ToolSchema {
 				"status": {
 					Type:        definition.SchemaArray,
 					Items:       &definition.ToolSchema{Type: definition.SchemaString},
-					Description: "Optional status filter (e.g. TO_DO, IN_PROGRESS).",
+					Description: "Optional status filter. Default excludes DONE, DELIVERED, and CANCELLED (use naoki_get_ticket for those).",
 				},
 				"query": {Type: definition.SchemaString, Description: "Optional substring filter on name and description."},
 				"limit": {

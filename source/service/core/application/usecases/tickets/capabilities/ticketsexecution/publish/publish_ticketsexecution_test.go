@@ -124,6 +124,7 @@ type fakeProvider struct {
 	updateErr error
 	prNumber  int
 	prURL     string
+	openPRs   []vcs.PullRequest
 }
 
 func (p *fakeProvider) CreatePR(_ context.Context, owner, repo string, in vcs.CreatePRInput) (*vcs.PullRequest, error) {
@@ -168,8 +169,21 @@ func (*fakeProvider) MergePR(context.Context, string, string, int, vcs.MergeMeth
 	panic("unused")
 }
 func (*fakeProvider) ClosePR(context.Context, string, string, int) error { panic("unused") }
-func (*fakeProvider) ListOpenPullRequests(context.Context, string, string, output.ListOpenPROpts) ([]vcs.PullRequest, error) {
-	panic("unused")
+func (p *fakeProvider) ListOpenPullRequests(_ context.Context, _, _ string, opts output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.openPRs) == 0 {
+		return nil, nil
+	}
+	prefix := opts.HeadBranchPrefix
+	var out []vcs.PullRequest
+	for _, pr := range p.openPRs {
+		if prefix != "" && !strings.HasPrefix(pr.HeadBranch, prefix) {
+			continue
+		}
+		out = append(out, pr)
+	}
+	return out, nil
 }
 func (*fakeProvider) ListPRFiles(context.Context, string, string, int) ([]vcs.PRFile, error) {
 	panic("unused")
@@ -399,6 +413,29 @@ func TestExecute_Idempotent_UpdatesExistingPR(t *testing.T) {
 	}
 	if ft.createMsgs != 0 {
 		t.Errorf("tracker comment must not be posted, got %d", ft.createMsgs)
+	}
+}
+
+func TestExecute_ReusesExistingPRByHeadBranch(t *testing.T) {
+	_, fp, _, uc := seed()
+	fp.openPRs = []vcs.PullRequest{{
+		Number:     11,
+		HTMLURL:    "https://github.com/acme/repo/pull/11",
+		HeadBranch: "naoki/exec/t-1/1",
+	}}
+	att := makeAttempt(ticketexecution.StatusSucceeded)
+	resp, err := uc.Execute(context.Background(), makeCmd(att))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(fp.creates) != 0 {
+		t.Errorf("CreatePR calls = %d, want 0 when PR already open", len(fp.creates))
+	}
+	if len(fp.updates) != 1 {
+		t.Fatalf("UpdatePR calls = %d, want 1", len(fp.updates))
+	}
+	if len(resp.PRs) != 1 || resp.PRs[0].Number != 11 {
+		t.Errorf("PRs = %+v, want Number=11", resp.PRs)
 	}
 }
 

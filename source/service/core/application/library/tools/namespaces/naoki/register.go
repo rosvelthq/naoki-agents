@@ -1,6 +1,7 @@
 package naoki
 
 import (
+	"naokiagents/service/core/application/library/tools/namespaces/naoki/createrelation"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/getticket"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/getthread"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/listactivity"
@@ -21,4 +22,11 @@ func NaokiTools(h naokihost.Host) []agentloopsvc.Tool {
 		listrelations.New(h),
 		listactivity.New(h),
 	}
+}
+
+// NaokiEvalTools returns read and write naoki tools for the evaluation agent loop.
+func NaokiEvalTools(h naokihost.EvalHost) []agentloopsvc.Tool {
+	tools := NaokiTools(h)
+	tools = append(tools, createrelation.New(h))
+	return tools
 }

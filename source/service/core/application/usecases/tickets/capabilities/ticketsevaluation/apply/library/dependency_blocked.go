@@ -8,8 +8,8 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// IsDependencyBlocked reports whether dependencyanalyzer already blocked the
-// ticket for a peer dependency (WireOnStart / ApplyBlocker). Evaluation apply
+// IsDependencyBlocked reports whether a peer dependency already blocked the
+// ticket (naoki_create_relation / ApplyBlocker). Evaluation apply
 // must not overwrite DEPENDENCY with AMBIGUOUS/COMPLEX/UNWORKABLE or enqueue
 // execution while peer blockers remain open.
 func IsDependencyBlocked(t *ticket.Ticket) bool {

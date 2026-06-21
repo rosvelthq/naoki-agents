@@ -16,6 +16,18 @@ const (
 	maxDescChars     = 200
 )
 
+// DefaultActiveListStatuses are ticket statuses included when list filters omit status.
+// Terminal/integration-complete tickets (DONE, DELIVERED, CANCELLED) require naoki_get_ticket.
+func DefaultActiveListStatuses() []ticket.Status {
+	return []ticket.Status{
+		ticket.StatusBacklog,
+		ticket.StatusToDo,
+		ticket.StatusInProgress,
+		ticket.StatusInReview,
+		ticket.StatusBlocked,
+	}
+}
+
 // ListTicketsScope selects project-local vs org-wide listing.
 type ListTicketsScope string
 
@@ -71,7 +83,7 @@ func ListTickets(ctx context.Context, r Repos, scope JobScope, in ListTicketsInp
 		}
 		statuses := in.Status
 		if len(statuses) == 0 {
-			statuses = nil
+			statuses = DefaultActiveListStatuses()
 		}
 		tickets, err := r.Tickets.ListByProjectAndStatuses(ctx, pid, statuses)
 		if err != nil {

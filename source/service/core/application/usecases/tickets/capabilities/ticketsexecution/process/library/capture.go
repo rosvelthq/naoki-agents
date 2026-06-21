@@ -92,37 +92,3 @@ func HeadSHA(ctx context.Context, env output.Environment) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-func CheckoutBranch(ctx context.Context, env output.Environment, repoKey, branchName string) error {
-	coRes, err := env.Exec(ctx,
-		[]string{"git", "-C", agentlooptools.WorkspacePath, "checkout", "-b", branchName},
-		agentlooptools.WorkspacePath)
-	if err != nil {
-		return fmt.Errorf("%s: checkout %s: %w", repoKey, branchName, err)
-	}
-	if coRes.ExitCode == 0 {
-		return nil
-	}
-
-	fetchRes, err := env.Exec(ctx,
-		[]string{"git", "-C", agentlooptools.WorkspacePath, "fetch", "--depth=1", "origin", branchName},
-		agentlooptools.WorkspacePath)
-	if err != nil {
-		return fmt.Errorf("%s: fetch %s: %w", repoKey, branchName, err)
-	}
-	if fetchRes.ExitCode != 0 {
-		return fmt.Errorf("%s: checkout %s exit %d: %s",
-			repoKey, branchName, coRes.ExitCode, strings.TrimSpace(coRes.Stderr))
-	}
-
-	co2, err := env.Exec(ctx,
-		[]string{"git", "-C", agentlooptools.WorkspacePath, "checkout", "-b", branchName, "FETCH_HEAD"},
-		agentlooptools.WorkspacePath)
-	if err != nil {
-		return fmt.Errorf("%s: checkout from FETCH_HEAD: %w", repoKey, err)
-	}
-	if co2.ExitCode != 0 {
-		return fmt.Errorf("%s: checkout from FETCH_HEAD exit %d: %s",
-			repoKey, co2.ExitCode, strings.TrimSpace(co2.Stderr))
-	}
-	return nil
-}

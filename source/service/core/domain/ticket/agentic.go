@@ -10,21 +10,25 @@ import "naokiagents/service/core/domain/utilities/maps"
 type Agentic string
 
 const (
-	AgenticQueued       Agentic = "QUEUED"
-	AgenticRunning      Agentic = "RUNNING"
-	AgenticReturned     Agentic = "RETURNED"
-	AgenticReevaluating Agentic = "REEVALUATING"
-	AgenticEvaluating   Agentic = "EVALUATING"
-	AgenticEvaluated    Agentic = "EVALUATED"
-	AgenticReviewing    Agentic = "REVIEWING"
-	AgenticReviewed     Agentic = "REVIEWED"
-	AgenticAmbiguous    Agentic = "AMBIGUOUS"
-	AgenticComplex      Agentic = "COMPLEX"
-	AgenticDecomposing  Agentic = "DECOMPOSING"
-	AgenticUnworkable   Agentic = "UNWORKABLE"
-	AgenticDependency   Agentic = "DEPENDENCY"
-	AgenticProactive    Agentic = "PROACTIVE"
-	AgenticAutomatic    Agentic = "AUTOMATIC"
+	AgenticQueued          Agentic = "QUEUED"
+	AgenticRunning         Agentic = "RUNNING"
+	AgenticReturned        Agentic = "RETURNED"
+	AgenticReevaluating    Agentic = "REEVALUATING"
+	AgenticEvaluating      Agentic = "EVALUATING"
+	AgenticEvaluated       Agentic = "EVALUATED"
+	AgenticReviewing       Agentic = "REVIEWING"
+	AgenticIndeterminate   Agentic = "INDETERMINATED"
+	AgenticApproved        Agentic = "APPROVED"
+	AgenticRejected        Agentic = "REJECTED"
+	AgenticMergeFailed     Agentic = "MERGE_FAILED"
+	AgenticReviewFailed    Agentic = "REVIEW_FAILED"
+	AgenticAmbiguous       Agentic = "AMBIGUOUS"
+	AgenticComplex         Agentic = "COMPLEX"
+	AgenticDecomposing     Agentic = "DECOMPOSING"
+	AgenticUnworkable      Agentic = "UNWORKABLE"
+	AgenticDependency      Agentic = "DEPENDENCY"
+	AgenticProactive       Agentic = "PROACTIVE"
+	AgenticAutomatic       Agentic = "AUTOMATIC"
 )
 
 // allowedAgentic is the per-status set of legal Agentic values. Same
@@ -33,7 +37,7 @@ var allowedAgentic = map[Status][]Agentic{
 	StatusBacklog:    {},
 	StatusToDo:       {AgenticQueued, AgenticReturned, AgenticReevaluating, AgenticEvaluating, AgenticEvaluated},
 	StatusInProgress: {AgenticRunning},
-	StatusInReview:   {AgenticQueued, AgenticReviewing, AgenticReviewed},
+	StatusInReview:   {AgenticQueued, AgenticReviewing, AgenticIndeterminate, AgenticApproved, AgenticRejected, AgenticMergeFailed, AgenticReviewFailed},
 	StatusBlocked:    {AgenticAmbiguous, AgenticComplex, AgenticDecomposing, AgenticUnworkable, AgenticDependency, AgenticProactive},
 	StatusDone:       {AgenticAutomatic},
 	StatusDelivered:  {AgenticAutomatic},

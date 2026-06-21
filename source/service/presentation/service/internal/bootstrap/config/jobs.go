@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
@@ -174,8 +175,21 @@ func loadCodeReviewJobs() (CodeReviewJobsConfig, error) {
 		Workers:   workers,
 		Model:     env.GetString("NAOKI_CODE_REVIEW_MODEL").Default(""),
 		Threshold: threshold,
-		AutoMerge: env.GetBool("NAOKI_CODE_REVIEW_AUTO_MERGE").Default(false),
+		AutoMerge: loadCodeReviewAutoMerge(),
 	}, nil
+}
+
+func loadCodeReviewAutoMerge() bool {
+	autoMerge := env.GetBool("WORKERS__CODE_REVIEW__AUTO_MERGE")
+	if autoMerge.Value() != nil {
+		return autoMerge.Default(false)
+	}
+	legacy := env.GetBool("NAOKI_CODE_REVIEW_AUTO_MERGE")
+	if legacy.Value() != nil {
+		log.Printf("deprecated: NAOKI_CODE_REVIEW_AUTO_MERGE is deprecated; use WORKERS__CODE_REVIEW__AUTO_MERGE")
+		return legacy.Default(false)
+	}
+	return false
 }
 
 func loadNaokifileEvalJobs() (NaokifileEvalJobsConfig, error) {

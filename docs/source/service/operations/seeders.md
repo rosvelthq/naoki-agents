@@ -115,8 +115,9 @@ After apply:
 
 1. `go run -C scripts/service/seed . blocker-lab`
 2. Start the service with `NAOKI_JOBS_ENABLED=true` and a running job runtime.
-3. When the evaluation worker picks up the job, `WireOnStart` blocks the dependent
-   (`BLOCKED` + `agentic=DEPENDENCY`) while the auth design ticket is still open.
+3. When the evaluation worker picks up the job, the agent should call
+   `naoki_create_relation` (`BLOCKED_BY`) after reading peers; the tool blocks the
+   dependent (`BLOCKED` + `agentic=DEPENDENCY`) while the auth design ticket is still open.
 4. When the blocker reaches `DONE`, cascade unblocks the dependent to `TO_DO` and
    re-enqueues `TICKETS_EVALUATION`.
 

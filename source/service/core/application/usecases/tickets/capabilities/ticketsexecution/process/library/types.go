@@ -1,7 +1,6 @@
 package library
 
 import (
-	"fmt"
 	"time"
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
@@ -48,11 +47,6 @@ type Session struct {
 	Environment output.Environment
 	BranchName  string
 	BaseSHA     string
-}
-
-// BranchName is the execution feature branch for one ticket.
-func BranchName(ticketID string) string {
-	return fmt.Sprintf("naoki/exec/%s/1", ticketID)
 }
 
 // ApplyLoopMetrics updates attempt fields from an agent loop result.

@@ -1,4 +1,4 @@
-// Package codereview runs the CODE_REVIEW pipeline: process → apply → publish.
+// Package codereview runs the CODE_REVIEW pipeline: process → apply → publish → finalize.
 package codereview
 
 import (
@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/application/library/jobresult"
 	"naokiagents/service/core/application/library/tracing"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
+	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	codereviewpayload "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library/payload"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
@@ -19,18 +20,25 @@ import (
 )
 
 type Handler struct {
-	process *processcodereview.UseCase
-	apply   *applycodereview.UseCase
-	publish *publishcodereview.UseCase
-	log     output.Logger
+	process  *processcodereview.UseCase
+	apply    *applycodereview.UseCase
+	publish  *publishcodereview.UseCase
+	finalize *finalizecodereview.UseCase
+	log      output.Logger
 }
 
 func New(
 	process *processcodereview.UseCase,
 	apply *applycodereview.UseCase,
 	publish *publishcodereview.UseCase,
+	finalize *finalizecodereview.UseCase,
 ) *Handler {
-	return &Handler{process: process, apply: apply, publish: publish}
+	return &Handler{
+		process:  process,
+		apply:    apply,
+		publish:  publish,
+		finalize: finalize,
+	}
 }
 
 func (h *Handler) WithLogger(l output.Logger) *Handler {
@@ -71,6 +79,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	}
 	result, err := h.process.Execute(ctx, procCmd)
 	if err != nil {
+		if payload.TicketID != "" && h.finalize != nil && !interfaces.IsWorkerCrashClass(err) {
+			h.logReviewFailedMove(ctx, payload.TicketID, j.ID, "code review process failed")
+		}
 		return interfaces.WorkerHandlerResult{}, err
 	}
 
@@ -83,16 +94,40 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		PRNumber: result.PRNumber, RepoKey: result.RepoKey, InstallationID: result.InstallationID,
 		Verdict: result.Verdict, Score: result.Score, Review: result.Output,
 	}
-	var applyErr, pubErr error
+	var applyErr, pubErr, finErr error
 	var applyResp applycodereview.Response
-	if applyResp, applyErr = h.apply.Execute(ctx, applyCmd); applyErr == nil {
-		_, pubErr = h.publish.Execute(ctx, pubCmd)
+	var pubResp publishcodereview.Response
+	if applyResp, applyErr = h.apply.Execute(ctx, applyCmd); applyErr != nil {
+		if result.TicketID != "" && h.finalize != nil {
+			h.logReviewFailedMove(ctx, result.TicketID, j.ID, "code review apply failed")
+		}
+	} else {
+		pubResp, pubErr = h.publish.Execute(ctx, pubCmd)
+		if pubErr == nil && h.finalize != nil {
+			_, finErr = h.finalize.Execute(ctx, finalizecodereview.Command{
+				JobID:          j.ID,
+				TicketID:       result.TicketID,
+				AttemptID:      result.AttemptID,
+				Verdict:        result.Verdict,
+				MergeAttempted: pubResp.MergeAttempted,
+				MergeErr:       pubResp.MergeErr,
+				RepoKey:        result.RepoKey,
+				PRNumber:       result.PRNumber,
+			})
+		}
 	}
 
-	status, note := workers.FromCodeReviewErrors(applyErr, pubErr)
+	status, note := workers.FromCodeReviewErrors(applyErr, pubErr, finErr, pubResp.MergeAttempted, pubResp.MergeErr)
 	return interfaces.WorkerHandlerResult{
 		Status: status,
 		Note:   note,
 		Result: jobresult.WithEventID(applyResp.ReviewID),
 	}, nil
+}
+
+func (h *Handler) logReviewFailedMove(ctx context.Context, ticketID, jobID, reason string) {
+	if err := h.finalize.MarkReviewFailed(ctx, ticketID, reason); err != nil {
+		h.svcLog().Log(domainlog.NewWarn("codereview: mark review failed",
+			domainlog.Fields("ticket_id", ticketID, "job_id", jobID, "reason", reason, "err", err.Error())))
+	}
 }

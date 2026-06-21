@@ -14,6 +14,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	workeractivitylib "naokiagents/service/core/application/library/workeractivity"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
 	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
@@ -616,9 +617,10 @@ func TestExecute_NoHostBindMount(t *testing.T) {
 
 func TestExecute_AllOrNone_CloneFails(t *testing.T) {
 	f := newFixture(t)
-	// ensureVCSToolInstalled succeeds; git clone fails.
+	// ensureVCSToolInstalled succeeds; ls-remote finds no exec branch; git clone fails.
 	f.rt.execResultSeq = []output.ExecResult{
 		{ExitCode: 0},
+		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 128, Stderr: "fatal: repository not found"},
 	}
 
@@ -723,4 +725,72 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+type wireOnStartSpy struct {
+	called bool
+}
+
+func (s *wireOnStartSpy) AnalyzeDependencies(context.Context, string) (dependencyanalyzer.AnalyzeResult, error) {
+	return dependencyanalyzer.AnalyzeResult{}, nil
+}
+func (s *wireOnStartSpy) ApplyBlocker(context.Context, string, string, dependencyanalyzer.DetectedBlocker) error {
+	return nil
+}
+func (s *wireOnStartSpy) ApplySuggestions(context.Context, string, string, string, []dependencyanalyzer.DetectedBlocker) error {
+	return nil
+}
+func (s *wireOnStartSpy) BeforeMoveToInProgress(context.Context, string, string) error { return nil }
+func (s *wireOnStartSpy) WireOnStart(context.Context, string, string, string) error {
+	s.called = true
+	return nil
+}
+func (s *wireOnStartSpy) PreflightCheck(context.Context, string, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
+	return nil, nil
+}
+func (s *wireOnStartSpy) PostPublishCheck(context.Context, string, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
+	return nil, nil
+}
+
+func TestExecute_DoesNotWireOnStart(t *testing.T) {
+	spy := &wireOnStartSpy{}
+	f := newFixture(t)
+	f.uc = NewUseCase(
+		&evalEnvironmentsProvider{rt: f.rt},
+		&fakeVCSRegistry{provider: f.prov},
+		f.loop,
+		broadcastutil.NoopBroadcast,
+		workeractivitylib.Noop,
+		f.llm,
+		nil,
+		nil,
+		f.ticketsRepo,
+		&fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}},
+		nil,
+		nil,
+		f.links,
+		&fakeInstallations{byID: map[string]*vcs.Installation{
+			"inst-1": {ID: "inst-1", Provider: vcs.ProviderGitHub, InstallationRID: "4242"},
+		}},
+		nil,
+		spy,
+		promptresolver.NewService(
+			&testutil.MockOrgAgentRepository{
+				GetByIDFn: func(_ context.Context, _, id string) (*organization.Agent, error) {
+					return &organization.Agent{ID: id, Name: "Naoki", Status: organization.AgentStatusActive}, nil
+				},
+			},
+			&testutil.MockOrgSkillRepository{},
+			&testutil.MockOrgDirectiveRepository{ListByOrganizationFn: func(context.Context, string) ([]organization.Directive, error) {
+				return nil, nil
+			}},
+		),
+		nil,
+	)
+	if _, err := f.uc.Execute(context.Background(), f.command("job-wire", "t-1")); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if spy.called {
+		t.Fatal("evaluation process must not call WireOnStart")
+	}
 }

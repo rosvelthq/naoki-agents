@@ -32,6 +32,6 @@ func FromDecompositionApply(applyErr error, fallbackExecution bool) (job.LogStat
 }
 
 // FromCodeReviewErrors delegates to application-layer joboutcome rules.
-func FromCodeReviewErrors(applyErr, pubErr error) (job.LogStatus, string) {
-	return codereviewjoboutcome.FromApplyPublish(applyErr, pubErr)
+func FromCodeReviewErrors(applyErr, pubErr, finErr error, mergeAttempted bool, mergeErr error) (job.LogStatus, string) {
+	return codereviewjoboutcome.FromApplyPublish(applyErr, pubErr, finErr, mergeAttempted, mergeErr)
 }

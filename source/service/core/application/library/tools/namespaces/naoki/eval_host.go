@@ -1,0 +1,33 @@
+package naoki
+
+import (
+	"naokiagents/service/core/application/library/ticketcontext"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+)
+
+// EvalDeps carries outbound services for evaluation write tools.
+type EvalDeps struct {
+	DependencyAnalyzer dependencyanalyzer.Service
+}
+
+type evalHost struct {
+	scope ticketcontext.JobScope
+	repos ticketcontext.Repos
+	deps  EvalDeps
+}
+
+// NewEvalHost binds job scope, repositories, and write deps for evaluation tools.
+func NewEvalHost(scope ticketcontext.JobScope, repos ticketcontext.Repos, deps EvalDeps) naokihost.EvalHost {
+	return &evalHost{scope: scope, repos: repos, deps: deps}
+}
+
+func (h *evalHost) Scope() ticketcontext.JobScope { return h.scope }
+func (h *evalHost) Repos() ticketcontext.Repos    { return h.repos }
+
+func (h *evalHost) DependencyAnalyzer() dependencyanalyzer.Service {
+	if h.deps.DependencyAnalyzer == nil {
+		return dependencyanalyzer.NewStub()
+	}
+	return h.deps.DependencyAnalyzer
+}

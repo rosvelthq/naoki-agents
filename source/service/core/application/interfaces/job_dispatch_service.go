@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"time"
 
 	"naokiagents/service/core/domain/job"
 )
@@ -36,4 +37,9 @@ type JobEnqueueLockKey interface {
 // Higher values are claimed first (matches the queue's ORDER BY priority DESC).
 type JobEnqueuePriority interface {
 	JobPriority() int
+}
+
+// JobEnqueueClaimableDelay is implemented by kinds that defer first claim.
+type JobEnqueueClaimableDelay interface {
+	ClaimableDelay() time.Duration
 }

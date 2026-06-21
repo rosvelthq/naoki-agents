@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/job"
@@ -46,6 +47,11 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 		}
 		if n := req.MaxAttempts(); n > 0 {
 			j.MaxAttempts = n
+		}
+		if d, ok := req.(interfaces.JobEnqueueClaimableDelay); ok {
+			if delay := d.ClaimableDelay(); delay > 0 {
+				j.ClaimableAt = time.Now().Add(delay)
+			}
 		}
 		stored, err := s.queue.Enqueue(ctx, *j)
 		if err != nil {

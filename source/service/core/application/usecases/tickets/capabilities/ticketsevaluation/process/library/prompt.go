@@ -71,5 +71,11 @@ separable workstreams that each ship on their own — distinct modules, distinct
 repos, or independent backend-vs-frontend streams. A single screen, page, or
 feature area is always EXECUTE, however many components it lists.
 
+You also own dependency detection for this ticket. Before deciding the verdict,
+inspect the active peers in the project and the real current state of the repos,
+and when another ticket must land first, declare it with naoki_create_relation
+(BLOCKED_BY from this ticket to the blocker). The naoki platform tools section
+below describes the exact workflow and gate.
+
 When ready, call submit_evaluation with the exact JSON shape requested by the user message.
 Do not answer with plain text.`

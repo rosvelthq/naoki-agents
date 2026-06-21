@@ -2,20 +2,17 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	"naokiagents/service/core/application/services/jobdispatch"
 	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/testutil"
 	codereviewlib "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library"
 	"naokiagents/service/core/domain/codereview"
-	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
@@ -128,46 +125,16 @@ func (f *fakeEvents) CountByKindSince(context.Context, string, ticketevent.Kind,
 	return 0, nil
 }
 
-type fakeQueue struct {
-	mu       sync.Mutex
-	enqueues []job.Job
-}
-
-func (q *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	j.ID = "exec-retry-1"
-	q.enqueues = append(q.enqueues, j)
-	return j, nil
-}
-
-func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
-	panic("unused")
-}
-func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
-	panic("unused")
-}
-func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
-func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
-func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
-	return map[string]*job.Job{}, nil
-}
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
-func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
-
-func seed(status ticket.Status) (*fakeTickets, *fakeEvents, *fakeQueue, *UseCase) {
+func seed(status ticket.Status) (*fakeTickets, *fakeEvents, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status}}
 	fe := &fakeEvents{}
-	fq := &fakeQueue{}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
-	return ft, fe, fq, uc
+	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
+	return ft, fe, uc
 }
 
 func applyCmd(verdict codereview.Verdict) Command {
@@ -178,61 +145,42 @@ func applyCmd(verdict codereview.Verdict) Command {
 	}
 }
 
-func TestExecute_Approve_MovesToDone(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusInReview)
+func TestExecute_Approve_StaysInReviewApproved(t *testing.T) {
+	ft, fe, uc := seed(ticket.StatusInReview)
 	resp, err := uc.Execute(context.Background(), applyCmd(codereview.VerdictApprove))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if ft.updated == nil || ft.updated.Status != ticket.StatusDone {
-		t.Fatalf("status = %v, want DONE", ft.updated)
+	if ft.updated == nil || ft.updated.Status != ticket.StatusInReview {
+		t.Fatalf("status = %v, want IN_REVIEW", ft.updated)
 	}
-	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticAutomatic {
-		t.Fatalf("agentic = %v, want AUTOMATIC", ft.updated.Agentic)
+	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticApproved {
+		t.Fatalf("agentic = %v, want APPROVED", ft.updated.Agentic)
 	}
 	if len(fe.events) != 1 || fe.events[0].Kind != ticketevent.KindReviewed || fe.events[0].Status != ticketevent.StatusSucceeded {
 		t.Fatalf("events = %+v", fe.events)
-	}
-	if len(fq.enqueues) != 0 {
-		t.Fatalf("unexpected enqueue: %+v", fq.enqueues)
 	}
 	if resp.ReviewID != "review-1" || resp.EnqueuedJobID != "" {
 		t.Fatalf("response = %+v", resp)
 	}
 }
 
-func TestExecute_Reject_EnqueuesExecution(t *testing.T) {
-	ft, fe, fq, uc := seed(ticket.StatusInReview)
+func TestExecute_Reject_StaysInReviewRejected(t *testing.T) {
+	ft, fe, uc := seed(ticket.StatusInReview)
 	resp, err := uc.Execute(context.Background(), applyCmd(codereview.VerdictReject))
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if ft.updated == nil || ft.updated.Status != ticket.StatusInProgress {
-		t.Fatalf("status = %v, want IN_PROGRESS", ft.updated)
+	if ft.updated == nil || ft.updated.Status != ticket.StatusInReview {
+		t.Fatalf("status = %v, want IN_REVIEW", ft.updated)
 	}
-	if ft.updated.Agentic != nil {
-		t.Fatalf("agentic = %v, want nil on reject", ft.updated.Agentic)
+	if ft.updated.Agentic == nil || *ft.updated.Agentic != ticket.AgenticRejected {
+		t.Fatalf("agentic = %v, want REJECTED", ft.updated.Agentic)
 	}
 	if len(fe.events) != 1 || fe.events[0].Kind != ticketevent.KindReviewed || fe.events[0].Status != ticketevent.StatusFailed {
 		t.Fatalf("events = %+v", fe.events)
 	}
-	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindExecution {
-		t.Fatalf("enqueues = %+v", fq.enqueues)
-	}
-	if fq.enqueues[0].Idempotency != "ticket:t-1:code_review_retry:att-1" {
-		t.Fatalf("idempotency = %q", fq.enqueues[0].Idempotency)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(fq.enqueues[0].Payload, &payload); err != nil {
-		t.Fatal(err)
-	}
-	if payload["ticket_id"] != "t-1" {
-		t.Fatalf("ticket_id = %v", payload["ticket_id"])
-	}
-	if _, ok := payload["tickets"]; ok {
-		t.Fatal("payload must not use legacy tickets[] shape")
-	}
-	if resp.EnqueuedJobID != "exec-retry-1" {
+	if resp.EnqueuedJobID != "" {
 		t.Fatalf("response = %+v", resp)
 	}
 }

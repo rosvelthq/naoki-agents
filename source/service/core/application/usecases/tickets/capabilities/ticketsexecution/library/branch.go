@@ -1,0 +1,70 @@
+package library
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/ports/output"
+)
+
+// BranchName is the deterministic execution feature branch for one ticket.
+func BranchName(ticketID string) string {
+	return fmt.Sprintf("naoki/exec/%s/1", ticketID)
+}
+
+// BootstrapWorkspace clones cloneURL into the workspace mount. When branchName
+// already exists on origin, the clone checks out that branch at its remote tip
+// so later commits fast-forward on push. Otherwise it clones defaultBranch and
+// creates a fresh local branchName.
+func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, defaultBranch, cloneURL, branchName string) error {
+	exists, err := remoteBranchExists(ctx, env, cloneURL, branchName)
+	if err != nil {
+		return fmt.Errorf("%s: probe branch %s: %w", repoKey, branchName, err)
+	}
+
+	cloneBranch := defaultBranch
+	if exists {
+		cloneBranch = branchName
+	}
+
+	cloneRes, err := env.Exec(ctx,
+		[]string{"git", "clone", "--depth=1", "--branch", cloneBranch, cloneURL, agentlooptools.WorkspacePath},
+		"/")
+	if err != nil {
+		return fmt.Errorf("%s: clone: %w", repoKey, err)
+	}
+	if cloneRes.ExitCode != 0 {
+		return fmt.Errorf("%s: clone exit %d: %s",
+			repoKey, cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
+	}
+	if exists {
+		return nil
+	}
+
+	coRes, err := env.Exec(ctx,
+		[]string{"git", "-C", agentlooptools.WorkspacePath, "checkout", "-b", branchName},
+		agentlooptools.WorkspacePath)
+	if err != nil {
+		return fmt.Errorf("%s: checkout %s: %w", repoKey, branchName, err)
+	}
+	if coRes.ExitCode != 0 {
+		return fmt.Errorf("%s: checkout %s exit %d: %s",
+			repoKey, branchName, coRes.ExitCode, strings.TrimSpace(coRes.Stderr))
+	}
+	return nil
+}
+
+func remoteBranchExists(ctx context.Context, env output.Environment, cloneURL, branchName string) (bool, error) {
+	lsRes, err := env.Exec(ctx,
+		[]string{"git", "ls-remote", "--heads", cloneURL, branchName},
+		"/")
+	if err != nil {
+		return false, err
+	}
+	if lsRes.ExitCode != 0 {
+		return false, fmt.Errorf("ls-remote exit %d: %s", lsRes.ExitCode, strings.TrimSpace(lsRes.Stderr))
+	}
+	return strings.TrimSpace(lsRes.Stdout) != "", nil
+}

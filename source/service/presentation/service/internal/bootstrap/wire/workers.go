@@ -39,6 +39,7 @@ import (
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
+	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
@@ -341,12 +342,13 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 					processcodereview.Config{Threshold: cfg.Jobs.CodeReview.Threshold},
 				)
 				applyCRUC := applycodereview.NewUseCase(
-					r.Ticket, r.TicketTracker, d.Services.TicketEventAppend, d.Services.JobDispatch, d.Services.Broadcast, d.Services.TicketMove,
+					r.Ticket, r.TicketTracker, d.Services.TicketEventAppend, d.Services.Broadcast, d.Services.TicketMove,
 				)
 				publishCRUC := publishcodereview.NewUseCase(r.Ticket, vcsReg, d.Services.Broadcast, cfg.Jobs.CodeReview.AutoMerge)
+				finalizeCRUC := finalizecodereview.NewUseCase(r.Ticket, r.TicketTracker, d.Services.TicketMove, cfg.Jobs.CodeReview.AutoMerge).WithLogger(logger)
 				pool.Register(
 					broadcastdecorators.WithTicketJobBroadcast(
-						codereviewworker.New(procCRUC, applyCRUC, publishCRUC).WithLogger(logger),
+						codereviewworker.New(procCRUC, applyCRUC, publishCRUC, finalizeCRUC).WithLogger(logger),
 						d.Services.Broadcast,
 					),
 					cfg.Jobs.CodeReview.Workers,

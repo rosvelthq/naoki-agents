@@ -3599,7 +3599,11 @@ components:
         - EVALUATING
         - EVALUATED
         - REVIEWING
-        - REVIEWED
+        - INDETERMINATED
+        - APPROVED
+        - REJECTED
+        - MERGE_FAILED
+        - REVIEW_FAILED
         - AMBIGUOUS
         - COMPLEX
         - DECOMPOSING

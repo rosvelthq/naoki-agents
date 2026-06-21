@@ -50,7 +50,8 @@ CREATE TABLE tkt_tickets (
             ('QUEUED','RETURNED','REEVALUATING','EVALUATING','EVALUATED'))) OR
         (status = 'IN_PROGRESS' AND (agentic IS NULL OR agentic = 'RUNNING')) OR
         (status = 'IN_REVIEW'   AND (agentic IS NULL OR agentic IN
-            ('QUEUED','REVIEWING','REVIEWED'))) OR
+            ('QUEUED','REVIEWING','INDETERMINATED','APPROVED','REJECTED',
+             'MERGE_FAILED','REVIEW_FAILED'))) OR
         (status = 'BLOCKED'     AND (agentic IS NULL OR agentic IN
             ('AMBIGUOUS','COMPLEX','DECOMPOSING','UNWORKABLE','DEPENDENCY','PROACTIVE'))) OR
         (status = 'DONE'        AND (agentic IS NULL OR agentic = 'AUTOMATIC')) OR

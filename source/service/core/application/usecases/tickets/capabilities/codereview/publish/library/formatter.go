@@ -22,8 +22,13 @@ func HasMarkerForJob(body, jobID string) bool {
 	return strings.Contains(body, Marker(jobID))
 }
 
+// MergeFailedMarkerID is the marker key for idempotent merge-failure SYSTEM notes.
+func MergeFailedMarkerID(jobID string) string {
+	return jobID + ":merge-failed"
+}
+
 // FormatReviewBody renders the body for a GitHub PR review comment, with a score table.
-func FormatReviewBody(score int, verdict codereview.Verdict, review codereviewlib.ReviewOutput) string {
+func FormatReviewBody(score int, verdict codereview.Verdict, review codereviewlib.ReviewOutput, autoMerge bool) string {
 	var b strings.Builder
 
 	b.WriteString("<!-- naoki-pr-review -->\n")
@@ -91,9 +96,13 @@ func FormatReviewBody(score int, verdict codereview.Verdict, review codereviewli
 
 	b.WriteString("### Decision\n\n")
 	if verdict == codereview.VerdictApprove {
-		b.WriteString("Code looks good. Attempting to merge.\n")
+		if autoMerge {
+			b.WriteString("Code looks good. Attempting to merge.\n")
+		} else {
+			b.WriteString("Code looks good. Ready for manual merge.\n")
+		}
 	} else {
-		b.WriteString("Issues found — re-execution will be triggered after review.\n")
+		b.WriteString("Issues found — manual follow-up required.\n")
 	}
 
 	b.WriteString("\n---\n*Automated review by [Naoki](https://naoki.dev)*\n")
@@ -143,4 +152,19 @@ func filterFindings(fs []codereview.Finding, kind codereview.FindingKind) []code
 		}
 	}
 	return out
+}
+
+// FormatMergeFailedNote renders a SYSTEM-thread note when MergePR fails.
+func FormatMergeFailedNote(jobID, repoKey string, prNumber int, mergeErr error) string {
+	var b strings.Builder
+	b.WriteString(Marker(MergeFailedMarkerID(jobID)))
+	b.WriteByte('\n')
+	b.WriteString("### Naoki — merge failed\n\n")
+	if prNumber > 0 && repoKey != "" {
+		fmt.Fprintf(&b, "**Pull request:** `%s#%d`\n\n", repoKey, prNumber)
+	}
+	if mergeErr != nil {
+		fmt.Fprintf(&b, "**Error:** %s\n", mergeErr.Error())
+	}
+	return b.String()
 }

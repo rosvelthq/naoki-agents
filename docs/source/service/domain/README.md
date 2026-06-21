@@ -2,6 +2,8 @@
 
 Core domain lives under `source/service/core/domain/`. It has **no** dependencies on infrastructure, HTTP, or databases — only the Go standard library.
 
+**Product rules beyond single types:** [business-rules.md](./business-rules.md) · [continuous-delivery.md](./continuous-delivery.md) (code review → merge, `IN_REVIEW` agentic).
+
 ## Aggregates
 
 ### Ticket
@@ -40,6 +42,12 @@ BACKLOG ──→ TODO ──→ DOING ──→ REVIEWING ──→ DONE
 Terminal statuses: `DONE`, `CANCELLED`. No transitions out.
 
 `Status.CanTransitionTo()` enforces this at the value-object level. The application layer never bypasses it.
+
+### Agentic tag (orthogonal to status)
+
+Many statuses carry an optional **`agentic`** string describing Naoki pipeline phase. It is validated per status in `core/domain/ticket/agentic.go` and in `tkt_tickets_agentic_check`.
+
+For **`IN_REVIEW`**, agentic distinguishes review queue, in-progress review, multi-repo pending verdicts, approved/rejected outcomes, and delivery failures (`MERGE_FAILED`, `REVIEW_FAILED`). See [continuous-delivery.md](./continuous-delivery.md) for product meaning of each value and when the card may reach **DONE**.
 
 **Predicates available on `Status`:**
 - `IsProcessable()` — the agent may pick this ticket up

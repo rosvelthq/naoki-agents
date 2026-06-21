@@ -34,9 +34,8 @@ func isNotFound(err error) bool {
 //   - dependent assigned to Naoki Fullstack
 //   - TICKETS_EVALUATION enqueued on the dependent
 //
-// When workers run, evaluation WireOnStart detects the textual reference,
-// persists BLOCKED_BY, and blocks the dependent (BLOCKED + agentic=DEPENDENCY)
-// while the auth design ticket remains open.
+// When workers run, the evaluation agent should call naoki_create_relation
+// (BLOCKED_BY) after reading peers via naoki_list_tickets / naoki_get_ticket.
 func applyTextualReference(ctx context.Context, deps *wiring.Deps) error {
 	orgID, err := lookupOrgID(ctx, deps, orgAlajuela)
 	if err != nil {

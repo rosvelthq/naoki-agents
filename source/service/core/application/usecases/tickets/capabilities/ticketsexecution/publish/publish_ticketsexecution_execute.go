@@ -222,13 +222,15 @@ func (u *UseCase) openOrUpdatePR(
 	title := fmt.Sprintf("[naoki] %s", strings.TrimSpace(ticketTitle))
 
 	if o.PRNumber != nil && *o.PRNumber > 0 {
-		num := *o.PRNumber
-		if err := provider.UpdatePR(ctx, owner, name, num, vcs.UpdatePRInput{
-			Body: &body,
-		}); err != nil {
-			return 0, "", &output.ProviderError{Err: fmt.Errorf("update PR #%d: %w", num, err)}
-		}
-		return num, fmt.Sprintf("https://github.com/%s/pull/%d", route.RepoKey, num), nil
+		return u.updatePRBody(ctx, provider, owner, name, route.RepoKey, *o.PRNumber, body)
+	}
+
+	existing, err := findOpenPRByHeadBranch(ctx, provider, owner, name, o.BranchName)
+	if err != nil {
+		return 0, "", &output.ProviderError{Err: fmt.Errorf("list open PRs for %s: %w", o.BranchName, err)}
+	}
+	if existing != nil {
+		return u.updatePRBody(ctx, provider, owner, name, route.RepoKey, existing.Number, body)
 	}
 
 	pr, err := provider.CreatePR(ctx, owner, name, vcs.CreatePRInput{
@@ -241,6 +243,40 @@ func (u *UseCase) openOrUpdatePR(
 		return 0, "", &output.ProviderError{Err: err}
 	}
 	return pr.Number, pr.HTMLURL, nil
+}
+
+func (u *UseCase) updatePRBody(
+	ctx context.Context,
+	provider output.VCSProvider,
+	owner, name, repoKey string,
+	num int,
+	body string,
+) (int, string, error) {
+	if err := provider.UpdatePR(ctx, owner, name, num, vcs.UpdatePRInput{
+		Body: &body,
+	}); err != nil {
+		return 0, "", &output.ProviderError{Err: fmt.Errorf("update PR #%d: %w", num, err)}
+	}
+	return num, fmt.Sprintf("https://github.com/%s/pull/%d", repoKey, num), nil
+}
+
+func findOpenPRByHeadBranch(
+	ctx context.Context,
+	provider output.VCSProvider,
+	owner, name, headBranch string,
+) (*vcs.PullRequest, error) {
+	prs, err := provider.ListOpenPullRequests(ctx, owner, name, output.ListOpenPROpts{
+		HeadBranchPrefix: headBranch,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range prs {
+		if prs[i].HeadBranch == headBranch {
+			return &prs[i], nil
+		}
+	}
+	return nil, nil
 }
 
 func (u *UseCase) enqueueCodeReviews(

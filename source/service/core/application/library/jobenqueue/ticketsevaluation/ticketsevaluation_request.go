@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/domain/job"
 )
+
+const evaluationClaimableDelay = 30 * time.Second
 
 type JobRequest struct {
 	jobenqueue.JobConfiguration
@@ -18,9 +21,10 @@ type JobRequest struct {
 }
 
 var (
-	_ interfaces.JobEnqueueRequest  = JobRequest{}
-	_ interfaces.JobEnqueueLockKey  = JobRequest{}
-	_ interfaces.JobEnqueuePriority = JobRequest{}
+	_ interfaces.JobEnqueueRequest        = JobRequest{}
+	_ interfaces.JobEnqueueLockKey        = JobRequest{}
+	_ interfaces.JobEnqueuePriority     = JobRequest{}
+	_ interfaces.JobEnqueueClaimableDelay = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindEvaluation }
@@ -46,6 +50,10 @@ func (r JobRequest) MaxAttempts() int {
 
 func (r JobRequest) JobPriority() int {
 	return r.JobConfiguration.PriorityOrDefaults(0)
+}
+
+func (JobRequest) ClaimableDelay() time.Duration {
+	return evaluationClaimableDelay
 }
 
 func (r JobRequest) PayloadBytes() ([]byte, error) {

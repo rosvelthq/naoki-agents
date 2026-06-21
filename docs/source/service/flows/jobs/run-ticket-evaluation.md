@@ -10,7 +10,7 @@ A row in `orc_jobs` with `kind = 'TICKETS_EVALUATION'` and `status = 'QUEUED'`. 
 
 | Trigger | Use case | Idempotency / lock |
 |---------|----------|-------------------|
-| Ticket transition to workable state | `ticketmove.EvalEnqueuer.EnqueueIfWorkable` (wired into `TicketMoveService`) | `ticket:{ticketId}:tickets_evaluation`, `lock_key = project:{projectId}` |
+| Ticket transition to workable state | `ticketmove.EvalEnqueuer.EnqueueIfWorkable` (wired into `TicketMoveService`) | `ticket:{ticketId}:tickets_evaluation`, `lock_key = project:{projectId}`, `claimable_at = now + 30s` |
 | DECOMPOSITION apply (per child) | `tickets/capabilities/decomposition/apply` | Per-child evaluation jobs |
 | `scripts/service/jobsgen` | Backfill for tickets needing evaluation | Same key shape as transition |
 
@@ -57,9 +57,9 @@ flowchart LR
 Scaffold: `process_ticketsevaluation_*.go` + `process/library/` (topology, parser, ticket evaluation types).
 
 - Loads tickets, tracker, project links, latest succeeded image per repo.
-- **Dependency wiring:** `dependencyanalyzer.WireOnStart` runs after the evaluating move, before the agent loop — detects project peers (including `TO_DO`), persists high-confidence `BLOCKED_BY` edges, moves the dependent to `BLOCKED` with `agentic=DEPENDENCY` when the blocker is still open, and appends suggest-band hints. Evaluation apply does not overwrite an existing dependency block with `AMBIGUOUS`.
+- **Dependency workflow (agent-owned):** after the evaluating move, the agent loop iterates between reading peer/repo state (`naoki_get_ticket`, `naoki_list_tickets`, …), inferring logical order, and declaring relations via **`naoki_create_relation`** (`BLOCKED_BY` / `CHILD_OF`). The tool validates org scope, same project, cycles, and applies `ApplyBlocker` for `BLOCKED_BY`. No pre-loop `WireOnStart` heuristics.
 - Prepares workspace (container runtime): clone/install, runs LLM in eval image (`NAOKI_EVAL_IMAGE`, `NAOKI_EVAL_MODEL`).
-- Agent loop includes read-only **`naoki_*` tools** (`naoki_get_ticket`, `naoki_list_tickets`, …) backed by `library/ticketcontext/` — org hard scope from the primary ticket's tracker; default list scope is the job project.
+- Agent loop includes **`naoki_*` tools** (read + `naoki_create_relation` on eval only) backed by `library/ticketcontext/` — org hard scope from the primary ticket's tracker; default list scope is the job project and excludes DONE/DELIVERED/CANCELLED unless filtered explicitly.
 - Returns `processevaluation.Result` (per-ticket complexity, confidence, summary ref). Failure without crash-class → pool may retry only if crash-class; otherwise handler maps to terminal result on apply path.
 
 ### 2. Apply — `tickets/capabilities/ticketsevaluation/apply`
@@ -81,7 +81,7 @@ Handler maps apply errors to `HandlerResult`; process errors propagate as `error
 `presentation/service/internal/bootstrap/wire/workers.go`:
 
 - Gated on `cfg.Jobs.Enabled` and `missingJobPrereqs` (container runtime + VCS registry). If disabled, stderr warning; API still runs.
-- Wires `processevaluation` + `applyevaluation`, registers `evaluationworker.New(evalUC, applyUC, imageReadiness)` with `cfg.Jobs.Eval.Workers` (env `NAOKI_EVAL_WORKERS`). Process UC receives `TicketEvent`, `Project`, and `DependencyAnalyzer` for `naoki_*` tools and `WireOnStart`.
+- Wires `processevaluation` + `applyevaluation`, registers `evaluationworker.New(evalUC, applyUC, imageReadiness)` with `cfg.Jobs.Eval.Workers` (env `NAOKI_EVAL_WORKERS`). Process UC receives `TicketEvent`, `Project`, and `DependencyAnalyzer` for `naoki_create_relation` (via `ApplyBlocker`).
 - `evalEnqueuer` (`ticketmove.NewEvalEnqueuer`) passed into `ticketmove.NewTicketMoveService` when jobs enabled.
 - `main.go`: `go deps.WorkerPool.Run(workerCtx)` when pool non-nil.
 

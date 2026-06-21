@@ -19,9 +19,10 @@ package — seeding is explicit and out-of-band.
   - both auth tickets → `TO_DO` (board stays on TODO)
   - dependent → Naoki Fullstack assigned + evaluation job queued
   Login: `alajuela@example.com` / password = email. With workers running, evaluation
-  `WireOnStart` blocks the dependent (`BLOCKED` + `agentic=DEPENDENCY`) while the
-  auth design ticket is open; when the blocker reaches `DONE`, cascade unblocks and
-  re-enqueues evaluation on the dependent.
+  should call `naoki_create_relation` (`BLOCKED_BY`) after reading peers; the tool
+  blocks the dependent (`BLOCKED` + `agentic=DEPENDENCY`) while the auth design ticket
+  is open; when the blocker reaches `DONE`, cascade unblocks and re-enqueues evaluation
+  on the dependent.
 - `workbench` — five distinct tenants used to drive end-to-end flows from
   the workbench against the IP-205 intelligence features
   ([IP-191](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-191%20Blocker%20and%20Dependency%20Detection),

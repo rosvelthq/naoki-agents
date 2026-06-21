@@ -72,7 +72,9 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 | `NAOKI_EXECUTION_MAX_TOKENS` | `10000000` | `0` disables cumulative token cap. |
 | `NAOKI_EXECUTION_MAX_ITERATIONS` | `200` | |
 | `NAOKI_REAPER_STALE_AGE` | `1h` | Max worker inactivity before container reaper removes a workspace (`time.ParseDuration`, e.g. `30m`, `90m`). |
-| `NAOKI_CODE_REVIEW_*` | see defaults in config | Workers, threshold, auto-merge. |
+| `NAOKI_CODE_REVIEW_WORKERS` | `2` | CODE_REVIEW pool size. |
+| `NAOKI_CODE_REVIEW_THRESHOLD` | `70` | Minimum score for approve verdict. |
+| `WORKERS__CODE_REVIEW__AUTO_MERGE` | `false` | Squash-merge all PRs for an approved review attempt when `true`. Product rules: [continuous-delivery.md](../../domain/continuous-delivery.md). Legacy `NAOKI_CODE_REVIEW_AUTO_MERGE` still read with deprecation log. |
 | `NAOKI_GITHUB_PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
 
 `DOCKER_HOST` is read by the Docker SDK when using `NAOKI_ENVIRONMENTS_PROVIDER=docker` (optional; Docker Desktop usually needs no override).

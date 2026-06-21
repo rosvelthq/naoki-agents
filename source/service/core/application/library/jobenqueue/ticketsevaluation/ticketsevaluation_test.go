@@ -3,6 +3,7 @@ package ticketsevaluation_test
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	evalpayload "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library/payload"
@@ -57,6 +58,9 @@ func TestJobRequest_IdempotencyAndLock(t *testing.T) {
 	}
 	if got := r.LockKey(); got != "project:p-1" {
 		t.Fatalf("lock = %q", got)
+	}
+	if got := r.ClaimableDelay(); got != 30*time.Second {
+		t.Fatalf("delay = %v", got)
 	}
 }
 

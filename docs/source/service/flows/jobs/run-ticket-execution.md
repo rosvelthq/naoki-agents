@@ -11,7 +11,6 @@ Runs the agentic implementation loop for a single ticket in repo image(s), recor
 | Trigger | Source |
 |---------|--------|
 | TICKETS_EVALUATION apply (MEDIUM_OR_LOWER) | `tickets/capabilities/ticketsevaluation/apply` |
-| CODE_REVIEW apply (REJECT retry) | `tickets/capabilities/codereview/apply` |
 | `scripts/service/jobsgen` | Backfill |
 
 **Payload** (`tickets/capabilities/ticketsexecution/library/payload`):

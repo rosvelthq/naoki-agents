@@ -14,6 +14,7 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/promptresolver"
+	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/job"
@@ -60,12 +61,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			Reason:    "evaluation job started",
 		}); err != nil {
 			return Response{}, fmt.Errorf("ticket %s: move evaluating: %w", primary.ID, err)
-		}
-	}
-
-	if u.dependencyAnalyzer != nil {
-		if err := u.dependencyAnalyzer.WireOnStart(ctx, tracker.OrganizationID, primary.ID, cmd.JobID); err != nil {
-			return Response{}, fmt.Errorf("wire dependencies: %w", err)
 		}
 	}
 
@@ -158,15 +153,9 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 			return nil, fmt.Errorf("repo %s: %w", repo.Key(), err)
 		}
 
-		cloneRes, err := wsEnv.Exec(ctx,
-			[]string{"git", "clone", "--depth=1", "--branch", repo.DefaultBranch, cloneURL, "/workspace"},
-			"/")
-		if err != nil {
-			return nil, fmt.Errorf("repo %s: clone exec: %w", repo.Key(), err)
-		}
-		if cloneRes.ExitCode != 0 {
-			return nil, fmt.Errorf("repo %s: clone exit %d: %s",
-				repo.Key(), cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
+		branchName := execlib.BranchName(cmd.TicketIDs[0])
+		if err := execlib.BootstrapWorkspace(ctx, wsEnv, repo.Key(), repo.DefaultBranch, cloneURL, branchName); err != nil {
+			return nil, err
 		}
 
 		stepOut, runErr := u.shellUC.Execute(ctx, shellsteps.Command{
@@ -231,14 +220,16 @@ func (u *UseCase) runAgent(
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
 	jobScope := proclib.JobScopeFromTracker(tracker, primary.ID)
-	naokiHost := naoki.NewHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log))
+	naokiHost := naoki.NewEvalHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log), naoki.EvalDeps{
+		DependencyAnalyzer: u.dependencyAnalyzer,
+	})
 	tools := []agentloopsvc.Tool{
 		proclib.SubmitEvaluationTool(expectedTickets),
 		websearch.New(u.webSearch),
 		webfetch.New(u.webFetch),
 		virtualgiveup.New(),
 	}
-	tools = append(tools, naoki.NaokiTools(naokiHost)...)
+	tools = append(tools, naoki.NaokiEvalTools(naokiHost)...)
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},

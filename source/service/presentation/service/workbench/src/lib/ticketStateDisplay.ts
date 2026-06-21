@@ -16,5 +16,15 @@ export function displaySubStatus(status: string, subStatus?: string): string {
 
 export function displayAgentic(agentic?: string | null): string {
   const s = agentic?.trim();
-  return s ? s : EMPTY_TICKET_STATE;
+  if (!s) {
+    return EMPTY_TICKET_STATE;
+  }
+  const labels: Record<string, string> = {
+    INDETERMINATED: "Indeterminate",
+    APPROVED: "Approved",
+    REJECTED: "Rejected",
+    MERGE_FAILED: "Merge failed",
+    REVIEW_FAILED: "Review failed",
+  };
+  return labels[s] ?? s;
 }

@@ -17,7 +17,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
-	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
+	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/job"
@@ -56,7 +56,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	branch := proclib.BranchName(cmd.TicketID)
+	branch := execlib.BranchName(cmd.TicketID)
 	sessions, group, err := u.bootstrapWorkspaces(ctx, cmd.JobID, cmd.TicketID, resolved, branch)
 	if err != nil {
 		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
@@ -206,7 +206,7 @@ func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, orgID, ti
 }
 
 func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, envOverrides map[string]string) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
-	owner, name, err := execrepo.SplitFullName(repo.FullName)
+	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
 		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
 	}
@@ -379,17 +379,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.Enviro
 			repoKey, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 
-	cloneRes, err := wsEnv.Exec(ctx,
-		[]string{"git", "clone", "--depth=1", "--branch", env.Branch, cloneURL, agentlooptools.WorkspacePath},
-		"/")
-	if err != nil {
-		return nil, fmt.Errorf("%s: clone: %w", repoKey, err)
-	}
-	if cloneRes.ExitCode != 0 {
-		return nil, fmt.Errorf("%s: clone exit %d: %s", repoKey, cloneRes.ExitCode, strings.TrimSpace(cloneRes.Stderr))
-	}
-
-	if err := proclib.CheckoutBranch(ctx, wsEnv, repoKey, branchName); err != nil {
+	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, env.Branch, cloneURL, branchName); err != nil {
 		return nil, err
 	}
 

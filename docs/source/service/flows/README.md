@@ -26,8 +26,10 @@ When a ticket is ready for Naoki to work on it, work moves through queued jobs (
 
 ```text
 transition (HTTP) → TICKETS_EVALUATION → DECOMPOSITION (if complex)
-                                    → TICKETS_EXECUTION → CODE_REVIEW
+                                    → TICKETS_EXECUTION → CODE_REVIEW → (merge) → DONE
 ```
+
+CODE_REVIEW delivery rules (when DONE is allowed, reject handling, agentic): [domain/continuous-delivery.md](../domain/continuous-delivery.md).
 
 Repos need a built image first: **NAOKIFILE_EVALUATION** runs after link/create repo or a default-branch push (webhook). **SEND_EMAIL** delivers invite mail; the push worker and evaluation reaper are long-running goroutines documented separately.
 

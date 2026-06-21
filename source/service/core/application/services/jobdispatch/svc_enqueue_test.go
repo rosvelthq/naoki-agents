@@ -62,6 +62,7 @@ func TestEnqueue_Execution(t *testing.T) {
 func TestEnqueue_EvaluationLockKey(t *testing.T) {
 	fq := &fakeQueue{}
 	svc := jobdispatch.New(fq)
+	before := time.Now()
 	if _, err := svc.Enqueue(context.Background(), evalenqueue.JobRequest{
 		Tickets:   []string{"child-1"},
 		ProjectID: "proj-1",
@@ -70,6 +71,9 @@ func TestEnqueue_EvaluationLockKey(t *testing.T) {
 	}
 	if fq.enqueues[0].LockKey != "project:proj-1" {
 		t.Fatalf("lock = %q", fq.enqueues[0].LockKey)
+	}
+	if fq.enqueues[0].ClaimableAt.Before(before.Add(29 * time.Second)) {
+		t.Fatalf("claimable_at = %v, want >=30s defer", fq.enqueues[0].ClaimableAt)
 	}
 }
 

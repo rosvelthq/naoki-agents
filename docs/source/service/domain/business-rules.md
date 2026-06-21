@@ -116,15 +116,19 @@ Local runtime: Docker; production runtime: ECS.
 
 ## Ticket dependency analyzer (IP-191)
 
-Cross-ticket dependency detection in the **same project** (not per tracker). Hooks run only at preflight, post-publish, or manual move to `IN_PROGRESS` — never inside the agent loop.
+Cross-ticket dependency detection in the **same project** (not per tracker).
 
-| Confidence | Action |
+**Evaluation (agent-owned):** the TICKETS_EVALUATION agent loop uses `naoki_*` read tools plus `naoki_create_relation` to declare `BLOCKED_BY` / `CHILD_OF`. The tool validates org scope, same project, cycles, and calls `ApplyBlocker` for `BLOCKED_BY` when the job ticket is the dependent. No pre-loop `WireOnStart` heuristics on eval. Eval jobs enqueue with a **30s** `claimable_at` debounce per project.
+
+**Execution (mechanical guards):** preflight and post-publish heuristics remain on TICKETS_EXECUTION; manual move to `IN_PROGRESS` uses `BeforeMoveToInProgress`.
+
+| Confidence (execution heuristics only) | Action |
 |---|---|
-| **> 0.7** | `ApplyBlocker`: `BLOCKED_BY` relation; dependent → `BLOCKED` with `agentic=DEPENDENCY` (unless already dependency-blocked) |
-| **0.3 – 0.7** | Append `tkt_events` `DEPENDENCY_HINT` (`status=INFO`); no status change |
+| **> 0.7** | `ApplyBlocker`: `BLOCKED_BY` relation; dependent → `BLOCKED` with `agentic=DEPENDENCY` |
+| **0.3 – 0.7** | Deprecated for autonomous flow — no user-facing hints |
 | **< 0.3** | Log only |
 
-**Hooks:** evaluation process `WireOnStart` (before agent loop — wire + `BLOCKED`/`DEPENDENCY` when blocker still open); execution process preflight; manual move to `IN_PROGRESS`; execution publish post-publish check.
+**Hooks:** execution process preflight; manual move to `IN_PROGRESS`; execution publish post-publish check. ~~evaluation `WireOnStart`~~ removed.
 
 **Evaluation apply:** when the ticket is already `BLOCKED` with `agentic=DEPENDENCY`, evaluation verdicts `AMBIGUOUS`/`COMPLEX`/`UNWORKABLE` do **not** overwrite the dependency block.
 
@@ -132,9 +136,25 @@ Cross-ticket dependency detection in the **same project** (not per tracker). Hoo
 
 **Blockers:** stored as `tkt_relations` `BLOCKED_BY` edges only — no arrays on the ticket aggregate.
 
-## Agent ticket context tools (`naoki_*`, Phase 2A)
+## Continuous delivery (code review → merge)
 
-Read-only virtual tools in **TICKETS_EVALUATION** and **TICKETS_EXECUTION** agent loops. All reads go through `library/ticketcontext/` — tools must not call `TicketRepository.GetByID` directly.
+After execution opens PRs, [CODE_REVIEW](../flows/jobs/run-code-review.md) must not mark a card **DONE** until code is on the target branch. Full product rules: **[continuous-delivery.md](./continuous-delivery.md)**.
+
+Summary:
+
+| Rule | Behavior |
+|------|----------|
+| **DONE** | Only when all PRs for the attempt are merged (and reviews were approved when auto-merge applies). False DONE can wrongly unblock `BLOCKED_BY` dependents. |
+| **Approve** | `IN_REVIEW` + `APPROVED`; merge + DONE only when `WORKERS__CODE_REVIEW__AUTO_MERGE=true` and VCS merge succeeds. |
+| **Reject** | `IN_REVIEW` + `REJECTED`; no automatic `TICKETS_EXECUTION` re-enqueue. |
+| **Merge fail** | `IN_REVIEW` + `MERGE_FAILED` + outbound. |
+| **Review job fail** | `IN_REVIEW` + `REVIEW_FAILED` + outbound. |
+
+`IN_REVIEW` agentic values include `QUEUED`, `REVIEWING`, `INDETERMINATED`, `APPROVED`, `REJECTED`, `MERGE_FAILED`, `REVIEW_FAILED` (not `REVIEWED`).
+
+## Agent ticket context tools (`naoki_*`, Phase 2A+)
+
+Virtual tools in **TICKETS_EVALUATION** (read + `naoki_create_relation`) and **TICKETS_EXECUTION** (read-only) agent loops. All reads go through `library/ticketcontext/`.
 
 | Scope | Rule |
 |---|---|

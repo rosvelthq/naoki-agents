@@ -62,6 +62,7 @@ import (
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
 	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
@@ -148,9 +149,10 @@ func NewProjectsHandler(
 	cfb *createbacklog.UseCase,
 	lp *listprojects.UseCase,
 	gp *getproject.UseCase,
+	up *updateproject.UseCase,
 	dp *deleteproject.UseCase,
 ) *ProjectsHandler {
-	return projectspkg.NewHandler(cp, cfb, lp, gp, dp)
+	return projectspkg.NewHandler(cp, cfb, lp, gp, up, dp)
 }
 
 func NewCatalogHandler(

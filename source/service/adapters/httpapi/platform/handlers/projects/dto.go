@@ -6,6 +6,15 @@ type CreateProjectRequest struct {
 	Name string `json:"name"`
 }
 
+type UpdateProjectRequest struct {
+	Name string `json:"name"`
+}
+
+type UpdateProjectResponse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // ── Create project from backlog ───────────────────────────────────────────────
 
 type BacklogTaskJSON struct {

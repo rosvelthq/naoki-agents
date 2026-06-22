@@ -200,6 +200,7 @@ type MockProjectRepository struct {
 	GetByIDFn             func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
 	GetOrgIDByProjectIDFn func(ctx context.Context, projectID string) (string, error)
 	ListFn                func(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error)
+	UpdateFn              func(ctx context.Context, organizationID, projectID, name string) error
 	DeleteFn              func(ctx context.Context, organizationID, projectID string) error
 }
 
@@ -217,6 +218,12 @@ func (m *MockProjectRepository) GetOrgIDByProjectID(ctx context.Context, project
 }
 func (m *MockProjectRepository) List(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
 	return m.ListFn(ctx, organizationID, offset, limit)
+}
+func (m *MockProjectRepository) Update(ctx context.Context, organizationID, projectID, name string) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, organizationID, projectID, name)
+	}
+	return nil
 }
 func (m *MockProjectRepository) Delete(ctx context.Context, organizationID, projectID string) error {
 	return m.DeleteFn(ctx, organizationID, projectID)

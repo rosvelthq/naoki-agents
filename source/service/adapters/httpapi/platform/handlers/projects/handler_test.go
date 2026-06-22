@@ -13,6 +13,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -55,6 +56,7 @@ func newHandler(projs *testutil.MockProjectRepository) *projects.Handler {
 		nil, // createFromBacklog not needed for existing tests
 		listprojects.NewUseCase(projs),
 		getproject.NewUseCase(projs),
+		updateproject.NewUseCase(projs),
 		deleteproject.NewUseCase(projs),
 	)
 }

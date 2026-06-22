@@ -45,6 +45,7 @@ import (
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	addprjmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
 	listprjmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprjmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
@@ -134,6 +135,7 @@ type UseCaseDeps struct {
 	CreateProjectFromBacklog *createbacklog.UseCase
 	ListProjects             *listprojects.UseCase
 	GetProject               *getproject.UseCase
+	UpdateProject            *updateproject.UseCase
 	DeleteProject            *deleteproject.UseCase
 	ListProjectMembers     *listprjmembers.UseCase
 	AddProjectMember       *addprjmember.UseCase

@@ -9,6 +9,7 @@ import (
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 )
 
 type Handler struct {
@@ -16,6 +17,7 @@ type Handler struct {
 	createFromBacklog *createbacklog.UseCase
 	listProjects      *listprojects.UseCase
 	getProject        *getproject.UseCase
+	updateProject     *updateproject.UseCase
 	deleteProject     *deleteproject.UseCase
 }
 
@@ -24,6 +26,7 @@ func NewHandler(
 	createFromBacklog *createbacklog.UseCase,
 	listProjects *listprojects.UseCase,
 	getProject *getproject.UseCase,
+	updateProject *updateproject.UseCase,
 	deleteProject *deleteproject.UseCase,
 ) *Handler {
 	return &Handler{
@@ -31,6 +34,7 @@ func NewHandler(
 		createFromBacklog: createFromBacklog,
 		listProjects:      listProjects,
 		getProject:        getProject,
+		updateProject:     updateProject,
 		deleteProject:     deleteProject,
 	}
 }

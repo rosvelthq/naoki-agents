@@ -20,7 +20,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	)
 	projectsHandler := platform.NewProjectsHandler(
 		uc.CreateProject, uc.CreateProjectFromBacklog,
-		uc.ListProjects, uc.GetProject, uc.DeleteProject,
+		uc.ListProjects, uc.GetProject, uc.UpdateProject, uc.DeleteProject,
 	)
 	catalogHandler := platform.NewCatalogHandler(
 		uc.ListAgents, uc.GetAgent, uc.CreateAgent, uc.UpdateAgent, uc.DeleteAgent,

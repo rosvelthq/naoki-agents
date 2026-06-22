@@ -31,7 +31,8 @@ func (f *FakeProjects) GetOrgIDByProjectID(_ context.Context, projectID string) 
 func (f *FakeProjects) List(context.Context, string, int, int) ([]project.Summary, int, error) {
 	return nil, 0, errors.New("not implemented")
 }
-func (f *FakeProjects) Delete(context.Context, string, string) error { return nil }
+func (f *FakeProjects) Update(context.Context, string, string, string) error { return nil }
+func (f *FakeProjects) Delete(context.Context, string, string) error         { return nil }
 
 type FakeVault struct {
 	ListFn    func(ctx context.Context, projectID string) ([]projectenv.SecretMetadata, error)

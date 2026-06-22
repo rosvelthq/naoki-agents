@@ -116,6 +116,8 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	orgProtected.HandleFunc("GET /v1/projects", projectsH.ListProjects)
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}",
 		requirePrjPerm("project", "read")(projectsH.GetProject))
+	orgProtected.HandleFunc("PUT /v1/projects/{projectId}",
+		requirePrjPerm("project", "update")(projectsH.UpdateProject))
 	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}",
 		requirePrjPerm("project", "delete")(projectsH.DeleteProject))
 

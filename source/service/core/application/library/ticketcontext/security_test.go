@@ -51,7 +51,8 @@ func (*listProjectsRepo) GetByID(context.Context, string, string) (*project.Proj
 func (*listProjectsRepo) GetOrgIDByProjectID(context.Context, string) (string, error) {
 	panic("unused")
 }
-func (*listProjectsRepo) Delete(context.Context, string, string) error { panic("unused") }
+func (*listProjectsRepo) Update(context.Context, string, string, string) error { panic("unused") }
+func (*listProjectsRepo) Delete(context.Context, string, string) error         { panic("unused") }
 
 func TestListTickets_ProjectScope(t *testing.T) {
 	repos := Repos{

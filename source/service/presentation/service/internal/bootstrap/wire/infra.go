@@ -87,6 +87,7 @@ import (
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
@@ -317,6 +318,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.CreateProject = createproject.NewUseCase(r.Project, r.TicketTracker)
 	d.UseCases.ListProjects = listprojects.NewUseCase(r.Project)
 	d.UseCases.GetProject = getproject.NewUseCase(r.Project)
+	d.UseCases.UpdateProject = updateproject.NewUseCase(r.Project)
 	d.UseCases.DeleteProject = deleteproject.NewUseCase(r.Project)
 
 	d.UseCases.ListProjectEnvs = envslist.NewUseCase(r.Project, r.ProjectEnv)

@@ -34,7 +34,8 @@ func (f *fakeProjects) GetByID(_ context.Context, org, pid string) (*project.Pro
 func (f *fakeProjects) List(context.Context, string, int, int) ([]project.Summary, int, error) {
 	return nil, 0, nil
 }
-func (f *fakeProjects) Delete(context.Context, string, string) error { return nil }
+func (f *fakeProjects) Update(context.Context, string, string, string) error { return nil }
+func (f *fakeProjects) Delete(context.Context, string, string) error         { return nil }
 func (f *fakeProjects) GetOrgIDByProjectID(_ context.Context, _ string) (string, error) {
 	if f.p == nil {
 		return "", nil

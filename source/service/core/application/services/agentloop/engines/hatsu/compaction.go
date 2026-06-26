@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	elidedNotice      = "[earlier tool output elided to conserve context]"
+	elidedNotice       = "[earlier tool output elided to conserve context]"
 	updatePlanToolName = "update_plan"
 )
 

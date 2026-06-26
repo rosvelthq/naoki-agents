@@ -9,7 +9,7 @@ import (
 )
 
 // FormatForLLM renders a Snapshot for agent consumption.
-func FormatForLLM(snap Snapshot, jobScope JobScope) string {
+func FormatForLLM(snap Snapshot, scope JobScope) string {
 	var b strings.Builder
 	tk := snap.Ticket
 	fmt.Fprintf(&b, "Ticket ID: %s\n", tk.ID)
@@ -52,8 +52,8 @@ func FormatForLLM(snap Snapshot, jobScope JobScope) string {
 		b.WriteString(strings.TrimSpace(snap.EvalExcerpt))
 		b.WriteByte('\n')
 	}
-	if snap.ProjectID != "" && snap.ProjectID != jobScope.ProjectID {
-		fmt.Fprintf(&b, "\nNote: ticket is in project %s (job default: %s).\n", snap.ProjectID, jobScope.ProjectID)
+	if projectDefaultDiffers(snap.ProjectID, scope) {
+		fmt.Fprintf(&b, "\nNote: ticket is in project %s (job default: %s).\n", snap.ProjectID, scope.ProjectID)
 	}
 	return b.String()
 }
@@ -79,7 +79,7 @@ func formatRelationsSummary(rels ticket.Relations) string {
 }
 
 // FormatListTickets renders list rows.
-func FormatListTickets(rows []ListTicketRow, jobScope JobScope) string {
+func FormatListTickets(rows []ListTicketRow, scope JobScope) string {
 	if len(rows) == 0 {
 		return "(no tickets)\n"
 	}
@@ -89,8 +89,8 @@ func FormatListTickets(rows []ListTicketRow, jobScope JobScope) string {
 		if row.Description != "" {
 			fmt.Fprintf(&b, "  %s\n", row.Description)
 		}
-		if row.ProjectID != jobScope.ProjectID {
-			fmt.Fprintf(&b, "  Note: ticket is in project %s (job default: %s).\n", row.ProjectID, jobScope.ProjectID)
+		if projectDefaultDiffers(row.ProjectID, scope) {
+			fmt.Fprintf(&b, "  Note: ticket is in project %s (job default: %s).\n", row.ProjectID, scope.ProjectID)
 		}
 	}
 	return b.String()
@@ -109,7 +109,7 @@ func FormatThreads(threads []ThreadSummary) string {
 }
 
 // FormatThreadDetail renders a thread with messages.
-func FormatThreadDetail(d ThreadDetail, jobScope JobScope, ticketProjectID string) string {
+func FormatThreadDetail(d ThreadDetail, scope JobScope, ticketProjectID string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Thread ID: %s\nType: %s\nTicket ID: %s\n\n", d.Thread.ID, d.Thread.Type, d.Thread.TicketID)
 	if len(d.Messages) == 0 {
@@ -120,14 +120,14 @@ func FormatThreadDetail(d ThreadDetail, jobScope JobScope, ticketProjectID strin
 			fmt.Fprintf(&b, "- [%s] %s: %s\n", m.CreatedAt.UTC().Format(time.RFC3339), m.Author, strings.TrimSpace(m.Message))
 		}
 	}
-	if ticketProjectID != "" && ticketProjectID != jobScope.ProjectID {
-		fmt.Fprintf(&b, "\nNote: ticket is in project %s (job default: %s).\n", ticketProjectID, jobScope.ProjectID)
+	if projectDefaultDiffers(ticketProjectID, scope) {
+		fmt.Fprintf(&b, "\nNote: ticket is in project %s (job default: %s).\n", ticketProjectID, scope.ProjectID)
 	}
 	return b.String()
 }
 
 // FormatRelations renders relation rows.
-func FormatRelations(rows []RelationRow, jobScope JobScope) string {
+func FormatRelations(rows []RelationRow, scope JobScope) string {
 	if len(rows) == 0 {
 		return "(no relations)\n"
 	}
@@ -135,15 +135,15 @@ func FormatRelations(rows []RelationRow, jobScope JobScope) string {
 	for _, r := range rows {
 		fmt.Fprintf(&b, "- %s peer=%s name=%q status=%s project=%s\n",
 			r.Role, r.PeerTicketID, r.PeerName, r.PeerStatus, r.PeerProjectID)
-		if r.PeerProjectID != jobScope.ProjectID {
-			fmt.Fprintf(&b, "  Note: peer is in project %s (job default: %s).\n", r.PeerProjectID, jobScope.ProjectID)
+		if projectDefaultDiffers(r.PeerProjectID, scope) {
+			fmt.Fprintf(&b, "  Note: peer is in project %s (job default: %s).\n", r.PeerProjectID, scope.ProjectID)
 		}
 	}
 	return b.String()
 }
 
 // FormatActivity renders activity rows.
-func FormatActivity(rows []ActivityRow, jobScope JobScope, ticketProjectID string) string {
+func FormatActivity(rows []ActivityRow, scope JobScope, ticketProjectID string) string {
 	if len(rows) == 0 {
 		return "(no activity)\n"
 	}
@@ -151,8 +151,12 @@ func FormatActivity(rows []ActivityRow, jobScope JobScope, ticketProjectID strin
 	for _, r := range rows {
 		fmt.Fprintf(&b, "- [%s] %s %s — %s\n", r.CreatedAt, r.Kind, r.Status, r.Summary)
 	}
-	if ticketProjectID != "" && ticketProjectID != jobScope.ProjectID {
-		fmt.Fprintf(&b, "\nNote: ticket is in project %s (job default: %s).\n", ticketProjectID, jobScope.ProjectID)
+	if projectDefaultDiffers(ticketProjectID, scope) {
+		fmt.Fprintf(&b, "\nNote: ticket is in project %s (job default: %s).\n", ticketProjectID, scope.ProjectID)
 	}
 	return b.String()
+}
+
+func projectDefaultDiffers(projectID string, scope JobScope) bool {
+	return projectID != "" && scope.ProjectID != "" && projectID != scope.ProjectID
 }

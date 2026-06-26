@@ -146,7 +146,7 @@ func loadExecutionJobs() (ExecutionJobsConfig, error) {
 		PerOrganizationCount: perOrg,
 		MaxTokens:            maxTokens,
 		MaxIterations:        maxIter,
-		MaxWallClock:           maxWallClock,
+		MaxWallClock:         maxWallClock,
 	}, nil
 }
 

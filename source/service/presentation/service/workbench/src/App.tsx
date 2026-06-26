@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppAcceptInvitePage } from "@/app/AppAcceptInvitePage";
+import { AppChatConversationPage } from "@/app/AppChatConversationPage";
+import { AppChatPage } from "@/app/AppChatPage";
 import { AppAccountPage } from "@/app/AppAccountPage";
 import { AppAgentDetailPage } from "@/app/AppAgentDetailPage";
 import { AppAgentsPage } from "@/app/AppAgentsPage";
@@ -54,6 +56,8 @@ export default function App() {
             <Route path="projects/:projectId" element={<AppProjectDetailPage />} />
             <Route path="agents" element={<AppAgentsPage />} />
             <Route path="agents/:agentId" element={<AppAgentDetailPage />} />
+            <Route path="chat" element={<AppChatPage />} />
+            <Route path="chat/:conversationId" element={<AppChatConversationPage />} />
             <Route path="skills" element={<AppSkillsPage />} />
             <Route path="skills/:skillId" element={<AppSkillDetailPage />} />
             <Route path="directives" element={<AppDirectivesPage />} />

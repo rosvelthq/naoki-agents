@@ -71,6 +71,8 @@ tags:
     description: Ticket discussion threads
   - name: Messages
     description: Messages within a thread
+  - name: Assistant Chat
+    description: Read-only assistant chat over organization ticket context
   - name: Integrations
     description: Provider integration flows (GitHub App install, etc.)
   - name: Webhooks
@@ -2429,6 +2431,213 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  # ── Assistant Chat ─────────────────────────────────────────────────
+  /v1/chat/conversations:
+    post:
+      operationId: createChatConversation
+      summary: Create an assistant chat conversation
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChatConversationRequest"
+      responses:
+        "201":
+          description: Conversation created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConversation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: listChatConversations
+      summary: List assistant chat conversations
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Conversations for the current account and organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChatConversationsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/chat/conversations/{conversationId}:
+    get:
+      operationId: getChatConversation
+      summary: Get an assistant chat conversation
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      responses:
+        "200":
+          description: Conversation details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConversation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateChatConversation
+      summary: Rename or archive an assistant chat conversation
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChatConversationRequest"
+      responses:
+        "204":
+          description: Conversation updated.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: archiveChatConversation
+      summary: Archive an assistant chat conversation
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      responses:
+        "204":
+          description: Conversation archived.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/chat/conversations/{conversationId}/messages:
+    get:
+      operationId: listChatMessages
+      summary: List assistant chat messages
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        "200":
+          description: Persisted chat messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChatMessagesResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: sendChatMessage
+      summary: Send a message and stream assistant output
+      description: |
+        Uses POST with SSE framing over `fetch`, not native `EventSource`, because the client sends a JSON body.
+        Preflight failures return JSON with `400`, `404`, `409`, or `503` before any stream bytes are written.
+      tags: [Assistant Chat]
+      x-streaming: sse-over-fetch
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+        - name: Accept
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: [text/event-stream]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendChatMessageRequest"
+      responses:
+        "200":
+          description: |
+            SSE stream containing incremental `text_delta` chunks during each assistant turn,
+            then `tool_call_started`, `tool_call_finished`, `error`, and `done` events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Another send currently owns the conversation lease.
+        "503":
+          description: Requested model provider is not configured.
+
+  /v1/chat/conversations/{conversationId}/messages/{messageId}:
+    get:
+      operationId: getChatMessage
+      summary: Get a full assistant chat message
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+        - $ref: "#/components/parameters/ChatMessageId"
+      responses:
+        "200":
+          description: Full persisted message content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessage"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2512,6 +2721,24 @@ components:
       schema:
         type: string
       description: Thread identifier.
+
+    ChatConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Assistant chat conversation identifier.
+
+    ChatMessageId:
+      name: messageId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Assistant chat message identifier.
 
     AccountId:
       name: accountId
@@ -3909,6 +4136,102 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    # ── Assistant Chat ────────────────────────────────────────────
+    ChatConversation:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          oneOf:
+            - type: string
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        archived_at:
+          type: string
+          format: date-time
+
+    CreateChatConversationRequest:
+      type: object
+      properties:
+        title:
+          oneOf:
+            - type: string
+            - type: "null"
+
+    UpdateChatConversationRequest:
+      type: object
+      properties:
+        title:
+          oneOf:
+            - type: string
+            - type: "null"
+        archived:
+          type: boolean
+
+    ListChatConversationsResponse:
+      type: object
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatConversation"
+
+    ChatMessageRole:
+      type: string
+      enum: [user, assistant, tool_result]
+
+    ChatMessage:
+      type: object
+      required: [id, position, role, content, created_at, interrupted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int64
+        role:
+          $ref: "#/components/schemas/ChatMessageRole"
+        account_id:
+          type: string
+          format: uuid
+        content:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+        interrupted:
+          type: boolean
+
+    ListChatMessagesResponse:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+
+    SendChatMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+        model:
+          type: string
+          description: Provider-prefixed model id, e.g. `openai/gpt-4o`.
 
     TicketEvent:
       type: object

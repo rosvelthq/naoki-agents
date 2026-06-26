@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 
+	"naokiagents/service/adapters/llmclient/openaicompat"
 	"naokiagents/service/adapters/llmclient/retry"
 	"naokiagents/service/core/ports/output"
 )
@@ -89,11 +90,12 @@ func (c *Client) SendMessage(
 	opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
 	model := c.resolveModel(opts.Model)
+	streaming := opts.OnContentDelta != nil
 	req := chatRequest{
 		Model:    model,
 		Messages: toAPIMessages(msgs),
 		Tools:    toAPITools(tools),
-		Stream:   false,
+		Stream:   streaming,
 	}
 	if opts.Temperature != 0 {
 		t := opts.Temperature
@@ -109,9 +111,16 @@ func (c *Client) SendMessage(
 		return output.LLMSendResponse{}, fmt.Errorf("deepseek: marshal: %w", err)
 	}
 
-	resp, err := retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
-		return c.doHTTPCall(ctx, body)
-	})
+	var resp chatResponse
+	if streaming {
+		resp, err = retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
+			return c.doStreamHTTPCall(ctx, body, opts.OnContentDelta)
+		})
+	} else {
+		resp, err = retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
+			return c.doHTTPCall(ctx, body)
+		})
+	}
 	if err != nil {
 		return output.LLMSendResponse{}, mapToSentinel(err)
 	}
@@ -191,6 +200,60 @@ func (c *Client) doHTTPCall(ctx context.Context, body []byte) (chatResponse, err
 		return chatResponse{}, fmt.Errorf("deepseek: unmarshal response: %w", err)
 	}
 	return result, nil
+}
+
+func (c *Client) doStreamHTTPCall(ctx context.Context, body []byte, onDelta func(string)) (chatResponse, error) {
+	url := c.cfg.BaseURL + "/chat/completions"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return chatResponse{}, fmt.Errorf("deepseek: build request: %w", err)
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream")
+
+	httpResp, err := c.http.Do(httpReq)
+	if err != nil {
+		return chatResponse{}, &retry.Error{
+			Class:   retry.ClassifyConnError(err),
+			Message: fmt.Sprintf("deepseek: http: %v", err),
+			Err:     err,
+		}
+	}
+	defer httpResp.Body.Close()
+
+	if httpResp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(httpResp.Body)
+		class := retry.ClassifyHTTPStatus(httpResp.StatusCode)
+		msg := string(respBody)
+		var apiErr apiError
+		if json.Unmarshal(respBody, &apiErr) == nil && apiErr.Error.Message != "" {
+			msg = fmt.Sprintf("deepseek: %d: %s (%s)", httpResp.StatusCode, apiErr.Error.Message, apiErr.Error.Type)
+			if retry.IsPromptTooLong(apiErr.Error.Message) {
+				class = retry.ClassContextTooLong
+			}
+		} else {
+			msg = fmt.Sprintf("deepseek: unexpected status %d: %s", httpResp.StatusCode, msg)
+		}
+		return chatResponse{}, &retry.Error{
+			Class:      class,
+			StatusCode: httpResp.StatusCode,
+			Message:    msg,
+			RetryAfter: retry.ParseRetryAfter(httpResp.Header.Get("Retry-After")),
+		}
+	}
+
+	wrapped := func(delta string) error {
+		if onDelta != nil {
+			onDelta(delta)
+		}
+		return nil
+	}
+	parsed, err := openaicompat.ParseChatCompletionStream(httpResp.Body, wrapped)
+	if err != nil {
+		return chatResponse{}, fmt.Errorf("deepseek: stream: %w", err)
+	}
+	return fromCompatResponse(parsed), nil
 }
 
 func classifyErr(err error) retry.ErrorClass {

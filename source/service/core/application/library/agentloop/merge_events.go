@@ -4,6 +4,7 @@ import (
 	"context"
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/ports/output"
 )
 
 // MergeRunEvents chains hooks in order (first part runs before later parts).
@@ -24,12 +25,51 @@ func MergeRunEvents(parts ...agentloopsvc.RunEvents) *agentloopsvc.RunEvents {
 	}
 
 	out := agentloopsvc.RunEvents{
-		OnTurn:       chainTurn(active),
-		OnToolCall:   chainToolCall(active),
-		OnToolResult: chainToolResult(active),
-		OnFinished:   chainFinished(active),
+		OnConversationAppend: chainConversationAppend(active),
+		OnContentDelta:       chainContentDelta(active),
+		OnTurn:               chainTurn(active),
+		OnToolCall:           chainToolCall(active),
+		OnToolResult:         chainToolResult(active),
+		OnFinished:           chainFinished(active),
 	}
 	return &out
+}
+
+func chainConversationAppend(parts []agentloopsvc.RunEvents) func(context.Context, output.LLMMessage) error {
+	var fns []func(context.Context, output.LLMMessage) error
+	for _, p := range parts {
+		if p.OnConversationAppend != nil {
+			fns = append(fns, p.OnConversationAppend)
+		}
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	return func(ctx context.Context, msg output.LLMMessage) error {
+		for _, fn := range fns {
+			if err := fn(ctx, msg); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func chainContentDelta(parts []agentloopsvc.RunEvents) func(context.Context, string) {
+	var fns []func(context.Context, string)
+	for _, p := range parts {
+		if p.OnContentDelta != nil {
+			fns = append(fns, p.OnContentDelta)
+		}
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	return func(ctx context.Context, delta string) {
+		for _, fn := range fns {
+			fn(ctx, delta)
+		}
+	}
 }
 
 func chainTurn(parts []agentloopsvc.RunEvents) func(context.Context, agentloopsvc.TurnEvent) {
@@ -101,7 +141,9 @@ func chainFinished(parts []agentloopsvc.RunEvents) func(context.Context, agentlo
 }
 
 func runEventsEmpty(ev agentloopsvc.RunEvents) bool {
-	return ev.OnTurn == nil &&
+	return ev.OnConversationAppend == nil &&
+		ev.OnContentDelta == nil &&
+		ev.OnTurn == nil &&
 		ev.OnToolCall == nil &&
 		ev.OnToolResult == nil &&
 		ev.OnFinished == nil

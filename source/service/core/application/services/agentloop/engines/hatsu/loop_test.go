@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/application/services/agentloop"
 	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
+	"naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
 )

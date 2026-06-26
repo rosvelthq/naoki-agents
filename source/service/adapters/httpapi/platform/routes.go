@@ -9,7 +9,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	if backlogH != nil {
@@ -241,6 +241,25 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
 
+	if chatH != nil {
+		orgProtected.HandleFunc("POST /v1/chat/conversations",
+			requirePerm("chat", "use")(chatH.CreateConversation))
+		orgProtected.HandleFunc("GET /v1/chat/conversations",
+			requirePerm("chat", "use")(chatH.ListConversations))
+		orgProtected.HandleFunc("GET /v1/chat/conversations/{id}",
+			requirePerm("chat", "use")(chatH.GetConversation))
+		orgProtected.HandleFunc("PATCH /v1/chat/conversations/{id}",
+			requirePerm("chat", "use")(chatH.UpdateConversation))
+		orgProtected.HandleFunc("DELETE /v1/chat/conversations/{id}",
+			requirePerm("chat", "use")(chatH.ArchiveConversation))
+		orgProtected.HandleFunc("GET /v1/chat/conversations/{id}/messages",
+			requirePerm("chat", "use")(chatH.ListMessages))
+		orgProtected.HandleFunc("GET /v1/chat/conversations/{id}/messages/{mid}",
+			requirePerm("chat", "use")(chatH.GetMessage))
+		orgProtected.HandleFunc("POST /v1/chat/conversations/{id}/messages",
+			requirePerm("chat", "use")(chatH.SendMessage))
+	}
+
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
 	protected.Handle("/v1/projects", orgMw(orgProtected))
 	protected.Handle("/v1/organizations/", orgMw(orgProtected))
@@ -256,6 +275,10 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
+	if chatH != nil {
+		protected.Handle("/v1/chat/", orgMw(orgProtected))
+		protected.Handle("/v1/chat", orgMw(orgProtected))
+	}
 	// Org-scoped integration routes. The auth-only install/oauth callback
 	// routes above use more specific method+path patterns, which Go 1.22's
 	// ServeMux precedes over this prefix handler — that keeps the install

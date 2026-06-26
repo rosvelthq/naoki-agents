@@ -4,16 +4,61 @@ import "testing"
 
 func TestProviderForModel(t *testing.T) {
 	cases := map[string]string{
-		"":                    "deepseek",
-		"gpt-4o":              "openai",
-		"o3-mini":             "openai",
-		"claude-sonnet-4-6":   "anthropic",
-		"gemini-2.0-flash":    "gemini",
-		"deepseek-v4-flash":   "deepseek",
+		"":                  "deepseek",
+		"gpt-4o":            "openai",
+		"o3-mini":           "openai",
+		"claude-sonnet-4-6": "anthropic",
+		"gemini-2.0-flash":  "gemini",
+		"deepseek-v4-flash": "deepseek",
 	}
 	for model, want := range cases {
 		if got := ProviderForModel(model); got != want {
 			t.Errorf("ProviderForModel(%q) = %q, want %q", model, got, want)
 		}
+	}
+}
+
+func TestStrictProviderForModel(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		model string
+		want  string
+		ok    bool
+	}{
+		{model: "openai/gpt-4o", want: "openai", ok: true},
+		{model: "deepseek:deepseek-v4-flash", want: "deepseek", ok: true},
+		{model: "gpt-4o", ok: false},
+		{model: "unknown/model", ok: false},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.model, func(t *testing.T) {
+			t.Parallel()
+			got, ok := StrictProviderForModel(tc.model)
+			if ok != tc.ok || got != tc.want {
+				t.Fatalf("StrictProviderForModel(%q) = (%q, %v), want (%q, %v)", tc.model, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestAPIModelID(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"":                           "",
+		"deepseek-v4-flash":          "deepseek-v4-flash",
+		"deepseek/deepseek-v4-flash": "deepseek-v4-flash",
+		"openai/gpt-4o":              "gpt-4o",
+		"deepseek:deepseek-v4-pro":   "deepseek-v4-pro",
+	}
+	for model, want := range cases {
+		model, want := model, want
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+			if got := APIModelID(model); got != want {
+				t.Fatalf("APIModelID(%q) = %q, want %q", model, got, want)
+			}
+		})
 	}
 }

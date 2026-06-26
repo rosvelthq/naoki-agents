@@ -1,0 +1,462 @@
+package send_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
+	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/domain/chat"
+	"naokiagents/service/core/ports/output"
+)
+
+// ── fakes ────────────────────────────────────────────────────────────────────
+
+type fakeChatRepo struct {
+	conv                 chat.Conversation
+	getErr               error
+	leaseResult          chat.LeaseAcquireResult
+	leaseErr             error
+	appendErr            error
+	released             bool
+	releaseInterrupted   bool
+}
+
+func (f *fakeChatRepo) CreateConversationWithOwner(_ context.Context, conv chat.Conversation, _ string) (chat.Conversation, error) {
+	return conv, nil
+}
+func (f *fakeChatRepo) GetConversation(_ context.Context, _, _ string) (chat.Conversation, error) {
+	if f.getErr != nil {
+		return chat.Conversation{}, f.getErr
+	}
+	return f.conv, nil
+}
+func (f *fakeChatRepo) ListConversations(_ context.Context, _, _ string, _ bool) ([]chat.Conversation, error) {
+	return nil, nil
+}
+func (f *fakeChatRepo) UpdateConversation(_ context.Context, _ chat.Conversation) error { return nil }
+func (f *fakeChatRepo) AppendMessage(_ context.Context, msg chat.Message) (chat.Message, error) {
+	if f.appendErr != nil {
+		return chat.Message{}, f.appendErr
+	}
+	msg.ID = "msg-1"
+	return msg, nil
+}
+func (f *fakeChatRepo) ListMessages(_ context.Context, _ string, _ int64, _ int) ([]chat.Message, error) {
+	return nil, nil
+}
+func (f *fakeChatRepo) GetMessage(_ context.Context, _, _ string) (chat.Message, error) {
+	return chat.Message{}, nil
+}
+func (f *fakeChatRepo) MarkLastAssistantInterrupted(_ context.Context, _ string) error { return nil }
+func (f *fakeChatRepo) AcquireSendLease(_ context.Context, _, _, _, _ string, _ time.Duration) (chat.LeaseAcquireResult, error) {
+	return f.leaseResult, f.leaseErr
+}
+func (f *fakeChatRepo) ReleaseSendLease(_ context.Context, _, _ string, interrupted bool) error {
+	f.released = true
+	f.releaseInterrupted = interrupted
+	return nil
+}
+
+type fakeLoop struct {
+	result agentloopsvc.RunResult
+	err    error
+}
+
+func (f *fakeLoop) Run(_ context.Context, _ agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	return f.result, f.err
+}
+
+type deltaLoop struct {
+	err error
+}
+
+func (d *deltaLoop) Run(ctx context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	if in.Events != nil && in.Events.OnContentDelta != nil {
+		in.Events.OnContentDelta(ctx, "partial")
+	}
+	if d.err != nil {
+		return agentloopsvc.RunResult{}, d.err
+	}
+	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+}
+
+type cancelRecordingLoop struct {
+	runCtx context.Context
+}
+
+func (c *cancelRecordingLoop) Run(ctx context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	c.runCtx = ctx
+	if in.Events != nil && in.Events.OnContentDelta != nil {
+		in.Events.OnContentDelta(ctx, "partial")
+	}
+	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+}
+
+type fakeLLM struct{}
+
+func (fakeLLM) Complete(_ context.Context, _ []output.LLMMessage, _ output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	return output.LLMCompleteResult{}, nil
+}
+func (fakeLLM) SendMessage(_ context.Context, _ []output.LLMMessage, _ []output.ToolSchema, _ output.LLMSendOptions) (output.LLMSendResponse, error) {
+	return output.LLMSendResponse{FinishReason: output.FinishStop}, nil
+}
+func (fakeLLM) ModelLimits(_ string) output.ModelLimits { return output.ModelLimits{} }
+func (fakeLLM) PreflightModel(_ string) error           { return nil }
+
+type fakeLLMPreflight struct {
+	fakeLLM
+	err error
+}
+
+func (f *fakeLLMPreflight) PreflightModel(_ string) error { return f.err }
+
+// ── helpers ───────────────────────────────────────────────────────────────────
+
+type stubAssistantReads struct{}
+
+func (stubAssistantReads) Tools(_ string) []agentloopsvc.Tool { return nil }
+
+func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMClient) *sendmessage.UseCase {
+	if llm == nil {
+		llm = fakeLLM{}
+	}
+	return sendmessage.NewUseCase(repo, loop, llm, stubAssistantReads{}, sendmessage.Options{
+		DefaultModel: "deepseek/deepseek-v4-flash",
+		LeaseTimeout: 10 * time.Minute,
+		MaxMessages:  50,
+	})
+}
+
+func baseCmd() sendmessage.Command {
+	return sendmessage.Command{
+		OrganizationID: "org-1",
+		AccountID:      "acct-1",
+		ConversationID: "conv-1",
+		Content:        "Hello",
+	}
+}
+
+func goodConv() chat.Conversation {
+	return chat.Conversation{
+		ID:             "conv-1",
+		OrganizationID: "org-1",
+		CreatedBy:      "acct-1",
+	}
+}
+
+func drainEvents(resp sendmessage.Response) []sendlib.StreamEvent {
+	if resp.Events == nil {
+		return nil
+	}
+	var out []sendlib.StreamEvent
+	for ev := range resp.Events {
+		out = append(out, ev)
+	}
+	return out
+}
+
+// ── tests ─────────────────────────────────────────────────────────────────────
+
+func TestSend_RejectsEmptyContent(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}, nil)
+
+	cmd := baseCmd()
+	cmd.Content = "   "
+	_, err := uc.Execute(context.Background(), cmd)
+	if !errors.Is(err, chat.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestSend_RejectsModelWithoutProviderPrefix(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}, nil)
+
+	cmd := baseCmd()
+	cmd.Model = "llama3"
+	_, err := uc.Execute(context.Background(), cmd)
+	if !errors.Is(err, chat.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid for model without provider prefix", err)
+	}
+}
+
+func TestSend_ModelProviderUnavailable_DoesNotStartStream(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	llm := &fakeLLMPreflight{err: fmt.Errorf("openai: %w", output.ErrLLMProviderNotConfigured)}
+	uc := newUC(repo, &fakeLoop{}, llm)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	}
+}
+
+func TestSend_PreflightUnknownProvider_MapsToErrInvalid(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	llm := &fakeLLMPreflight{err: fmt.Errorf("routing: %w", output.ErrLLMUnknownProvider)}
+	uc := newUC(repo, &fakeLoop{}, llm)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestSend_CrossOrg_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
+	repo := &fakeChatRepo{getErr: chat.ErrNotFound}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSend_NotCreator_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
+	conv := goodConv()
+	conv.CreatedBy = "someone-else"
+	repo := &fakeChatRepo{conv: conv}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSend_Archived_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
+	now := time.Now()
+	conv := goodConv()
+	conv.ArchivedAt = &now
+	repo := &fakeChatRepo{conv: conv, leaseResult: chat.LeaseAcquired}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSend_BusyLease_ReturnsErrBusy_DoesNotStartStream(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseBusy}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrBusy) {
+		t.Fatalf("err = %v, want ErrBusy", err)
+	}
+}
+
+func TestSend_LeaseNotFound_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseNotFound}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSend_PreflightErrors_ReturnNoEvents(t *testing.T) {
+	cases := []struct {
+		name string
+		repo *fakeChatRepo
+		llm  sendmessage.LLMClient
+		cmd  func(c *sendmessage.Command)
+	}{
+		{
+			name: "invalid model",
+			repo: &fakeChatRepo{},
+			cmd:  func(c *sendmessage.Command) { c.Model = "no-separator" },
+		},
+		{
+			name: "provider preflight error",
+			repo: &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired},
+			llm:  &fakeLLMPreflight{err: errors.New("unavailable")},
+		},
+		{
+			name: "conversation not found",
+			repo: &fakeChatRepo{getErr: chat.ErrNotFound},
+		},
+		{
+			name: "not creator",
+			repo: &fakeChatRepo{conv: chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "other"}},
+		},
+		{
+			name: "archived",
+			repo: func() *fakeChatRepo {
+				now := time.Now()
+				conv := goodConv()
+				conv.ArchivedAt = &now
+				return &fakeChatRepo{conv: conv}
+			}(),
+		},
+		{
+			name: "lease busy",
+			repo: &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseBusy},
+		},
+		{
+			name: "lease not found",
+			repo: &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseNotFound},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			uc := newUC(tc.repo, &fakeLoop{}, tc.llm)
+			cmd := baseCmd()
+			if tc.cmd != nil {
+				tc.cmd(&cmd)
+			}
+			resp, err := uc.Execute(context.Background(), cmd)
+			if err == nil {
+				t.Fatal("expected preflight error, got nil")
+			}
+			if len(drainEvents(resp)) != 0 {
+				t.Fatalf("case %q: expected no stream events after preflight failure", tc.name)
+			}
+		})
+	}
+}
+
+func TestSend_AppendFailure_ReturnsError_ReleasesLease(t *testing.T) {
+	repo := &fakeChatRepo{
+		conv:        goodConv(),
+		leaseResult: chat.LeaseAcquired,
+		appendErr:   errors.New("db down"),
+	}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !repo.released {
+		t.Fatal("lease must be released when prepareRun fails after acquire")
+	}
+	if repo.releaseInterrupted {
+		t.Fatal("lease must not be interrupted when prepare fails before streaming")
+	}
+}
+
+func TestSend_Drain_ReleasesLeaseWithoutStreaming(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}, nil)
+
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	sendlib.Drain(resp.Events)
+	if !repo.released {
+		t.Fatal("lease must be released when events are discarded without streaming")
+	}
+}
+
+func TestSend_ClientDisconnect_CancelsLoopContext(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &cancelRecordingLoop{}
+	uc := newUC(repo, loop, nil)
+
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	count := 0
+	for range resp.Events {
+		count++
+		if count == 1 {
+			break
+		}
+	}
+	if loop.runCtx == nil {
+		t.Fatal("expected agent loop to run")
+	}
+	if loop.runCtx.Err() == nil {
+		t.Fatal("run context must be cancelled when the consumer stops draining")
+	}
+}
+
+func TestSend_DefersLeaseRelease_OnLoopError(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &fakeLoop{err: errors.New("loop exploded")}
+	uc := newUC(repo, loop, nil)
+
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	_ = drainEvents(resp)
+	if !repo.released {
+		t.Fatal("lease must be released even when the agent loop returns an error")
+	}
+}
+
+func TestSend_HappyPath_ReleasesLeaseAfterDone(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}
+	uc := newUC(repo, loop, nil)
+
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	events := drainEvents(resp)
+	if len(events) == 0 || events[len(events)-1].Kind != sendlib.EventDone {
+		t.Fatalf("last event = %+v, want Done", events)
+	}
+	if !repo.released {
+		t.Fatal("lease must be released after a successful run")
+	}
+	if repo.releaseInterrupted {
+		t.Fatal("lease must not be marked interrupted on clean stop")
+	}
+}
+
+func TestSend_MidRunError_EmitsTerminalError(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &fakeLoop{err: errors.New("loop exploded")}
+	uc := newUC(repo, loop, nil)
+
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	events := drainEvents(resp)
+	if len(events) == 0 {
+		t.Fatal("expected at least one stream event")
+	}
+	last := events[len(events)-1]
+	if last.Kind != sendlib.EventError {
+		t.Fatalf("last event kind = %v, want Error", last.Kind)
+	}
+}
+
+func TestSend_ClientDisconnect_ReleasesLeaseInterrupted(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	uc := newUC(repo, &deltaLoop{}, nil)
+
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	count := 0
+	for range resp.Events {
+		count++
+		if count == 1 {
+			break
+		}
+	}
+	if !repo.released {
+		t.Fatal("lease must be released when the consumer stops draining events")
+	}
+	if !repo.releaseInterrupted {
+		t.Fatal("lease must be marked interrupted when the stream ends before a clean stop")
+	}
+}

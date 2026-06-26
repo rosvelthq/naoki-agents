@@ -9,17 +9,40 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// ErrInaccessible is returned when a ticket is missing or outside the job org scope.
+// ErrInaccessible is returned when a ticket is missing or outside the tenant scope.
 var ErrInaccessible = errors.New("ticket not found or not accessible")
+
+var ErrOrganizationIDRequired = errors.New("organization_id required")
 
 // InaccessibleMessage is the tool-facing message for ErrInaccessible (no org enumeration).
 const InaccessibleMessage = "naoki: ticket not found or not accessible"
 
-// JobScope is immutable per job — built from the primary ticket tracker, never from LLM args.
+// JobScope is immutable per tool run and never built from LLM args.
 type JobScope struct {
 	OrganizationID  string
 	ProjectID       string
 	PrimaryTicketID string
+}
+
+// HostScope is the host scope contract ticketcontext needs from callers.
+type HostScope interface {
+	OrganizationID() string
+	ProjectID() (string, bool)
+	PrimaryTicketID() (string, bool)
+}
+
+func ScopeFromHost(h HostScope) (JobScope, error) {
+	if h == nil || h.OrganizationID() == "" {
+		return JobScope{}, ErrOrganizationIDRequired
+	}
+	scope := JobScope{OrganizationID: h.OrganizationID()}
+	if projectID, ok := h.ProjectID(); ok {
+		scope.ProjectID = projectID
+	}
+	if primaryTicketID, ok := h.PrimaryTicketID(); ok {
+		scope.PrimaryTicketID = primaryTicketID
+	}
+	return scope, nil
 }
 
 // Repos bundles repositories used by ticketcontext loaders.
@@ -34,7 +57,7 @@ type Repos struct {
 // ResolveTicket loads a ticket and enforces the hard org scope gate.
 // Returns (*ticket.Ticket, projectID, nil) on success.
 func ResolveTicket(ctx context.Context, r Repos, scope JobScope, ticketID string) (*ticket.Ticket, string, error) {
-	if ticketID == "" || r.Tickets == nil || r.Trackers == nil {
+	if ticketID == "" || scope.OrganizationID == "" || r.Tickets == nil || r.Trackers == nil {
 		return nil, "", ErrInaccessible
 	}
 	tk, err := r.Tickets.GetByID(ctx, ticketID)
@@ -57,8 +80,8 @@ func ResolveTicket(ctx context.Context, r Repos, scope JobScope, ticketID string
 				domainlog.Fields(
 					"ticket_id", ticketID,
 					"resolved_org_id", tracker.OrganizationID,
-					"job_org_id", scope.OrganizationID,
-					"primary_ticket", scope.PrimaryTicketID,
+					"scope_org_id", scope.OrganizationID,
+					"scope_primary_ticket", scope.PrimaryTicketID,
 				),
 			))
 		}

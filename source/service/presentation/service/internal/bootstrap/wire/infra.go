@@ -5,30 +5,24 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"naokiagents/service/adapters/authprovider/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
-	authprovision "naokiagents/service/core/application/services/authprovision"
-	broadcastsvc "naokiagents/service/core/application/services/broadcast"
-	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
-	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
-	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
-	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
-	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
-	"naokiagents/service/core/application/services/promptresolver"
-	"naokiagents/service/core/application/interfaces"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
+	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
-	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
+	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
 	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
 	orgskillrepo "naokiagents/service/adapters/repositories/orgskillrepository/postgresql"
+	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
 	projectmemberrepo "naokiagents/service/adapters/repositories/projectmemberrepository/postgresql"
@@ -36,9 +30,8 @@ import (
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
-	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
-	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
+	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
@@ -49,25 +42,31 @@ import (
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
+	"naokiagents/service/core/application/interfaces"
+	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
+	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
+	authprovision "naokiagents/service/core/application/services/authprovision"
+	broadcastsvc "naokiagents/service/core/application/services/broadcast"
+	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
+	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
+	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
+	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
 	declaredreqs "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/services/promptresolver"
+	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
+	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
+	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
+	createconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/create"
+	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
+	listconversations "naokiagents/service/core/application/usecases/chat/resources/conversations/list"
+	updateconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/update"
+	getchatmessage "naokiagents/service/core/application/usecases/chat/resources/messages/get"
+	listchatmessages "naokiagents/service/core/application/usecases/chat/resources/messages/list"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
 	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
-	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
-	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
-	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
-	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
-	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
-	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
-	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
-	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
-	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
-	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
-	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
-	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
-	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
 	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
@@ -80,34 +79,44 @@ import (
 	getdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/get"
 	listorgdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
 	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
+	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
 	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
 	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
 	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
-	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
-	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
-	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
-	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
-	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
 	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
 	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
 	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
+	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
+	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
+	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
+	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
 	secretsdelete "naokiagents/service/core/application/usecases/projects/resources/secrets/delete"
 	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
 	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
-	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
-	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
-	getticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/get"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
 	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
 	removelabel "naokiagents/service/core/application/usecases/tickets/resources/labels/remove"
-	listtickets "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
 	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
 	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
@@ -115,7 +124,10 @@ import (
 	removerelation "naokiagents/service/core/application/usecases/tickets/resources/relations/remove"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
 	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
-	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
+	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
+	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
+	getticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/get"
+	listtickets "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
 	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
@@ -123,6 +135,7 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
+	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	"naokiagents/service/presentation/service/internal/bootstrap/logging"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -144,6 +157,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.DB = db
 
 	logger := logging.BuildLogger(cfg, db)
+	if d.Infra.LLMRegistry == nil {
+		d.Infra.LLMRegistry = llmregistry.NewFromEnv()
+	}
 
 	envProvider, err := buildEnvironmentsProvider(cfg.Environments, cfg.Jobs.Eval.Image)
 	if err != nil {
@@ -202,6 +218,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.ProjectEnv = projectenvrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
 	r.OrgSubStatus = orgsubstatusrepo.NewRepository(pg)
+	r.Chat = chatrepo.NewRepository(pg)
 
 	if cfg.Secrets.ProjectKey != "" {
 		v, err := projectsecretvault.New(pg, cfg.Secrets.ProjectKey, cfg.Secrets.ProjectKeyID)
@@ -354,6 +371,37 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListTicketEvents = listevents.NewUseCase(r.TicketTracker, r.Ticket, r.TicketEvent)
 	d.UseCases.CreateTicketMessage = createmessage.NewUseCase(r.Ticket, d.Services.Broadcast)
 	d.UseCases.ListTicketMessages = listmessages.NewUseCase(r.Ticket)
+
+	if cfg.Chat.Enabled {
+		d.UseCases.CreateChatConversation = createconversation.NewUseCase(r.Chat)
+		d.UseCases.GetChatConversation = getconversation.NewUseCase(r.Chat)
+		d.UseCases.ListChatConversations = listconversations.NewUseCase(r.Chat)
+		d.UseCases.UpdateChatConversation = updateconversation.NewUseCase(r.Chat)
+		d.UseCases.ArchiveChatConversation = archiveconversation.NewUseCase(r.Chat)
+		d.UseCases.ListChatMessages = listchatmessages.NewUseCase(r.Chat)
+		d.UseCases.GetChatMessage = getchatmessage.NewUseCase(r.Chat)
+		d.UseCases.SendChatMessage = sendchatmessage.NewUseCase(
+			r.Chat,
+			agentloophatsu.New(agentloophatsu.Config{
+				MaxIterations: cfg.Chat.MaxIterations,
+				MaxWallClock:  time.Duration(cfg.Chat.MaxMinutesTimeout) * time.Minute,
+			}, logger),
+			d.Infra.LLMRegistry.StrictRoutingClient(),
+			assistantreads.NewService(
+				r.Ticket,
+				r.TicketTracker,
+				r.Project,
+				r.TicketEvent,
+				logger,
+			),
+			sendchatmessage.Options{
+				DefaultModel:     cfg.Chat.DefaultModel,
+				LeaseTimeout:     time.Duration(cfg.Chat.MaxMinutesLease) * time.Minute,
+				MaxMessages:      cfg.Chat.MaxHistoryMessages,
+				MaxHistoryTokens: cfg.Chat.MaxHistoryTokens,
+			},
+		)
+	}
 
 	// ── Agent-loop web providers (ports; tool dispatch lives in core) ──
 	d.Infra.WebFetch = webfetch.New()

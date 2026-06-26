@@ -1,0 +1,213 @@
+package send
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/application/services/agentloop"
+	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
+	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
+	"naokiagents/service/core/domain/chat"
+	"naokiagents/service/core/ports/output"
+)
+
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
+	model, err := sendlib.ResolveModel(cmd.Model, u.defaultModel)
+	if err != nil {
+		return Response{}, err
+	}
+	if err := u.llm.PreflightModel(model); err != nil {
+		return Response{}, mapLLMRoutingErr(err)
+	}
+	if strings.TrimSpace(cmd.Content) == "" {
+		return Response{}, fmt.Errorf("%w: content required", chat.ErrInvalid)
+	}
+	conv, err := u.chats.GetConversation(ctx, cmd.OrganizationID, cmd.ConversationID)
+	if err != nil {
+		return Response{}, err
+	}
+	if err := convlib.RequireOwner(conv, cmd.AccountID); err != nil {
+		return Response{}, err
+	}
+	if err := convlib.RequireWritable(conv); err != nil {
+		return Response{}, err
+	}
+	leaseID := cmd.LeaseID
+	if leaseID == "" {
+		leaseID, err = newLeaseID()
+		if err != nil {
+			return Response{}, err
+		}
+	}
+	acquired, err := u.chats.AcquireSendLease(ctx, cmd.OrganizationID, cmd.ConversationID, cmd.AccountID, leaseID, u.leaseTimeout)
+	if err != nil {
+		return Response{}, err
+	}
+	switch acquired {
+	case chat.LeaseAcquired:
+	case chat.LeaseBusy:
+		return Response{}, chat.ErrBusy
+	case chat.LeaseNotFound:
+		return Response{}, chat.ErrNotFound
+	default:
+		return Response{}, fmt.Errorf("%w: unknown lease result %q", chat.ErrInvalid, acquired)
+	}
+
+	prepared, err := u.prepareRun(ctx, cmd, model)
+	if err != nil {
+		u.releaseLease(cmd.ConversationID, leaseID, false)
+		return Response{}, err
+	}
+
+	return Response{Events: u.streamAgentRun(ctx, cmd, leaseID, prepared)}, nil
+}
+
+type preparedRun struct {
+	model   string
+	history agentloop.Conversation
+}
+
+func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string) (preparedRun, error) {
+	userContent, err := json.Marshal(chat.UserContent{Text: strings.TrimSpace(cmd.Content)})
+	if err != nil {
+		return preparedRun{}, err
+	}
+	accountID := cmd.AccountID
+	if _, err := u.chats.AppendMessage(ctx, chat.Message{
+		ConversationID: cmd.ConversationID,
+		Role:           chat.RoleUser,
+		AccountID:      &accountID,
+		Content:        userContent,
+	}); err != nil {
+		return preparedRun{}, err
+	}
+
+	rows, err := u.chats.ListMessages(ctx, cmd.ConversationID, 0, u.maxMessages)
+	if err != nil {
+		return preparedRun{}, err
+	}
+	history, err := sendlib.MessagesToLLM(rows)
+	if err != nil {
+		return preparedRun{}, err
+	}
+	history = sendlib.TruncateByTokens(history, u.maxHistoryTokens)
+	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: sendlib.SystemPromptV1}}, history...)
+
+	return preparedRun{
+		model:   model,
+		history: agentloop.Conversation(history),
+	}, nil
+}
+
+func (u *UseCase) releaseLease(conversationID, leaseID string, interrupted bool) {
+	_ = u.chats.ReleaseSendLease(context.Background(), conversationID, leaseID, interrupted)
+}
+
+func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID string, prepared preparedRun) sendlib.Stream {
+	return func(yield func(sendlib.StreamEvent) bool) {
+		cleanStop := false
+		terminal := false
+		active := true
+		runCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer func() {
+			if !terminal && active {
+				_ = yield(sendlib.UnexpectedEndStreamEvent())
+			}
+			u.releaseLease(cmd.ConversationID, leaseID, !cleanStop)
+		}()
+
+		emit := func(ev sendlib.StreamEvent) bool {
+			if !active {
+				return false
+			}
+			if !yield(ev) {
+				active = false
+				cancel()
+				return false
+			}
+			if ev.Kind == sendlib.EventDone || ev.Kind == sendlib.EventError {
+				terminal = true
+			}
+			return true
+		}
+
+		events := &agentloop.RunEvents{
+			OnConversationAppend: func(c context.Context, msg output.LLMMessage) error {
+				_, err := u.chats.AppendMessage(c, sendlib.LLMToMessage(cmd.ConversationID, msg))
+				return err
+			},
+			OnContentDelta: func(_ context.Context, delta string) {
+				if strings.TrimSpace(delta) == "" || !active {
+					return
+				}
+				_ = emit(sendlib.StreamEvent{Kind: sendlib.EventTextDelta, Delta: delta})
+			},
+			OnToolCall: func(_ context.Context, ev agentloop.ToolCallEvent) {
+				if !active {
+					return
+				}
+				_ = emit(sendlib.StreamEvent{
+					Kind: sendlib.EventToolCallStarted,
+					ToolCallStarted: sendlib.ToolCallStartedPayload{
+						CallID: ev.Call.ID,
+						Name:   ev.Call.Name,
+						Args:   json.RawMessage(ev.Call.Arguments),
+					},
+				})
+			},
+			OnToolResult: func(_ context.Context, ev agentloop.ToolResultEvent) {
+				if !active {
+					return
+				}
+				status := "ok"
+				if ev.Err != nil {
+					status = "error"
+				}
+				_ = emit(sendlib.StreamEvent{
+					Kind: sendlib.EventToolCallFinished,
+					ToolCallFinished: sendlib.ToolCallFinishedPayload{
+						CallID:  ev.Call.ID,
+						Status:  status,
+						Preview: ev.Output.Content,
+					},
+				})
+			},
+		}
+		result, err := u.loop.Run(runCtx, agentloop.RunInput{
+			Conversation: prepared.history,
+			Tools:        u.assistantReads.Tools(cmd.OrganizationID),
+			LLMClient:    u.llm,
+			Options:      agentloop.RunOptions{Model: prepared.model},
+			Events:       events,
+		})
+		if err != nil {
+			_ = emit(sendlib.ErrorStreamEvent(mapLLMRoutingErr(err)))
+			return
+		}
+		if !active {
+			return
+		}
+		cleanStop = result.StopReason == agentloop.StopDone
+		_ = emit(sendlib.StreamEvent{
+			Kind: sendlib.EventDone,
+			Done: sendlib.DonePayload{
+				StopReason: string(result.StopReason),
+				Tokens:     result.TokensUsed,
+				CostUSD:    result.CostUSD,
+			},
+		})
+	}
+}
+
+func newLeaseID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate chat lease id: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
+}

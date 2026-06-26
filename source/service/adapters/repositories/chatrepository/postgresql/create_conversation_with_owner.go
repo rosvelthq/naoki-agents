@@ -1,0 +1,48 @@
+package postgresql
+
+import (
+	"context"
+	"fmt"
+
+	"naokiagents/service/core/domain/chat"
+)
+
+func (r *Repository) CreateConversationWithOwner(
+	ctx context.Context,
+	conv chat.Conversation,
+	ownerAccountID string,
+) (chat.Conversation, error) {
+	tx, err := r.pg.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return chat.Conversation{}, fmt.Errorf("begin chat conversation create: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	created, err := scanConversation(tx.QueryRowContext(ctx, `
+		INSERT INTO cht_conversations (organization_id, title, created_by)
+		VALUES ($1, $2, $3)
+		RETURNING id, organization_id, title, created_by, created_at, updated_at,
+		          archived_at, current_send_id, current_send_account_id, current_send_started_at
+	`, conv.OrganizationID, nullableString(conv.Title), ownerAccountID))
+	if err != nil {
+		return chat.Conversation{}, fmt.Errorf("insert chat conversation: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO cht_conversation_members (conversation_id, account_id, role)
+		VALUES ($1, $2, 'owner')
+	`, created.ID, ownerAccountID); err != nil {
+		return chat.Conversation{}, fmt.Errorf("insert chat conversation owner: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return chat.Conversation{}, fmt.Errorf("commit chat conversation create: %w", err)
+	}
+	committed = true
+	return created, nil
+}

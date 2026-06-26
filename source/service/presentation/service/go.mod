@@ -27,6 +27,7 @@ require (
 	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
@@ -97,6 +98,7 @@ require (
 	google.golang.org/grpc v1.68.1 // indirect
 	google.golang.org/protobuf v1.35.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
+	naokiagents/service/adapters/llmclient/openaicompat v0.0.0 // indirect
 	naokiagents/service/adapters/llmclient/retry v0.0.0 // indirect
 	naokiagents/service/adapters/repositories/orgagentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql v0.0.0
@@ -123,6 +125,7 @@ replace (
 	naokiagents/service/adapters/llmclient/gemini => ../../adapters/llmclient/gemini
 	naokiagents/service/adapters/llmclient/mock => ../../adapters/llmclient/mock
 	naokiagents/service/adapters/llmclient/openai => ../../adapters/llmclient/openai
+	naokiagents/service/adapters/llmclient/openaicompat => ../../adapters/llmclient/openaicompat
 	naokiagents/service/adapters/llmclient/retry => ../../adapters/llmclient/retry
 	naokiagents/service/adapters/logging/postgres => ../../adapters/logging/postgres
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
@@ -131,6 +134,7 @@ replace (
 	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
+	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql

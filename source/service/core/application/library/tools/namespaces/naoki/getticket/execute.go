@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/ticketcontext"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -28,13 +28,17 @@ func Run(ctx context.Context, host naokihost.Host, raw json.RawMessage) (core.Re
 	if a.TicketID == "" {
 		return core.Feedback("%s: missing required `ticket_id` argument", Name)
 	}
-	snap, err := ticketcontext.LoadTicket(ctx, host.Repos(), host.Scope(), a.TicketID)
+	scope, err := ticketcontext.ScopeFromHost(host)
+	if err != nil {
+		return core.Result{}, err
+	}
+	snap, err := ticketcontext.LoadTicket(ctx, host.Repos(), scope, a.TicketID)
 	if err != nil {
 		if errors.Is(err, ticketcontext.ErrInaccessible) {
 			return core.Result{Content: ticketcontext.InaccessibleMessage}, nil
 		}
 		return core.Result{}, err
 	}
-	content := naokihost.TruncateOutput(ticketcontext.FormatForLLM(snap, host.Scope()))
+	content := naokihost.TruncateOutput(ticketcontext.FormatForLLM(snap, scope))
 	return core.Result{Content: content}, nil
 }

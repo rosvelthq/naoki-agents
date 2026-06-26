@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
-	deplib "naokiagents/service/core/application/services/dependencyanalyzer/library"
 	"naokiagents/service/core/application/library/ticketcontext"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
+	deplib "naokiagents/service/core/application/services/dependencyanalyzer/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -47,9 +47,16 @@ func Run(ctx context.Context, host naokihost.EvalHost, raw json.RawMessage) (cor
 		return core.Feedback("%s: reason is required", Name)
 	}
 
-	scope := host.Scope()
-	if a.FromTicketID != scope.PrimaryTicketID && a.ToTicketID != scope.PrimaryTicketID {
-		return core.Feedback("%s: at least one ticket must be the job primary ticket %s", Name, scope.PrimaryTicketID)
+	scope, err := ticketcontext.ScopeFromHost(host)
+	if err != nil {
+		return core.Result{}, err
+	}
+	primaryTicketID, ok := host.PrimaryTicketID()
+	if !ok {
+		return core.Feedback("%s: primary ticket required", Name)
+	}
+	if a.FromTicketID != primaryTicketID && a.ToTicketID != primaryTicketID {
+		return core.Feedback("%s: at least one ticket must be the job primary ticket %s", Name, primaryTicketID)
 	}
 
 	repos := host.Repos()

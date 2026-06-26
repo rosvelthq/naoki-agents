@@ -55,12 +55,19 @@ func ListTickets(ctx context.Context, r Repos, scope JobScope, in ListTicketsInp
 	}
 	listScope := in.Scope
 	if listScope == "" {
-		listScope = ListScopeProject
+		if scope.ProjectID == "" {
+			listScope = ListScopeOrganization
+		} else {
+			listScope = ListScopeProject
+		}
 	}
 
 	var projectIDs []string
 	switch listScope {
 	case ListScopeProject:
+		if scope.ProjectID == "" {
+			return nil, fmt.Errorf("list tickets project scope: project_id required")
+		}
 		projectIDs = []string{scope.ProjectID}
 	case ListScopeOrganization:
 		if r.Projects == nil {
@@ -72,6 +79,9 @@ func ListTickets(ctx context.Context, r Repos, scope JobScope, in ListTicketsInp
 		}
 		projectIDs = projectIDsFromSummaries(summaries)
 	default:
+		if scope.ProjectID == "" {
+			return nil, fmt.Errorf("list tickets project scope: project_id required")
+		}
 		projectIDs = []string{scope.ProjectID}
 	}
 

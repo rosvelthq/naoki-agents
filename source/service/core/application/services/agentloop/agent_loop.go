@@ -22,10 +22,12 @@ type RunInput struct {
 }
 
 type RunEvents struct {
-	OnTurn       func(ctx context.Context, ev TurnEvent)
-	OnToolCall   func(ctx context.Context, ev ToolCallEvent)
-	OnToolResult func(ctx context.Context, ev ToolResultEvent)
-	OnFinished   func(ctx context.Context, result RunResult)
+	OnConversationAppend func(ctx context.Context, msg output.LLMMessage) error
+	OnContentDelta       func(ctx context.Context, delta string)
+	OnTurn               func(ctx context.Context, ev TurnEvent)
+	OnToolCall           func(ctx context.Context, ev ToolCallEvent)
+	OnToolResult         func(ctx context.Context, ev ToolResultEvent)
+	OnFinished           func(ctx context.Context, result RunResult)
 }
 
 // TurnEvent is one LLM SendMessage attempt (success or failure).
@@ -50,6 +52,7 @@ type ToolResultEvent struct {
 }
 
 type RunOptions struct {
+	Model               string
 	MaxIterations       int
 	MaxTokens           int
 	MaxWallClock        time.Duration
@@ -91,6 +94,7 @@ const (
 	StopStalled          StopReason = "STALLED"
 	StopToolError        StopReason = "TOOL_ERROR"
 	StopProviderError    StopReason = "PROVIDER_ERROR"
+	StopPersistenceError StopReason = "PERSISTENCE_ERROR"
 	StopCancelled        StopReason = "CANCELLED"
 )
 

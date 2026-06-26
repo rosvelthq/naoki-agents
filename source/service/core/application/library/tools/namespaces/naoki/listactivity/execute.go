@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/ticketcontext"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -29,20 +29,24 @@ func Run(ctx context.Context, host naokihost.Host, raw json.RawMessage) (core.Re
 	if a.TicketID == "" {
 		return core.Feedback("%s: missing required `ticket_id` argument", Name)
 	}
-	rows, err := ticketcontext.ListActivity(ctx, host.Repos(), host.Scope(), a.TicketID, a.Limit)
+	scope, err := ticketcontext.ScopeFromHost(host)
+	if err != nil {
+		return core.Result{}, err
+	}
+	rows, err := ticketcontext.ListActivity(ctx, host.Repos(), scope, a.TicketID, a.Limit)
 	if err != nil {
 		if errors.Is(err, ticketcontext.ErrInaccessible) {
 			return core.Result{Content: ticketcontext.InaccessibleMessage}, nil
 		}
 		return core.Result{}, err
 	}
-	_, projectID, err := ticketcontext.ResolveTicket(ctx, host.Repos(), host.Scope(), a.TicketID)
+	_, projectID, err := ticketcontext.ResolveTicket(ctx, host.Repos(), scope, a.TicketID)
 	if err != nil {
 		if errors.Is(err, ticketcontext.ErrInaccessible) {
 			return core.Result{Content: ticketcontext.InaccessibleMessage}, nil
 		}
 		return core.Result{}, err
 	}
-	content := naokihost.TruncateOutput(ticketcontext.FormatActivity(rows, host.Scope(), projectID))
+	content := naokihost.TruncateOutput(ticketcontext.FormatActivity(rows, scope, projectID))
 	return core.Result{Content: content}, nil
 }

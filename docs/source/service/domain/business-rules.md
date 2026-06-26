@@ -163,6 +163,20 @@ Virtual tools in **TICKETS_EVALUATION** (read + `naoki_create_relation`) and **T
 
 Tool parameters must not accept `organization_id`, `org_id`, or free `project_id` overrides. `JobScope` is built in bootstrap/worker wiring, never from LLM args.
 
+## Assistant Chat
+
+Assistant Chat is an organization-scoped, single-user conversation surface in Phase 1. Conversation rows are scoped by `organization_id`, and access is limited to the creator (`created_by = account_id`). Same-org non-creators receive the same not-found behavior as cross-org callers. `cht_conversation_members` is populated on create (owner row) but Phase 1 ACL checks only `created_by`; the members table is reserved for future sharing.
+
+Archived conversations reject new sends with the same not-found response as a missing conversation.
+
+The chat host can call only the read-only `naoki_*` tools: get/list tickets, get/list threads, list relations, and list activity. Write tools such as `naoki_create_relation` are deliberately excluded. Adding write tools requires an RBAC permission, explicit allowlist change, and threat-model review.
+
+Only one send can run per conversation at a time. The repository acquires a short send lease before streaming starts, releases it in a defer, and treats an expired lease as claimable. A competing send returns conflict before SSE starts.
+
+The assistant system prompt is versioned in code (`SystemPromptV1`) and prepended in memory for every send; it is not persisted as a chat message. Persisted rows contain only productive user, assistant, and tool-result messages.
+
+Assistant and tool-result messages are persisted through the fallible `OnConversationAppend` callback when each turn completes. `text_delta` SSE frames stream incremental provider text during the turn; tool-call and `done` frames follow after the assistant turn is persisted. If persistence fails, the loop stops with `PERSISTENCE_ERROR`. If the client disconnects after streaming starts, lease release marks the last assistant message as `interrupted=true` so replay can show the partial run.
+
 ## Hard invariants checked at construction
 
 These blow up with an error if violated when building a domain value. They exist because the domain refuses to hold a nonsensical state:

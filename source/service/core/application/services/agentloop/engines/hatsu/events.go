@@ -41,3 +41,14 @@ func (s *loopState) emitToolResult(ctx context.Context, call output.LLMToolCall,
 		Err:       err,
 	})
 }
+
+func (s *loopState) emitAppend(ctx context.Context, msg output.LLMMessage) error {
+	if s.events == nil || s.events.OnConversationAppend == nil {
+		return nil
+	}
+	if err := s.events.OnConversationAppend(ctx, msg); err != nil {
+		s.messages = s.messages[:len(s.messages)-1]
+		return err
+	}
+	return nil
+}

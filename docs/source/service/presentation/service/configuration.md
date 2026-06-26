@@ -79,6 +79,22 @@ All of `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_RED
 
 `DOCKER_HOST` is read by the Docker SDK when using `NAOKI_ENVIRONMENTS_PROVIDER=docker` (optional; Docker Desktop usually needs no override).
 
+## Assistant Chat
+
+Routes under `/v1/chat` are registered only when `NAOKI__CHAT__ENABLED=true`. The send endpoint uses POST with SSE over `fetch`, so clients can include a JSON body and read the response stream.
+
+All `NAOKI__CHAT__*` values are plain scalars — positive integers, `true`/`false`, or a model id string. No unit suffixes (`64K`, `2h`, `10m`, etc.).
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `NAOKI__CHAT__ENABLED` | `false` | Feature flag. When false, chat routes are not registered and return 404. |
+| `NAOKI__CHAT__DEFAULT_MODEL` | empty | Default model when the request omits `model`. Requires a provider-prefixed id like `openai/gpt-4o` or `deepseek/deepseek-v4-flash`. |
+| `NAOKI__CHAT__MAX_HISTORY_TOKENS` | `64000` | Token budget cap when building the prompt per message (oldest messages dropped). |
+| `NAOKI__CHAT__MAX_HISTORY_MESSAGES` | `200` | Maximum messages loaded from DB into the agent loop per message. |
+| `NAOKI__CHAT__MAX_MINUTES_LEASE` | `10` | Send lease expiry in minutes — outer lock on the conversation while streaming. |
+| `NAOKI__CHAT__MAX_ITERATIONS` | `200` | Hard cap on agent-loop iterations (tool↔model rounds) per message. |
+| `NAOKI__CHAT__MAX_MINUTES_TIMEOUT` | `10` | Hard cap on real minutes per message for the agent loop. Should be ≤ lease minutes. |
+
 ## Project secrets
 
 | Variable | Default | Notes |

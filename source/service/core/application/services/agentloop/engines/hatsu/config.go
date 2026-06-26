@@ -66,6 +66,9 @@ func (c Config) withDefaults() Config {
 
 func (c Config) merge(o agentloop.RunOptions) Config {
 	out := c
+	if o.Model != "" {
+		out.Model = o.Model
+	}
 	if o.MaxIterations != 0 {
 		out.MaxIterations = o.MaxIterations
 	}

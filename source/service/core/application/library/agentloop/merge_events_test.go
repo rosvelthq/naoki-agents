@@ -2,9 +2,11 @@ package agentloop
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/ports/output"
 )
 
 func TestMergeRunEvents_nilWhenEmpty(t *testing.T) {
@@ -19,6 +21,10 @@ func TestMergeRunEvents_nilWhenEmpty(t *testing.T) {
 func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 	var order []string
 	first := agentloopsvc.RunEvents{
+		OnConversationAppend: func(context.Context, output.LLMMessage) error {
+			order = append(order, "first-append")
+			return nil
+		},
 		OnTurn: func(context.Context, agentloopsvc.TurnEvent) {
 			order = append(order, "first-turn")
 		},
@@ -33,6 +39,10 @@ func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 		},
 	}
 	second := agentloopsvc.RunEvents{
+		OnConversationAppend: func(context.Context, output.LLMMessage) error {
+			order = append(order, "second-append")
+			return nil
+		},
 		OnTurn: func(context.Context, agentloopsvc.TurnEvent) {
 			order = append(order, "second-turn")
 		},
@@ -53,12 +63,16 @@ func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 	}
 
 	ctx := context.Background()
+	if err := merged.OnConversationAppend(ctx, output.LLMMessage{}); err != nil {
+		t.Fatalf("OnConversationAppend: %v", err)
+	}
 	merged.OnTurn(ctx, agentloopsvc.TurnEvent{Iteration: 1})
 	merged.OnToolCall(ctx, agentloopsvc.ToolCallEvent{Iteration: 1})
 	merged.OnToolResult(ctx, agentloopsvc.ToolResultEvent{Iteration: 1})
 	merged.OnFinished(ctx, agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone})
 
 	want := []string{
+		"first-append", "second-append",
 		"first-turn", "second-turn",
 		"first-call", "second-call",
 		"first-result", "second-result",
@@ -71,6 +85,61 @@ func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("order[%d]=%q, want %q (full: %v)", i, order[i], want[i], order)
 		}
+	}
+}
+
+func TestMergeRunEvents_ChainsConversationAppend(t *testing.T) {
+	var order []string
+	merged := MergeRunEvents(
+		agentloopsvc.RunEvents{
+			OnConversationAppend: func(context.Context, output.LLMMessage) error {
+				order = append(order, "first")
+				return nil
+			},
+		},
+		agentloopsvc.RunEvents{
+			OnConversationAppend: func(context.Context, output.LLMMessage) error {
+				order = append(order, "second")
+				return nil
+			},
+		},
+	)
+	if merged == nil || merged.OnConversationAppend == nil {
+		t.Fatal("expected merged append callback")
+	}
+	if err := merged.OnConversationAppend(context.Background(), output.LLMMessage{}); err != nil {
+		t.Fatalf("OnConversationAppend: %v", err)
+	}
+	if len(order) != 2 || order[0] != "first" || order[1] != "second" {
+		t.Fatalf("order = %v", order)
+	}
+}
+
+func TestMergeRunEvents_ConversationAppendStopsOnError(t *testing.T) {
+	wantErr := errors.New("first failed")
+	var order []string
+	merged := MergeRunEvents(
+		agentloopsvc.RunEvents{
+			OnConversationAppend: func(context.Context, output.LLMMessage) error {
+				order = append(order, "first")
+				return wantErr
+			},
+		},
+		agentloopsvc.RunEvents{
+			OnConversationAppend: func(context.Context, output.LLMMessage) error {
+				order = append(order, "second")
+				return nil
+			},
+		},
+	)
+	if merged == nil || merged.OnConversationAppend == nil {
+		t.Fatal("expected merged append callback")
+	}
+	if err := merged.OnConversationAppend(context.Background(), output.LLMMessage{}); !errors.Is(err, wantErr) {
+		t.Fatalf("err = %v, want %v", err, wantErr)
+	}
+	if len(order) != 1 || order[0] != "first" {
+		t.Fatalf("order = %v", order)
 	}
 }
 

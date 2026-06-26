@@ -90,6 +90,9 @@ export function AppHomePage() {
             <Link to="/app/agents" className="font-medium text-primary hover:underline">
               Agents
             </Link>
+            <Link to="/app/chat" className="font-medium text-primary hover:underline">
+              Chat
+            </Link>
             <Link to="/app/skills" className="font-medium text-primary hover:underline">
               Skills
             </Link>

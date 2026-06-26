@@ -8,9 +8,9 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **71** | `flows/{module}/` |
-| Jobs and background workers | **8** | `flows/jobs/` |
-| **Total** | **79** | |
+| HTTP routes | **78** | `flows/{module}/` |
+| Jobs and background workers | **9** | `flows/jobs/` |
+| **Total** | **87** | |
 
 Extra reference (not in the 79): [request-context.md](auth/request-context.md) (how auth and org headers work on protected routes).
 
@@ -46,13 +46,14 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **projects** | Project lifecycle, members, directives, env vars and secrets, declared runtime requirements. |
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
 | **tickets** | Trackers, tickets, status transitions, labels, relations, discussion threads. |
+| **assistant chat** | Read-only assistant chat with persisted conversation history and SSE send flow. |
 | **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, push queue, container reaper. |
 
 **Code anchors:** routes are registered in `source/service/adapters/httpapi/platform/routes.go`; OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
 
 ---
 
-## HTTP routes — 70
+## HTTP routes — 78
 
 ### runtime — health (1)
 
@@ -185,6 +186,19 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), label
 | 69 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
 | 70 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
 
+### assistant chat — conversations and send (8)
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 71 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 72 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 73 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 74 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 75 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 76 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 77 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
+| 78 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+
 ---
 
 ## Background entry points — 9
@@ -207,7 +221,7 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 
 ## Maintainer checks
 
-Confirm the tree still matches the router (expect **71** HTTP flow files and **9** under `jobs/`):
+Confirm the tree still matches the router (expect **78** HTTP flow files and **9** under `jobs/`):
 
 ```bash
 find docs/source/service/flows -name '*.md' \

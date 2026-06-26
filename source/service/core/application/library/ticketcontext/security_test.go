@@ -2,6 +2,7 @@ package ticketcontext
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"naokiagents/service/core/domain/project"
@@ -103,6 +104,58 @@ func TestListTickets_OrgScope(t *testing.T) {
 	}
 	if len(rows) != 2 {
 		t.Fatalf("expected 2 org tickets, got %d", len(rows))
+	}
+}
+
+func TestListTickets_NoProject_DefaultsToOrg(t *testing.T) {
+	repos := Repos{
+		Tickets: &listTicketsRepo{
+			byProject: map[string][]ticket.Ticket{
+				"p-a": {{ID: "t-a1", Name: "a", Status: ticket.StatusToDo, TicketTrackerID: "tt-a"}},
+				"p-b": {{ID: "t-b1", Name: "b", Status: ticket.StatusToDo, TicketTrackerID: "tt-b"}},
+			},
+		},
+		Projects: &listProjectsRepo{summaries: []project.Summary{{ID: "p-a"}, {ID: "p-b"}}},
+		Log:      output.Discard,
+	}
+	scope := JobScope{OrganizationID: "org-a"}
+
+	rows, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Limit: 20})
+	if err != nil {
+		t.Fatalf("ListTickets: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected org-wide tickets without default project, got %+v", rows)
+	}
+}
+
+func TestListTickets_ExplicitProjectScope_RequiresProjectID(t *testing.T) {
+	repos := Repos{
+		Tickets: &listTicketsRepo{
+			byProject: map[string][]ticket.Ticket{
+				"p-a": {{ID: "t-a1", Name: "a", Status: ticket.StatusToDo, TicketTrackerID: "tt-a"}},
+			},
+		},
+		Log: output.Discard,
+	}
+	scope := JobScope{OrganizationID: "org-a"}
+
+	_, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Scope: ListScopeProject})
+	if err == nil || !strings.Contains(err.Error(), "project_id required") {
+		t.Fatalf("expected project_id required error, got %v", err)
+	}
+}
+
+func TestTicketContextFormat_NoProjectDefault_OmitsJobDefaultNote(t *testing.T) {
+	out := FormatListTickets([]ListTicketRow{{
+		ID:        "t-a1",
+		Name:      "a",
+		Status:    ticket.StatusToDo,
+		ProjectID: "p-a",
+	}}, JobScope{OrganizationID: "org-a"})
+
+	if strings.Contains(out, "job default") {
+		t.Fatalf("expected no job default note without project default, got:\n%s", out)
 	}
 }
 

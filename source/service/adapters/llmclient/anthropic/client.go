@@ -128,7 +128,12 @@ func (c *Client) SendMessage(
 	if err != nil {
 		return output.LLMSendResponse{}, mapToSentinel(err)
 	}
-	return fromSendResponse(resp, model)
+	result, err := fromSendResponse(resp, model)
+	if err != nil {
+		return output.LLMSendResponse{}, err
+	}
+	emitDegradedStream(opts.OnContentDelta, result.Content)
+	return result, nil
 }
 
 func (c *Client) ModelLimits(model string) output.ModelLimits {

@@ -17,8 +17,14 @@ type toolHost struct {
 	repos ticketcontext.Repos
 }
 
-func (h *toolHost) Scope() ticketcontext.JobScope { return h.scope }
-func (h *toolHost) Repos() ticketcontext.Repos    { return h.repos }
+func (h *toolHost) OrganizationID() string { return h.scope.OrganizationID }
+func (h *toolHost) ProjectID() (string, bool) {
+	return h.scope.ProjectID, h.scope.ProjectID != ""
+}
+func (h *toolHost) PrimaryTicketID() (string, bool) {
+	return h.scope.PrimaryTicketID, h.scope.PrimaryTicketID != ""
+}
+func (h *toolHost) Repos() ticketcontext.Repos { return h.repos }
 
 type crossOrgTickets struct {
 	byID map[string]*ticket.Ticket

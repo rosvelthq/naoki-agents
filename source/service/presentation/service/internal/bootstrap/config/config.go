@@ -5,6 +5,7 @@ type Config struct {
 	GitHub       GitHubConfig
 	Environments EnvironmentsConfig
 	Jobs         JobsConfig
+	Chat         ChatConfig
 	Web          WebConfig
 	Logging      LoggingConfig
 	SMTP         SMTPConfig
@@ -21,6 +22,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	chat, err := loadChat()
+	if err != nil {
+		return Config{}, err
+	}
 	smtp, err := loadSMTP()
 	if err != nil {
 		return Config{}, err
@@ -30,6 +35,7 @@ func Load() (Config, error) {
 		GitHub:       gh,
 		Environments: loadEnvironments(),
 		Jobs:         jobs,
+		Chat:         chat,
 		Web:          loadWeb(),
 		Logging:      loadLogging(),
 		SMTP:         smtp,

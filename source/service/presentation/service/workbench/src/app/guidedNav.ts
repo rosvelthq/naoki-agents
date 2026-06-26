@@ -5,6 +5,7 @@ export const guidedAppNav = [
   { to: "/app/organizations", label: "Organizations" },
   { to: "/app/projects", label: "Projects" },
   { to: "/app/agents", label: "Agents" },
+  { to: "/app/chat", label: "Chat" },
   { to: "/app/skills", label: "Skills" },
   { to: "/app/directives", label: "Directives" },
   { to: "/app/templates", label: "Templates" },

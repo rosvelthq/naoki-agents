@@ -7,9 +7,11 @@ import (
 
 const MaxOutputBytes = 32 * 1024
 
-// Host exposes immutable job scope and repositories for naoki read tools.
+// Host exposes immutable tenant scope and repositories for naoki tools.
 type Host interface {
-	Scope() ticketcontext.JobScope
+	OrganizationID() string
+	ProjectID() (string, bool)
+	PrimaryTicketID() (string, bool)
 	Repos() ticketcontext.Repos
 }
 

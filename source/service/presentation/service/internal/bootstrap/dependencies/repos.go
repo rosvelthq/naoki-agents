@@ -27,4 +27,5 @@ type Repos struct {
 	ProjectEnv         output.ProjectEnvRepository
 	Template           output.TemplateRepository
 	ProjectSecretVault output.ProjectSecretVault
+	Chat               output.ChatRepository
 }

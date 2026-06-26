@@ -22,7 +22,10 @@ var readOnlyTools = map[string]bool{
 
 type toolExecResult struct {
 	callID  string
+	call    output.LLMToolCall
 	content string
+	output  agentloop.ToolOutput
+	err     error
 	abort   bool
 	stop    agentloop.StopReason
 }
@@ -50,8 +53,10 @@ func (s *loopState) executeSerial(ctx context.Context, calls []output.LLMToolCal
 	for i, tc := range calls {
 		s.emitToolCall(ctx, tc)
 		bundle := s.executeOneWithFailures(ctx, tc, s.failures)
-		s.emitToolResult(ctx, tc, bundle.output, bundle.err)
 		out[i] = bundle.result
+		out[i].call = tc
+		out[i].output = bundle.output
+		out[i].err = bundle.err
 	}
 	return out
 }
@@ -88,8 +93,10 @@ func (s *loopState) executeConcurrent(ctx context.Context, calls []output.LLMToo
 	out := make([]toolExecResult, len(calls))
 	for i, tc := range calls {
 		s.emitToolCall(ctx, tc)
-		s.emitToolResult(ctx, tc, bundles[i].output, bundles[i].err)
 		out[i] = bundles[i].result
+		out[i].call = tc
+		out[i].output = bundles[i].output
+		out[i].err = bundles[i].err
 	}
 	return out
 }

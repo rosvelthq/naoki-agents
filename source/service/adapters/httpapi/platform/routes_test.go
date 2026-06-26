@@ -15,18 +15,18 @@ import (
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	"naokiagents/service/core/application/interfaces"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/usecases/testutil"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
-	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
-	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
-	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
-	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	"naokiagents/service/core/application/interfaces"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
@@ -266,7 +266,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil,
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
@@ -473,6 +473,101 @@ func (noopJobDispatch) Enqueue(_ context.Context, _ ...interfaces.JobEnqueueRequ
 	return []job.Job{{ID: "noop-job"}}, nil
 }
 
+// newTestMuxWithChat wires a real ChatHandler (with nil use cases) so that
+// routing tests can verify auth/org middleware behaviour on chat routes.
+// Nil use cases are safe here because the middleware rejects unauthenticated or
+// tenant-missing requests before the handler methods are ever invoked.
+func newTestMuxWithChat() http.Handler {
+	authProvider := &fakeAuthProvider{
+		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
+	}
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil)
+	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
+	rolesH := platform.NewRolesHandler(nil, nil)
+	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(next http.HandlerFunc) http.HandlerFunc { return next }
+	}
+	chatH := platform.NewChatHandler(nil, nil, nil, nil, nil, nil, nil, nil)
+
+	mux := http.NewServeMux()
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH,
+		middleware.Auth(authProvider),
+		middleware.Organization(fakeOrgRepo{}),
+		noopPerm, noopPerm,
+	)
+	return mux
+}
+
+func TestRegisterRoutes_chat(t *testing.T) {
+	t.Parallel()
+
+	t.Run("chat routes 404 when handler is nil", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMux(t) // chatH == nil
+
+		endpoints := []string{
+			"/v1/chat/conversations",
+			"/v1/chat/conversations/some-id",
+			"/v1/chat/conversations/some-id/messages",
+			"/v1/chat/conversations/some-id/messages/msg-id",
+		}
+		for _, path := range endpoints {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("Authorization", "Bearer good-token")
+			req.Header.Set("X-Organization-Id", testOrgID)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("GET %s with nil chatH: status = %d, want 404", path, rec.Code)
+			}
+		}
+	})
+
+	t.Run("chat routes 401 without auth token", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithChat()
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/chat/conversations", nil)
+		req.Header.Set("X-Organization-Id", testOrgID)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("GET /v1/chat/conversations without auth: status = %d, want 401", rec.Code)
+		}
+	})
+
+	t.Run("chat routes 400 without X-Organization-Id", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithChat()
+
+		req := httptest.NewRequest(http.MethodGet, "/v1/chat/conversations", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("GET /v1/chat/conversations without org header: status = %d, want 400", rec.Code)
+		}
+	})
+
+	t.Run("send route 400 without X-Organization-Id", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithChat()
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/conversations/conv-1/messages",
+			strings.NewReader(`{"content":"hi"}`))
+		req.Header.Set("Authorization", "Bearer good-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("POST send without org header: status = %d, want 400", rec.Code)
+		}
+	})
+}
+
 func newTestMuxWithRepositories() http.Handler {
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
@@ -489,7 +584,7 @@ func newTestMuxWithRepositories() http.Handler {
 	repositoriesH := platform.NewRepositoriesHandler(nil, &testutil.MockTemplateRepository{})
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil,
+	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil,
 		middleware.Auth(authProvider),
 		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,

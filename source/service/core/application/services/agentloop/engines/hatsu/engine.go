@@ -48,11 +48,11 @@ func (e *Engine) Run(ctx context.Context, in agentloop.RunInput) (agentloop.RunR
 		logger:      e.logger,
 		events:      in.Events,
 	}
-	result := state.runLoop(ctx)
+	result, err := state.runLoop(ctx)
 	if in.Events != nil && in.Events.OnFinished != nil {
 		in.Events.OnFinished(ctx, result)
 	}
-	return result, nil
+	return result, err
 }
 
 func indexTools(tools []agentloop.Tool) map[string]agentloop.Tool {
@@ -125,27 +125,32 @@ func finalWrapUpInstruction() string {
 		"mandatory; if you keep working you will be cut off and lose unfinished changes."
 }
 
-func (s *loopState) nudgeIfNeeded() {
-	s.tokenNudgeIfNeeded()
-	s.deadlineNudgeIfNeeded()
+func (s *loopState) nudgeIfNeeded(ctx context.Context) error {
+	if err := s.tokenNudgeIfNeeded(ctx); err != nil {
+		return err
+	}
+	return s.deadlineNudgeIfNeeded(ctx)
 }
 
-func (s *loopState) tokenNudgeIfNeeded() {
+func (s *loopState) tokenNudgeIfNeeded(ctx context.Context) error {
 	if s.nudgeFired || s.tokenBudget <= 0 {
-		return
+		return nil
 	}
 	if s.totalTokens >= int(float64(s.tokenBudget)*tokenBudgetFraction) {
 		s.nudgeFired = true
-		s.messages = append(s.messages, output.LLMMessage{
+		msg := output.LLMMessage{
 			Role:    output.LLMRoleUser,
 			Content: wrapUpInstruction("token budget") + " " + budgetHint(s.totalTokens, s.tokenBudget),
-		})
+		}
+		s.messages = append(s.messages, msg)
+		return s.emitAppend(ctx, msg)
 	}
+	return nil
 }
 
-func (s *loopState) deadlineNudgeIfNeeded() {
+func (s *loopState) deadlineNudgeIfNeeded(ctx context.Context) error {
 	if s.cfg.MaxWallClock <= 0 || s.startedAt.IsZero() {
-		return
+		return nil
 	}
 	elapsed := time.Since(s.startedAt)
 	budget := float64(s.cfg.MaxWallClock)
@@ -153,19 +158,23 @@ func (s *loopState) deadlineNudgeIfNeeded() {
 	if !s.deadlineNudge2Fired && elapsed >= time.Duration(budget*finalDeadlineFraction) {
 		s.deadlineNudge2Fired = true
 		s.deadlineNudge1Fired = true // subsumes the gentle stage
-		s.messages = append(s.messages, output.LLMMessage{
+		msg := output.LLMMessage{
 			Role:    output.LLMRoleUser,
 			Content: finalWrapUpInstruction(),
-		})
-		return
+		}
+		s.messages = append(s.messages, msg)
+		return s.emitAppend(ctx, msg)
 	}
 	if !s.deadlineNudge1Fired && elapsed >= time.Duration(budget*softDeadlineFraction) {
 		s.deadlineNudge1Fired = true
-		s.messages = append(s.messages, output.LLMMessage{
+		msg := output.LLMMessage{
 			Role:    output.LLMRoleUser,
 			Content: wrapUpInstruction("time budget"),
-		})
+		}
+		s.messages = append(s.messages, msg)
+		return s.emitAppend(ctx, msg)
 	}
+	return nil
 }
 
 func (s *loopState) finalContent() string {

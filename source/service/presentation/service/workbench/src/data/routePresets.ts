@@ -608,6 +608,68 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     scope: "bearer",
     defaultBody: '{\n  "code": "<code-from-github>",\n  "state": "<state-from-github>"\n}',
   },
+
+  // Assistant Chat (org-scoped; routes registered when NAOKI__CHAT__ENABLED=true).
+  {
+    id: "chat-conversations-create",
+    label: "Chat — create conversation",
+    method: "POST",
+    path: "/v1/chat/conversations",
+    scope: "org",
+    defaultBody: '{\n  "title": "My assistant chat"\n}',
+  },
+  {
+    id: "chat-conversations-list",
+    label: "Chat — list conversations",
+    method: "GET",
+    path: "/v1/chat/conversations",
+    scope: "org",
+  },
+  {
+    id: "chat-conversations-get",
+    label: "Chat — get conversation",
+    method: "GET",
+    path: "/v1/chat/conversations/{conversationId}",
+    scope: "org",
+  },
+  {
+    id: "chat-conversations-update",
+    label: "Chat — update conversation",
+    method: "PATCH",
+    path: "/v1/chat/conversations/{conversationId}",
+    scope: "org",
+    defaultBody: '{\n  "title": "Renamed chat"\n}',
+  },
+  {
+    id: "chat-conversations-archive",
+    label: "Chat — archive conversation",
+    method: "DELETE",
+    path: "/v1/chat/conversations/{conversationId}",
+    scope: "org",
+  },
+  {
+    id: "chat-messages-list",
+    label: "Chat — list messages",
+    method: "GET",
+    path: "/v1/chat/conversations/{conversationId}/messages",
+    scope: "org",
+  },
+  {
+    id: "chat-messages-send",
+    label: "Chat — send message (SSE)",
+    method: "POST",
+    path: "/v1/chat/conversations/{conversationId}/messages",
+    scope: "org",
+    defaultBody:
+      '{\n  "content": "What tickets are in TODO?",\n  "model": "deepseek/deepseek-v4-flash"\n}',
+  },
+  {
+    id: "chat-messages-get",
+    label: "Chat — get message",
+    method: "GET",
+    path: "/v1/chat/conversations/{conversationId}/messages/{messageId}",
+    scope: "org",
+  },
 ];
 
 export function presetById(id: string): RoutePreset | undefined {

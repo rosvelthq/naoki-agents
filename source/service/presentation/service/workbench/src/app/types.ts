@@ -218,3 +218,25 @@ export type RepoLinkRow = {
   created_by_user_id: string;
   created_at: string;
 };
+
+/** Assistant chat conversation (`cht_conversations`). */
+export type ChatConversationRow = {
+  id: string;
+  title: string | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string | null;
+};
+
+export type ChatMessageRole = "user" | "assistant" | "tool_result";
+
+/** Persisted assistant chat message (`cht_messages`). */
+export type ChatMessageRow = {
+  id: string;
+  position: number;
+  role: ChatMessageRole;
+  accountId?: string | null;
+  content: unknown;
+  createdAt: string;
+  interrupted: boolean;
+};

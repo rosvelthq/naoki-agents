@@ -95,5 +95,19 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		)
 	}
 
-	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	var chatHandler *platform.ChatHandler
+	if d.Config.Chat.Enabled {
+		chatHandler = platform.NewChatHandler(
+			uc.CreateChatConversation,
+			uc.GetChatConversation,
+			uc.ListChatConversations,
+			uc.UpdateChatConversation,
+			uc.ArchiveChatConversation,
+			uc.ListChatMessages,
+			uc.GetChatMessage,
+			uc.SendChatMessage,
+		)
+	}
+
+	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, orgMw, requirePerm, requirePrjPerm)
 }

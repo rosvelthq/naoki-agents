@@ -1,0 +1,47 @@
+package config
+
+import (
+	"naokiagents/service/presentation/service/internal/bootstrap/env"
+)
+
+type ChatConfig struct {
+	Enabled            bool
+	DefaultModel       string
+	MaxHistoryTokens   int
+	MaxHistoryMessages int
+	MaxMinutesLease    int
+	MaxIterations      int
+	MaxMinutesTimeout  int
+}
+
+func loadChat() (ChatConfig, error) {
+	maxHistoryTokens, err := env.GetInt("NAOKI__CHAT__MAX_HISTORY_TOKENS").PositiveDefault(64_000)
+	if err != nil {
+		return ChatConfig{}, err
+	}
+	maxHistoryMessages, err := env.GetInt("NAOKI__CHAT__MAX_HISTORY_MESSAGES").PositiveDefault(200)
+	if err != nil {
+		return ChatConfig{}, err
+	}
+	maxMinutesLease, err := env.GetInt("NAOKI__CHAT__MAX_MINUTES_LEASE").PositiveDefault(10)
+	if err != nil {
+		return ChatConfig{}, err
+	}
+	maxIter, err := env.GetInt("NAOKI__CHAT__MAX_ITERATIONS").PositiveDefault(200)
+	if err != nil {
+		return ChatConfig{}, err
+	}
+	maxMinutesTimeout, err := env.GetInt("NAOKI__CHAT__MAX_MINUTES_TIMEOUT").PositiveDefault(10)
+	if err != nil {
+		return ChatConfig{}, err
+	}
+	return ChatConfig{
+		Enabled:            env.GetBool("NAOKI__CHAT__ENABLED").Default(false),
+		DefaultModel:       env.GetString("NAOKI__CHAT__DEFAULT_MODEL").Default(""),
+		MaxHistoryTokens:   maxHistoryTokens,
+		MaxHistoryMessages: maxHistoryMessages,
+		MaxMinutesLease:    maxMinutesLease,
+		MaxIterations:      maxIter,
+		MaxMinutesTimeout:  maxMinutesTimeout,
+	}, nil
+}

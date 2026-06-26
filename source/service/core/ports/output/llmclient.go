@@ -50,8 +50,16 @@ type LLMCompleteOptions struct {
 	ReusablePrefix bool
 }
 
-// LLMSendOptions tunes a single SendMessage call. Same shape as Complete options.
-type LLMSendOptions = LLMCompleteOptions
+// LLMSendOptions tunes a single SendMessage call.
+type LLMSendOptions struct {
+	Model          string
+	Temperature    float64
+	MaxTokens      int
+	ReusablePrefix bool
+	// OnContentDelta, when set, requests provider streaming and invokes the
+	// callback for each incremental text chunk. Nil keeps the non-streaming path.
+	OnContentDelta func(delta string)
+}
 
 // LLMCompleteResult is the successful response to Complete.
 type LLMCompleteResult struct {
@@ -112,10 +120,12 @@ type LLMTokenUsage struct {
 	CacheCreationTokens int
 }
 
-// Sentinel errors for SendMessage implementations.
+// Sentinel errors for SendMessage implementations and strict model routing.
 var (
-	ErrLLMTransient      = errors.New("llm: transient provider error")
-	ErrLLMPermanent      = errors.New("llm: permanent provider error")
-	ErrLLMContextTooLong = errors.New("llm: context too long")
-	ErrLLMRefusal        = errors.New("llm: refused by provider")
+	ErrLLMTransient              = errors.New("llm: transient provider error")
+	ErrLLMPermanent              = errors.New("llm: permanent provider error")
+	ErrLLMContextTooLong         = errors.New("llm: context too long")
+	ErrLLMRefusal                = errors.New("llm: refused by provider")
+	ErrLLMUnknownProvider        = errors.New("llm: unknown model provider")
+	ErrLLMProviderNotConfigured  = errors.New("llm: provider not configured")
 )

@@ -5,10 +5,10 @@ import (
 
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
-	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
-	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/application/interfaces"
+	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 )
 
 type InfraDeps struct {

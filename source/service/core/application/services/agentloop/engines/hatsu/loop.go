@@ -10,20 +10,22 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
+func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
-				return s.result(agentloop.StopBudgetWallClock)
+				return s.result(agentloop.StopBudgetWallClock), nil
 			}
-			return s.result(agentloop.StopCancelled)
+			return s.result(agentloop.StopCancelled), nil
 		}
 
 		if _, hit := s.budgetGuard(); hit {
-			return s.result(agentloop.StopBudgetIterations)
+			return s.result(agentloop.StopBudgetIterations), nil
 		}
 
-		s.nudgeIfNeeded()
+		if err := s.nudgeIfNeeded(ctx); err != nil {
+			return s.result(agentloop.StopPersistenceError), err
+		}
 		s.compactIfNeeded()
 		s.iterate()
 
@@ -34,36 +36,45 @@ func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
 				domainlog.Fields("iteration", s.iterations, "tokens", s.totalTokens, "err", err)))
 			s.lastContent = fmt.Sprintf("llm call failed at iteration %d: %v", s.iterations, err)
 			if errors.Is(err, output.ErrLLMRefusal) {
-				return s.result(agentloop.StopProviderError)
+				return s.result(agentloop.StopProviderError), nil
 			}
 			if errors.Is(err, context.DeadlineExceeded) {
-				return s.result(agentloop.StopBudgetWallClock)
+				return s.result(agentloop.StopBudgetWallClock), nil
 			}
-			return s.result(agentloop.StopProviderError)
+			return s.result(agentloop.StopProviderError), nil
 		}
-		s.emitTurn(ctx, &resp, nil)
 		s.totalTokens += resp.Usage.TotalTokens
 		s.totalCost += resp.Usage.CostUSD
 
 		if len(resp.ToolCalls) == 0 {
-			s.messages = append(s.messages, output.LLMMessage{
+			msg := output.LLMMessage{
 				Role:             output.LLMRoleAssistant,
 				Content:          resp.Content,
 				ReasoningContent: resp.ReasoningContent,
-			})
+			}
+			s.messages = append(s.messages, msg)
+			if err := s.emitAppend(ctx, msg); err != nil {
+				return s.result(agentloop.StopPersistenceError), err
+			}
+			s.emitTurn(ctx, &resp, nil)
 			s.lastContent = resp.Content
 			if resp.FinishReason == output.FinishStop {
-				return s.result(agentloop.StopDone)
+				return s.result(agentloop.StopDone), nil
 			}
 			continue
 		}
 
-		s.messages = append(s.messages, output.LLMMessage{
+		msg := output.LLMMessage{
 			Role:             output.LLMRoleAssistant,
 			Content:          resp.Content,
 			ReasoningContent: resp.ReasoningContent,
 			ToolCalls:        resp.ToolCalls,
-		})
+		}
+		s.messages = append(s.messages, msg)
+		if err := s.emitAppend(ctx, msg); err != nil {
+			return s.result(agentloop.StopPersistenceError), err
+		}
+		s.emitTurn(ctx, &resp, nil)
 		if resp.Content != "" {
 			s.lastContent = resp.Content
 		}
@@ -75,29 +86,38 @@ func (s *loopState) runLoop(ctx context.Context) agentloop.RunResult {
 			}
 		}
 		for _, r := range results {
-			s.messages = append(s.messages, output.LLMMessage{
+			msg := output.LLMMessage{
 				Role:    toolResultRole(r.callID),
 				Content: r.content,
-			})
+			}
+			s.messages = append(s.messages, msg)
+			if err := s.emitAppend(ctx, msg); err != nil {
+				return s.result(agentloop.StopPersistenceError), err
+			}
+			s.emitToolResult(ctx, r.call, r.output, r.err)
 			if r.abort {
 				if r.content != "" {
 					s.lastContent = r.content
 				}
 				if r.stop != "" {
-					return s.result(r.stop)
+					return s.result(r.stop), nil
 				}
-				return s.result(agentloop.StopToolError)
+				return s.result(agentloop.StopToolError), nil
 			}
 		}
 
 		if st := s.stall.Record(resp.ToolCalls); st != stallNone {
 			if s.stall.ShouldAbort() {
-				return s.result(agentloop.StopStalled)
+				return s.result(agentloop.StopStalled), nil
 			}
-			s.messages = append(s.messages, output.LLMMessage{
+			msg := output.LLMMessage{
 				Role:    output.LLMRoleUser,
 				Content: s.stall.NudgeMessage(),
-			})
+			}
+			s.messages = append(s.messages, msg)
+			if err := s.emitAppend(ctx, msg); err != nil {
+				return s.result(agentloop.StopPersistenceError), err
+			}
 		}
 	}
 }
@@ -115,9 +135,16 @@ func (s *loopState) result(reason agentloop.StopReason) agentloop.RunResult {
 func (s *loopState) callLLM(ctx context.Context) (output.LLMSendResponse, error) {
 	// Retry policy is delegated to the LLM adapter.
 	// The loop intentionally does a single send per iteration.
-	return s.llm.SendMessage(ctx, s.messages, toolSchemas(s.tools), output.LLMSendOptions{
+	opts := output.LLMSendOptions{
 		Model:          s.cfg.Model,
 		Temperature:    s.cfg.Temperature,
 		ReusablePrefix: s.cfg.ReusablePrefix,
-	})
+	}
+	if s.events != nil && s.events.OnContentDelta != nil {
+		onDelta := s.events.OnContentDelta
+		opts.OnContentDelta = func(delta string) {
+			onDelta(ctx, delta)
+		}
+	}
+	return s.llm.SendMessage(ctx, s.messages, toolSchemas(s.tools), opts)
 }

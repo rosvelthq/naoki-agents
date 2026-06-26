@@ -2,7 +2,7 @@
 
 > **Status — in transition.** Module table, edge rules, and anti-patterns below remain authoritative. **Use case path depth** (`resources/` / `capabilities/` / `{subject}/`) and service placement → [rules/usecases/](../rules/usecases/) (RUC-01) and [rules/services/](../rules/services/) (RSC-01). Steps that say `usecases/<module>/<verb>/` or `services/<name>/` describe **legacy layout** on `main`.
 
-The service is partitioned into 7 modules. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination. The partition is enforced at the directory level — use cases live under their module's directory; services sit alongside.
+The service is partitioned into 8 modules. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination. The partition is enforced at the directory level — use cases live under their module's directory; services sit alongside.
 
 ## Why modules
 
@@ -19,6 +19,7 @@ Without modules, every use case package is a peer of every other — the directo
 | **VCS** | `vcs_` | Installations, OAuth identities, repositories, repo→project links, agent workspace steps (prepare/commit/push/cleanup), webhook handlers |
 | **Workspace** | `wsp_` | NAOKIFILE resolution + drafts, image builds + smoke, container bootstrap + shell steps, propose (LLM drafter) |
 | **Orchestrator** | `orc_` | Job queue — `orc_jobs` + `orc_job_logs` |
+| **Chat** | `cht_` | Organization-level assistant conversations, members, persisted messages, and send leases |
 
 AIGateway and Logging are cross-cutting — ports + adapters only, no tables, no module directory.
 
@@ -62,8 +63,12 @@ core/application/
 │   ├── vcs/             installations/*, oauth/*, repositories/*, webhooks/*
 │   ├── workspace/       build_image, smoke_image, persist_virtual_draft, evaluate_repo,
 │   │                    propose_naokifile, bootstrap, library, posix_shell_steps
+│   ├── chat/            resources/conversations/*, resources/messages/*,
+│   │                    capabilities/messages/send/*
 │   └── (orchestrator use cases retired — eval enqueue in services/ticketmove; sendemail under outbound/)
 └── services/
+    ├── chat/
+    │   └── assistantreads/  Org-scoped read-only agent-loop tools for Assistant Chat
     ├── projects/        RuntimeResolver + declared-requirements aggregation
     ├── ticketmove/      Ticket moves, cascades, evaluation enqueue, outbound check
     ├── workspace/       NAOKIFILE blob resolver
@@ -111,6 +116,10 @@ The 5 service extractions from the modularization were driven by this checklist:
 1. Add the use case package under the module's directory: `usecases/<module>/<verb>/`
 2. If the use case needs a new table, add it to the module's migration file — do not create a new migration file
 3. If the use case introduces logic that other modules will call, extract it into a service at the same time
+
+## LIMIT-REPOS (Assistant Chat)
+
+`ticketcontext.Repos` bundles ticket/project/event repositories for **job** naoki loaders. `services/chat/assistantreads` injects explicit ports but may still assemble `Repos` privately when calling those loaders. That shim is not the chat tenancy model (tenancy = `organizationID` per request). Follow-up: refactor `ticketcontext` to accept discrete ports, migrate callers, delete `Repos`.
 
 ## Anti-patterns
 

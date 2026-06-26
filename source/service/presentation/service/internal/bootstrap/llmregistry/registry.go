@@ -3,6 +3,7 @@
 package llmregistry
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -100,4 +101,79 @@ func (r *Registry) Client(provider string) output.LLMClient {
 	}
 	fmt.Fprintf(os.Stderr, "LLM provider %q unavailable (no client or API key) — using mock\n", name)
 	return r.mock
+}
+
+func (r *Registry) ClientIfConfigured(provider string) (output.LLMClient, bool) {
+	name := strings.ToLower(strings.TrimSpace(provider))
+	if name == "" {
+		return nil, false
+	}
+	c, ok := r.byName[name]
+	return c, ok
+}
+
+// LLMClient is the registry-routed LLM contract: the standard output port plus
+// an explicit PreflightModel hook so callers (chat send) can validate routing
+// before opening a stream without runtime type assertions.
+type LLMClient interface {
+	output.LLMClient
+	PreflightModel(model string) error
+}
+
+func (r *Registry) StrictRoutingClient() LLMClient {
+	return strictRoutingClient{registry: r}
+}
+
+type strictRoutingClient struct {
+	registry *Registry
+}
+
+func (c strictRoutingClient) PreflightModel(model string) error {
+	_, err := c.clientForModel(model)
+	return err
+}
+
+func (c strictRoutingClient) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	client, err := c.clientForModel(opts.Model)
+	if err != nil {
+		return output.LLMCompleteResult{}, err
+	}
+	opts.Model = APIModelID(opts.Model)
+	return client.Complete(ctx, messages, opts)
+}
+
+func (c strictRoutingClient) SendMessage(ctx context.Context, msgs []output.LLMMessage, tools []output.ToolSchema, opts output.LLMSendOptions) (output.LLMSendResponse, error) {
+	client, err := c.clientForModel(opts.Model)
+	if err != nil {
+		return output.LLMSendResponse{}, err
+	}
+	opts.Model = APIModelID(opts.Model)
+	onDelta := opts.OnContentDelta
+	return client.SendMessage(ctx, msgs, tools, output.LLMSendOptions{
+		Model:          opts.Model,
+		Temperature:    opts.Temperature,
+		MaxTokens:      opts.MaxTokens,
+		ReusablePrefix: opts.ReusablePrefix,
+		OnContentDelta: onDelta,
+	})
+}
+
+func (c strictRoutingClient) ModelLimits(model string) output.ModelLimits {
+	client, err := c.clientForModel(model)
+	if err != nil {
+		return output.ModelLimits{}
+	}
+	return client.ModelLimits(APIModelID(model))
+}
+
+func (c strictRoutingClient) clientForModel(model string) (output.LLMClient, error) {
+	provider, ok := StrictProviderForModel(model)
+	if !ok {
+		return nil, fmt.Errorf("%w: unknown model provider", output.ErrLLMUnknownProvider)
+	}
+	client, ok := c.registry.ClientIfConfigured(provider)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", output.ErrLLMProviderNotConfigured, provider)
+	}
+	return client, nil
 }

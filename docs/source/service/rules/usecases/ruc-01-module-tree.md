@@ -25,6 +25,7 @@ Every inbound use case leaf package — the deepest `{usecase}/` segment under `
 | `vcs`           | `vcs_`          |
 | `workspace`     | `wsp_`          |
 | `orchestrator`  | `orc_`          |
+| `chat`          | `cht_`          |
 
 A use case **MUST** live under the module that owns the initiating business operation.
 

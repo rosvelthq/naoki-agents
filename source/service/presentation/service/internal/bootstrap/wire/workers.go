@@ -6,12 +6,12 @@ import (
 	"os"
 	"strings"
 
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
-	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
-	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
@@ -24,25 +24,25 @@ import (
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
-	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
-	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
-	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
+	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
-	notifiersvc "naokiagents/service/core/application/services/notifier"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	jobreadiness "naokiagents/service/core/application/services/jobreadiness"
+	notifiersvc "naokiagents/service/core/application/services/notifier"
 	ticketnotifier "naokiagents/service/core/application/services/notifier/ticket"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
+	workeractivitysvc "naokiagents/service/core/application/services/workeractivity"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
+	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
+	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
-	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
@@ -51,17 +51,17 @@ import (
 	processexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process"
 	publishexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish"
 	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
-	wsbootstrap "naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
+	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
 	buildimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
+	smokerepoimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	commitvolatile "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
+	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
+	naokifileagentuc "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run"
 	evaluaterepouc "naokiagents/service/core/application/usecases/workspace/capabilities/repository/evaluate"
 	finalizerepoeval "naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
-	naokifileagentuc "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run"
-	persistvirtual "naokiagents/service/core/application/usecases/workspace/resources/drafts/persist"
+	wsbootstrap "naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	wsshellsteps "naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
-	smokerepoimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
-	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
-	workeractivitysvc "naokiagents/service/core/application/services/workeractivity"
+	persistvirtual "naokiagents/service/core/application/usecases/workspace/resources/drafts/persist"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/ports/output"
@@ -88,8 +88,11 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	}
 
 	// ── LLM registry (all providers with API keys; model id per job) ──
-	llmReg := llmregistry.NewFromEnv()
-	d.Infra.LLMRegistry = llmReg
+	llmReg := d.Infra.LLMRegistry
+	if llmReg == nil {
+		llmReg = llmregistry.NewFromEnv()
+		d.Infra.LLMRegistry = llmReg
+	}
 
 	// ── Backlog generation (public endpoint, uses configured LLM provider) ──
 	backlogProvider := env.GetString("NAOKI_LLM_PROVIDER").Default("deepseek")

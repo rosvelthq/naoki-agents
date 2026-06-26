@@ -39,7 +39,18 @@ type Client struct {
 var _ output.LLMClient = (*Client)(nil)
 
 func (c *Client) SendMessage(ctx context.Context, msgs []output.LLMMessage, tools []output.ToolSchema, opts output.LLMSendOptions) (output.LLMSendResponse, error) {
-	return output.LLMSendResponse{Content: "mock: SendMessage not configured"}, nil
+	content := "mock: SendMessage not configured"
+	if opts.OnContentDelta != nil && content != "" {
+		const chunk = 4
+		for i := 0; i < len(content); i += chunk {
+			end := i + chunk
+			if end > len(content) {
+				end = len(content)
+			}
+			opts.OnContentDelta(content[i:end])
+		}
+	}
+	return output.LLMSendResponse{Content: content, FinishReason: output.FinishStop}, nil
 }
 
 func (c *Client) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }

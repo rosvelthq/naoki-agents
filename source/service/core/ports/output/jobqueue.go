@@ -68,6 +68,14 @@ type JobQueue interface {
 	// newest first. A ticket with no matching jobs returns an empty slice.
 	ListByTicketID(ctx context.Context, ticketID string) ([]job.Job, error)
 
+	// ListActiveByProjectID returns the QUEUED or RUNNING jobs tied to a
+	// project, newest first. REPOSITORY_INITIALIZATION jobs carry the
+	// project_id directly; NAOKIFILE_EVALUATION jobs are matched through the
+	// project's repository links (payload repository_id). A project with no
+	// in-flight jobs returns an empty slice. Used to rehydrate the project
+	// job panel after a page reload so a still-running job is not lost.
+	ListActiveByProjectID(ctx context.Context, projectID string) ([]job.Job, error)
+
 	// GetByID returns the job with the given ID, or (nil, nil) when no
 	// row exists.
 	GetByID(ctx context.Context, jobID string) (*job.Job, error)

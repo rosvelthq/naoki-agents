@@ -35,6 +35,9 @@ func (stubJobQueue) Cancel(context.Context, string) error                  { pan
 func (stubJobQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
 	panic("unused")
 }
+func (stubJobQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	panic("unused")
+}
 func (stubJobQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (stubJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil

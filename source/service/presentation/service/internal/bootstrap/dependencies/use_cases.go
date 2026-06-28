@@ -46,6 +46,7 @@ import (
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
@@ -145,6 +146,7 @@ type UseCaseDeps struct {
 	GetProject               *getproject.UseCase
 	UpdateProject            *updateproject.UseCase
 	DeleteProject            *deleteproject.UseCase
+	ListActiveProjectJobs    *listactivejobs.UseCase
 	ListProjectMembers       *listprjmembers.UseCase
 	AddProjectMember         *addprjmember.UseCase
 	UpdateProjectMember      *updateprjmember.UseCase

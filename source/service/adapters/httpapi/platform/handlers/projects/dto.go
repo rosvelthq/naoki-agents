@@ -1,6 +1,11 @@
 package projects
 
-import getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
+import (
+	"time"
+
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
+	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
+)
 
 type CreateProjectRequest struct {
 	Name string `json:"name"`
@@ -115,4 +120,30 @@ type GetProjectResponse struct {
 
 func toGetProjectResponse(r *getproject.Response) GetProjectResponse {
 	return GetProjectResponse{ID: r.ID, Name: r.Name}
+}
+
+// ── Active project jobs ───────────────────────────────────────────────────────
+
+type ProjectJobDTO struct {
+	JobID     string `json:"job_id"`
+	Kind      string `json:"kind"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
+}
+
+type ListActiveJobsResponse struct {
+	Jobs []ProjectJobDTO `json:"jobs"`
+}
+
+func toListActiveJobsResponse(r *listactivejobs.Response) ListActiveJobsResponse {
+	jobs := make([]ProjectJobDTO, 0, len(r.Jobs))
+	for _, j := range r.Jobs {
+		jobs = append(jobs, ProjectJobDTO{
+			JobID:     j.ID,
+			Kind:      j.Kind,
+			Status:    j.Status,
+			CreatedAt: j.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	return ListActiveJobsResponse{Jobs: jobs}
 }

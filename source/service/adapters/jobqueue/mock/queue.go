@@ -33,6 +33,10 @@ type Queue struct {
 	// TicketOrg resolves ticket_id to organization_id for ClaimExecution.
 	// When nil, ClaimExecution treats jobs without resolvable org as unclaimable.
 	TicketOrg func(ticketID string) (orgID string, ok bool)
+	// ProjectRepos resolves a project_id to its linked repository_ids for
+	// ListActiveByProjectID. When nil, only REPOSITORY_INITIALIZATION jobs
+	// (which carry project_id directly) can match a project.
+	ProjectRepos func(projectID string) (repoIDs []string, ok bool)
 }
 
 func New() *Queue {
@@ -411,6 +415,49 @@ func (q *Queue) ListByTicketID(_ context.Context, ticketID string) ([]job.Job, e
 	return out, nil
 }
 
+// ListActiveByProjectID mirrors the Postgres adapter: QUEUED/RUNNING jobs
+// where REPOSITORY_INITIALIZATION matches payload.project_id and
+// NAOKIFILE_EVALUATION matches a repository_id resolved via ProjectRepos.
+func (q *Queue) ListActiveByProjectID(_ context.Context, projectID string) ([]job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	repoIDs := map[string]bool{}
+	if q.ProjectRepos != nil {
+		if ids, ok := q.ProjectRepos(projectID); ok {
+			for _, id := range ids {
+				repoIDs[id] = true
+			}
+		}
+	}
+
+	var out []job.Job
+	for _, j := range q.jobs {
+		if j.Status != job.StatusQueued && j.Status != job.StatusRunning {
+			continue
+		}
+		switch j.Kind {
+		case job.KindRepositoryInitialization:
+			if payloadStringField(j.Payload, "project_id") == projectID {
+				out = append(out, *j)
+			}
+		case job.KindNaokifileEvaluation:
+			if repoIDs[payloadStringField(j.Payload, "repository_id")] {
+				out = append(out, *j)
+			}
+		}
+	}
+	// Newest first to match the postgres adapter.
+	for i := 0; i < len(out); i++ {
+		for k := i + 1; k < len(out); k++ {
+			if out[k].CreatedAt.After(out[i].CreatedAt) {
+				out[i], out[k] = out[k], out[i]
+			}
+		}
+	}
+	return out, nil
+}
+
 func (q *Queue) TouchActivityBatch(_ context.Context, jobIDs []string) error {
 	if len(jobIDs) == 0 {
 		return nil
@@ -427,6 +474,17 @@ func (q *Queue) TouchActivityBatch(_ context.Context, jobIDs []string) error {
 		j.LastActivityAt = &t
 	}
 	return nil
+}
+
+func payloadStringField(payload []byte, field string) string {
+	var p map[string]any
+	if err := jsonUnmarshal(payload, &p); err != nil {
+		return ""
+	}
+	if v, ok := p[field].(string); ok {
+		return v
+	}
+	return ""
 }
 
 func payloadMentionsTicket(payload []byte, ticketID string) bool {

@@ -31,6 +31,9 @@ func (r *recordingQueue) Cancel(context.Context, string) error { panic("unused")
 func (r *recordingQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
 	panic("unused")
 }
+func (r *recordingQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	panic("unused")
+}
 func (r *recordingQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (r *recordingQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	panic("unused")
@@ -108,6 +111,9 @@ func (f *failingQueue) Snooze(context.Context, string, string, time.Time) error 
 }
 func (f *failingQueue) Cancel(context.Context, string) error { panic("unused") }
 func (f *failingQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+	panic("unused")
+}
+func (f *failingQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
 	panic("unused")
 }
 func (f *failingQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }

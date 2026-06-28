@@ -118,6 +118,37 @@ export function AppProjectDetailPage() {
     },
   });
 
+  // Hydrate in-flight jobs from the server so a still-running naokifile
+  // evaluation or repository initialization keeps showing as running after a
+  // page reload — otherwise the panel resets to "no job running" until the
+  // next live broadcast arrives, which looks like the job already finished.
+  const loadActiveJobs = useCallback(async () => {
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "GET",
+        path: `/v1/projects/${encodeURIComponent(projectId)}/jobs/active`,
+        withOrgHeader: true,
+      });
+      if (res.ok) {
+        const o = res.json as
+          | { jobs?: Array<{ job_id?: string; kind?: string; created_at?: string }> }
+          | undefined;
+        const running = (o?.jobs ?? [])
+          .filter((j) => typeof j.job_id === "string" && j.job_id.length > 0)
+          .map((j) => ({
+            jobId: j.job_id as string,
+            jobKind: typeof j.kind === "string" ? j.kind : "",
+            claimedAt: typeof j.created_at === "string" ? j.created_at : new Date().toISOString(),
+          }));
+        projectJobs.seed(running);
+      }
+    } catch {
+      // Best-effort hydration; live broadcasts still populate the panel.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
   const loadInstallations = useCallback(async () => {
     setInstallationsBusy(true);
     setInstallationsError(null);
@@ -265,6 +296,7 @@ export function AppProjectDetailPage() {
         void loadRepoLinks();
         void loadInstallations();
         void loadTemplates();
+        void loadActiveJobs();
       }
 
       setLoading(false);
@@ -272,7 +304,7 @@ export function AppProjectDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId, loadRepoLinks, loadInstallations, loadTemplates]);
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId, loadRepoLinks, loadInstallations, loadTemplates, loadActiveJobs]);
 
   if (loading) {
     return <p className="text-sm text-ink-secondary">Loading project…</p>;

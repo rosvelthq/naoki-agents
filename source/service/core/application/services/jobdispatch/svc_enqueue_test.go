@@ -35,7 +35,10 @@ func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.
 func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
 func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (*fakeQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
@@ -143,7 +146,10 @@ func (errQueue) Complete(context.Context, string, job.LogStatus, string, json.Ra
 func (errQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
 func (errQueue) Cancel(context.Context, string) error                      { panic("unused") }
 func (errQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (errQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (errQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
+func (errQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (errQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }

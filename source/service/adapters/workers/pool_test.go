@@ -81,7 +81,10 @@ func (q *fakeQueue) Snooze(_ context.Context, id, note string, _ time.Time) erro
 }
 func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
 func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error)         { panic("unused") }
+func (q *fakeQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
+func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (q *fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }

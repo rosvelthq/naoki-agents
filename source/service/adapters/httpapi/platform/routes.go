@@ -120,6 +120,8 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 		requirePrjPerm("project", "update")(projectsH.UpdateProject))
 	orgProtected.HandleFunc("DELETE /v1/projects/{projectId}",
 		requirePrjPerm("project", "delete")(projectsH.DeleteProject))
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/jobs/active",
+		requirePrjPerm("project", "read")(projectsH.ListActiveJobs))
 
 	// GitHub integration (OAuth-user, repo selection, repo→project links).
 	// These sit on the org-protected mux because they are tenant-scoped:

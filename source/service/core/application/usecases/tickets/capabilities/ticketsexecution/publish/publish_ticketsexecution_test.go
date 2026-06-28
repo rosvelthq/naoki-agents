@@ -281,6 +281,9 @@ func (*fakeQueue) Cancel(context.Context, string) error                  { panic
 func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
 	return nil, nil
 }
+func (*fakeQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
 func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil

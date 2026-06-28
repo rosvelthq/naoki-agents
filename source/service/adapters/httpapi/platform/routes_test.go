@@ -246,7 +246,7 @@ func newTestMux(t *testing.T) http.Handler {
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
 	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	// Stub RBAC handlers — their routes are registered but not exercised by
@@ -482,7 +482,7 @@ func newTestMuxWithChat() http.Handler {
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
 	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
@@ -573,7 +573,7 @@ func newTestMuxWithRepositories() http.Handler {
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
 	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)

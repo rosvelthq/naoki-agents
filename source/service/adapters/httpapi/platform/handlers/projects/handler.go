@@ -4,8 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
-	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
+	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
@@ -19,6 +20,7 @@ type Handler struct {
 	getProject        *getproject.UseCase
 	updateProject     *updateproject.UseCase
 	deleteProject     *deleteproject.UseCase
+	listActiveJobs    *listactivejobs.UseCase
 }
 
 func NewHandler(
@@ -28,6 +30,7 @@ func NewHandler(
 	getProject *getproject.UseCase,
 	updateProject *updateproject.UseCase,
 	deleteProject *deleteproject.UseCase,
+	listActiveJobs *listactivejobs.UseCase,
 ) *Handler {
 	return &Handler{
 		createProject:     createProject,
@@ -36,6 +39,7 @@ func NewHandler(
 		getProject:        getProject,
 		updateProject:     updateProject,
 		deleteProject:     deleteProject,
+		listActiveJobs:    listActiveJobs,
 	}
 }
 

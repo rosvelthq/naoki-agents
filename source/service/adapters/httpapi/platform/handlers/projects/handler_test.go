@@ -58,6 +58,7 @@ func newHandler(projs *testutil.MockProjectRepository) *projects.Handler {
 		getproject.NewUseCase(projs),
 		updateproject.NewUseCase(projs),
 		deleteproject.NewUseCase(projs),
+		nil, // listActiveJobs not needed for existing tests
 	)
 }
 

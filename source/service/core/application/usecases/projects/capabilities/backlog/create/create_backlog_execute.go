@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"strings"
 
+	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
+	linkskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
-	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/backlog"
+	domorganization "naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -40,78 +43,190 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	tracker := trackerList[0]
 
-	naokiAgentID := agent.FullstackAgentID
-	todoStatus := string(ticket.StatusToDo)
-	ticketsCreated := 0
-
-	// 4. For each section: create a parent ticket (BACKLOG, no agent) then a child
-	//    ticket per task (TODO, Naoki assigned) linked via CHILD_OF.
-	var builtSections []backlog.BacklogSection
-	for _, section := range cmd.Backlog.Sections {
-		if len(section.Children) == 0 {
-			continue
+	if uc.initializeRepo != nil {
+		tmpl, err := uc.resolveTemplate(ctx, cmd)
+		if err != nil {
+			return Response{}, fmt.Errorf("resolve template: %w", err)
 		}
-
-		for _, task := range section.Children {
-			priority := priorityToInt(task.Priority)
-			_, err := uc.createTicket.Execute(ctx, createticket.Command{
-				AccountID:       cmd.AccountID,
-				OrganizationID:  cmd.OrganizationID,
-				TrackerID:       tracker.ID,
-				Name:            task.Title,
-				Description:     buildTaskDescription(task, section, cmd.Backlog, cmd.Name, cmd.Description, builtSections),
-				Priority:        &priority,
-				AssignedAgentID: &naokiAgentID,
-				Status:          &todoStatus,
-			})
-			if err != nil {
-				return Response{}, fmt.Errorf("create task ticket %q: %w", task.Title, err)
-			}
-			ticketsCreated++
+		if tmpl == nil {
+			return Response{}, fmt.Errorf("no template found for the chosen stack")
 		}
-
-		builtSections = append(builtSections, section)
+		if _, err := uc.initializeRepo.Execute(ctx, initializerepo.Command{
+			UserID:         cmd.AccountID,
+			OrganizationID: cmd.OrganizationID,
+			ProjectID:      projectResp.ID,
+			TemplateID:     tmpl.ID,
+			Name:           cmd.Name,
+			Description:    cmd.Description,
+			Private:        true,
+		}); err != nil {
+			return Response{}, fmt.Errorf("initialize repository from template %s: %w", tmpl.ID, err)
+		}
 	}
 
-	// 5. Resolve template from product type and enqueue repo initialization (best-effort).
-	// Tickets auto-start once the repo link is established by the worker.
-	if uc.initializeRepo != nil && uc.templates != nil {
-		packageID := productTypeToPackageID(cmd.Backlog.ProductType)
-		tmpl, _ := uc.templates.GetLatestByPackageID(ctx, packageID)
-		if tmpl != nil {
-			_, _ = uc.initializeRepo.Execute(ctx, initializerepo.Command{
-				UserID:         cmd.AccountID,
-				OrganizationID: cmd.OrganizationID,
-				ProjectID:      projectResp.ID,
-				TemplateID:     tmpl.ID,
-				Name:           cmd.Name,
-				Description:    cmd.Description,
-				Private:        true,
-			})
+	agentResp, err := uc.createAgent.Execute(ctx, createagent.Command{
+		OrganizationID: cmd.OrganizationID,
+		Name:           buildExpertAgentName(cmd.Name),
+		Description:    buildExpertAgentProfile(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Status:         domorganization.AgentStatusActive,
+	})
+	if err != nil {
+		return Response{}, fmt.Errorf("create expert agent: %w", err)
+	}
+	expertAgentID := agentResp.Agent.ID
+
+	skillResp, err := uc.createSkill.Execute(ctx, createskill.Command{
+		OrganizationID: cmd.OrganizationID,
+		Name:           buildSkillName(cmd.Name),
+		Description:    fmt.Sprintf("Build playbook for %s: conventions, design/infra decisions, and the product plan.", cmd.Name),
+		Content:        buildSkillContent(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+	})
+	if err != nil {
+		return Response{}, fmt.Errorf("create build-playbook skill: %w", err)
+	}
+	if _, err := uc.linkSkill.Execute(ctx, linkskill.Command{
+		OrganizationID: cmd.OrganizationID,
+		AgentID:        expertAgentID,
+		SkillID:        skillResp.Skill.ID,
+	}); err != nil {
+		return Response{}, fmt.Errorf("link build-playbook skill to agent: %w", err)
+	}
+
+	var techSkillID, techSkillName string
+	if techContent := buildTechSkillContent(cmd); techContent != "" {
+		techSkillResp, err := uc.createSkill.Execute(ctx, createskill.Command{
+			OrganizationID: cmd.OrganizationID,
+			Name:           buildTechSkillName(cmd.Name),
+			Description:    fmt.Sprintf("Research-driven mastery of the technologies %s uses: official docs, versions/migrations, and infra pitfalls.", cmd.Name),
+			Content:        techContent,
+		})
+		if err != nil {
+			return Response{}, fmt.Errorf("create tech-stack skill: %w", err)
 		}
+		if _, err := uc.linkSkill.Execute(ctx, linkskill.Command{
+			OrganizationID: cmd.OrganizationID,
+			AgentID:        expertAgentID,
+			SkillID:        techSkillResp.Skill.ID,
+		}); err != nil {
+			return Response{}, fmt.Errorf("link tech-stack skill to agent: %w", err)
+		}
+		techSkillID = techSkillResp.Skill.ID
+		techSkillName = techSkillResp.Skill.Name
+	}
+
+	priority := priorityToInt(backlog.PriorityHigh)
+	todoStatus := string(ticket.StatusToDo)
+	ticketResp, err := uc.createTicket.Execute(ctx, createticket.Command{
+		AccountID:       cmd.AccountID,
+		OrganizationID:  cmd.OrganizationID,
+		TrackerID:       tracker.ID,
+		Name:            fmt.Sprintf("Build %s", cmd.Name),
+		Description:     buildFatTicketDescription(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Priority:        &priority,
+		AssignedAgentID: &expertAgentID,
+		Status:          &todoStatus,
+	})
+	if err != nil {
+		return Response{}, fmt.Errorf("create build ticket: %w", err)
 	}
 
 	return Response{
 		ProjectID:      projectResp.ID,
 		ProjectName:    projectResp.Name,
 		TrackerID:      tracker.ID,
-		TicketsCreated: ticketsCreated,
+		TicketID:       ticketResp.ID,
+		TicketsCreated: 1,
+		AgentID:        agentResp.Agent.ID,
+		AgentName:      agentResp.Agent.Name,
+		SkillID:        skillResp.Skill.ID,
+		SkillName:      skillResp.Skill.Name,
+		TechSkillID:    techSkillID,
+		TechSkillName:  techSkillName,
 	}, nil
 }
 
-// buildTaskDescription writes an actionable prompt for a child task ticket.
-// It gives the agent: app context, what's already built, task-specific routes, and user stories.
-func buildTaskDescription(
-	task backlog.BacklogTask,
-	section backlog.BacklogSection,
-	b backlog.Backlog,
-	appName string,
-	appDescription string,
-	builtSections []backlog.BacklogSection,
-) string {
+func buildSkillName(appName string) string {
+	appName = strings.TrimSpace(appName)
+	if appName == "" {
+		return "Build Playbook"
+	}
+	return fmt.Sprintf("%s — Build Playbook", appName)
+}
+
+func buildSkillContent(appName, appDescription string, b backlog.Backlog, clarifications []Clarification) string {
 	var sb strings.Builder
 
-	// App context — helps the agent understand what it's building.
+	sb.WriteString(fmt.Sprintf("# Build playbook — %s\n\n", appName))
+	if appDescription != "" {
+		sb.WriteString(appDescription)
+		sb.WriteString("\n\n")
+	}
+	sb.WriteString("Apply this playbook while building the product. It captures the conventions and decisions confirmed with the user.\n")
+
+	if pt := strings.TrimSpace(string(b.ProductType)); pt != "" {
+		sb.WriteString(fmt.Sprintf("\n**Product type:** %s\n", pt))
+	}
+	if techs := collectTechStack(b); len(techs) > 0 {
+		sb.WriteString(fmt.Sprintf("**Tech stack:** %s\n", strings.Join(techs, " · ")))
+	}
+
+	if decisions := renderClarifications(clarifications); decisions != "" {
+		sb.WriteString("\n## Decisions confirmed with the user\n")
+		sb.WriteString(decisions)
+		sb.WriteString("\n")
+	}
+
+	if plan := renderFullPlan(b); plan != "" {
+		sb.WriteString("\n## Product plan\n\n")
+		sb.WriteString(plan)
+	}
+
+	return strings.TrimSpace(sb.String())
+}
+
+func buildExpertAgentName(appName string) string {
+	appName = strings.TrimSpace(appName)
+	if appName == "" {
+		return "Lead Engineer"
+	}
+	return fmt.Sprintf("%s — Lead Engineer", appName)
+}
+
+func buildExpertAgentProfile(appName, appDescription string, b backlog.Backlog, clarifications []Clarification) string {
+	var sb strings.Builder
+
+	sb.WriteString(fmt.Sprintf("You are the lead engineer for **%s**", appName))
+	if appDescription != "" {
+		sb.WriteString(fmt.Sprintf(" — %s", appDescription))
+	}
+	sb.WriteString(".\n\n")
+	sb.WriteString("You own this product end to end and are expected to deliver it fully working and production quality. ")
+	sb.WriteString("You are the domain expert for everything below: its architecture, its modules, its user stories, and its screens.\n\n")
+
+	if pt := strings.TrimSpace(string(b.ProductType)); pt != "" {
+		sb.WriteString(fmt.Sprintf("**Product type:** %s\n", pt))
+	}
+	if techs := collectTechStack(b); len(techs) > 0 {
+		sb.WriteString(fmt.Sprintf("**Tech stack:** %s\n", strings.Join(techs, " · ")))
+	}
+
+	if decisions := renderClarifications(clarifications); decisions != "" {
+		sb.WriteString("\n## Decisions confirmed with the user\n\n")
+		sb.WriteString(decisions)
+		sb.WriteString("\n")
+	}
+
+	if plan := renderFullPlan(b); plan != "" {
+		sb.WriteString("\n## Product plan you own\n\n")
+		sb.WriteString(plan)
+	}
+
+	return strings.TrimSpace(sb.String())
+}
+
+func buildFatTicketDescription(appName, appDescription string, b backlog.Backlog, clarifications []Clarification) string {
+	var sb strings.Builder
+
 	if appName != "" {
 		sb.WriteString(fmt.Sprintf("We are building **%s**", appName))
 		if appDescription != "" {
@@ -120,75 +235,108 @@ func buildTaskDescription(
 		sb.WriteString(".\n\n")
 	}
 
-	sb.WriteString(fmt.Sprintf("Your task is to implement: **%s**\n\n", task.Title))
+	sb.WriteString("Build the complete product described below. This is the single ticket for the whole plan — ")
+	sb.WriteString("implement every module, satisfy every user story, and ship every screen/route until the product is fully working.\n")
 
-	sb.WriteString(fmt.Sprintf("**Module:** %s\n", section.Title))
-	if task.Tech != "" {
-		sb.WriteString(fmt.Sprintf("**Tech stack:** %s\n", task.Tech))
+	if decisions := renderClarifications(clarifications); decisions != "" {
+		sb.WriteString("\n### Decisions confirmed with the user\n")
+		sb.WriteString(decisions)
+		sb.WriteString("\n")
 	}
 
-	// What's already in place — so the agent doesn't rebuild prior work.
-	if len(builtSections) > 0 {
-		sb.WriteString("\n### Already implemented\n")
-		for _, ps := range builtSections {
-			sb.WriteString(fmt.Sprintf("- %s\n", ps.Title))
+	if plan := renderFullPlan(b); plan != "" {
+		sb.WriteString("\n")
+		sb.WriteString(plan)
+	}
+
+	return strings.TrimSpace(sb.String())
+}
+
+func renderClarifications(clarifications []Clarification) string {
+	var sb strings.Builder
+	for _, c := range clarifications {
+		q := strings.TrimSpace(c.Question)
+		a := strings.TrimSpace(c.Answer)
+		if q == "" || a == "" {
+			continue
+		}
+		sb.WriteString(fmt.Sprintf("- **%s** %s\n", q, a))
+	}
+	return strings.TrimSpace(sb.String())
+}
+
+func renderFullPlan(b backlog.Backlog) string {
+	var sb strings.Builder
+
+	if len(b.Sections) > 0 {
+		sb.WriteString("### Modules & tasks\n")
+		for _, sec := range b.Sections {
+			if len(sec.Children) == 0 {
+				continue
+			}
+			sb.WriteString(fmt.Sprintf("\n**%s**\n", sec.Title))
+			for _, t := range sec.Children {
+				line := fmt.Sprintf("- %s", t.Title)
+				if t.Tech != "" {
+					line += fmt.Sprintf(" — _%s_", t.Tech)
+				}
+				if t.Priority != "" {
+					line += fmt.Sprintf(" (%s)", t.Priority)
+				}
+				sb.WriteString(line + "\n")
+			}
 		}
 	}
 
-	// Routes relevant to this section.
-	scopedRoutes := routesForSection(section.Title, b.Routes)
-	if len(scopedRoutes) > 0 {
-		sb.WriteString("\n### Routes\n")
-		for _, r := range scopedRoutes {
-			sb.WriteString(fmt.Sprintf("- `%s`\n", r))
-		}
-	}
-
-	// User stories scoped to this section.
-	scopedStories := storiesForSection(section.Title, b.Stories)
-	if len(scopedStories) > 0 {
+	if len(b.Stories) > 0 {
 		sb.WriteString("\n### User stories\n")
-		for _, s := range scopedStories {
-			sb.WriteString(fmt.Sprintf("- %s\n", s))
+		for _, ss := range b.Stories {
+			if len(ss.Children) == 0 {
+				continue
+			}
+			sb.WriteString(fmt.Sprintf("\n**%s**\n", ss.Title))
+			for _, si := range ss.Children {
+				text := si.Description
+				if text == "" {
+					text = si.Title
+				}
+				sb.WriteString(fmt.Sprintf("- %s\n", text))
+			}
+		}
+	}
+
+	if len(b.Routes) > 0 {
+		sb.WriteString("\n### Routes / screens\n")
+		for _, rs := range b.Routes {
+			if len(rs.Children) == 0 {
+				continue
+			}
+			sb.WriteString(fmt.Sprintf("\n**%s**\n", rs.Title))
+			for _, ri := range rs.Children {
+				sb.WriteString(fmt.Sprintf("- %s\n", ri.Title))
+			}
 		}
 	}
 
 	return strings.TrimSpace(sb.String())
 }
 
-// storiesForSection returns story descriptions whose section title overlaps with
-// the backlog section title (case-insensitive keyword match). Returns nil when
-// no match is found — callers must NOT fall back to all stories.
-func storiesForSection(sectionTitle string, stories []backlog.StorySection) []string {
-	lower := strings.ToLower(sectionTitle)
-	var matched []string
-	for _, ss := range stories {
-		storyLower := strings.ToLower(ss.Title)
-		if strings.Contains(storyLower, lower) || strings.Contains(lower, storyLower) {
-			for _, si := range ss.Children {
-				if si.Description != "" {
-					matched = append(matched, si.Description)
-				} else {
-					matched = append(matched, si.Title)
+func collectTechStack(b backlog.Backlog) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, sec := range b.Sections {
+		for _, t := range sec.Children {
+			for _, part := range strings.Split(t.Tech, "·") {
+				p := strings.TrimSpace(part)
+				if p == "" || seen[p] {
+					continue
 				}
+				seen[p] = true
+				out = append(out, p)
 			}
 		}
 	}
-	return matched
-}
-
-// routesForSection returns route titles that mention the section title (case-insensitive).
-func routesForSection(sectionTitle string, routes []backlog.RouteSection) []string {
-	lower := strings.ToLower(sectionTitle)
-	var matched []string
-	for _, rs := range routes {
-		if strings.Contains(strings.ToLower(rs.Title), lower) {
-			for _, ri := range rs.Children {
-				matched = append(matched, ri.Title)
-			}
-		}
-	}
-	return matched
+	return out
 }
 
 // productTypeToPackageID maps a backlog product type to the canonical template

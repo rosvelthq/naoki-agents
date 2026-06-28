@@ -3,8 +3,8 @@ package assistantreads
 import (
 	"fmt"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/ticketcontext"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 )
 
 type toolBinding struct {

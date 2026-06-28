@@ -62,18 +62,29 @@ type BacklogJSON struct {
 	Routes      []RouteSectionJSON   `json:"routes"`
 }
 
+type ClarificationJSON struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
 type CreateProjectFromBacklogRequest struct {
-	Name        string      `json:"name"`
-	Description string      `json:"description"`
-	ProductType string      `json:"product_type"`
-	Backlog     BacklogJSON `json:"backlog"`
+	Name           string              `json:"name"`
+	Description    string              `json:"description"`
+	ProductType    string              `json:"product_type"`
+	Backlog        BacklogJSON         `json:"backlog"`
+	Clarifications []ClarificationJSON `json:"clarifications"`
 }
 
 type CreateProjectFromBacklogResponse struct {
 	ProjectID      string `json:"project_id"`
 	ProjectName    string `json:"project_name"`
 	TrackerID      string `json:"tracker_id"`
+	TicketID       string `json:"ticket_id"`
 	TicketsCreated int    `json:"tickets_created"`
+	AgentID        string `json:"agent_id"`
+	AgentName      string `json:"agent_name"`
+	SkillID        string `json:"skill_id"`
+	SkillName      string `json:"skill_name"`
 }
 
 type DirectiveRefDTO struct {

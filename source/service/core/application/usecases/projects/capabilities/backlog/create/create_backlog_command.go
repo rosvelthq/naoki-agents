@@ -5,6 +5,11 @@ import (
 	"naokiagents/service/core/domain/backlog"
 )
 
+type Clarification struct {
+	Question string
+	Answer   string
+}
+
 // Command carries the inputs to create a project from a generated backlog.
 type Command struct {
 	interfaces.UseCaseBaseCommand
@@ -13,4 +18,5 @@ type Command struct {
 	Name           string
 	Description    string
 	Backlog        backlog.Backlog
+	Clarifications []Clarification
 }

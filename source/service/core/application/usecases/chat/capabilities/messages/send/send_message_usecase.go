@@ -21,6 +21,9 @@ type UseCase struct {
 	loop             agentloop.AgentLoop
 	llm              LLMClient
 	assistantReads   interfaces.AssistantReadsService
+	assistantWrites  interfaces.AssistantWritesService // optional; nil exposes read-only tools
+	assistantPlan    interfaces.AssistantPlanService   // optional; nil disables planning mode tools
+	webSearch        output.WebSearchProvider          // optional; nil disables web search tool
 	defaultModel     string
 	leaseTimeout     time.Duration
 	maxMessages      int
@@ -39,6 +42,9 @@ func NewUseCase(
 	loop agentloop.AgentLoop,
 	llm LLMClient,
 	assistantReads interfaces.AssistantReadsService,
+	assistantWrites interfaces.AssistantWritesService,
+	assistantPlan interfaces.AssistantPlanService,
+	webSearch output.WebSearchProvider,
 	opts Options,
 ) *UseCase {
 	if chats == nil {
@@ -64,6 +70,9 @@ func NewUseCase(
 		loop:             loop,
 		llm:              llm,
 		assistantReads:   assistantReads,
+		assistantWrites:  assistantWrites,
+		assistantPlan:    assistantPlan,
+		webSearch:        webSearch,
 		defaultModel:     opts.DefaultModel,
 		leaseTimeout:     opts.LeaseTimeout,
 		maxMessages:      opts.MaxMessages,

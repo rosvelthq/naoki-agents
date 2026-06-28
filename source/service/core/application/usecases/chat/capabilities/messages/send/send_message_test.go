@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
-	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
+	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/ports/output"
 )
@@ -17,13 +17,13 @@ import (
 // ── fakes ────────────────────────────────────────────────────────────────────
 
 type fakeChatRepo struct {
-	conv                 chat.Conversation
-	getErr               error
-	leaseResult          chat.LeaseAcquireResult
-	leaseErr             error
-	appendErr            error
-	released             bool
-	releaseInterrupted   bool
+	conv               chat.Conversation
+	getErr             error
+	leaseResult        chat.LeaseAcquireResult
+	leaseErr           error
+	appendErr          error
+	released           bool
+	releaseInterrupted bool
 }
 
 func (f *fakeChatRepo) CreateConversationWithOwner(_ context.Context, conv chat.Conversation, _ string) (chat.Conversation, error) {
@@ -125,7 +125,7 @@ func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMC
 	if llm == nil {
 		llm = fakeLLM{}
 	}
-	return sendmessage.NewUseCase(repo, loop, llm, stubAssistantReads{}, sendmessage.Options{
+	return sendmessage.NewUseCase(repo, loop, llm, stubAssistantReads{}, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,

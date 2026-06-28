@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
 

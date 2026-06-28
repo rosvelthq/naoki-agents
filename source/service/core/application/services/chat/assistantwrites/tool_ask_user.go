@@ -1,0 +1,95 @@
+package assistantwrites
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/application/library/tools/definition"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/ports/output"
+)
+
+const askUserName = "naoki_ask_user"
+
+// askUserTool surfaces an interactive question to the user and ends the turn so
+// the user can answer. The workbench renders the tool-call arguments as a
+// confirm button or a list of radio options; the user's choice arrives as the
+// next chat message. Use it for confirmations and for offering a choice instead
+// of free-form text questions.
+type askUserTool struct {
+	toolBinding
+}
+
+func (t *askUserTool) Schema() output.ToolSchema {
+	return definition.MustOutput(definition.ToolDefinition{
+		Name:        askUserName,
+		Description: "Ask the user a question and pause for their answer. Use kind=\"confirm\" for a yes/no confirmation (e.g. before a destructive action) and kind=\"choice\" to offer options. The UI renders a confirm button or radio options; the user's reply comes back as the next message. Ask one question at a time; do not perform any action in the same turn — wait for the answer.",
+		Parameters: definition.ToolSchema{
+			Type: definition.SchemaObject,
+			Properties: map[string]*definition.ToolSchema{
+				"question": {Type: definition.SchemaString, Description: "The question to show the user."},
+				"kind": {
+					Type:        definition.SchemaString,
+					Description: "\"confirm\" for yes/no, \"choice\" for a list of options. Defaults to confirm.",
+					Enum:        []any{"confirm", "choice"},
+				},
+				"options": {
+					Type:        definition.SchemaArray,
+					Items:       &definition.ToolSchema{Type: definition.SchemaString},
+					Description: "For kind=choice: the selectable options shown as radio buttons.",
+				},
+				"allow_custom": {
+					Type:        definition.SchemaBoolean,
+					Description: "For kind=choice: also show a \"write more…\" field for a free-form answer. Defaults to true.",
+				},
+			},
+			Required:             []string{"question"},
+			AdditionalProperties: definition.Ptr(false),
+		},
+	})
+}
+
+func (t *askUserTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	var a struct {
+		Question string   `json:"question"`
+		Kind     string   `json:"kind"`
+		Options  []string `json:"options"`
+	}
+	if err := decodeArgs(call.Arguments, &a); err != nil {
+		// Surface the decode problem to the model without ending the turn.
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%v", err)}, nil
+	}
+	if strings.TrimSpace(a.Question) == "" {
+		return agentloopsvc.ToolOutput{Content: askUserName + ": missing required `question` argument"}, nil
+	}
+	// End the turn cleanly so the user can answer; the workbench renders the
+	// controls from this tool call's arguments.
+	return agentloopsvc.ToolOutput{
+		Content:    askUserFallback(a.Question, a.Kind, a.Options),
+		Abort:      true,
+		StopReason: agentloopsvc.StopDone,
+	}, nil
+}
+
+func (t *askUserTool) ToHumanString(call output.LLMToolCall) string {
+	var a struct {
+		Question string `json:"question"`
+	}
+	if err := decodeArgs(call.Arguments, &a); err != nil {
+		return askUserName
+	}
+	if q := truncateHuman(a.Question); q != "" {
+		return q
+	}
+	return askUserName
+}
+
+// askUserFallback is the plain-text rendering persisted in history and shown by
+// non-interactive clients.
+func askUserFallback(question, kind string, options []string) string {
+	if kind == "choice" && len(options) > 0 {
+		return question + "\nOptions: " + strings.Join(options, ", ")
+	}
+	return question
+}

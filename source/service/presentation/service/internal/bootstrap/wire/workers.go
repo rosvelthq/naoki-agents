@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
@@ -29,6 +31,9 @@ import (
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
+	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
+	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
+	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	jobreadiness "naokiagents/service/core/application/services/jobreadiness"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
@@ -364,10 +369,92 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	d.UseCases.CreateProjectFromBacklog = createbacklog.NewUseCase(
 		d.UseCases.CreateProject,
 		d.UseCases.CreateTicket,
+		d.UseCases.CreateAgent,
+		d.UseCases.CreateSkill,
+		d.UseCases.LinkAgentSkill,
 		r.TicketTracker,
 		r.Template,
 		d.UseCases.InitializeVCSRepository,
 	)
+
+	// ── Assistant chat send ──────────────────────────────────────
+	// Wired here (not in WireInfra) because its write tools depend on
+	// UpdateTicket and InitializeVCSRepository, which are built above.
+	if cfg.Chat.Enabled {
+		writeDeps := assistantwrites.Deps{
+			CreateTicket:    d.UseCases.CreateTicket,
+			UpdateTicket:    d.UseCases.UpdateTicket,
+			DeleteTicket:    d.UseCases.DeleteTicket,
+			TicketMove:      d.Services.TicketMove,
+			Trackers:        r.TicketTracker,
+			CreateProject:   d.UseCases.CreateProject,
+			UpdateProject:   d.UseCases.UpdateProject,
+			DeleteProject:   d.UseCases.DeleteProject,
+			ListProjects:    d.UseCases.ListProjects,
+			Templates:       r.Template,
+			CreateAgent:     d.UseCases.CreateAgent,
+			UpdateAgent:     d.UseCases.UpdateAgent,
+			DeleteAgent:     d.UseCases.DeleteAgent,
+			ListAgents:      d.UseCases.ListAgents,
+			LinkSkill:       d.UseCases.LinkAgentSkill,
+			UnlinkSkill:     d.UseCases.UnlinkAgentSkill,
+			CreateDirective: d.UseCases.CreateDirective,
+			UpdateDirective: d.UseCases.UpdateDirective,
+			DeleteDirective: d.UseCases.DeleteDirective,
+			ListDirectives:  d.UseCases.ListOrgDirectives,
+			Log:             logger,
+		}
+		// Avoid a typed-nil interface: only set InitializeRepo when the hosted
+		// VCS use case was actually built (it is nil when VCS is unconfigured).
+		if d.UseCases.InitializeVCSRepository != nil {
+			writeDeps.InitializeRepo = d.UseCases.InitializeVCSRepository
+		}
+		// GitHub connection tools require the user-OAuth use cases. They are nil
+		// unless GitHub user OAuth is configured; set them only when built so the
+		// tools report "not configured" instead of panicking on a typed nil.
+		if d.UseCases.StartVCSOAuth != nil {
+			writeDeps.StartGitHubOAuth = d.UseCases.StartVCSOAuth
+		}
+		if d.UseCases.ListVCSInstallations != nil {
+			writeDeps.ListGitHubInstallations = d.UseCases.ListVCSInstallations
+		}
+		if d.UseCases.ListVCSInstallationRepos != nil {
+			writeDeps.ListGitHubRepos = d.UseCases.ListVCSInstallationRepos
+		}
+		if d.UseCases.LinkVCSRepository != nil {
+			writeDeps.LinkGitHubRepo = d.UseCases.LinkVCSRepository
+		}
+		writes := assistantwrites.NewService(writeDeps)
+		plan := assistantplan.NewService(
+			d.UseCases.GenerateBacklog,
+			d.UseCases.CreateProjectFromBacklog,
+			logger,
+		)
+		d.UseCases.SendChatMessage = sendchatmessage.NewUseCase(
+			r.Chat,
+			agentloophatsu.New(agentloophatsu.Config{
+				MaxIterations: cfg.Chat.MaxIterations,
+				MaxWallClock:  time.Duration(cfg.Chat.MaxMinutesTimeout) * time.Minute,
+			}, logger),
+			llmReg.StrictRoutingClient(),
+			assistantreads.NewService(
+				r.Ticket,
+				r.TicketTracker,
+				r.Project,
+				r.TicketEvent,
+				logger,
+			),
+			writes,
+			plan,
+			d.Infra.WebSearch,
+			sendchatmessage.Options{
+				DefaultModel:     cfg.Chat.DefaultModel,
+				LeaseTimeout:     time.Duration(cfg.Chat.MaxMinutesLease) * time.Minute,
+				MaxMessages:      cfg.Chat.MaxHistoryMessages,
+				MaxHistoryTokens: cfg.Chat.MaxHistoryTokens,
+			},
+		)
+	}
 
 	// ── Final worker state ──────────────────────────────────────
 	d.Infra.WorkerPool = pool

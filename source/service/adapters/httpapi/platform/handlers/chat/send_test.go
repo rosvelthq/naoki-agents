@@ -45,7 +45,7 @@ func TestSendMessage_MissingAccept_Returns400(t *testing.T) {
 		conv:        chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "acct-1"},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -69,7 +69,7 @@ func TestSendMessage_HappyPath_StreamsSSE(t *testing.T) {
 		conv:        chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "acct-1"},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -106,7 +106,7 @@ func TestSendMessage_ArchivedPreflight_Returns404(t *testing.T) {
 		},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -144,7 +144,9 @@ func (f *handlerFakeChatRepo) GetConversation(context.Context, string, string) (
 func (f *handlerFakeChatRepo) ListConversations(context.Context, string, string, bool) ([]chat.Conversation, error) {
 	return nil, nil
 }
-func (f *handlerFakeChatRepo) UpdateConversation(context.Context, chat.Conversation) error { return nil }
+func (f *handlerFakeChatRepo) UpdateConversation(context.Context, chat.Conversation) error {
+	return nil
+}
 func (f *handlerFakeChatRepo) AppendMessage(context.Context, chat.Message) (chat.Message, error) {
 	return chat.Message{}, nil
 }
@@ -158,7 +160,9 @@ func (f *handlerFakeChatRepo) MarkLastAssistantInterrupted(context.Context, stri
 func (f *handlerFakeChatRepo) AcquireSendLease(context.Context, string, string, string, string, time.Duration) (chat.LeaseAcquireResult, error) {
 	return f.leaseResult, nil
 }
-func (f *handlerFakeChatRepo) ReleaseSendLease(context.Context, string, string, bool) error { return nil }
+func (f *handlerFakeChatRepo) ReleaseSendLease(context.Context, string, string, bool) error {
+	return nil
+}
 
 type handlerFakeLoop struct{}
 

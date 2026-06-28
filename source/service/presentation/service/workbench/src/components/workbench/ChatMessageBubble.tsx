@@ -1,6 +1,7 @@
 import type { ChatMessageRole } from "@/app/types";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import type { StreamToolCall } from "@/lib/chatStreamState";
+import { chatToolKind, chatToolLabel } from "@/lib/chatTools";
 
 type Props = {
   role: ChatMessageRole | "assistant-stream";
@@ -79,13 +80,17 @@ export function ChatMessageBubble({
 
         {toolCalls && toolCalls.length > 0 ? (
           <ul className="wb-chat-tools">
-            {toolCalls.map((tc) => (
-              <li key={tc.callId} className="wb-chat-tool-item">
-                <span className="wb-chat-tool-name">{tc.name}</span>
-                {tc.status ? <span className="wb-chat-tool-status">{tc.status}</span> : null}
-                {tc.preview ? <pre className="wb-chat-tool-preview">{tc.preview}</pre> : null}
-              </li>
-            ))}
+            {toolCalls.map((tc) => {
+              const kind = chatToolKind(tc.name);
+              return (
+                <li key={tc.callId} className="wb-chat-tool-item">
+                  <span className={`wb-chat-tool-kind wb-chat-tool-kind-${kind}`}>{kind}</span>
+                  <span className="wb-chat-tool-name">{chatToolLabel(tc.name)}</span>
+                  {tc.status ? <span className="wb-chat-tool-status">{tc.status}</span> : null}
+                  {tc.preview ? <pre className="wb-chat-tool-preview">{tc.preview}</pre> : null}
+                </li>
+              );
+            })}
           </ul>
         ) : null}
 

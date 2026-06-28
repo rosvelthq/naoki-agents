@@ -7,17 +7,19 @@ import (
 )
 
 type UseCase struct {
-	trackers  output.TicketTrackerRepository
-	tickets   output.TicketRepository
-	broadcast interfaces.BroadcastService
+	trackers     output.TicketTrackerRepository
+	tickets      output.TicketRepository
+	ticketAgents output.TicketAgentRepository
+	broadcast    interfaces.BroadcastService
 }
 
 func NewUseCase(
 	trackers output.TicketTrackerRepository,
 	tickets output.TicketRepository,
+	ticketAgents output.TicketAgentRepository,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {
-	return &UseCase{trackers: trackers, tickets: tickets, broadcast: broadcast}
+	return &UseCase{trackers: trackers, tickets: tickets, ticketAgents: ticketAgents, broadcast: broadcast}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

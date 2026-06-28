@@ -8,5 +8,12 @@ type Response struct {
 	ProjectID      string
 	ProjectName    string
 	TrackerID      string
+	TicketID       string
 	TicketsCreated int
+	AgentID        string
+	AgentName      string
+	SkillID        string
+	SkillName      string
+	TechSkillID    string
+	TechSkillName  string
 }

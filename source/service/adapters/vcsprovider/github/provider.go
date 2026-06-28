@@ -4,12 +4,24 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 
 	gh "github.com/google/go-github/v68/github"
 )
+
+const githubRepoDescriptionMaxLen = 350
+
+func clampRepoDescription(desc string) string {
+	desc = strings.TrimSpace(desc)
+	if len([]rune(desc)) <= githubRepoDescriptionMaxLen {
+		return desc
+	}
+	r := []rune(desc)
+	return strings.TrimSpace(string(r[:githubRepoDescriptionMaxLen-1])) + "…"
+}
 
 var _ output.VCSProvider = (*Provider)(nil)
 
@@ -35,7 +47,7 @@ func newProvider(client *gh.Client, tokenSource tokenSourceFunc) *Provider {
 func (p *Provider) CreateRepository(ctx context.Context, owner string, input vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	repo := &gh.Repository{
 		Name:        gh.Ptr(input.Name),
-		Description: gh.Ptr(input.Description),
+		Description: gh.Ptr(clampRepoDescription(input.Description)),
 		Private:     gh.Ptr(input.Private),
 		AutoInit:    gh.Ptr(input.AutoInit),
 	}

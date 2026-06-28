@@ -2,12 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
+import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
+import { ChatCard } from "@/components/workbench/ChatCard";
 import { ChatMessageBubble } from "@/components/workbench/ChatMessageBubble";
+import {
+  PlanCanvasCard,
+  type CreateProjectResult,
+} from "@/components/workbench/PlanCanvasCard";
 import { FormField, WbInput, WbTextarea } from "@/components/workbench/FormField";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { SessionGate } from "@/components/workbench/SessionGate";
 import { WbButton } from "@/components/workbench/WbButton";
+import { parseAskUserFrame, type AskUserQuestion } from "@/lib/chatAsk";
+import {
+  parseChatCardFrame,
+  type ChatCard as ChatCardModel,
+  type CreateProjectFromBacklogBody,
+} from "@/lib/chatCards";
+import { CHAT_MODES, DEFAULT_CHAT_MODE, chatModeHint, type ChatMode } from "@/lib/chatModes";
 import { chatMessagePreview } from "@/lib/chatContent";
 import { parseChatConversation, parseChatMessages } from "@/lib/chatParsers";
 import { sendChatMessage } from "@/lib/chatSse";
@@ -36,10 +49,13 @@ export function AppChatConversationPage() {
   const [metaError, setMetaError] = useState<string | null>(null);
   const [composer, setComposer] = useState("");
   const [model, setModel] = useState("");
+  const [mode, setMode] = useState<ChatMode>(DEFAULT_CHAT_MODE);
   const [streaming, setStreaming] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [stream, setStream] = useState<ChatStreamState>(emptyChatStream);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<AskUserQuestion | null>(null);
+  const [pendingCard, setPendingCard] = useState<ChatCardModel | null>(null);
 
   const loadConversation = useCallback(async () => {
     const res = await apiFetch({
@@ -107,6 +123,33 @@ export function AppChatConversationPage() {
     load: loadMessages,
   });
 
+  const createProjectFromPlan = useCallback(
+    async (body: CreateProjectFromBacklogBody): Promise<CreateProjectResult> => {
+      const res = await apiFetch({
+        useProxy,
+        apiBaseUrl,
+        method: "POST",
+        path: "/v1/projects/from-backlog",
+        bearerToken,
+        organizationId,
+        withOrgHeader: true,
+        body,
+      });
+      if (!res.ok) {
+        return { ok: false, error: apiErrorMessage(res) };
+      }
+      const row = (res.json ?? {}) as Record<string, unknown>;
+      return {
+        ok: true,
+        projectId: typeof row.project_id === "string" ? row.project_id : "",
+        name: typeof row.project_name === "string" ? row.project_name : "",
+        tracker: typeof row.tracker_id === "string" ? row.tracker_id : "",
+        ticketsCreated: typeof row.tickets_created === "number" ? row.tickets_created : 0,
+      };
+    },
+    [useProxy, apiBaseUrl, bearerToken, organizationId],
+  );
+
   const showPendingUser =
     pendingUserText !== null &&
     !messages.some(
@@ -117,7 +160,15 @@ export function AppChatConversationPage() {
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, showPendingUser, showStreamBubble, stream.text, stream.toolCalls.length]);
+  }, [
+    messages,
+    showPendingUser,
+    showStreamBubble,
+    stream.text,
+    stream.toolCalls.length,
+    pendingQuestion,
+    pendingCard,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -125,9 +176,12 @@ export function AppChatConversationPage() {
     };
   }, []);
 
-  async function handleSend(e: React.FormEvent) {
+  function handleSend(e: React.FormEvent) {
     e.preventDefault();
-    const text = composer.trim();
+    void submit(composer.trim());
+  }
+
+  async function submit(text: string) {
     if (!canLoad || !text || streaming) {
       return;
     }
@@ -139,6 +193,8 @@ export function AppChatConversationPage() {
     setStreaming(true);
     setSendError(null);
     setPendingUserText(text);
+    setPendingQuestion(null);
+    setPendingCard(null);
     setComposer("");
     setStream(emptyChatStream);
 
@@ -150,9 +206,18 @@ export function AppChatConversationPage() {
       organizationId,
       content: text,
       model: model.trim() || undefined,
+      mode,
       signal: ac.signal,
       onFrame: (frame) => {
         setStream((prev) => reduceChatStream(prev, frame));
+        const question = parseAskUserFrame(frame);
+        if (question) {
+          setPendingQuestion(question);
+        }
+        const card = parseChatCardFrame(frame);
+        if (card) {
+          setPendingCard(card);
+        }
         if (frame.event === "tool_call_started" || frame.event === "tool_call_finished") {
           void refresh();
         }
@@ -227,7 +292,10 @@ export function AppChatConversationPage() {
             error={error}
             empty={
               messages.length === 0 && !showPendingUser && !showStreamBubble ? (
-                <p className="wb-chat-empty">Start the conversation — ask about tickets, projects, or your workspace.</p>
+                <p className="wb-chat-empty">
+                  Start the conversation — ask about your workspace, or have the assistant create, update, and move
+                  tickets, projects, agents, and directives.
+                </p>
               ) : undefined
             }
           />
@@ -256,11 +324,53 @@ export function AppChatConversationPage() {
             />
           ) : null}
 
+          {pendingCard ? (
+            pendingCard.kind === "plan_backlog" ? (
+              <PlanCanvasCard
+                card={pendingCard}
+                disabled={!canLoad || streaming}
+                onCreateProject={createProjectFromPlan}
+                onDismiss={() => setPendingCard(null)}
+              />
+            ) : (
+              <ChatCard
+                card={pendingCard}
+                disabled={!canLoad || streaming}
+                onAnswer={(text) => void submit(text)}
+              />
+            )
+          ) : null}
+
+          {pendingQuestion && !streaming ? (
+            <ChatAskPanel
+              question={pendingQuestion}
+              disabled={!canLoad}
+              onAnswer={(text) => void submit(text)}
+            />
+          ) : null}
+
           <div ref={threadEndRef} className="h-px shrink-0" aria-hidden />
         </div>
 
         <div className="wb-chat-composer">
           <form className="wb-chat-composer-form" onSubmit={(e) => void handleSend(e)}>
+            <div className="wb-chat-modes" role="radiogroup" aria-label="Chat mode">
+              {CHAT_MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m.value}
+                  title={m.hint}
+                  className={`wb-chat-mode${mode === m.value ? " wb-chat-mode-active" : ""}`}
+                  disabled={streaming}
+                  onClick={() => setMode(m.value)}
+                >
+                  {m.label}
+                </button>
+              ))}
+              <span className="wb-chat-mode-hint">{chatModeHint(mode)}</span>
+            </div>
             <div className="wb-chat-composer-row">
               <WbTextarea
                 id="chat-composer"

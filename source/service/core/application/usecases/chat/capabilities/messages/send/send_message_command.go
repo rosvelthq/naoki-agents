@@ -9,5 +9,6 @@ type Command struct {
 	ConversationID string
 	Content        string
 	Model          string
+	Mode           string
 	LeaseID        string
 }

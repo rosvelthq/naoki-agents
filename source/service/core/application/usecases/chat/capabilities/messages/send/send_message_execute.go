@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	"naokiagents/service/core/application/services/agentloop"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
@@ -95,7 +96,8 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string) (pr
 		return preparedRun{}, err
 	}
 	history = sendlib.TruncateByTokens(history, u.maxHistoryTokens)
-	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: sendlib.SystemPromptV1}}, history...)
+	systemPrompt := sendlib.SystemPromptForMode(sendlib.ParseMode(cmd.Mode))
+	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, history...)
 
 	return preparedRun{
 		model:   model,
@@ -180,7 +182,7 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		}
 		result, err := u.loop.Run(runCtx, agentloop.RunInput{
 			Conversation: prepared.history,
-			Tools:        u.assistantReads.Tools(cmd.OrganizationID),
+			Tools:        u.toolset(cmd.OrganizationID, cmd.AccountID, sendlib.ParseMode(cmd.Mode)),
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
@@ -202,6 +204,26 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 			},
 		})
 	}
+}
+
+// toolset assembles the tool surface for the active mode. Reads are always
+// available; web search, planning, and writes are added per mode when their
+// dependencies are configured.
+func (u *UseCase) toolset(organizationID, accountID string, mode sendlib.Mode) []agentloop.Tool {
+	tools := u.assistantReads.Tools(organizationID)
+	if mode.AllowsWebSearch() && u.webSearch != nil {
+		tools = append(tools, websearch.New(u.webSearch))
+	}
+	if mode.AllowsPlanning() && u.assistantPlan != nil {
+		tools = append(tools, u.assistantPlan.Tools(organizationID, accountID)...)
+	}
+	switch {
+	case mode.AllowsWrites() && u.assistantWrites != nil:
+		tools = append(tools, u.assistantWrites.Tools(organizationID, accountID)...)
+	case mode.AllowsPlanning() && u.assistantWrites != nil:
+		tools = append(tools, u.assistantWrites.InteractionTools(organizationID, accountID)...)
+	}
+	return tools
 }
 
 func newLeaseID() (string, error) {

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
-	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
+	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 )
 
 func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +30,7 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 		ConversationID: r.PathValue("id"),
 		Content:        req.Content,
 		Model:          req.Model,
+		Mode:           req.Mode,
 	})
 	if err != nil {
 		writeChatError(w, err)

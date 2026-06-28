@@ -13,6 +13,7 @@ export type SendChatMessageInput = {
   organizationId: string;
   content: string;
   model?: string;
+  mode?: string;
   signal?: AbortSignal;
   onFrame: (frame: ChatSseFrame) => void;
 };
@@ -106,6 +107,9 @@ export async function sendChatMessage(input: SendChatMessageInput): Promise<Send
   const body: Record<string, string> = { content: input.content };
   if (input.model?.trim()) {
     body.model = input.model.trim();
+  }
+  if (input.mode?.trim()) {
+    body.mode = input.mode.trim();
   }
 
   const res = await fetch(url, {

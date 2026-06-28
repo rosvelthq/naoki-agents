@@ -3,9 +3,12 @@ package initialize
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
 )
+
+const maxRepoDescriptionLen = 350
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.UserID == "" || cmd.OrganizationID == "" || cmd.ProjectID == "" {
@@ -66,7 +69,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		InstallationID: installationID,
 		TemplateID:     cmd.TemplateID,
 		RepositoryName: repositoryName,
-		Description:    cmd.Description,
+		Description:    clampDescription(cmd.Description),
 		Private:        cmd.Private,
 		ProjectID:      cmd.ProjectID,
 		UserID:         cmd.UserID,
@@ -77,4 +80,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{JobID: stored[0].ID}, nil
+}
+
+func clampDescription(desc string) string {
+	desc = strings.TrimSpace(desc)
+	if len([]rune(desc)) <= maxRepoDescriptionLen {
+		return desc
+	}
+	r := []rune(desc)
+	return strings.TrimSpace(string(r[:maxRepoDescriptionLen-1])) + "…"
 }

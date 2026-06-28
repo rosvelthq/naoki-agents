@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"naokiagents/service/adapters/authprovider/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
@@ -43,8 +42,6 @@ import (
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
 	"naokiagents/service/core/application/interfaces"
-	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
-	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
 	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
@@ -54,7 +51,6 @@ import (
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
-	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
 	createconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/create"
 	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
@@ -353,7 +349,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.GetTicketTracker = gettracker.NewUseCase(r.TicketTracker)
 	d.UseCases.DeleteTicketTracker = deletetracker.NewUseCase(r.TicketTracker)
 
-	d.UseCases.CreateTicket = createticket.NewUseCase(r.TicketTracker, r.Ticket, d.Services.Broadcast)
+	d.UseCases.CreateTicket = createticket.NewUseCase(r.TicketTracker, r.Ticket, r.TicketAgent, d.Services.Broadcast)
 	// CreateProjectFromBacklog is wired in WireWorkers — it needs InitializeVCSRepository.
 	d.UseCases.GetTicket = getticket.NewUseCase(r.TicketTracker, r.Ticket)
 	d.UseCases.ListTickets = listtickets.NewUseCase(r.TicketTracker, r.Ticket)
@@ -380,27 +376,8 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		d.UseCases.ArchiveChatConversation = archiveconversation.NewUseCase(r.Chat)
 		d.UseCases.ListChatMessages = listchatmessages.NewUseCase(r.Chat)
 		d.UseCases.GetChatMessage = getchatmessage.NewUseCase(r.Chat)
-		d.UseCases.SendChatMessage = sendchatmessage.NewUseCase(
-			r.Chat,
-			agentloophatsu.New(agentloophatsu.Config{
-				MaxIterations: cfg.Chat.MaxIterations,
-				MaxWallClock:  time.Duration(cfg.Chat.MaxMinutesTimeout) * time.Minute,
-			}, logger),
-			d.Infra.LLMRegistry.StrictRoutingClient(),
-			assistantreads.NewService(
-				r.Ticket,
-				r.TicketTracker,
-				r.Project,
-				r.TicketEvent,
-				logger,
-			),
-			sendchatmessage.Options{
-				DefaultModel:     cfg.Chat.DefaultModel,
-				LeaseTimeout:     time.Duration(cfg.Chat.MaxMinutesLease) * time.Minute,
-				MaxMessages:      cfg.Chat.MaxHistoryMessages,
-				MaxHistoryTokens: cfg.Chat.MaxHistoryTokens,
-			},
-		)
+		// SendChatMessage is wired in WireWorkers — its write tools need
+		// UpdateTicket and InitializeVCSRepository, built there.
 	}
 
 	// ── Agent-loop web providers (ports; tool dispatch lives in core) ──

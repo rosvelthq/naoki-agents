@@ -37,6 +37,7 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		Name:           req.Name,
 		Description:    req.Description,
 		Backlog:        bl,
+		Clarifications: toClarificationsDomain(req.Clarifications),
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -47,8 +48,24 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		ProjectID:      resp.ProjectID,
 		ProjectName:    resp.ProjectName,
 		TrackerID:      resp.TrackerID,
+		TicketID:       resp.TicketID,
 		TicketsCreated: resp.TicketsCreated,
+		AgentID:        resp.AgentID,
+		AgentName:      resp.AgentName,
+		SkillID:        resp.SkillID,
+		SkillName:      resp.SkillName,
 	})
+}
+
+func toClarificationsDomain(in []ClarificationJSON) []createbacklog.Clarification {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]createbacklog.Clarification, 0, len(in))
+	for _, c := range in {
+		out = append(out, createbacklog.Clarification{Question: c.Question, Answer: c.Answer})
+	}
+	return out
 }
 
 func toBacklogDomain(b BacklogJSON) backlog.Backlog {

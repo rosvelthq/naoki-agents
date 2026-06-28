@@ -1,0 +1,118 @@
+package assistantplan
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/application/library/tools/definition"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	"naokiagents/service/core/ports/output"
+)
+
+const planBacklogName = "naoki_plan_backlog"
+
+type planBacklogTool struct {
+	toolBinding
+}
+
+func (t *planBacklogTool) Schema() output.ToolSchema {
+	return definition.MustOutput(definition.ToolDefinition{
+		Name:        planBacklogName,
+		Description: fmt.Sprintf("Generate a product plan from an idea: a backlog of tasks grouped by area, user stories, and app routes/screens. This only produces the plan for review (it opens an editable canvas) — it does not create anything. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Write questions specific to this product (e.g. target users, must-have features for v1, integrations). Two questions are REQUIRED: (1) the tech stack/framework to build with (e.g. mobile → React Native/Expo, Flutter; web → Next.js; backend → Go, Node/Express) — this later drives which template the repo is created from; and (2) if it has a UI (web, mobile, desktop, fullstack) the desired design style, or if it's a backend (api) the infrastructure structure. Pass every question and the user's answer back in `clarifications` so the plan reflects them.", minClarifications),
+		Parameters: definition.ToolSchema{
+			Type: definition.SchemaObject,
+			Properties: map[string]*definition.ToolSchema{
+				"name":        {Type: definition.SchemaString, Description: "Short product/feature name."},
+				"description": {Type: definition.SchemaString, Description: "What the product/feature should do. The more detail, the better the plan."},
+				"product_type": {
+					Type:        definition.SchemaString,
+					Description: "One of web, mobile, ios, android, api, fullstack, desktop. Defaults to web.",
+					Enum:        []any{"web", "mobile", "ios", "android", "api", "fullstack", "desktop"},
+				},
+				"clarifications": {
+					Type:        definition.SchemaArray,
+					Description: fmt.Sprintf("The at least %d clarifying questions you asked via naoki_ask_user and the user's answers. Required — do not invent answers; gather them from the user first.", minClarifications),
+					MinItems:    definition.Ptr(minClarifications),
+					Items: &definition.ToolSchema{
+						Type: definition.SchemaObject,
+						Properties: map[string]*definition.ToolSchema{
+							"question": {Type: definition.SchemaString, Description: "The clarifying question you asked."},
+							"answer":   {Type: definition.SchemaString, Description: "The user's answer (their selected option or free-form text)."},
+						},
+						Required:             []string{"question", "answer"},
+						AdditionalProperties: definition.Ptr(false),
+					},
+				},
+			},
+			Required:             []string{"name", "description", "clarifications"},
+			AdditionalProperties: definition.Ptr(false),
+		},
+	})
+}
+
+func (t *planBacklogTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	var a struct {
+		Name           string `json:"name"`
+		Description    string `json:"description"`
+		ProductType    string `json:"product_type"`
+		Clarifications []struct {
+			Question string `json:"question"`
+			Answer   string `json:"answer"`
+		} `json:"clarifications"`
+	}
+	if err := decodeArgs(call.Arguments, &a); err != nil {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%v", err)}, nil
+	}
+	if a.Name == "" || a.Description == "" {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%s: `name` and `description` are required", planBacklogName)}, nil
+	}
+	clarifications := make([]createbacklog.Clarification, 0, len(a.Clarifications))
+	for _, c := range a.Clarifications {
+		if strings.TrimSpace(c.Question) == "" || strings.TrimSpace(c.Answer) == "" {
+			continue
+		}
+		clarifications = append(clarifications, createbacklog.Clarification{Question: c.Question, Answer: c.Answer})
+	}
+	if len(clarifications) < minClarifications {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf(
+			"%s: ask the user at least %d clarifying questions first (use naoki_ask_user, kind=\"choice\", allow_custom=true, one at a time), then call this again with their answers in `clarifications`. Got %d.",
+			planBacklogName, minClarifications, len(clarifications),
+		)}, nil
+	}
+	resp, err := t.svc.generate.Execute(ctx, generatebacklog.Command{
+		Name:        a.Name,
+		Description: augmentDescription(a.Description, clarifications),
+		ProductType: parseProductType(a.ProductType),
+	})
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
+	card, err := backlogCard(a.Name, a.Description, resp.Backlog, clarifications)
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
+	// Hand the turn back so the user can review and edit the plan on the canvas;
+	// the workbench renders the editable canvas from this tool result and creates
+	// the project from the edited backlog when the user confirms.
+	return agentloopsvc.ToolOutput{
+		Content:    card,
+		Abort:      true,
+		StopReason: agentloopsvc.StopDone,
+	}, nil
+}
+
+func (t *planBacklogTool) ToHumanString(call output.LLMToolCall) string {
+	var a struct {
+		Name string `json:"name"`
+	}
+	if err := decodeArgs(call.Arguments, &a); err != nil {
+		return planBacklogName
+	}
+	if name := truncateHuman(a.Name); name != "" {
+		return name
+	}
+	return planBacklogName
+}

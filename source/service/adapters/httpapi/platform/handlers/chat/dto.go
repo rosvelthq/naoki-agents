@@ -29,6 +29,7 @@ type updateConversationRequest struct {
 type sendMessageRequest struct {
 	Content string `json:"content"`
 	Model   string `json:"model"`
+	Mode    string `json:"mode"`
 }
 
 type messageDTO struct {

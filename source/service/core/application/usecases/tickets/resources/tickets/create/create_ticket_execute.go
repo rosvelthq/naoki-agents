@@ -38,6 +38,12 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("create ticket: %w", err)
 	}
 
+	if t.AssignedAgentID != nil && *t.AssignedAgentID != "" && h.ticketAgents != nil {
+		if err := h.ticketAgents.SetAssignment(ctx, cmd.OrganizationID, id, t.AssignedAgentID); err != nil {
+			return Response{}, fmt.Errorf("assign agent to ticket: %w", err)
+		}
+	}
+
 	_ = h.broadcast.Publish(ctx, createbroadcast.TicketCreated{
 		Tracker:  tracker.ID,
 		TicketID: id,

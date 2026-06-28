@@ -16,7 +16,9 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-type stubEvents struct{ testutil.TicketEventGetByIDNoop }
+type stubEvents struct {
+	testutil.TicketEventGetByIDNoop
+}
 
 func (stubEvents) Append(context.Context, ticketevent.Event) (string, error) { return "evt-1", nil }
 func (stubEvents) LastByKind(context.Context, string, ticketevent.Kind) (*ticketevent.Event, error) {

@@ -176,6 +176,12 @@ func buildSkillContent(appName, appDescription string, b backlog.Backlog, clarif
 		sb.WriteString("\n")
 	}
 
+	if layout := buildLayoutRules(b.ProductType); layout != "" {
+		sb.WriteString("\n")
+		sb.WriteString(layout)
+		sb.WriteString("\n")
+	}
+
 	if plan := renderFullPlan(b); plan != "" {
 		sb.WriteString("\n## Product plan\n\n")
 		sb.WriteString(plan)

@@ -55,7 +55,6 @@ func (t *createProjectFromTemplateTool) Execute(ctx context.Context, call output
 		}
 
 		proj, err := t.svc.deps.CreateProject.Execute(ctx, createproject.Command{
-			OrganizationID: t.orgID,
 			Name:           a.Name,
 		})
 		if err != nil {
@@ -68,7 +67,6 @@ func (t *createProjectFromTemplateTool) Execute(ctx context.Context, call output
 		}
 		init, err := t.svc.deps.InitializeRepo.Execute(ctx, initializerepo.Command{
 			UserID:         t.accountID,
-			OrganizationID: t.orgID,
 			ProjectID:      proj.ID,
 			TemplateID:     a.TemplateID,
 			Name:           a.Name,

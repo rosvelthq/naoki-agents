@@ -11,7 +11,7 @@ import (
 )
 
 type FakeProjects struct {
-	GetByIDFn func(ctx context.Context, organizationID, projectID string) (*project.Project, error)
+	GetByIDFn func(ctx context.Context, projectID string) (*project.Project, error)
 }
 
 var _ output.ProjectRepository = (*FakeProjects)(nil)
@@ -19,20 +19,17 @@ var _ output.ProjectRepository = (*FakeProjects)(nil)
 func (f *FakeProjects) Create(context.Context, project.Project) (string, error) {
 	return "", errors.New("not implemented")
 }
-func (f *FakeProjects) GetByID(ctx context.Context, organizationID, projectID string) (*project.Project, error) {
+func (f *FakeProjects) GetByID(ctx context.Context, projectID string) (*project.Project, error) {
 	if f.GetByIDFn != nil {
-		return f.GetByIDFn(ctx, organizationID, projectID)
+		return f.GetByIDFn(ctx, projectID)
 	}
-	return &project.Project{ID: projectID, Name: "p", OrganizationID: organizationID}, nil
+	return &project.Project{ID: projectID, Name: "p", OrganizationID: "org-1"}, nil
 }
-func (f *FakeProjects) GetOrgIDByProjectID(_ context.Context, projectID string) (string, error) {
-	return "org-1", nil
-}
-func (f *FakeProjects) List(context.Context, string, int, int) ([]project.Summary, int, error) {
+func (f *FakeProjects) List(context.Context, int, int) ([]project.Summary, int, error) {
 	return nil, 0, errors.New("not implemented")
 }
-func (f *FakeProjects) Update(context.Context, string, string, string) error { return nil }
-func (f *FakeProjects) Delete(context.Context, string, string) error         { return nil }
+func (f *FakeProjects) Update(context.Context, string, string) error { return nil }
+func (f *FakeProjects) Delete(context.Context, string) error         { return nil }
 
 type FakeVault struct {
 	ListFn    func(ctx context.Context, projectID string) ([]projectenv.SecretMetadata, error)

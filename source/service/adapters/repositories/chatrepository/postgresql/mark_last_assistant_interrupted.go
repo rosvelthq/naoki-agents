@@ -12,11 +12,11 @@ func (r *Repository) MarkLastAssistantInterrupted(ctx context.Context, conversat
 		WHERE id = (
 			SELECT id
 			FROM cht_messages
-			WHERE conversation_id = $1 AND role = 'assistant'
+			WHERE organization_id = $1 AND conversation_id = $2 AND role = 'assistant'
 			ORDER BY position DESC
 			LIMIT 1
 		)
-	`, conversationID)
+	`, r.org.ID(), conversationID)
 	if err != nil {
 		return fmt.Errorf("mark last assistant interrupted: %w", err)
 	}

@@ -6,14 +6,15 @@ import (
 	"fmt"
 	"log"
 
-	"naokiagents/service/core/application/services/ticketmove/library"
 	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
+	"naokiagents/service/core/application/library/jobenqueue"
+	"naokiagents/service/core/application/services/ticketmove/library"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
 
-func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m ticket.MoveCommand) (*MoveResult, error) {
+func (s *ticketMoveService) Move(ctx context.Context, ticketID string, m ticket.MoveCommand) (*MoveResult, error) {
 	t, err := s.tickets.GetByID(ctx, ticketID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: get ticket: %w", output.ErrInfrastructure, err)
@@ -26,19 +27,19 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 	if err != nil {
 		return nil, fmt.Errorf("%w: get tracker: %w", output.ErrInfrastructure, err)
 	}
-	if tracker == nil || tracker.OrganizationID != orgID {
+	if tracker == nil {
 		return nil, fmt.Errorf("%w: %s", ErrTicketNotFound, ticketID)
 	}
 
 	if m.Substatus == "" {
 		m.Substatus = string(m.Status)
 	}
-	if err := s.validateSubstatus(ctx, orgID, m.Status, m.Substatus); err != nil {
+	if err := s.validateSubstatus(ctx, tracker.OrganizationID, m.Status, m.Substatus); err != nil {
 		return nil, err
 	}
 
 	if m.Status == ticket.StatusInProgress && s.inProgressGuard != nil && m.Actor.Kind != ticket.ActorBot {
-		if err := s.inProgressGuard.BeforeMoveToInProgress(ctx, orgID, ticketID); err != nil {
+		if err := s.inProgressGuard.BeforeMoveToInProgress(ctx, ticketID); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidMove, err)
 		}
 	}
@@ -118,7 +119,7 @@ func (s *ticketMoveService) Move(ctx context.Context, orgID, ticketID string, m 
 	}
 
 	if s.outboundEnable && len(result.Moves) > 0 {
-		if err := s.enqueueOutboundCheck(txCtx, t.ID); err != nil {
+		if err := s.enqueueOutboundCheck(txCtx, tracker.OrganizationID, t.ID); err != nil {
 			return nil, fmt.Errorf("%w: enqueue outbound check: %w", output.ErrInfrastructure, err)
 		}
 	}
@@ -163,9 +164,12 @@ func (s *ticketMoveService) validateSubstatus(ctx context.Context, orgID string,
 	return nil
 }
 
-func (s *ticketMoveService) enqueueOutboundCheck(ctx context.Context, ticketID string) error {
+func (s *ticketMoveService) enqueueOutboundCheck(ctx context.Context, orgID, ticketID string) error {
 	scope := outbound.Scope{Kind: outbound.ScopeTicket, Value: ticketID}
-	if _, err := s.dispatch.Enqueue(ctx, outboundenqueue.JobRequest{Scope: scope}); err != nil {
+	if _, err := s.dispatch.Enqueue(ctx, outboundenqueue.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: orgID},
+		Scope:            scope,
+	}); err != nil {
 		return fmt.Errorf("enqueue: %w", err)
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
@@ -13,14 +14,15 @@ import (
 var _ output.ChatRepository = (*Repository)(nil)
 
 type Repository struct {
-	pg *postgresql.Client
+	pg  *postgresql.Client
+	org input.CurrentOrganization
 }
 
-func NewRepository(pg *postgresql.Client) *Repository {
+func NewRepository(pg *postgresql.Client, org input.CurrentOrganization) *Repository {
 	if pg == nil || pg.DB == nil {
 		panic("chatrepository: postgres client is required")
 	}
-	return &Repository{pg: pg}
+	return &Repository{pg: pg, org: org}
 }
 
 func scanConversation(row interface {
@@ -72,6 +74,7 @@ func scanMessage(row interface {
 	var content []byte
 	if err := row.Scan(
 		&msg.ID,
+		&msg.OrganizationID,
 		&msg.ConversationID,
 		&msg.Position,
 		&msg.Role,

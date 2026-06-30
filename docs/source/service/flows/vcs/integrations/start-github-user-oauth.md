@@ -1,6 +1,6 @@
 # POST /v1/integrations/github/oauth/start
 
-Starts GitHub **user** OAuth for the current Naoki account within a tenant. Returns an authorize URL with signed state binding user + organization. GitHub redirects the browser to the [public callback](./redirect-github-oauth-callback.md), which bounces to the frontend; the frontend then POSTs to [complete-github-user-oauth](./complete-github-user-oauth.md) to exchange the code for a token.
+Starts GitHub **user** OAuth for the current Naoki account within an organization. Returns an authorize URL with signed state binding user + organization. GitHub redirects the browser to the [public callback](./redirect-github-oauth-callback.md), which bounces to the frontend; the frontend then POSTs to [complete-github-user-oauth](./complete-github-user-oauth.md) to exchange the code for a token.
 
 This is the second of two GitHub auth flows. Unlike [App installation](./start-github-app-install.md) (global, lets Naoki see repos), user OAuth is org-scoped and proves the **user** can see repos — it's required before [listing installations](./list-github-user-installations.md), [listing repos](./list-installation-repositories.md), and [linking repos to projects](./link-repository-to-project.md).
 

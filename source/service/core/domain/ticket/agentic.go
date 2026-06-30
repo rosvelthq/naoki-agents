@@ -6,7 +6,7 @@ import "naokiagents/service/core/domain/utilities/maps"
 // some statuses. NULL/empty means "no agent activity in this status".
 //
 // Mirrors the SQL CHECK in
-// supabase/migrations/20260509055730_create_ticket_trackers_tables.sql.
+// supabase/migrations/20260509055730_create_tickets_tables.sql.
 type Agentic string
 
 const (

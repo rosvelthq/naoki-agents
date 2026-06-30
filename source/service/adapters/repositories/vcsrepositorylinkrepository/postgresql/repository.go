@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
@@ -14,11 +15,12 @@ import (
 var _ output.VCSRepositoryLinkRepository = (*Repository)(nil)
 
 type Repository struct {
-	pg *postgresql.Client
+	pg  *postgresql.Client
+	org input.CurrentOrganization
 }
 
-func NewRepository(pg *postgresql.Client) *Repository {
-	return &Repository{pg: pg}
+func NewRepository(pg *postgresql.Client, org input.CurrentOrganization) *Repository {
+	return &Repository{pg: pg, org: org}
 }
 
 func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (string, error) {
@@ -29,13 +31,14 @@ func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (strin
 	if branch == "" {
 		branch = "main"
 	}
+
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO vcs_links
-		    (project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, now(), now())
+		    (organization_id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, now(), now())
 		 RETURNING id`,
-		link.ProjectID, link.RepositoryID, branch, link.CreatedByUserID,
+		r.org.ID(), link.ProjectID, link.RepositoryID, branch, link.CreatedByUserID,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("create repository link: %w", err)
@@ -45,11 +48,11 @@ func (r *Repository) Create(ctx context.Context, link vcs.RepositoryLink) (strin
 
 func (r *Repository) ListByProject(ctx context.Context, projectID string) ([]vcs.RepositoryLink, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at
+		`SELECT id, organization_id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at
 		 FROM vcs_links
-		 WHERE project_id = $1
+		 WHERE organization_id = $1 AND project_id = $2
 		 ORDER BY created_at`,
-		projectID,
+		r.org.ID(), projectID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list repository links: %w", err)
@@ -60,7 +63,7 @@ func (r *Repository) ListByProject(ctx context.Context, projectID string) ([]vcs
 	for rows.Next() {
 		var link vcs.RepositoryLink
 		if err := rows.Scan(
-			&link.ID, &link.ProjectID, &link.RepositoryID, &link.DefaultBranch,
+			&link.ID, &link.OrganizationID, &link.ProjectID, &link.RepositoryID, &link.DefaultBranch,
 			&link.CreatedByUserID, &link.CreatedAt, &link.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan repository link: %w", err)
@@ -76,14 +79,14 @@ func (r *Repository) ListByProject(ctx context.Context, projectID string) ([]vcs
 func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string) ([]vcs.RepositoryLinkWithRepo, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT
-		    l.id, l.project_id, l.repository_id, l.default_branch, l.created_by_user_id, l.created_at, l.updated_at,
+		    l.id, l.organization_id, l.project_id, l.repository_id, l.default_branch, l.created_by_user_id, l.created_at, l.updated_at,
 		    r.id, r.installation_id, i.installation_rid, r.repository_rid, r.full_name, r.created_at, r.updated_at
 		 FROM vcs_links l
 		 JOIN vcs_repositories r ON r.id = l.repository_id
 		 JOIN vcs_installations i ON i.id = r.installation_id
-		 WHERE l.project_id = $1
+		 WHERE l.organization_id = $1 AND l.project_id = $2
 		 ORDER BY l.created_at`,
-		projectID,
+		r.org.ID(), projectID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list repository links with repo: %w", err)
@@ -94,7 +97,7 @@ func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string
 	for rows.Next() {
 		var row vcs.RepositoryLinkWithRepo
 		if err := rows.Scan(
-			&row.Link.ID, &row.Link.ProjectID, &row.Link.RepositoryID, &row.Link.DefaultBranch,
+			&row.Link.ID, &row.Link.OrganizationID, &row.Link.ProjectID, &row.Link.RepositoryID, &row.Link.DefaultBranch,
 			&row.Link.CreatedByUserID, &row.Link.CreatedAt, &row.Link.UpdatedAt,
 			&row.Repository.ID, &row.Repository.InstallationID, &row.Repository.InstallationRID,
 			&row.Repository.RepositoryRID, &row.Repository.FullName,
@@ -113,11 +116,11 @@ func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string
 func (r *Repository) GetByID(ctx context.Context, id string) (*vcs.RepositoryLink, error) {
 	var link vcs.RepositoryLink
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at
-		 FROM vcs_links WHERE id = $1`,
-		id,
+		`SELECT id, organization_id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at
+		 FROM vcs_links WHERE id = $1 AND organization_id = $2`,
+		id, r.org.ID(),
 	).Scan(
-		&link.ID, &link.ProjectID, &link.RepositoryID, &link.DefaultBranch,
+		&link.ID, &link.OrganizationID, &link.ProjectID, &link.RepositoryID, &link.DefaultBranch,
 		&link.CreatedByUserID, &link.CreatedAt, &link.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -131,7 +134,8 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*vcs.RepositoryLin
 
 func (r *Repository) Remove(ctx context.Context, id string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM vcs_links WHERE id = $1`, id,
+		`DELETE FROM vcs_links WHERE id = $1 AND organization_id = $2`,
+		id, r.org.ID(),
 	)
 	if err != nil {
 		return fmt.Errorf("delete repository link: %w", err)
@@ -146,10 +150,10 @@ func (r *Repository) GetProjectIDByRepositoryID(ctx context.Context, repositoryI
 	var projectID string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT project_id FROM vcs_links
-		 WHERE repository_id = $1
+		 WHERE organization_id = $1 AND repository_id = $2
 		 ORDER BY created_at
 		 LIMIT 1`,
-		repositoryID,
+		r.org.ID(), repositoryID,
 	).Scan(&projectID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -165,9 +169,9 @@ func (r *Repository) ExistsByProjectAndRepository(ctx context.Context, projectID
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT EXISTS(
 		    SELECT 1 FROM vcs_links
-		    WHERE project_id = $1 AND repository_id = $2
+		    WHERE organization_id = $1 AND project_id = $2 AND repository_id = $3
 		 )`,
-		projectID, repositoryID,
+		r.org.ID(), projectID, repositoryID,
 	).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check repository link: %w", err)

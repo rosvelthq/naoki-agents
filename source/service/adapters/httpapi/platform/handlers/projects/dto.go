@@ -102,24 +102,27 @@ type AddDirectivesRequest struct {
 }
 
 type CreateProjectResponse struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	TrackerAlias string `json:"trackerAlias"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	Name           string `json:"name"`
+	TrackerAlias   string `json:"trackerAlias"`
 }
 
 type ProjectSummaryDTO struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Repositories int    `json:"repositories"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	Name           string `json:"name"`
+	Repositories   int    `json:"repositories"`
 }
 
 type GetProjectResponse struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	Name           string `json:"name"`
 }
 
-func toGetProjectResponse(r *getproject.Response) GetProjectResponse {
-	return GetProjectResponse{ID: r.ID, Name: r.Name}
+func toGetProjectResponse(orgID string, r *getproject.Response) GetProjectResponse {
+	return GetProjectResponse{ID: r.ID, OrganizationID: orgID, Name: r.Name}
 }
 
 // ── Active project jobs ───────────────────────────────────────────────────────

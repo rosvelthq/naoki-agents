@@ -4,10 +4,19 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*updateprojectmember.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	accountID := r.PathValue("accountId")
 
@@ -17,7 +26,7 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.updatePM.Execute(r.Context(), updateprojectmember.Command{
+	resp, err := uc.Execute(r.Context(), updateprojectmember.Command{
 		ProjectID: projectID,
 		AccountID: accountID,
 		RoleName:  req.RoleName,

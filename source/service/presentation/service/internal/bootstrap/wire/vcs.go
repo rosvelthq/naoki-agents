@@ -8,33 +8,30 @@ import (
 
 	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
+	"naokiagents/service/core/application/library/pushdispatch"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
-	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
-	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
-	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
-	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
-	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
-	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
 	installationwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
-	mergereviewwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	mergecommentwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
 	mergerequestwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	mergereviewwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
-	"naokiagents/service/core/application/library/pushdispatch"
+	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
+	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
 
 func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
-	r := d.Repos
+	r := &d.Repos
 	vcsReg := d.Infra.VCSRegistry
 
-	// Webhooks are independent of install/OAuth state signers.
 	d.Infra.VCSWebhookSecret = cfg.GitHub.App.WebhookSecret
 	if cfg.GitHub.App.WebhookSecret != "" {
 		pushQ, inbox := pushdispatch.NewGitHubPushQueue(cfg.GitHub.PushQueueSize)
@@ -45,8 +42,10 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		d.UseCases.VCSPullRequestWebhook = mergerequestwebhook.NewUseCase()
 		d.UseCases.VCSPullRequestReviewWebhook = mergereviewwebhook.NewUseCase()
 		d.UseCases.VCSPullRequestReviewCommentWebhook = mergecommentwebhook.NewUseCase()
-		d.UseCases.VCSPushWebhook = pushwebhook.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, d.Services.JobDispatch)
+		d.UseCases.VCSPushWebhook = pushwebhook.NewUseCase(pushQ, r.VCSInstallation, r.VCSRepository, r.VCSLinkLookup, d.Services.JobDispatch)
 	}
+
+	var userOAuthClient output.VCSUserOAuthClient
 
 	if s.vcsAppClient != nil && cfg.GitHub.App.Slug != "" {
 		secret := strings.TrimSpace(cfg.GitHub.App.InstallStateSecret)
@@ -81,22 +80,39 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		if err != nil {
 			return fmt.Errorf("init github user oauth client: %w", err)
 		}
+		userOAuthClient = userClient
 		d.UseCases.StartVCSOAuth = startoauth.NewUseCase(userClient, oauthSigner)
 		d.UseCases.CompleteVCSOAuth = completeoauth.NewUseCase(oauthSigner, userClient, r.VCSUserIdentity)
 		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(r.VCSUserIdentity, userClient)
 		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(r.VCSUserIdentity, userClient)
-		d.UseCases.LinkVCSRepository = createlink.NewUseCase(r.VCSUserIdentity, userClient, r.VCSInstallation, r.Project, r.VCSRepository, r.VCSRepoLink, s.txMgr, d.Services.JobDispatch, d.Services.Broadcast)
-		d.UseCases.UnlinkVCSRepository = deletelink.NewUseCase(r.Project, r.VCSRepoLink, d.Services.Broadcast)
-		d.UseCases.ListVCSRepositoryLinks = listrepolinks.NewUseCase(r.Project, r.VCSRepoLink, r.VCSInstallation)
 		d.Infra.VCSOAuthRedirectURL = oauthRedirect
 	}
 
 	if vcsReg != nil {
+		// Expose the GitHub OAuth start use case to the scoped graph so the chat
+		// connect-GitHub write tool can resolve it per request. Registered here
+		// (not in the OAuth block) because the scoped container (d.App) is only
+		// guaranteed wired alongside the hosted VCS registry.
+		if d.UseCases.StartVCSOAuth != nil {
+			di.Register(d.App.Container(), di.Singleton, func(*di.Scope) *startoauth.UseCase {
+				return d.UseCases.StartVCSOAuth
+			})
+		}
 		hostedProv, _ := vcs.ParseProviderKind(cfg.HostedVCS.Provider)
-		d.UseCases.InitializeVCSRepository = initializerepo.NewUseCase(
-			r.Project, r.VCSInstallation, r.Template,
-			d.Services.JobDispatch, hostedProv, cfg.HostedVCS.Installation,
-		)
+		composition.RegisterVCSOrgUseCases(d.App, composition.VCSOrgRegisterDeps{
+			RegisterDeps: composition.RegisterDeps{
+				TxMgr:       s.txMgr,
+				JobDispatch: d.Services.JobDispatch,
+				Broadcast:   d.Services.Broadcast,
+			},
+			VCSUserIdentity:       r.VCSUserIdentity,
+			VCSInstallation:       r.VCSInstallation,
+			VCSRepository:         r.VCSRepository,
+			Template:              r.Template,
+			UserOAuthClient:       userOAuthClient,
+			HostedVCSProvider:     hostedProv,
+			HostedVCSInstallation: cfg.HostedVCS.Installation,
+		})
 
 		if cfg.HostedVCS.Provider != "" && cfg.HostedVCS.Installation != "" {
 			prov, err := vcs.ParseProviderKind(cfg.HostedVCS.Provider)

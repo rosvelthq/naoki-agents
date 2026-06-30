@@ -15,7 +15,7 @@ import (
 func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -29,11 +29,10 @@ func TestExecute_HappyPath(t *testing.T) {
 
 	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), createticket.Command{
-		AccountID:      "a-1",
-		OrganizationID: "org-1",
-		TrackerID:      "tracker-1",
-		Name:           "Fix login bug",
-		Description:    "Login fails on mobile",
+		AccountID:   "a-1",
+		TrackerID:   "tracker-1",
+		Name:        "Fix login bug",
+		Description: "Login fails on mobile",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -57,11 +56,11 @@ func TestExecute_AssignsAgent(t *testing.T) {
 			return "ticket-1", nil
 		},
 	}
-	var gotOrg, gotTicket string
+	var gotTicket string
 	var gotAgent *string
 	ticketAgents := &testutil.MockTicketAgentRepository{
-		SetAssignmentFn: func(_ context.Context, organizationID, ticketID string, agentID *string) error {
-			gotOrg, gotTicket, gotAgent = organizationID, ticketID, agentID
+		SetAssignmentFn: func(_ context.Context, ticketID string, agentID *string) error {
+			gotTicket, gotAgent = ticketID, agentID
 			return nil
 		},
 	}
@@ -70,7 +69,6 @@ func TestExecute_AssignsAgent(t *testing.T) {
 	uc := createticket.NewUseCase(trackers, tickets, ticketAgents, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:       "a-1",
-		OrganizationID:  "org-1",
 		TrackerID:       "tracker-1",
 		Name:            "Build app",
 		Description:     "Everything",
@@ -79,8 +77,8 @@ func TestExecute_AssignsAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if gotOrg != "org-1" || gotTicket != "ticket-1" || gotAgent == nil || *gotAgent != "agent-9" {
-		t.Errorf("SetAssignment(org=%q, ticket=%q, agent=%v), want (org-1, ticket-1, agent-9)", gotOrg, gotTicket, gotAgent)
+	if gotTicket != "ticket-1" || gotAgent == nil || *gotAgent != "agent-9" {
+		t.Errorf("SetAssignment(ticket=%q, agent=%v), want (ticket-1, agent-9)", gotTicket, gotAgent)
 	}
 }
 
@@ -93,51 +91,29 @@ func TestExecute_TrackerNotFound(t *testing.T) {
 
 	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketAgentRepository{}, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
-		AccountID:      "a-1",
-		OrganizationID: "org-1",
-		TrackerID:      "nope",
-		Name:           "Test",
-		Description:    "Desc",
+		AccountID:   "a-1",
+		TrackerID:   "nope",
+		Name:        "Test",
+		Description: "Desc",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
 }
 
-func TestExecute_TrackerOrgMismatch(t *testing.T) {
-	trackers := &testutil.MockTicketTrackerRepository{
-		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "other-org"}, nil
-		},
-	}
-
-	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketAgentRepository{}, broadcastutil.NoopBroadcast)
-	_, err := uc.Execute(context.Background(), createticket.Command{
-		AccountID:      "a-1",
-		OrganizationID: "org-1",
-		TrackerID:      "tracker-1",
-		Name:           "Test",
-		Description:    "Desc",
-	})
-	if err == nil {
-		t.Fatal("expected error for org mismatch, got nil")
-	}
-}
-
 func TestExecute_ValidationFails(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
 
 	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketAgentRepository{}, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
-		AccountID:      "a-1",
-		OrganizationID: "org-1",
-		TrackerID:      "tracker-1",
-		Name:           "",
-		Description:    "Missing name",
+		AccountID:   "a-1",
+		TrackerID:   "tracker-1",
+		Name:        "",
+		Description: "Missing name",
 	})
 	if err == nil {
 		t.Fatal("expected error for empty name, got nil")
@@ -147,7 +123,7 @@ func TestExecute_ValidationFails(t *testing.T) {
 func TestExecute_CreateFails(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -158,11 +134,10 @@ func TestExecute_CreateFails(t *testing.T) {
 
 	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), createticket.Command{
-		AccountID:      "a-1",
-		OrganizationID: "org-1",
-		TrackerID:      "tracker-1",
-		Name:           "Test",
-		Description:    "Desc",
+		AccountID:   "a-1",
+		TrackerID:   "tracker-1",
+		Name:        "Test",
+		Description: "Desc",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")

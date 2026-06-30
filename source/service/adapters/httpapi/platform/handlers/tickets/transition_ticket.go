@@ -6,9 +6,12 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	domainticket "naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
@@ -20,6 +23,15 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "transition") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	org := di.Resolve[input.CurrentOrganization](scope)
+	ticketMove := di.Resolve[ticketmove.TicketMoveService](scope)
 	id := r.PathValue("ticketId")
 
 	var req TransitionRequest
@@ -32,16 +44,15 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orgID := h.organizationID(r)
 	next := domainticket.Status(req.Status)
-	resp, err := h.ticketMove.Move(r.Context(), orgID, id, domainticket.MoveCommand{
+	resp, err := ticketMove.Move(r.Context(), id, domainticket.MoveCommand{
 		Status:    next,
 		Substatus: string(next),
 		Actor:     domainticket.Actor{Kind: domainticket.ActorIdentity, Name: "transition"},
 		Reason:    "transition",
 	})
 	if err != nil {
-		log.Printf("tickets transition: org_id=%s ticket_id=%s target_status=%q err=%v", orgID, id, req.Status, err)
+		log.Printf("tickets transition: org_id=%s ticket_id=%s target_status=%q err=%v", org.ID(), id, req.Status, err)
 		switch {
 		case errors.Is(err, ticketmove.ErrTicketNotFound):
 			httputil.WriteError(w, http.StatusNotFound, "ticket not found")

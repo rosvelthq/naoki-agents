@@ -12,10 +12,11 @@ type UpdateMemberRequest struct {
 }
 
 type MemberDTO struct {
-	ID        string `json:"id"`
-	ProjectID string `json:"projectId"`
-	AccountID string `json:"accountId"`
-	RoleID    string `json:"roleId"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	ProjectID      string `json:"projectId"`
+	AccountID      string `json:"accountId"`
+	RoleID         string `json:"roleId"`
 }
 
 type ListMembersResponse struct {

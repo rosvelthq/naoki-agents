@@ -15,6 +15,7 @@ func (h *Handler) SendOTP(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
+
 	if req.Email == "" {
 		httputil.WriteError(w, http.StatusBadRequest, "email is required")
 		return
@@ -34,6 +35,7 @@ func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
+
 	if req.Email == "" || req.Code == "" {
 		httputil.WriteError(w, http.StatusBadRequest, "email and code are required")
 		return

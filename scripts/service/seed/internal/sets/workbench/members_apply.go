@@ -26,7 +26,7 @@ func applyExtraMember(ctx context.Context, deps *wiring.Deps, m ExtraMember) err
 			return fmt.Errorf("org member %s: %w", o.OrgName, err)
 		}
 		for _, pr := range o.Projects {
-			projectID, err := lookupProjectIDByName(ctx, deps, pr.ProjectName)
+			projectID, err := lookupProjectIDByOrgAndName(ctx, deps, o.OrgName, pr.ProjectName)
 			if err != nil {
 				return fmt.Errorf("project %s: %w", pr.ProjectName, err)
 			}
@@ -34,7 +34,7 @@ func applyExtraMember(ctx context.Context, deps *wiring.Deps, m ExtraMember) err
 			if err != nil {
 				return fmt.Errorf("role %s: %w", pr.Role, err)
 			}
-			if err := ensureProjectMember(ctx, deps, projectID, accountID, roleID); err != nil {
+			if err := ensureProjectMember(ctx, deps, o.OrgName, projectID, accountID, roleID); err != nil {
 				return fmt.Errorf("project member %s: %w", pr.ProjectName, err)
 			}
 		}
@@ -48,10 +48,28 @@ func lookupOrgIDByName(ctx context.Context, deps *wiring.Deps, name string) (str
 		`SELECT id FROM org_organizations WHERE name = $1 LIMIT 1`, name,
 	).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("organization %q not found — seed owner tenants first", name)
+		return "", fmt.Errorf("organization %q not found — seed owner org fixtures first", name)
 	}
 	if err != nil {
 		return "", fmt.Errorf("select organization: %w", err)
+	}
+	return id, nil
+}
+
+func lookupProjectIDByOrgAndName(ctx context.Context, deps *wiring.Deps, orgName, projectName string) (string, error) {
+	orgID, err := lookupOrgIDByName(ctx, deps, orgName)
+	if err != nil {
+		return "", err
+	}
+	var id string
+	err = deps.DB.QueryRowContext(ctx,
+		`SELECT id FROM prj_projects WHERE organization_id = $1 AND name = $2 LIMIT 1`, orgID, projectName,
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("project %q not found in org %q", projectName, orgName)
+	}
+	if err != nil {
+		return "", fmt.Errorf("select project: %w", err)
 	}
 	return id, nil
 }
@@ -112,14 +130,18 @@ func ensureOrgMember(ctx context.Context, deps *wiring.Deps, accountID, orgID st
 	return nil
 }
 
-func ensureProjectMember(ctx context.Context, deps *wiring.Deps, projectID, accountID, roleID string) error {
-	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO prj_members (project_id, account_id, role_id, created_at, updated_at)
-		 VALUES ($1, $2, $3, now(), now())
-		 ON CONFLICT (project_id, account_id) DO UPDATE SET
+func ensureProjectMember(ctx context.Context, deps *wiring.Deps, orgName, projectID, accountID, roleID string) error {
+	orgID, err := lookupOrgIDByName(ctx, deps, orgName)
+	if err != nil {
+		return err
+	}
+	_, err = deps.DB.ExecContext(ctx,
+		`INSERT INTO prj_members (organization_id, project_id, account_id, role_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, now(), now())
+		 ON CONFLICT (organization_id, project_id, account_id) DO UPDATE SET
 		    role_id = EXCLUDED.role_id,
 		    updated_at = now()`,
-		projectID, accountID, roleID,
+		orgID, projectID, accountID, roleID,
 	)
 	if err != nil {
 		return fmt.Errorf("insert prj_members: %w", err)

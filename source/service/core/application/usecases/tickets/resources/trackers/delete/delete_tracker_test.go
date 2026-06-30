@@ -14,11 +14,10 @@ func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{
-				ID:             "t-1",
-				OrganizationID: "org-1",
-				Name:           "Backlog",
-				Alias:          "backlog",
-				Integration:    tickettracker.IntegrationInternal,
+				ID:          "t-1",
+				Name:        "Backlog",
+				Alias:       "backlog",
+				Integration: tickettracker.IntegrationInternal,
 			}, nil
 		},
 		DeleteFn: func(_ context.Context, id string) error {
@@ -27,7 +26,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 
 	uc := deletetracker.NewUseCase(trackers)
-	_, err := uc.Execute(context.Background(), deletetracker.Command{OrganizationID: "org-1", TrackerID: "t-1"})
+	_, err := uc.Execute(context.Background(), deletetracker.Command{TrackerID: "t-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -40,23 +39,7 @@ func TestExecute_TrackerNotFound(t *testing.T) {
 		},
 	}
 	uc := deletetracker.NewUseCase(trackers)
-	_, err := uc.Execute(context.Background(), deletetracker.Command{OrganizationID: "org-1", TrackerID: "nonexistent"})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestExecute_WrongOrganization(t *testing.T) {
-	trackers := &testutil.MockTicketTrackerRepository{
-		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{
-				ID:             "t-1",
-				OrganizationID: "org-other",
-			}, nil
-		},
-	}
-	uc := deletetracker.NewUseCase(trackers)
-	_, err := uc.Execute(context.Background(), deletetracker.Command{OrganizationID: "org-1", TrackerID: "t-1"})
+	_, err := uc.Execute(context.Background(), deletetracker.Command{TrackerID: "nonexistent"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -65,14 +48,14 @@ func TestExecute_WrongOrganization(t *testing.T) {
 func TestExecute_DeleteFails(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "t-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "t-1"}, nil
 		},
 		DeleteFn: func(_ context.Context, _ string) error {
 			return errors.New("db error")
 		},
 	}
 	uc := deletetracker.NewUseCase(trackers)
-	_, err := uc.Execute(context.Background(), deletetracker.Command{OrganizationID: "org-1", TrackerID: "t-1"})
+	_, err := uc.Execute(context.Background(), deletetracker.Command{TrackerID: "t-1"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

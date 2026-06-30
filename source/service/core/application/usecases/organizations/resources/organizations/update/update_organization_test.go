@@ -2,6 +2,7 @@ package update_test
 
 import (
 	"context"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
@@ -20,10 +21,9 @@ func TestExecute_UpdatesName(t *testing.T) {
 			return nil
 		},
 	}
-	uc := update.NewUseCase(orgs)
+	uc := update.NewUseCase(orgs, currentorganization.New("org-1"))
 	resp, err := uc.Execute(context.Background(), update.Command{
-		OrganizationID: "org-1",
-		Name:           "  New Name  ",
+		Name: "  New Name  ",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -37,10 +37,9 @@ func TestExecute_UpdatesName(t *testing.T) {
 }
 
 func TestExecute_EmptyName(t *testing.T) {
-	uc := update.NewUseCase(&testutil.MockOrganizationRepository{})
+	uc := update.NewUseCase(&testutil.MockOrganizationRepository{}, currentorganization.New("org-1"))
 	_, err := uc.Execute(context.Background(), update.Command{
-		OrganizationID: "org-1",
-		Name:           "   ",
+		Name: "   ",
 	})
 	if err == nil {
 		t.Fatal("expected error")
@@ -53,10 +52,9 @@ func TestExecute_NotFound(t *testing.T) {
 			return nil, nil
 		},
 	}
-	uc := update.NewUseCase(orgs)
+	uc := update.NewUseCase(orgs, currentorganization.New("org-1"))
 	_, err := uc.Execute(context.Background(), update.Command{
-		OrganizationID: "org-1",
-		Name:           "Acme",
+		Name: "Acme",
 	})
 	if err == nil {
 		t.Fatal("expected error")

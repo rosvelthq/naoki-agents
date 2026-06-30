@@ -46,7 +46,6 @@ func (t *updateProjectTool) Execute(ctx context.Context, call output.LLMToolCall
 			return toolFeedback("%s: `project_id` and `name` are required", updateProjectName)
 		}
 		resp, err := t.svc.deps.UpdateProject.Execute(ctx, updateproject.Command{
-			OrganizationID: t.orgID,
 			ProjectID:      a.ProjectID,
 			Name:           a.Name,
 		})

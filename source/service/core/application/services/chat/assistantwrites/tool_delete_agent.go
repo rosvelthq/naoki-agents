@@ -49,7 +49,6 @@ func (t *deleteAgentTool) Execute(ctx context.Context, call output.LLMToolCall) 
 			return msg, nil
 		}
 		if _, err := t.svc.deps.DeleteAgent.Execute(ctx, deleteagent.Command{
-			OrganizationID: t.orgID,
 			AgentID:        a.AgentID,
 		}); err != nil {
 			return "", err

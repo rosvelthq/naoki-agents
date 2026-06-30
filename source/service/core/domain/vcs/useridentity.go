@@ -5,7 +5,7 @@ import "time"
 // UserIdentity is the per-Naoki-account record of a linked VCS user identity
 // (e.g. a GitHub OAuth connection). It is the "gate" that turns a global,
 // hidden installation into something a user can actually link to projects
-// within a tenant — see plan 07. The provider access token is stored so the
+// within an organization — see plan 07. The provider access token is stored so the
 // server can re-query the provider per request when validating link actions;
 // it is never returned by any endpoint and must stay out of logs.
 type UserIdentity struct {

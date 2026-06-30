@@ -77,13 +77,13 @@ func TestExecute_ExpiryWindow(t *testing.T) {
 	}
 	uc := start.NewUseCase(start.Config{AppSlug: "x"}, signer)
 	before := time.Now()
-	_, err := uc.Execute(context.Background(), start.Command{UserID: "u", InitiatingOrganizationID: "o"})
+	_, err := uc.Execute(context.Background(), start.Command{UserID: "u"})
 	after := time.Now()
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if captured.InitiatingOrganizationID != "o" {
-		t.Errorf("orgID not propagated")
+	if captured.UserID != "u" || captured.Nonce == "" {
+		t.Errorf("signer payload not populated: %+v", captured)
 	}
 	if captured.ExpiresAt.Before(before.Add(time.Minute)) || captured.ExpiresAt.After(after.Add(20*time.Minute)) {
 		t.Errorf("expiry %v outside expected window", captured.ExpiresAt)

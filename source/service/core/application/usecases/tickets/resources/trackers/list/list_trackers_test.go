@@ -13,8 +13,8 @@ import (
 
 func TestExecute_HappyPath(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByIDFn: func(_ context.Context, orgID, projectID string) (*project.Project, error) {
-			return &project.Project{ID: projectID, OrganizationID: orgID}, nil
+		GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
+			return &project.Project{ID: projectID, OrganizationID: "org-1"}, nil
 		},
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
@@ -26,7 +26,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 
 	uc := listtrackers.NewUseCase(projects, trackers)
-	resp, err := uc.Execute(context.Background(), listtrackers.Command{OrganizationID: "org-1", ProjectID: "p-1"})
+	resp, err := uc.Execute(context.Background(), listtrackers.Command{ProjectID: "p-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -40,14 +40,14 @@ func TestExecute_HappyPath(t *testing.T) {
 
 func TestExecute_ProjectNotFound(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*project.Project, error) {
 			return nil, nil
 		},
 	}
 	trackers := &testutil.MockTicketTrackerRepository{}
 
 	uc := listtrackers.NewUseCase(projects, trackers)
-	_, err := uc.Execute(context.Background(), listtrackers.Command{OrganizationID: "org-1", ProjectID: "missing"})
+	_, err := uc.Execute(context.Background(), listtrackers.Command{ProjectID: "missing"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -55,8 +55,8 @@ func TestExecute_ProjectNotFound(t *testing.T) {
 
 func TestExecute_ListError(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		GetByIDFn: func(_ context.Context, orgID, projectID string) (*project.Project, error) {
-			return &project.Project{ID: projectID, OrganizationID: orgID}, nil
+		GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
+			return &project.Project{ID: projectID, OrganizationID: "org-1"}, nil
 		},
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
@@ -65,7 +65,7 @@ func TestExecute_ListError(t *testing.T) {
 		},
 	}
 	uc := listtrackers.NewUseCase(projects, trackers)
-	_, err := uc.Execute(context.Background(), listtrackers.Command{OrganizationID: "org-1", ProjectID: "p-1"})
+	_, err := uc.Execute(context.Background(), listtrackers.Command{ProjectID: "p-1"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

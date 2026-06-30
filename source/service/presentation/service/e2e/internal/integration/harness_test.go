@@ -37,7 +37,7 @@ func TestHarness_DependenciesWiresAuth(t *testing.T) {
 	if d.Infra.AuthProvider == nil {
 		t.Fatal("expected auth provider")
 	}
-	if d.UseCases.CreateProject == nil {
-		t.Fatal("expected create project use case")
+	if d.App == nil {
+		t.Fatal("expected DI app")
 	}
 }

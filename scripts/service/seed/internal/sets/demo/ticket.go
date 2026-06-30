@@ -36,11 +36,11 @@ func seedTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, accoun
 
 	err = deps.DB.QueryRowContext(ctx,
 		`INSERT INTO tkt_tickets (
-		    ticket_tracker_id, status, substatus, name, description, priority,
+		    organization_id, ticket_tracker_id, status, substatus, name, description, priority,
 		    creator_account_id, created_at, updated_at
-		 ) VALUES ($1, 'TODO', '', $2, $3, 1, $4, now(), now())
+		 ) VALUES ($1, $2, 'TODO', '', $3, $4, 1, $5, now(), now())
 		 RETURNING id`,
-		trackerID, TicketName, TicketDescription, accountID,
+		orgID, trackerID, TicketName, TicketDescription, accountID,
 	).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("insert ticket: %w", err)
@@ -52,7 +52,7 @@ func ensureTicketAgent(ctx context.Context, deps *wiring.Deps, orgID, ticketID s
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO tkt_ticket_agents (organization_id, ticket_id, agent_id)
 		 VALUES ($1, $2, $3)
-		 ON CONFLICT (ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
+		 ON CONFLICT (organization_id, ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
 		orgID, ticketID, FullstackAgentID,
 	)
 	if err != nil {

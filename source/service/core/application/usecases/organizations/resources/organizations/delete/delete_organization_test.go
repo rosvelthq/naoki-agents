@@ -2,6 +2,7 @@ package delete_test
 
 import (
 	"context"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
@@ -21,8 +22,8 @@ func TestExecute_DeletesOrganization(t *testing.T) {
 			return nil
 		},
 	}
-	uc := delete.NewUseCase(orgs)
-	resp, err := uc.Execute(context.Background(), delete.Command{OrganizationID: "org-1"})
+	uc := delete.NewUseCase(orgs, currentorganization.New("org-1"))
+	resp, err := uc.Execute(context.Background(), delete.Command{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -42,8 +43,8 @@ func TestExecute_WarningWhenActiveProjects(t *testing.T) {
 		HasActiveProjectsFn: func(_ context.Context, _ string) (bool, error) { return true, nil },
 		DeleteFn:            func(_ context.Context, _ string) error { return nil },
 	}
-	uc := delete.NewUseCase(orgs)
-	resp, err := uc.Execute(context.Background(), delete.Command{OrganizationID: "org-1"})
+	uc := delete.NewUseCase(orgs, currentorganization.New("org-1"))
+	resp, err := uc.Execute(context.Background(), delete.Command{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -58,8 +59,8 @@ func TestExecute_NotFound(t *testing.T) {
 			return nil, nil
 		},
 	}
-	uc := delete.NewUseCase(orgs)
-	_, err := uc.Execute(context.Background(), delete.Command{OrganizationID: "org-1"})
+	uc := delete.NewUseCase(orgs, currentorganization.New("org-1"))
+	_, err := uc.Execute(context.Background(), delete.Command{})
 	if err == nil {
 		t.Fatal("expected error")
 	}

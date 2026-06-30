@@ -62,7 +62,7 @@ Rows with invalid or missing ticket references are not claimable (payload ticket
 
 ## Worker liveness (`last_activity_at`)
 
-Column on `orc_jobs` (migration `20260617191657_add_orc_jobs_last_activity_at.sql`):
+Column on `orc_jobs` (`20260509055816_create_orchestrator_tables.sql`):
 
 - Set on **Claim** and refreshed by **`TouchActivityBatch`** while the job is `RUNNING`.
 - Workers accumulate job IDs in memory; `workeractivity` flushes them in bulk every **30s** (and once on shutdown).

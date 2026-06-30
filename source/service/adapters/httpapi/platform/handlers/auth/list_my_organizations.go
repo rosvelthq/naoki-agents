@@ -35,5 +35,6 @@ func (h *Handler) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, dto)
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, ListMyOrganizationsResponse{Organizations: items})
 }

@@ -8,11 +8,14 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 // RequirePermission returns middleware that enforces an org-level permission.
-func RequirePermission(enforcer output.PermissionEnforcer, resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+func RequirePermission(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			acct, ok := authctx.AccountFromContext(r.Context())
@@ -21,13 +24,15 @@ func RequirePermission(enforcer output.PermissionEnforcer, resource, action stri
 				return
 			}
 
-			orgID, ok := authctx.OrganizationIDFromContext(r.Context())
-			if !ok {
-				httputil.WriteError(w, http.StatusBadRequest, "missing organization context")
+			scope, err := requestscope.Get(r.Context())
+			if err != nil {
+				requestscope.WriteMissingScope(w)
 				return
 			}
 
-			if err := enforcer.Can(r.Context(), acct.ID, orgID, resource, action); err != nil {
+			enforcer := di.Resolve[output.PermissionEnforcer](scope)
+
+			if err := enforcer.Can(r.Context(), acct.ID, di.Resolve[input.CurrentOrganization](scope).ID(), resource, action); err != nil {
 				if errors.Is(err, output.ErrForbidden) {
 					httputil.WriteError(w, http.StatusForbidden, "forbidden")
 				} else {
@@ -43,7 +48,7 @@ func RequirePermission(enforcer output.PermissionEnforcer, resource, action stri
 }
 
 // RequireProjectPermission returns middleware that enforces a project-level permission.
-func RequireProjectPermission(enforcer output.PermissionEnforcer, resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+func RequireProjectPermission(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			acct, ok := authctx.AccountFromContext(r.Context())
@@ -57,6 +62,14 @@ func RequireProjectPermission(enforcer output.PermissionEnforcer, resource, acti
 				httputil.WriteError(w, http.StatusBadRequest, "missing project id")
 				return
 			}
+
+			scope, err := requestscope.Get(r.Context())
+			if err != nil {
+				requestscope.WriteMissingScope(w)
+				return
+			}
+
+			enforcer := di.Resolve[output.PermissionEnforcer](scope)
 
 			if err := enforcer.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
 				if errors.Is(err, output.ErrProjectNotFound) {

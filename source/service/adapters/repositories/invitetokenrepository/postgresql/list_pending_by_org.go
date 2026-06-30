@@ -7,7 +7,7 @@ import (
 	"naokiagents/service/core/domain/invite"
 )
 
-func (r *Repository) ListPendingByOrganization(ctx context.Context, organizationID string) ([]invite.InviteToken, error) {
+func (r *Repository) ListPendingByOrganization(ctx context.Context) ([]invite.InviteToken, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, token, organization_id, email, role_id, accepted_by, expires_at, created_at, used
 		 FROM invite_tokens
@@ -15,7 +15,7 @@ func (r *Repository) ListPendingByOrganization(ctx context.Context, organization
 		   AND used = false
 		   AND expires_at > now()
 		 ORDER BY created_at DESC`,
-		organizationID,
+		r.org.ID(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query pending invite tokens: %w", err)

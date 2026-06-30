@@ -7,8 +7,19 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobenqueue"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/domain/job"
 )
+
+func resolveOrganizationID(ctx context.Context, req interfaces.JobEnqueueRequest) string {
+	if o, ok := req.(interfaces.JobEnqueueOrganization); ok {
+		if id := o.OrganizationID(); id != "" {
+			return id
+		}
+	}
+	return currentorganization.IDFromContext(ctx)
+}
 
 // Enqueue persists each request in order; a failure on request N does not
 // roll back jobs 1..N-1 already written to the queue.
@@ -29,9 +40,20 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 		if err != nil {
 			return nil, fmt.Errorf("job dispatch: marshal %T payload: %w", req, err)
 		}
+		orgID := ""
+		if req.Kind().RequiresOrganizationID() {
+			orgID = resolveOrganizationID(ctx, req)
+			if orgID == "" {
+				return nil, fmt.Errorf("job dispatch: organization_id required for %s", req.Kind())
+			}
+		}
+
 		idem := strings.TrimSpace(req.IdempotencyKey())
 		if idem == "" {
 			return nil, fmt.Errorf("job dispatch: empty idempotency key for %T", req)
+		}
+		if orgID != "" {
+			idem = jobenqueue.OrgScopedKey(orgID, idem)
 		}
 		j, err := job.New(req.Kind(), payload, idem)
 		if err != nil {
@@ -39,6 +61,9 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 		}
 		if lk, ok := req.(interfaces.JobEnqueueLockKey); ok {
 			if key := strings.TrimSpace(lk.LockKey()); key != "" {
+				if orgID != "" {
+					key = jobenqueue.OrgScopedKey(orgID, key)
+				}
 				j.LockKey = key
 			}
 		}
@@ -52,6 +77,9 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 			if delay := d.ClaimableDelay(); delay > 0 {
 				j.ClaimableAt = time.Now().Add(delay)
 			}
+		}
+		if orgID != "" {
+			j.OrganizationID = orgID
 		}
 		stored, err := s.queue.Enqueue(ctx, *j)
 		if err != nil {

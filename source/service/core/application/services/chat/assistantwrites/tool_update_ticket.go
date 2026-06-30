@@ -52,7 +52,6 @@ func (t *updateTicketTool) Execute(ctx context.Context, call output.LLMToolCall)
 			return toolFeedback("%s: missing required `ticket_id` argument", updateTicketName)
 		}
 		resp, err := t.svc.deps.UpdateTicket.Execute(ctx, updateticket.Command{
-			OrganizationID:  t.orgID,
 			TicketID:        a.TicketID,
 			Name:            a.Name,
 			Description:     a.Description,

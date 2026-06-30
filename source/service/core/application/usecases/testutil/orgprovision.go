@@ -13,8 +13,10 @@ import (
 func NewOrganizationProvision(orgs output.OrganizationRepository) organizationprovision.Service {
 	return organizationprovision.NewService(
 		organizationmembership.NewService(orgs),
-		&MockOrgAgentRepository{
-			CreateFn: func(_ context.Context, _ organization.Agent) (string, error) { return "agent-1", nil },
+		func(_ string) output.OrgAgentRepository {
+			return &MockOrgAgentRepository{
+				CreateFn: func(_ context.Context, _ organization.Agent) (string, error) { return "agent-1", nil },
+			}
 		},
 	)
 }

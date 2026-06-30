@@ -10,9 +10,7 @@ import (
 )
 
 func TestExecutionLoopToolsIncludesNaokiTools(t *testing.T) {
-	host := naoki.NewHost(ticketcontext.JobScope{
-		OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-1",
-	}, ticketcontext.Repos{Log: output.Discard})
+	host := naoki.NewHost(ticketcontext.JobScope{ProjectID: "p-a", PrimaryTicketID: "t-1"}, ticketcontext.Repos{Log: output.Discard})
 	tools := ExecutionLoopTools(nil, host, nil, nil)
 	var found bool
 	for _, tool := range tools {

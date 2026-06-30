@@ -16,7 +16,8 @@ func TestExecute_HappyPath(t *testing.T) {
 	uc := delete.NewUseCase(&secretstest.FakeProjects{}, vault)
 
 	if _, err := uc.Execute(context.Background(), delete.Command{
-		OrganizationID: "o", ProjectID: "p", Name: "GH_TOKEN",
+		ProjectID: "p",
+		Name:      "GH_TOKEN",
 	}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

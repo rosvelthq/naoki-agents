@@ -41,7 +41,7 @@ func Dependencies(t *testing.T) *dependencies.Dependencies {
 	return rootDeps
 }
 
-// Mux builds the same HTTP mux as production (platform.RegisterRoutes).
+// Mux builds the same HTTP mux as production (bootstrap.ConfigureHTTPMux).
 func Mux(t *testing.T) http.Handler {
 	t.Helper()
 	mux := http.NewServeMux()

@@ -56,7 +56,7 @@ type fakeTicketMove struct {
 	ft *fakeTickets
 }
 
-func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (m fakeTicketMove) Move(_ context.Context, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	t, err := m.ft.GetByID(context.Background(), ticketID)
 	if err != nil {
 		return nil, err
@@ -189,8 +189,8 @@ func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("un
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
-func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
 
 func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *UseCase) {
 	ft := &fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tt-1", Status: status, Name: "n", Description: "d"}}

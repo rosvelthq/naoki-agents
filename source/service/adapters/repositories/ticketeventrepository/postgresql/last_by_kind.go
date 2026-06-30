@@ -13,11 +13,11 @@ func (r *Repository) LastByKind(ctx context.Context, ticketID string, kind ticke
 	q := `
 		SELECT ` + eventColumns + `
 		FROM tkt_events
-		WHERE ticket_id = $1 AND kind = $2
+		WHERE organization_id = $1 AND ticket_id = $2 AND kind = $3
 		ORDER BY created_at DESC
 		LIMIT 1`
 
-	e, err := scanEvent(r.pg.Conn(ctx).QueryRowContext(ctx, q, ticketID, string(kind)))
+	e, err := scanEvent(r.pg.Conn(ctx).QueryRowContext(ctx, q, r.org.ID(), ticketID, string(kind)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -3,16 +3,23 @@ package organizations
 import (
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
 
-	resp, err := h.listMembers.Execute(r.Context(), listorganizationmembers.Command{OrganizationID: orgID})
+	uc := di.Resolve[*listorganizationmembers.UseCase](scope)
+
+	resp, err := uc.Execute(r.Context(), listorganizationmembers.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "list members")
 		return
@@ -22,5 +29,6 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 	for _, m := range resp.Members {
 		items = append(items, toMemberDTO(m))
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, ListMembersResponse{Members: items})
 }

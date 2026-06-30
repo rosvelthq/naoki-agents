@@ -67,14 +67,16 @@ type CreateMessageRequest struct {
 }
 
 type TrackerDTO struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Alias       string `json:"alias"`
-	Integration string `json:"integration"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	Name           string `json:"name"`
+	Alias          string `json:"alias"`
+	Integration    string `json:"integration"`
 }
 
 type TicketDTO struct {
 	ID              string     `json:"id"`
+	OrganizationID  string     `json:"organizationId"`
 	Name            string     `json:"name"`
 	Description     string     `json:"description"`
 	Status          string     `json:"status"`
@@ -91,6 +93,7 @@ type TicketDTO struct {
 
 type TicketSummaryDTO struct {
 	ID              string  `json:"id"`
+	OrganizationID  string  `json:"organizationId"`
 	Name            string  `json:"name"`
 	Status          string  `json:"status"`
 	Substatus       string  `json:"subStatus"`
@@ -106,32 +109,36 @@ type LabelDTO struct {
 }
 
 type RelationDTO struct {
-	ID           string `json:"id"`
-	FromTicketID string `json:"fromTicketId"`
-	ToTicketID   string `json:"toTicketId"`
-	Type         string `json:"type"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	FromTicketID   string `json:"fromTicketId"`
+	ToTicketID     string `json:"toTicketId"`
+	Type           string `json:"type"`
 }
 
 type ThreadDTO struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	Type           string `json:"type"`
 }
 
 type MessageDTO struct {
-	ID        string    `json:"id"`
-	Author    string    `json:"author"`
-	Message   string    `json:"message"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organizationId"`
+	Author         string    `json:"author"`
+	Message        string    `json:"message"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 type TicketEventDTO struct {
-	ID        string          `json:"id"`
-	TicketID  string          `json:"ticketId"`
-	JobID     *string         `json:"jobId,omitempty"`
-	Kind      string          `json:"kind"`
-	Status    string          `json:"status"`
-	Payload   json.RawMessage `json:"payload"`
-	CreatedAt time.Time       `json:"createdAt"`
+	ID             string          `json:"id"`
+	OrganizationID string          `json:"organizationId"`
+	TicketID       string          `json:"ticketId"`
+	JobID          *string         `json:"jobId,omitempty"`
+	Kind           string          `json:"kind"`
+	Status         string          `json:"status"`
+	Payload        json.RawMessage `json:"payload"`
+	CreatedAt      time.Time       `json:"createdAt"`
 }
 
 type IDResponse struct {

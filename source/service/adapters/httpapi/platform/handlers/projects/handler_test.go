@@ -11,15 +11,17 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
-	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainauth "naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/tickettracker"
+	"naokiagents/service/infrastructure/di"
 )
 
 // Helpers
@@ -28,38 +30,51 @@ var testAccount = &domainauth.Account{ID: "a-1", Email: "alice@example.com"}
 
 func withAuth(req *http.Request) *http.Request {
 	ctx := authctx.WithAccount(req.Context(), testAccount)
-	ctx = authctx.WithOrganizationID(ctx, "org-1")
+	return req.WithContext(ctx)
+}
+
+func withScope(req *http.Request, orgID string, projs *testutil.MockProjectRepository) *http.Request {
+	trackers := &testutil.MockTicketTrackerRepository{
+		CreateFn: func(_ context.Context, _ tickettracker.TicketTracker) (string, error) {
+			return "tracker-1", nil
+		},
+	}
+	f := testorgscope.New()
+	c := f.Container()
+	di.Register[*createproject.UseCase](c, di.Scoped, func(_ *di.Scope) *createproject.UseCase {
+		return createproject.NewUseCase(projs, trackers)
+	})
+	di.Register[*listprojects.UseCase](c, di.Scoped, func(_ *di.Scope) *listprojects.UseCase {
+		return listprojects.NewUseCase(projs)
+	})
+	di.Register[*getproject.UseCase](c, di.Scoped, func(_ *di.Scope) *getproject.UseCase {
+		return getproject.NewUseCase(projs)
+	})
+	di.Register[*updateproject.UseCase](c, di.Scoped, func(_ *di.Scope) *updateproject.UseCase {
+		return updateproject.NewUseCase(projs)
+	})
+	di.Register[*deleteproject.UseCase](c, di.Scoped, func(_ *di.Scope) *deleteproject.UseCase {
+		return deleteproject.NewUseCase(projs)
+	})
+	ctx := f.BindOrg(req.Context(), orgID)
 	return req.WithContext(ctx)
 }
 
 func projOK() *testutil.MockProjectRepository {
 	return &testutil.MockProjectRepository{
 		CreateFn: func(_ context.Context, _ project.Project) (string, error) { return "p-1", nil },
-		GetByIDFn: func(_ context.Context, _, _ string) (*project.Project, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*project.Project, error) {
 			return &project.Project{ID: "p-1", Name: "my-project"}, nil
 		},
-		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
+		ListFn: func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 			return []project.Summary{{ID: "proj-a-id", Name: "proj-a", Repositories: 2}}, 1, nil
 		},
-		DeleteFn: func(_ context.Context, _, _ string) error { return nil },
+		DeleteFn: func(_ context.Context, _ string) error { return nil },
 	}
 }
 
-func newHandler(projs *testutil.MockProjectRepository) *projects.Handler {
-	trackers := &testutil.MockTicketTrackerRepository{
-		CreateFn: func(_ context.Context, _ tickettracker.TicketTracker) (string, error) {
-			return "tracker-1", nil
-		},
-	}
-	return projects.NewHandler(
-		createproject.NewUseCase(projs, trackers),
-		nil, // createFromBacklog not needed for existing tests
-		listprojects.NewUseCase(projs),
-		getproject.NewUseCase(projs),
-		updateproject.NewUseCase(projs),
-		deleteproject.NewUseCase(projs),
-		nil, // listActiveJobs not needed for existing tests
-	)
+func newHandler() *projects.Handler {
+	return projects.NewHandler()
 }
 
 func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
@@ -74,9 +89,10 @@ func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 // CreateProject
 
 func TestCreateProject_Valid(t *testing.T) {
-	h := newHandler(projOK())
+	projs := projOK()
+	h := newHandler()
 	body := `{"name":"my-project"}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body)))
+	req := withScope(withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body))), "org-1", projs)
 	rec := httptest.NewRecorder()
 
 	h.CreateProject(rec, req)
@@ -97,9 +113,10 @@ func TestCreateProject_Valid(t *testing.T) {
 }
 
 func TestCreateProject_MissingName(t *testing.T) {
-	h := newHandler(projOK())
+	projs := projOK()
+	h := newHandler()
 	body := `{}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body)))
+	req := withScope(withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body))), "org-1", projs)
 	rec := httptest.NewRecorder()
 
 	h.CreateProject(rec, req)
@@ -114,9 +131,9 @@ func TestCreateProject_UseCaseError(t *testing.T) {
 	projs.CreateFn = func(_ context.Context, _ project.Project) (string, error) {
 		return "", errors.New("duplicate")
 	}
-	h := newHandler(projs)
+	h := newHandler()
 	body := `{"name":"my-project"}`
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body)))
+	req := withScope(withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects", strings.NewReader(body))), "org-1", projs)
 	rec := httptest.NewRecorder()
 
 	h.CreateProject(rec, req)
@@ -129,8 +146,9 @@ func TestCreateProject_UseCaseError(t *testing.T) {
 // ListProjects
 
 func TestListProjects_Success(t *testing.T) {
-	h := newHandler(projOK())
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects", nil))
+	projs := projOK()
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects", nil)), "org-1", projs)
 	rec := httptest.NewRecorder()
 
 	h.ListProjects(rec, req)
@@ -151,11 +169,11 @@ func TestListProjects_Success(t *testing.T) {
 
 func TestListProjects_Empty(t *testing.T) {
 	projs := projOK()
-	projs.ListFn = func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
+	projs.ListFn = func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 		return []project.Summary{}, 0, nil
 	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects", nil))
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects", nil)), "org-1", projs)
 	rec := httptest.NewRecorder()
 
 	h.ListProjects(rec, req)
@@ -167,11 +185,11 @@ func TestListProjects_Empty(t *testing.T) {
 
 func TestListProjects_Error(t *testing.T) {
 	projs := projOK()
-	projs.ListFn = func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
+	projs.ListFn = func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 		return nil, 0, errors.New("db error")
 	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects", nil))
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects", nil)), "org-1", projs)
 	rec := httptest.NewRecorder()
 
 	h.ListProjects(rec, req)
@@ -182,8 +200,9 @@ func TestListProjects_Error(t *testing.T) {
 }
 
 func TestGetProject_Success(t *testing.T) {
-	h := newHandler(projOK())
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1", nil))
+	projs := projOK()
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/p-1", nil)), "org-1", projs)
 	req.SetPathValue("projectId", "p-1")
 	rec := httptest.NewRecorder()
 
@@ -203,11 +222,11 @@ func TestGetProject_Success(t *testing.T) {
 
 func TestGetProject_NotFound(t *testing.T) {
 	projs := projOK()
-	projs.GetByIDFn = func(_ context.Context, _, _ string) (*project.Project, error) {
+	projs.GetByIDFn = func(_ context.Context, _ string) (*project.Project, error) {
 		return nil, nil
 	}
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/missing", nil))
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodGet, "/v1/projects/missing", nil)), "org-1", projs)
 	req.SetPathValue("projectId", "missing")
 	rec := httptest.NewRecorder()
 
@@ -221,8 +240,9 @@ func TestGetProject_NotFound(t *testing.T) {
 // DeleteProject
 
 func TestDeleteProject_Success(t *testing.T) {
-	h := newHandler(projOK())
-	req := withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/p-1", nil))
+	projs := projOK()
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/p-1", nil)), "org-1", projs)
 	req.SetPathValue("projectId", "p-1")
 	rec := httptest.NewRecorder()
 
@@ -235,9 +255,9 @@ func TestDeleteProject_Success(t *testing.T) {
 
 func TestDeleteProject_NotFound(t *testing.T) {
 	projs := projOK()
-	projs.DeleteFn = func(_ context.Context, _, _ string) error { return errors.New("not found") }
-	h := newHandler(projs)
-	req := withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/missing", nil))
+	projs.DeleteFn = func(_ context.Context, _ string) error { return errors.New("not found") }
+	h := newHandler()
+	req := withScope(withAuth(httptest.NewRequest(http.MethodDelete, "/v1/projects/missing", nil)), "org-1", projs)
 	req.SetPathValue("projectId", "missing")
 	rec := httptest.NewRecorder()
 
@@ -247,4 +267,3 @@ func TestDeleteProject_NotFound(t *testing.T) {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 	}
 }
-

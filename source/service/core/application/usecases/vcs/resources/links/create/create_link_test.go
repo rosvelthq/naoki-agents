@@ -48,9 +48,9 @@ type fixture struct {
 func newFixture() *fixture {
 	f := &fixture{
 		projects: &testutil.MockProjectRepository{
-			GetByIDFn: func(_ context.Context, orgID, projectID string) (*project.Project, error) {
-				if orgID == "org-1" && projectID == "proj-1" {
-					return &project.Project{ID: "proj-1", OrganizationID: "org-1"}, nil
+			GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
+				if projectID == "proj-1" {
+					return &project.Project{ID: "proj-1"}, nil
 				}
 				return nil, nil
 			},
@@ -118,7 +118,6 @@ func newFixture() *fixture {
 func baseCmd() create.Command {
 	return create.Command{
 		UserID:                 "user-1",
-		OrganizationID:         "org-1",
 		ProjectID:              "proj-1",
 		ExternalInstallationID: "99",
 		RepoID:                 10,
@@ -160,11 +159,12 @@ func TestExecute_EnqueueFailureRollsBack(t *testing.T) {
 	}
 }
 
-func TestExecute_ProjectOutsideOrganizationFails(t *testing.T) {
+func TestExecute_ProjectNotFound(t *testing.T) {
 	f := newFixture()
-	cmd := baseCmd()
-	cmd.OrganizationID = "other-org"
-	if _, err := f.useCase.Execute(context.Background(), cmd); !errors.Is(err, create.ErrProjectNotFound) {
+	f.projects.GetByIDFn = func(_ context.Context, _ string) (*project.Project, error) {
+		return nil, nil
+	}
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); !errors.Is(err, create.ErrProjectNotFound) {
 		t.Fatalf("want ErrProjectNotFound, got %v", err)
 	}
 }

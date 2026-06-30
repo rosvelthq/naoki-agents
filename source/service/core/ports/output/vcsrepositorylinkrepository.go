@@ -7,7 +7,7 @@ import (
 )
 
 // VCSRepositoryLinkRepository persists the join rows binding a Naoki project
-// to a vcs.Repository. Tenant scoping is enforced upstream by the use-case
+// to a vcs.Repository. Organization scoping is enforced upstream by the use-case
 // layer resolving project → org.
 type VCSRepositoryLinkRepository interface {
 	// Create inserts a new link. The caller must have validated via OAuth
@@ -27,7 +27,7 @@ type VCSRepositoryLinkRepository interface {
 	// GetByID returns one link row, or (nil, nil) when not found.
 	GetByID(ctx context.Context, id string) (*vcs.RepositoryLink, error)
 
-	// Remove deletes a link by id. Tenant scoping is enforced upstream.
+	// Remove deletes a link by id. Organization scoping is enforced upstream.
 	Remove(ctx context.Context, id string) error
 
 	// ExistsByProjectAndRepository reports whether a link already exists for

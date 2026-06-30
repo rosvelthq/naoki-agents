@@ -1,6 +1,6 @@
 # Running the Evaluation Demo End-to-End
 
-This runbook takes the seeded demo tenant from plan 01, plugs in a real
+This runbook takes the seeded demo org from plan 01, plugs in a real
 GitHub repository, and walks the Evaluation flow (plans 02–05) end-to-end:
 ticket → TODO → queued job → per-repo container (Docker locally, ECS in
 prod) → DeepSeek plan → comment on the ticket.
@@ -214,7 +214,7 @@ yet — they are follow-up work, not bugs:
   should render these as bot messages.
 - **Ticket → project resolution picks the org's first project.**
   Tickets are tracker-scoped and trackers are org-scoped, so the demo
-  seed's one-project-per-org layout hides the ambiguity. A tenant with
+  seed's one-project-per-org layout hides the ambiguity. An organization with
   multiple projects would need a schema change (plan 02.1 / future).
 - **EVALUATION verdict + branching is now wired** (plan 04 follow-up).
   Each evaluation writes `complexity` / `confidence` onto the ticket,

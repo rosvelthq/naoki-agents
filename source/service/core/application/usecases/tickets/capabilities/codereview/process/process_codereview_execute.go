@@ -52,7 +52,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 					return Response{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 				}
 				reviewing := ticket.AgenticReviewing
-				if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, cmd.TicketID, ticket.MoveCommand{
+				if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 					Status:    ticket.StatusInReview,
 					Substatus: string(ticket.StatusInReview),
 					Agentic:   &reviewing,

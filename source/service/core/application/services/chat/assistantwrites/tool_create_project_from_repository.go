@@ -57,7 +57,6 @@ func (t *createProjectFromRepositoryTool) Execute(ctx context.Context, call outp
 		}
 
 		proj, err := t.svc.deps.CreateProject.Execute(ctx, createproject.Command{
-			OrganizationID: t.orgID,
 			Name:           a.Name,
 		})
 		if err != nil {
@@ -66,7 +65,6 @@ func (t *createProjectFromRepositoryTool) Execute(ctx context.Context, call outp
 
 		link, err := t.svc.deps.LinkGitHubRepo.Execute(ctx, createlink.Command{
 			UserID:                 t.accountID,
-			OrganizationID:         t.orgID,
 			ProjectID:              proj.ID,
 			ExternalInstallationID: a.InstallationID,
 			RepoID:                 a.RepoID,

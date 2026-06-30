@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) AddRelation(w http.ResponseWriter, r *http.Request) {
@@ -16,6 +18,14 @@ func (h *Handler) AddRelation(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "update") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*addrelation.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req AddRelationRequest
@@ -28,11 +38,10 @@ func (h *Handler) AddRelation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.addRelation.Execute(r.Context(), addrelation.Command{
-		OrganizationID: h.organizationID(r),
-		FromTicketID:   id,
-		ToTicketID:     req.ToTicketID,
-		Type:           req.Type,
+	resp, err := uc.Execute(r.Context(), addrelation.Command{
+		FromTicketID: id,
+		ToTicketID:   req.ToTicketID,
+		Type:         req.Type,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

@@ -28,7 +28,7 @@ func baseCmd() push.Command {
 }
 
 func TestExecute_Success(t *testing.T) {
-	uc := push.NewUseCase(nil, nil, nil, nil)
+	uc := push.NewUseCase(nil, nil, nil, nil, nil)
 	_, err := uc.Execute(context.Background(), baseCmd())
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -36,7 +36,7 @@ func TestExecute_Success(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingRepo(t *testing.T) {
-	uc := push.NewUseCase(nil, nil, nil, nil)
+	uc := push.NewUseCase(nil, nil, nil, nil, nil)
 	cmd := baseCmd()
 	cmd.RepoFullName = ""
 	if _, err := uc.Execute(context.Background(), cmd); err == nil {
@@ -45,7 +45,7 @@ func TestExecute_RejectsMissingRepo(t *testing.T) {
 }
 
 func TestExecute_RejectsMissingRef(t *testing.T) {
-	uc := push.NewUseCase(nil, nil, nil, nil)
+	uc := push.NewUseCase(nil, nil, nil, nil, nil)
 	cmd := baseCmd()
 	cmd.Ref = ""
 	if _, err := uc.Execute(context.Background(), cmd); err == nil {
@@ -67,7 +67,7 @@ func (s *stubDispatcher) Dispatch(ctx context.Context, cmd push.Command) error {
 
 func TestExecute_UsesDispatcherWhenSet(t *testing.T) {
 	d := &stubDispatcher{}
-	uc := push.NewUseCase(d, nil, nil, nil)
+	uc := push.NewUseCase(d, nil, nil, nil, nil)
 	if _, err := uc.Execute(context.Background(), baseCmd()); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestExecute_UsesDispatcherWhenSet(t *testing.T) {
 func TestExecute_PropagatesDispatcherError(t *testing.T) {
 	want := errors.New("boom")
 	d := &stubDispatcher{err: want}
-	uc := push.NewUseCase(d, nil, nil, nil)
+	uc := push.NewUseCase(d, nil, nil, nil, nil)
 	_, err := uc.Execute(context.Background(), baseCmd())
 	if !errors.Is(err, want) {
 		t.Fatalf("want %v, got %v", want, err)
@@ -113,7 +113,23 @@ type reevalFixture struct {
 	uc            *push.UseCase
 	installations *testutil.MockVCSInstallationRepository
 	repos         *testutil.MockVCSRepositoryRepository
+	linkLookup    *stubLinkLookup
 	enqueue       *fakeJobDispatch
+}
+
+type stubLinkLookup struct {
+	orgIDs []string
+	err    error
+}
+
+func (s *stubLinkLookup) ListOrganizationIDsByRepositoryID(_ context.Context, repositoryID string) ([]string, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if len(s.orgIDs) == 0 {
+		return []string{"org-1"}, nil
+	}
+	return s.orgIDs, nil
 }
 
 func newReevalFixture() *reevalFixture {
@@ -134,8 +150,9 @@ func newReevalFixture() *reevalFixture {
 		},
 	}
 	enqueue := &fakeJobDispatch{}
-	uc := push.NewUseCase(nil, insts, repos, enqueue)
-	return &reevalFixture{uc: uc, installations: insts, repos: repos, enqueue: enqueue}
+	linkLookup := &stubLinkLookup{}
+	uc := push.NewUseCase(nil, insts, repos, linkLookup, enqueue)
+	return &reevalFixture{uc: uc, installations: insts, repos: repos, linkLookup: linkLookup, enqueue: enqueue}
 }
 
 func TestExecute_DefaultBranchPush_EnqueuesWithSHASuffix(t *testing.T) {
@@ -149,6 +166,9 @@ func TestExecute_DefaultBranchPush_EnqueuesWithSHASuffix(t *testing.T) {
 	got := f.enqueue.calls[0]
 	if got.RepositoryID != "repo-uuid" {
 		t.Errorf("RepositoryID = %q, want repo-uuid", got.RepositoryID)
+	}
+	if got.OrganizationID() != "org-1" {
+		t.Errorf("OrganizationID = %q, want org-1", got.OrganizationID())
 	}
 	if got.IdempotencySuffix != "abc123" {
 		t.Errorf("IdempotencySuffix = %q, want abc123", got.IdempotencySuffix)

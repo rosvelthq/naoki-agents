@@ -7,7 +7,7 @@ package — seeding is explicit and out-of-band.
 
 ## Available sets
 
-- `demo` — the UOne demo tenant (plan 01). One user (`user1@example.com`),
+- `demo` — the UOne demo org (plan 01). One user (`user1@example.com`),
   one organization (`UOne`), one project (`UOne Project`), one internal
   tracker (`UOne Tracker`), the built-in `Naoki Fullstack` agent, and one
   ticket in `TODO` assigned to that agent. Linking a real GitHub
@@ -23,18 +23,18 @@ package — seeding is explicit and out-of-band.
   blocks the dependent (`BLOCKED` + `agentic=DEPENDENCY`) while the auth design ticket
   is open; when the blocker reaches `DONE`, cascade unblocks and re-enqueues evaluation
   on the dependent.
-- `workbench` — five distinct tenants used to drive end-to-end flows from
+- `workbench` — six distinct city org fixtures used to drive end-to-end flows from
   the workbench against the IP-205 intelligence features
   ([IP-191](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-191%20Blocker%20and%20Dependency%20Detection),
   [IP-192](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-192%20Autonomous%20Issue%20Sub-division),
   [IP-193](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-193%20Agent%20Decision%20Framework),
   [IP-194](../../../.context/linear/IP-173%20%5BNC1%5D%20Naoki%20Cloud%20and%20Infrastructure/%40subissues/IP-205%20%5BNC1%5D%20C%20-%20Intelligence/%40subissues/IP-194%20Proactive%20Blocker%20Inference)):
-    Each tenant owns N projects; together the projects exhaust the 16
+    Each org fixture owns N projects; together the projects exhaust the 16
     sandbox repos in a disjoint partition (no two projects share a repo).
     All tickets land in `BACKLOG` — repos are empty so no work has happened
     yet. Status spread, full agent assignment, and most relations are added
     by a later planning pass.
-    - `osaka@example.com` / `Osaka` — workable demo tenant. Projects
+    - `osaka@example.com` / `Osaka` — workable demo org. Projects
       "Hours Logger" (the `nsb-hourslogger-frontend` + `-backend` pair, 9
       tickets) and "Personal Wiki" (`nsb-personal-wiki`, 2 tickets). Every
       ticket is assigned to the Naoki Fullstack agent so the workable rule
@@ -75,7 +75,7 @@ Run `go run -C scripts/service/seed . --list` to enumerate registered sets.
 ## Usage
 
 ```
-# Seed the UOne demo tenant.
+# Seed the UOne demo org.
 go run -C scripts/service/seed . demo
 
 # Stage Alajuela blocker QA (runs workbench first when needed).

@@ -17,7 +17,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	uc := upsert.NewUseCase(&envstest.FakeProjects{}, envs)
 
 	resp, err := uc.Execute(context.Background(), upsert.Command{
-		OrganizationID: "o", ProjectID: "p", Name: "FOO_BAR", Value: "v",
+		ProjectID: "p",
+		Name:      "FOO_BAR",
+		Value:     "v",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -34,7 +36,9 @@ func TestExecute_RejectsBadNames(t *testing.T) {
 	uc := upsert.NewUseCase(&envstest.FakeProjects{}, &envstest.FakeEnvs{})
 	for _, bad := range []string{"", "1FOO", "foo-bar", "foo bar", "FOO=BAR"} {
 		if _, err := uc.Execute(context.Background(), upsert.Command{
-			OrganizationID: "o", ProjectID: "p", Name: bad, Value: "v",
+			ProjectID: "p",
+			Name:      bad,
+			Value:     "v",
 		}); err == nil {
 			t.Errorf("expected error for name %q", bad)
 		}

@@ -14,7 +14,6 @@ type Clarification struct {
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	AccountID      string
-	OrganizationID string
 	Name           string
 	Description    string
 	Backlog        backlog.Backlog

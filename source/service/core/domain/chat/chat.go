@@ -52,6 +52,7 @@ type Conversation struct {
 }
 
 type Member struct {
+	OrganizationID string
 	ConversationID string
 	AccountID      string
 	Role           MemberRole
@@ -60,6 +61,7 @@ type Member struct {
 
 type Message struct {
 	ID             string
+	OrganizationID string
 	ConversationID string
 	Position       int64
 	Role           Role

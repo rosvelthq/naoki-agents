@@ -13,10 +13,10 @@ import (
 func (r *Repository) CountByKindSince(ctx context.Context, ticketID string, kind ticketevent.Kind, since time.Time) (int, error) {
 	const q = `
 		SELECT COUNT(*) FROM tkt_events
-		WHERE ticket_id = $1 AND kind = $2 AND created_at > $3`
+		WHERE organization_id = $1 AND ticket_id = $2 AND kind = $3 AND created_at > $4`
 
 	var n int
-	err := r.pg.Conn(ctx).QueryRowContext(ctx, q, ticketID, string(kind), since).Scan(&n)
+	err := r.pg.Conn(ctx).QueryRowContext(ctx, q, r.org.ID(), ticketID, string(kind), since).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count by kind since: %w", err)
 	}

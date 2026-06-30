@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
@@ -15,11 +16,12 @@ import (
 var _ output.OrgSkillRepository = (*Repository)(nil)
 
 type Repository struct {
-	pg *postgresql.Client
+	pg  *postgresql.Client
+	org input.CurrentOrganization
 }
 
-func NewRepository(pg *postgresql.Client) *Repository {
-	return &Repository{pg: pg}
+func NewRepository(pg *postgresql.Client, org input.CurrentOrganization) *Repository {
+	return &Repository{pg: pg, org: org}
 }
 
 func (r *Repository) Create(ctx context.Context, skill organization.Skill) (string, error) {
@@ -27,7 +29,7 @@ func (r *Repository) Create(ctx context.Context, skill organization.Skill) (stri
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO org_skills (organization_id, name, description, content, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		skill.OrganizationID, skill.Name, skill.Description, skill.Content,
+		r.org.ID(), skill.Name, skill.Description, skill.Content,
 		skill.CreatedAt, skill.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
@@ -39,10 +41,10 @@ func (r *Repository) Create(ctx context.Context, skill organization.Skill) (stri
 	return id, nil
 }
 
-func (r *Repository) GetByID(ctx context.Context, organizationID, id string) (*organization.Skill, error) {
+func (r *Repository) GetByID(ctx context.Context, id string) (*organization.Skill, error) {
 	s, err := r.scanOne(ctx,
 		`SELECT id, organization_id, name, description, content, created_at, updated_at
-		 FROM org_skills WHERE id = $1 AND organization_id = $2`, id, organizationID)
+		 FROM org_skills WHERE id = $1 AND organization_id = $2`, id, r.org.ID())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -52,10 +54,10 @@ func (r *Repository) GetByID(ctx context.Context, organizationID, id string) (*o
 	return s, nil
 }
 
-func (r *Repository) ListByOrganization(ctx context.Context, organizationID string) ([]organization.Skill, error) {
+func (r *Repository) ListByOrganization(ctx context.Context) ([]organization.Skill, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, organization_id, name, description, content, created_at, updated_at
-		 FROM org_skills WHERE organization_id = $1 ORDER BY name ASC`, organizationID)
+		 FROM org_skills WHERE organization_id = $1 ORDER BY name ASC`, r.org.ID())
 	if err != nil {
 		return nil, fmt.Errorf("query org skills: %w", err)
 	}
@@ -75,7 +77,7 @@ func (r *Repository) Update(ctx context.Context, skill organization.Skill) error
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE org_skills SET name = $1, description = $2, content = $3, updated_at = $4
 		 WHERE id = $5 AND organization_id = $6`,
-		skill.Name, skill.Description, skill.Content, skill.UpdatedAt, skill.ID, skill.OrganizationID,
+		skill.Name, skill.Description, skill.Content, skill.UpdatedAt, skill.ID, r.org.ID(),
 	)
 	if err != nil {
 		return fmt.Errorf("update org skill: %w", err)
@@ -90,9 +92,9 @@ func (r *Repository) Update(ctx context.Context, skill organization.Skill) error
 	return nil
 }
 
-func (r *Repository) Delete(ctx context.Context, organizationID, id string) error {
+func (r *Repository) Delete(ctx context.Context, id string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM org_skills WHERE id = $1 AND organization_id = $2`, id, organizationID)
+		`DELETE FROM org_skills WHERE id = $1 AND organization_id = $2`, id, r.org.ID())
 	if err != nil {
 		return fmt.Errorf("delete org skill: %w", err)
 	}

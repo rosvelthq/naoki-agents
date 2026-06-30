@@ -9,11 +9,11 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" || cmd.ProjectID == "" || cmd.LinkID == "" {
-		return Response{}, errors.New("organization, project and link id are required")
+	if cmd.ProjectID == "" || cmd.LinkID == "" {
+		return Response{}, errors.New("project and link id are required")
 	}
 
-	proj, err := u.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
+	proj, err := u.projects.GetByID(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get project: %w", err)
 	}

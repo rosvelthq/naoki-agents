@@ -42,8 +42,9 @@ Repo setup and NAOKIFILE builds run in parallel tracks (`REPOSITORY_INITIALIZATI
 
 | Term | Meaning |
 |------|---------|
-| **Account** | Human user (`idn_accounts`, Supabase identity). |
-| **Organization** | Tenant (`org_*`). Projects and membership live here. |
+| **Account** | Human user (`idn_accounts`). Local PK: `id`. **`rid`** = RemoteId → `auth.users.id`. |
+| **RemoteId** | External-system id (`rid`, `*_rid`). Not a Naoki FK — see [data-model](reference/data-model.md#remoteid-rid-_rid). |
+| **Organization** | Multi-org boundary (`org_*`). Projects and membership live here. |
 | **Project** | Code + directives under an org (`prj_*`). |
 | **Ticket** | Unit of work with a status machine (`tkt_*`). |
 | **Agent** | Worker identity; **Naoki** agent gates pipeline enqueue. |

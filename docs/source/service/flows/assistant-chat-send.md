@@ -43,9 +43,9 @@ The handler sets SSE headers, then ranges `Response.Events` and encodes each `St
 
 The agent loop runs inside the sequence. If the client stops reading, the run context is cancelled and the lease is released with `interrupted=true` when the stream did not finish cleanly.
 
-## Tenancy and agent tools
+## Organization isolation and agent tools
 
-The assistant is scoped to the **organization** from `X-Organization-Id` (same value as `cmd.OrganizationID` in the send use case). That org id is the only hard tenancy boundary for the agent loop.
+The assistant is scoped to the **organization** from `X-Organization-Id` (same value as `cmd.OrganizationID` in the send use case). That org id is the only hard organization boundary for the agent loop.
 
 Read-only tools come from `assistantreads.AssistantReadsService.Tools(organizationID)` (`services/chat/assistantreads/`). Tool arguments (`ticket_id`, optional `project_id`, `query`, etc.) select what to read within that org — not a job host or project/ticket anchor.
 

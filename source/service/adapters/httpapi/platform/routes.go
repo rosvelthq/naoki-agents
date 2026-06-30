@@ -5,11 +5,15 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw, orgMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+	orgMw := middleware.Organization(orgs, container)
+	inviteOrgMw := middleware.InviteOrganization(orgs, container)
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	if backlogH != nil {
@@ -32,9 +36,9 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
 	}
 
-	// Invite token flows: Bearer auth, no X-Organization-Id (org is in the token).
-	mux.Handle("GET /v1/invites/{token}/preview", authMw(http.HandlerFunc(orgsH.PreviewInvitation)))
-	mux.Handle("POST /v1/invites/{token}/accept", authMw(http.HandlerFunc(orgsH.AcceptInvite)))
+	// Invite token flows: Bearer auth, no X-Organization-Id (org from token via middleware).
+	mux.Handle("GET /v1/invites/{token}/preview", middleware.Recovery()(authMw(inviteOrgMw(http.HandlerFunc(orgsH.PreviewInvitation)))))
+	mux.Handle("POST /v1/invites/{token}/accept", middleware.Recovery()(authMw(inviteOrgMw(http.HandlerFunc(orgsH.AcceptInvite)))))
 
 	// Protected routes
 	protected := http.NewServeMux()
@@ -124,9 +128,9 @@ func RegisterRoutes(mux *http.ServeMux, backlogH *BacklogHandler, authH *AuthHan
 		requirePrjPerm("project", "read")(projectsH.ListActiveJobs))
 
 	// GitHub integration (OAuth-user, repo selection, repo→project links).
-	// These sit on the org-protected mux because they are tenant-scoped:
+	// These sit on the org-protected mux because they are organization-scoped:
 	// the OAuth *callback* stays on the auth-only mux (no X-Organization-Id
-	// header on browser redirects) but everything else requires a tenant.
+	// header on browser redirects) but everything else requires an organization header.
 	if integrationsH != nil && integrationsH.UserOAuthEnabled() {
 		orgProtected.HandleFunc("POST /v1/integrations/github/oauth/start", integrationsH.StartGitHubUserOAuth)
 		orgProtected.HandleFunc("GET /v1/integrations/github/user/installations", integrationsH.ListUserInstallations)

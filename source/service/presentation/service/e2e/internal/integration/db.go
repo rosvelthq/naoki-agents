@@ -5,9 +5,12 @@ package integration
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 
+	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/domain/agent"
+	"naokiagents/service/core/domain/outbound"
 )
 
 // EnsureAccountExists inserts a minimal idn_accounts row if missing.
@@ -105,9 +108,9 @@ func SetTicketAIMetadata(t *testing.T, db *sql.DB, ticketID string, confidence i
 
 // OutboundJobCountForTicket counts orc_jobs rows for the ticket-scoped outbound
 // idempotency key (one non-terminal row expected across multiple Move calls).
-func OutboundJobCountForTicket(t *testing.T, db *sql.DB, ticketID string) int {
+func OutboundJobCountForTicket(t *testing.T, db *sql.DB, orgID, ticketID string) int {
 	t.Helper()
-	idem := "outbound:TICKET:" + ticketID
+	idem := jobenqueue.OrgScopedKey(orgID, fmt.Sprintf("outbound:%s:%s", outbound.ScopeTicket, ticketID))
 	var n int
 	err := db.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM orc_jobs

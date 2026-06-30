@@ -10,15 +10,12 @@ import (
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	name := strings.TrimSpace(cmd.Name)
 	if name == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrNameRequired)
 	}
 
-	org, err := uc.orgs.GetByID(ctx, cmd.OrganizationID)
+	org, err := uc.orgs.GetByID(ctx, uc.currentOrg.ID())
 	if err != nil {
 		return Response{}, fmt.Errorf("get organization: %w", err)
 	}

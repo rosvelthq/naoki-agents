@@ -4,21 +4,20 @@ import (
 	"errors"
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	uncreate "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
-	if h.unlinkRepository == nil {
-		httputil.WriteError(w, http.StatusNotImplemented, "github repository linking is not configured")
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
 		return
 	}
-	orgID, ok := authctx.OrganizationIDFromContext(r.Context())
-	if !ok {
-		httputil.WriteError(w, http.StatusBadRequest, "missing organization context")
-		return
-	}
+
+	uc := di.Resolve[*uncreate.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	linkID := r.PathValue("linkId")
 	if projectID == "" || linkID == "" {
@@ -26,10 +25,9 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := h.unlinkRepository.Execute(r.Context(), uncreate.Command{
-		OrganizationID: orgID,
-		ProjectID:      projectID,
-		LinkID:         linkID,
+	_, err = uc.Execute(r.Context(), uncreate.Command{
+		ProjectID: projectID,
+		LinkID:    linkID,
 	})
 	if err != nil {
 		switch {
@@ -40,5 +38,6 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
 	w.WriteHeader(http.StatusNoContent)
 }

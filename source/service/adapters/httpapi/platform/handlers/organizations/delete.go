@@ -3,16 +3,23 @@ package organizations
 import (
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) DeleteOrganization(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
 
-	resp, err := h.deleteOrg.Execute(r.Context(), deleteorganization.Command{OrganizationID: orgID})
+	uc := di.Resolve[*deleteorganization.UseCase](scope)
+
+	resp, err := uc.Execute(r.Context(), deleteorganization.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "delete organization")
 		return

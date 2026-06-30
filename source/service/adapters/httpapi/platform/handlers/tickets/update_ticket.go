@@ -4,8 +4,10 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
@@ -17,6 +19,14 @@ func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "update") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*updateticket.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req UpdateTicketRequest
@@ -25,8 +35,7 @@ func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.updateTicket.Execute(r.Context(), updateticket.Command{
-		OrganizationID:  h.organizationID(r),
+	resp, err := uc.Execute(r.Context(), updateticket.Command{
 		TicketID:        id,
 		Name:            req.Name,
 		Description:     req.Description,

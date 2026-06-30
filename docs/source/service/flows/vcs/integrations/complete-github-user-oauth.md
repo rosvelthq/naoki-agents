@@ -37,7 +37,7 @@ Package: `core/application/usecases/vcs/oauth/complete`
 2. `VCSUserOAuthClient.ExchangeCode(ctx, code)` → access token + GitHub user id/login.
 3. `VCSUserIdentityRepository.Upsert` — `vcs_user_identities` for provider GitHub.
 
-Returns organization id from state payload (tenant that started OAuth).
+Returns organization id from state payload (organization that started OAuth).
 
 ## Adapters
 

@@ -41,9 +41,6 @@ func TestExecute_RejectsMissingFields(t *testing.T) {
 	client := &testutil.MockVCSUserOAuthClient{}
 	uc := start.NewUseCase(client, signer)
 	if _, err := uc.Execute(context.Background(), start.Command{}); err == nil {
-		t.Fatal("expected error")
-	}
-	if _, err := uc.Execute(context.Background(), start.Command{UserID: "u"}); err == nil {
-		t.Fatal("expected error for missing org")
+		t.Fatal("expected error for missing user id")
 	}
 }

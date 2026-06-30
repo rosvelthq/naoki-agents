@@ -13,14 +13,14 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	// Verify the account belongs to the project's organization.
-	orgID, err := uc.projects.GetOrgIDByProjectID(ctx, cmd.ProjectID)
+	proj, err := uc.projects.GetByID(ctx, cmd.ProjectID)
 	if err != nil {
-		return Response{}, fmt.Errorf("get project org: %w", err)
+		return Response{}, fmt.Errorf("get project: %w", err)
 	}
-	if orgID == "" {
+	if proj == nil {
 		return Response{}, fmt.Errorf("project not found")
 	}
-	isMember, err := uc.orgs.IsMember(ctx, cmd.AccountID, orgID)
+	isMember, err := uc.orgs.IsMember(ctx, cmd.AccountID, proj.OrganizationID)
 	if err != nil {
 		return Response{}, fmt.Errorf("check org membership: %w", err)
 	}

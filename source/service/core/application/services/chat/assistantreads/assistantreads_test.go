@@ -38,7 +38,7 @@ func TestTools_ReturnsSixReadTools(t *testing.T) {
 		testEvents(),
 		output.Discard,
 	)
-	tools := svc.Tools("org-1")
+	tools := svc.Tools()
 	if len(tools) != 6 {
 		t.Fatalf("tools = %d, want 6", len(tools))
 	}
@@ -66,10 +66,7 @@ func TestListTicketsTool_OrgWideBeyondTenProjects(t *testing.T) {
 		projects = append(projects, project.Summary{ID: fmt.Sprintf("proj-%d", i)})
 	}
 	projectsRepo := &testutil.MockProjectRepository{
-		ListFn: func(_ context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
-			if organizationID != "org-1" {
-				t.Fatalf("org = %q", organizationID)
-			}
+		ListFn: func(_ context.Context, offset, limit int) ([]project.Summary, int, error) {
 			if offset >= len(projects) {
 				return nil, len(projects), nil
 			}
@@ -96,7 +93,7 @@ func TestListTicketsTool_OrgWideBeyondTenProjects(t *testing.T) {
 		output.Discard,
 	)
 	args, _ := json.Marshal(map[string]any{"limit": 50})
-	for _, tool := range svc.Tools("org-1") {
+	for _, tool := range svc.Tools() {
 		if tool.Schema().Name != "naoki_list_tickets" {
 			continue
 		}

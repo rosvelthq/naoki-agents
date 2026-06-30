@@ -11,7 +11,6 @@ import (
 
 func (r *Repository) AcquireSendLease(
 	ctx context.Context,
-	orgID string,
 	conversationID string,
 	accountID string,
 	leaseID string,
@@ -35,7 +34,7 @@ func (r *Repository) AcquireSendLease(
 		FROM cht_conversations
 		WHERE id = $1 AND organization_id = $2 AND created_by = $3
 		FOR UPDATE
-	`, conversationID, orgID, accountID).Scan(&currentSendID, &currentStartedAt)
+	`, conversationID, r.org.ID(), accountID).Scan(&currentSendID, &currentStartedAt)
 	if err == sql.ErrNoRows {
 		return chat.LeaseNotFound, nil
 	}
@@ -54,7 +53,7 @@ func (r *Repository) AcquireSendLease(
 		    current_send_account_id = $3,
 		    current_send_started_at = now()
 		WHERE id = $1 AND organization_id = $2 AND created_by = $3
-	`, conversationID, orgID, accountID, leaseID); err != nil {
+	`, conversationID, r.org.ID(), accountID, leaseID); err != nil {
 		return "", fmt.Errorf("update chat lease: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -83,14 +82,16 @@ func (r *Repository) ReleaseSendLease(ctx context.Context, conversationID, lease
 			WHERE id = (
 				SELECT m.id
 				FROM cht_messages m
-				JOIN cht_conversations c ON c.id = m.conversation_id
+				JOIN cht_conversations c
+				  ON c.organization_id = m.organization_id AND c.id = m.conversation_id
 				WHERE c.id = $1
-				  AND c.current_send_id = $2
+				  AND c.organization_id = $2
+				  AND c.current_send_id = $3
 				  AND m.role = 'assistant'
 				ORDER BY m.position DESC
 				LIMIT 1
 			)
-		`, conversationID, leaseID); err != nil {
+		`, conversationID, r.org.ID(), leaseID); err != nil {
 			return fmt.Errorf("mark chat interrupted on release: %w", err)
 		}
 	}
@@ -100,8 +101,8 @@ func (r *Repository) ReleaseSendLease(ctx context.Context, conversationID, lease
 		SET current_send_id = NULL,
 		    current_send_account_id = NULL,
 		    current_send_started_at = NULL
-		WHERE id = $1 AND current_send_id = $2
-	`, conversationID, leaseID); err != nil {
+		WHERE id = $1 AND organization_id = $2 AND current_send_id = $3
+	`, conversationID, r.org.ID(), leaseID); err != nil {
 		return fmt.Errorf("clear chat lease: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

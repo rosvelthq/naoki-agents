@@ -19,7 +19,7 @@ Packages of **stateless mechanics** or **factories** — not inbound entry point
 | **Stateless mechanics** | Functions and types: explicit inputs in, result out |
 | **Factories** | Builders from explicit inputs — no injected ports |
 
-Library **MUST NOT** import ports or adapters; perform I/O, enqueue, auth, tenancy checks, or repository access; or expose orchestration entry points (`Execute`, `NewService`, …) on port-holding types.
+Library **MUST NOT** import ports or adapters; perform I/O, enqueue, auth, organization-scoped access checks, or repository access; or expose orchestration entry points (`Execute`, `NewService`, …) on port-holding types.
 
 Orchestration with ports **MUST** live in a use case ([RUC-03]) or service ([RSC-04]).
 

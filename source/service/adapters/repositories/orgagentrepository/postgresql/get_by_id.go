@@ -10,15 +10,15 @@ import (
 	"naokiagents/service/core/domain/organization"
 )
 
-func (r *Repository) GetByID(ctx context.Context, organizationID, id string) (*organization.Agent, error) {
+func (r *Repository) GetByID(ctx context.Context, id string) (*organization.Agent, error) {
 	var (
 		rowID, orgID, name, description, status string
-		createdAt, updatedAt                      time.Time
+		createdAt, updatedAt                    time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, organization_id, name, description, status, created_at, updated_at
 		 FROM org_agents WHERE id = $1 AND organization_id = $2`,
-		id, organizationID,
+		id, r.org.ID(),
 	).Scan(&rowID, &orgID, &name, &description, &status, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

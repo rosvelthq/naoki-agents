@@ -14,10 +14,10 @@ import (
 func (r *Repository) AddRelation(ctx context.Context, rel ticket.Relation) (string, error) {
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO tkt_relations (from_ticket_id, to_ticket_id, type, created_at)
-		 VALUES ($1, $2, $3, now())
+		`INSERT INTO tkt_relations (organization_id, from_ticket_id, to_ticket_id, type, created_at)
+		 VALUES ($1, $2, $3, $4, now())
 		 RETURNING id`,
-		rel.FromTicketID, rel.ToTicketID, string(rel.Type),
+		r.org.ID(), rel.FromTicketID, rel.ToTicketID, string(rel.Type),
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert relation: %w", err)
@@ -32,10 +32,10 @@ func (r *Repository) LinkChildren(ctx context.Context, parentID string, childIDs
 		return nil
 	}
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`INSERT INTO tkt_relations (from_ticket_id, to_ticket_id, type, created_at)
-		 SELECT child_id::uuid, $1::uuid, 'CHILD_OF', now()
-		 FROM unnest($2::uuid[]) AS child_id`,
-		parentID, pq.Array(childIDs),
+		`INSERT INTO tkt_relations (organization_id, from_ticket_id, to_ticket_id, type, created_at)
+		 SELECT $1, child_id::uuid, $2::uuid, 'CHILD_OF', now()
+		 FROM unnest($3::uuid[]) AS child_id`,
+		r.org.ID(), parentID, pq.Array(childIDs),
 	)
 	if err != nil {
 		return fmt.Errorf("link children: %w", err)
@@ -46,10 +46,10 @@ func (r *Repository) LinkChildren(ctx context.Context, parentID string, childIDs
 func (r *Repository) GetRelationByID(ctx context.Context, id string) (*ticket.Relation, error) {
 	var rel ticket.Relation
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
-		 FROM tkt_relations WHERE id = $1`,
-		id,
-	).Scan(&rel.ID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt)
+		`SELECT id, organization_id, from_ticket_id, to_ticket_id, type, created_at
+		 FROM tkt_relations WHERE organization_id = $1 AND id = $2`,
+		r.org.ID(), id,
+	).Scan(&rel.ID, &rel.OrganizationID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -60,7 +60,7 @@ func (r *Repository) GetRelationByID(ctx context.Context, id string) (*ticket.Re
 }
 
 func (r *Repository) RemoveRelation(ctx context.Context, id string) error {
-	res, err := r.pg.Conn(ctx).ExecContext(ctx, `DELETE FROM tkt_relations WHERE id = $1`, id)
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `DELETE FROM tkt_relations WHERE organization_id = $1 AND id = $2`, r.org.ID(), id)
 	if err != nil {
 		return fmt.Errorf("delete relation: %w", err)
 	}
@@ -76,12 +76,12 @@ func (r *Repository) RemoveRelation(ctx context.Context, id string) error {
 
 func (r *Repository) ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, from_ticket_id, to_ticket_id, type, created_at, count(*) OVER() AS total
+		`SELECT id, organization_id, from_ticket_id, to_ticket_id, type, created_at, count(*) OVER() AS total
 		 FROM tkt_relations
-		 WHERE from_ticket_id = $1 OR to_ticket_id = $1
+		 WHERE organization_id = $1 AND (from_ticket_id = $2 OR to_ticket_id = $2)
 		 ORDER BY created_at ASC, id
-		 OFFSET $2 LIMIT NULLIF($3, 0)`,
-		ticketID, offset, limit,
+		 OFFSET $3 LIMIT NULLIF($4, 0)`,
+		r.org.ID(), ticketID, offset, limit,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query relations: %w", err)
@@ -92,7 +92,7 @@ func (r *Repository) ListRelations(ctx context.Context, ticketID string, offset,
 	var total int
 	for rows.Next() {
 		var rel ticket.Relation
-		if err := rows.Scan(&rel.ID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt, &total); err != nil {
+		if err := rows.Scan(&rel.ID, &rel.OrganizationID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan relation: %w", err)
 		}
 		items = append(items, rel)
@@ -102,9 +102,9 @@ func (r *Repository) ListRelations(ctx context.Context, ticketID string, offset,
 
 func (r *Repository) ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error) {
 	return r.listRelationsByQuery(ctx,
-		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		`SELECT id, organization_id, from_ticket_id, to_ticket_id, type, created_at
 		 FROM tkt_relations
-		 WHERE type = 'CHILD_OF' AND to_ticket_id = $1
+		 WHERE organization_id = $1 AND type = 'CHILD_OF' AND to_ticket_id = $2
 		 ORDER BY created_at ASC`,
 		parentID,
 	)
@@ -112,9 +112,9 @@ func (r *Repository) ListChildren(ctx context.Context, parentID string) ([]ticke
 
 func (r *Repository) ListBlockers(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
 	return r.listRelationsByQuery(ctx,
-		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		`SELECT id, organization_id, from_ticket_id, to_ticket_id, type, created_at
 		 FROM tkt_relations
-		 WHERE type = 'BLOCKED_BY' AND from_ticket_id = $1
+		 WHERE organization_id = $1 AND type = 'BLOCKED_BY' AND from_ticket_id = $2
 		 ORDER BY created_at ASC`,
 		ticketID,
 	)
@@ -122,16 +122,16 @@ func (r *Repository) ListBlockers(ctx context.Context, ticketID string) ([]ticke
 
 func (r *Repository) ListBlockedBy(ctx context.Context, ticketID string) ([]ticket.Relation, error) {
 	return r.listRelationsByQuery(ctx,
-		`SELECT id, from_ticket_id, to_ticket_id, type, created_at
+		`SELECT id, organization_id, from_ticket_id, to_ticket_id, type, created_at
 		 FROM tkt_relations
-		 WHERE type = 'BLOCKED_BY' AND to_ticket_id = $1
+		 WHERE organization_id = $1 AND type = 'BLOCKED_BY' AND to_ticket_id = $2
 		 ORDER BY created_at ASC`,
 		ticketID,
 	)
 }
 
 func (r *Repository) listRelationsByQuery(ctx context.Context, query string, arg string) ([]ticket.Relation, error) {
-	rows, err := r.pg.Conn(ctx).QueryContext(ctx, query, arg)
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx, query, r.org.ID(), arg)
 	if err != nil {
 		return nil, fmt.Errorf("query relations: %w", err)
 	}
@@ -140,7 +140,7 @@ func (r *Repository) listRelationsByQuery(ctx context.Context, query string, arg
 	var items []ticket.Relation
 	for rows.Next() {
 		var rel ticket.Relation
-		if err := rows.Scan(&rel.ID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt); err != nil {
+		if err := rows.Scan(&rel.ID, &rel.OrganizationID, &rel.FromTicketID, &rel.ToTicketID, &rel.Type, &rel.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan relation: %w", err)
 		}
 		items = append(items, rel)

@@ -63,7 +63,6 @@ func (t *updateDirectiveTool) Execute(ctx context.Context, call output.LLMToolCa
 			kind = &k
 		}
 		resp, err := t.svc.deps.UpdateDirective.Execute(ctx, updatedirective.Command{
-			OrganizationID: t.orgID,
 			DirectiveID:    a.DirectiveID,
 			Name:           a.Name,
 			Description:    a.Description,

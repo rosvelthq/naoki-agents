@@ -101,7 +101,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		agentID = *resolved.Ticket.AssignedAgentID
 	}
 	system, err := u.promptResolver.ResolveSystem(ctx, promptresolver.Input{
-		OrganizationID:    tracker.OrganizationID,
 		AgentID:           agentID,
 		ProjectID:         tracker.ProjectID,
 		RepoLinkIDs:       linkIDs,
@@ -185,17 +184,17 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 		}
 		r.Workspaces = append(r.Workspaces, ws)
 	}
-	if gate := u.checkDependencyPreflight(ctx, jobID, r.OrganizationID, ticketID); gate != nil {
+	if gate := u.checkDependencyPreflight(ctx, jobID, ticketID); gate != nil {
 		return r, gate, nil
 	}
 	return r, nil, nil
 }
 
-func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, orgID, ticketID string) *proclib.GateFailure {
+func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID string) *proclib.GateFailure {
 	if u.deps == nil {
 		return nil
 	}
-	blocker, err := u.deps.PreflightCheck(ctx, orgID, ticketID, jobID)
+	blocker, err := u.deps.PreflightCheck(ctx, ticketID, jobID)
 	if err != nil {
 		return proclib.GateSetupFailed("dependency", "preflight analyze", err)
 	}
@@ -288,7 +287,7 @@ func (u *UseCase) openAttempt(ctx context.Context, resolved *proclib.Resolved, j
 	}
 
 	running := ticket.AgenticRunning
-	if _, err := u.ticketMove.Move(ctx, resolved.OrganizationID, resolved.Ticket.ID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, resolved.Ticket.ID, ticket.MoveCommand{
 		Status:    ticket.StatusInProgress,
 		Substatus: string(ticket.StatusInProgress),
 		Agentic:   &running,

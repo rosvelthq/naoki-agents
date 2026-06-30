@@ -32,14 +32,16 @@ type service struct {
 
 func NewService(
 	membership organizationmembership.Service,
-	agents output.OrgAgentRepository,
+	agentsForOrg func(orgID string) output.OrgAgentRepository,
 ) Service {
 	s := &service{}
 	s.hooks = []hook{
 		{name: "rbac", run: func(ctx context.Context, orgID, ownerAccountID string) error {
 			return membership.AddOwnerMember(ctx, orgID, ownerAccountID)
 		}},
-		{name: "default_catalog", run: s.seedDefaultCatalog(agents)},
+		{name: "default_catalog", run: func(ctx context.Context, orgID, ownerAccountID string) error {
+			return s.seedDefaultCatalog(agentsForOrg(orgID))(ctx, orgID, ownerAccountID)
+		}},
 	}
 	return s
 }

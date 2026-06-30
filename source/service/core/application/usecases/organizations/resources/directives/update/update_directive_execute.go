@@ -10,13 +10,10 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	if cmd.DirectiveID == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrDirectiveIDRequired)
 	}
-	d, err := u.directives.GetByID(ctx, cmd.OrganizationID, cmd.DirectiveID)
+	d, err := u.directives.GetByID(ctx, cmd.DirectiveID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get directive: %w", err)
 	}

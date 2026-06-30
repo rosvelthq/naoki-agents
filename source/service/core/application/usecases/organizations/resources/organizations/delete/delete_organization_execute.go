@@ -4,16 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	domorganization "naokiagents/service/core/domain/organization"
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
-
-	org, err := uc.orgs.GetByID(ctx, cmd.OrganizationID)
+	orgID := uc.currentOrg.ID()
+	org, err := uc.orgs.GetByID(ctx, orgID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get organization: %w", err)
 	}
@@ -21,12 +17,12 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w", domorganization.ErrOrganizationNotFound)
 	}
 
-	hasProjects, err := uc.orgs.HasActiveProjects(ctx, cmd.OrganizationID)
+	hasProjects, err := uc.orgs.HasActiveProjects(ctx, orgID)
 	if err != nil {
 		return Response{}, fmt.Errorf("check active projects: %w", err)
 	}
 
-	if err := uc.orgs.Delete(ctx, cmd.OrganizationID); err != nil {
+	if err := uc.orgs.Delete(ctx, orgID); err != nil {
 		return Response{}, fmt.Errorf("delete organization: %w", err)
 	}
 

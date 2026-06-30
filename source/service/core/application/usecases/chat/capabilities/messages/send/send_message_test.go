@@ -29,13 +29,13 @@ type fakeChatRepo struct {
 func (f *fakeChatRepo) CreateConversationWithOwner(_ context.Context, conv chat.Conversation, _ string) (chat.Conversation, error) {
 	return conv, nil
 }
-func (f *fakeChatRepo) GetConversation(_ context.Context, _, _ string) (chat.Conversation, error) {
+func (f *fakeChatRepo) GetConversation(_ context.Context, _ string) (chat.Conversation, error) {
 	if f.getErr != nil {
 		return chat.Conversation{}, f.getErr
 	}
 	return f.conv, nil
 }
-func (f *fakeChatRepo) ListConversations(_ context.Context, _, _ string, _ bool) ([]chat.Conversation, error) {
+func (f *fakeChatRepo) ListConversations(_ context.Context, _ string, _ bool) ([]chat.Conversation, error) {
 	return nil, nil
 }
 func (f *fakeChatRepo) UpdateConversation(_ context.Context, _ chat.Conversation) error { return nil }
@@ -53,7 +53,7 @@ func (f *fakeChatRepo) GetMessage(_ context.Context, _, _ string) (chat.Message,
 	return chat.Message{}, nil
 }
 func (f *fakeChatRepo) MarkLastAssistantInterrupted(_ context.Context, _ string) error { return nil }
-func (f *fakeChatRepo) AcquireSendLease(_ context.Context, _, _, _, _ string, _ time.Duration) (chat.LeaseAcquireResult, error) {
+func (f *fakeChatRepo) AcquireSendLease(_ context.Context, _, _, _ string, _ time.Duration) (chat.LeaseAcquireResult, error) {
 	return f.leaseResult, f.leaseErr
 }
 func (f *fakeChatRepo) ReleaseSendLease(_ context.Context, _, _ string, interrupted bool) error {
@@ -119,7 +119,7 @@ func (f *fakeLLMPreflight) PreflightModel(_ string) error { return f.err }
 
 type stubAssistantReads struct{}
 
-func (stubAssistantReads) Tools(_ string) []agentloopsvc.Tool { return nil }
+func (stubAssistantReads) Tools() []agentloopsvc.Tool { return nil }
 
 func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMClient) *sendmessage.UseCase {
 	if llm == nil {
@@ -134,7 +134,6 @@ func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMC
 
 func baseCmd() sendmessage.Command {
 	return sendmessage.Command{
-		OrganizationID: "org-1",
 		AccountID:      "acct-1",
 		ConversationID: "conv-1",
 		Content:        "Hello",
@@ -143,9 +142,8 @@ func baseCmd() sendmessage.Command {
 
 func goodConv() chat.Conversation {
 	return chat.Conversation{
-		ID:             "conv-1",
-		OrganizationID: "org-1",
-		CreatedBy:      "acct-1",
+		ID:        "conv-1",
+		CreatedBy: "acct-1",
 	}
 }
 
@@ -286,7 +284,7 @@ func TestSend_PreflightErrors_ReturnNoEvents(t *testing.T) {
 		},
 		{
 			name: "not creator",
-			repo: &fakeChatRepo{conv: chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "other"}},
+			repo: &fakeChatRepo{conv: chat.Conversation{ID: "conv-1", CreatedBy: "other"}},
 		},
 		{
 			name: "archived",

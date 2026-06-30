@@ -12,20 +12,15 @@ var _ output.PermissionEnforcer = (*Enforcer)(nil)
 type Enforcer struct {
 	orgs       output.OrganizationRepository
 	orgRoles   output.OrgRoleRepository
-	projects   ProjectOrgLookup
+	projects   output.ProjectRepository
 	prjMembers output.ProjectMemberRepository
 	prjRoles   output.ProjectRoleRepository
-}
-
-// ProjectOrgLookup is the subset of ProjectRepository needed by the enforcer.
-type ProjectOrgLookup interface {
-	GetOrgIDByProjectID(ctx context.Context, projectID string) (string, error)
 }
 
 func New(
 	orgs output.OrganizationRepository,
 	orgRoles output.OrgRoleRepository,
-	projects ProjectOrgLookup,
+	projects output.ProjectRepository,
 	prjMembers output.ProjectMemberRepository,
 	prjRoles output.ProjectRoleRepository,
 ) *Enforcer {
@@ -70,14 +65,14 @@ func (e *Enforcer) Can(ctx context.Context, accountID, organizationID, resource,
 
 // CanInProject checks project-level permissions.
 func (e *Enforcer) CanInProject(ctx context.Context, accountID, projectID, resource, action string) error {
-	// 1. Get the project's organization
-	orgID, err := e.projects.GetOrgIDByProjectID(ctx, projectID)
+	p, err := e.projects.GetByID(ctx, projectID)
 	if err != nil {
-		return fmt.Errorf("get project org: %w", err)
+		return fmt.Errorf("get project: %w", err)
 	}
-	if orgID == "" {
+	if p == nil {
 		return output.ErrProjectNotFound
 	}
+	orgID := p.OrganizationID
 
 	// 2. If the account is org owner → allow everything
 	member, err := e.orgs.GetMember(ctx, orgID, accountID)

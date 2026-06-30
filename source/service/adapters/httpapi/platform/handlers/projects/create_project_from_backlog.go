@@ -5,11 +5,21 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 	"naokiagents/service/core/domain/backlog"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Request) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*createbacklog.UseCase](scope)
+
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
 		httputil.WriteError(w, http.StatusUnauthorized, "unauthorized")
@@ -31,9 +41,8 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		bl.ProductType = backlog.ProductType(req.ProductType)
 	}
 
-	resp, err := h.createFromBacklog.Execute(r.Context(), createbacklog.Command{
+	resp, err := uc.Execute(r.Context(), createbacklog.Command{
 		AccountID:      acct.ID,
-		OrganizationID: h.organizationID(r),
 		Name:           req.Name,
 		Description:    req.Description,
 		Backlog:        bl,

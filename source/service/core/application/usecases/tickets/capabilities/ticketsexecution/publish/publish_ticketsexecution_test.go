@@ -241,7 +241,7 @@ func (r *fakeRegistry) ForInstallation(_ context.Context, id string) (output.VCS
 
 type noopTicketMove struct{}
 
-func (noopTicketMove) Move(context.Context, string, string, ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (noopTicketMove) Move(context.Context, string, ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	return &ticketmove.MoveResult{}, nil
 }
 
@@ -250,7 +250,7 @@ type recordingTicketMove struct {
 	moves []ticket.MoveCommand
 }
 
-func (m *recordingTicketMove) Move(_ context.Context, _, _ string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (m *recordingTicketMove) Move(_ context.Context, _ string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.moves = append(m.moves, move)
@@ -654,7 +654,7 @@ func TestExecute_EnqueuesCodeReviewPerPR(t *testing.T) {
 	if fq.enqueued[0].Kind != job.KindCodeReview {
 		t.Fatalf("kind = %q, want CODE_REVIEW", fq.enqueued[0].Kind)
 	}
-	if fq.enqueued[0].Idempotency != "attempt:att-1:code_review:pr:7" {
+	if fq.enqueued[0].Idempotency != "org:org-1:attempt:att-1:code_review:pr:7" {
 		t.Fatalf("idempotency = %q", fq.enqueued[0].Idempotency)
 	}
 	var payload codereviewpayload.Payload
@@ -696,22 +696,22 @@ type mockPublishDependencyAnalyzer struct {
 func (m mockPublishDependencyAnalyzer) AnalyzeDependencies(context.Context, string) (dependencyanalyzer.AnalyzeResult, error) {
 	return dependencyanalyzer.AnalyzeResult{}, nil
 }
-func (m mockPublishDependencyAnalyzer) ApplyBlocker(context.Context, string, string, dependencyanalyzer.DetectedBlocker) error {
+func (m mockPublishDependencyAnalyzer) ApplyBlocker(context.Context, string, dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (m mockPublishDependencyAnalyzer) ApplySuggestions(context.Context, string, string, string, []dependencyanalyzer.DetectedBlocker) error {
+func (m mockPublishDependencyAnalyzer) ApplySuggestions(context.Context, string, string, []dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (m mockPublishDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string, string) error {
+func (m mockPublishDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string) error {
 	return nil
 }
-func (m mockPublishDependencyAnalyzer) WireOnStart(context.Context, string, string, string) error {
+func (m mockPublishDependencyAnalyzer) WireOnStart(context.Context, string, string) error {
 	return nil
 }
-func (m mockPublishDependencyAnalyzer) PreflightCheck(context.Context, string, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (m mockPublishDependencyAnalyzer) PreflightCheck(context.Context, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }
-func (m mockPublishDependencyAnalyzer) PostPublishCheck(_ context.Context, _, _, _ string, shipped []string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (m mockPublishDependencyAnalyzer) PostPublishCheck(_ context.Context, _, _ string, shipped []string) (*dependencyanalyzer.DetectedBlocker, error) {
 	if len(shipped) == 0 {
 		return nil, nil
 	}

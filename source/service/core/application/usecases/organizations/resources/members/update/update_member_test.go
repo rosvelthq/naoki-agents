@@ -2,6 +2,7 @@ package update_test
 
 import (
 	"context"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/members/update"
@@ -9,7 +10,7 @@ import (
 	"naokiagents/service/core/domain/organization"
 )
 
-func boolPtr(v bool) *bool { return &v }
+func boolPtr(v bool) *bool    { return &v }
 func strPtr(v string) *string { return &v }
 
 func TestExecute_PromoteToOwner(t *testing.T) {
@@ -24,9 +25,8 @@ func TestExecute_PromoteToOwner(t *testing.T) {
 			return nil
 		},
 	}
-	uc := update.NewUseCase(orgs)
+	uc := update.NewUseCase(orgs, currentorganization.New("org-1"))
 	resp, err := uc.Execute(context.Background(), update.Command{
-		OrganizationID:      "org-1",
 		AccountID:           "a-1",
 		IsOrganizationOwner: boolPtr(true),
 	})
@@ -45,9 +45,8 @@ func TestExecute_CannotRemoveLastOwner(t *testing.T) {
 		},
 		CountOwnersFn: func(_ context.Context, _ string) (int, error) { return 1, nil },
 	}
-	uc := update.NewUseCase(orgs)
+	uc := update.NewUseCase(orgs, currentorganization.New("org-1"))
 	_, err := uc.Execute(context.Background(), update.Command{
-		OrganizationID:      "org-1",
 		AccountID:           "a-1",
 		IsOrganizationOwner: boolPtr(false),
 		RoleID:              strPtr("role-1"),
@@ -63,10 +62,9 @@ func TestExecute_MemberNotFound(t *testing.T) {
 			return nil, nil
 		},
 	}
-	uc := update.NewUseCase(orgs)
+	uc := update.NewUseCase(orgs, currentorganization.New("org-1"))
 	_, err := uc.Execute(context.Background(), update.Command{
-		OrganizationID: "org-1",
-		AccountID:    "a-1",
+		AccountID: "a-1",
 	})
 	if err == nil {
 		t.Fatal("expected error")

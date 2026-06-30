@@ -28,15 +28,15 @@ func (r *Repository) CreateConversationWithOwner(
 		VALUES ($1, $2, $3)
 		RETURNING id, organization_id, title, created_by, created_at, updated_at,
 		          archived_at, current_send_id, current_send_account_id, current_send_started_at
-	`, conv.OrganizationID, nullableString(conv.Title), ownerAccountID))
+	`, r.org.ID(), nullableString(conv.Title), ownerAccountID))
 	if err != nil {
 		return chat.Conversation{}, fmt.Errorf("insert chat conversation: %w", err)
 	}
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO cht_conversation_members (conversation_id, account_id, role)
-		VALUES ($1, $2, 'owner')
-	`, created.ID, ownerAccountID); err != nil {
+		INSERT INTO cht_conversation_members (organization_id, conversation_id, account_id, role)
+		VALUES ($1, $2, $3, 'owner')
+	`, r.org.ID(), created.ID, ownerAccountID); err != nil {
 		return chat.Conversation{}, fmt.Errorf("insert chat conversation owner: %w", err)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
@@ -92,7 +93,8 @@ func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          {
 func TestJobRequest_Dispatch(t *testing.T) {
 	fq := &fakeQueue{}
 	svc := jobdispatch.New(fq)
-	stored, err := svc.Enqueue(context.Background(), outboundenqueue.JobRequest{
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	stored, err := svc.Enqueue(ctx, outboundenqueue.JobRequest{
 		Scope: outbound.Scope{Kind: outbound.ScopeTicket, Value: "tkt-1"},
 	})
 	if err != nil {
@@ -105,11 +107,14 @@ func TestJobRequest_Dispatch(t *testing.T) {
 	if got.Kind != job.KindOutboundCheck {
 		t.Fatalf("kind = %s", got.Kind)
 	}
-	wantIDem := "outbound:TICKET:tkt-1"
+	wantIDem := "org:org-1:outbound:TICKET:tkt-1"
 	if got.Idempotency != wantIDem {
 		t.Fatalf("idem = %q", got.Idempotency)
 	}
 	if got.LockKey != wantIDem {
 		t.Fatalf("lock = %q", got.LockKey)
+	}
+	if got.OrganizationID != "org-1" {
+		t.Fatalf("OrganizationID = %q", got.OrganizationID)
 	}
 }

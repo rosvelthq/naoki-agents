@@ -14,7 +14,7 @@ func scanEvent(row interface {
 	var kindStr, statusStr string
 	var payload []byte
 	var jobID sql.NullString
-	if err := row.Scan(&e.ID, &e.TicketID, &jobID, &kindStr, &statusStr, &payload, &e.CreatedAt); err != nil {
+	if err := row.Scan(&e.ID, &e.OrganizationID, &e.TicketID, &jobID, &kindStr, &statusStr, &payload, &e.CreatedAt); err != nil {
 		return ticketevent.Event{}, err
 	}
 	if jobID.Valid {
@@ -30,4 +30,4 @@ func scanEvent(row interface {
 	return e, nil
 }
 
-const eventColumns = `id, ticket_id, job_id, kind, status, payload, created_at`
+const eventColumns = `id, organization_id, ticket_id, job_id, kind, status, payload, created_at`

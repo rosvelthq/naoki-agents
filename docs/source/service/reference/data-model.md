@@ -4,6 +4,29 @@ Postgres schema under `supabase/migrations/`. Tables use **module prefixes** (`i
 
 Migrations are authoritative for columns and indexes; this page is the mental map.
 
+## RemoteId (`rid` / `*_rid`)
+
+Naoki uses two identifier classes:
+
+| Class | Columns | Meaning |
+|-------|---------|---------|
+| **Local id** | `id`, `*_id` (UUID FK) | Naoki row identity — PK or FK to another Naoki table |
+| **RemoteId** | `rid`, `*_rid` | ID in an **external** system — **not** a Postgres FK to Naoki |
+
+Canonical comment block: `20260509055632_create_identity_tables.sql`. In app code and SQL: join organizational data on **`id`**; match Auth, webhooks, and provider APIs on **`rid` / `*_rid`**.
+
+| Column | Table | External system | Typical use |
+|--------|-------|-----------------|-------------|
+| `rid` | `idn_accounts` | Supabase `auth.users.id` | Account sync; `current_account_id()` maps `auth.uid()` → `idn_accounts.id` via `rid` |
+| `installation_rid` | `vcs_installations` | GitHub App installation id (string) | Upsert with `provider` |
+| `account_rid` | `vcs_identities` | GitHub user id (numeric) | OAuth identity upsert |
+| `account_rid` | `vcs_installations` | GitHub account id (numeric) | Installation metadata |
+| `repository_rid` | `vcs_repositories` | GitHub repo id (numeric) | Upsert with `installation_id`; stable when `vcs_links` are re-created |
+
+Port methods named `*RID` (e.g. `GetByInstallationRID`) resolve **RemoteId**, not Naoki UUID.
+
+VCS **installation** and **repository** rows are **platform-scoped** (no `organization_id`); **organization-scoped** isolation starts at `vcs_links` → `prj_projects.organization_id`.
+
 ## Topology
 
 ```text
@@ -27,13 +50,14 @@ wsp_image_builds, wsp_naokifiles  (workspace module)
 
 | Module | Tables | Role |
 |--------|--------|------|
-| Identity | `idn_accounts` | Human users (Supabase link). |
-| Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens` | Tenancy and RBAC. |
+| Identity | `idn_accounts` | Human users; `rid` = RemoteId → Supabase Auth. |
+| Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens` | Organization isolation and RBAC. |
 | Projects | `prj_projects`, `prj_members`, `prj_roles`, … | Projects under an org. |
 | Tickets | `tkt_agents`, `tkt_trackers`, `tkt_tickets`, `tkt_*` children | Ticket aggregate, threads, evaluations. |
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
 | Workspace | `wsp_envs`, `wsp_secrets`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles` | Runtime config and NAOKIFILE artifacts. |
 | Orchestrator | `orc_jobs`, `orc_job_logs` | Background job queue. |
+| Chat | `cht_conversations`, `cht_conversation_members`, `cht_messages` | Assistant Chat. |
 
 Legacy unprefixed names (`accounts`, `jobs`, …) appear only in older docs — the live schema uses prefixes above.
 
@@ -41,7 +65,7 @@ Legacy unprefixed names (`accounts`, `jobs`, …) appear only in older docs — 
 
 **`orc_jobs`** — one row per logical job; cycles `QUEUED` → `RUNNING` → (`QUEUED` on retry) → `FINISHED`.
 
-Notable columns: `idempotency` (required), `kind`, `payload` (jsonb), `lock_key`, `attempt`, `max_attempts`, `priority`, `claimable_at`, `expires_at`, `result` (jsonb).
+Notable columns: `idempotency` (required), `kind`, `payload` (jsonb), `lock_key`, `attempt`, `max_attempts`, `priority`, `claimable_at`, `expires_at`, `last_activity_at`, `result` (jsonb).
 
 **`orc_job_logs`** — append-only operational history per claim (statuses: `RUNNING`, `SUCCEEDED`, `FAILED`, `SNOOZED`, `UNWORKABLE`, `EXPIRED`, `CANCELLED`).
 
@@ -49,16 +73,28 @@ Indexes and claim semantics: [job-queue.md](./job-queue.md). Migration: `2026050
 
 ## Ticket evaluation
 
-`tkt_evaluations` (or equivalent in migrations) is **append-only**. `tkt_tickets.confidence` / `complexity` mirror the latest evaluation for reads.
+`tkt_evaluations` (or equivalent in migrations) is **append-only**. `tkt_tickets.confidence` / `effort` mirror the latest evaluation for reads.
 
 ## Row-level security
 
-RLS is enabled with deny-all defaults on many tables; the application enforces tenancy via `orgMw` today. Future policies will align with `org_members`.
+Deny-all RLS may appear in migrations. Organization isolation and authorization: Go API (`orgMw`, org-scoped repositories).
 
-## Finding a migration
+## Finding migrations
 
-```bash
-ls supabase/migrations/
+One file per domain module plus separate seeds:
+
+```text
+supabase/migrations/
+  20260509055632_create_identity_tables.sql
+  20260509055646_create_organizations_tables.sql
+  20260509055713_create_projects_tables.sql
+  20260509055725_create_vcs_tables.sql
+  20260509055730_create_tickets_tables.sql
+  20260509055746_create_workspaces_tables.sql
+  20260509055816_create_orchestrator_tables.sql
+  20260509055830_create_chat_tables.sql
+  20260512202948_reference_rbac_roles_permissions.sql
+  20260527060929_configure_realtime_broadcast_policies.sql
 ```
 
-Files are grouped by module in the `20260509*` batch (`create_identity_tables`, `create_organizations_tables`, …).
+Naming: `create_{module}_tables.sql` (DDL) · `reference_*.sql` (catalog INSERTs) · `configure_*.sql` (platform wiring: Realtime policies, helpers). Edit the module file for schema changes — do not add delta migrations unless the team explicitly wants a new CLI-generated file.

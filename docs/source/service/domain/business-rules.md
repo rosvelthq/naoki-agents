@@ -2,7 +2,7 @@
 
 Rules that live in the code but are not obvious from reading a single file. Read alongside [domain README](./README.md) and [flows/](../flows/README.md).
 
-## Tenancy
+## Organization isolation
 
 - Every **project** belongs to exactly one **organization**.
 - Every **ticket tracker** belongs to exactly one **project**.

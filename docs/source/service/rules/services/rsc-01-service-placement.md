@@ -24,7 +24,7 @@ core/application/services/{group}/{service}/
 
 Create a service when the logic represents a **stable application capability** that:
 
-- requires **port injection**, **tenancy**, **enqueue**, or **multi-step orchestration**, and
+- requires **port injection**, **organization-scoped access**, **enqueue**, or **multi-step orchestration**, and
 - does not belong naturally to a single inbound use case.
 
 **Two or more callers** is a common signal, but not a requirement. A service may be correct with one caller when it marks a transactional boundary, coordinates ports, or encodes a reusable policy the architecture expects to grow.

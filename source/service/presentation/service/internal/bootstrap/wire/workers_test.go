@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
@@ -13,6 +14,7 @@ func TestWireWorkers_MinimalConfigDoesNotPanic(t *testing.T) {
 		Config: config.Config{
 			Jobs: config.JobsConfig{Enabled: false},
 		},
+		App: composition.NewApp(),
 	}
 	s := &state{}
 
@@ -20,11 +22,5 @@ func TestWireWorkers_MinimalConfigDoesNotPanic(t *testing.T) {
 
 	if deps.Infra.WorkerPool == nil {
 		t.Fatal("expected worker pool")
-	}
-	if deps.Services.TicketMove == nil {
-		t.Fatal("expected TicketMove service")
-	}
-	if deps.UseCases.UpdateTicket == nil {
-		t.Fatal("expected UpdateTicket use case")
 	}
 }

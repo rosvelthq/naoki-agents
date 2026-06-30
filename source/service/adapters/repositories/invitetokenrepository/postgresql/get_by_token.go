@@ -13,8 +13,8 @@ func (r *Repository) GetByToken(ctx context.Context, token string) (*invite.Invi
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, token, organization_id, email, role_id, accepted_by, expires_at, used
 		 FROM invite_tokens
-		 WHERE token = $1`,
-		token,
+		 WHERE organization_id = $1 AND token = $2`,
+		r.org.ID(), token,
 	).Scan(&t.ID, &t.Token, &t.OrganizationID, &t.Email, &t.RoleID,
 		&t.AcceptedBy, &t.ExpiresAt, &t.Used)
 	if err == sql.ErrNoRows {

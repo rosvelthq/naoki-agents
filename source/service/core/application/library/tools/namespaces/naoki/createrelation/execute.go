@@ -112,7 +112,7 @@ func Run(ctx context.Context, host naokihost.EvalHost, raw json.RawMessage) (cor
 			Kind:              dependencyanalyzer.BlockerKindTextualReference,
 			Reason:            a.Reason,
 		}
-		if err := analyzer.ApplyBlocker(ctx, scope.OrganizationID, a.FromTicketID, blocker); err != nil {
+		if err := analyzer.ApplyBlocker(ctx, a.FromTicketID, blocker); err != nil {
 			if errors.Is(err, dependencyanalyzer.ErrCycleDetected) {
 				return core.Feedback("%s: BLOCKED_BY would create a cycle", Name)
 			}

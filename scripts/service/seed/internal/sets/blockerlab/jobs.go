@@ -12,22 +12,22 @@ import (
 
 // enqueueEvaluationJob inserts a TICKETS_EVALUATION row matching jobsgen /
 // the live enqueue use case. Re-running is a no-op when an active row exists.
-func enqueueEvaluationJob(ctx context.Context, deps *wiring.Deps, ticketID, projectID string) error {
-	jobKey := "ticket:" + ticketID + ":tickets_evaluation"
-	lockKey := "project:" + projectID
+func enqueueEvaluationJob(ctx context.Context, deps *wiring.Deps, ticketID, projectID, orgID string) error {
+	jobKey := "org:" + orgID + ":ticket:" + ticketID + ":tickets_evaluation"
+	lockKey := "org:" + orgID + ":project:" + projectID
 	payload, err := json.Marshal(map[string][]string{"tickets": {ticketID}})
 	if err != nil {
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 	const q = `
 		INSERT INTO orc_jobs (
-			kind, payload, idempotency, lock_key,
+			organization_id, kind, payload, idempotency, lock_key,
 			status, attempt, max_attempts, created_at, updated_at
-		) VALUES ('TICKETS_EVALUATION', $1, $2, NULLIF($3, ''), 'QUEUED', 1, 3, now(), now())
+		) VALUES ($1::uuid, 'TICKETS_EVALUATION', $2, $3, NULLIF($4, ''), 'QUEUED', 1, 3, now(), now())
 		ON CONFLICT (idempotency)
 			WHERE idempotency IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
 			DO NOTHING`
-	if _, err := deps.DB.ExecContext(ctx, q, payload, jobKey, lockKey); err != nil {
+	if _, err := deps.DB.ExecContext(ctx, q, orgID, payload, jobKey, lockKey); err != nil {
 		return fmt.Errorf("insert evaluation job: %w", err)
 	}
 	return nil

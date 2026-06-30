@@ -25,8 +25,9 @@ const DefaultMaxAttempts = 3
 // defines its schema, so the port stays generic across every job kind
 // listed in flows.en.md.
 type Job struct {
-	ID          string
-	Idempotency string
+	ID             string
+	OrganizationID string
+	Idempotency    string
 	Kind        Kind
 	Status      Status
 	Payload     []byte
@@ -51,9 +52,10 @@ type Job struct {
 // JobLog is one operational entry in the append-only orc_job_logs table.
 // Every claim creates a RUNNING log; every resolution updates it.
 type JobLog struct {
-	ID         string
-	JobID      string
-	Status     LogStatus
+	ID             string
+	JobID          string
+	OrganizationID string
+	Status         LogStatus
 	Note       string
 	LockedBy   string
 	LockedKey  string

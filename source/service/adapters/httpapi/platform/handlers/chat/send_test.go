@@ -12,27 +12,33 @@ import (
 
 	chathandler "naokiagents/service/adapters/httpapi/platform/handlers/chat"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 type handlerStubAssistantReads struct{}
 
-func (handlerStubAssistantReads) Tools(_ string) []agentloopsvc.Tool { return nil }
+func (handlerStubAssistantReads) Tools() []agentloopsvc.Tool { return nil }
 
 func newSendHandler(uc *sendmessage.UseCase) *chathandler.Handler {
-	return chathandler.NewHandler(nil, nil, nil, nil, nil, nil, nil, uc)
+	return chathandler.NewHandler()
 }
 
-func authRequest(method, path string, body []byte, headers map[string]string) *http.Request {
+func authRequest(method, path string, body []byte, headers map[string]string, uc *sendmessage.UseCase) *http.Request {
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	req.SetPathValue("id", "conv-1")
 	acct := &auth.Account{ID: "acct-1"}
+	f := testorgscope.New()
+	di.Register[*sendmessage.UseCase](f.Container(), di.Scoped, func(_ *di.Scope) *sendmessage.UseCase {
+		return uc
+	})
 	ctx := authctx.WithAccount(req.Context(), acct)
-	ctx = authctx.WithOrganizationID(ctx, "org-1")
+	ctx = f.BindOrg(ctx, "org-1")
 	req = req.WithContext(ctx)
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -55,7 +61,7 @@ func TestSendMessage_MissingAccept_Returns400(t *testing.T) {
 	body, _ := json.Marshal(map[string]string{"content": "hi"})
 	req := authRequest(http.MethodPost, "/v1/chat/conversations/conv-1/messages", body, map[string]string{
 		"Content-Type": "application/json",
-	})
+	}, uc)
 	rec := httptest.NewRecorder()
 	h.SendMessage(rec, req)
 
@@ -80,7 +86,7 @@ func TestSendMessage_HappyPath_StreamsSSE(t *testing.T) {
 	req := authRequest(http.MethodPost, "/v1/chat/conversations/conv-1/messages", body, map[string]string{
 		"Content-Type": "application/json",
 		"Accept":       "text/event-stream",
-	})
+	}, uc)
 	rec := httptest.NewRecorder()
 	h.SendMessage(rec, req)
 
@@ -117,7 +123,7 @@ func TestSendMessage_ArchivedPreflight_Returns404(t *testing.T) {
 	req := authRequest(http.MethodPost, "/v1/chat/conversations/conv-1/messages", body, map[string]string{
 		"Content-Type": "application/json",
 		"Accept":       "text/event-stream",
-	})
+	}, uc)
 	rec := httptest.NewRecorder()
 	h.SendMessage(rec, req)
 
@@ -135,13 +141,13 @@ type handlerFakeChatRepo struct {
 func (f *handlerFakeChatRepo) CreateConversationWithOwner(context.Context, chat.Conversation, string) (chat.Conversation, error) {
 	return chat.Conversation{}, nil
 }
-func (f *handlerFakeChatRepo) GetConversation(context.Context, string, string) (chat.Conversation, error) {
+func (f *handlerFakeChatRepo) GetConversation(context.Context, string) (chat.Conversation, error) {
 	if f.getErr != nil {
 		return chat.Conversation{}, f.getErr
 	}
 	return f.conv, nil
 }
-func (f *handlerFakeChatRepo) ListConversations(context.Context, string, string, bool) ([]chat.Conversation, error) {
+func (f *handlerFakeChatRepo) ListConversations(context.Context, string, bool) ([]chat.Conversation, error) {
 	return nil, nil
 }
 func (f *handlerFakeChatRepo) UpdateConversation(context.Context, chat.Conversation) error {
@@ -157,7 +163,7 @@ func (f *handlerFakeChatRepo) GetMessage(context.Context, string, string) (chat.
 	return chat.Message{}, nil
 }
 func (f *handlerFakeChatRepo) MarkLastAssistantInterrupted(context.Context, string) error { return nil }
-func (f *handlerFakeChatRepo) AcquireSendLease(context.Context, string, string, string, string, time.Duration) (chat.LeaseAcquireResult, error) {
+func (f *handlerFakeChatRepo) AcquireSendLease(context.Context, string, string, string, time.Duration) (chat.LeaseAcquireResult, error) {
 	return f.leaseResult, nil
 }
 func (f *handlerFakeChatRepo) ReleaseSendLease(context.Context, string, string, bool) error {

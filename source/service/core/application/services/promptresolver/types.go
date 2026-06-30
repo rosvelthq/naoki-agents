@@ -6,11 +6,10 @@ import (
 )
 
 type Input struct {
-	OrganizationID string
-	AgentID        string
-	ProjectID      string
-	RepoLinkIDs    []string
-	JobKind        string
+	AgentID     string
+	ProjectID   string
+	RepoLinkIDs []string
+	JobKind     string
 
 	Ticket            *ticket.Ticket
 	EvaluationSummary string

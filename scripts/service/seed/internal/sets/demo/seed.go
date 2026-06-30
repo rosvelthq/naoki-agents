@@ -1,4 +1,4 @@
-// Package demo is the UOne demo tenant seed (plan 01): one user, one org,
+// Package demo is the UOne demo org seed (plan 01): one user, one org,
 // one project, one tracker, one ticket assigned to the built-in "Naoki
 // Fullstack" agent, one linked repository.
 //
@@ -54,7 +54,7 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 	if err != nil {
 		return fmt.Errorf("project: %w", err)
 	}
-	trackerID, err := seedTracker(ctx, deps, projectID)
+	trackerID, err := seedTracker(ctx, deps, orgID, projectID)
 	if err != nil {
 		return fmt.Errorf("tracker: %w", err)
 	}

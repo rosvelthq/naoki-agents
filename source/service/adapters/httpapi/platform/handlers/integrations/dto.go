@@ -1,19 +1,12 @@
 package integrations
 
-// StartGitHubInstallRequest is optional. The user is identified via the auth
-// middleware; the body only carries telemetry that the server records on the
-// state token but never uses for authorization.
-type StartGitHubInstallRequest struct {
-	InitiatingOrganizationID string `json:"initiating_organization_id,omitempty"`
-}
-
 // StartGitHubInstallResponse returns the URL the browser must redirect to.
 // The frontend is responsible for performing the redirect.
 type StartGitHubInstallResponse struct {
 	RedirectURL string `json:"redirect_url"`
 }
 
-// StartGitHubUserOAuthRequest carries the tenant context from which the
+// StartGitHubUserOAuthRequest carries the organization context from which the
 // user initiated the OAuth connect — required because the ensuing link
 // action is always scoped to a single organization.
 type StartGitHubUserOAuthRequest struct {
@@ -86,6 +79,7 @@ type LinkRepositoryResponse struct {
 
 type RepositoryLinkDTO struct {
 	ID              string `json:"id"`
+	OrganizationID  string `json:"organization_id"`
 	ProjectID       string `json:"project_id"`
 	InstallationID  string `json:"installation_id"`
 	Provider        string `json:"provider"`

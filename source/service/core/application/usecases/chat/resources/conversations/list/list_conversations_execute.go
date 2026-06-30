@@ -6,7 +6,7 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	convs, err := u.chats.ListConversations(ctx, cmd.OrganizationID, cmd.AccountID, cmd.Archived)
+	convs, err := u.chats.ListConversations(ctx, cmd.AccountID, cmd.Archived)
 	if err != nil {
 		return Response{}, fmt.Errorf("list chat conversations: %w", err)
 	}

@@ -19,7 +19,7 @@ func TestResolveSystem_IncludesAgentSkillsAndMatchingDirective(t *testing.T) {
 	orgID := "00000000-0000-4000-8000-00000000000c"
 
 	agents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, id string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, id string) (*organization.Agent, error) {
 			return &organization.Agent{
 				ID: id, OrganizationID: orgID, Name: "Naoki", Description: "bot",
 				Status: organization.AgentStatusActive,
@@ -30,24 +30,24 @@ func TestResolveSystem_IncludesAgentSkillsAndMatchingDirective(t *testing.T) {
 		},
 	}
 	skills := &testutil.MockOrgSkillRepository{
-		GetByIDFn: func(_ context.Context, _, id string) (*organization.Skill, error) {
+		GetByIDFn: func(_ context.Context, id string) (*organization.Skill, error) {
 			return &organization.Skill{ID: id, Name: "lint", Content: "run tests"}, nil
 		},
 	}
 	directives := &testutil.MockOrgDirectiveRepository{
-		ListByOrganizationFn: func(_ context.Context, _ string) ([]organization.Directive, error) {
+		ListByOrganizationFn: func(_ context.Context) ([]organization.Directive, error) {
 			now := time.Now()
 			return []organization.Directive{
 				{
 					OrganizationID: orgID, Kind: organization.DirectiveRule,
 					Name: "eval-rule", Content: "be careful",
-					Rel: organization.DirectiveRel{JobKinds: []string{string(job.KindEvaluation)}},
+					Rel:       organization.DirectiveRel{JobKinds: []string{string(job.KindEvaluation)}},
 					CreatedAt: now, UpdatedAt: now,
 				},
 				{
 					OrganizationID: orgID, Kind: organization.DirectiveRule,
 					Name: "exec-only", Content: "skip-me",
-					Rel: organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
+					Rel:       organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
 					CreatedAt: now, UpdatedAt: now,
 				},
 			}, nil
@@ -56,9 +56,8 @@ func TestResolveSystem_IncludesAgentSkillsAndMatchingDirective(t *testing.T) {
 
 	svc := promptresolver.NewService(agents, skills, directives)
 	out, err := svc.ResolveSystem(context.Background(), promptresolver.Input{
-		OrganizationID: orgID,
-		AgentID:        agentID,
-		JobKind:        string(job.KindEvaluation),
+		AgentID: agentID,
+		JobKind: string(job.KindEvaluation),
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -77,15 +76,13 @@ func TestResolveSystem_IncludesAgentSkillsAndMatchingDirective(t *testing.T) {
 func TestResolveSystem_DisabledAgentRejected(t *testing.T) {
 	agentID := "00000000-0000-4000-8000-00000000000a"
 	agents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, _ string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*organization.Agent, error) {
 			return &organization.Agent{Status: organization.AgentStatusDisabled}, nil
 		},
 	}
 	svc := promptresolver.NewService(agents, &testutil.MockOrgSkillRepository{}, &testutil.MockOrgDirectiveRepository{})
-	_, err := svc.ResolveSystem(context.Background(), promptresolver.Input{
-		OrganizationID: "org-1",
-		AgentID:        agentID,
-		JobKind:        string(job.KindEvaluation),
+	_, err := svc.ResolveSystem(context.Background(), promptresolver.Input{AgentID: agentID,
+		JobKind: string(job.KindEvaluation),
 	})
 	if err == nil || !strings.Contains(err.Error(), organization.ErrAgentNotActive.Error()) {
 		t.Fatalf("expected inactive agent error, got %v", err)
@@ -94,10 +91,9 @@ func TestResolveSystem_DisabledAgentRejected(t *testing.T) {
 
 func TestResolveSystem_ExecutionPurposeUsesGoFrames(t *testing.T) {
 	agentID := "00000000-0000-4000-8000-00000000000a"
-	orgID := "00000000-0000-4000-8000-00000000000c"
 
 	agents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, _ string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*organization.Agent, error) {
 			return &organization.Agent{Name: "Naoki", Status: organization.AgentStatusActive}, nil
 		},
 		ListSkillIDsFn: func(_ context.Context, _ string) ([]string, error) { return nil, nil },
@@ -106,7 +102,7 @@ func TestResolveSystem_ExecutionPurposeUsesGoFrames(t *testing.T) {
 
 	implTicket := &ticket.Ticket{Purpose: ticket.PurposeImplementation}
 	out, err := svc.ResolveSystem(context.Background(), promptresolver.Input{
-		OrganizationID: orgID, AgentID: agentID, JobKind: string(job.KindExecution), Ticket: implTicket,
+		AgentID: agentID, JobKind: string(job.KindExecution), Ticket: implTicket,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +113,7 @@ func TestResolveSystem_ExecutionPurposeUsesGoFrames(t *testing.T) {
 
 	invTicket := &ticket.Ticket{Purpose: ticket.PurposeInvestigation}
 	out, err = svc.ResolveSystem(context.Background(), promptresolver.Input{
-		OrganizationID: orgID, AgentID: agentID, JobKind: string(job.KindExecution), Ticket: invTicket,
+		AgentID: agentID, JobKind: string(job.KindExecution), Ticket: invTicket,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,30 +129,30 @@ func TestResolveSystem_SkipsLegacySeededDirectives(t *testing.T) {
 	now := time.Now()
 
 	agents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, _ string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*organization.Agent, error) {
 			return &organization.Agent{Name: "Naoki", Status: organization.AgentStatusActive}, nil
 		},
 		ListSkillIDsFn: func(_ context.Context, _ string) ([]string, error) { return nil, nil },
 	}
 	directives := &testutil.MockOrgDirectiveRepository{
-		ListByOrganizationFn: func(_ context.Context, _ string) ([]organization.Directive, error) {
+		ListByOrganizationFn: func(_ context.Context) ([]organization.Directive, error) {
 			return []organization.Directive{
 				{
 					OrganizationID: orgID, Kind: organization.DirectiveWorkflow,
 					Name: organization.DefaultDirectiveNameEvalSystem, Content: "DUPLICATE-EVAL-FRAME",
-					Rel: organization.DirectiveRel{JobKinds: []string{string(job.KindEvaluation)}},
+					Rel:       organization.DirectiveRel{JobKinds: []string{string(job.KindEvaluation)}},
 					CreatedAt: now, UpdatedAt: now,
 				},
 				{
 					OrganizationID: orgID, Kind: organization.DirectiveWorkflow,
 					Name: organization.DefaultDirectiveNameExecFrame, Content: "DUPLICATE-EXEC-FRAME",
-					Rel: organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
+					Rel:       organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
 					CreatedAt: now, UpdatedAt: now,
 				},
 				{
 					OrganizationID: orgID, Kind: organization.DirectiveGuide,
 					Name: organization.DefaultDirectiveNameExecImplementationCommit, Content: "DUPLICATE-COMMIT",
-					Rel: organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
+					Rel:       organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
 					CreatedAt: now, UpdatedAt: now,
 				},
 			}, nil
@@ -165,10 +161,9 @@ func TestResolveSystem_SkipsLegacySeededDirectives(t *testing.T) {
 	svc := promptresolver.NewService(agents, &testutil.MockOrgSkillRepository{}, directives)
 
 	out, err := svc.ResolveSystem(context.Background(), promptresolver.Input{
-		OrganizationID: orgID,
-		AgentID:        agentID,
-		JobKind:        string(job.KindExecution),
-		Ticket:         &ticket.Ticket{Purpose: ticket.PurposeImplementation},
+		AgentID: agentID,
+		JobKind: string(job.KindExecution),
+		Ticket:  &ticket.Ticket{Purpose: ticket.PurposeImplementation},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -185,35 +180,32 @@ func TestResolveSystem_SkipsLegacySeededDirectives(t *testing.T) {
 
 func TestResolveSystem_OrgUIDirective_AppendedAfterCodeFrames(t *testing.T) {
 	agentID := "00000000-0000-4000-8000-00000000000a"
-	orgID := "00000000-0000-4000-8000-00000000000c"
 	now := time.Now()
 
 	agents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, _ string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*organization.Agent, error) {
 			return &organization.Agent{Name: "Naoki", Status: organization.AgentStatusActive}, nil
 		},
 		ListSkillIDsFn: func(_ context.Context, _ string) ([]string, error) { return nil, nil },
 	}
 	directives := &testutil.MockOrgDirectiveRepository{
-		ListByOrganizationFn: func(_ context.Context, _ string) ([]organization.Directive, error) {
+		ListByOrganizationFn: func(_ context.Context) ([]organization.Directive, error) {
 			return []organization.Directive{{
-				OrganizationID: orgID,
-				Kind:           organization.DirectiveGuide,
-				Name:           "pr73-execution-ui-quality",
-				Content:        "Verify the styling toolchain uses Tailwind v4 before implementing UI.",
-				Rel:            organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
-				CreatedAt:      now,
-				UpdatedAt:      now,
+				Kind:      organization.DirectiveGuide,
+				Name:      "pr73-execution-ui-quality",
+				Content:   "Verify the styling toolchain uses Tailwind v4 before implementing UI.",
+				Rel:       organization.DirectiveRel{JobKinds: []string{string(job.KindExecution)}},
+				CreatedAt: now,
+				UpdatedAt: now,
 			}}, nil
 		},
 	}
 	svc := promptresolver.NewService(agents, &testutil.MockOrgSkillRepository{}, directives)
 
 	out, err := svc.ResolveSystem(context.Background(), promptresolver.Input{
-		OrganizationID: orgID,
-		AgentID:        agentID,
-		JobKind:        string(job.KindExecution),
-		Ticket:         &ticket.Ticket{Purpose: ticket.PurposeImplementation},
+		AgentID: agentID,
+		JobKind: string(job.KindExecution),
+		Ticket:  &ticket.Ticket{Purpose: ticket.PurposeImplementation},
 	})
 	if err != nil {
 		t.Fatal(err)

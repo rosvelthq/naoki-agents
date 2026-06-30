@@ -13,7 +13,7 @@ import (
 // CompleteGitHubInstall is the post-install callback. GitHub redirects the
 // browser here with `state` and `installation_id` query parameters; the user
 // must still be authenticated. On success the browser is redirected to a
-// neutral status page (workbench/frontend) — never to a tenant-scoped view,
+// neutral status page (workbench/frontend) — never to an organization-scoped view,
 // since installations are global and hidden.
 func (h *Handler) CompleteGitHubInstall(w http.ResponseWriter, r *http.Request) {
 	acct, ok := authctx.AccountFromContext(r.Context())

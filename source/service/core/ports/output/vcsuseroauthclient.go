@@ -11,7 +11,7 @@ import (
 // (plan 07). These are distinct from VCSAppClient (App JWT) and from the
 // installation-scoped VCSProvider: the user token is what proves the caller
 // can see a given repo under a given installation, which is the only thing
-// that authorises a repo→project link for a tenant.
+// that authorises a repo→project link for an organization.
 //
 // The client never stores or mutates state; it is a stateless wrapper around
 // the provider's HTTP API. Caching belongs to callers.

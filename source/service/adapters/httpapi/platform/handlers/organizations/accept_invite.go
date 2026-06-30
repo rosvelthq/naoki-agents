@@ -5,8 +5,10 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
@@ -15,10 +17,17 @@ func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
 		return
 	}
-	token := r.PathValue("token")
 
-	resp, err := h.acceptInvite.Execute(r.Context(), acceptinvite.Command{
-		Token:        token,
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*acceptinvite.UseCase](scope)
+
+	resp, err := uc.Execute(r.Context(), acceptinvite.Command{
+		Token:        r.PathValue("token"),
 		AccountID:    acct.ID,
 		AccountEmail: acct.Email,
 	})

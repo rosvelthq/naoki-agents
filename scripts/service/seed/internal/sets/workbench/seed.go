@@ -1,12 +1,13 @@
-// Package workbench seeds five distinct tenants used to drive end-to-end
+// Package workbench seeds six distinct city org fixtures used to drive end-to-end
 // flows from the workbench against the upcoming intelligence features
 // (IP-191 blocker detection, IP-192 sub-division, IP-193 decision framework,
 // IP-194 proactive inference).
 //
-// Tenants are named after world cities: Osaka (the rich/diverse fixture
+// Org fixtures are named after world cities: Osaka (the rich/diverse fixture
 // — every ticket assigned to the Naoki Fullstack agent so the workable rule
-// picks them up, statuses span BACKLOG → DONE), and Vancouver / Alajuela / Shanghai /
-// Sydney for the four analyzer flows above. Analyzer tenants' tickets are
+// picks them up, statuses span BACKLOG → DONE), Berlin (multiorg isolation —
+// same project name as Osaka), and Vancouver / Alajuela / Shanghai /
+// Sydney for the four analyzer flows above. Analyzer org fixtures' tickets are
 // deliberately *unlinked* (no agent assignment, no ticket_relations rows) so
 // the analyzer use cases have something concrete to detect, classify, or
 // infer against. Each project owns a coherent repo bundle (fe+be pair, mcrs
@@ -48,7 +49,7 @@ const (
 	rosvelthqAccountRID      = int64(285268766)
 	rosvelthqAccountLogin    = "naoki-private-repos"
 
-	// Pinned GitHub OAuth identity cloned onto every city tenant so the
+	// Pinned GitHub OAuth identity cloned onto every city org fixture so the
 	// `vcs_user_identities` table is shaped correctly after a fresh
 	// `db reset`. The token is intentionally a placeholder — clones,
 	// pushes, PR ops, and analyzer flows all auth via the App installation
@@ -72,9 +73,9 @@ func (s set) Seed(ctx context.Context, deps *wiring.Deps) error {
 	if err := ensureTemplates(ctx, deps); err != nil {
 		return fmt.Errorf("templates: %w", err)
 	}
-	for _, t := range tenants() {
-		if err := applyTenant(ctx, deps, t); err != nil {
-			return fmt.Errorf("tenant %s: %w", t.Email, err)
+	for _, t := range orgFixtures() {
+		if err := applyOrgFixture(ctx, deps, t); err != nil {
+			return fmt.Errorf("org fixture %s: %w", t.Email, err)
 		}
 	}
 	for _, m := range extraMembers() {

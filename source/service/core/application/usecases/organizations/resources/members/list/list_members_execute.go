@@ -3,15 +3,10 @@ package list
 import (
 	"context"
 	"fmt"
-
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
-	members, err := uc.orgs.ListMembers(ctx, cmd.OrganizationID)
+	members, err := uc.orgs.ListMembers(ctx, uc.currentOrg.ID())
 	if err != nil {
 		return Response{}, fmt.Errorf("list members: %w", err)
 	}

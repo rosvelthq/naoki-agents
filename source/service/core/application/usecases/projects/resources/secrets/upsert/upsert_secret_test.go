@@ -24,8 +24,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	uc := upsert.NewUseCase(&secretstest.FakeProjects{}, vault)
 
 	if _, err := uc.Execute(context.Background(), upsert.Command{
-		OrganizationID: "o", ProjectID: "p",
-		Name: "GH_TOKEN", Reference: "secret://naoki/github-token", Value: "ghp_xxx",
+		ProjectID: "p", Name: "GH_TOKEN", Reference: "secret://naoki/github-token", Value: "ghp_xxx",
 	}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -37,9 +36,9 @@ func TestExecute_HappyPath(t *testing.T) {
 func TestExecute_Validation(t *testing.T) {
 	uc := upsert.NewUseCase(&secretstest.FakeProjects{}, &secretstest.FakeVault{})
 	cases := []upsert.Command{
-		{OrganizationID: "o", ProjectID: "p", Name: "1bad", Reference: "secret://x", Value: "v"},
-		{OrganizationID: "o", ProjectID: "p", Name: "GOOD", Reference: "", Value: "v"},
-		{OrganizationID: "o", ProjectID: "p", Name: "GOOD", Reference: "secret://x", Value: ""},
+		{ProjectID: "p", Name: "1bad", Reference: "secret://x", Value: "v"},
+		{ProjectID: "p", Name: "GOOD", Reference: "", Value: "v"},
+		{ProjectID: "p", Name: "GOOD", Reference: "secret://x", Value: ""},
 	}
 	for i, c := range cases {
 		if _, err := uc.Execute(context.Background(), c); err == nil {

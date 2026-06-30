@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
@@ -16,6 +18,14 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "create") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*createticket.UseCase](scope)
 	trackerID := r.PathValue("ticketTrackerId")
 
 	var req CreateTicketRequest
@@ -32,13 +42,12 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.createTicket.Execute(r.Context(), createticket.Command{
-		AccountID:      h.accountID(r),
-		OrganizationID: h.organizationID(r),
-		TrackerID:      trackerID,
-		Name:           req.Name,
-		Description:    req.Description,
-		Priority:       req.Priority,
+	resp, err := uc.Execute(r.Context(), createticket.Command{
+		AccountID:   h.accountID(r),
+		TrackerID:   trackerID,
+		Name:        req.Name,
+		Description: req.Description,
+		Priority:    req.Priority,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -53,6 +62,6 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		Agentic:    AgenticString(resp.Agentic),
 		Priority:   resp.Priority,
 		Confidence: resp.Confidence,
-		Effort: EffortString(resp.Effort),
+		Effort:     EffortString(resp.Effort),
 	})
 }

@@ -61,7 +61,7 @@ func (f *fakeTicketDelete) Execute(_ context.Context, _ deleteticket.Command) (d
 
 type fakeTicketMove struct{ last ticket.MoveCommand }
 
-func (f *fakeTicketMove) Move(_ context.Context, _, ticketID string, m ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (f *fakeTicketMove) Move(_ context.Context, ticketID string, m ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	f.last = m
 	return &ticketmove.MoveResult{ID: ticketID, Name: "Demo", Status: string(m.Status)}, nil
 }
@@ -239,7 +239,7 @@ func call(args map[string]any) output.LLMToolCall {
 func TestTools_ExposesFullSet(t *testing.T) {
 	deps, _, _ := newDeps()
 	svc := assistantwrites.NewService(deps)
-	tools := svc.Tools("org-1", "acc-1")
+	tools := svc.Tools("acc-1")
 	if len(tools) != 25 {
 		t.Fatalf("tools = %d, want 25", len(tools))
 	}
@@ -273,12 +273,12 @@ func TestTools_PanicsWithoutAccount(t *testing.T) {
 			t.Fatal("expected panic on empty account id")
 		}
 	}()
-	svc.Tools("org-1", "")
+	svc.Tools("")
 }
 
 func find(t *testing.T, svc interfaces.AssistantWritesService, name string) agentloopsvc.Tool {
 	t.Helper()
-	for _, tl := range svc.Tools("org-1", "acc-1") {
+	for _, tl := range svc.Tools("acc-1") {
 		if tl.Schema().Name == name {
 			return tl
 		}

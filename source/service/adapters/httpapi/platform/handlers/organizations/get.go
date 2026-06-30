@@ -3,16 +3,22 @@ package organizations
 import (
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) GetOrganization(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
 
-	resp, err := h.getOrg.Execute(r.Context(), getorganization.Command{OrganizationID: orgID})
+	uc := di.Resolve[*getorganization.UseCase](scope)
+	resp, err := uc.Execute(r.Context(), getorganization.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "get organization")
 		return

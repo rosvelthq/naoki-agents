@@ -8,7 +8,7 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	conv, err := u.chats.GetConversation(ctx, cmd.OrganizationID, cmd.ConversationID)
+	conv, err := u.chats.GetConversation(ctx, cmd.ConversationID)
 	if err != nil {
 		return Response{}, fmt.Errorf("list chat messages: %w", err)
 	}

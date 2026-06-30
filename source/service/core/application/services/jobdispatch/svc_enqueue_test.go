@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
+	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
 )
@@ -49,7 +51,8 @@ func TestEnqueue_Execution(t *testing.T) {
 	fq := &fakeQueue{}
 	svc := jobdispatch.New(fq)
 	ref := "eval-1"
-	stored, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1", EvaluationRef: &ref})
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	stored, err := svc.Enqueue(ctx, execenqueue.JobRequest{TicketID: "t-1", EvaluationRef: &ref})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,8 +60,33 @@ func TestEnqueue_Execution(t *testing.T) {
 		t.Fatalf("stored = %d", len(stored))
 	}
 	got := fq.enqueues[0]
-	if got.Kind != job.KindExecution || got.Idempotency != "ticket:t-1:tickets_execution" {
+	if got.Kind != job.KindExecution || got.Idempotency != "org:org-1:ticket:t-1:tickets_execution" {
 		t.Fatalf("job = %+v", got)
+	}
+	if got.OrganizationID != "org-1" {
+		t.Fatalf("OrganizationID = %q, want org-1", got.OrganizationID)
+	}
+}
+
+func TestEnqueue_RequiresOrganizationID(t *testing.T) {
+	svc := jobdispatch.New(&fakeQueue{})
+	if _, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1"}); err == nil {
+		t.Fatal("expected error without organization_id")
+	}
+}
+
+func TestEnqueue_ExplicitOrganizationID(t *testing.T) {
+	fq := &fakeQueue{}
+	svc := jobdispatch.New(fq)
+	if _, err := svc.Enqueue(context.Background(), evalenqueue.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: "org-explicit"},
+		Tickets:          []string{"t-1"},
+		ProjectID:        "p-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if fq.enqueues[0].OrganizationID != "org-explicit" {
+		t.Fatalf("OrganizationID = %q", fq.enqueues[0].OrganizationID)
 	}
 }
 
@@ -66,13 +94,14 @@ func TestEnqueue_EvaluationLockKey(t *testing.T) {
 	fq := &fakeQueue{}
 	svc := jobdispatch.New(fq)
 	before := time.Now()
-	if _, err := svc.Enqueue(context.Background(), evalenqueue.JobRequest{
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	if _, err := svc.Enqueue(ctx, evalenqueue.JobRequest{
 		Tickets:   []string{"child-1"},
 		ProjectID: "proj-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if fq.enqueues[0].LockKey != "project:proj-1" {
+	if fq.enqueues[0].LockKey != "org:org-1:project:proj-1" {
 		t.Fatalf("lock = %q", fq.enqueues[0].LockKey)
 	}
 	if fq.enqueues[0].ClaimableAt.Before(before.Add(29 * time.Second)) {
@@ -97,7 +126,8 @@ func TestEnqueue_QueueError(t *testing.T) {
 func TestEnqueue_PartialBatchOnSecondFailure(t *testing.T) {
 	fq := &failAfterFirstQueue{}
 	svc := jobdispatch.New(fq)
-	stored, err := svc.Enqueue(context.Background(),
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	stored, err := svc.Enqueue(ctx,
 		execenqueue.JobRequest{TicketID: "t-1"},
 		execenqueue.JobRequest{TicketID: "t-2"},
 	)
@@ -113,7 +143,7 @@ func TestEnqueue_PartialBatchOnSecondFailure(t *testing.T) {
 		t.Fatalf("persisted jobs = %d, want 1", len(fq.enqueues))
 	}
 	got := fq.enqueues[0]
-	if got.Kind != job.KindExecution || got.Idempotency != "ticket:t-1:tickets_execution" {
+	if got.Kind != job.KindExecution || got.Idempotency != "org:org-1:ticket:t-1:tickets_execution" {
 		t.Fatalf("first job = %+v", got)
 	}
 }

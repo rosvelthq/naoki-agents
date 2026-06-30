@@ -59,7 +59,7 @@ type fakeTicketMove struct {
 	ft *fakeTickets
 }
 
-func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (m fakeTicketMove) Move(_ context.Context, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	t, err := m.ft.GetByID(context.Background(), ticketID)
 	if err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ type fakeTicketAgents struct{}
 func (*fakeTicketAgents) GetByTicketID(context.Context, string) (*ticket.TicketAgent, error) {
 	return nil, nil
 }
-func (*fakeTicketAgents) SetAssignment(context.Context, string, string, *string) error { return nil }
+func (*fakeTicketAgents) SetAssignment(context.Context, string, *string) error { return nil }
 func (*fakeTicketAgents) HasActiveAssignment(context.Context, string) (bool, error) {
 	return false, nil
 }
@@ -231,8 +231,8 @@ func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("un
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
-func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
 
 // --- helpers ---
 
@@ -366,11 +366,11 @@ func TestExecute_HappyPath(t *testing.T) {
 		if j.Kind != job.KindEvaluation {
 			t.Errorf("enqueue[%d].Kind = %q", i, j.Kind)
 		}
-		want := "ticket:" + childID(i+1) + ":tickets_evaluation"
+		want := "org:org-1:ticket:" + childID(i+1) + ":tickets_evaluation"
 		if j.Idempotency != want {
 			t.Errorf("enqueue[%d].Idempotency = %q, want %q", i, j.Idempotency, want)
 		}
-		if j.LockKey != "project:proj-1" {
+		if j.LockKey != "org:org-1:project:proj-1" {
 			t.Errorf("enqueue[%d].LockKey = %q", i, j.LockKey)
 		}
 	}

@@ -23,6 +23,7 @@ const (
 // Ticket is the core aggregate for internal work items.
 type Ticket struct {
 	ID              string
+	OrganizationID  string
 	TicketTrackerID string
 	Status          Status
 	// Substatus is either equal to Status.String() (builtin) or a label

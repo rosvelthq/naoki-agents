@@ -9,14 +9,13 @@ import (
 
 func (r *Repository) ListByProject(ctx context.Context, projectID string, offset, limit int) ([]tickettracker.TicketTracker, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT t.id, t.project_id, p.organization_id, t.name, t.alias, t.integration, t.created_at, t.updated_at,
+		`SELECT t.id, t.project_id, t.organization_id, t.name, t.alias, t.integration, t.created_at, t.updated_at,
 		        count(*) OVER() AS total
 		 FROM tkt_trackers t
-		 JOIN prj_projects p ON p.id = t.project_id
-		 WHERE t.project_id = $1
+		 WHERE t.organization_id = $1 AND t.project_id = $2
 		 ORDER BY t.name
-		 OFFSET $2 LIMIT NULLIF($3, 0)`,
-		projectID, offset, limit,
+		 OFFSET $3 LIMIT NULLIF($4, 0)`,
+		r.org.ID(), projectID, offset, limit,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query ticket trackers: %w", err)

@@ -15,7 +15,7 @@ import (
 func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -35,10 +35,9 @@ func TestExecute_HappyPath(t *testing.T) {
 
 	uc := addrelation.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), addrelation.Command{
-		OrganizationID: "org-1",
-		FromTicketID:   "t-1",
-		ToTicketID:     "t-2",
-		Type:           "blocks",
+		FromTicketID: "t-1",
+		ToTicketID:   "t-2",
+		Type:         "blocks",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -51,7 +50,7 @@ func TestExecute_HappyPath(t *testing.T) {
 func TestExecute_ChildOf_EmitsDecomposedEvent(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{}, nil
 		},
 	}
 
@@ -77,10 +76,9 @@ func TestExecute_ChildOf_EmitsDecomposedEvent(t *testing.T) {
 
 	uc := addrelation.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	resp, err := uc.Execute(context.Background(), addrelation.Command{
-		OrganizationID: "org-1",
-		FromTicketID:   "child-1",
-		ToTicketID:     "parent-1",
-		Type:           string(ticket.RelationChildOf),
+		FromTicketID: "child-1",
+		ToTicketID:   "parent-1",
+		Type:         string(ticket.RelationChildOf),
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -106,7 +104,7 @@ func TestExecute_ChildOf_EmitsDecomposedEvent(t *testing.T) {
 func TestExecute_RepoError(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -120,10 +118,9 @@ func TestExecute_RepoError(t *testing.T) {
 
 	uc := addrelation.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), addrelation.Command{
-		OrganizationID: "org-1",
-		FromTicketID:   "t-1",
-		ToTicketID:     "t-2",
-		Type:           "blocks",
+		FromTicketID: "t-1",
+		ToTicketID:   "t-2",
+		Type:         "blocks",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")

@@ -78,7 +78,7 @@ func TestCanInProject_OwnerBypasses(t *testing.T) {
 			IsOrganizationOwner: true,
 		},
 	}
-	projects := &stubProjectLookup{orgID: "o-1"}
+	projects := &stubProjectRepo{project: &project.Project{ID: "p-1", OrganizationID: "o-1"}}
 	e := permissionenforcer.New(orgs, nil, projects, nil, nil)
 	err := e.CanInProject(context.Background(), "a-1", "p-1", "tickets", "delete")
 	if err != nil {
@@ -92,7 +92,7 @@ func TestCanInProject_ProjectRoleCheck(t *testing.T) {
 			IsOrganizationOwner: false,
 		},
 	}
-	projects := &stubProjectLookup{orgID: "o-1"}
+	projects := &stubProjectRepo{project: &project.Project{ID: "p-1", OrganizationID: "o-1"}}
 	prjMembers := &stubPrjMemberRepo{
 		member: &project.Member{RoleID: "r-admin"},
 	}
@@ -142,6 +142,9 @@ func (s *stubOrgRepo) Create(_ context.Context, _ organization.Organization) (st
 func (s *stubOrgRepo) GetByID(_ context.Context, _ string) (*organization.Organization, error) {
 	return nil, nil
 }
+func (s *stubOrgRepo) GetOrganizationIDByToken(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 func (s *stubOrgRepo) Update(_ context.Context, _ organization.Organization) error { return nil }
 func (s *stubOrgRepo) Delete(_ context.Context, _ string) error                    { return nil }
 func (s *stubOrgRepo) HasActiveProjects(_ context.Context, _ string) (bool, error) { return false, nil }
@@ -173,13 +176,23 @@ func (s *stubOrgRoleRepo) GetPermissions(_ context.Context, _ string) ([]organiz
 
 var _ output.OrgRoleRepository = (*stubOrgRoleRepo)(nil)
 
-type stubProjectLookup struct {
-	orgID string
+type stubProjectRepo struct {
+	project *project.Project
 }
 
-func (s *stubProjectLookup) GetOrgIDByProjectID(_ context.Context, _ string) (string, error) {
-	return s.orgID, nil
+func (s *stubProjectRepo) GetByID(_ context.Context, _ string) (*project.Project, error) {
+	return s.project, nil
 }
+func (s *stubProjectRepo) Create(_ context.Context, _ project.Project) (string, error) {
+	return "", nil
+}
+func (s *stubProjectRepo) List(_ context.Context, _, _ int) ([]project.Summary, int, error) {
+	return nil, 0, nil
+}
+func (s *stubProjectRepo) Update(_ context.Context, _, _ string) error { return nil }
+func (s *stubProjectRepo) Delete(_ context.Context, _ string) error    { return nil }
+
+var _ output.ProjectRepository = (*stubProjectRepo)(nil)
 
 type stubPrjMemberRepo struct {
 	member *project.Member
@@ -190,7 +203,7 @@ func (s *stubPrjMemberRepo) Get(_ context.Context, _, _ string) (*project.Member
 }
 func (s *stubPrjMemberRepo) Add(_ context.Context, _ project.Member) error             { return nil }
 func (s *stubPrjMemberRepo) Remove(_ context.Context, _, _ string) error               { return nil }
-func (s *stubPrjMemberRepo) RemoveByOrganization(_ context.Context, _, _ string) error { return nil }
+func (s *stubPrjMemberRepo) RemoveByOrganization(_ context.Context, _ string) error { return nil }
 func (s *stubPrjMemberRepo) List(_ context.Context, _ string) ([]project.Member, error) {
 	return nil, nil
 }

@@ -10,9 +10,6 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	name := strings.TrimSpace(cmd.Name)
 	if name == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrNameRequired)
@@ -30,7 +27,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	now := time.Now()
 	d := domorganization.Directive{
-		OrganizationID: cmd.OrganizationID, Kind: kind, Name: name,
+		Kind: kind, Name: name,
 		Description: strings.TrimSpace(cmd.Description), Content: content,
 		Rel:       domorganization.SanitizeDirectiveRel(cmd.Rel),
 		CreatedAt: now, UpdatedAt: now,

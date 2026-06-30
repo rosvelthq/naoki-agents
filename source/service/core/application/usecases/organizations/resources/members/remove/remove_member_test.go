@@ -2,6 +2,7 @@ package remove_test
 
 import (
 	"context"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/members/remove"
@@ -21,9 +22,9 @@ func TestExecute_RemovesMember(t *testing.T) {
 		},
 	}
 	prjMembers := &testutil.MockProjectMemberRepository{
-		RemoveByOrganizationFn: func(_ context.Context, orgID, accountID string) error {
-			if orgID != "org-1" || accountID != "a-1" {
-				t.Fatalf("org=%q acct=%q", orgID, accountID)
+		RemoveByOrganizationFn: func(_ context.Context, accountID string) error {
+			if accountID != "a-1" {
+				t.Fatalf("acct=%q", accountID)
 			}
 			return nil
 		},
@@ -34,8 +35,8 @@ func TestExecute_RemovesMember(t *testing.T) {
 			return ctx, tx, nil
 		},
 	}
-	uc := remove.NewUseCase(orgs, prjMembers, txMgr)
-	_, err := uc.Execute(context.Background(), remove.Command{OrganizationID: "org-1", AccountID: "a-1"})
+	uc := remove.NewUseCase(orgs, prjMembers, txMgr, currentorganization.New("org-1"))
+	_, err := uc.Execute(context.Background(), remove.Command{AccountID: "a-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -51,8 +52,8 @@ func TestExecute_CannotRemoveLastOwner(t *testing.T) {
 		},
 		CountOwnersFn: func(_ context.Context, _ string) (int, error) { return 1, nil },
 	}
-	uc := remove.NewUseCase(orgs, &testutil.MockProjectMemberRepository{}, &testutil.MockTxManager{})
-	_, err := uc.Execute(context.Background(), remove.Command{OrganizationID: "org-1", AccountID: "a-1"})
+	uc := remove.NewUseCase(orgs, &testutil.MockProjectMemberRepository{}, &testutil.MockTxManager{}, currentorganization.New("org-1"))
+	_, err := uc.Execute(context.Background(), remove.Command{AccountID: "a-1"})
 	if err == nil {
 		t.Fatal("expected error")
 	}

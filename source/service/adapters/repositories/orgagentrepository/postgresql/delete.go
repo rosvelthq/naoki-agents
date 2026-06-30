@@ -5,10 +5,10 @@ import (
 	"fmt"
 )
 
-func (r *Repository) Delete(ctx context.Context, organizationID, id string) error {
+func (r *Repository) Delete(ctx context.Context, id string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`DELETE FROM org_agents WHERE id = $1 AND organization_id = $2`,
-		id, organizationID,
+		id, r.org.ID(),
 	)
 	if err != nil {
 		return fmt.Errorf("delete org agent: %w", err)

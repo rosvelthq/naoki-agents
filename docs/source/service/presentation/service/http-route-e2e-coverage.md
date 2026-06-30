@@ -2,7 +2,7 @@
 
 Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../../../../source/service/adapters/httpapi/platform/routes.go) to tests under [`source/service/presentation/service/e2e/httpapi/`](../../../../../source/service/presentation/service/e2e/httpapi/).
 
-**L1** — at least one happy-path (2xx) hit. **L2–L5** — **L2** transport/auth (e.g. `401`); **L3** org tenancy (e.g. `400`/`403`); **L4** validation/domain (e.g. `400`/`404`); **L5** boundary (pagination, empty lists). See [`e2e-integration-tests.md`](e2e-integration-tests.md) for layout and how to run.
+**L1** — at least one happy-path (2xx) hit. **L2–L5** — **L2** transport/auth (e.g. `401`); **L3** org scope / isolation (e.g. `400`/`403`); **L4** validation/domain (e.g. `400`/`404`); **L5** boundary (pagination, empty lists). See [`e2e-integration-tests.md`](e2e-integration-tests.md) for layout and how to run.
 
 **OpenAPI:** [`source/service/adapters/httpapi/platform/docs/openapi.yaml`](../../../../../source/service/adapters/httpapi/platform/docs/openapi.yaml) (prefer over `legacy/src/presentation/api/docs/openapi.yaml` for the current service).
 

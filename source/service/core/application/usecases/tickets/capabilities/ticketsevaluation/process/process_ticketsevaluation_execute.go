@@ -14,8 +14,8 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/promptresolver"
-	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
+	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
@@ -53,7 +53,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	if u.ticketMove != nil {
 		evaluating := ticket.AgenticEvaluating
-		if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, primary.ID, ticket.MoveCommand{
+		if _, err := u.ticketMove.Move(ctx, primary.ID, ticket.MoveCommand{
 			Status:    ticket.StatusToDo,
 			Substatus: string(ticket.StatusToDo),
 			Agentic:   &evaluating,
@@ -209,11 +209,10 @@ func (u *UseCase) runAgent(
 		agentID = *primary.AssignedAgentID
 	}
 	system, err := u.promptResolver.ResolveSystem(ctx, promptresolver.Input{
-		OrganizationID: tracker.OrganizationID,
-		AgentID:        agentID,
-		ProjectID:      tracker.ProjectID,
-		RepoLinkIDs:    linkIDs,
-		JobKind:        string(job.KindEvaluation),
+		AgentID:     agentID,
+		ProjectID:   tracker.ProjectID,
+		RepoLinkIDs: linkIDs,
+		JobKind:     string(job.KindEvaluation),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("resolve system prompt: %w", err)
@@ -235,7 +234,7 @@ func (u *UseCase) runAgent(
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
 			{Role: output.LLMRoleUser, Content: user},
 		},
-		Tools: tools,
+		Tools:     tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
 	})

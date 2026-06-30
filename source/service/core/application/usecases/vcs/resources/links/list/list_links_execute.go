@@ -8,10 +8,10 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" || cmd.ProjectID == "" {
+	if cmd.ProjectID == "" {
 		return Response{}, errors.New("organization and project are required")
 	}
-	proj, err := u.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
+	proj, err := u.projects.GetByID(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get project: %w", err)
 	}

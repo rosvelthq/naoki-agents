@@ -8,9 +8,9 @@ import (
 
 // VCSInstallationRepository persists the global catalog of VCS App installations.
 //
-// The catalog is not tenant-scoped. Writes only happen after the provider
+// The catalog is not organization-scoped. Writes only happen after the provider
 // confirms an install (callback with valid state, or signed webhook).
-// There is no "list by tenant" query — the only authorized access path is via
+// There is no "list by organization" query — the only authorized access path is via
 // per-user OAuth (see plan 07).
 type VCSInstallationRepository interface {
 	// Upsert inserts or updates an installation keyed by (Provider, InstallationRID),

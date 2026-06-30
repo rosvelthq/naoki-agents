@@ -2,9 +2,9 @@ package webhooks
 
 import (
 	installation "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
-	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	mergecomment "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
 	mergerequest "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 )
 

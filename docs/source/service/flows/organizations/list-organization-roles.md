@@ -8,7 +8,7 @@ Handler lives in `handlers/roles/` but the route is listed under the `organizati
 
 `Recovery` → `authMw` → `rolesH.ListOrgRoles`
 
-Not applied: `orgMw`, `requirePerm` (auth-only `protected` mux — no tenant header).
+Not applied: `orgMw`, `requirePerm` (auth-only `protected` mux — no organization header).
 
 Any authenticated member can call this; it is not scoped to a single org.
 

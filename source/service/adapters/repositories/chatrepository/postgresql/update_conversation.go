@@ -13,8 +13,8 @@ func (r *Repository) UpdateConversation(ctx context.Context, conv chat.Conversat
 		SET title = $3,
 		    archived_at = $4,
 		    updated_at = now()
-		WHERE id = $1 AND organization_id = $2
-	`, conv.ID, conv.OrganizationID, nullableString(conv.Title), nullableTime(conv.ArchivedAt))
+		WHERE organization_id = $1 AND id = $2
+	`, r.org.ID(), conv.ID, nullableString(conv.Title), nullableTime(conv.ArchivedAt))
 	if err := rowsAffectedErr(res, err); err != nil {
 		if err == chat.ErrNotFound {
 			return err

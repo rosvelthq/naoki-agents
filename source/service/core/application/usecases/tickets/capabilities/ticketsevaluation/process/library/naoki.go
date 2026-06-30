@@ -12,7 +12,6 @@ func JobScopeFromTracker(tracker *tickettracker.TicketTracker, primaryTicketID s
 		return ticketcontext.JobScope{PrimaryTicketID: primaryTicketID}
 	}
 	return ticketcontext.JobScope{
-		OrganizationID:  tracker.OrganizationID,
 		ProjectID:       tracker.ProjectID,
 		PrimaryTicketID: primaryTicketID,
 	}

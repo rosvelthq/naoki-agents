@@ -54,7 +54,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 			due_date = $10,
 			purpose = $11,
 			updated_at = $12
-		 WHERE id = $13`,
+		 WHERE organization_id = $13 AND id = $14`,
 		string(t.Status),
 		substatus,
 		agentic,
@@ -67,6 +67,7 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		due,
 		purpose,
 		t.UpdatedAt,
+		r.org.ID(),
 		t.ID,
 	)
 	if err != nil {

@@ -28,8 +28,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	uc := createproject.NewUseCase(projects, trackers)
 
 	resp, err := uc.Execute(context.Background(), createproject.Command{
-		OrganizationID: "org-1",
-		Name:           "my-project",
+		Name: "my-project",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -53,9 +52,7 @@ func TestExecute_CreateProjectFails(t *testing.T) {
 	}
 	uc := createproject.NewUseCase(projects, &testutil.MockTicketTrackerRepository{})
 
-	_, err := uc.Execute(context.Background(), createproject.Command{
-		OrganizationID: "org-1", Name: "my-project",
-	})
+	_, err := uc.Execute(context.Background(), createproject.Command{})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -74,9 +71,7 @@ func TestExecute_CreateTrackerFails(t *testing.T) {
 	}
 	uc := createproject.NewUseCase(projects, trackers)
 
-	_, err := uc.Execute(context.Background(), createproject.Command{
-		OrganizationID: "org-1", Name: "my-project",
-	})
+	_, err := uc.Execute(context.Background(), createproject.Command{})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

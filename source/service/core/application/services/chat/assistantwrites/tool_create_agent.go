@@ -58,7 +58,6 @@ func (t *createAgentTool) Execute(ctx context.Context, call output.LLMToolCall) 
 			status = domorganization.AgentStatus(strings.ToUpper(s))
 		}
 		resp, err := t.svc.deps.CreateAgent.Execute(ctx, createagent.Command{
-			OrganizationID: t.orgID,
 			Name:           a.Name,
 			Description:    a.Description,
 			Status:         status,

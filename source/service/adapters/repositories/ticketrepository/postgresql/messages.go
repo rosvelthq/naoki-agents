@@ -17,9 +17,10 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	var id string
 	var createdAt time.Time
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO tkt_messages (ticket_thread_id, account_id, author, message, created_at)
-		 VALUES ($1, $2, $3, $4, now()) RETURNING id, created_at`,
-		m.ThreadID, account, string(m.Author), m.Message,
+		`INSERT INTO tkt_messages (organization_id, ticket_thread_id, account_id, author, message, created_at)
+		 VALUES ($1, $2, $3, $4, $5, now())
+		 RETURNING id, created_at`,
+		r.org.ID(), m.ThreadID, account, string(m.Author), m.Message,
 	).Scan(&id, &createdAt)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("insert message: %w", err)
@@ -29,12 +30,12 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 
 func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, ticket_thread_id, account_id, author, message, created_at, count(*) OVER() AS total
+		`SELECT id, organization_id, ticket_thread_id, account_id, author, message, created_at, count(*) OVER() AS total
 		 FROM tkt_messages
-		 WHERE ticket_thread_id = $1
+		 WHERE organization_id = $1 AND ticket_thread_id = $2
 		 ORDER BY created_at ASC, id
-		 OFFSET $2 LIMIT NULLIF($3, 0)`,
-		threadID, offset, limit,
+		 OFFSET $3 LIMIT NULLIF($4, 0)`,
+		r.org.ID(), threadID, offset, limit,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query messages: %w", err)
@@ -49,7 +50,7 @@ func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, 
 			account sql.NullString
 			author  string
 		)
-		if err := rows.Scan(&msg.ID, &msg.ThreadID, &account, &author, &msg.Message, &msg.CreatedAt, &total); err != nil {
+		if err := rows.Scan(&msg.ID, &msg.OrganizationID, &msg.ThreadID, &account, &author, &msg.Message, &msg.CreatedAt, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan message: %w", err)
 		}
 		msg.Author = ticket.Author(author)

@@ -8,9 +8,12 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 
 	repo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
+	"naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/domain/project"
 	pg "naokiagents/service/infrastructure/postgresql"
 )
+
+const testOrgID = "test-org-id"
 
 func setup(t *testing.T) (*repo.Repository, sqlmock.Sqlmock, func()) {
 	t.Helper()
@@ -18,7 +21,7 @@ func setup(t *testing.T) (*repo.Repository, sqlmock.Sqlmock, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return repo.NewRepository(pg.New(db)), mock, func() { db.Close() }
+	return repo.NewRepository(pg.New(db), currentorganization.New(testOrgID)), mock, func() { db.Close() }
 }
 
 // Create
@@ -28,11 +31,11 @@ func TestCreate_Success(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("INSERT INTO prj_projects").
-		WithArgs("my-project", "", "org-1").
+		WithArgs("my-project", "", testOrgID).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("p-1"))
 
 	id, err := r.Create(context.Background(), project.Project{
-		Name: "my-project", OrganizationID: "org-1",
+		Name: "my-project", OrganizationID: testOrgID,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -50,11 +53,11 @@ func TestCreate_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("INSERT INTO prj_projects").
-		WithArgs("my-project", "", "org-1").
+		WithArgs("my-project", "", testOrgID).
 		WillReturnError(errors.New("db error"))
 
 	_, err := r.Create(context.Background(), project.Project{
-		Name: "my-project", OrganizationID: "org-1",
+		Name: "my-project", OrganizationID: testOrgID,
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -68,12 +71,12 @@ func TestList_WithResults(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT p.id").
-		WithArgs("org-1", 0, 0).
+		WithArgs(testOrgID, 0, 0).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "repos", "total"}).
 			AddRow("id-a", "proj-a", 2, 2).
 			AddRow("id-b", "proj-b", 0, 2))
 
-	items, _, err := r.List(context.Background(), "org-1", 0, 0)
+	items, _, err := r.List(context.Background(), 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -93,10 +96,10 @@ func TestList_Empty(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT p.id").
-		WithArgs("org-1", 0, 0).
+		WithArgs(testOrgID, 0, 0).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "repos", "total"}))
 
-	items, _, err := r.List(context.Background(), "org-1", 0, 0)
+	items, _, err := r.List(context.Background(), 0, 0)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -110,10 +113,10 @@ func TestList_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery("SELECT p.id").
-		WithArgs("org-1", 0, 0).
+		WithArgs(testOrgID, 0, 0).
 		WillReturnError(errors.New("db error"))
 
-	_, _, err := r.List(context.Background(), "org-1", 0, 0)
+	_, _, err := r.List(context.Background(), 0, 0)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
@@ -126,10 +129,10 @@ func TestDelete_Success(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectExec("DELETE FROM prj_projects").
-		WithArgs("org-1", "my-project").
+		WithArgs(testOrgID, "my-project").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := r.Delete(context.Background(), "org-1", "my-project")
+	err := r.Delete(context.Background(), "my-project")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -140,10 +143,10 @@ func TestDelete_NotFound(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectExec("DELETE FROM prj_projects").
-		WithArgs("org-1", "missing").
+		WithArgs(testOrgID, "missing").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
-	err := r.Delete(context.Background(), "org-1", "missing")
+	err := r.Delete(context.Background(), "missing")
 	if err == nil {
 		t.Fatal("expected error for rows affected = 0")
 	}
@@ -154,12 +157,11 @@ func TestDelete_DBError(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectExec("DELETE FROM prj_projects").
-		WithArgs("org-1", "x").
+		WithArgs(testOrgID, "x").
 		WillReturnError(errors.New("db error"))
 
-	err := r.Delete(context.Background(), "org-1", "x")
+	err := r.Delete(context.Background(), "x")
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
 }
-

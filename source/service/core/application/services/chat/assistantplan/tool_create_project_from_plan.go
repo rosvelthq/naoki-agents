@@ -96,7 +96,6 @@ func (t *createProjectFromPlanTool) Execute(ctx context.Context, call output.LLM
 		}
 		created, err := t.svc.create.Execute(ctx, createbacklog.Command{
 			AccountID:      t.accountID,
-			OrganizationID: t.orgID,
 			Name:           a.Name,
 			Description:    a.Description,
 			Backlog:        gen.Backlog,

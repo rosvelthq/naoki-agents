@@ -26,7 +26,7 @@ func passthroughTxMgr() *testutil.MockTxManager {
 func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -51,9 +51,8 @@ func TestExecute_HappyPath(t *testing.T) {
 	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr())
 	name := "New name"
 	resp, err := uc.Execute(context.Background(), updateticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "ticket-1",
-		Name:           &name,
+		TicketID: "ticket-1",
+		Name:     &name,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -69,7 +68,7 @@ func TestExecute_HappyPath(t *testing.T) {
 func TestExecute_TicketNotFound(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -80,8 +79,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 
 	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr())
 	_, err := uc.Execute(context.Background(), updateticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "nonexistent",
+		TicketID: "nonexistent",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -95,7 +93,7 @@ func TestExecute_NoChanges(t *testing.T) {
 	updateCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -117,8 +115,7 @@ func TestExecute_NoChanges(t *testing.T) {
 
 	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr())
 	resp, err := uc.Execute(context.Background(), updateticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "ticket-1",
+		TicketID: "ticket-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -134,7 +131,7 @@ func TestExecute_NoChanges(t *testing.T) {
 func TestExecute_UpdateFails(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -155,9 +152,8 @@ func TestExecute_UpdateFails(t *testing.T) {
 	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr())
 	name := "New name"
 	_, err := uc.Execute(context.Background(), updateticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "ticket-1",
-		Name:           &name,
+		TicketID: "ticket-1",
+		Name:     &name,
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -169,7 +165,7 @@ func TestExecute_AssignAgent(t *testing.T) {
 	assignmentCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -186,15 +182,15 @@ func TestExecute_AssignAgent(t *testing.T) {
 		},
 	}
 	orgAgents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, id string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, id string) (*organization.Agent, error) {
 			return &organization.Agent{ID: id, Status: organization.AgentStatusActive}, nil
 		},
 	}
 	ticketAgents := &testutil.MockTicketAgentRepository{
-		SetAssignmentFn: func(_ context.Context, orgID, ticketID string, aid *string) error {
+		SetAssignmentFn: func(_ context.Context, ticketID string, aid *string) error {
 			assignmentCalled = true
-			if orgID != "org-1" || ticketID != "ticket-1" || aid == nil || *aid != agentID {
-				t.Fatalf("assignment org=%q ticket=%q agent=%v", orgID, ticketID, aid)
+			if ticketID != "ticket-1" || aid == nil || *aid != agentID {
+				t.Fatalf("assignment ticket=%q agent=%v", ticketID, aid)
 			}
 			return nil
 		},
@@ -202,7 +198,6 @@ func TestExecute_AssignAgent(t *testing.T) {
 
 	uc := updateticket.NewUseCase(trackers, tickets, ticketAgents, orgAgents, nil, passthroughTxMgr())
 	resp, err := uc.Execute(context.Background(), updateticket.Command{
-		OrganizationID:  "org-1",
 		TicketID:        "ticket-1",
 		AssignedAgentID: &agentID,
 	})
@@ -221,7 +216,7 @@ func TestExecute_AssignInactiveAgent(t *testing.T) {
 	agentID := "00000000-0000-4000-8000-00000000000a"
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -230,14 +225,13 @@ func TestExecute_AssignInactiveAgent(t *testing.T) {
 		},
 	}
 	orgAgents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, _ string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, _ string) (*organization.Agent, error) {
 			return &organization.Agent{Status: organization.AgentStatusDisabled}, nil
 		},
 	}
 
 	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, orgAgents, nil, passthroughTxMgr())
 	_, err := uc.Execute(context.Background(), updateticket.Command{
-		OrganizationID:  "org-1",
 		TicketID:        "ticket-1",
 		AssignedAgentID: &agentID,
 	})

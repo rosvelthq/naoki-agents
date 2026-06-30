@@ -12,7 +12,7 @@ Without modules, every use case package is a peer of every other — the directo
 
 | Module | Table prefix | What it owns |
 |--------|-------------|--------------|
-| **Identity** | `idn_` | Accounts, sessions, OTP, JWT verification — "who am I", not tenant scoping |
+| **Identity** | `idn_` | Accounts, sessions, OTP, JWT verification — "who am I", not organization scoping. **`idn_accounts.rid`** = RemoteId → Supabase Auth (`auth.users.id`). |
 | **Organizations** | `org_` | Organization CRUD, membership, role matrix |
 | **Projects** | `prj_` | Projects, directives, envs, secrets, runtime env resolution, declared-requirements aggregation |
 | **Tickets** | `tkt_` | Trackers, tickets (append-only except tickets table itself), labels, relations, threads, messages, agents, evaluations — plus the full pipeline: evaluation, execution, decomposition, code review |
@@ -46,6 +46,10 @@ Worker handlers live in `adapters/workers/{kind}/`. They call use cases — they
 ### 5. FK targets are the shared identities
 
 Foreign keys may only reference: `idn_accounts`, `org_organizations`, `prj_projects`, `vcs_repositories`. These are the "shared identity" tables that span modules.
+
+### 6. RemoteId vs local `id`
+
+**`id`** (UUID) is the Naoki row key. **`rid` / `*_rid`** is a RemoteId in an upstream system (Auth, GitHub, …) — never treat it as a FK to another Naoki table. Full column map: [../reference/data-model.md#remoteid-rid-_rid](../reference/data-model.md#remoteid-rid-_rid).
 
 ## Directory shape
 
@@ -119,7 +123,7 @@ The 5 service extractions from the modularization were driven by this checklist:
 
 ## LIMIT-REPOS (Assistant Chat)
 
-`ticketcontext.Repos` bundles ticket/project/event repositories for **job** naoki loaders. `services/chat/assistantreads` injects explicit ports but may still assemble `Repos` privately when calling those loaders. That shim is not the chat tenancy model (tenancy = `organizationID` per request). Follow-up: refactor `ticketcontext` to accept discrete ports, migrate callers, delete `Repos`.
+`ticketcontext.Repos` bundles ticket/project/event repositories for **job** naoki loaders. `services/chat/assistantreads` injects explicit ports but may still assemble `Repos` privately when calling those loaders. That shim is not the chat org-scope model (org scope = `organizationID` per request). Follow-up: refactor `ticketcontext` to accept discrete ports, migrate callers, delete `Repos`.
 
 ## Anti-patterns
 

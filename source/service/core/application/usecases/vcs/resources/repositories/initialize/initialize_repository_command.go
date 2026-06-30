@@ -15,7 +15,6 @@ var (
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	UserID         string
-	OrganizationID string
 	ProjectID      string
 	InstallationID string
 	TemplateID     string

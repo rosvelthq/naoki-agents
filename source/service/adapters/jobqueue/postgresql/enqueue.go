@@ -23,19 +23,24 @@ func (r *Repository) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
 		payload = []byte("{}")
 	}
 
+	var orgID any
+	if j.OrganizationID != "" {
+		orgID = j.OrganizationID
+	}
+
 	const insertSQL = `
 		INSERT INTO orc_jobs (
-			idempotency, kind, payload, lock_key,
+			organization_id, idempotency, kind, payload, lock_key,
 			status, priority, attempt, max_attempts, claimable_at, expires_at,
 			created_at, updated_at
-		) VALUES ($1, $2, $3, NULLIF($4, ''), 'QUEUED', $5, 1, $6, $7, $8, now(), now())
+		) VALUES ($1, $2, $3, $4, NULLIF($5, ''), 'QUEUED', $6, 1, $7, $8, $9, now(), now())
 		ON CONFLICT (idempotency)
 			WHERE status IN ('QUEUED', 'RUNNING')
 			DO NOTHING
 		RETURNING ` + jobColumns
 
 	row := r.pg.Conn(ctx).QueryRowContext(ctx, insertSQL,
-		j.Idempotency, string(j.Kind), payload, j.LockKey, j.Priority, j.MaxAttempts,
+		orgID, j.Idempotency, string(j.Kind), payload, j.LockKey, j.Priority, j.MaxAttempts,
 		j.ClaimableAt, j.ExpiresAt,
 	)
 	got, err := scanJob(row)

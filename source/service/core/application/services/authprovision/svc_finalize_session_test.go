@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/ports/output"
 )
 
 func testSession() *auth.Session {
@@ -37,7 +38,9 @@ func testOrgProvision(t *testing.T, orgs *testutil.MockOrganizationRepository) o
 			t.Error("default catalog hook did not create agent")
 		}
 	})
-	return organizationprovision.NewService(organizationmembership.NewService(orgs), agents)
+	return organizationprovision.NewService(organizationmembership.NewService(orgs), func(string) output.OrgAgentRepository {
+		return agents
+	})
 }
 
 func TestFinalizeSession_NewAccount_CreatesOrgWithOwner(t *testing.T) {
@@ -109,7 +112,7 @@ func TestFinalizeSession_ExistingAccount_NoProvisioning(t *testing.T) {
 
 	svc := authprovision.NewService(txMgr, accts, orgs, organizationprovision.NewService(
 		organizationmembership.NewService(orgs),
-		&testutil.MockOrgAgentRepository{},
+		func(string) output.OrgAgentRepository { return &testutil.MockOrgAgentRepository{} },
 	))
 	resp, err := svc.FinalizeSession(context.Background(), testSession())
 	if err != nil {

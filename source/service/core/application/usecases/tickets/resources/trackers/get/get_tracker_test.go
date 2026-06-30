@@ -13,17 +13,16 @@ func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{
-				ID:             "t-1",
-				OrganizationID: "org-1",
-				Name:           "Backlog",
-				Alias:          "backlog",
-				Integration:    tickettracker.IntegrationInternal,
+				ID:          "t-1",
+				Name:        "Backlog",
+				Alias:       "backlog",
+				Integration: tickettracker.IntegrationInternal,
 			}, nil
 		},
 	}
 
 	uc := gettracker.NewUseCase(trackers)
-	resp, err := uc.Execute(context.Background(), gettracker.Command{OrganizationID: "org-1", TrackerID: "t-1"})
+	resp, err := uc.Execute(context.Background(), gettracker.Command{TrackerID: "t-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -48,24 +47,7 @@ func TestExecute_TrackerNotFound(t *testing.T) {
 		},
 	}
 	uc := gettracker.NewUseCase(trackers)
-	_, err := uc.Execute(context.Background(), gettracker.Command{OrganizationID: "org-1", TrackerID: "nonexistent"})
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-}
-
-func TestExecute_WrongOrganization(t *testing.T) {
-	trackers := &testutil.MockTicketTrackerRepository{
-		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{
-				ID:             "t-1",
-				OrganizationID: "org-other",
-				Name:           "Backlog",
-			}, nil
-		},
-	}
-	uc := gettracker.NewUseCase(trackers)
-	_, err := uc.Execute(context.Background(), gettracker.Command{OrganizationID: "org-1", TrackerID: "t-1"})
+	_, err := uc.Execute(context.Background(), gettracker.Command{TrackerID: "nonexistent"})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

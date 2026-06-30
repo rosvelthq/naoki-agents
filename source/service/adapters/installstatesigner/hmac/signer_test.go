@@ -28,10 +28,9 @@ func TestSignVerify_RoundTrip(t *testing.T) {
 	s := newSigner(t)
 	ctx := context.Background()
 	want := output.InstallStatePayload{
-		UserID:                   "user-1",
-		Nonce:                    "abc123",
-		ExpiresAt:                time.Now().Add(15 * time.Minute),
-		InitiatingOrganizationID: "org-7",
+		UserID:    "user-1",
+		Nonce:     "abc123",
+		ExpiresAt: time.Now().Add(15 * time.Minute),
 	}
 	tok, err := s.Sign(ctx, want)
 	if err != nil {
@@ -41,8 +40,7 @@ func TestSignVerify_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	if got.UserID != want.UserID || got.Nonce != want.Nonce ||
-		got.InitiatingOrganizationID != want.InitiatingOrganizationID {
+	if got.UserID != want.UserID || got.Nonce != want.Nonce {
 		t.Errorf("payload mismatch: got %+v want %+v", got, want)
 	}
 	if got.ExpiresAt.Unix() != want.ExpiresAt.Unix() {

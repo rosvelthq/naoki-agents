@@ -45,8 +45,8 @@ func (r *Repository) ClaimExecution(ctx context.Context, workerID string, perOrg
 			  AND EXISTS (
 			      SELECT 1
 			      FROM tkt_tickets AS t
-			      JOIN tkt_trackers AS tt ON tt.id = t.ticket_tracker_id
-			      JOIN prj_projects AS p ON p.id = tt.project_id
+			      JOIN tkt_trackers AS tt ON tt.organization_id = t.organization_id AND tt.id = t.ticket_tracker_id
+			      JOIN prj_projects AS p ON p.organization_id = tt.organization_id AND p.id = tt.project_id
 			      WHERE ` + executionTicketJoinCondition("q", "t") + `
 			        AND (` + executionOrgRunningCountSubquery("p") + `) < $2
 			  )
@@ -68,12 +68,17 @@ func (r *Repository) ClaimExecution(ctx context.Context, workerID string, perOrg
 		return job.Job{}, job.JobLog{}, fmt.Errorf("claim execution job: %w", err)
 	}
 
+	var orgID any
+	if got.OrganizationID != "" {
+		orgID = got.OrganizationID
+	}
+
 	const logSQL = `
-		INSERT INTO orc_job_logs (job_id, status, locked_by, locked_key, attempt, started_at)
-		VALUES ($1, 'RUNNING', $2, $3, $4, now())
+		INSERT INTO orc_job_logs (job_id, organization_id, status, locked_by, locked_key, attempt, started_at)
+		VALUES ($1, $2, 'RUNNING', $3, $4, $5, now())
 		RETURNING ` + jobLogColumns
 
-	logRow := conn.QueryRowContext(ctx, logSQL, got.ID, workerID, got.LockKey, got.Attempt)
+	logRow := conn.QueryRowContext(ctx, logSQL, got.ID, orgID, workerID, got.LockKey, got.Attempt)
 	logEntry, err := scanJobLog(logRow)
 	if err != nil {
 		return job.Job{}, job.JobLog{}, fmt.Errorf("insert execution job log: %w", err)

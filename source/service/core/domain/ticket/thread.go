@@ -13,8 +13,9 @@ const (
 )
 
 type Thread struct {
-	ID        string
-	TicketID  string
+	ID             string
+	OrganizationID string
+	TicketID       string
 	Type      ThreadType
 	CreatedAt time.Time
 }

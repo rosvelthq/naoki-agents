@@ -46,7 +46,6 @@ func (t *linkSkillTool) Execute(ctx context.Context, call output.LLMToolCall) (a
 			return toolFeedback("%s: `agent_id` and `skill_id` are required", linkSkillName)
 		}
 		if _, err := t.svc.deps.LinkSkill.Execute(ctx, linkskill.Command{
-			OrganizationID: t.orgID,
 			AgentID:        a.AgentID,
 			SkillID:        a.SkillID,
 		}); err != nil {

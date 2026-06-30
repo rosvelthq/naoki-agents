@@ -10,8 +10,7 @@ import (
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	p := project.Project{
-		Name:           cmd.Name,
-		OrganizationID: cmd.OrganizationID,
+		Name: cmd.Name,
 	}
 
 	projectID, err := h.projects.Create(ctx, p)
@@ -20,11 +19,10 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	tracker := tickettracker.TicketTracker{
-		ProjectID:      projectID,
-		OrganizationID: cmd.OrganizationID,
-		Name:           cmd.Name + " Tickets",
-		Alias:          cmd.Name,
-		Integration:    tickettracker.IntegrationInternal,
+		ProjectID:   projectID,
+		Name:        cmd.Name + " Tickets",
+		Alias:       cmd.Name,
+		Integration: tickettracker.IntegrationInternal,
 	}
 	if _, err := h.trackers.Create(ctx, tracker); err != nil {
 		return Response{}, fmt.Errorf("create ticket tracker: %w", err)

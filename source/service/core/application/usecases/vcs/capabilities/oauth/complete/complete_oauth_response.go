@@ -9,5 +9,5 @@ type Response struct {
 	IdentityID     string
 	Login          string
 	ProviderUserID int64
-	OrganizationID string // echoed back so the frontend can redirect to the right tenant view
+	OrganizationID string // echoed back so the frontend can redirect to the right organization view
 }

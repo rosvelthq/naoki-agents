@@ -9,11 +9,11 @@ import (
 
 func (r *Repository) List(ctx context.Context, projectID string) ([]project.Member, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, project_id, account_id, role_id
+		`SELECT id, organization_id, project_id, account_id, role_id
 		 FROM prj_members
-		 WHERE project_id = $1
+		 WHERE organization_id = $1 AND project_id = $2
 		 ORDER BY account_id ASC`,
-		projectID,
+		r.org.ID(), projectID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query project members: %w", err)
@@ -23,7 +23,7 @@ func (r *Repository) List(ctx context.Context, projectID string) ([]project.Memb
 	var out []project.Member
 	for rows.Next() {
 		var m project.Member
-		if err := rows.Scan(&m.ID, &m.ProjectID, &m.AccountID, &m.RoleID); err != nil {
+		if err := rows.Scan(&m.ID, &m.OrganizationID, &m.ProjectID, &m.AccountID, &m.RoleID); err != nil {
 			return nil, fmt.Errorf("scan project member: %w", err)
 		}
 		out = append(out, m)

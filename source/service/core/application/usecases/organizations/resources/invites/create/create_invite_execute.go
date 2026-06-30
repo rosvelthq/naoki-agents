@@ -8,16 +8,13 @@ import (
 	"log"
 	"time"
 
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	"naokiagents/service/core/application/library/jobenqueue"
 	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	dominvite "naokiagents/service/core/domain/invite"
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	if cmd.Email == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrEmailRequired)
 	}
@@ -50,12 +47,11 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	token := hex.EncodeToString(b)
 
 	it := dominvite.InviteToken{
-		Token:          token,
-		OrganizationID: cmd.OrganizationID,
-		Email:          cmd.Email,
-		RoleID:         roleID,
-		ExpiresAt:      time.Now().Add(7 * 24 * time.Hour),
-		Used:           false,
+		Token:     token,
+		Email:     cmd.Email,
+		RoleID:    roleID,
+		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+		Used:      false,
 	}
 
 	txCtx, tx, err := uc.txMgr.Begin(ctx)

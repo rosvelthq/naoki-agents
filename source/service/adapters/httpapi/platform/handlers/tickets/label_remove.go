@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	removelabel "naokiagents/service/core/application/usecases/tickets/resources/labels/remove"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) RemoveLabel(w http.ResponseWriter, r *http.Request) {
@@ -16,6 +18,14 @@ func (h *Handler) RemoveLabel(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "update") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*removelabel.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req RemoveLabelRequest
@@ -28,10 +38,9 @@ func (h *Handler) RemoveLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.removeLabel.Execute(r.Context(), removelabel.Command{
-		OrganizationID: h.organizationID(r),
-		TicketID:       id,
-		Label:          req.Label,
+	if _, err := uc.Execute(r.Context(), removelabel.Command{
+		TicketID: id,
+		Label:    req.Label,
 	}); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return

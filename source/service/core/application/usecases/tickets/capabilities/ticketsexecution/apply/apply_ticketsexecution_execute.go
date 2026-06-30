@@ -113,7 +113,6 @@ func (u *UseCase) moveTicket(ctx context.Context, att ticketexecution.Attempt) e
 	if tracker == nil {
 		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
-	orgID := tracker.OrganizationID
 
 	target := applib.TargetTicketStatus(att.Status)
 	if target == "" || t.Status == target {
@@ -138,7 +137,7 @@ func (u *UseCase) moveTicket(ctx context.Context, att ticketexecution.Attempt) e
 		if i == len(hops)-1 {
 			move.Agentic = applib.FinalHopAgentic(target)
 		}
-		if _, err := u.moveSvc.Move(ctx, orgID, att.TicketID, move); err != nil {
+		if _, err := u.moveSvc.Move(ctx, att.TicketID, move); err != nil {
 			return fmt.Errorf("ticket %s: move %s: %w", att.TicketID, hop, err)
 		}
 		t, err = u.tickets.GetByID(ctx, att.TicketID)

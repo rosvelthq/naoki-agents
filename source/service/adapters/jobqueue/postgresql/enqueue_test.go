@@ -18,21 +18,21 @@ import (
 
 func jobRow(id string, status string) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "idempotency", "kind", "status", "payload", "result", "priority",
+		"id", "organization_id", "idempotency", "kind", "status", "payload", "result", "priority",
 		"lock_key", "attempt", "max_attempts",
 		"claimable_at", "expires_at", "created_at", "last_activity_at",
 	}).AddRow(
-		id, "evaluation:t-1", "TICKETS_EVALUATION", status, []byte(`{"tickets":["t-1"]}`), []byte(`{}`), 0,
+		id, nil, "evaluation:t-1", "TICKETS_EVALUATION", status, []byte(`{"tickets":["t-1"]}`), []byte(`{}`), 0,
 		nil, 1, 3, time.Now(), nil, time.Now(), nil,
 	)
 }
 
 func jobLogRow(jobID string, status string) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "job_id", "status", "note", "locked_by", "locked_key",
+		"id", "job_id", "organization_id", "status", "note", "locked_by", "locked_key",
 		"attempt", "started_at", "finished_at",
 	}).AddRow(
-		"log-1", jobID, status, "", "worker-1", "", 1, time.Now(), nil,
+		"log-1", jobID, nil, status, "", "worker-1", "", 1, time.Now(), nil,
 	)
 }
 
@@ -51,7 +51,7 @@ func TestEnqueue_InsertsFreshRow(t *testing.T) {
 
 	now := time.Now()
 	mock.ExpectQuery(`INSERT INTO orc_jobs`).
-		WithArgs("evaluation:t-1", "TICKETS_EVALUATION", sqlmock.AnyArg(), "", 0, 3, now, nil).
+		WithArgs(nil, "evaluation:t-1", "TICKETS_EVALUATION", sqlmock.AnyArg(), "", 0, 3, now, nil).
 		WillReturnRows(jobRow("j-1", "QUEUED"))
 
 	j := job.Job{
@@ -79,15 +79,15 @@ func TestEnqueue_PassesLockKeyAndReadsItBack(t *testing.T) {
 
 	now := time.Now()
 	rows := sqlmock.NewRows([]string{
-		"id", "idempotency", "kind", "status", "payload", "result", "priority",
+		"id", "organization_id", "idempotency", "kind", "status", "payload", "result", "priority",
 		"lock_key", "attempt", "max_attempts",
 		"claimable_at", "expires_at", "created_at", "last_activity_at",
 	}).AddRow(
-		"j-proj", "evaluation:t-1", "TICKETS_EVALUATION", "QUEUED", []byte(`{"tickets":["t-1"]}`), []byte(`{}`), 0,
+		"j-proj", nil, "evaluation:t-1", "TICKETS_EVALUATION", "QUEUED", []byte(`{"tickets":["t-1"]}`), []byte(`{}`), 0,
 		"project:p-1", 1, 3, time.Now(), nil, time.Now(), nil,
 	)
 	mock.ExpectQuery(`INSERT INTO orc_jobs`).
-		WithArgs("evaluation:t-1", "TICKETS_EVALUATION", sqlmock.AnyArg(), "project:p-1", 0, 3, now, nil).
+		WithArgs(nil, "evaluation:t-1", "TICKETS_EVALUATION", sqlmock.AnyArg(), "project:p-1", 0, 3, now, nil).
 		WillReturnRows(rows)
 
 	j := job.Job{
@@ -118,7 +118,7 @@ func TestClaim_SQLIncludesLockKeyExclusion(t *testing.T) {
 		WithArgs().
 		WillReturnRows(jobRow("j-1", "RUNNING"))
 	mock.ExpectQuery(`INSERT INTO orc_job_logs`).
-		WithArgs("j-1", "worker-1", "", 1).
+		WithArgs("j-1", nil, "worker-1", "", 1).
 		WillReturnRows(jobLogRow("j-1", "RUNNING"))
 
 	_, _, err := r.Claim(context.Background(), "worker-1", nil)
@@ -136,7 +136,7 @@ func TestEnqueue_ReturnsExistingOnConflict(t *testing.T) {
 
 	now := time.Now()
 	mock.ExpectQuery(`INSERT INTO orc_jobs`).
-		WithArgs("evaluation:t-1", "TICKETS_EVALUATION", sqlmock.AnyArg(), "", 0, 3, now, nil).
+		WithArgs(nil, "evaluation:t-1", "TICKETS_EVALUATION", sqlmock.AnyArg(), "", 0, 3, now, nil).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery(`SELECT[\s\S]+FROM orc_jobs[\s\S]+WHERE idempotency`).
 		WithArgs("evaluation:t-1").
@@ -200,7 +200,7 @@ func TestClaim_ReturnsRow(t *testing.T) {
 		WithArgs().
 		WillReturnRows(jobRow("j-1", "RUNNING"))
 	mock.ExpectQuery(`INSERT INTO orc_job_logs`).
-		WithArgs("j-1", "worker-1", "", 1).
+		WithArgs("j-1", nil, "worker-1", "", 1).
 		WillReturnRows(jobLogRow("j-1", "RUNNING"))
 
 	got, logEntry, err := r.Claim(context.Background(), "worker-1", nil)

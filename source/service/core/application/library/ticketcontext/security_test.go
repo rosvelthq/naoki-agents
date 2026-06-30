@@ -38,22 +38,16 @@ type listProjectsRepo struct {
 	summaries []project.Summary
 }
 
-func (r *listProjectsRepo) List(_ context.Context, orgID string, _, _ int) ([]project.Summary, int, error) {
-	if orgID != "org-a" {
-		return nil, 0, nil
-	}
+func (r *listProjectsRepo) List(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 	return r.summaries, len(r.summaries), nil
 }
 
 func (*listProjectsRepo) Create(context.Context, project.Project) (string, error) { panic("unused") }
-func (*listProjectsRepo) GetByID(context.Context, string, string) (*project.Project, error) {
+func (*listProjectsRepo) GetByID(context.Context, string) (*project.Project, error) {
 	panic("unused")
 }
-func (*listProjectsRepo) GetOrgIDByProjectID(context.Context, string) (string, error) {
-	panic("unused")
-}
-func (*listProjectsRepo) Update(context.Context, string, string, string) error { panic("unused") }
-func (*listProjectsRepo) Delete(context.Context, string, string) error         { panic("unused") }
+func (*listProjectsRepo) Update(context.Context, string, string) error { panic("unused") }
+func (*listProjectsRepo) Delete(context.Context, string) error         { panic("unused") }
 
 func TestListTickets_ProjectScope(t *testing.T) {
 	repos := Repos{
@@ -70,7 +64,7 @@ func TestListTickets_ProjectScope(t *testing.T) {
 		Projects: &listProjectsRepo{summaries: []project.Summary{{ID: "p-a"}, {ID: "p-b"}}},
 		Log:      output.Discard,
 	}
-	scope := JobScope{OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-primary"}
+	scope := JobScope{ProjectID: "p-a", PrimaryTicketID: "t-primary"}
 
 	rows, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Scope: ListScopeProject, Limit: 20})
 	if err != nil {
@@ -96,7 +90,7 @@ func TestListTickets_OrgScope(t *testing.T) {
 		Projects: &listProjectsRepo{summaries: []project.Summary{{ID: "p-a"}, {ID: "p-b"}}},
 		Log:      output.Discard,
 	}
-	scope := JobScope{OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-primary"}
+	scope := JobScope{ProjectID: "p-a", PrimaryTicketID: "t-primary"}
 
 	rows, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Scope: ListScopeOrganization, Limit: 20})
 	if err != nil {
@@ -118,7 +112,7 @@ func TestListTickets_NoProject_DefaultsToOrg(t *testing.T) {
 		Projects: &listProjectsRepo{summaries: []project.Summary{{ID: "p-a"}, {ID: "p-b"}}},
 		Log:      output.Discard,
 	}
-	scope := JobScope{OrganizationID: "org-a"}
+	scope := JobScope{}
 
 	rows, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Limit: 20})
 	if err != nil {
@@ -138,7 +132,7 @@ func TestListTickets_ExplicitProjectScope_RequiresProjectID(t *testing.T) {
 		},
 		Log: output.Discard,
 	}
-	scope := JobScope{OrganizationID: "org-a"}
+	scope := JobScope{}
 
 	_, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Scope: ListScopeProject})
 	if err == nil || !strings.Contains(err.Error(), "project_id required") {
@@ -152,7 +146,7 @@ func TestTicketContextFormat_NoProjectDefault_OmitsJobDefaultNote(t *testing.T) 
 		Name:      "a",
 		Status:    ticket.StatusToDo,
 		ProjectID: "p-a",
-	}}, JobScope{OrganizationID: "org-a"})
+	}}, JobScope{})
 
 	if strings.Contains(out, "job default") {
 		t.Fatalf("expected no job default note without project default, got:\n%s", out)
@@ -166,47 +160,6 @@ type threadTickets struct {
 
 func (r *threadTickets) GetThreadByID(_ context.Context, id string) (*ticket.Thread, error) {
 	return r.threads[id], nil
-}
-
-func TestGetThread_CrossOrg(t *testing.T) {
-	repos := Repos{
-		Tickets: &threadTickets{
-			scopeTickets: scopeTickets{byID: map[string]*ticket.Ticket{
-				"t-other": {ID: "t-other", TicketTrackerID: "tt-other", Description: "secret-body"},
-			}},
-			threads: map[string]*ticket.Thread{
-				"th-1": {ID: "th-1", TicketID: "t-other", Type: ticket.ThreadDiscussion},
-			},
-		},
-		Trackers: &scopeTrackers{byID: map[string]*tickettracker.TicketTracker{
-			"tt-other": {ID: "tt-other", OrganizationID: "org-b", ProjectID: "p-b"},
-		}},
-		Log: output.Discard,
-	}
-	scope := JobScope{OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-primary"}
-
-	_, err := GetThread(context.Background(), repos, scope, "th-1", 10)
-	if err != ErrInaccessible {
-		t.Fatalf("expected ErrInaccessible, got %v", err)
-	}
-}
-
-func TestLoadTicket_RejectsCrossOrg(t *testing.T) {
-	repos := Repos{
-		Tickets: &scopeTickets{byID: map[string]*ticket.Ticket{
-			"t-other": {ID: "t-other", TicketTrackerID: "tt-other", Description: "secret-body"},
-		}},
-		Trackers: &scopeTrackers{byID: map[string]*tickettracker.TicketTracker{
-			"tt-other": {ID: "tt-other", OrganizationID: "org-b", ProjectID: "p-b"},
-		}},
-		Log: output.Discard,
-	}
-	scope := JobScope{OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-primary"}
-
-	_, err := LoadTicket(context.Background(), repos, scope, "t-other")
-	if err != ErrInaccessible {
-		t.Fatalf("expected ErrInaccessible, got %v", err)
-	}
 }
 
 func TestListTickets_OrgScopeRespectsLimit(t *testing.T) {
@@ -223,7 +176,7 @@ func TestListTickets_OrgScopeRespectsLimit(t *testing.T) {
 		Projects: &listProjectsRepo{summaries: summaries},
 		Log:      output.Discard,
 	}
-	scope := JobScope{OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-primary"}
+	scope := JobScope{ProjectID: "p-a", PrimaryTicketID: "t-primary"}
 
 	rows, err := ListTickets(context.Background(), repos, scope, ListTicketsInput{Scope: ListScopeOrganization, Limit: 5})
 	if err != nil {

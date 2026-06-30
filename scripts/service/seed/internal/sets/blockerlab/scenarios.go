@@ -71,7 +71,7 @@ func applyTextualReference(ctx context.Context, deps *wiring.Deps) error {
 	if err := ensureTicketAgent(ctx, deps, orgID, dependentID, fullstackAgentID); err != nil {
 		return fmt.Errorf("dependent agent: %w", err)
 	}
-	if err := enqueueEvaluationJob(ctx, deps, dependentID, projectID); err != nil {
+	if err := enqueueEvaluationJob(ctx, deps, dependentID, projectID, orgID); err != nil {
 		return fmt.Errorf("enqueue evaluation: %w", err)
 	}
 	return nil
@@ -133,7 +133,7 @@ func ensureOrgAgent(ctx context.Context, deps *wiring.Deps, orgID string) error 
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO org_agents (id, organization_id, name, description, status, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, 'ACTIVE', now(), now())
-		 ON CONFLICT (id) DO NOTHING`,
+		 ON CONFLICT (organization_id, id) DO NOTHING`,
 		fullstackAgentID, orgID, "Naoki Fullstack",
 		"Default fullstack coding agent.",
 	)
@@ -147,7 +147,7 @@ func ensureTicketAgent(ctx context.Context, deps *wiring.Deps, orgID, ticketID, 
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO tkt_ticket_agents (organization_id, ticket_id, agent_id)
 		 VALUES ($1, $2, $3)
-		 ON CONFLICT (ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
+		 ON CONFLICT (organization_id, ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
 		orgID, ticketID, agentID,
 	)
 	if err != nil {

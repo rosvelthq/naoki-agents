@@ -9,11 +9,12 @@ import (
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" || cmd.AccountID == "" {
+	if cmd.AccountID == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrMemberIDsRequired)
 	}
 
-	member, err := uc.orgs.GetMember(ctx, cmd.OrganizationID, cmd.AccountID)
+	orgID := uc.currentOrg.ID()
+	member, err := uc.orgs.GetMember(ctx, orgID, cmd.AccountID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get member: %w", err)
 	}
@@ -22,7 +23,7 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	if member.IsOrganizationOwner {
-		owners, err := uc.orgs.CountOwners(ctx, cmd.OrganizationID)
+		owners, err := uc.orgs.CountOwners(ctx, orgID)
 		if err != nil {
 			return Response{}, fmt.Errorf("count owners: %w", err)
 		}
@@ -37,11 +38,11 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	defer tx.Rollback()
 
-	if err := uc.prjMembers.RemoveByOrganization(txCtx, cmd.OrganizationID, cmd.AccountID); err != nil {
+	if err := uc.prjMembers.RemoveByOrganization(txCtx, cmd.AccountID); err != nil {
 		return Response{}, fmt.Errorf("remove project memberships: %w", err)
 	}
 
-	if err := uc.orgs.RemoveMember(txCtx, cmd.OrganizationID, cmd.AccountID); err != nil {
+	if err := uc.orgs.RemoveMember(txCtx, orgID, cmd.AccountID); err != nil {
 		return Response{}, fmt.Errorf("remove member: %w", err)
 	}
 

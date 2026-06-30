@@ -2,10 +2,8 @@ package assistantplan
 
 import (
 	"context"
-	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/library/ticketcontext"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
@@ -46,18 +44,14 @@ func NewService(generate backlogGenerator, create projectFromBacklogCreator, log
 
 type toolBinding struct {
 	svc       *service
-	orgID     string
 	accountID string
 }
 
-func (s *service) Tools(organizationID, accountID string) []agentloopsvc.Tool {
-	if organizationID == "" {
-		panic(fmt.Sprintf("assistant plan: %v", ticketcontext.ErrOrganizationIDRequired))
-	}
+func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant plan: account id is required")
 	}
-	b := toolBinding{svc: s, orgID: organizationID, accountID: accountID}
+	b := toolBinding{svc: s, accountID: accountID}
 	return []agentloopsvc.Tool{
 		&planBacklogTool{b},
 		&createProjectFromPlanTool{b},

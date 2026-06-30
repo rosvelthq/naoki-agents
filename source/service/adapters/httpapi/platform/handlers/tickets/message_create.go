@@ -4,10 +4,19 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*createmessage.UseCase](scope)
 	id := r.PathValue("threadId")
 
 	var req CreateMessageRequest
@@ -20,7 +29,7 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.createMessage.Execute(r.Context(), createmessage.Command{
+	resp, err := uc.Execute(r.Context(), createmessage.Command{
 		AccountID: h.accountID(r),
 		ThreadID:  id,
 		Message:   req.Message,

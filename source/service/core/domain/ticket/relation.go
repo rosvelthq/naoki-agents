@@ -10,8 +10,9 @@ const (
 )
 
 type Relation struct {
-	ID           string
-	FromTicketID string
+	ID             string
+	OrganizationID string
+	FromTicketID   string
 	ToTicketID   string
 	Type         RelationType
 	CreatedAt    time.Time

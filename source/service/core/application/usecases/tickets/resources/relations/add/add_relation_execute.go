@@ -22,7 +22,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("get tracker: %w", err)
 	}
-	if trk == nil || trk.OrganizationID != cmd.OrganizationID {
+	if trk == nil {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.FromTicketID)
 	}
 

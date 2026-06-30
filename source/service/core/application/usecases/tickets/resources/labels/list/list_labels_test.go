@@ -15,7 +15,7 @@ import (
 func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -35,8 +35,7 @@ func TestExecute_HappyPath(t *testing.T) {
 
 	uc := listlabels.NewUseCase(trackers, tickets)
 	resp, err := uc.Execute(context.Background(), listlabels.Command{
-		OrganizationID: "org-1",
-		TicketID:       "t-1",
+		TicketID: "t-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -52,7 +51,7 @@ func TestExecute_HappyPath(t *testing.T) {
 func TestExecute_EmptyList(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -66,8 +65,7 @@ func TestExecute_EmptyList(t *testing.T) {
 
 	uc := listlabels.NewUseCase(trackers, tickets)
 	resp, err := uc.Execute(context.Background(), listlabels.Command{
-		OrganizationID: "org-1",
-		TicketID:       "t-1",
+		TicketID: "t-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -80,7 +78,7 @@ func TestExecute_EmptyList(t *testing.T) {
 func TestExecute_RepoError(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -94,8 +92,7 @@ func TestExecute_RepoError(t *testing.T) {
 
 	uc := listlabels.NewUseCase(trackers, tickets)
 	_, err := uc.Execute(context.Background(), listlabels.Command{
-		OrganizationID: "org-1",
-		TicketID:       "t-1",
+		TicketID: "t-1",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")

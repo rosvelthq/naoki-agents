@@ -11,6 +11,7 @@ type UseCase struct {
 	dispatch      Dispatcher
 	installations output.VCSInstallationRepository
 	repos         output.VCSRepositoryRepository
+	linkLookup    output.VCSRepositoryLinkLookup
 	jobDispatch   interfaces.JobDispatchService
 }
 
@@ -20,16 +21,20 @@ type UseCase struct {
 // installations / repos / jobDispatch may all be nil — when any one is nil,
 // the NAOKIFILE_EVALUATION enqueue path is disabled and pushes flow
 // through the dispatcher path only.
+//
+// linkLookup resolves organization scope for repository-linked jobs.
 func NewUseCase(
 	dispatch Dispatcher,
 	installations output.VCSInstallationRepository,
 	repos output.VCSRepositoryRepository,
+	linkLookup output.VCSRepositoryLinkLookup,
 	jobDispatch interfaces.JobDispatchService,
 ) *UseCase {
 	return &UseCase{
 		dispatch:      dispatch,
 		installations: installations,
 		repos:         repos,
+		linkLookup:    linkLookup,
 		jobDispatch:   jobDispatch,
 	}
 }

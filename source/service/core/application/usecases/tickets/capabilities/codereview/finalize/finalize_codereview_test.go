@@ -39,7 +39,7 @@ type fakeTicketMove struct {
 	ft *fakeTickets
 }
 
-func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (m fakeTicketMove) Move(_ context.Context, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	t, err := m.ft.GetByID(context.Background(), ticketID)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func seedFinalize(status ticket.Status, agentic ticket.Agentic, autoMerge bool) 
 	}}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
 	return ft, NewUseCase(ft, trackers, fakeTicketMove{ft: ft}, autoMerge)
@@ -141,7 +141,7 @@ func TestExecute_MergeFailed_NoteFailureStillSucceeds(t *testing.T) {
 	}}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
 	uc := NewUseCase(&noteFailTickets{fakeTickets: ft}, trackers, fakeTicketMove{ft: ft}, true)

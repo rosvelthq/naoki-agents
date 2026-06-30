@@ -41,8 +41,9 @@ const (
 )
 
 type Event struct {
-	ID        string
-	TicketID  string
+	ID             string
+	OrganizationID string
+	TicketID       string
 	JobID     string
 	Kind      Kind
 	Status    Status

@@ -18,47 +18,22 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		uc.Signup, uc.Signin, uc.ListMyOrganizations,
 		uc.SendOTP, uc.VerifyOTP,
 	)
-	projectsHandler := platform.NewProjectsHandler(
-		uc.CreateProject, uc.CreateProjectFromBacklog,
-		uc.ListProjects, uc.GetProject, uc.UpdateProject, uc.DeleteProject,
-		uc.ListActiveProjectJobs,
-	)
-	catalogHandler := platform.NewCatalogHandler(
-		uc.ListAgents, uc.GetAgent, uc.CreateAgent, uc.UpdateAgent, uc.DeleteAgent,
-		uc.LinkAgentSkill, uc.UnlinkAgentSkill,
-		uc.ListSkills, uc.GetSkill, uc.CreateSkill, uc.UpdateSkill, uc.DeleteSkill,
-		uc.ListOrgDirectives, uc.GetDirective, uc.CreateDirective, uc.UpdateDirective, uc.DeleteDirective,
-	)
+	projectsHandler := platform.NewProjectsHandler()
+	catalogHandler := platform.NewCatalogHandler()
 	var projectRuntimeHandler *platform.ProjectRuntimeHandler
-	if uc.ListProjectSecrets != nil {
-		projectRuntimeHandler = platform.NewProjectRuntimeHandler(
-			uc.ListProjectEnvs, uc.UpsertProjectEnv, uc.DeleteProjectEnv,
-			uc.ListProjectSecrets, uc.UpsertProjectSecret, uc.DeleteProjectSecret,
-			d.Services.DeclaredRequirements,
-		)
+	if d.App != nil {
+		projectRuntimeHandler = platform.NewProjectRuntimeHandler()
 	}
-	ticketsHandler := platform.NewTicketsHandler(
-		uc.ListTicketTrackers, uc.GetTicketTracker, uc.DeleteTicketTracker,
-		uc.CreateTicket, uc.GetTicket, uc.ListTickets, uc.UpdateTicket, uc.DeleteTicket, d.Services.TicketMove,
-		uc.AddTicketLabel, uc.RemoveTicketLabel, uc.ListTicketLabels,
-		uc.AddTicketRelation, uc.RemoveTicketRelation, uc.ListTicketRelations,
-		uc.CreateTicketThread, uc.ListTicketThreads,
-		uc.CreateTicketMessage, uc.ListTicketMessages, uc.ListTicketEvents,
-		d.Infra.PermissionEnforcer, d.Repos.TicketTracker, d.Repos.Ticket,
-	)
+	ticketsHandler := platform.NewTicketsHandler()
 
 	orgsHandler := platform.NewOrganizationsHandler(
-		uc.CreateOrganization, uc.GetOrganization, uc.UpdateOrganization, uc.DeleteOrganization,
-		uc.ListOrgMembers, uc.ListOrgInvites, uc.InviteOrgMember, uc.PreviewOrgInvite, uc.CancelOrgInvite, uc.AcceptOrgInvite, uc.UpdateOrgMember, uc.RemoveOrgMember,
+		uc.CreateOrganization, d.Repos.Organization,
 	)
-	prjMembersHandler := platform.NewProjectMembersHandler(
-		uc.ListProjectMembers, uc.AddProjectMember, uc.UpdateProjectMember, uc.RemoveProjectMember,
-	)
+	prjMembersHandler := platform.NewProjectMembersHandler()
 	rolesHandler := platform.NewRolesHandler(uc.ListOrgRoles, uc.ListProjectRoles)
-	requirePerm, requirePrjPerm := platform.PermissionMiddleware(d.Infra.PermissionEnforcer)
+	requirePerm, requirePrjPerm := platform.PermissionMiddleware()
 
 	authMw := platform.AuthMiddleware(d.Infra.AuthProvider)
-	orgMw := platform.OrganizationMiddleware(d.Repos.Organization)
 
 	var webhooksHandler *platform.WebhooksHandler
 	if d.Infra.VCSWebhookSecret != "" {
@@ -81,34 +56,20 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		if uc.StartVCSOAuth != nil && uc.CompleteVCSOAuth != nil {
 			integrationsHandler.WithUserOAuth(platform.NewUserOAuthDeps(
 				uc.StartVCSOAuth, uc.CompleteVCSOAuth,
-				uc.ListVCSInstallations, uc.ListVCSInstallationRepos,
-				uc.LinkVCSRepository, uc.UnlinkVCSRepository, uc.ListVCSRepositoryLinks,
 				d.Infra.VCSOAuthRedirectURL,
 			))
 		}
 	}
 
 	var repositoriesHandler *platform.RepositoriesHandler
-	if d.Repos.Template != nil {
-		repositoriesHandler = platform.NewRepositoriesHandler(
-			uc.InitializeVCSRepository,
-			d.Repos.Template,
-		)
+	if d.Repos.Template != nil && d.Infra.VCSRegistry != nil {
+		repositoriesHandler = platform.NewRepositoriesHandler(d.Repos.Template, true)
 	}
 
 	var chatHandler *platform.ChatHandler
 	if d.Config.Chat.Enabled {
-		chatHandler = platform.NewChatHandler(
-			uc.CreateChatConversation,
-			uc.GetChatConversation,
-			uc.ListChatConversations,
-			uc.UpdateChatConversation,
-			uc.ArchiveChatConversation,
-			uc.ListChatMessages,
-			uc.GetChatMessage,
-			uc.SendChatMessage,
-		)
+		chatHandler = platform.NewChatHandler()
 	}
 
-	platform.RegisterRoutes(mux, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, orgMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, requirePerm, requirePrjPerm)
 }

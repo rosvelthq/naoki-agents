@@ -8,10 +8,7 @@ import (
 
 type contextKey string
 
-const (
-	accountKey        contextKey = "account"
-	organizationIDKey contextKey = "organizationID"
-)
+const accountKey contextKey = "account"
 
 // WithAccount stores the authenticated account in the context.
 func WithAccount(ctx context.Context, acct *auth.Account) context.Context {
@@ -22,15 +19,4 @@ func WithAccount(ctx context.Context, acct *auth.Account) context.Context {
 func AccountFromContext(ctx context.Context) (*auth.Account, bool) {
 	acct, ok := ctx.Value(accountKey).(*auth.Account)
 	return acct, ok
-}
-
-// WithOrganizationID stores the validated organization ID in the context.
-func WithOrganizationID(ctx context.Context, orgID string) context.Context {
-	return context.WithValue(ctx, organizationIDKey, orgID)
-}
-
-// OrganizationIDFromContext extracts the organization ID, if present.
-func OrganizationIDFromContext(ctx context.Context) (string, bool) {
-	id, ok := ctx.Value(organizationIDKey).(string)
-	return id, ok
 }

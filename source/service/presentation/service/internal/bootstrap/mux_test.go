@@ -5,11 +5,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
+	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	"naokiagents/service/presentation/service/internal/bootstrap"
+	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
 
@@ -38,5 +39,7 @@ func minimalDepsForMuxTest() *dependencies.Dependencies {
 			StartVCSOAuth:      &startoauth.UseCase{},
 			CompleteVCSOAuth:   &completeoauth.UseCase{},
 		},
+		Services: dependencies.ServiceDeps{},
+		App:      composition.NewApp(),
 	}
 }

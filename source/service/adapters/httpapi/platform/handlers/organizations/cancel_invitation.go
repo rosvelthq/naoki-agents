@@ -3,18 +3,24 @@ package organizations
 import (
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) CancelInvitation(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*cancelinvite.UseCase](scope)
 	inviteID := r.PathValue("inviteId")
 
-	_, err := h.cancelInvite.Execute(r.Context(), cancelinvite.Command{
-		OrganizationID: orgID,
-		InviteID:       inviteID,
+	_, err = uc.Execute(r.Context(), cancelinvite.Command{
+		InviteID: inviteID,
 	})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "cancel invitation")

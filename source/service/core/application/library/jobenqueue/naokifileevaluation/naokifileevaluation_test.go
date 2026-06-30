@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/library/jobenqueue"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
@@ -29,6 +31,14 @@ func TestJobRequest_IdempotencyAndLock(t *testing.T) {
 	r := naokifileenqueue.JobRequest{RepositoryID: "repo-1", IdempotencySuffix: "abc123"}
 	if got := r.IdempotencyKey(); got != "repo:repo-1:naokifile-evaluation:abc123" {
 		t.Fatalf("idem = %q", got)
+	}
+	rOrg := naokifileenqueue.JobRequest{
+		JobConfiguration:  jobenqueue.JobConfiguration{OrgID: "org-1"},
+		RepositoryID:      "repo-1",
+		IdempotencySuffix: "abc123",
+	}
+	if got := rOrg.IdempotencyKey(); got != "repo:repo-1:naokifile-evaluation:abc123" {
+		t.Fatalf("idem with org on request = %q", got)
 	}
 	if got := r.LockKey(); got != "repo:repo-1" {
 		t.Fatalf("lock = %q", got)
@@ -66,7 +76,8 @@ func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          {
 func TestJobRequest_Dispatch(t *testing.T) {
 	fq := &fakeQueue{}
 	svc := jobdispatch.New(fq)
-	stored, err := svc.Enqueue(context.Background(), naokifileenqueue.JobRequest{RepositoryID: "repo-1"})
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	stored, err := svc.Enqueue(ctx, naokifileenqueue.JobRequest{RepositoryID: "repo-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,10 +88,13 @@ func TestJobRequest_Dispatch(t *testing.T) {
 	if got.Kind != job.KindNaokifileEvaluation {
 		t.Fatalf("kind = %s", got.Kind)
 	}
-	if got.Idempotency != "repo:repo-1:naokifile-evaluation" {
+	if got.Idempotency != "org:org-1:repo:repo-1:naokifile-evaluation" {
 		t.Fatalf("idem = %q", got.Idempotency)
 	}
-	if got.LockKey != "repo:repo-1" {
+	if got.OrganizationID != "org-1" {
+		t.Fatalf("OrganizationID = %q", got.OrganizationID)
+	}
+	if got.LockKey != "org:org-1:repo:repo-1" {
 		t.Fatalf("lock = %q", got.LockKey)
 	}
 }

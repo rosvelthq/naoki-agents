@@ -13,16 +13,16 @@ import (
 
 func ticketColumns() []string {
 	return []string{
-		"id", "ticket_tracker_id", "status", "substatus", "name", "description", "priority",
+		"id", "organization_id", "ticket_tracker_id", "status", "substatus", "name", "description", "priority",
 		"confidence", "effort",
 		"creator_account_id", "agent_id", "due_date", "purpose", "agentic",
 		"created_at", "updated_at",
 	}
 }
 
-func ticketRow(id, trackerID, status string, createdAt time.Time) []driver.Value {
+func ticketRow(id, orgID, trackerID, status string, createdAt time.Time) []driver.Value {
 	return []driver.Value{
-		id, trackerID, status, "", "name-" + id, "desc", 0,
+		id, orgID, trackerID, status, "", "name-" + id, "desc", 0,
 		nil, nil,
 		nil, nil, nil, "IMPLEMENTATION", nil,
 		createdAt, createdAt,
@@ -37,10 +37,10 @@ func TestListByProjectAndStatuses_ReturnsTicketsAcrossTrackers(t *testing.T) {
 	statuses := []ticket.Status{ticket.StatusInProgress, ticket.StatusInReview}
 
 	mock.ExpectQuery(`SELECT t\.id.+FROM tkt_tickets t.+JOIN tkt_trackers tr`).
-		WithArgs("proj-1", anyArg{}).
+		WithArgs(testOrgID, "proj-1", anyArg{}).
 		WillReturnRows(sqlmock.NewRows(ticketColumns()).
-			AddRow(ticketRow("t-1", "trk-a", "IN_PROGRESS", now)...).
-			AddRow(ticketRow("t-2", "trk-b", "IN_REVIEW", now)...))
+			AddRow(ticketRow("t-1", "org-1", "trk-a", "IN_PROGRESS", now)...).
+			AddRow(ticketRow("t-2", "org-1", "trk-b", "IN_REVIEW", now)...))
 
 	got, err := r.ListByProjectAndStatuses(context.Background(), "proj-1", statuses)
 	if err != nil {
@@ -65,7 +65,7 @@ func TestListByProjectAndStatuses_ExcludesOtherProjects(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectQuery(`SELECT t\.id.+FROM tkt_tickets t.+JOIN tkt_trackers tr`).
-		WithArgs("proj-1", anyArg{}).
+		WithArgs(testOrgID, "proj-1", anyArg{}).
 		WillReturnRows(sqlmock.NewRows(ticketColumns()))
 
 	got, err := r.ListByProjectAndStatuses(context.Background(), "proj-1", []ticket.Status{ticket.StatusInProgress})
@@ -88,9 +88,9 @@ func TestListByProjectAndStatuses_PassesStatusFilter(t *testing.T) {
 	statuses := []ticket.Status{ticket.StatusInProgress}
 
 	mock.ExpectQuery(`SELECT t\.id.+FROM tkt_tickets t.+JOIN tkt_trackers tr`).
-		WithArgs("proj-1", anyArg{}).
+		WithArgs(testOrgID, "proj-1", anyArg{}).
 		WillReturnRows(sqlmock.NewRows(ticketColumns()).
-			AddRow(ticketRow("t-1", "trk-a", "IN_PROGRESS", now)...))
+			AddRow(ticketRow("t-1", "org-1", "trk-a", "IN_PROGRESS", now)...))
 
 	got, err := r.ListByProjectAndStatuses(context.Background(), "proj-1", statuses)
 	if err != nil {

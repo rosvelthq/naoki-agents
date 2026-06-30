@@ -20,8 +20,9 @@ import "time"
 // Env is a non-secret per-project environment value. Stored cleartext,
 // readable by the project members (RLS / API enforcement).
 type Env struct {
-	ID        string
-	ProjectID string
+	ID             string
+	OrganizationID string
+	ProjectID      string
 	Name      string
 	Value     string
 	CreatedAt time.Time
@@ -33,8 +34,9 @@ type Env struct {
 // return — values are only available through the
 // [output.ProjectSecretVault.Resolve] server-side path at job start.
 type SecretMetadata struct {
-	ID        string
-	ProjectID string
+	ID             string
+	OrganizationID string
+	ProjectID      string
 	// Name is the bare environment name as it will appear inside the
 	// running job (e.g. "GITHUB_TOKEN").
 	Name string

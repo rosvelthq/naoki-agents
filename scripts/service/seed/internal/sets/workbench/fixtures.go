@@ -1,7 +1,7 @@
 package workbench
 
-// tenants returns the full fixture inventory: five city tenants tailored to
-// the flows under .context/linear/IP-205 (Intelligence). Each tenant owns N
+// orgFixtures returns the full fixture inventory: six city org fixtures tailored to
+// the flows under .context/linear/IP-205 (Intelligence). Each org fixture owns N
 // projects; together the projects exhaust the 16 sandbox repos in a disjoint
 // partition (no two projects share a repo — the EVALUATION lock_key is
 // `project:<id>`, so a shared repo would race on the same workspace).
@@ -18,25 +18,26 @@ package workbench
 // epics stay in BACKLOG (13) so the analyzer/inference flows still see them
 // but EVALUATION does not pull them prematurely.
 //
-// Tenant naming follows a city-name convention so the fixtures read more
+// OrgFixture naming follows a city-name convention so the fixtures read more
 // naturally in the UI than `user1` / `UOne`.
-func tenants() []Tenant {
-	return []Tenant{
-		osakaTenant(),
-		vancouverTenant(),
-		alajuelaTenant(),
-		shanghaiTenant(),
-		sydneyTenant(),
+func orgFixtures() []OrgFixture {
+	return []OrgFixture{
+		osakaFixture(),
+		berlinFixture(),
+		vancouverFixture(),
+		alajuelaFixture(),
+		shanghaiFixture(),
+		sydneyFixture(),
 	}
 }
 
-// osakaTenant — workable demo tenant. Two projects: Hours Logger (the fe+be
+// osakaFixture — workable demo org. Two projects: Hours Logger (the fe+be
 // pair, 9 tickets) and Personal Wiki (1 repo, 2 tickets). Every ticket is
 // assigned to the Naoki Fullstack agent so the workable rule picks them up.
 // Tickets that gate other work (stack/framework picks, scaffolds) sit in
 // TODO; the things that depend on them stay in BACKLOG.
-func osakaTenant() Tenant {
-	return Tenant{
+func osakaFixture() OrgFixture {
+	return OrgFixture{
 		Email:        "osaka@example.com",
 		OrgName:      "Osaka",
 		TrackerName:  "Osaka Tracker",
@@ -199,13 +200,39 @@ snippet results. Builds on the routing/landing scaffold from wiki-init.`,
 	}
 }
 
-// vancouverTenant — IP-192. Coarse epics suitable for autonomous sub-division.
+// berlinFixture — multiorg isolation fixture. Shares the project name "Hours Logger"
+// with Osaka to exercise UNIQUE (organization_id, name). Minimal ticket set.
+func berlinFixture() OrgFixture {
+	const agent = FullstackAgentID
+	return OrgFixture{
+		Email:        "berlin@example.com",
+		OrgName:      "Berlin",
+		TrackerName:  "Berlin Tracker",
+		TrackerAlias: "ber",
+		Projects: []Project{
+			{
+				Name:  "Hours Logger",
+				Repos: []Repo{},
+				Tickets: []Ticket{
+					{
+						Key: "ber-hrs-readme", Name: "Berlin Hours Logger README",
+						Description: "Minimal Berlin tenant ticket for multi-org workbench QA.",
+						Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
+						Effort: "LIGHT", Confidence: 90,
+					},
+				},
+			},
+		},
+	}
+}
+
+// vancouverFixture — IP-192. Coarse epics suitable for autonomous sub-division.
 // Two projects: the mcrs cluster (5 repos, 4 cluster-wide epics) and Chat App
 // (fe+be pair, 2 cross-cutting epics). Cluster-wide epics sit in TODO so
 // EVALUATION can pull them and produce DECOMPOSITION jobs; the multi-tenant
 // and presence epics stay BACKLOG as further-out work.
-func vancouverTenant() Tenant {
-	return Tenant{
+func vancouverFixture() OrgFixture {
+	return OrgFixture{
 		Email:        "vancouver@example.com",
 		OrgName:      "Vancouver",
 		TrackerName:  "Vancouver Tracker",
@@ -319,7 +346,7 @@ nsb-chatapp-backend. Touches session tracking, an ephemeral pub/sub channel
 	}
 }
 
-// alajuelaTenant — IP-191. Pre-flight blocker / dependency detection. Tickets
+// alajuelaFixture — IP-191. Pre-flight blocker / dependency detection. Tickets
 // are unlinked (no agent, no relations) so the analyzer has a clean slate to
 // discover overlap, migration conflicts, name references, and a circular pair.
 // Peers are project-scoped IN_PROGRESS | IN_REVIEW only — manual workbench
@@ -327,8 +354,8 @@ nsb-chatapp-backend. Touches session tracking, an ephemeral pub/sub channel
 // move-to-IN_PROGRESS hooks fire; file overlap also needs an open naoki/exec
 // PR on the peer when testing file-overlap via open naoki/exec branches.
 // Two projects: Kanban Board (the canonical 7-ticket fixture) and Todo List.
-func alajuelaTenant() Tenant {
-	return Tenant{
+func alajuelaFixture() OrgFixture {
+	return OrgFixture{
 		Email:        "alajuela@example.com",
 		OrgName:      "Alajuela",
 		TrackerName:  "Alajuela Tracker",
@@ -441,12 +468,12 @@ pick up the name reference when the auth ticket is IN_PROGRESS.`,
 	}
 }
 
-// shanghaiTenant — IP-193. Tickets exercising decision levels L0..L3 plus a
+// shanghaiFixture — IP-193. Tickets exercising decision levels L0..L3 plus a
 // precedent-lookup ticket. Two projects: Personal Notes (the 6-ticket
 // decision-framework fixture; carries the directives) and Expense Tracker
 // (build-vs-buy / sync-vs-local-first decisions).
-func shanghaiTenant() Tenant {
-	return Tenant{
+func shanghaiFixture() OrgFixture {
+	return OrgFixture{
 		Email:        "shanghai@example.com",
 		OrgName:      "Shanghai",
 		TrackerName:  "Shanghai Tracker",
@@ -574,7 +601,7 @@ classify as L2.`,
 	}
 }
 
-// sydneyTenant — IP-194. Tickets where the dependency must be *inferred*
+// sydneyFixture — IP-194. Tickets where the dependency must be *inferred*
 // (no explicit BLOCKED_BY relation, body wording requires LLM or heuristic
 // detection). Single project (Bookmark Manager) keeps inference noise low.
 //
@@ -583,8 +610,8 @@ classify as L2.`,
 // specific files referenced by these tickets (e.g. InvoiceService.php,
 // OAuthCallbackController.php, UserBilling.php) do not exist yet — they are
 // to-be-created under the existing Laravel directory conventions.
-func sydneyTenant() Tenant {
-	return Tenant{
+func sydneyFixture() OrgFixture {
+	return OrgFixture{
 		Email:        "sydney@example.com",
 		OrgName:      "Sydney",
 		TrackerName:  "Sydney Tracker",

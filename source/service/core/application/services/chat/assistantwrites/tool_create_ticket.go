@@ -64,7 +64,6 @@ func (t *createTicketTool) Execute(ctx context.Context, call output.LLMToolCall)
 		}
 		resp, err := t.svc.deps.CreateTicket.Execute(ctx, createticket.Command{
 			AccountID:      t.accountID,
-			OrganizationID: t.orgID,
 			TrackerID:      trackerID,
 			Name:           a.Name,
 			Description:    a.Description,

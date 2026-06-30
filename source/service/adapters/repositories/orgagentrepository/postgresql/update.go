@@ -11,7 +11,7 @@ func (r *Repository) Update(ctx context.Context, agent organization.Agent) error
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE org_agents SET name = $1, description = $2, status = $3, updated_at = $4
 		 WHERE id = $5 AND organization_id = $6`,
-		agent.Name, agent.Description, string(agent.Status), agent.UpdatedAt, agent.ID, agent.OrganizationID,
+		agent.Name, agent.Description, string(agent.Status), agent.UpdatedAt, agent.ID, r.org.ID(),
 	)
 	if err != nil {
 		return fmt.Errorf("update org agent: %w", err)

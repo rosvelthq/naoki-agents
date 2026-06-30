@@ -31,7 +31,7 @@ func (t *listDirectivesTool) Schema() output.ToolSchema {
 
 func (t *listDirectivesTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return runVirtual(ctx, call, func(ctx context.Context, _ json.RawMessage) (string, error) {
-		resp, err := t.svc.deps.ListDirectives.Execute(ctx, listdirectives.Command{OrganizationID: t.orgID})
+		resp, err := t.svc.deps.ListDirectives.Execute(ctx, listdirectives.Command{})
 		if err != nil {
 			return "", err
 		}

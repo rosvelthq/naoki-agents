@@ -338,22 +338,22 @@ type mockDependencyAnalyzer struct {
 func (m mockDependencyAnalyzer) AnalyzeDependencies(context.Context, string) (dependencyanalyzer.AnalyzeResult, error) {
 	return dependencyanalyzer.AnalyzeResult{}, nil
 }
-func (m mockDependencyAnalyzer) ApplyBlocker(context.Context, string, string, dependencyanalyzer.DetectedBlocker) error {
+func (m mockDependencyAnalyzer) ApplyBlocker(context.Context, string, dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (m mockDependencyAnalyzer) ApplySuggestions(context.Context, string, string, string, []dependencyanalyzer.DetectedBlocker) error {
+func (m mockDependencyAnalyzer) ApplySuggestions(context.Context, string, string, []dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (m mockDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string, string) error {
+func (m mockDependencyAnalyzer) BeforeMoveToInProgress(context.Context, string) error {
 	return nil
 }
-func (m mockDependencyAnalyzer) WireOnStart(context.Context, string, string, string) error {
+func (m mockDependencyAnalyzer) WireOnStart(context.Context, string, string) error {
 	return nil
 }
-func (m mockDependencyAnalyzer) PreflightCheck(_ context.Context, _, _, _ string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (m mockDependencyAnalyzer) PreflightCheck(_ context.Context, _, _ string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return m.prefBlocker, m.prefErr
 }
-func (m mockDependencyAnalyzer) PostPublishCheck(context.Context, string, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (m mockDependencyAnalyzer) PostPublishCheck(context.Context, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }
 
@@ -363,7 +363,7 @@ func TestCheckDependencyPreflight_ReturnsGateWhenBlocked(t *testing.T) {
 		Reason:          "file overlap 40%",
 		Confidence:      0.8,
 	}}}
-	gate := u.checkDependencyPreflight(context.Background(), "job-1", "org-1", "t-1")
+	gate := u.checkDependencyPreflight(context.Background(), "job-1", "t-1")
 	if gate == nil {
 		t.Fatal("expected gate")
 	}
@@ -377,14 +377,14 @@ func TestCheckDependencyPreflight_ReturnsGateWhenBlocked(t *testing.T) {
 
 func TestCheckDependencyPreflight_NilWhenClear(t *testing.T) {
 	u := &UseCase{deps: mockDependencyAnalyzer{}}
-	if gate := u.checkDependencyPreflight(context.Background(), "", "org-1", "t-1"); gate != nil {
+	if gate := u.checkDependencyPreflight(context.Background(), "", "t-1"); gate != nil {
 		t.Fatalf("gate = %+v, want nil", gate)
 	}
 }
 
 func TestCheckDependencyPreflight_NilWhenDepsUnset(t *testing.T) {
 	u := &UseCase{}
-	if gate := u.checkDependencyPreflight(context.Background(), "", "org-1", "t-1"); gate != nil {
+	if gate := u.checkDependencyPreflight(context.Background(), "", "t-1"); gate != nil {
 		t.Fatalf("gate = %+v, want nil", gate)
 	}
 }

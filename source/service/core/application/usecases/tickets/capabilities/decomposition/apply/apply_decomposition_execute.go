@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/jobenqueue"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	decompapplib "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply/library"
@@ -88,7 +89,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 				return resp, fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
 			}
 			agentID := *child.AssignedAgentID
-			if err := u.ticketAgents.SetAssignment(ctx, tracker.OrganizationID, id, &agentID); err != nil {
+			if err := u.ticketAgents.SetAssignment(ctx, id, &agentID); err != nil {
 				return resp, fmt.Errorf("set child agent %s: %w", id, err)
 			}
 		}
@@ -101,7 +102,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 				return resp, fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
 			}
 			queued := ticket.AgenticQueued
-			if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, id, ticket.MoveCommand{
+			if _, err := u.ticketMove.Move(ctx, id, ticket.MoveCommand{
 				Status:    ticket.StatusToDo,
 				Substatus: string(ticket.StatusToDo),
 				Agentic:   &queued,
@@ -146,7 +147,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return resp, fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
 		}
 		decomposing := ticket.AgenticDecomposing
-		if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, parent.ID, ticket.MoveCommand{
+		if _, err := u.ticketMove.Move(ctx, parent.ID, ticket.MoveCommand{
 			Status:    ticket.StatusBlocked,
 			Substatus: string(ticket.StatusBlocked),
 			Agentic:   &decomposing,
@@ -228,7 +229,7 @@ func (u *UseCase) moveParentToExecutionReady(ctx context.Context, parent *ticket
 		return fmt.Errorf("tracker not found: %s", parent.TicketTrackerID)
 	}
 	evaluated := ticket.AgenticEvaluated
-	if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, parent.ID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, parent.ID, ticket.MoveCommand{
 		Status:    ticket.StatusToDo,
 		Substatus: string(ticket.StatusToDo),
 		Agentic:   &evaluated,
@@ -242,7 +243,15 @@ func (u *UseCase) moveParentToExecutionReady(ctx context.Context, parent *ticket
 
 func (u *UseCase) enqueueExecution(ctx context.Context, parent *ticket.Ticket, evaluationRef string) (string, error) {
 	ref := evaluationRef
-	req := execenqueue.JobRequest{TicketID: parent.ID, EvaluationRef: &ref}
+	cfg, err := u.jobConfigForTicket(ctx, parent)
+	if err != nil {
+		return "", err
+	}
+	req := execenqueue.JobRequest{
+		JobConfiguration: cfg,
+		TicketID:         parent.ID,
+		EvaluationRef:    &ref,
+	}
 	stored, err := u.dispatch.Enqueue(ctx, req)
 	if err != nil {
 		return "", err
@@ -277,7 +286,14 @@ func (u *UseCase) depthOf(ctx context.Context, ticketID string) (int, error) {
 }
 
 func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, childID string) (string, error) {
-	req := evalenqueue.JobRequest{Tickets: []string{childID}}
+	cfg, err := u.jobConfigForTicket(ctx, parent)
+	if err != nil {
+		return "", err
+	}
+	req := evalenqueue.JobRequest{
+		JobConfiguration: cfg,
+		Tickets:          []string{childID},
+	}
 	if projectID, err := u.resolveProjectID(ctx, parent); err != nil {
 		return "", err
 	} else if projectID != "" {
@@ -288,6 +304,17 @@ func (u *UseCase) enqueueEvaluation(ctx context.Context, parent *ticket.Ticket, 
 		return "", err
 	}
 	return stored[0].ID, nil
+}
+
+func (u *UseCase) jobConfigForTicket(ctx context.Context, t *ticket.Ticket) (jobenqueue.JobConfiguration, error) {
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return jobenqueue.JobConfiguration{}, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return jobenqueue.JobConfiguration{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	return jobenqueue.JobConfiguration{OrgID: tracker.OrganizationID}, nil
 }
 
 func (u *UseCase) resolveProjectID(ctx context.Context, parent *ticket.Ticket) (string, error) {

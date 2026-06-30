@@ -7,17 +7,17 @@ import (
 	"naokiagents/service/core/domain/project"
 )
 
-func (r *Repository) List(ctx context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
+func (r *Repository) List(ctx context.Context, offset, limit int) ([]project.Summary, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT p.id,
 		        p.name,
-		        (SELECT count(*) FROM vcs_links WHERE project_id = p.id),
+		        (SELECT count(*) FROM vcs_links WHERE organization_id = p.organization_id AND project_id = p.id),
 		        count(*) OVER() AS total
 		 FROM prj_projects p
 		 WHERE p.organization_id = $1
 		 ORDER BY p.name
 		 OFFSET $2 LIMIT NULLIF($3, 0)`,
-		organizationID, offset, limit,
+		r.org.ID(), offset, limit,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query projects: %w", err)

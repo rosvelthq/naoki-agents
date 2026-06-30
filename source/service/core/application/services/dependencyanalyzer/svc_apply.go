@@ -8,7 +8,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-func (s *service) ApplyBlocker(ctx context.Context, orgID, dependentTicketID string, blocker DetectedBlocker) error {
+func (s *service) ApplyBlocker(ctx context.Context, dependentTicketID string, blocker DetectedBlocker) error {
 	if s.deps.Tickets == nil {
 		return fmt.Errorf("dependencyanalyzer: tickets repository required")
 	}
@@ -72,7 +72,7 @@ func (s *service) ApplyBlocker(ctx context.Context, orgID, dependentTicketID str
 		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "dependency-analyzer"},
 		Reason:    fmt.Sprintf("dependency: %s", blocker.Reason),
 	}
-	if _, err := s.deps.TicketMove.Move(ctx, orgID, dependentTicketID, move); err != nil {
+	if _, err := s.deps.TicketMove.Move(ctx, dependentTicketID, move); err != nil {
 		return fmt.Errorf("move dependent to BLOCKED: %w", err)
 	}
 	return nil

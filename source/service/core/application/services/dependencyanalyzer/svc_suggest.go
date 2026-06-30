@@ -22,7 +22,9 @@ func (r dependencyHintAppendRequest) RequestTicketID() string { return r.TicketI
 
 func (r dependencyHintAppendRequest) RequestJobID() string { return r.JobID }
 
-func (r dependencyHintAppendRequest) RequestStatus() ticketevent.Status { return ticketevent.StatusInfo }
+func (r dependencyHintAppendRequest) RequestStatus() ticketevent.Status {
+	return ticketevent.StatusInfo
+}
 
 func (r dependencyHintAppendRequest) PayloadBytes() ([]byte, error) {
 	return json.Marshal(r.Payload)
@@ -30,7 +32,7 @@ func (r dependencyHintAppendRequest) PayloadBytes() ([]byte, error) {
 
 var _ interfaces.TicketEventAppendRequest = dependencyHintAppendRequest{}
 
-func (s *service) ApplySuggestions(ctx context.Context, _, ticketID, jobID string, blockers []DetectedBlocker) error {
+func (s *service) ApplySuggestions(ctx context.Context, ticketID, jobID string, blockers []DetectedBlocker) error {
 	if s.deps.EventAppend == nil || len(blockers) == 0 {
 		return nil
 	}

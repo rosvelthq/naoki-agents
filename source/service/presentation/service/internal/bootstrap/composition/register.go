@@ -1,0 +1,769 @@
+package composition
+
+import (
+	"fmt"
+	"time"
+
+	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
+	"naokiagents/service/adapters/permissionenforcer"
+	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
+	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
+	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
+	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
+	orgskillrepo "naokiagents/service/adapters/repositories/orgskillrepository/postgresql"
+	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
+	projectmemberrepo "naokiagents/service/adapters/repositories/projectmemberrepository/postgresql"
+	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
+	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
+	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
+	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
+	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
+	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
+	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
+	"naokiagents/service/core/application/interfaces"
+	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
+	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
+	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
+	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
+	"naokiagents/service/core/application/services/dependencyanalyzer"
+	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
+	declaredreqs "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/services/promptresolver"
+	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
+	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
+	createconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/create"
+	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
+	listconversations "naokiagents/service/core/application/usecases/chat/resources/conversations/list"
+	updateconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/update"
+	getchatmessage "naokiagents/service/core/application/usecases/chat/resources/messages/get"
+	listchatmessages "naokiagents/service/core/application/usecases/chat/resources/messages/list"
+	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
+	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
+	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
+	linkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
+	listagents "naokiagents/service/core/application/usecases/organizations/resources/agents/list"
+	unlinkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/unlinkskill"
+	updateagent "naokiagents/service/core/application/usecases/organizations/resources/agents/update"
+	createdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/create"
+	deletedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/delete"
+	getdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/get"
+	listorgdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
+	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	cancelinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/cancel"
+	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	listorganizationmembers "naokiagents/service/core/application/usecases/organizations/resources/members/list"
+	removeorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/remove"
+	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
+	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
+	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
+	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
+	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
+	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
+	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
+	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
+	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
+	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
+	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
+	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
+	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
+	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
+	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
+	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
+	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
+	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
+	secretsdelete "naokiagents/service/core/application/usecases/projects/resources/secrets/delete"
+	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
+	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
+	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
+	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
+	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
+	removelabel "naokiagents/service/core/application/usecases/tickets/resources/labels/remove"
+	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
+	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
+	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
+	listrelations "naokiagents/service/core/application/usecases/tickets/resources/relations/list"
+	removerelation "naokiagents/service/core/application/usecases/tickets/resources/relations/remove"
+	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
+	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
+	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
+	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
+	getticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/get"
+	listtickets "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
+	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
+	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
+	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
+	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
+	"naokiagents/service/core/ports/input"
+	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
+	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
+	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
+	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
+	"naokiagents/service/infrastructure/postgresql"
+	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
+)
+
+// PlatformRepos holds platform-scoped singleton repositories shared across org scopes.
+type PlatformRepos struct {
+	Account         output.AccountRepository
+	Organization    output.OrganizationRepository
+	OrgRole         output.OrgRoleRepository
+	ProjectRole     output.ProjectRoleRepository
+	OrgSubStatus    output.OrgSubStatusRepository
+	Naokifile       output.NaokifileRepository
+	VCSInstallation output.VCSInstallationRepository
+	VCSRepository   output.VCSRepositoryRepository
+	RepoImageBuild  output.RepoImageBuildRepository
+	Template        output.TemplateRepository
+	JobQueue        output.JobQueue
+}
+
+type ticketMoveBundle struct {
+	Move     ticketmove.TicketMoveService
+	Analyzer dependencyanalyzer.Service
+}
+
+// ChatConfig holds chat feature settings for scoped registration.
+type ChatConfig struct {
+	Enabled            bool
+	MaxIterations      int
+	MaxMinutesTimeout  int
+	MaxMinutesLease    int
+	DefaultModel       string
+	MaxHistoryMessages int
+	MaxHistoryTokens   int
+}
+
+// RegisterDeps holds bootstrap dependencies needed to register the org-scoped graph.
+type RegisterDeps struct {
+	PG          *postgresql.Client
+	TxMgr       output.TxManager
+	Logger      output.Logger
+	Broadcast   interfaces.BroadcastService
+	JobDispatch interfaces.JobDispatchService
+
+	Platform PlatformRepos
+
+	LLMRegistry *llmregistry.Registry
+	Parser      yamlparser.Parser
+
+	JobsEnabled bool
+
+	ProjectSecretKey   string
+	ProjectSecretKeyID string
+
+	Chat ChatConfig
+
+	InviteEmailDispatch            bool
+	OrganizationInvitationCallback string
+	SMTPOutboundFrom               string
+
+	VCSRegistry output.VCSProviderRegistry
+	WebSearch   output.WebSearchProvider
+}
+
+// RegisterAll registers org-scoped repositories, services, and org-scoped use cases.
+func RegisterAll(app *App, deps RegisterDeps) error {
+	c := app.Container()
+
+	di.Register(c, di.Scoped, func(*di.Scope) input.ScopeContext {
+		return currentorganization.NewScopeContext()
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) input.CurrentOrganization {
+		return currentorganization.FromScopeContext(di.Resolve[input.ScopeContext](s))
+	})
+
+	org := func(s *di.Scope) input.CurrentOrganization {
+		return di.Resolve[input.CurrentOrganization](s)
+	}
+
+	di.Register(c, di.Scoped, func(s *di.Scope) output.OrgAgentRepository {
+		return orgagentrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.OrgSkillRepository {
+		return orgskillrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.OrgDirectiveRepository {
+		return orgdirectiverepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketAgentRepository {
+		return ticketagentrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectMemberRepository {
+		return projectmemberrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectRepository {
+		return projectrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketTrackerRepository {
+		return trackerrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketRepository {
+		return ticketrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketEventRepository {
+		return tkteventrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectEnvRepository {
+		return projectenvrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.ChatRepository {
+		return chatrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.InviteTokenRepository {
+		return inviterepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.VCSRepositoryLinkRepository {
+		return linkrepo.NewRepository(deps.PG, org(s))
+	})
+
+	if deps.ProjectSecretKey != "" {
+		di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectSecretVault {
+			v, err := projectsecretvault.New(deps.PG, org(s), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
+			if err != nil {
+				panic(fmt.Sprintf("init project secret vault: %v", err))
+			}
+			return v
+		})
+	}
+
+	di.Register(c, di.Scoped, func(s *di.Scope) output.PermissionEnforcer {
+		return permissionenforcer.New(
+			deps.Platform.Organization,
+			deps.Platform.OrgRole,
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.ProjectMemberRepository](s),
+			deps.Platform.ProjectRole,
+		)
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) promptresolver.Service {
+		return promptresolver.NewService(
+			di.Resolve[output.OrgAgentRepository](s),
+			di.Resolve[output.OrgSkillRepository](s),
+			di.Resolve[output.OrgDirectiveRepository](s),
+		)
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.TicketEventAppendService {
+		return ticketeventappendsvc.New(di.Resolve[output.TicketEventRepository](s), deps.Broadcast)
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) organizationinvitesvc.Service {
+		return organizationinvitesvc.NewService(di.Resolve[output.InviteTokenRepository](s))
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) *ticketMoveBundle {
+		tickets := di.Resolve[output.TicketRepository](s)
+		trackers := di.Resolve[output.TicketTrackerRepository](s)
+		eventAppend := di.Resolve[interfaces.TicketEventAppendService](s)
+		var evalEnq *ticketmove.EvalEnqueuer
+		if deps.JobsEnabled {
+			evalEnq = ticketmove.NewEvalEnqueuer(
+				tickets,
+				di.Resolve[output.TicketAgentRepository](s),
+				trackers,
+				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				deps.JobDispatch,
+			)
+		}
+		base := ticketmove.NewTicketMoveService(
+			trackers, tickets, deps.TxMgr, evalEnq,
+			deps.Platform.OrgSubStatus, deps.JobDispatch, deps.Broadcast,
+		)
+		var analyzer dependencyanalyzer.Service
+		if deps.JobsEnabled {
+			analyzer = dependencyanalyzer.New(dependencyanalyzer.Deps{
+				Tickets:       tickets,
+				Trackers:      trackers,
+				Links:         di.Resolve[output.VCSRepositoryLinkRepository](s),
+				Installations: deps.Platform.VCSInstallation,
+				VCS:           deps.VCSRegistry,
+				Events:        di.Resolve[output.TicketEventRepository](s),
+				TicketMove:    base,
+				EventAppend:   eventAppend,
+				Logger:        deps.Logger,
+			})
+			base = ticketmove.WithInProgressGuard(base, analyzer)
+		}
+		return &ticketMoveBundle{Move: base, Analyzer: analyzer}
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) ticketmove.TicketMoveService {
+		return di.Resolve[*ticketMoveBundle](s).Move
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) dependencyanalyzer.Service {
+		return di.Resolve[*ticketMoveBundle](s).Analyzer
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) declaredreqs.Service {
+		var vault output.ProjectSecretVault
+		if deps.ProjectSecretKey != "" {
+			vault = di.Resolve[output.ProjectSecretVault](s)
+		}
+		return declaredreqs.NewService(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			deps.Platform.Naokifile,
+			deps.Parser,
+			di.Resolve[output.ProjectEnvRepository](s),
+			vault,
+		)
+	})
+
+	if deps.Chat.Enabled {
+		di.Register(c, di.Scoped, func(s *di.Scope) interfaces.AssistantReadsService {
+			return assistantreads.NewService(
+				di.Resolve[output.TicketRepository](s),
+				di.Resolve[output.TicketTrackerRepository](s),
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.TicketEventRepository](s),
+				deps.Logger,
+			)
+		})
+	}
+
+	registerOrgInviteUseCases(c, deps)
+	registerCatalogUseCases(c, deps)
+	registerProjectUseCases(c, deps)
+	registerTicketUseCases(c, deps)
+	if deps.Chat.Enabled {
+		registerChatUseCases(c, deps)
+	}
+
+	return nil
+}
+
+func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
+	di.Register(c, di.Scoped, func(s *di.Scope) *getorganization.UseCase {
+		return getorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateorganization.UseCase {
+		return updateorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deleteorganization.UseCase {
+		return deleteorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listorganizationmembers.UseCase {
+		return listorganizationmembers.NewUseCase(
+			deps.Platform.Organization,
+			deps.Platform.Account,
+			di.Resolve[input.CurrentOrganization](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateorganizationmember.UseCase {
+		return updateorganizationmember.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listinvites.UseCase {
+		return listinvites.NewUseCase(di.Resolve[output.InviteTokenRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createinvite.UseCase {
+		var inviteDispatch interfaces.JobDispatchService
+		if deps.InviteEmailDispatch {
+			inviteDispatch = deps.JobDispatch
+		}
+		return createinvite.NewUseCase(
+			deps.Platform.OrgRole,
+			di.Resolve[output.InviteTokenRepository](s),
+			inviteDispatch,
+			deps.TxMgr,
+			deps.OrganizationInvitationCallback,
+			deps.SMTPOutboundFrom,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *previewinvite.UseCase {
+		return previewinvite.NewUseCase(
+			di.Resolve[organizationinvitesvc.Service](s),
+			deps.Platform.Organization,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *cancelinvite.UseCase {
+		return cancelinvite.NewUseCase(di.Resolve[output.InviteTokenRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *acceptinvite.UseCase {
+		return acceptinvite.NewUseCase(
+			deps.Platform.Organization,
+			di.Resolve[organizationinvitesvc.Service](s),
+			di.Resolve[output.InviteTokenRepository](s),
+			deps.TxMgr,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removeorganizationmember.UseCase {
+		return removeorganizationmember.NewUseCase(
+			deps.Platform.Organization,
+			di.Resolve[output.ProjectMemberRepository](s),
+			deps.TxMgr,
+			di.Resolve[input.CurrentOrganization](s),
+		)
+	})
+}
+
+func registerCatalogUseCases(c *di.Container, _ RegisterDeps) {
+	di.Register(c, di.Scoped, func(s *di.Scope) *listagents.UseCase {
+		return listagents.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getagent.UseCase {
+		return getagent.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createagent.UseCase {
+		return createagent.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateagent.UseCase {
+		return updateagent.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deleteagent.UseCase {
+		return deleteagent.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *linkagentskill.UseCase {
+		return linkagentskill.NewUseCase(
+			di.Resolve[output.OrgAgentRepository](s),
+			di.Resolve[output.OrgSkillRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *unlinkagentskill.UseCase {
+		return unlinkagentskill.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listskills.UseCase {
+		return listskills.NewUseCase(di.Resolve[output.OrgSkillRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getskill.UseCase {
+		return getskill.NewUseCase(di.Resolve[output.OrgSkillRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createskill.UseCase {
+		return createskill.NewUseCase(di.Resolve[output.OrgSkillRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateskill.UseCase {
+		return updateskill.NewUseCase(di.Resolve[output.OrgSkillRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deleteskill.UseCase {
+		return deleteskill.NewUseCase(di.Resolve[output.OrgSkillRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listorgdirectives.UseCase {
+		return listorgdirectives.NewUseCase(di.Resolve[output.OrgDirectiveRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getdirective.UseCase {
+		return getdirective.NewUseCase(di.Resolve[output.OrgDirectiveRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createdirective.UseCase {
+		return createdirective.NewUseCase(di.Resolve[output.OrgDirectiveRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updatedirective.UseCase {
+		return updatedirective.NewUseCase(di.Resolve[output.OrgDirectiveRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deletedirective.UseCase {
+		return deletedirective.NewUseCase(di.Resolve[output.OrgDirectiveRepository](s))
+	})
+}
+
+func registerProjectUseCases(c *di.Container, deps RegisterDeps) {
+	di.Register(c, di.Scoped, func(s *di.Scope) *listprojectmembers.UseCase {
+		return listprojectmembers.NewUseCase(di.Resolve[output.ProjectMemberRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *addprojectmember.UseCase {
+		return addprojectmember.NewUseCase(
+			di.Resolve[output.ProjectMemberRepository](s),
+			deps.Platform.ProjectRole,
+			deps.Platform.Organization,
+			di.Resolve[output.ProjectRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateprojectmember.UseCase {
+		return updateprojectmember.NewUseCase(
+			di.Resolve[output.ProjectMemberRepository](s),
+			deps.Platform.ProjectRole,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removeprojectmember.UseCase {
+		return removeprojectmember.NewUseCase(di.Resolve[output.ProjectMemberRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listprojectroles.UseCase {
+		return listprojectroles.NewUseCase(deps.Platform.ProjectRole)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createproject.UseCase {
+		return createproject.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.TicketTrackerRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listprojects.UseCase {
+		return listprojects.NewUseCase(di.Resolve[output.ProjectRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getproject.UseCase {
+		return getproject.NewUseCase(di.Resolve[output.ProjectRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateproject.UseCase {
+		return updateproject.NewUseCase(di.Resolve[output.ProjectRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deleteproject.UseCase {
+		return deleteproject.NewUseCase(di.Resolve[output.ProjectRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listactivejobs.UseCase {
+		return listactivejobs.NewUseCase(deps.Platform.JobQueue)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *envslist.UseCase {
+		return envslist.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.ProjectEnvRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *envsupsert.UseCase {
+		return envsupsert.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.ProjectEnvRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *envsdelete.UseCase {
+		return envsdelete.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.ProjectEnvRepository](s),
+		)
+	})
+	if deps.ProjectSecretKey != "" {
+		di.Register(c, di.Scoped, func(s *di.Scope) *secretslist.UseCase {
+			return secretslist.NewUseCase(
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.ProjectSecretVault](s),
+			)
+		})
+		di.Register(c, di.Scoped, func(s *di.Scope) *secretsupsert.UseCase {
+			return secretsupsert.NewUseCase(
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.ProjectSecretVault](s),
+			)
+		})
+		di.Register(c, di.Scoped, func(s *di.Scope) *secretsdelete.UseCase {
+			return secretsdelete.NewUseCase(
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.ProjectSecretVault](s),
+			)
+		})
+	}
+}
+
+func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
+	di.Register(c, di.Scoped, func(s *di.Scope) *listtrackers.UseCase {
+		return listtrackers.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.TicketTrackerRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *gettracker.UseCase {
+		return gettracker.NewUseCase(di.Resolve[output.TicketTrackerRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deletetracker.UseCase {
+		return deletetracker.NewUseCase(di.Resolve[output.TicketTrackerRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createticket.UseCase {
+		return createticket.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketAgentRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getticket.UseCase {
+		return getticket.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listtickets.UseCase {
+		return listtickets.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deleteticket.UseCase {
+		return deleteticket.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *addlabel.UseCase {
+		return addlabel.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removelabel.UseCase {
+		return removelabel.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listlabels.UseCase {
+		return listlabels.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *addrelation.UseCase {
+		return addrelation.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removerelation.UseCase {
+		return removerelation.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listrelations.UseCase {
+		return listrelations.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createthread.UseCase {
+		return createthread.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listthreads.UseCase {
+		return listthreads.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listevents.UseCase {
+		return listevents.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketEventRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createmessage.UseCase {
+		return createmessage.NewUseCase(di.Resolve[output.TicketRepository](s), deps.Broadcast)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listmessages.UseCase {
+		return listmessages.NewUseCase(di.Resolve[output.TicketRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateticket.UseCase {
+		return updateticket.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketAgentRepository](s),
+			di.Resolve[output.OrgAgentRepository](s),
+			di.Resolve[ticketmove.TicketMoveService](s),
+			deps.TxMgr,
+		)
+	})
+}
+
+func registerChatUseCases(c *di.Container, deps RegisterDeps) {
+	di.Register(c, di.Scoped, func(s *di.Scope) *createconversation.UseCase {
+		return createconversation.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getconversation.UseCase {
+		return getconversation.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listconversations.UseCase {
+		return listconversations.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *updateconversation.UseCase {
+		return updateconversation.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *archiveconversation.UseCase {
+		return archiveconversation.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listchatmessages.UseCase {
+		return listchatmessages.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getchatmessage.UseCase {
+		return getchatmessage.NewUseCase(di.Resolve[output.ChatRepository](s))
+	})
+
+	// Write tools delegate to the org-scoped use cases resolved from the same
+	// scope, so they inherit the request's organization automatically. Optional
+	// hosted-VCS use cases are wired only when configured; the GitHub tools then
+	// report "not configured" instead of panicking.
+	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.AssistantWritesService {
+		wd := assistantwrites.Deps{
+			CreateTicket:    di.Resolve[*createticket.UseCase](s),
+			UpdateTicket:    di.Resolve[*updateticket.UseCase](s),
+			DeleteTicket:    di.Resolve[*deleteticket.UseCase](s),
+			TicketMove:      di.Resolve[ticketmove.TicketMoveService](s),
+			Trackers:        di.Resolve[output.TicketTrackerRepository](s),
+			CreateProject:   di.Resolve[*createproject.UseCase](s),
+			UpdateProject:   di.Resolve[*updateproject.UseCase](s),
+			DeleteProject:   di.Resolve[*deleteproject.UseCase](s),
+			ListProjects:    di.Resolve[*listprojects.UseCase](s),
+			Templates:       deps.Platform.Template,
+			CreateAgent:     di.Resolve[*createagent.UseCase](s),
+			UpdateAgent:     di.Resolve[*updateagent.UseCase](s),
+			DeleteAgent:     di.Resolve[*deleteagent.UseCase](s),
+			ListAgents:      di.Resolve[*listagents.UseCase](s),
+			LinkSkill:       di.Resolve[*linkagentskill.UseCase](s),
+			UnlinkSkill:     di.Resolve[*unlinkagentskill.UseCase](s),
+			CreateDirective: di.Resolve[*createdirective.UseCase](s),
+			UpdateDirective: di.Resolve[*updatedirective.UseCase](s),
+			DeleteDirective: di.Resolve[*deletedirective.UseCase](s),
+			ListDirectives:  di.Resolve[*listorgdirectives.UseCase](s),
+			Log:             deps.Logger,
+		}
+		if uc, ok := di.TryResolve[*initializerepo.UseCase](s); ok {
+			wd.InitializeRepo = uc
+		}
+		if uc, ok := di.TryResolve[*startoauth.UseCase](s); ok {
+			wd.StartGitHubOAuth = uc
+		}
+		if uc, ok := di.TryResolve[*listinstallations.UseCase](s); ok {
+			wd.ListGitHubInstallations = uc
+		}
+		if uc, ok := di.TryResolve[*listforinstallation.UseCase](s); ok {
+			wd.ListGitHubRepos = uc
+		}
+		if uc, ok := di.TryResolve[*createlink.UseCase](s); ok {
+			wd.LinkGitHubRepo = uc
+		}
+		return assistantwrites.NewService(wd)
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.AssistantPlanService {
+		return assistantplan.NewService(
+			di.Resolve[*generatebacklog.UseCase](s),
+			di.Resolve[*createbacklog.UseCase](s),
+			deps.Logger,
+		)
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) *sendchatmessage.UseCase {
+		return sendchatmessage.NewUseCase(
+			di.Resolve[output.ChatRepository](s),
+			agentloophatsu.New(agentloophatsu.Config{
+				MaxIterations: deps.Chat.MaxIterations,
+				MaxWallClock:  time.Duration(deps.Chat.MaxMinutesTimeout) * time.Minute,
+			}, deps.Logger),
+			deps.LLMRegistry.StrictRoutingClient(),
+			di.Resolve[interfaces.AssistantReadsService](s),
+			di.Resolve[interfaces.AssistantWritesService](s),
+			di.Resolve[interfaces.AssistantPlanService](s),
+			deps.WebSearch,
+			sendchatmessage.Options{
+				DefaultModel:     deps.Chat.DefaultModel,
+				LeaseTimeout:     time.Duration(deps.Chat.MaxMinutesLease) * time.Minute,
+				MaxMessages:      deps.Chat.MaxHistoryMessages,
+				MaxHistoryTokens: deps.Chat.MaxHistoryTokens,
+			},
+		)
+	})
+}

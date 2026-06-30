@@ -6,12 +6,9 @@ import (
 	"naokiagents/service/core/application/library/ticketcontext"
 )
 
-func TestHost_OrganizationID_Required(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic for empty organization id")
-		}
-	}()
-
-	_ = NewHost(ticketcontext.JobScope{}, ticketcontext.Repos{})
+func TestHost_EmptyScopeOK(t *testing.T) {
+	h := NewHost(ticketcontext.JobScope{}, ticketcontext.Repos{})
+	if h == nil {
+		t.Fatal("expected host")
+	}
 }

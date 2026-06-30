@@ -43,3 +43,9 @@ type JobEnqueuePriority interface {
 type JobEnqueueClaimableDelay interface {
 	ClaimableDelay() time.Duration
 }
+
+// JobEnqueueOrganization is implemented by kinds that carry an explicit organization ID.
+// When empty, [JobDispatchService] falls back to [input.CurrentOrganization] on the context DI scope.
+type JobEnqueueOrganization interface {
+	OrganizationID() string
+}

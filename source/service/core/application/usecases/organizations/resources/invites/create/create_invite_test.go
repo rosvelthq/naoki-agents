@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	"naokiagents/service/core/application/interfaces"
+	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
 	"naokiagents/service/core/application/usecases/organizations/resources/invites/create"
 	"naokiagents/service/core/application/usecases/testutil"
-	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
 	dominvite "naokiagents/service/core/domain/invite"
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
 )
@@ -53,13 +53,12 @@ func TestExecute_CreatesInviteToken(t *testing.T) {
 	}
 	uc := create.NewUseCase(orgRls, tokens, nil, txMgr, "https://app/callback/", "noreply@example.com")
 	resp, err := uc.Execute(context.Background(), create.Command{
-		OrganizationID: "org-1",
-		Email:          "invitee@example.com",
+		Email: "invitee@example.com",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if created.OrganizationID != "org-1" || created.Email != "invitee@example.com" {
+	if created.Email != "invitee@example.com" {
 		t.Fatalf("token = %#v", created)
 	}
 	if resp.InviteToken == "" || !strings.HasPrefix(resp.InviteURL, "https://app/callback/") {
@@ -85,8 +84,7 @@ func TestExecute_EnqueuesEmailWithConfiguredFrom(t *testing.T) {
 	dispatch := &fakeDispatch{}
 	uc := create.NewUseCase(orgRls, tokens, dispatch, txMgr, "https://app/callback/", "notify@example.com")
 	_, err := uc.Execute(context.Background(), create.Command{
-		OrganizationID: "org-1",
-		Email:          "invitee@example.com",
+		Email: "invitee@example.com",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -101,7 +99,7 @@ func TestExecute_EnqueuesEmailWithConfiguredFrom(t *testing.T) {
 
 func TestExecute_MissingEmail(t *testing.T) {
 	uc := create.NewUseCase(nil, nil, nil, nil, "", "")
-	_, err := uc.Execute(context.Background(), create.Command{OrganizationID: "org-1"})
+	_, err := uc.Execute(context.Background(), create.Command{})
 	if !errors.Is(err, orgcommand.ErrEmailRequired) {
 		t.Fatalf("expected ErrEmailRequired, got %v", err)
 	}
@@ -130,8 +128,7 @@ func TestExecute_EnqueueFailureStillSucceeds(t *testing.T) {
 	}
 	uc := create.NewUseCase(orgRls, tokens, failingDispatch{}, txMgr, "https://app/callback/", "notify@example.com")
 	resp, err := uc.Execute(context.Background(), create.Command{
-		OrganizationID: "org-1",
-		Email:          "invitee@example.com",
+		Email: "invitee@example.com",
 	})
 	if err != nil {
 		t.Fatalf("expected success despite enqueue failure, got %v", err)

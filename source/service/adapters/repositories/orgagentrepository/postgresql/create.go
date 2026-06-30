@@ -14,7 +14,7 @@ func (r *Repository) Create(ctx context.Context, agent organization.Agent) (stri
 		`INSERT INTO org_agents (organization_id, name, description, status, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6)
 		 RETURNING id`,
-		agent.OrganizationID, agent.Name, agent.Description, string(agent.Status),
+		r.org.ID(), agent.Name, agent.Description, string(agent.Status),
 		agent.CreatedAt, agent.UpdatedAt,
 	).Scan(&id)
 	if err != nil {

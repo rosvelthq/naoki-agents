@@ -2,10 +2,11 @@ package interfaces
 
 import agentloopsvc "naokiagents/service/core/application/services/agentloop"
 
-// AssistantWritesService exposes write/mutating agent-loop tools scoped to one
-// organization and acting account per call. Unlike AssistantReadsService it
-// needs the account id for ownership and audit on the underlying use cases.
+// AssistantWritesService exposes write/mutating agent-loop tools for the
+// organization bound to the resolving scope. Unlike AssistantReadsService it
+// needs the acting account id for ownership and audit on the underlying use
+// cases.
 type AssistantWritesService interface {
-	Tools(organizationID, accountID string) []agentloopsvc.Tool
-	InteractionTools(organizationID, accountID string) []agentloopsvc.Tool
+	Tools(accountID string) []agentloopsvc.Tool
+	InteractionTools(accountID string) []agentloopsvc.Tool
 }

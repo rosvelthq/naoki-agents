@@ -20,14 +20,10 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if strings.TrimSpace(cmd.Name) == "" {
 		return Response{}, fmt.Errorf("name is required")
 	}
-	if strings.TrimSpace(cmd.OrganizationID) == "" {
-		return Response{}, fmt.Errorf("organization_id is required")
-	}
 
 	// 1. Create the project (also creates the default ticket tracker).
 	projectResp, err := uc.createProject.Execute(ctx, createproject.Command{
-		OrganizationID: cmd.OrganizationID,
-		Name:           cmd.Name,
+		Name: cmd.Name,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("create project: %w", err)
@@ -52,23 +48,21 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("no template found for the chosen stack")
 		}
 		if _, err := uc.initializeRepo.Execute(ctx, initializerepo.Command{
-			UserID:         cmd.AccountID,
-			OrganizationID: cmd.OrganizationID,
-			ProjectID:      projectResp.ID,
-			TemplateID:     tmpl.ID,
-			Name:           cmd.Name,
-			Description:    cmd.Description,
-			Private:        true,
+			UserID:      cmd.AccountID,
+			ProjectID:   projectResp.ID,
+			TemplateID:  tmpl.ID,
+			Name:        cmd.Name,
+			Description: cmd.Description,
+			Private:     true,
 		}); err != nil {
 			return Response{}, fmt.Errorf("initialize repository from template %s: %w", tmpl.ID, err)
 		}
 	}
 
 	agentResp, err := uc.createAgent.Execute(ctx, createagent.Command{
-		OrganizationID: cmd.OrganizationID,
-		Name:           buildExpertAgentName(cmd.Name),
-		Description:    buildExpertAgentProfile(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
-		Status:         domorganization.AgentStatusActive,
+		Name:        buildExpertAgentName(cmd.Name),
+		Description: buildExpertAgentProfile(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Status:      domorganization.AgentStatusActive,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("create expert agent: %w", err)
@@ -76,18 +70,16 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	expertAgentID := agentResp.Agent.ID
 
 	skillResp, err := uc.createSkill.Execute(ctx, createskill.Command{
-		OrganizationID: cmd.OrganizationID,
-		Name:           buildSkillName(cmd.Name),
-		Description:    fmt.Sprintf("Build playbook for %s: conventions, design/infra decisions, and the product plan.", cmd.Name),
-		Content:        buildSkillContent(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Name:        buildSkillName(cmd.Name),
+		Description: fmt.Sprintf("Build playbook for %s: conventions, design/infra decisions, and the product plan.", cmd.Name),
+		Content:     buildSkillContent(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("create build-playbook skill: %w", err)
 	}
 	if _, err := uc.linkSkill.Execute(ctx, linkskill.Command{
-		OrganizationID: cmd.OrganizationID,
-		AgentID:        expertAgentID,
-		SkillID:        skillResp.Skill.ID,
+		AgentID: expertAgentID,
+		SkillID: skillResp.Skill.ID,
 	}); err != nil {
 		return Response{}, fmt.Errorf("link build-playbook skill to agent: %w", err)
 	}
@@ -95,18 +87,16 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	var techSkillID, techSkillName string
 	if techContent := buildTechSkillContent(cmd); techContent != "" {
 		techSkillResp, err := uc.createSkill.Execute(ctx, createskill.Command{
-			OrganizationID: cmd.OrganizationID,
-			Name:           buildTechSkillName(cmd.Name),
-			Description:    fmt.Sprintf("Research-driven mastery of the technologies %s uses: official docs, versions/migrations, and infra pitfalls.", cmd.Name),
-			Content:        techContent,
+			Name:        buildTechSkillName(cmd.Name),
+			Description: fmt.Sprintf("Research-driven mastery of the technologies %s uses: official docs, versions/migrations, and infra pitfalls.", cmd.Name),
+			Content:     techContent,
 		})
 		if err != nil {
 			return Response{}, fmt.Errorf("create tech-stack skill: %w", err)
 		}
 		if _, err := uc.linkSkill.Execute(ctx, linkskill.Command{
-			OrganizationID: cmd.OrganizationID,
-			AgentID:        expertAgentID,
-			SkillID:        techSkillResp.Skill.ID,
+			AgentID: expertAgentID,
+			SkillID: techSkillResp.Skill.ID,
 		}); err != nil {
 			return Response{}, fmt.Errorf("link tech-stack skill to agent: %w", err)
 		}
@@ -118,7 +108,6 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	todoStatus := string(ticket.StatusToDo)
 	ticketResp, err := uc.createTicket.Execute(ctx, createticket.Command{
 		AccountID:       cmd.AccountID,
-		OrganizationID:  cmd.OrganizationID,
 		TrackerID:       tracker.ID,
 		Name:            fmt.Sprintf("Build %s", cmd.Name),
 		Description:     buildFatTicketDescription(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),

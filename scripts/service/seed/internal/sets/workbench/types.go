@@ -1,10 +1,10 @@
 package workbench
 
-// Tenant is one user + the org it owns plus N projects under that org. Each
+// OrgFixture is one user + the org it owns plus N projects under that org. Each
 // project owns its own tracker, repos, tickets, relations, and directives.
 // The seeder loops projects so two projects in the same org can pull from a
 // disjoint slice of the sandbox repo inventory.
-type Tenant struct {
+type OrgFixture struct {
 	Email   string
 	OrgName string
 
@@ -20,7 +20,7 @@ type Tenant struct {
 
 // Project is a project + the repo bundle, ticket fixtures, relations, and
 // directives attached to it. The project's tracker is derived from the
-// tenant's tracker prefix (see Tenant.TrackerName).
+// org fixture's tracker prefix (see OrgFixture.TrackerName).
 type Project struct {
 	Name string
 
@@ -68,7 +68,7 @@ type Relation struct {
 }
 
 // ExtraMember is a collaborator account joined to existing workbench orgs
-// (and their projects) after the owner Tenant rows are applied.
+// (and their projects) after the owner OrgFixture rows are applied.
 type ExtraMember struct {
 	Email    string
 	OrgRoles []ExtraOrgRole

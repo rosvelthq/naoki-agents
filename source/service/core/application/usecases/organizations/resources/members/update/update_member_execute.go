@@ -9,11 +9,12 @@ import (
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" || cmd.AccountID == "" {
+	if cmd.AccountID == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrMemberIDsRequired)
 	}
 
-	member, err := uc.orgs.GetMember(ctx, cmd.OrganizationID, cmd.AccountID)
+	orgID := uc.currentOrg.ID()
+	member, err := uc.orgs.GetMember(ctx, orgID, cmd.AccountID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get member: %w", err)
 	}
@@ -31,7 +32,7 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			if cmd.RoleID == nil && member.RoleID == nil {
 				return Response{}, fmt.Errorf("%w", domorganization.ErrMustAssignRoleWhenRemovingOwner)
 			}
-			owners, err := uc.orgs.CountOwners(ctx, cmd.OrganizationID)
+			owners, err := uc.orgs.CountOwners(ctx, orgID)
 			if err != nil {
 				return Response{}, fmt.Errorf("count owners: %w", err)
 			}

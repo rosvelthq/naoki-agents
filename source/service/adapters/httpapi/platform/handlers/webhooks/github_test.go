@@ -14,9 +14,9 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/core/application/usecases/testutil"
 	installation "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
-	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	mergecomment "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
 	mergerequest "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/domain/vcs"
 )
@@ -34,7 +34,7 @@ func newHandler(installRepo *testutil.MockVCSInstallationRepository) *webhooks.H
 		mergerequest.NewUseCase(),
 		mergereview.NewUseCase(),
 		mergecomment.NewUseCase(),
-		push.NewUseCase(nil, nil, nil, nil),
+		push.NewUseCase(nil, nil, nil, nil, nil),
 	)
 }
 

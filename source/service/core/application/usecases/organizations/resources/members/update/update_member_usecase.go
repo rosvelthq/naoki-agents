@@ -2,15 +2,17 @@ package update
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
 type UseCase struct {
-	orgs output.OrganizationRepository
+	orgs       output.OrganizationRepository
+	currentOrg input.CurrentOrganization
 }
 
-func NewUseCase(orgs output.OrganizationRepository) *UseCase {
-	return &UseCase{orgs: orgs}
+func NewUseCase(orgs output.OrganizationRepository, currentOrg input.CurrentOrganization) *UseCase {
+	return &UseCase{orgs: orgs, currentOrg: currentOrg}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

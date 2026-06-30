@@ -4,6 +4,7 @@
 package postgresql
 
 import (
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
@@ -11,9 +12,10 @@ import (
 var _ output.TicketEventRepository = (*Repository)(nil)
 
 type Repository struct {
-	pg *postgresql.Client
+	pg  *postgresql.Client
+	org input.CurrentOrganization
 }
 
-func NewRepository(pg *postgresql.Client) *Repository {
-	return &Repository{pg: pg}
+func NewRepository(pg *postgresql.Client, org input.CurrentOrganization) *Repository {
+	return &Repository{pg: pg, org: org}
 }

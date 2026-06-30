@@ -61,7 +61,7 @@ func call(args map[string]any) output.LLMToolCall {
 }
 
 func newSvc() (interface {
-	Tools(string, string) []agentloopsvc.Tool
+	Tools(string) []agentloopsvc.Tool
 }, *fakeGenerate, *fakeCreate) {
 	g := &fakeGenerate{}
 	c := &fakeCreate{}
@@ -81,7 +81,7 @@ func find(t *testing.T, tools []agentloopsvc.Tool, name string) agentloopsvc.Too
 
 func TestTools_PlanSet(t *testing.T) {
 	svc, _, _ := newSvc()
-	tools := svc.Tools("org-1", "acc-1")
+	tools := svc.Tools("acc-1")
 	if len(tools) != 2 {
 		t.Fatalf("tools = %d, want 2", len(tools))
 	}
@@ -91,7 +91,7 @@ func TestTools_PlanSet(t *testing.T) {
 
 func TestPlanBacklog_ReturnsEditableCanvasCard(t *testing.T) {
 	svc, _, c := newSvc()
-	tool := find(t, svc.Tools("org-1", "acc-1"), "naoki_plan_backlog")
+	tool := find(t, svc.Tools("acc-1"), "naoki_plan_backlog")
 	out, err := tool.Execute(context.Background(), call(map[string]any{
 		"name":         "App",
 		"description":  "An app",
@@ -159,7 +159,7 @@ func TestPlanBacklog_ReturnsEditableCanvasCard(t *testing.T) {
 
 func TestPlanBacklog_RequiresClarifications(t *testing.T) {
 	svc, g, _ := newSvc()
-	tool := find(t, svc.Tools("org-1", "acc-1"), "naoki_plan_backlog")
+	tool := find(t, svc.Tools("acc-1"), "naoki_plan_backlog")
 
 	out, err := tool.Execute(context.Background(), call(map[string]any{
 		"name":        "App",
@@ -184,7 +184,7 @@ func TestPlanBacklog_RequiresClarifications(t *testing.T) {
 
 func TestPlanBacklog_ClarificationsFeedGeneration(t *testing.T) {
 	svc, g, _ := newSvc()
-	tool := find(t, svc.Tools("org-1", "acc-1"), "naoki_plan_backlog")
+	tool := find(t, svc.Tools("acc-1"), "naoki_plan_backlog")
 	_, err := tool.Execute(context.Background(), call(map[string]any{
 		"name":        "App",
 		"description": "An app",
@@ -204,7 +204,7 @@ func TestPlanBacklog_ClarificationsFeedGeneration(t *testing.T) {
 
 func TestCreateProjectFromPlan_Persists(t *testing.T) {
 	svc, _, c := newSvc()
-	tool := find(t, svc.Tools("org-1", "acc-1"), "naoki_create_project_from_plan")
+	tool := find(t, svc.Tools("acc-1"), "naoki_create_project_from_plan")
 	out, err := tool.Execute(context.Background(), call(map[string]any{
 		"name":        "App",
 		"description": "An app",
@@ -227,7 +227,7 @@ func TestCreateProjectFromPlan_Persists(t *testing.T) {
 
 func TestCreateProjectFromPlan_RequiresClarifications(t *testing.T) {
 	svc, _, c := newSvc()
-	tool := find(t, svc.Tools("org-1", "acc-1"), "naoki_create_project_from_plan")
+	tool := find(t, svc.Tools("acc-1"), "naoki_create_project_from_plan")
 
 	out, err := tool.Execute(context.Background(), call(map[string]any{
 		"name":        "App",
@@ -249,7 +249,7 @@ func TestCreateProjectFromPlan_RequiresClarifications(t *testing.T) {
 
 func TestCreateProjectFromPlan_ClarificationsReachCreate(t *testing.T) {
 	svc, _, c := newSvc()
-	tool := find(t, svc.Tools("org-1", "acc-1"), "naoki_create_project_from_plan")
+	tool := find(t, svc.Tools("acc-1"), "naoki_create_project_from_plan")
 	_, err := tool.Execute(context.Background(), call(map[string]any{
 		"name":        "App",
 		"description": "An app",

@@ -6,27 +6,28 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	create "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	list "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	"naokiagents/service/infrastructure/di"
 )
 
 // LinkRepository persists a repo→project binding after the live OAuth check
 // proves the user can see the repo under the given installation (plan 07
-// step 5). Route is tenant-scoped (X-Organization-Id) so middleware proves
+// step 5). Route is organization-scoped (X-Organization-Id) so middleware proves
 // org membership *before* this handler runs.
 func (h *Handler) LinkRepository(w http.ResponseWriter, r *http.Request) {
-	if h.linkRepository == nil {
-		httputil.WriteError(w, http.StatusNotImplemented, "github repository linking is not configured")
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
 		return
 	}
+
+	uc := di.Resolve[*create.UseCase](scope)
+
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
-		return
-	}
-	orgID, ok := authctx.OrganizationIDFromContext(r.Context())
-	if !ok {
-		httputil.WriteError(w, http.StatusBadRequest, "missing organization context")
 		return
 	}
 	projectID := r.PathValue("projectId")
@@ -45,9 +46,8 @@ func (h *Handler) LinkRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.linkRepository.Execute(r.Context(), create.Command{
+	resp, err := uc.Execute(r.Context(), create.Command{
 		UserID:                 acct.ID,
-		OrganizationID:         orgID,
 		ProjectID:              projectID,
 		ExternalInstallationID: req.ExternalInstallationID,
 		RepoID:                 req.RepoID,
@@ -57,10 +57,10 @@ func (h *Handler) LinkRepository(w http.ResponseWriter, r *http.Request) {
 		writeLinkError(w, err)
 		return
 	}
+
 	httputil.WriteJSON(w, http.StatusCreated, LinkRepositoryResponse{
 		LinkID:         resp.LinkID,
 		ProjectID:      resp.ProjectID,
-		OrganizationID: resp.OrganizationID,
 		InstallationID: resp.InstallationID,
 		RepoID:         resp.RepoID,
 		RepoFullName:   resp.RepoFullName,
@@ -68,25 +68,22 @@ func (h *Handler) LinkRepository(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListRepositoryLinks returns the persisted links for the given project.
-// Tenant scoping happens upstream (orgMw) and in the SQL itself.
+// Organization scoping happens upstream (orgMw) and in the SQL itself.
 func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
-	if h.listRepositoryLinks == nil {
-		httputil.WriteError(w, http.StatusNotImplemented, "github repository linking is not configured")
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
 		return
 	}
-	orgID, ok := authctx.OrganizationIDFromContext(r.Context())
-	if !ok {
-		httputil.WriteError(w, http.StatusBadRequest, "missing organization context")
-		return
-	}
+
+	uc := di.Resolve[*list.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	if projectID == "" {
 		httputil.WriteError(w, http.StatusBadRequest, "project id is required")
 		return
 	}
-	resp, err := h.listRepositoryLinks.Execute(r.Context(), list.Command{
-		OrganizationID: orgID, ProjectID: projectID,
-	})
+
+	resp, err := uc.Execute(r.Context(), list.Command{ProjectID: projectID})
 	if err != nil {
 		if errors.Is(err, list.ErrProjectNotFound) {
 			httputil.WriteError(w, http.StatusNotFound, err.Error())
@@ -95,6 +92,7 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
 	out := ListRepositoryLinksResponse{
 		Links: make([]RepositoryLinkDTO, 0, len(resp.Links)),
 	}
@@ -110,13 +108,14 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:       l.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		})
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, out)
 }
 
 // writeLinkError maps usecase sentinel errors to HTTP status codes. Generic
 // "not linkable" and "permission too low" stay as 403 so a hostile client
 // cannot distinguish them; more specific errors (404 for project/install)
-// are still safe because the caller already proved tenant membership.
+// are still safe because the caller already proved organization membership.
 func writeLinkError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, create.ErrProjectNotFound):

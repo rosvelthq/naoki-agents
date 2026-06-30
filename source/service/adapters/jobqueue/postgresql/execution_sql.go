@@ -9,7 +9,8 @@ func executionPayloadTicketIDExpr(jobAlias string) string {
 // executionTicketJoinCondition matches a ticket row to a job payload without
 // casting payload text to uuid — invalid values simply fail to join.
 func executionTicketJoinCondition(jobAlias, ticketAlias string) string {
-	return ticketAlias + `.id::text = ` + executionPayloadTicketIDExpr(jobAlias)
+	return ticketAlias + `.organization_id = ` + jobAlias + `.organization_id AND ` +
+		ticketAlias + `.id::text = ` + executionPayloadTicketIDExpr(jobAlias)
 }
 
 // executionOrgRunningCountSubquery counts RUNNING TICKETS_EXECUTION jobs for
@@ -18,8 +19,8 @@ func executionOrgRunningCountSubquery(candidateOrgAlias string) string {
 	return `
 	SELECT COUNT(*) FROM orc_jobs AS or_
 	JOIN tkt_tickets AS ot ON ` + executionTicketJoinCondition("or_", "ot") + `
-	JOIN tkt_trackers AS ott ON ott.id = ot.ticket_tracker_id
-	JOIN prj_projects AS op ON op.id = ott.project_id
+	JOIN tkt_trackers AS ott ON ott.organization_id = ot.organization_id AND ott.id = ot.ticket_tracker_id
+	JOIN prj_projects AS op ON op.organization_id = ott.organization_id AND op.id = ott.project_id
 	WHERE or_.status = 'RUNNING'
 	  AND or_.kind = 'TICKETS_EXECUTION'
 	  AND op.organization_id = ` + candidateOrgAlias + `.organization_id`

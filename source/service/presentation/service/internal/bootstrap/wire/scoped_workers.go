@@ -1,0 +1,253 @@
+package wire
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	codereviewworker "naokiagents/service/adapters/workers/codereview"
+	decompositionworker "naokiagents/service/adapters/workers/decomposition"
+	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	executionworker "naokiagents/service/adapters/workers/execution"
+	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
+	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
+	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
+	"naokiagents/service/core/application/interfaces"
+	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
+	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
+	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
+	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
+	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
+	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
+	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
+	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
+	processevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process"
+	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
+	processexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process"
+	publishexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish"
+	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
+	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
+	"naokiagents/service/core/domain/job"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	"naokiagents/service/core/ports/input"
+	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
+	"naokiagents/service/presentation/service/internal/bootstrap/composition"
+)
+
+func orgScope(app *composition.App, orgID string) (*di.Scope, error) {
+	orgID = strings.TrimSpace(orgID)
+	if orgID == "" {
+		return nil, fmt.Errorf("worker: job organization_id is required")
+	}
+	s := app.NewScope()
+	di.Resolve[input.ScopeContext](s).SetOrganizationID(orgID)
+	return s, nil
+}
+
+func jobContext(ctx context.Context, scope *di.Scope, orgID string) context.Context {
+	return currentorganization.WithContextOrganizationID(di.WithScope(ctx, scope), orgID)
+}
+
+type scopedEvaluationWorker struct {
+	app *composition.App
+	log output.Logger
+}
+
+func (w *scopedEvaluationWorker) Kind() job.Kind { return job.KindEvaluation }
+
+func (w *scopedEvaluationWorker) evaluationHandler(scope *di.Scope) *evaluationworker.Handler {
+	return evaluationworker.New(
+		di.Resolve[*processevaluation.UseCase](scope),
+		di.Resolve[*applyevaluation.UseCase](scope),
+		di.Resolve[interfaces.JobReadinessService](scope),
+	).WithLogger(w.log)
+}
+
+func (w *scopedEvaluationWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.evaluationHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedEvaluationWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.evaluationHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedDecompositionWorker struct {
+	app *composition.App
+}
+
+func (w *scopedDecompositionWorker) Kind() job.Kind { return job.KindDecomposition }
+
+func (w *scopedDecompositionWorker) decompositionHandler(scope *di.Scope) *decompositionworker.Handler {
+	return decompositionworker.New(
+		di.Resolve[*processdecomposition.UseCase](scope),
+		di.Resolve[*applydecomposition.UseCase](scope),
+	)
+}
+
+func (w *scopedDecompositionWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.decompositionHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedDecompositionWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.decompositionHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedExecutionWorker struct {
+	app *composition.App
+	log output.Logger
+}
+
+func (w *scopedExecutionWorker) Kind() job.Kind { return job.KindExecution }
+
+func (w *scopedExecutionWorker) executionHandler(scope *di.Scope) *executionworker.Handler {
+	return executionworker.New(
+		di.Resolve[*processexecution.UseCase](scope),
+		di.Resolve[*applyexecution.UseCase](scope),
+		di.Resolve[*publishexecution.UseCase](scope),
+		di.Resolve[interfaces.JobReadinessService](scope),
+	).WithLogger(w.log)
+}
+
+func (w *scopedExecutionWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.executionHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedExecutionWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.executionHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedCodeReviewWorker struct {
+	app *composition.App
+	log output.Logger
+}
+
+func (w *scopedCodeReviewWorker) Kind() job.Kind { return job.KindCodeReview }
+
+func (w *scopedCodeReviewWorker) codeReviewHandler(scope *di.Scope) *codereviewworker.Handler {
+	return codereviewworker.New(
+		di.Resolve[*processcodereview.UseCase](scope),
+		di.Resolve[*applycodereview.UseCase](scope),
+		di.Resolve[*publishcodereview.UseCase](scope),
+		di.Resolve[*finalizecodereview.UseCase](scope),
+	).WithLogger(w.log)
+}
+
+func (w *scopedCodeReviewWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.codeReviewHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedCodeReviewWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.codeReviewHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedRepoInitWorker struct {
+	app       *composition.App
+	broadcast interfaces.BroadcastService
+}
+
+func (w *scopedRepoInitWorker) Kind() job.Kind { return job.KindRepositoryInitialization }
+
+func (w *scopedRepoInitWorker) repoInitHandler(scope *di.Scope) *repoinitworker.Handler {
+	return repoinitworker.New(di.Resolve[*repoinitprocess.UseCase](scope), w.broadcast)
+}
+
+func (w *scopedRepoInitWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.repoInitHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedRepoInitWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.repoInitHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedNaokifileEvalWorker struct {
+	app *composition.App
+}
+
+func (w *scopedNaokifileEvalWorker) Kind() job.Kind { return job.KindNaokifileEvaluation }
+
+func (w *scopedNaokifileEvalWorker) naokifileEvalHandler(scope *di.Scope) *naokifileevalworker.Handler {
+	return naokifileevalworker.New(di.Resolve[*naokifileeval.UseCase](scope))
+}
+
+func (w *scopedNaokifileEvalWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.naokifileEvalHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedNaokifileEvalWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.naokifileEvalHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedOutboundCheckWorker struct {
+	app *composition.App
+}
+
+func (w *scopedOutboundCheckWorker) Kind() job.Kind { return job.KindOutboundCheck }
+
+func (w *scopedOutboundCheckWorker) outboundCheckHandler(scope *di.Scope) *outboundcheckworker.Handler {
+	return outboundcheckworker.New(di.Resolve[*outboundcheck.UseCase](scope))
+}
+
+func (w *scopedOutboundCheckWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.outboundCheckHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedOutboundCheckWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.outboundCheckHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}

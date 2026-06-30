@@ -24,7 +24,7 @@ func (r *Repository) Create(ctx context.Context, d organization.Directive) (stri
 			created_at, updated_at
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		RETURNING id`,
-		d.OrganizationID, string(d.Kind), d.Name, d.Description, d.Content,
+		r.org.ID(), string(d.Kind), d.Name, d.Description, d.Content,
 		agents, projects, repos, globs, jobKinds, d.CreatedAt, d.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
@@ -36,23 +36,23 @@ func (r *Repository) Create(ctx context.Context, d organization.Directive) (stri
 	return id, nil
 }
 
-func (r *Repository) GetByID(ctx context.Context, organizationID, id string) (*organization.Directive, error) {
+func (r *Repository) GetByID(ctx context.Context, id string) (*organization.Directive, error) {
 	return r.scanOne(ctx,
 		`SELECT id, organization_id, kind, name, description, content,
 			rel_agents, rel_projects, rel_repositories, rel_globs, rel_job_kinds,
 			created_at, updated_at
 		 FROM org_directives WHERE id = $1 AND organization_id = $2`,
-		id, organizationID,
+		id, r.org.ID(),
 	)
 }
 
-func (r *Repository) ListByOrganization(ctx context.Context, organizationID string) ([]organization.Directive, error) {
+func (r *Repository) ListByOrganization(ctx context.Context) ([]organization.Directive, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, organization_id, kind, name, description, content,
 			rel_agents, rel_projects, rel_repositories, rel_globs, rel_job_kinds,
 			created_at, updated_at
 		 FROM org_directives WHERE organization_id = $1 ORDER BY name ASC`,
-		organizationID,
+		r.org.ID(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query org directives: %w", err)
@@ -81,7 +81,7 @@ func (r *Repository) Update(ctx context.Context, d organization.Directive) error
 			rel_globs = $8, rel_job_kinds = $9, updated_at = $10
 		 WHERE id = $11 AND organization_id = $12`,
 		string(d.Kind), d.Name, d.Description, d.Content,
-		agents, projects, repos, globs, jobKinds, d.UpdatedAt, d.ID, d.OrganizationID,
+		agents, projects, repos, globs, jobKinds, d.UpdatedAt, d.ID, r.org.ID(),
 	)
 	if err != nil {
 		return fmt.Errorf("update org directive: %w", err)
@@ -96,10 +96,10 @@ func (r *Repository) Update(ctx context.Context, d organization.Directive) error
 	return nil
 }
 
-func (r *Repository) Delete(ctx context.Context, organizationID, id string) error {
+func (r *Repository) Delete(ctx context.Context, id string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`DELETE FROM org_directives WHERE id = $1 AND organization_id = $2`,
-		id, organizationID,
+		id, r.org.ID(),
 	)
 	if err != nil {
 		return fmt.Errorf("delete org directive: %w", err)
@@ -133,8 +133,8 @@ type directiveScanner interface {
 func scanDirectiveFromRow(row directiveScanner) (organization.Directive, error) {
 	var (
 		id, orgID, kind, name, description, content string
-		agents, projects, repos, globs, jobKinds       []byte
-		createdAt, updatedAt                           time.Time
+		agents, projects, repos, globs, jobKinds    []byte
+		createdAt, updatedAt                        time.Time
 	)
 	if err := row.Scan(
 		&id, &orgID, &kind, &name, &description, &content,

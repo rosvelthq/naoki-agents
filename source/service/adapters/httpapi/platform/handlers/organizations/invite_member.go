@@ -3,14 +3,21 @@ package organizations
 import (
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	createinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/create"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) InviteMember(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*createinvite.UseCase](scope)
 
 	var req InviteMemberRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -18,10 +25,9 @@ func (h *Handler) InviteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.createInvite.Execute(r.Context(), createinvite.Command{
-		OrganizationID: orgID,
-		Email:          req.Email,
-		RoleName:       req.RoleName,
+	resp, err := uc.Execute(r.Context(), createinvite.Command{
+		Email:    req.Email,
+		RoleName: req.RoleName,
 	})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "invite member")

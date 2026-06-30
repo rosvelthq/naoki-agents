@@ -19,7 +19,7 @@ func TestListTickets_DefaultExcludesTerminalStatuses(t *testing.T) {
 			return []ticket.Ticket{{ID: "t-1", Name: "active"}}, nil
 		},
 	}
-	scope := ticketcontext.JobScope{OrganizationID: "org-1", ProjectID: "proj-1", PrimaryTicketID: "t-1"}
+	scope := ticketcontext.JobScope{ProjectID: "proj-1", PrimaryTicketID: "t-1"}
 	rows, err := ticketcontext.ListTickets(context.Background(), ticketcontext.Repos{
 		Tickets: tickets,
 		Log:     output.Discard,
@@ -61,7 +61,7 @@ func TestListTickets_ExplicitStatusPassthrough(t *testing.T) {
 			return &tickettracker.TicketTracker{OrganizationID: "org-1", ProjectID: "proj-1"}, nil
 		},
 	}
-	scope := ticketcontext.JobScope{OrganizationID: "org-1", ProjectID: "proj-1", PrimaryTicketID: "t-1"}
+	scope := ticketcontext.JobScope{ProjectID: "proj-1", PrimaryTicketID: "t-1"}
 	_, err := ticketcontext.ListTickets(context.Background(), ticketcontext.Repos{
 		Tickets:  tickets,
 		Trackers: trackers,

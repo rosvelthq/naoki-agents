@@ -2,6 +2,7 @@ package list_test
 
 import (
 	"context"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/members/list"
@@ -28,20 +29,12 @@ func TestExecute_ReturnsMembersWithEmails(t *testing.T) {
 			return map[string]string{"a-1": "alice@example.com"}, nil
 		},
 	}
-	uc := list.NewUseCase(orgs, accts)
-	resp, err := uc.Execute(context.Background(), list.Command{OrganizationID: "org-1"})
+	uc := list.NewUseCase(orgs, accts, currentorganization.New("org-1"))
+	resp, err := uc.Execute(context.Background(), list.Command{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(resp.Members) != 1 || resp.Members[0].Email != "alice@example.com" {
 		t.Fatalf("members = %#v", resp.Members)
-	}
-}
-
-func TestExecute_EmptyOrganizationID(t *testing.T) {
-	uc := list.NewUseCase(&testutil.MockOrganizationRepository{}, &testutil.MockAccountRepository{})
-	_, err := uc.Execute(context.Background(), list.Command{})
-	if err == nil {
-		t.Fatal("expected error")
 	}
 }

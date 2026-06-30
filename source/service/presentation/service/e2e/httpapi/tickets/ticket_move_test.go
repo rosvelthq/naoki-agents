@@ -70,7 +70,7 @@ func TestHTTPAPI_Tickets_AssignNaokiOnTodoSetsAgenticQueued(t *testing.T) {
 
 // TestHTTPAPI_Tickets_MultiTransitionOutboundIdempotent asserts several HTTP
 // transitions that each call TicketMoveService only produce one non-terminal
-// OUTBOUND_CHECK row per ticket (idempotency key outbound:TICKET:<id>).
+// OUTBOUND_CHECK row per ticket (idempotency key org:<org_id>:outbound:TICKET:<id>).
 func TestHTTPAPI_Tickets_MultiTransitionOutboundIdempotent(t *testing.T) {
 	// Outbound enqueue uses the Postgres job queue; it does not require worker pools
 	// (NAOKI_JOBS_ENABLED). Bootstrap always passes a non-nil JobQueue to TicketMove.
@@ -87,7 +87,7 @@ func TestHTTPAPI_Tickets_MultiTransitionOutboundIdempotent(t *testing.T) {
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "IN_PROGRESS")
 	transitionTo(t, srv.URL, sess.AccessToken, orgID, ticketID, "IN_REVIEW")
 
-	n := integration.OutboundJobCountForTicket(t, deps.DB, ticketID)
+	n := integration.OutboundJobCountForTicket(t, deps.DB, orgID, ticketID)
 	if n != 1 {
 		t.Fatalf("outbound job rows for ticket = %d, want 1 (idempotent enqueue)", n)
 	}

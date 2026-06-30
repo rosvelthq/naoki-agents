@@ -4,20 +4,16 @@ import (
 	"context"
 	"fmt"
 
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	invitecommand "naokiagents/service/core/application/errors/invitecommand"
 	dominvite "naokiagents/service/core/domain/invite"
 )
 
 func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	if cmd.InviteID == "" {
 		return Response{}, fmt.Errorf("%w", invitecommand.ErrInviteIDRequired)
 	}
 
-	deleted, err := uc.tokens.DeletePendingByID(ctx, cmd.OrganizationID, cmd.InviteID)
+	deleted, err := uc.tokens.DeletePendingByID(ctx, cmd.InviteID)
 	if err != nil {
 		return Response{}, fmt.Errorf("delete invitation: %w", err)
 	}

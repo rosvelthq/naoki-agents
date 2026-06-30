@@ -25,6 +25,7 @@ func (h *Handler) CompleteGitHubUserOAuth(w http.ResponseWriter, r *http.Request
 		httputil.WriteError(w, http.StatusNotImplemented, "github user oauth is not configured")
 		return
 	}
+
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
@@ -50,6 +51,7 @@ func (h *Handler) CompleteGitHubUserOAuth(w http.ResponseWriter, r *http.Request
 		httputil.WriteError(w, http.StatusBadRequest, "oauth exchange failed")
 		return
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, CompleteGitHubUserOAuthResponse{
 		Status:         "ok",
 		Login:          resp.Login,

@@ -7,8 +7,8 @@ import (
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM tkt_trackers WHERE id = $1`,
-		id,
+		`DELETE FROM tkt_trackers WHERE organization_id = $1 AND id = $2`,
+		r.org.ID(), id,
 	)
 	if err != nil {
 		return fmt.Errorf("delete ticket tracker: %w", err)

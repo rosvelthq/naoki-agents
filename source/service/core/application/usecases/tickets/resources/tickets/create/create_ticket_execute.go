@@ -13,7 +13,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("get tracker: %w", err)
 	}
-	if tracker == nil || tracker.OrganizationID != cmd.OrganizationID {
+	if tracker == nil {
 		return Response{}, fmt.Errorf("tracker not found: %s", cmd.TrackerID)
 	}
 
@@ -39,7 +39,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	if t.AssignedAgentID != nil && *t.AssignedAgentID != "" && h.ticketAgents != nil {
-		if err := h.ticketAgents.SetAssignment(ctx, cmd.OrganizationID, id, t.AssignedAgentID); err != nil {
+		if err := h.ticketAgents.SetAssignment(ctx, id, t.AssignedAgentID); err != nil {
 			return Response{}, fmt.Errorf("assign agent to ticket: %w", err)
 		}
 	}

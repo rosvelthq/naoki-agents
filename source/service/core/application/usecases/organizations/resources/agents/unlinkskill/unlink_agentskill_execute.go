@@ -9,16 +9,13 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	if cmd.AgentID == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrAgentIDRequired)
 	}
 	if cmd.SkillID == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrSkillIDRequired)
 	}
-	ag, err := u.agents.GetByID(ctx, cmd.OrganizationID, cmd.AgentID)
+	ag, err := u.agents.GetByID(ctx, cmd.AgentID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get agent: %w", err)
 	}

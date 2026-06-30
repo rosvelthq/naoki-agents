@@ -6,7 +6,7 @@ import (
 )
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	summaries, total, err := h.projects.List(ctx, cmd.OrganizationID, cmd.Offset, cmd.Limit)
+	summaries, total, err := h.projects.List(ctx, cmd.Offset, cmd.Limit)
 	if err != nil {
 		return Response{}, fmt.Errorf("list projects: %w", err)
 	}

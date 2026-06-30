@@ -14,9 +14,9 @@ func ensureOrgAgent(ctx context.Context, deps *wiring.Deps, orgID string) error 
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO org_agents (id, organization_id, name, description, status, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, 'ACTIVE', now(), now())
-		 ON CONFLICT (id) DO NOTHING`,
+		 ON CONFLICT (organization_id, id) DO NOTHING`,
 		FullstackAgentID, orgID, FullstackAgentName,
-		"Default fullstack coding agent. Workbench tenants assign workable tickets to it.",
+		"Default fullstack coding agent. Workbench org fixtures assign workable tickets to it.",
 	)
 	if err != nil {
 		return fmt.Errorf("insert org agent: %w", err)
@@ -24,10 +24,10 @@ func ensureOrgAgent(ctx context.Context, deps *wiring.Deps, orgID string) error 
 	return nil
 }
 
-// applyTenant scaffolds a tenant (account, organization) and then applies
+// applyOrgFixture scaffolds an org fixture (account, organization) and then applies
 // each of its projects (project + tracker + tickets + relations + directives
-// + repo links). The user identity is upserted once per tenant.
-func applyTenant(ctx context.Context, deps *wiring.Deps, t Tenant) error {
+// + repo links). The user identity is upserted once per org fixture.
+func applyOrgFixture(ctx context.Context, deps *wiring.Deps, t OrgFixture) error {
 	accountID, err := ensureAccount(ctx, deps, t.Email)
 	if err != nil {
 		return fmt.Errorf("account: %w", err)
@@ -52,16 +52,16 @@ func applyTenant(ctx context.Context, deps *wiring.Deps, t Tenant) error {
 
 // applyProject is the per-project apply pass: project + per-project tracker
 // + tickets (with labels) + relations + directives + repo links (with
-// prune). Each project owns its own tracker, derived from the tenant's
+// prune). Each project owns its own tracker, derived from the org fixture's
 // prefix.
-func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID string, t Tenant, p Project) error {
+func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID string, t OrgFixture, p Project) error {
 	projectID, err := ensureProject(ctx, deps, p.Name, orgID)
 	if err != nil {
 		return fmt.Errorf("project: %w", err)
 	}
 
 	trackerName, trackerAlias := projectTrackerNaming(t, p)
-	trackerID, err := ensureTracker(ctx, deps, trackerName, trackerAlias, projectID)
+	trackerID, err := ensureTracker(ctx, deps, orgID, trackerName, trackerAlias, projectID)
 	if err != nil {
 		return fmt.Errorf("tracker: %w", err)
 	}
@@ -76,7 +76,7 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 		}
 		ids[tk.Key] = id
 		for _, lbl := range tk.Labels {
-			if err := ensureLabel(ctx, deps, id, lbl); err != nil {
+			if err := ensureLabel(ctx, deps, orgID, id, lbl); err != nil {
 				return fmt.Errorf("label %s on %s: %w", lbl, tk.Name, err)
 			}
 		}
@@ -90,7 +90,7 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 		if !ok {
 			return fmt.Errorf("relation %s -> %s: unknown to-key", rel.FromKey, rel.ToKey)
 		}
-		if err := ensureRelation(ctx, deps, from, to, rel.Type); err != nil {
+		if err := ensureRelation(ctx, deps, orgID, from, to, rel.Type); err != nil {
 			return fmt.Errorf("relation: %w", err)
 		}
 	}
@@ -105,7 +105,7 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 			return fmt.Errorf("repo links: %w", err)
 		}
 		for _, r := range p.Repos {
-			if err := ensureRepoLink(ctx, deps, projectID, installationID, accountID, r); err != nil {
+			if err := ensureRepoLink(ctx, deps, orgID, projectID, installationID, accountID, r); err != nil {
 				return fmt.Errorf("repo link %s: %w", r.FullName, err)
 			}
 		}
@@ -117,8 +117,8 @@ func applyProject(ctx context.Context, deps *wiring.Deps, accountID, orgID strin
 }
 
 // ensureUserIdentity upserts the pinned GitHub OAuth identity onto a city
-// tenant's account so flows that need a user-OAuth token (PR ops as the
-// user) can run as the seeded users. All city tenants share the same token
+// org fixture's account so flows that need a user-OAuth token (PR ops as the
+// user) can run as the seeded users. All city org fixtures share the same token
 // — workbench convenience, not a production pattern. token_expires_at is
 // left NULL so the row never appears stale to the seeder; GitHub will reject
 // the token server-side if it has actually rotated.
@@ -144,7 +144,7 @@ func ensureUserIdentity(ctx context.Context, deps *wiring.Deps, accountID string
 
 // ensureGitHubInstallation upserts the pinned rosvelthq sandbox installation
 // row. Idempotent on (provider, installation_rid). Called once from Seed()
-// before tenants are applied; lookupGitHubInstallation then resolves it.
+// before Org fixtures are applied; lookupGitHubInstallation then resolves it.
 func ensureGitHubInstallation(ctx context.Context, deps *wiring.Deps) error {
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO vcs_installations
@@ -166,7 +166,7 @@ func ensureGitHubInstallation(ctx context.Context, deps *wiring.Deps) error {
 
 // lookupGitHubInstallation returns the id of the rosvelthq sandbox
 // installation. ensureGitHubInstallation must have run first (Seed() calls
-// it before applying tenants).
+// it before applying org fixtures).
 func lookupGitHubInstallation(ctx context.Context, deps *wiring.Deps) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
@@ -186,7 +186,7 @@ func lookupGitHubInstallation(ctx context.Context, deps *wiring.Deps) (string, e
 // ensureRepoLink upserts the (vcs_repositories, vcs_repository_links) pair
 // for one fixture repo. Identity (full_name) lives on vcs_repositories;
 // default_branch is per-link.
-func ensureRepoLink(ctx context.Context, deps *wiring.Deps, projectID, installationID, createdByUserID string, r Repo) error {
+func ensureRepoLink(ctx context.Context, deps *wiring.Deps, orgID, projectID, installationID, createdByUserID string, r Repo) error {
 	branch := r.DefaultBranch
 	if branch == "" {
 		branch = "main"
@@ -207,12 +207,12 @@ func ensureRepoLink(ctx context.Context, deps *wiring.Deps, projectID, installat
 	}
 	_, err = deps.DB.ExecContext(ctx,
 		`INSERT INTO vcs_links
-		    (project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, now(), now())
-		 ON CONFLICT (project_id, repository_id) DO UPDATE SET
+		    (organization_id, project_id, repository_id, default_branch, created_by_user_id, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, now(), now())
+		 ON CONFLICT (organization_id, project_id, repository_id) DO UPDATE SET
 		    default_branch = EXCLUDED.default_branch,
 		    updated_at     = now()`,
-		projectID, repoID, branch, createdByUserID,
+		orgID, projectID, repoID, branch, createdByUserID,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert vcs_repository_links: %w", err)
@@ -268,11 +268,11 @@ func ensureOrganization(ctx context.Context, deps *wiring.Deps, name, adminID st
 	return id, nil
 }
 
-// ensureProject — projects.name is UNIQUE, so a plain SELECT-by-name is safe.
+// ensureProject — unique per (organization_id, name).
 func ensureProject(ctx context.Context, deps *wiring.Deps, name, orgID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM prj_projects WHERE name = $1`, name,
+		`SELECT id FROM prj_projects WHERE organization_id = $1 AND name = $2`, orgID, name,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -293,11 +293,11 @@ func ensureProject(ctx context.Context, deps *wiring.Deps, name, orgID string) (
 
 // ensureTracker uses (project_id, alias) as the natural key (matches the
 // schema-level UNIQUE constraint).
-func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, projectID string) (string, error) {
+func ensureTracker(ctx context.Context, deps *wiring.Deps, orgID, name, alias, projectID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM tkt_trackers WHERE project_id = $1 AND alias = $2`,
-		projectID, alias,
+		`SELECT id FROM tkt_trackers WHERE organization_id = $1 AND project_id = $2 AND alias = $3`,
+		orgID, projectID, alias,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -306,9 +306,9 @@ func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, projectI
 		return "", fmt.Errorf("select tracker: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO tkt_trackers (project_id, name, alias, integration, created_at, updated_at)
-		 VALUES ($1, $2, $3, 'INTERNAL', now(), now())
-		 RETURNING id`, projectID, name, alias,
+		`INSERT INTO tkt_trackers (organization_id, project_id, name, alias, integration, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, 'INTERNAL', now(), now())
+		 RETURNING id`, orgID, projectID, name, alias,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert tracker: %w", err)
@@ -317,9 +317,9 @@ func ensureTracker(ctx context.Context, deps *wiring.Deps, name, alias, projectI
 }
 
 // projectTrackerNaming derives a per-project tracker (name, alias) from the
-// tenant's prefix. Name reads `<TenantTrackerName> — <ProjectName>`; alias
-// is `<TenantAlias>-<projectSlug>`.
-func projectTrackerNaming(t Tenant, p Project) (name, alias string) {
+// org fixture's prefix. Name reads `<OrgFixture.TrackerName> — <ProjectName>`; alias
+// is `<OrgFixture.TrackerAlias>-<projectSlug>`.
+func projectTrackerNaming(t OrgFixture, p Project) (name, alias string) {
 	name = t.TrackerName + " — " + p.Name
 	alias = t.TrackerAlias + "-" + slugify(p.Name)
 	return name, alias
@@ -350,23 +350,44 @@ func slugify(s string) string {
 	return string(out)
 }
 
+// ticketPriorTitles maps a fixture ticket Name to the title used in an earlier
+// workbench seed. ensureTicket matches the prior title on re-seed so renames
+// update the same row instead of inserting a duplicate. Drop entries once dev
+// databases have caught up.
+var ticketPriorTitles = map[string]string{
+	"Introduce multi-tenancy across the mcrs cluster": "Introduce multi-org isolation across the mcrs cluster",
+}
+
 // ensureTicket treats (tracker_id, name) as the natural key. Re-running
 // refreshes status/agent/complexity/confidence so a partial run can't leave
-// drift behind.
+// drift behind. ticketPriorTitles handles fixture title renames on re-seed.
 func ensureTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, creatorID string, t Ticket) (string, error) {
-	var id string
-	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM tkt_tickets WHERE ticket_tracker_id = $1 AND name = $2 LIMIT 1`,
-		trackerID, t.Name,
-	).Scan(&id)
+	priorTitle, hasPrior := ticketPriorTitles[t.Name]
+
+	if hasPrior {
+		if err := dropStalePriorTicket(ctx, deps, trackerID, t.Name, priorTitle); err != nil {
+			return "", err
+		}
+	}
+
+	id, found, err := findTicketIDByName(ctx, deps, trackerID, t.Name)
+	if err != nil {
+		return "", err
+	}
+	if !found && hasPrior && priorTitle != t.Name {
+		id, found, err = findTicketIDByName(ctx, deps, trackerID, priorTitle)
+		if err != nil {
+			return "", err
+		}
+	}
 	switch {
-	case err == nil:
+	case found:
 		_, err := deps.DB.ExecContext(ctx,
 			`UPDATE tkt_tickets
-			 SET status = $2, substatus = $3, description = $4, priority = $5,
-			     effort = $6, confidence = $7, updated_at = now()
+			 SET name = $2, status = $3, substatus = $4, description = $5, priority = $6,
+			     effort = $7, confidence = $8, updated_at = now()
 			 WHERE id = $1`,
-			id, t.Status, t.Substatus, t.Description, t.Priority,
+			id, t.Name, t.Status, t.Substatus, t.Description, t.Priority,
 			nullableText(t.Effort), nullableInt(t.Confidence),
 		)
 		if err != nil {
@@ -376,26 +397,61 @@ func ensureTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, crea
 			return "", err
 		}
 		return id, nil
-	case errors.Is(err, sql.ErrNoRows):
 	default:
-		return "", fmt.Errorf("select ticket: %w", err)
-	}
-	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO tkt_tickets (
-		    ticket_tracker_id, status, substatus, name, description, priority,
+		err = deps.DB.QueryRowContext(ctx,
+			`INSERT INTO tkt_tickets (
+		    organization_id, ticket_tracker_id, status, substatus, name, description, priority,
 		    creator_account_id, effort, confidence, created_at, updated_at
-		 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now())
+		 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())
 		 RETURNING id`,
-		trackerID, t.Status, t.Substatus, t.Name, t.Description, t.Priority,
-		creatorID, nullableText(t.Effort), nullableInt(t.Confidence),
-	).Scan(&id)
+			orgID, trackerID, t.Status, t.Substatus, t.Name, t.Description, t.Priority,
+			creatorID, nullableText(t.Effort), nullableInt(t.Confidence),
+		).Scan(&id)
+		if err != nil {
+			return "", fmt.Errorf("insert ticket: %w", err)
+		}
+		if err := ensureTicketAgentAssignment(ctx, deps, orgID, id, t.AssignedAgentID); err != nil {
+			return "", err
+		}
+		return id, nil
+	}
+}
+
+// dropStalePriorTicket deletes a legacy-titled row when the renamed row already
+// exists on the same tracker (duplicate left by an earlier re-seed).
+func dropStalePriorTicket(ctx context.Context, deps *wiring.Deps, trackerID, currentName, priorName string) error {
+	if currentName == priorName {
+		return nil
+	}
+	currentID, hasCurrent, err := findTicketIDByName(ctx, deps, trackerID, currentName)
+	if err != nil || !hasCurrent {
+		return err
+	}
+	priorID, hasPrior, err := findTicketIDByName(ctx, deps, trackerID, priorName)
+	if err != nil || !hasPrior || priorID == currentID {
+		return err
+	}
+	_, err = deps.DB.ExecContext(ctx, `DELETE FROM tkt_tickets WHERE id = $1`, priorID)
 	if err != nil {
-		return "", fmt.Errorf("insert ticket: %w", err)
+		return fmt.Errorf("delete stale ticket %q: %w", priorName, err)
 	}
-	if err := ensureTicketAgentAssignment(ctx, deps, orgID, id, t.AssignedAgentID); err != nil {
-		return "", err
+	return nil
+}
+
+func findTicketIDByName(ctx context.Context, deps *wiring.Deps, trackerID, name string) (string, bool, error) {
+	var id string
+	err := deps.DB.QueryRowContext(ctx,
+		`SELECT id FROM tkt_tickets WHERE ticket_tracker_id = $1 AND name = $2 LIMIT 1`,
+		trackerID, name,
+	).Scan(&id)
+	switch {
+	case err == nil:
+		return id, true, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return "", false, nil
+	default:
+		return "", false, fmt.Errorf("select ticket: %w", err)
 	}
-	return id, nil
 }
 
 func ensureTicketAgentAssignment(ctx context.Context, deps *wiring.Deps, orgID, ticketID, agentID string) error {
@@ -406,7 +462,7 @@ func ensureTicketAgentAssignment(ctx context.Context, deps *wiring.Deps, orgID, 
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO tkt_ticket_agents (organization_id, ticket_id, agent_id)
 		 VALUES ($1, $2, $3)
-		 ON CONFLICT (ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
+		 ON CONFLICT (organization_id, ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
 		orgID, ticketID, agentID,
 	)
 	if err != nil {
@@ -415,25 +471,25 @@ func ensureTicketAgentAssignment(ctx context.Context, deps *wiring.Deps, orgID, 
 	return nil
 }
 
-func ensureLabel(ctx context.Context, deps *wiring.Deps, ticketID, label string) error {
+func ensureLabel(ctx context.Context, deps *wiring.Deps, orgID, ticketID, label string) error {
 	_, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO tkt_labels (ticket_id, label, created_at)
-		 VALUES ($1, $2, now())
-		 ON CONFLICT (ticket_id, label) DO NOTHING`,
-		ticketID, label,
+		`INSERT INTO tkt_labels (organization_id, ticket_id, label, created_at)
+		 VALUES ($1, $2, $3, now())
+		 ON CONFLICT (organization_id, ticket_id, label) DO NOTHING`,
+		orgID, ticketID, label,
 	)
 	return err
 }
 
 // ensureRelation — ticket_relations has no natural-key UNIQUE constraint, so
 // guard with a SELECT on (from, to, type).
-func ensureRelation(ctx context.Context, deps *wiring.Deps, fromID, toID, relType string) error {
+func ensureRelation(ctx context.Context, deps *wiring.Deps, orgID, fromID, toID, relType string) error {
 	var existing string
 	err := deps.DB.QueryRowContext(ctx,
 		`SELECT id FROM tkt_relations
-		 WHERE from_ticket_id = $1 AND to_ticket_id = $2 AND type = $3
+		 WHERE organization_id = $1 AND from_ticket_id = $2 AND to_ticket_id = $3 AND type = $4
 		 LIMIT 1`,
-		fromID, toID, relType,
+		orgID, fromID, toID, relType,
 	).Scan(&existing)
 	if err == nil {
 		return nil
@@ -442,9 +498,9 @@ func ensureRelation(ctx context.Context, deps *wiring.Deps, fromID, toID, relTyp
 		return fmt.Errorf("select relation: %w", err)
 	}
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO tkt_relations (from_ticket_id, to_ticket_id, type, created_at)
-		 VALUES ($1, $2, $3, now())`,
-		fromID, toID, relType,
+		`INSERT INTO tkt_relations (organization_id, from_ticket_id, to_ticket_id, type, created_at)
+		 VALUES ($1, $2, $3, $4, now())`,
+		orgID, fromID, toID, relType,
 	); err != nil {
 		return fmt.Errorf("insert relation: %w", err)
 	}
@@ -485,9 +541,9 @@ func ensureDirective(ctx context.Context, deps *wiring.Deps, orgID, projectID st
 
 // pruneRepoLinks deletes vcs_repository_links rows for this project +
 // installation that are not in the fixture's Repos list. This keeps the seed
-// authoritative across re-runs: if a repo is moved from one tenant to
-// another, the previous tenant's row is removed instead of leaving a stale
-// cross-tenant link behind.
+// authoritative across re-runs: if a repo is moved from one org fixture to
+// another, the previous org fixture's row is removed instead of leaving a stale
+// cross-org link behind.
 func pruneRepoLinks(ctx context.Context, deps *wiring.Deps, projectID, installationID string, keep []Repo) error {
 	rids := make([]int64, 0, len(keep))
 	for _, r := range keep {

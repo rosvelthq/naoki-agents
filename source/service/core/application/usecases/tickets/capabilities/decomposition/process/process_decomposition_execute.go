@@ -103,12 +103,11 @@ func (u *UseCase) resolveSystemPrompt(ctx context.Context, parent *ticket.Ticket
 		agentID = *parent.AssignedAgentID
 	}
 	system, err := u.promptResolver.ResolveSystem(ctx, promptresolver.Input{
-		OrganizationID: tracker.OrganizationID,
-		AgentID:        agentID,
-		ProjectID:      tracker.ProjectID,
-		RepoLinkIDs:    linkIDs,
-		JobKind:        string(job.KindDecomposition),
-		Ticket:         parent,
+		AgentID:     agentID,
+		ProjectID:   tracker.ProjectID,
+		RepoLinkIDs: linkIDs,
+		JobKind:     string(job.KindDecomposition),
+		Ticket:      parent,
 	})
 	if err != nil {
 		return "", fmt.Errorf("resolve system prompt: %w", err)

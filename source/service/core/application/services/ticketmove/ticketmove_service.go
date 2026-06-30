@@ -16,17 +16,17 @@ import (
 // That avoids an import cycle while keeping org-scoped side effects in one place. Status transition rules live
 // on ticket.Ticket.ApplyMove; cascade propagation is implemented in this package.
 type TicketMoveService interface {
-	Move(ctx context.Context, orgID, ticketID string, m ticket.MoveCommand) (*MoveResult, error)
+	Move(ctx context.Context, ticketID string, m ticket.MoveCommand) (*MoveResult, error)
 }
 
 type ticketMoveService struct {
-	trackers       output.TicketTrackerRepository
-	tickets        output.TicketRepository
-	subStatuses    output.OrgSubStatusRepository
-	tx             output.TxManager
-	evalEnqueuer   *EvalEnqueuer
-	dispatch       interfaces.JobDispatchService
-	broadcast      interfaces.BroadcastService
+	trackers        output.TicketTrackerRepository
+	tickets         output.TicketRepository
+	subStatuses     output.OrgSubStatusRepository
+	tx              output.TxManager
+	evalEnqueuer    *EvalEnqueuer
+	dispatch        interfaces.JobDispatchService
+	broadcast       interfaces.BroadcastService
 	outboundEnable  bool
 	inProgressGuard InProgressGuard
 }

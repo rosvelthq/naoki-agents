@@ -15,7 +15,6 @@ import (
 
 type analyzeContext struct {
 	self      *ticket.Ticket
-	orgID     string
 	projectID string
 	peers     []ticket.Ticket
 	peerFiles map[string][]string // peer ticket id -> paths
@@ -62,7 +61,6 @@ func (s *service) loadAnalyzeContext(ctx context.Context, ticketID string) (*ana
 
 	ac := &analyzeContext{
 		self:      tk,
-		orgID:     tracker.OrganizationID,
 		projectID: tracker.ProjectID,
 		peers:     filtered,
 		peerFiles: map[string][]string{},

@@ -6,8 +6,10 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) PreviewInvitation(w http.ResponseWriter, r *http.Request) {
@@ -16,10 +18,17 @@ func (h *Handler) PreviewInvitation(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
 		return
 	}
-	token := r.PathValue("token")
 
-	resp, err := h.previewInvite.Execute(r.Context(), previewinvite.Command{
-		Token:        token,
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*previewinvite.UseCase](scope)
+
+	resp, err := uc.Execute(r.Context(), previewinvite.Command{
+		Token:        r.PathValue("token"),
 		AccountID:    acct.ID,
 		AccountEmail: acct.Email,
 	})

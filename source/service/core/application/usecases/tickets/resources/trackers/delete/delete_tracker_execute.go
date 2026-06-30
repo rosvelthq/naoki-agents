@@ -13,9 +13,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if t == nil {
 		return Response{}, fmt.Errorf("tracker not found: %s", cmd.TrackerID)
 	}
-	if t.OrganizationID != cmd.OrganizationID {
-		return Response{}, fmt.Errorf("tracker not found: %s", cmd.TrackerID)
-	}
 
 	if err := h.trackers.Delete(ctx, t.ID); err != nil {
 		return Response{}, fmt.Errorf("delete tracker: %w", err)

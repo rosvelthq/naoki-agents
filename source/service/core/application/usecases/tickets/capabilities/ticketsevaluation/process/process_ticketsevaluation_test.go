@@ -319,8 +319,8 @@ func (l *loopStub) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsv
 		payload := map[string]any{
 			"tickets": []map[string]any{{
 				"ticket_id":  "t-1",
-				"effort": "MODERATE",
-				"verdict": "EXECUTE",
+				"effort":     "MODERATE",
+				"verdict":    "EXECUTE",
 				"confidence": 85,
 				"summary":    "Add CRUD endpoints for todos and a small UI.",
 				"reasoning":  "Single-repo project with clear acceptance criteria.",
@@ -488,7 +488,7 @@ func newFixture(t *testing.T) fixture {
 		Description:     "Build a CRUD app for todos.",
 		AssignedAgentID: &naokiID,
 	}}
-	tr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}
+	tr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "org-1"}}
 	ln := &fakeLinks{items: []vcs.RepositoryLinkWithRepo{{
 		Link:       vcs.RepositoryLink{ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1"},
 		Repository: vcs.Repository{ID: "repo-1", InstallationID: "inst-1", RepositoryRID: 100, FullName: "octocat/hello", DefaultBranch: "main"},
@@ -498,7 +498,7 @@ func newFixture(t *testing.T) fixture {
 	}}
 
 	orgAgents := &testutil.MockOrgAgentRepository{
-		GetByIDFn: func(_ context.Context, _, id string) (*organization.Agent, error) {
+		GetByIDFn: func(_ context.Context, id string) (*organization.Agent, error) {
 			return &organization.Agent{
 				ID: id, Name: "Naoki", Description: "Fullstack agent",
 				Status: organization.AgentStatusActive,
@@ -506,7 +506,7 @@ func newFixture(t *testing.T) fixture {
 		},
 	}
 	orgDirectives := &testutil.MockOrgDirectiveRepository{
-		ListByOrganizationFn: func(context.Context, string) ([]organization.Directive, error) {
+		ListByOrganizationFn: func(context.Context) ([]organization.Directive, error) {
 			return nil, nil
 		},
 	}
@@ -734,21 +734,21 @@ type wireOnStartSpy struct {
 func (s *wireOnStartSpy) AnalyzeDependencies(context.Context, string) (dependencyanalyzer.AnalyzeResult, error) {
 	return dependencyanalyzer.AnalyzeResult{}, nil
 }
-func (s *wireOnStartSpy) ApplyBlocker(context.Context, string, string, dependencyanalyzer.DetectedBlocker) error {
+func (s *wireOnStartSpy) ApplyBlocker(context.Context, string, dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (s *wireOnStartSpy) ApplySuggestions(context.Context, string, string, string, []dependencyanalyzer.DetectedBlocker) error {
+func (s *wireOnStartSpy) ApplySuggestions(context.Context, string, string, []dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (s *wireOnStartSpy) BeforeMoveToInProgress(context.Context, string, string) error { return nil }
-func (s *wireOnStartSpy) WireOnStart(context.Context, string, string, string) error {
+func (s *wireOnStartSpy) BeforeMoveToInProgress(context.Context, string) error { return nil }
+func (s *wireOnStartSpy) WireOnStart(context.Context, string, string) error {
 	s.called = true
 	return nil
 }
-func (s *wireOnStartSpy) PreflightCheck(context.Context, string, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (s *wireOnStartSpy) PreflightCheck(context.Context, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }
-func (s *wireOnStartSpy) PostPublishCheck(context.Context, string, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (s *wireOnStartSpy) PostPublishCheck(context.Context, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }
 
@@ -765,7 +765,7 @@ func TestExecute_DoesNotWireOnStart(t *testing.T) {
 		nil,
 		nil,
 		f.ticketsRepo,
-		&fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}},
+		&fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "org-1"}},
 		nil,
 		nil,
 		f.links,
@@ -776,12 +776,12 @@ func TestExecute_DoesNotWireOnStart(t *testing.T) {
 		spy,
 		promptresolver.NewService(
 			&testutil.MockOrgAgentRepository{
-				GetByIDFn: func(_ context.Context, _, id string) (*organization.Agent, error) {
+				GetByIDFn: func(_ context.Context, id string) (*organization.Agent, error) {
 					return &organization.Agent{ID: id, Name: "Naoki", Status: organization.AgentStatusActive}, nil
 				},
 			},
 			&testutil.MockOrgSkillRepository{},
-			&testutil.MockOrgDirectiveRepository{ListByOrganizationFn: func(context.Context, string) ([]organization.Directive, error) {
+			&testutil.MockOrgDirectiveRepository{ListByOrganizationFn: func(context.Context) ([]organization.Directive, error) {
 				return nil, nil
 			}},
 		),

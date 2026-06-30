@@ -4,38 +4,34 @@ import (
 	"context"
 	"errors"
 
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
 
-// ErrInaccessible is returned when a ticket is missing or outside the tenant scope.
+// ErrInaccessible is returned when a ticket is missing or outside the organization scope.
 var ErrInaccessible = errors.New("ticket not found or not accessible")
-
-var ErrOrganizationIDRequired = errors.New("organization_id required")
 
 // InaccessibleMessage is the tool-facing message for ErrInaccessible (no org enumeration).
 const InaccessibleMessage = "naoki: ticket not found or not accessible"
 
 // JobScope is immutable per tool run and never built from LLM args.
+// Organization isolation is enforced by org-scoped repositories (CurrentOrganization).
 type JobScope struct {
-	OrganizationID  string
 	ProjectID       string
 	PrimaryTicketID string
 }
 
 // HostScope is the host scope contract ticketcontext needs from callers.
 type HostScope interface {
-	OrganizationID() string
 	ProjectID() (string, bool)
 	PrimaryTicketID() (string, bool)
 }
 
 func ScopeFromHost(h HostScope) (JobScope, error) {
-	if h == nil || h.OrganizationID() == "" {
-		return JobScope{}, ErrOrganizationIDRequired
+	if h == nil {
+		return JobScope{}, errors.New("host scope required")
 	}
-	scope := JobScope{OrganizationID: h.OrganizationID()}
+	var scope JobScope
 	if projectID, ok := h.ProjectID(); ok {
 		scope.ProjectID = projectID
 	}
@@ -54,10 +50,12 @@ type Repos struct {
 	Log      output.Logger
 }
 
-// ResolveTicket loads a ticket and enforces the hard org scope gate.
+// ResolveTicket loads a ticket by ID using org-scoped repositories (CurrentOrganization).
+// scope is not used for access control: cross-project reads within the org are allowed.
+// Callers use scope.ProjectID for list defaults and format notes ("job default" vs ticket project).
 // Returns (*ticket.Ticket, projectID, nil) on success.
 func ResolveTicket(ctx context.Context, r Repos, scope JobScope, ticketID string) (*ticket.Ticket, string, error) {
-	if ticketID == "" || scope.OrganizationID == "" || r.Tickets == nil || r.Trackers == nil {
+	if ticketID == "" || r.Tickets == nil || r.Trackers == nil {
 		return nil, "", ErrInaccessible
 	}
 	tk, err := r.Tickets.GetByID(ctx, ticketID)
@@ -72,19 +70,6 @@ func ResolveTicket(ctx context.Context, r Repos, scope JobScope, ticketID string
 		return nil, "", err
 	}
 	if tracker == nil {
-		return nil, "", ErrInaccessible
-	}
-	if tracker.OrganizationID != scope.OrganizationID {
-		if r.Log != nil {
-			r.Log.Log(domainlog.NewWarn("scope_violation",
-				domainlog.Fields(
-					"ticket_id", ticketID,
-					"resolved_org_id", tracker.OrganizationID,
-					"scope_org_id", scope.OrganizationID,
-					"scope_primary_ticket", scope.PrimaryTicketID,
-				),
-			))
-		}
 		return nil, "", ErrInaccessible
 	}
 	return tk, tracker.ProjectID, nil

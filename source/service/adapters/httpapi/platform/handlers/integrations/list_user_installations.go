@@ -6,24 +6,31 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	list "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	"naokiagents/service/infrastructure/di"
 )
 
 // ListUserInstallations surfaces the installations visible to the user via
 // their GitHub OAuth token. It is NOT a list of Naoki's global catalog —
 // only the installations GitHub itself says this user can see.
 func (h *Handler) ListUserInstallations(w http.ResponseWriter, r *http.Request) {
-	if h.listUserInstallations == nil {
-		httputil.WriteError(w, http.StatusNotImplemented, "github user oauth is not configured")
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
 		return
 	}
+
+	uc := di.Resolve[*list.UseCase](scope)
+
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
 		return
 	}
-	resp, err := h.listUserInstallations.Execute(r.Context(), list.Command{UserID: acct.ID})
+
+	resp, err := uc.Execute(r.Context(), list.Command{UserID: acct.ID})
 	if err != nil {
 		if errors.Is(err, list.ErrNoIdentity) {
 			httputil.WriteError(w, http.StatusForbidden, "connect GitHub first")
@@ -32,6 +39,7 @@ func (h *Handler) ListUserInstallations(w http.ResponseWriter, r *http.Request) 
 		httputil.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+
 	out := ListUserInstallationsResponse{
 		Installations: make([]UserInstallationDTO, 0, len(resp.Installations)),
 	}
@@ -44,6 +52,7 @@ func (h *Handler) ListUserInstallations(w http.ResponseWriter, r *http.Request) 
 			Status:       string(i.Status),
 		})
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -52,10 +61,14 @@ func (h *Handler) ListUserInstallations(w http.ResponseWriter, r *http.Request) 
 // id (string), deliberately not Naoki's row id — the client only ever sees
 // external ids in the user-OAuth surface.
 func (h *Handler) ListInstallationRepositories(w http.ResponseWriter, r *http.Request) {
-	if h.listInstallationRepositories == nil {
-		httputil.WriteError(w, http.StatusNotImplemented, "github user oauth is not configured")
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
 		return
 	}
+
+	uc := di.Resolve[*listforinstallation.UseCase](scope)
+
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
 		httputil.WriteError(w, http.StatusUnauthorized, "missing account context")
@@ -66,7 +79,8 @@ func (h *Handler) ListInstallationRepositories(w http.ResponseWriter, r *http.Re
 		httputil.WriteError(w, http.StatusBadRequest, "installation id is required")
 		return
 	}
-	resp, err := h.listInstallationRepositories.Execute(r.Context(),
+
+	resp, err := uc.Execute(r.Context(),
 		listforinstallation.Command{UserID: acct.ID, ExternalInstallationID: extID})
 	if err != nil {
 		if errors.Is(err, listforinstallation.ErrNoIdentity) {
@@ -76,6 +90,7 @@ func (h *Handler) ListInstallationRepositories(w http.ResponseWriter, r *http.Re
 		httputil.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+
 	out := ListInstallationRepositoriesResponse{
 		Repositories: make([]InstallationRepoDTO, 0, len(resp.Repositories)),
 	}
@@ -87,5 +102,6 @@ func (h *Handler) ListInstallationRepositories(w http.ResponseWriter, r *http.Re
 			Admin:    repo.Admin,
 		})
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, out)
 }

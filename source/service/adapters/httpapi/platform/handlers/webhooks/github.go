@@ -9,9 +9,9 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	installation "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/installation"
-	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	mergecomment "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment"
 	mergerequest "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
+	mergereview "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/domain/vcs"
 )
@@ -101,6 +101,7 @@ func (h *Handler) GitHub(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("webhook: processed event=%s delivery=%s", eventType, deliveryID)
+
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "accepted"})
 }
 
@@ -108,6 +109,7 @@ func (h *Handler) dispatchInstallation(r *http.Request, ev *gh.InstallationEvent
 	if h.installationEvent == nil {
 		return nil
 	}
+
 	inst := ev.GetInstallation()
 	if inst == nil || inst.Account == nil {
 		log.Printf("webhook: installation event missing installation/account delivery=%s", deliveryID)
@@ -122,6 +124,7 @@ func (h *Handler) dispatchInstallation(r *http.Request, ev *gh.InstallationEvent
 		AccountType:  parseAccountType(inst.Account.GetType()),
 		DeliveryID:   deliveryID,
 	}
+
 	_, err := h.installationEvent.Execute(r.Context(), cmd)
 	return err
 }
@@ -130,6 +133,7 @@ func (h *Handler) dispatchPullRequest(r *http.Request, ev *gh.PullRequestEvent, 
 	if h.pullRequestEvent == nil {
 		return nil
 	}
+
 	pr := ev.GetPullRequest()
 	repo := ev.GetRepo()
 	if pr == nil || repo == nil {
@@ -152,6 +156,7 @@ func (h *Handler) dispatchPullRequest(r *http.Request, ev *gh.PullRequestEvent, 
 		DeliveryID:     deliveryID,
 		Merged:         pr.GetMerged(),
 	}
+
 	_, err := h.pullRequestEvent.Execute(r.Context(), cmd)
 	return err
 }
@@ -160,6 +165,7 @@ func (h *Handler) dispatchPullRequestReview(r *http.Request, ev *gh.PullRequestR
 	if h.pullRequestReviewEvent == nil {
 		return nil
 	}
+
 	pr := ev.GetPullRequest()
 	repo := ev.GetRepo()
 	review := ev.GetReview()
@@ -179,6 +185,7 @@ func (h *Handler) dispatchPullRequestReview(r *http.Request, ev *gh.PullRequestR
 		SubmittedAt:    review.GetSubmittedAt().Time,
 		DeliveryID:     deliveryID,
 	}
+
 	_, err := h.pullRequestReviewEvent.Execute(r.Context(), cmd)
 	return err
 }
@@ -187,6 +194,7 @@ func (h *Handler) dispatchPullRequestReviewComment(r *http.Request, ev *gh.PullR
 	if h.pullRequestReviewCommentEvent == nil {
 		return nil
 	}
+
 	pr := ev.GetPullRequest()
 	repo := ev.GetRepo()
 	comment := ev.GetComment()
@@ -207,6 +215,7 @@ func (h *Handler) dispatchPullRequestReviewComment(r *http.Request, ev *gh.PullR
 		CreatedAt:      comment.GetCreatedAt().Time,
 		DeliveryID:     deliveryID,
 	}
+
 	_, err := h.pullRequestReviewCommentEvent.Execute(r.Context(), cmd)
 	return err
 }
@@ -215,6 +224,7 @@ func (h *Handler) dispatchPush(r *http.Request, ev *gh.PushEvent, deliveryID str
 	if h.pushEvent == nil {
 		return nil
 	}
+
 	repo := ev.GetRepo()
 	if repo == nil {
 		log.Printf("webhook: push missing repo delivery=%s", deliveryID)
@@ -231,6 +241,7 @@ func (h *Handler) dispatchPush(r *http.Request, ev *gh.PushEvent, deliveryID str
 		Forced:         ev.GetForced(),
 		DeliveryID:     deliveryID,
 	}
+
 	_, err := h.pushEvent.Execute(r.Context(), cmd)
 	return err
 }

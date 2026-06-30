@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 )
 
@@ -11,6 +12,7 @@ type Dependencies struct {
 	Config config.Config
 	DB     *sql.DB
 
+	App      *composition.App
 	Repos    Repos
 	Infra    InfraDeps
 	UseCases UseCaseDeps

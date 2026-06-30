@@ -19,10 +19,7 @@ func TestListTicketsInOrg_PaginatesBeyondTenProjects(t *testing.T) {
 	}
 	listCalls := 0
 	projectsRepo := &testutil.MockProjectRepository{
-		ListFn: func(_ context.Context, organizationID string, offset, limit int) ([]project.Summary, int, error) {
-			if organizationID != "org-1" {
-				t.Fatalf("org = %q", organizationID)
-			}
+		ListFn: func(_ context.Context, offset, limit int) ([]project.Summary, int, error) {
 			listCalls++
 			if offset >= len(projects) {
 				return nil, len(projects), nil
@@ -46,7 +43,7 @@ func TestListTicketsInOrg_PaginatesBeyondTenProjects(t *testing.T) {
 		Tickets:  tickets,
 		Projects: projectsRepo,
 		Log:      output.Discard,
-	}, "org-1", ticketcontext.ListTicketsInOrgInput{})
+	}, ticketcontext.ListTicketsInOrgInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,32 +55,29 @@ func TestListTicketsInOrg_PaginatesBeyondTenProjects(t *testing.T) {
 	}
 }
 
-func TestListTicketsInOrg_ProjectIDMustBelongToOrg(t *testing.T) {
+func TestListTicketsInOrg_ProjectIDMustExist(t *testing.T) {
 	projectsRepo := &testutil.MockProjectRepository{
-		GetOrgIDByProjectIDFn: func(_ context.Context, projectID string) (string, error) {
-			if projectID == "proj-other" {
-				return "org-2", nil
-			}
-			return "", fmt.Errorf("not found")
+		GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
+			return nil, nil
 		},
 	}
 	_, err := ticketcontext.ListTicketsInOrg(context.Background(), ticketcontext.Repos{
 		Projects: projectsRepo,
 		Log:      output.Discard,
-	}, "org-1", ticketcontext.ListTicketsInOrgInput{ProjectID: "proj-other"})
+	}, ticketcontext.ListTicketsInOrgInput{ProjectID: "proj-missing"})
 	if err == nil {
-		t.Fatal("expected error for project outside organization")
+		t.Fatal("expected error for missing project")
 	}
 }
 
 func TestListTicketsInOrg_ProjectIDFiltersSingleProject(t *testing.T) {
 	var listedProject string
 	projectsRepo := &testutil.MockProjectRepository{
-		GetOrgIDByProjectIDFn: func(_ context.Context, projectID string) (string, error) {
+		GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
 			if projectID == "proj-1" {
-				return "org-1", nil
+				return &project.Project{ID: "proj-1"}, nil
 			}
-			return "", fmt.Errorf("not found")
+			return nil, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -96,7 +90,7 @@ func TestListTicketsInOrg_ProjectIDFiltersSingleProject(t *testing.T) {
 		Tickets:  tickets,
 		Projects: projectsRepo,
 		Log:      output.Discard,
-	}, "org-1", ticketcontext.ListTicketsInOrgInput{ProjectID: "proj-1"})
+	}, ticketcontext.ListTicketsInOrgInput{ProjectID: "proj-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

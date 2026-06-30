@@ -20,4 +20,6 @@ type OrganizationRepository interface {
 	RemoveMember(ctx context.Context, organizationID, accountID string) error
 	CountOwners(ctx context.Context, organizationID string) (int, error)
 	ListByAccount(ctx context.Context, accountID string) ([]organization.OrganizationWithMembership, error)
+	// GetOrganizationIDByToken resolves the organization for auth-only invite flows (token is globally unique).
+	GetOrganizationIDByToken(ctx context.Context, token string) (string, error)
 }

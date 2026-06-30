@@ -4,16 +4,23 @@ import (
 	"net/http"
 	"time"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	listinvites "naokiagents/service/core/application/usecases/organizations/resources/invites/list"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) ListInvitations(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
 
-	resp, err := h.listInvites.Execute(r.Context(), listinvites.Command{OrganizationID: orgID})
+	uc := di.Resolve[*listinvites.UseCase](scope)
+
+	resp, err := uc.Execute(r.Context(), listinvites.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "list invitations")
 		return

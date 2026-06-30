@@ -15,7 +15,7 @@ import (
 func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -37,8 +37,7 @@ func TestExecute_HappyPath(t *testing.T) {
 
 	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "ticket-1",
+		TicketID: "ticket-1",
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -48,7 +47,7 @@ func TestExecute_HappyPath(t *testing.T) {
 func TestExecute_TicketNotFound(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -59,8 +58,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 
 	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "nonexistent",
+		TicketID: "nonexistent",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -70,7 +68,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 func TestExecute_DeleteFails(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -89,8 +87,7 @@ func TestExecute_DeleteFails(t *testing.T) {
 
 	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
-		OrganizationID: "org-1",
-		TicketID:       "ticket-1",
+		TicketID: "ticket-1",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")

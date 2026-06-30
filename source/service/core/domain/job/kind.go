@@ -33,3 +33,8 @@ func (k Kind) IsValid() bool {
 	}
 	return false
 }
+
+// RequiresOrganizationID reports whether queued rows must carry organization_id.
+func (k Kind) RequiresOrganizationID() bool {
+	return k != KindSendEmail
+}

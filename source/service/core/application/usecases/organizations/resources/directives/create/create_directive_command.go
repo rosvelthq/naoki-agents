@@ -7,10 +7,9 @@ import (
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	OrganizationID string
-	Name           string
-	Description    string
-	Content        string
-	Kind           domorganization.DirectiveKind
-	Rel            domorganization.DirectiveRel
+	Name        string
+	Description string
+	Content     string
+	Kind        domorganization.DirectiveKind
+	Rel         domorganization.DirectiveRel
 }

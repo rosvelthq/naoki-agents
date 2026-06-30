@@ -55,6 +55,11 @@ type options struct {
 	includeBuilt bool // re-enqueue NAOKIFILE_EVALUATION even when a succeeded build exists
 }
 
+type repoOrgPair struct {
+	repoID string
+	orgID  string
+}
+
 func run(argv []string, stdout, stderr *os.File) error {
 	fs := flag.NewFlagSet("service-jobsgen", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -149,13 +154,13 @@ func run(argv []string, stdout, stderr *os.File) error {
 // already have a non-terminal job in flight.
 func generateNaokifile(ctx context.Context, db *sql.DB, opts options, stdout *os.File) (detected, inserted int, err error) {
 	const baseQuery = `
-		SELECT DISTINCT vrl.repository_id::text
+		SELECT DISTINCT vrl.repository_id::text, vrl.organization_id::text
 		FROM vcs_links vrl
 		WHERE NOT EXISTS (
 			SELECT 1 FROM orc_jobs j
 			WHERE j.kind = 'NAOKIFILE_EVALUATION'
 			  AND j.status IN ('QUEUED','RUNNING')
-			  AND j.idempotency LIKE 'repo:' || vrl.repository_id::text || ':naokifile-evaluation%'
+			  AND j.idempotency = 'org:' || vrl.organization_id::text || ':repo:' || vrl.repository_id::text || ':naokifile-evaluation'
 		)`
 	const buildFilter = `
 		AND NOT EXISTS (
@@ -176,31 +181,31 @@ func generateNaokifile(ctx context.Context, db *sql.DB, opts options, stdout *os
 	}
 	defer rows.Close()
 
-	var repoIDs []string
+	var pairs []repoOrgPair
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var p repoOrgPair
+		if err := rows.Scan(&p.repoID, &p.orgID); err != nil {
 			return 0, 0, fmt.Errorf("scan row: %w", err)
 		}
-		repoIDs = append(repoIDs, id)
+		pairs = append(pairs, p)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, 0, err
 	}
 
-	detected = len(repoIDs)
+	detected = len(pairs)
 	fmt.Fprintf(stdout, "naokifile: %d repo(s) need NAOKIFILE_EVALUATION\n", detected)
-	for _, id := range repoIDs {
-		fmt.Fprintf(stdout, "  - repo:%s\n", id)
+	for _, p := range pairs {
+		fmt.Fprintf(stdout, "  - repo:%s (org:%s)\n", p.repoID, p.orgID)
 	}
 	if opts.dryRun || detected == 0 {
 		return detected, 0, nil
 	}
 
-	for _, repoID := range repoIDs {
-		ok, err := insertNaokifileJob(ctx, db, repoID)
+	for _, p := range pairs {
+		ok, err := insertNaokifileJob(ctx, db, p.repoID, p.orgID)
 		if err != nil {
-			return detected, inserted, fmt.Errorf("enqueue repo %s: %w", repoID, err)
+			return detected, inserted, fmt.Errorf("enqueue repo %s org %s: %w", p.repoID, p.orgID, err)
 		}
 		if ok {
 			inserted++
@@ -218,7 +223,7 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 	// Tracker → first project (ORDER BY p.name) → ≥ 1 link. Match the live
 	// use case's "first project" semantics — see projectrepository List.
 	const query = `
-		SELECT t.id::text, tt.project_id::text
+		SELECT t.id::text, tt.project_id::text, tt.organization_id::text
 		FROM tkt_tickets t
 		JOIN tkt_trackers tt ON tt.id = t.ticket_tracker_id
 		WHERE t.status = 'TO_DO'
@@ -229,13 +234,14 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 		  )
 		  AND EXISTS (
 		      SELECT 1 FROM vcs_links vrl
-		      WHERE vrl.project_id = tt.project_id
+		      WHERE vrl.organization_id = tt.organization_id
+		        AND vrl.project_id = tt.project_id
 		  )
 		  AND NOT EXISTS (
 		      SELECT 1 FROM orc_jobs j
 		      WHERE j.kind = 'TICKETS_EVALUATION'
 		        AND j.status IN ('QUEUED','RUNNING')
-		        AND j.idempotency = 'ticket:' || t.id::text || ':tickets_evaluation'
+		        AND j.idempotency = 'org:' || tt.organization_id::text || ':ticket:' || t.id::text || ':tickets_evaluation'
 		  )
 		ORDER BY t.id`
 
@@ -245,11 +251,11 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 	}
 	defer rows.Close()
 
-	type pair struct{ ticketID, projectID string }
+	type pair struct{ ticketID, projectID, orgID string }
 	var pairs []pair
 	for rows.Next() {
 		var p pair
-		if err := rows.Scan(&p.ticketID, &p.projectID); err != nil {
+		if err := rows.Scan(&p.ticketID, &p.projectID, &p.orgID); err != nil {
 			return 0, 0, fmt.Errorf("scan row: %w", err)
 		}
 		pairs = append(pairs, p)
@@ -268,7 +274,7 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 	}
 
 	for _, p := range pairs {
-		ok, err := insertEvaluationJob(ctx, db, p.ticketID, p.projectID)
+		ok, err := insertEvaluationJob(ctx, db, p.ticketID, p.projectID, p.orgID)
 		if err != nil {
 			return detected, inserted, fmt.Errorf("enqueue ticket %s: %w", p.ticketID, err)
 		}
@@ -284,14 +290,14 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 // produced by repos/enqueue_evaluation.UseCase.Execute. Returns true when a
 // new row landed; false when ON CONFLICT swallowed the insert (a concurrent
 // in-flight job already covers this repo).
-func insertNaokifileJob(ctx context.Context, db *sql.DB, repositoryID string) (bool, error) {
-	jobKey := "repo:" + repositoryID + ":naokifile-evaluation"
-	lockKey := "repo:" + repositoryID
+func insertNaokifileJob(ctx context.Context, db *sql.DB, repositoryID, orgID string) (bool, error) {
+	jobKey := orgScopedKey(orgID, "repo:"+repositoryID+":naokifile-evaluation")
+	lockKey := orgScopedKey(orgID, "repo:"+repositoryID)
 	payload, err := json.Marshal(map[string]string{"repository_id": repositoryID})
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "NAOKIFILE_EVALUATION", payload, jobKey, lockKey)
+	return insertJob(ctx, db, "NAOKIFILE_EVALUATION", orgID, payload, jobKey, lockKey)
 }
 
 // generateDecomposition finds tickets whose latest ticket_evaluations row
@@ -329,7 +335,7 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 		max_depth AS (
 			SELECT ticket_id, MAX(depth) AS depth FROM ancestor_depth GROUP BY ticket_id
 		)
-		SELECT t.id::text, le.evaluation_id::text, tt.project_id::text
+		SELECT t.id::text, le.evaluation_id::text, tt.project_id::text, tt.organization_id::text
 		FROM tkt_tickets t
 		JOIN latest_eval le ON le.ticket_id = t.id AND le.verdict = 'COMPLEX'
 		JOIN tkt_trackers tt ON tt.id = t.ticket_tracker_id
@@ -339,7 +345,7 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 		      SELECT 1 FROM orc_jobs j
 		      WHERE j.kind = 'DECOMPOSITION'
 		        AND j.status IN ('QUEUED','RUNNING')
-		        AND j.idempotency = 'ticket:' || t.id::text || ':decomposition'
+		        AND j.idempotency = 'org:' || tt.organization_id::text || ':ticket:' || t.id::text || ':decomposition'
 		  )
 		ORDER BY t.id`
 
@@ -349,11 +355,11 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 	}
 	defer rows.Close()
 
-	type triple struct{ ticketID, evalID, projectID string }
+	type triple struct{ ticketID, evalID, projectID, orgID string }
 	var triples []triple
 	for rows.Next() {
 		var p triple
-		if err := rows.Scan(&p.ticketID, &p.evalID, &p.projectID); err != nil {
+		if err := rows.Scan(&p.ticketID, &p.evalID, &p.projectID, &p.orgID); err != nil {
 			return 0, 0, fmt.Errorf("scan row: %w", err)
 		}
 		triples = append(triples, p)
@@ -372,7 +378,7 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 	}
 
 	for _, p := range triples {
-		ok, err := insertDecompositionJob(ctx, db, p.ticketID, p.evalID, p.projectID)
+		ok, err := insertDecompositionJob(ctx, db, p.ticketID, p.evalID, p.projectID, p.orgID)
 		if err != nil {
 			return detected, inserted, fmt.Errorf("enqueue ticket %s: %w", p.ticketID, err)
 		}
@@ -388,9 +394,9 @@ func generateDecomposition(ctx context.Context, db *sql.DB, opts options, stdout
 // payload shape produced by evaluation/apply.UseCase.enqueueFollowUp
 // (the live producer). Idempotency key `ticket:<id>:decomposition`,
 // lock key `project:<id>`.
-func insertDecompositionJob(ctx context.Context, db *sql.DB, ticketID, evaluationID, projectID string) (bool, error) {
-	jobKey := "ticket:" + ticketID + ":decomposition"
-	lockKey := "project:" + projectID
+func insertDecompositionJob(ctx context.Context, db *sql.DB, ticketID, evaluationID, projectID, orgID string) (bool, error) {
+	jobKey := orgScopedKey(orgID, "ticket:"+ticketID+":decomposition")
+	lockKey := orgScopedKey(orgID, "project:"+projectID)
 	payload, err := json.Marshal(map[string]string{
 		"ticket_id":      ticketID,
 		"evaluation_ref": evaluationID,
@@ -398,36 +404,50 @@ func insertDecompositionJob(ctx context.Context, db *sql.DB, ticketID, evaluatio
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "DECOMPOSITION", payload, jobKey, lockKey)
+	return insertJob(ctx, db, "DECOMPOSITION", orgID, payload, jobKey, lockKey)
 }
 
 // insertEvaluationJob inserts an EVALUATION row matching the shape produced
 // by jobs/enqueue.UseCase.Execute.
-func insertEvaluationJob(ctx context.Context, db *sql.DB, ticketID, projectID string) (bool, error) {
-	jobKey := "ticket:" + ticketID + ":tickets_evaluation"
-	lockKey := "project:" + projectID
+func insertEvaluationJob(ctx context.Context, db *sql.DB, ticketID, projectID, orgID string) (bool, error) {
+	jobKey := orgScopedKey(orgID, "ticket:"+ticketID+":tickets_evaluation")
+	lockKey := orgScopedKey(orgID, "project:"+projectID)
 	payload, err := json.Marshal(map[string][]string{"tickets": {ticketID}})
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "TICKETS_EVALUATION", payload, jobKey, lockKey)
+	return insertJob(ctx, db, "TICKETS_EVALUATION", orgID, payload, jobKey, lockKey)
+}
+
+// orgScopedKey mirrors jobenqueue.OrgScopedKey so jobsgen rows match jobdispatch.
+func orgScopedKey(orgID, key string) string {
+	orgID = strings.TrimSpace(orgID)
+	key = strings.TrimSpace(key)
+	if orgID == "" || key == "" {
+		return key
+	}
+	prefix := "org:" + orgID + ":"
+	if strings.HasPrefix(key, prefix) {
+		return key
+	}
+	return prefix + key
 }
 
 // insertJob is the shared INSERT path. The ON CONFLICT clause matches the
 // partial unique index `idx_jobs_idempotency_active` so a re-run is a no-op
 // when an active row already exists for the key.
-func insertJob(ctx context.Context, db *sql.DB, kind string, payload []byte, jobKey, lockKey string) (bool, error) {
+func insertJob(ctx context.Context, db *sql.DB, kind, orgID string, payload []byte, jobKey, lockKey string) (bool, error) {
 	const q = `
 		INSERT INTO orc_jobs (
-			kind, payload, idempotency, lock_key,
+			organization_id, kind, payload, idempotency, lock_key,
 			status, attempt, max_attempts, created_at, updated_at
-		) VALUES ($1, $2, $3, NULLIF($4, ''), 'QUEUED', 1, 3, now(), now())
+		) VALUES (NULLIF($1, '')::uuid, $2, $3, $4, NULLIF($5, ''), 'QUEUED', 1, 3, now(), now())
 		ON CONFLICT (idempotency)
 			WHERE idempotency IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
 			DO NOTHING
 		RETURNING id`
 	var id string
-	err := db.QueryRowContext(ctx, q, kind, payload, jobKey, lockKey).Scan(&id)
+	err := db.QueryRowContext(ctx, q, orgID, kind, payload, jobKey, lockKey).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

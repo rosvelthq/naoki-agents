@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	evalprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	decompprompt "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library"
+	evalprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	execprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
@@ -33,14 +33,11 @@ func NewService(
 }
 
 func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
-	if in.OrganizationID == "" {
-		return "", fmt.Errorf("organization_id is required")
-	}
 	if in.AgentID == "" {
 		return "", fmt.Errorf("agent_id is required")
 	}
 
-	agent, err := s.agents.GetByID(ctx, in.OrganizationID, in.AgentID)
+	agent, err := s.agents.GetByID(ctx, in.AgentID)
 	if err != nil {
 		return "", fmt.Errorf("get agent: %w", err)
 	}
@@ -59,7 +56,7 @@ func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
 		return "", fmt.Errorf("list agent skills: %w", err)
 	}
 	for _, sid := range skillIDs {
-		sk, err := s.skills.GetByID(ctx, in.OrganizationID, sid)
+		sk, err := s.skills.GetByID(ctx, sid)
 		if err != nil {
 			return "", fmt.Errorf("get skill %s: %w", sid, err)
 		}
@@ -75,7 +72,7 @@ func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
 
 	appendJobSystemFrame(&b, in)
 
-	all, err := s.directives.ListByOrganization(ctx, in.OrganizationID)
+	all, err := s.directives.ListByOrganization(ctx)
 	if err != nil {
 		return "", fmt.Errorf("list directives: %w", err)
 	}

@@ -4,10 +4,20 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*createproject.UseCase](scope)
+
 	var req CreateProjectRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -18,9 +28,8 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.createProject.Execute(r.Context(), createproject.Command{
-		OrganizationID: h.organizationID(r),
-		Name:           req.Name,
+	resp, err := uc.Execute(r.Context(), createproject.Command{
+		Name: req.Name,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

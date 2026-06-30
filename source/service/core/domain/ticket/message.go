@@ -11,8 +11,9 @@ const (
 )
 
 type Message struct {
-	ID        string
-	ThreadID  string
+	ID             string
+	OrganizationID string
+	ThreadID       string
 	AccountID *string
 	Author    Author
 	Message   string

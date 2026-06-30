@@ -72,7 +72,7 @@ func (t *transitionTicketTool) Execute(ctx context.Context, call output.LLMToolC
 		if reason == "" {
 			reason = "assistant transition"
 		}
-		res, err := t.svc.deps.TicketMove.Move(ctx, t.orgID, a.TicketID, ticket.MoveCommand{
+		res, err := t.svc.deps.TicketMove.Move(ctx, a.TicketID, ticket.MoveCommand{
 			Status:    next,
 			Substatus: string(next),
 			Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "assistant"},

@@ -18,11 +18,8 @@ type ListTicketsInOrgInput struct {
 	Limit     int
 }
 
-// ListTicketsInOrg lists tickets within an organization. Optional ProjectID limits to one project.
-func ListTicketsInOrg(ctx context.Context, r Repos, organizationID string, in ListTicketsInOrgInput) ([]ListTicketRow, error) {
-	if organizationID == "" {
-		return nil, ErrOrganizationIDRequired
-	}
+// ListTicketsInOrg lists tickets within the scoped organization. Optional ProjectID limits to one project.
+func ListTicketsInOrg(ctx context.Context, r Repos, in ListTicketsInOrgInput) ([]ListTicketRow, error) {
 	limit := in.Limit
 	if limit <= 0 {
 		limit = defaultListLimit
@@ -31,7 +28,7 @@ func ListTicketsInOrg(ctx context.Context, r Repos, organizationID string, in Li
 		limit = maxListLimit
 	}
 
-	projectIDs, err := resolveOrgListProjectIDs(ctx, r, organizationID, in.ProjectID)
+	projectIDs, err := resolveOrgListProjectIDs(ctx, r, in.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -69,17 +66,17 @@ func ListTicketsInOrg(ctx context.Context, r Repos, organizationID string, in Li
 	return out, nil
 }
 
-func resolveOrgListProjectIDs(ctx context.Context, r Repos, organizationID, projectID string) ([]string, error) {
+func resolveOrgListProjectIDs(ctx context.Context, r Repos, projectID string) ([]string, error) {
 	if strings.TrimSpace(projectID) != "" {
 		if r.Projects == nil {
 			return nil, fmt.Errorf("list tickets: project repository required")
 		}
-		orgID, err := r.Projects.GetOrgIDByProjectID(ctx, projectID)
+		proj, err := r.Projects.GetByID(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("list tickets project: %w", err)
 		}
-		if orgID != organizationID {
-			return nil, fmt.Errorf("list tickets: project not found in organization")
+		if proj == nil {
+			return nil, fmt.Errorf("list tickets: project not found")
 		}
 		return []string{projectID}, nil
 	}
@@ -88,7 +85,7 @@ func resolveOrgListProjectIDs(ctx context.Context, r Repos, organizationID, proj
 	}
 	var ids []string
 	for offset := 0; ; offset += orgProjectPageSize {
-		summaries, total, err := r.Projects.List(ctx, organizationID, offset, orgProjectPageSize)
+		summaries, total, err := r.Projects.List(ctx, offset, orgProjectPageSize)
 		if err != nil {
 			return nil, fmt.Errorf("list projects: %w", err)
 		}

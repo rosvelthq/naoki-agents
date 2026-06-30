@@ -9,8 +9,11 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 
 	repo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	pg "naokiagents/service/infrastructure/postgresql"
 )
+
+const testOrgID = "test-org-id"
 
 func setup(t *testing.T) (*repo.Repository, sqlmock.Sqlmock, func()) {
 	t.Helper()
@@ -18,15 +21,15 @@ func setup(t *testing.T) (*repo.Repository, sqlmock.Sqlmock, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return repo.NewRepository(pg.New(db)), mock, func() { db.Close() }
+	return repo.NewRepository(pg.New(db), currentorganization.New(testOrgID)), mock, func() { db.Close() }
 }
 
 func TestLinkChildren_InsertsCHILD_OF(t *testing.T) {
 	r, mock, cleanup := setup(t)
 	defer cleanup()
 
-	mock.ExpectExec(`INSERT INTO tkt_relations.+SELECT.+CHILD_OF.+unnest`).
-		WithArgs("p-1", anyArg{}).
+	mock.ExpectExec(`INSERT INTO tkt_relations.+organization_id.+CHILD_OF.+unnest`).
+		WithArgs(testOrgID, "p-1", anyArg{}).
 		WillReturnResult(sqlmock.NewResult(0, 2))
 
 	if err := r.LinkChildren(context.Background(), "p-1", []string{"c-1", "c-2"}); err != nil {

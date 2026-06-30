@@ -13,6 +13,7 @@ import (
 	mergerequestwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest"
 	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/presentation/service/internal/bootstrap"
+	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
 
@@ -87,5 +88,7 @@ func minimalDepsForMux() *dependencies.Dependencies {
 			VCSPullRequestWebhook:  &mergerequestwebhook.UseCase{},
 			VCSPushWebhook:         &pushwebhook.UseCase{},
 		},
+		Services: dependencies.ServiceDeps{},
+		App:      composition.NewApp(),
 	}
 }

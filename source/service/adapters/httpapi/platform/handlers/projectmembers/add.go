@@ -4,10 +4,19 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*addprojectmember.UseCase](scope)
 	projectID := r.PathValue("projectId")
 
 	var req AddMemberRequest
@@ -16,7 +25,7 @@ func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.addPM.Execute(r.Context(), addprojectmember.Command{
+	resp, err := uc.Execute(r.Context(), addprojectmember.Command{
 		ProjectID: projectID,
 		AccountID: req.AccountID,
 		RoleName:  req.RoleName,

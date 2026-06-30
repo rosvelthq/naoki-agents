@@ -30,14 +30,14 @@ func TestGetByIDs_ReturnsMatchingJobs(t *testing.T) {
 
 	ids := []string{"j-1", "j-2"}
 	rows := sqlmock.NewRows([]string{
-		"id", "idempotency", "kind", "status", "payload", "result", "priority",
+		"id", "organization_id", "idempotency", "kind", "status", "payload", "result", "priority",
 		"lock_key", "attempt", "max_attempts",
 		"claimable_at", "expires_at", "created_at", "last_activity_at",
 	}).AddRow(
-		"j-1", "k-1", "TICKETS_EVALUATION", "RUNNING", []byte(`{}`), []byte(`{}`), 0,
+		"j-1", nil, "k-1", "TICKETS_EVALUATION", "RUNNING", []byte(`{}`), []byte(`{}`), 0,
 		nil, 1, 3, time.Now(), nil, time.Now(), time.Now(),
 	).AddRow(
-		"j-2", "k-2", "TICKETS_EXECUTION", "QUEUED", []byte(`{}`), []byte(`{}`), 0,
+		"j-2", nil, "k-2", "TICKETS_EXECUTION", "QUEUED", []byte(`{}`), []byte(`{}`), 0,
 		nil, 1, 3, time.Now(), nil, time.Now(), nil,
 	)
 	mock.ExpectQuery(`SELECT .+ FROM orc_jobs WHERE id IN`).

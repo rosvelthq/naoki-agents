@@ -1,26 +1,19 @@
 package assistantwrites
 
 import (
-	"fmt"
-
-	"naokiagents/service/core/application/library/ticketcontext"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 )
 
 type toolBinding struct {
 	svc       *service
-	orgID     string
 	accountID string
 }
 
-func (s *service) Tools(organizationID, accountID string) []agentloopsvc.Tool {
-	if organizationID == "" {
-		panic(fmt.Sprintf("assistant writes: %v", ticketcontext.ErrOrganizationIDRequired))
-	}
+func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")
 	}
-	b := toolBinding{svc: s, orgID: organizationID, accountID: accountID}
+	b := toolBinding{svc: s, accountID: accountID}
 	return []agentloopsvc.Tool{
 		// Interaction
 		&askUserTool{b},
@@ -57,14 +50,11 @@ func (s *service) Tools(organizationID, accountID string) []agentloopsvc.Tool {
 	}
 }
 
-func (s *service) InteractionTools(organizationID, accountID string) []agentloopsvc.Tool {
-	if organizationID == "" {
-		panic(fmt.Sprintf("assistant writes: %v", ticketcontext.ErrOrganizationIDRequired))
-	}
+func (s *service) InteractionTools(accountID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")
 	}
-	b := toolBinding{svc: s, orgID: organizationID, accountID: accountID}
+	b := toolBinding{svc: s, accountID: accountID}
 	return []agentloopsvc.Tool{
 		&askUserTool{b},
 	}

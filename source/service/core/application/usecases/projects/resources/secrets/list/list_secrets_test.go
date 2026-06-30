@@ -20,7 +20,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	uc := list.NewUseCase(&secretstest.FakeProjects{}, vault)
 
-	resp, err := uc.Execute(context.Background(), list.Command{OrganizationID: "o", ProjectID: "p"})
+	resp, err := uc.Execute(context.Background(), list.Command{ProjectID: "p"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

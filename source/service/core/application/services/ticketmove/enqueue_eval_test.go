@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library/payload"
 	"naokiagents/service/core/application/services/jobdispatch"
+	"naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library/payload"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/project"
@@ -47,7 +47,7 @@ func (*fakeTickets) LinkChildren(context.Context, string, []string) error { pani
 func (*fakeTickets) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
 	panic("unused")
 }
-func (*fakeTickets) RemoveRelation(context.Context, string) error { panic("unused") }
+func (*fakeTickets) RemoveRelation(context.Context, string) error                  { panic("unused") }
 func (*fakeTickets) GetThreadByID(context.Context, string) (*ticket.Thread, error) { panic("unused") }
 func (*fakeTickets) ListRelations(context.Context, string, int, int) ([]ticket.Relation, int, error) {
 	panic("unused")
@@ -101,7 +101,7 @@ type fakeTicketAgents struct{ active bool }
 func (f *fakeTicketAgents) GetByTicketID(context.Context, string) (*ticket.TicketAgent, error) {
 	panic("unused")
 }
-func (f *fakeTicketAgents) SetAssignment(context.Context, string, string, *string) error {
+func (f *fakeTicketAgents) SetAssignment(context.Context, string, *string) error {
 	panic("unused")
 }
 func (f *fakeTicketAgents) HasActiveAssignment(context.Context, string) (bool, error) {
@@ -164,8 +164,8 @@ func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("un
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
-func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
 
 func seedEvalEnqueuer() (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLinks, *fakeQueue, *EvalEnqueuer) {
 	agentID := agent.FullstackAgentID
@@ -173,7 +173,7 @@ func seedEvalEnqueuer() (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLi
 		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusToDo,
 		AssignedAgentID: &agentID,
 	}}
-	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "o-1"}}
+	ftr := &fakeTrackers{t: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "p-1", OrganizationID: "org-1"}}
 	fta := &fakeTicketAgents{active: true}
 	fl := &fakeLinks{items: []vcs.RepositoryLink{{
 		ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1",
@@ -206,7 +206,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_HappyPath(t *testing.T) {
 	if p.SummaryRef != nil {
 		t.Errorf("initial evaluation must not carry summary_ref, got %v", *p.SummaryRef)
 	}
-	if fq.enqueues[0].Idempotency != "ticket:t-1:tickets_evaluation" {
+	if fq.enqueues[0].Idempotency != "org:org-1:ticket:t-1:tickets_evaluation" {
 		t.Errorf("idempotency key = %q", fq.enqueues[0].Idempotency)
 	}
 }

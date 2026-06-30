@@ -6,19 +6,20 @@ import (
 	"strings"
 
 	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
+	"naokiagents/service/core/application/library/jobenqueue"
 )
 
 const maxRepoDescriptionLen = 350
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.UserID == "" || cmd.OrganizationID == "" || cmd.ProjectID == "" {
+	if cmd.UserID == "" || cmd.ProjectID == "" {
 		return Response{}, fmt.Errorf("user, organization and project are required")
 	}
 	if cmd.TemplateID == "" || cmd.Name == "" {
 		return Response{}, fmt.Errorf("template_id and name are required")
 	}
 
-	proj, err := u.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
+	proj, err := u.projects.GetByID(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get project: %w", err)
 	}
@@ -59,14 +60,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	repositoryName := sanitizeRepoName(cmd.Name)
 	if cmd.InstallationID == "" {
-		repositoryName = cmd.OrganizationID + "__" + sanitizeRepoName(cmd.Name)
+		repositoryName = proj.OrganizationID + "__" + sanitizeRepoName(cmd.Name)
 		if len(repositoryName) > 100 {
 			return Response{}, fmt.Errorf("repository name with organization prefix exceeds 100 characters")
 		}
 	}
 
 	stored, err := u.dispatch.Enqueue(ctx, repoinitenqueue.JobRequest{
-		InstallationID: installationID,
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: proj.OrganizationID},
+		InstallationID:   installationID,
 		TemplateID:     cmd.TemplateID,
 		RepositoryName: repositoryName,
 		Description:    clampDescription(cmd.Description),

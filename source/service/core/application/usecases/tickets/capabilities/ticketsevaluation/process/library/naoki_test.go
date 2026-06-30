@@ -12,9 +12,7 @@ import (
 )
 
 func TestEvaluationNaokiToolsIncludeGetTicket(t *testing.T) {
-	host := naoki.NewHost(ticketcontext.JobScope{
-		OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-1",
-	}, ticketcontext.Repos{Log: output.Discard})
+	host := naoki.NewHost(ticketcontext.JobScope{ProjectID: "p-a", PrimaryTicketID: "t-1"}, ticketcontext.Repos{Log: output.Discard})
 	for _, tool := range naoki.NaokiTools(host) {
 		if tool.Schema().Name == getticket.Name {
 			return
@@ -24,9 +22,7 @@ func TestEvaluationNaokiToolsIncludeGetTicket(t *testing.T) {
 }
 
 func TestEvaluationNaokiEvalToolsIncludeCreateRelation(t *testing.T) {
-	host := naoki.NewEvalHost(ticketcontext.JobScope{
-		OrganizationID: "org-a", ProjectID: "p-a", PrimaryTicketID: "t-1",
-	}, ticketcontext.Repos{Log: output.Discard}, naoki.EvalDeps{DependencyAnalyzer: dependencyanalyzer.NewStub()})
+	host := naoki.NewEvalHost(ticketcontext.JobScope{ProjectID: "p-a", PrimaryTicketID: "t-1"}, ticketcontext.Repos{Log: output.Discard}, naoki.EvalDeps{DependencyAnalyzer: dependencyanalyzer.NewStub()})
 	for _, tool := range naoki.NaokiEvalTools(host) {
 		if tool.Schema().Name == createrelation.Name {
 			return

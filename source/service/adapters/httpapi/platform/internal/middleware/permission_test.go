@@ -9,8 +9,10 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 type fakePermissionEnforcer struct {
@@ -36,15 +38,21 @@ func (f *fakePermissionEnforcer) IsOwner(context.Context, string, string) (bool,
 	return false, nil
 }
 
-func orgRequest(method, path string) *http.Request {
+func orgRequest(method, path string, enforcer output.PermissionEnforcer) *http.Request {
+	f := testorgscope.New()
+	if enforcer != nil {
+		di.Register[output.PermissionEnforcer](f.Container(), di.Scoped, func(_ *di.Scope) output.PermissionEnforcer {
+			return enforcer
+		})
+	}
 	req := httptest.NewRequest(method, path, nil)
 	ctx := authctx.WithAccount(req.Context(), &auth.Account{ID: "a-1"})
-	ctx = authctx.WithOrganizationID(ctx, "o-1")
+	ctx = f.BindOrg(ctx, "o-1")
 	return req.WithContext(ctx)
 }
 
-func projectRequest(method, path, projectID string) *http.Request {
-	req := orgRequest(method, path)
+func projectRequest(method, path, projectID string, enforcer output.PermissionEnforcer) *http.Request {
+	req := orgRequest(method, path, enforcer)
 	req.SetPathValue("projectId", projectID)
 	return req
 }
@@ -62,13 +70,13 @@ func TestRequirePermission_Allowed(t *testing.T) {
 	}
 
 	nextCalled := false
-	handler := middleware.RequirePermission(enforcer, "projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequirePermission("projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		nextCalled = true
 		w.WriteHeader(http.StatusOK)
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, orgRequest(http.MethodGet, "/v1/projects"))
+	handler.ServeHTTP(rec, orgRequest(http.MethodGet, "/v1/projects", enforcer))
 
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -82,13 +90,12 @@ func TestRequirePermission_Allowed(t *testing.T) {
 }
 
 func TestRequirePermission_MissingAccount(t *testing.T) {
-	enforcer := &fakePermissionEnforcer{}
-	handler := middleware.RequirePermission(enforcer, "projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequirePermission("projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/projects", nil)
-	req = req.WithContext(authctx.WithOrganizationID(req.Context(), "o-1"))
+	req = req.WithContext(testorgscope.New().BindOrg(req.Context(), "o-1"))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -99,8 +106,7 @@ func TestRequirePermission_MissingAccount(t *testing.T) {
 }
 
 func TestRequirePermission_MissingOrganization(t *testing.T) {
-	enforcer := &fakePermissionEnforcer{}
-	handler := middleware.RequirePermission(enforcer, "projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequirePermission("projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
@@ -109,8 +115,8 @@ func TestRequirePermission_MissingOrganization(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 	assertErrorBody(t, rec, "missing organization context")
 }
@@ -121,12 +127,12 @@ func TestRequirePermission_Forbidden(t *testing.T) {
 			return output.ErrForbidden
 		},
 	}
-	handler := middleware.RequirePermission(enforcer, "projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequirePermission("projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, orgRequest(http.MethodGet, "/v1/projects"))
+	handler.ServeHTTP(rec, orgRequest(http.MethodGet, "/v1/projects", enforcer))
 
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
@@ -140,12 +146,12 @@ func TestRequirePermission_InternalError(t *testing.T) {
 			return errors.New("database unavailable")
 		},
 	}
-	handler := middleware.RequirePermission(enforcer, "projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequirePermission("projects", "read")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, orgRequest(http.MethodGet, "/v1/projects"))
+	handler.ServeHTTP(rec, orgRequest(http.MethodGet, "/v1/projects", enforcer))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
@@ -166,13 +172,13 @@ func TestRequireProjectPermission_Allowed(t *testing.T) {
 	}
 
 	nextCalled := false
-	handler := middleware.RequireProjectPermission(enforcer, "tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequireProjectPermission("tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		nextCalled = true
 		w.WriteHeader(http.StatusOK)
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/p-1/tickets", "p-1"))
+	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/p-1/tickets", "p-1", enforcer))
 
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
@@ -186,8 +192,7 @@ func TestRequireProjectPermission_Allowed(t *testing.T) {
 }
 
 func TestRequireProjectPermission_MissingAccount(t *testing.T) {
-	enforcer := &fakePermissionEnforcer{}
-	handler := middleware.RequireProjectPermission(enforcer, "tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequireProjectPermission("tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
@@ -203,13 +208,12 @@ func TestRequireProjectPermission_MissingAccount(t *testing.T) {
 }
 
 func TestRequireProjectPermission_MissingProjectID(t *testing.T) {
-	enforcer := &fakePermissionEnforcer{}
-	handler := middleware.RequireProjectPermission(enforcer, "tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequireProjectPermission("tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, orgRequest(http.MethodPost, "/v1/projects/tickets"))
+	handler.ServeHTTP(rec, orgRequest(http.MethodPost, "/v1/projects/tickets", nil))
 
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
@@ -223,12 +227,12 @@ func TestRequireProjectPermission_ProjectNotFound(t *testing.T) {
 			return output.ErrProjectNotFound
 		},
 	}
-	handler := middleware.RequireProjectPermission(enforcer, "tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequireProjectPermission("tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/missing/tickets", "missing"))
+	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/missing/tickets", "missing", enforcer))
 
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
@@ -242,12 +246,12 @@ func TestRequireProjectPermission_Forbidden(t *testing.T) {
 			return output.ErrForbidden
 		},
 	}
-	handler := middleware.RequireProjectPermission(enforcer, "tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequireProjectPermission("tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/p-1/tickets", "p-1"))
+	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/p-1/tickets", "p-1", enforcer))
 
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
@@ -261,12 +265,12 @@ func TestRequireProjectPermission_InternalError(t *testing.T) {
 			return errors.New("database unavailable")
 		},
 	}
-	handler := middleware.RequireProjectPermission(enforcer, "tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := middleware.RequireProjectPermission("tickets", "create")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler should not be called")
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/p-1/tickets", "p-1"))
+	handler.ServeHTTP(rec, projectRequest(http.MethodPost, "/v1/projects/p-1/tickets", "p-1", enforcer))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)

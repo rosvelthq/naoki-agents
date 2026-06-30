@@ -5,8 +5,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
-	domainbacklog "naokiagents/service/core/domain/backlog"
 	generate "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	domainbacklog "naokiagents/service/core/domain/backlog"
 )
 
 // Handler exposes backlog generation over HTTP.
@@ -93,6 +93,7 @@ func (h *Handler) GenerateBacklog(w http.ResponseWriter, r *http.Request) {
 
 	resp := toResponseJSON(res.Backlog)
 	resp.ProductType = string(res.Backlog.ProductType)
+
 	httputil.WriteJSON(w, http.StatusOK, resp)
 }
 

@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	removerelation "naokiagents/service/core/application/usecases/tickets/resources/relations/remove"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) RemoveRelation(w http.ResponseWriter, r *http.Request) {
@@ -16,9 +18,17 @@ func (h *Handler) RemoveRelation(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "update") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*removerelation.UseCase](scope)
 	relationID := r.PathValue("relationId")
 
-	if _, err := h.removeRelation.Execute(r.Context(), removerelation.Command{
+	if _, err := uc.Execute(r.Context(), removerelation.Command{
 		AccountID:  h.accountID(r),
 		RelationID: relationID,
 	}); err != nil {

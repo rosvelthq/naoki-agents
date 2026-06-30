@@ -20,13 +20,13 @@ type fakeChatRepo struct {
 func (f *fakeChatRepo) CreateConversationWithOwner(context.Context, chat.Conversation, string) (chat.Conversation, error) {
 	return chat.Conversation{}, nil
 }
-func (f *fakeChatRepo) GetConversation(context.Context, string, string) (chat.Conversation, error) {
+func (f *fakeChatRepo) GetConversation(_ context.Context, _ string) (chat.Conversation, error) {
 	if f.getErr != nil {
 		return chat.Conversation{}, f.getErr
 	}
 	return f.conv, nil
 }
-func (f *fakeChatRepo) ListConversations(context.Context, string, string, bool) ([]chat.Conversation, error) {
+func (f *fakeChatRepo) ListConversations(_ context.Context, _ string, _ bool) ([]chat.Conversation, error) {
 	return nil, nil
 }
 func (f *fakeChatRepo) UpdateConversation(context.Context, chat.Conversation) error { return nil }
@@ -43,8 +43,8 @@ func (f *fakeChatRepo) GetMessage(context.Context, string, string) (chat.Message
 	return f.message, nil
 }
 func (f *fakeChatRepo) MarkLastAssistantInterrupted(context.Context, string) error { return nil }
-func (f *fakeChatRepo) AcquireSendLease(context.Context, string, string, string, string, time.Duration) (chat.LeaseAcquireResult, error) {
-	return "", nil
+func (f *fakeChatRepo) AcquireSendLease(_ context.Context, _, _, _ string, _ time.Duration) (chat.LeaseAcquireResult, error) {
+	return chat.LeaseAcquired, nil
 }
 func (f *fakeChatRepo) ReleaseSendLease(context.Context, string, string, bool) error { return nil }
 
@@ -53,7 +53,6 @@ func TestGetMessage_NotOwner_ReturnsNotFound(t *testing.T) {
 	uc := getmessage.NewUseCase(repo)
 
 	_, err := uc.Execute(context.Background(), getmessage.Command{
-		OrganizationID: "org-1",
 		AccountID:      "other",
 		ConversationID: "conv-1",
 		MessageID:      "msg-1",
@@ -71,7 +70,6 @@ func TestGetMessage_Owner_ReturnsMessage(t *testing.T) {
 	uc := getmessage.NewUseCase(repo)
 
 	resp, err := uc.Execute(context.Background(), getmessage.Command{
-		OrganizationID: "org-1",
 		AccountID:      "acct-1",
 		ConversationID: "conv-1",
 		MessageID:      "msg-1",

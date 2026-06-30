@@ -41,7 +41,7 @@ func TestClaimExecution_PromotesRowAndInsertsLog(t *testing.T) {
 		WithArgs(2, 1).
 		WillReturnRows(jobRow("j-exec", "RUNNING"))
 	mock.ExpectQuery(`INSERT INTO orc_job_logs`).
-		WithArgs("j-exec", "worker-1", sqlmock.AnyArg(), 1).
+		WithArgs("j-exec", nil, "worker-1", sqlmock.AnyArg(), 1).
 		WillReturnRows(jobLogRow("j-exec", "RUNNING"))
 
 	got, logEntry, err := r.ClaimExecution(context.Background(), "worker-1", 1, 2)
@@ -89,7 +89,7 @@ func TestClaimExecution_QueryUsesTextTicketJoin(t *testing.T) {
 	r, db, mock := newRepoRegex(t)
 	defer db.Close()
 
-	mock.ExpectQuery(`(?s).*t\.id::text = COALESCE\(NULLIF\(q\.payload->>'ticket_id', ''\), q\.payload->'tickets'->>0\).*`).
+	mock.ExpectQuery(`(?s).*t\.organization_id = q\.organization_id.*t\.id::text = COALESCE\(NULLIF\(q\.payload->>'ticket_id', ''\), q\.payload->'tickets'->>0\).*`).
 		WithArgs(3, 2).
 		WillReturnError(sql.ErrNoRows)
 

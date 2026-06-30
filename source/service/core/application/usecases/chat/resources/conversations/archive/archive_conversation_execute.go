@@ -9,7 +9,7 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	conv, err := u.chats.GetConversation(ctx, cmd.OrganizationID, cmd.ConversationID)
+	conv, err := u.chats.GetConversation(ctx, cmd.ConversationID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get chat conversation for archive: %w", err)
 	}
@@ -18,10 +18,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	now := time.Now()
 	if err := u.chats.UpdateConversation(ctx, chat.Conversation{
-		ID:             cmd.ConversationID,
-		OrganizationID: cmd.OrganizationID,
-		Title:          conv.Title,
-		ArchivedAt:     &now,
+		ID:         cmd.ConversationID,
+		Title:      conv.Title,
+		ArchivedAt: &now,
 	}); err != nil {
 		return Response{}, fmt.Errorf("archive chat conversation: %w", err)
 	}

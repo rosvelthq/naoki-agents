@@ -5,7 +5,10 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
+	"naokiagents/service/core/ports/input"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
@@ -17,14 +20,22 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "read") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	org := di.Resolve[input.CurrentOrganization](scope)
+	uc := di.Resolve[*listevents.UseCase](scope)
 	id := r.PathValue("ticketId")
 	offset, limit := httputil.PaginationFromRequest(r)
 
-	resp, err := h.listEvents.Execute(r.Context(), listevents.Command{
-		OrganizationID: h.organizationID(r),
-		TicketID:       id,
-		Offset:         offset,
-		Limit:          limit,
+	resp, err := uc.Execute(r.Context(), listevents.Command{
+		TicketID: id,
+		Offset:   offset,
+		Limit:    limit,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -34,12 +45,13 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 	items := make([]TicketEventDTO, len(resp.Items))
 	for i, ev := range resp.Items {
 		dto := TicketEventDTO{
-			ID:        ev.ID,
-			TicketID:  ev.TicketID,
-			Kind:      ev.Kind,
-			Status:    ev.Status,
-			Payload:   ev.Payload,
-			CreatedAt: ev.CreatedAt,
+			ID:             ev.ID,
+			OrganizationID: org.ID(),
+			TicketID:       ev.TicketID,
+			Kind:           ev.Kind,
+			Status:         ev.Status,
+			Payload:        ev.Payload,
+			CreatedAt:      ev.CreatedAt,
 		}
 		if ev.JobID != "" {
 			jobID := ev.JobID
@@ -50,6 +62,7 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		items[i] = dto
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[TicketEventDTO]{
 		Offset: offset,
 		Limit:  limit,

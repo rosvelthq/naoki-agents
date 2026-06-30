@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-func (s *service) BeforeMoveToInProgress(ctx context.Context, orgID, ticketID string) error {
-	top, err := s.runAutoBlock(ctx, orgID, ticketID, "")
+func (s *service) BeforeMoveToInProgress(ctx context.Context, ticketID string) error {
+	top, err := s.runAutoBlock(ctx, ticketID, "")
 	if err != nil {
 		return err
 	}
@@ -16,11 +16,11 @@ func (s *service) BeforeMoveToInProgress(ctx context.Context, orgID, ticketID st
 	return nil
 }
 
-func (s *service) PreflightCheck(ctx context.Context, orgID, ticketID, jobID string) (*DetectedBlocker, error) {
-	return s.runAutoBlock(ctx, orgID, ticketID, jobID)
+func (s *service) PreflightCheck(ctx context.Context, ticketID, jobID string) (*DetectedBlocker, error) {
+	return s.runAutoBlock(ctx, ticketID, jobID)
 }
 
-func (s *service) PostPublishCheck(ctx context.Context, orgID, ticketID, jobID string, shippedPaths []string) (*DetectedBlocker, error) {
+func (s *service) PostPublishCheck(ctx context.Context, ticketID, jobID string, shippedPaths []string) (*DetectedBlocker, error) {
 	if len(shippedPaths) == 0 {
 		return nil, nil
 	}
@@ -28,7 +28,7 @@ func (s *service) PostPublishCheck(ctx context.Context, orgID, ticketID, jobID s
 	if err != nil || blocker == nil {
 		return nil, err
 	}
-	if err := s.ApplyBlocker(ctx, orgID, ticketID, *blocker); err != nil {
+	if err := s.ApplyBlocker(ctx, ticketID, *blocker); err != nil {
 		return nil, err
 	}
 	_ = jobID
@@ -39,33 +39,33 @@ func (s *service) PostPublishCheck(ctx context.Context, orgID, ticketID, jobID s
 // edges (moving the dependent to BLOCKED with agentic=DEPENDENCY when the
 // blocker is still open) plus suggest-band dependency hints. Runs at evaluation
 // job start before the agent loop.
-func (s *service) WireOnStart(ctx context.Context, orgID, ticketID, jobID string) error {
+func (s *service) WireOnStart(ctx context.Context, ticketID, jobID string) error {
 	result, err := s.AnalyzeDependencies(ctx, ticketID)
 	if err != nil {
 		return err
 	}
 	top := topAutoBlocker(result.Blockers)
 	if top != nil {
-		if err := s.ApplyBlocker(ctx, orgID, ticketID, *top); err != nil {
+		if err := s.ApplyBlocker(ctx, ticketID, *top); err != nil {
 			return err
 		}
 	}
-	return s.ApplySuggestions(ctx, orgID, ticketID, jobID, suggestBlockers(result.Blockers))
+	return s.ApplySuggestions(ctx, ticketID, jobID, suggestBlockers(result.Blockers))
 }
 
-func (s *service) runAutoBlock(ctx context.Context, orgID, ticketID, jobID string) (*DetectedBlocker, error) {
+func (s *service) runAutoBlock(ctx context.Context, ticketID, jobID string) (*DetectedBlocker, error) {
 	result, err := s.AnalyzeDependencies(ctx, ticketID)
 	if err != nil {
 		return nil, err
 	}
 	top := topAutoBlocker(result.Blockers)
 	if top == nil {
-		if err := s.ApplySuggestions(ctx, orgID, ticketID, jobID, suggestBlockers(result.Blockers)); err != nil {
+		if err := s.ApplySuggestions(ctx, ticketID, jobID, suggestBlockers(result.Blockers)); err != nil {
 			return nil, err
 		}
 		return nil, nil
 	}
-	if err := s.ApplyBlocker(ctx, orgID, ticketID, *top); err != nil {
+	if err := s.ApplyBlocker(ctx, ticketID, *top); err != nil {
 		return nil, err
 	}
 	return top, nil

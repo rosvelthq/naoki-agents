@@ -11,9 +11,6 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	name := strings.TrimSpace(cmd.Name)
 	if name == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrNameRequired)
@@ -27,8 +24,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	now := time.Now()
 	ag := domorganization.Agent{
-		OrganizationID: cmd.OrganizationID,
-		Name:           name, Description: strings.TrimSpace(cmd.Description),
+		Name: name, Description: strings.TrimSpace(cmd.Description),
 		Status: status, CreatedAt: now, UpdatedAt: now,
 	}
 	id, err := u.agents.Create(ctx, ag)

@@ -6,19 +6,20 @@ import (
 	"fmt"
 
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
+	"naokiagents/service/core/application/library/jobenqueue"
 	linkbroadcast "naokiagents/service/core/application/usecases/vcs/resources/links/create/library"
 	"naokiagents/service/core/domain/vcs"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.UserID == "" || cmd.OrganizationID == "" || cmd.ProjectID == "" {
+	if cmd.UserID == "" || cmd.ProjectID == "" {
 		return Response{}, errors.New("user, organization and project are required")
 	}
 	if cmd.ExternalInstallationID == "" || cmd.RepoID == 0 {
 		return Response{}, errors.New("installation id and repo id are required")
 	}
 
-	proj, err := u.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
+	proj, err := u.projects.GetByID(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get project: %w", err)
 	}
@@ -115,7 +116,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("create link: %w", err)
 	}
 
-	if _, err := u.jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{RepositoryID: repo.ID}); err != nil {
+	if _, err := u.jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: proj.OrganizationID},
+		RepositoryID:     repo.ID,
+	}); err != nil {
 		return Response{}, fmt.Errorf("enqueue naokifile evaluation: %w", err)
 	}
 
@@ -131,7 +135,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{
 		LinkID:         id,
 		ProjectID:      cmd.ProjectID,
-		OrganizationID: cmd.OrganizationID,
 		InstallationID: inst.ID,
 		RepoID:         match.RepoID,
 		RepoFullName:   match.FullName,

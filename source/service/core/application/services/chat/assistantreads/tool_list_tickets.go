@@ -69,7 +69,7 @@ func (t *listTicketsTool) Execute(ctx context.Context, call output.LLMToolCall) 
 		for _, s := range a.Status {
 			statuses = append(statuses, ticket.Status(s))
 		}
-		rows, err := ticketcontext.ListTicketsInOrg(ctx, t.svc.loaders(), t.orgID, ticketcontext.ListTicketsInOrgInput{
+		rows, err := ticketcontext.ListTicketsInOrg(ctx, t.svc.loaders(), ticketcontext.ListTicketsInOrgInput{
 			ProjectID: a.ProjectID,
 			Status:    statuses,
 			Query:     a.Query,

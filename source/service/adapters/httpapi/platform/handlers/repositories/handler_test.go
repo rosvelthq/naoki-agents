@@ -11,17 +11,53 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/handlers/repositories"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
+	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/usecases/testutil"
+	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/project"
 	domaintemplate "naokiagents/service/core/domain/template"
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 var testAccount = &auth.Account{ID: "a-1", Email: "alice@example.com"}
 
 func withAuth(req *http.Request) *http.Request {
 	ctx := authctx.WithAccount(req.Context(), testAccount)
-	ctx = authctx.WithOrganizationID(ctx, "org-1")
 	return req.WithContext(ctx)
+}
+
+func withOrgScope(req *http.Request) *http.Request {
+	factory := testorgscope.New()
+	di.Register[*initializerepo.UseCase](factory.Container(), di.Scoped, func(s *di.Scope) *initializerepo.UseCase {
+		return initializerepo.NewUseCase(
+			&testutil.MockProjectRepository{
+				GetByIDFn: func(_ context.Context, _ string) (*project.Project, error) {
+					return &project.Project{ID: "proj-1"}, nil
+				},
+			},
+			&testutil.MockVCSInstallationRepository{},
+			&testutil.MockTemplateRepository{},
+			noopJobDispatch{},
+			vcs.ProviderGitHub,
+			"",
+		)
+	})
+	return req.WithContext(factory.BindOrg(req.Context(), "org-1"))
+}
+
+func withAuthScope(req *http.Request) *http.Request {
+	return withOrgScope(withAuth(req))
+}
+
+type noopJobDispatch struct{}
+
+func (noopJobDispatch) Enqueue(_ context.Context, _ ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
+	return []job.Job{{ID: "job-1"}}, nil
 }
 
 func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
@@ -69,11 +105,25 @@ func body(s string) *strings.Reader { return strings.NewReader(s) }
 
 // ---- tests ----
 
-func TestInitialize_NoAuth(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
+func TestInitialize_NoOrgScope(t *testing.T) {
+	h := repositories.NewHandler(nil, false)
 	req := httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":"my-repo"
 	}`))
+	rec := httptest.NewRecorder()
+
+	h.Initialize(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+func TestInitialize_NoAuth(t *testing.T) {
+	h := repositories.NewHandler(nil, false)
+	req := withOrgScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+		"installation_id":"inst-1","template_id":"tmpl-1","name":"my-repo"
+	}`)))
 	rec := httptest.NewRecorder()
 
 	h.Initialize(rec, req)
@@ -84,8 +134,8 @@ func TestInitialize_NoAuth(t *testing.T) {
 }
 
 func TestInitialize_MissingName(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -98,8 +148,8 @@ func TestInitialize_MissingName(t *testing.T) {
 }
 
 func TestInitialize_InvalidName(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":"my repo"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -112,8 +162,8 @@ func TestInitialize_InvalidName(t *testing.T) {
 }
 
 func TestInitialize_MissingTemplateID(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","name":"my-repo"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -126,8 +176,8 @@ func TestInitialize_MissingTemplateID(t *testing.T) {
 }
 
 func TestInitialize_ValidNameChars(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":"my.repo-v2_backend"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -140,8 +190,8 @@ func TestInitialize_ValidNameChars(t *testing.T) {
 }
 
 func TestInitialize_InvalidName_TrailingDot(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":"myrepo."
 	}`)))
 	rec := httptest.NewRecorder()
@@ -154,8 +204,8 @@ func TestInitialize_InvalidName_TrailingDot(t *testing.T) {
 }
 
 func TestInitialize_InvalidName_LeadingDot(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":".myrepo"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -168,10 +218,10 @@ func TestInitialize_InvalidName_LeadingDot(t *testing.T) {
 }
 
 func TestInitialize_HostedNameWithinEffectiveMax(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
+	h := repositories.NewHandler(nil, false)
 	// org-1 = 5 chars, effective max = 100 - 5 - 2 = 93
 	name := strings.Repeat("a", 93)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"template_id":"tmpl-1","name":"`+name+`"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -184,10 +234,10 @@ func TestInitialize_HostedNameWithinEffectiveMax(t *testing.T) {
 }
 
 func TestInitialize_HostedNameExceedsEffectiveMax(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
+	h := repositories.NewHandler(nil, false)
 	// org-1 = 5 chars, effective max = 93, so 94 chars should fail
 	name := strings.Repeat("a", 94)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"template_id":"tmpl-1","name":"`+name+`"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -200,10 +250,10 @@ func TestInitialize_HostedNameExceedsEffectiveMax(t *testing.T) {
 }
 
 func TestInitialize_UserHostedNameUpTo100(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
+	h := repositories.NewHandler(nil, false)
 	// With installation_id the max is 100 (no org prefix)
 	name := strings.Repeat("a", 100)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":"`+name+`"
 	}`)))
 	rec := httptest.NewRecorder()
@@ -216,8 +266,8 @@ func TestInitialize_UserHostedNameUpTo100(t *testing.T) {
 }
 
 func TestInitialize_InvalidName_ConsecutiveDots(t *testing.T) {
-	h := repositories.NewHandler(nil, nil)
-	req := withAuth(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
+	h := repositories.NewHandler(nil, false)
+	req := withAuthScope(httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", body(`{
 		"installation_id":"inst-1","template_id":"tmpl-1","name":"my..repo"
 	}`)))
 	rec := httptest.NewRecorder()

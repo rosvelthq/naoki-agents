@@ -12,7 +12,7 @@ import (
 // payload types would let a leaked install-state secret forge OAuth states.
 //
 // UserID is the Naoki account id that started the flow. OrganizationID is
-// the tenant from which the flow was initiated; unlike the install flow,
+// the organization from which the flow was initiated; unlike the install flow,
 // OAuth state carries this value because the repo-link action below requires
 // the same (account, organization) pair that started the flow.
 type OAuthStatePayload struct {

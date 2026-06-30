@@ -6,7 +6,7 @@ Lists GitHub App installations visible to the caller via their **user OAuth toke
 
 `Recovery` → `authMw` → `orgMw` → handler. No RBAC wrapper on this route.
 
-Requires `X-Organization-Id` (org membership) even though listing is keyed by user identity — keeps integration UI in tenant context.
+Requires `X-Organization-Id` (org membership) even though listing is keyed by user identity — keeps integration UI in organization context.
 
 ## Request
 

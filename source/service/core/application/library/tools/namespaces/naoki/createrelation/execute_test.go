@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/library/ticketcontext"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/createrelation"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
@@ -24,19 +24,19 @@ type stubAnalyzer struct {
 func (s *stubAnalyzer) AnalyzeDependencies(context.Context, string) (dependencyanalyzer.AnalyzeResult, error) {
 	return dependencyanalyzer.AnalyzeResult{}, nil
 }
-func (s *stubAnalyzer) ApplyBlocker(_ context.Context, _ string, _ string, b dependencyanalyzer.DetectedBlocker) error {
+func (s *stubAnalyzer) ApplyBlocker(_ context.Context, _ string, b dependencyanalyzer.DetectedBlocker) error {
 	s.applied = append(s.applied, b)
 	return nil
 }
-func (s *stubAnalyzer) ApplySuggestions(context.Context, string, string, string, []dependencyanalyzer.DetectedBlocker) error {
+func (s *stubAnalyzer) ApplySuggestions(context.Context, string, string, []dependencyanalyzer.DetectedBlocker) error {
 	return nil
 }
-func (s *stubAnalyzer) BeforeMoveToInProgress(context.Context, string, string) error { return nil }
-func (s *stubAnalyzer) WireOnStart(context.Context, string, string, string) error     { return nil }
-func (s *stubAnalyzer) PreflightCheck(context.Context, string, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (s *stubAnalyzer) BeforeMoveToInProgress(context.Context, string) error { return nil }
+func (s *stubAnalyzer) WireOnStart(context.Context, string, string) error    { return nil }
+func (s *stubAnalyzer) PreflightCheck(context.Context, string, string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }
-func (s *stubAnalyzer) PostPublishCheck(context.Context, string, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
+func (s *stubAnalyzer) PostPublishCheck(context.Context, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
 }
 
@@ -44,7 +44,7 @@ func seedHost(t *testing.T, analyzer dependencyanalyzer.Service) naokihost.EvalH
 	t.Helper()
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1", ProjectID: "proj-1"}, nil
+			return &tickettracker.TicketTracker{ID: id, ProjectID: "proj-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -66,7 +66,7 @@ func seedHost(t *testing.T, analyzer dependencyanalyzer.Service) naokihost.EvalH
 			return "rel-child", nil
 		},
 	}
-	scope := ticketcontext.JobScope{OrganizationID: "org-1", ProjectID: "proj-1", PrimaryTicketID: "primary"}
+	scope := ticketcontext.JobScope{ProjectID: "proj-1", PrimaryTicketID: "primary"}
 	return naoki.NewEvalHost(scope, ticketcontext.Repos{Tickets: tickets, Trackers: trackers, Log: output.Discard}, naoki.EvalDeps{
 		DependencyAnalyzer: analyzer,
 	})

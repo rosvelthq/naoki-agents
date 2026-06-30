@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/domain/projectenv"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
@@ -29,7 +30,8 @@ import (
 // key version; rotating to a new key creates a new Vault with a different
 // KeyID and re-encrypts rows lazily on next Put.
 type Vault struct {
-	pg *postgresql.Client
+	pg  *postgresql.Client
+	org input.CurrentOrganization
 
 	// Key is the pgp_sym_encrypt symmetric key fetched from Supabase
 	// Vault at startup. Treated as opaque bytes; never logged.
@@ -45,14 +47,14 @@ var _ output.ProjectSecretVault = (*Vault)(nil)
 
 // New constructs the vault. key and keyID are required; the adapter
 // will not encrypt with an empty key.
-func New(pg *postgresql.Client, key, keyID string) (*Vault, error) {
+func New(pg *postgresql.Client, org input.CurrentOrganization, key, keyID string) (*Vault, error) {
 	if key == "" {
 		return nil, errors.New("encryption key is required")
 	}
 	if keyID == "" {
 		return nil, errors.New("key id is required")
 	}
-	return &Vault{pg: pg, Key: key, KeyID: keyID}, nil
+	return &Vault{pg: pg, org: org, Key: key, KeyID: keyID}, nil
 }
 
 func (v *Vault) ListMetadata(ctx context.Context, projectID string) ([]projectenv.SecretMetadata, error) {
@@ -60,11 +62,11 @@ func (v *Vault) ListMetadata(ctx context.Context, projectID string) ([]projecten
 		return nil, errors.New("project_id is required")
 	}
 	rows, err := v.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, project_id, name, reference, key_id, created_at, rotated_at
+		`SELECT id, organization_id, project_id, name, reference, key_id, created_at, rotated_at
 		 FROM wsp_secrets
-		 WHERE project_id = $1
+		 WHERE organization_id = $1 AND project_id = $2
 		 ORDER BY name`,
-		projectID,
+		v.org.ID(), projectID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query project_secrets metadata: %w", err)
@@ -77,7 +79,7 @@ func (v *Vault) ListMetadata(ctx context.Context, projectID string) ([]projecten
 			m         projectenv.SecretMetadata
 			rotatedAt sql.NullTime
 		)
-		if err := rows.Scan(&m.ID, &m.ProjectID, &m.Name, &m.Reference, &m.KeyID, &m.CreatedAt, &rotatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.OrganizationID, &m.ProjectID, &m.Name, &m.Reference, &m.KeyID, &m.CreatedAt, &rotatedAt); err != nil {
 			return nil, fmt.Errorf("scan project_secrets metadata: %w", err)
 		}
 		if rotatedAt.Valid {
@@ -97,20 +99,20 @@ func (v *Vault) Resolve(ctx context.Context, projectID string, refs []string) (o
 		return output.ResolveResult{Values: map[string]string{}}, nil
 	}
 
-	// Build `reference IN ($3, $4, ...)` with one placeholder per
+	// Build `reference IN ($4, $5, ...)` with one placeholder per
 	// reference. Keeps the adapter portable across pgx / pq without
 	// depending on a driver-specific array marshaller.
-	args := make([]any, 0, 2+len(refs))
-	args = append(args, projectID, v.Key)
+	args := make([]any, 0, 3+len(refs))
+	args = append(args, v.org.ID(), projectID, v.Key)
 	placeholders := make([]string, len(refs))
 	for i, ref := range refs {
-		placeholders[i] = fmt.Sprintf("$%d", i+3)
+		placeholders[i] = fmt.Sprintf("$%d", i+4)
 		args = append(args, ref)
 	}
 	query := fmt.Sprintf(
-		`SELECT reference, pgp_sym_decrypt(ciphertext, $2)
+		`SELECT reference, pgp_sym_decrypt(ciphertext, $3)
 		 FROM wsp_secrets
-		 WHERE project_id = $1 AND reference IN (%s)`,
+		 WHERE organization_id = $1 AND project_id = $2 AND reference IN (%s)`,
 		strings.Join(placeholders, ", "),
 	)
 
@@ -152,14 +154,14 @@ func (v *Vault) Put(ctx context.Context, projectID, name, reference, value strin
 	}
 	_, err := v.pg.Conn(ctx).ExecContext(ctx,
 		`INSERT INTO wsp_secrets
-		    (project_id, name, reference, ciphertext, key_id, created_at)
-		 VALUES ($1, $2, $3, pgp_sym_encrypt($4, $5), $6, now())
-		 ON CONFLICT (project_id, name) DO UPDATE SET
+		    (organization_id, project_id, name, reference, ciphertext, key_id, created_at)
+		 VALUES ($1, $2, $3, $4, pgp_sym_encrypt($5, $6), $7, now())
+		 ON CONFLICT (organization_id, project_id, name) DO UPDATE SET
 		    reference  = EXCLUDED.reference,
 		    ciphertext = EXCLUDED.ciphertext,
 		    key_id     = EXCLUDED.key_id,
 		    rotated_at = now()`,
-		projectID, name, reference, value, v.Key, v.KeyID,
+		v.org.ID(), projectID, name, reference, value, v.Key, v.KeyID,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert project_secrets: %w", err)
@@ -172,8 +174,9 @@ func (v *Vault) Delete(ctx context.Context, projectID, name string) error {
 		return errors.New("project_id and name are required")
 	}
 	_, err := v.pg.Conn(ctx).ExecContext(ctx,
-		`DELETE FROM wsp_secrets WHERE project_id = $1 AND name = $2`,
-		projectID, name,
+		`DELETE FROM wsp_secrets
+		 WHERE organization_id = $1 AND project_id = $2 AND name = $3`,
+		v.org.ID(), projectID, name,
 	)
 	if err != nil {
 		return fmt.Errorf("delete project_secrets: %w", err)

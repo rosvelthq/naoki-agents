@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
+	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
 	"naokiagents/service/core/application/usecases/testutil"
-	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 )
@@ -21,15 +21,13 @@ func setupMocks() (*testutil.MockOrganizationRepository, *testutil.MockInviteTok
 	}
 	tokens := &testutil.MockInviteTokenRepository{
 		GetByTokenFn: func(_ context.Context, _ string) (*invite.InviteToken, error) {
-			return &invite.InviteToken{
-				OrganizationID: "org-1",
-				Email:          "a@b.com",
-				RoleID:         "role-1",
-				ExpiresAt:      time.Now().Add(24 * time.Hour),
-				Used:           false,
+			return &invite.InviteToken{OrganizationID: "org-1", Email: "a@b.com",
+				RoleID:    "role-1",
+				ExpiresAt: time.Now().Add(24 * time.Hour),
+				Used:      false,
 			}, nil
 		},
-		MarkUsedFn: func(_ context.Context, _, _ string) (bool, error) { return true, nil },
+		MarkUsedFn: func(_ context.Context, _ string, _ string) (bool, error) { return true, nil },
 	}
 	tx := &testutil.MockTx{
 		CommitFn:   func() error { return nil },
@@ -62,12 +60,10 @@ func TestExecute_Success(t *testing.T) {
 func TestExecute_ExpiredToken(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
 	tokens.GetByTokenFn = func(_ context.Context, _ string) (*invite.InviteToken, error) {
-		return &invite.InviteToken{
-			OrganizationID: "org-1",
-			Email:          "a@b.com",
-			RoleID:         "role-1",
-			ExpiresAt:      time.Now().Add(-1 * time.Hour),
-			Used:           false,
+		return &invite.InviteToken{OrganizationID: "org-1", Email: "a@b.com",
+			RoleID:    "role-1",
+			ExpiresAt: time.Now().Add(-1 * time.Hour),
+			Used:      false,
 		}, nil
 	}
 	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
@@ -177,12 +173,10 @@ func TestExecute_DisabledAccount(t *testing.T) {
 func TestExecute_TokenAlreadyUsed(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
 	tokens.GetByTokenFn = func(_ context.Context, _ string) (*invite.InviteToken, error) {
-		return &invite.InviteToken{
-			OrganizationID: "org-1",
-			Email:          "a@b.com",
-			RoleID:         "role-1",
-			ExpiresAt:      time.Now().Add(24 * time.Hour),
-			Used:           true,
+		return &invite.InviteToken{OrganizationID: "org-1", Email: "a@b.com",
+			RoleID:    "role-1",
+			ExpiresAt: time.Now().Add(24 * time.Hour),
+			Used:      true,
 		}, nil
 	}
 	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)

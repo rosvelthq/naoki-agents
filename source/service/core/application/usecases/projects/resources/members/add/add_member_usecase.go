@@ -4,11 +4,12 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/ports/output"
 )
 
 type projectOrgLookup interface {
-	GetOrgIDByProjectID(ctx context.Context, projectID string) (string, error)
+	GetByID(ctx context.Context, projectID string) (*project.Project, error)
 }
 
 type UseCase struct {

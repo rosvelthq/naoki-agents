@@ -8,6 +8,7 @@ import (
 	"naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/ports/output"
 )
 
 func TestOnOrganizationCreated_RunsRBACAndDefaultCatalog(t *testing.T) {
@@ -42,7 +43,7 @@ func TestOnOrganizationCreated_RunsRBACAndDefaultCatalog(t *testing.T) {
 
 	svc := organizationprovision.NewService(
 		organizationmembership.NewService(orgs),
-		agents,
+		func(string) output.OrgAgentRepository { return agents },
 	)
 
 	if err := svc.OnOrganizationCreated(context.Background(), "org-1", "acct-1"); err != nil {

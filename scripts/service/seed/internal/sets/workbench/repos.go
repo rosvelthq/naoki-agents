@@ -7,14 +7,14 @@ package workbench
 // so the seeder can populate vcs_repository_links rows without round-tripping
 // to the GitHub API.
 //
-// Tenants get a *disjoint* slice of this inventory so two organizations are
+// Org fixtures get a *disjoint* slice of this inventory so two organizations are
 // never linked to the same physical repo. In production the lock_key on an
 // EVALUATION job is `project:<id>` — it serializes per project, not per repo
-// — so two tenants sharing a repo would race on the same workspace dir and
+// — so two org fixtures sharing a repo would race on the same workspace dir and
 // branch namespace. Each fixture project pulls a coherent bundle (a
 // frontend+backend pair, the mcrs microservice cluster, or a single
 // standalone app); not every repo is consumed — the unused ones are spare
-// inventory available for future tenants without renumbering.
+// inventory available for future org fixtures without renumbering.
 var (
 	repoTodolist       = Repo{RepositoryRID: 1221101781, FullName: "rosvelthq/nsb-todolist-app"}
 	repoNotes          = Repo{RepositoryRID: 1221103856, FullName: "rosvelthq/nsb-notes-app"}

@@ -8,13 +8,10 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.OrganizationID == "" {
-		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
-	}
 	if cmd.SkillID == "" {
 		return Response{}, fmt.Errorf("%w", orgcommand.ErrSkillIDRequired)
 	}
-	sk, err := u.skills.GetByID(ctx, cmd.OrganizationID, cmd.SkillID)
+	sk, err := u.skills.GetByID(ctx, cmd.SkillID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get skill: %w", err)
 	}

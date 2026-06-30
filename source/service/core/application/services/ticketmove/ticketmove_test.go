@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	"naokiagents/service/core/application/services/jobdispatch"
-	"naokiagents/service/core/application/usecases/testutil"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/services/jobdispatch"
+	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -48,7 +48,7 @@ func (stubJobQueue) Snooze(context.Context, string, string, time.Time) error {
 func (stubJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }
 
 func moveStatus(sm ticketmove.TicketMoveService, orgID, ticketID string, next ticket.Status) (*ticketmove.MoveResult, error) {
-	return sm.Move(context.Background(), orgID, ticketID, ticket.MoveCommand{
+	return sm.Move(context.Background(), ticketID, ticket.MoveCommand{
 		Status:    next,
 		Substatus: string(next),
 		Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
@@ -65,7 +65,7 @@ func TestMove_HappyPath(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -96,7 +96,7 @@ func TestMove_ToBlocked(t *testing.T) {
 	listBlockersCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -141,7 +141,7 @@ func TestMove_FromBlocked(t *testing.T) {
 	listBlockersCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -183,7 +183,7 @@ func TestMove_FromBlocked(t *testing.T) {
 func TestMove_NoBlockingEvents(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -213,7 +213,7 @@ func TestMove_NoBlockingEvents(t *testing.T) {
 func TestMove_Invalid(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -236,7 +236,7 @@ func TestMove_Invalid(t *testing.T) {
 func TestMove_TicketNotFound(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -263,7 +263,7 @@ func TestMove_ToDoWithNaokiAgent_SetsQueued(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -278,7 +278,7 @@ func TestMove_ToDoWithNaokiAgent_SetsQueued(t *testing.T) {
 	}
 
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
-	if _, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+	if _, err := sm.Move(context.Background(), "t-1", ticket.MoveCommand{
 		Status: ticket.StatusToDo, Substatus: string(ticket.StatusToDo),
 		Actor: ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
 	}); err != nil {
@@ -303,7 +303,7 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1", ProjectID: "proj-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1", ProjectID: "proj-1", OrganizationID: "org-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -329,7 +329,7 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 	enqueueUC := ticketmove.NewEvalEnqueuer(tickets, ticketAgents, trackers, links, dispatch)
 
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, enqueueUC, nil, dispatch, broadcastutil.NoopBroadcast)
-	if _, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+	if _, err := sm.Move(context.Background(), "t-1", ticket.MoveCommand{
 		Status: ticket.StatusToDo, Substatus: string(ticket.StatusToDo),
 		Actor: ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
 	}); err != nil {
@@ -344,7 +344,7 @@ type stubInProgressGuard struct {
 	err error
 }
 
-func (g stubInProgressGuard) BeforeMoveToInProgress(context.Context, string, string) error {
+func (g stubInProgressGuard) BeforeMoveToInProgress(context.Context, string) error {
 	return g.err
 }
 
@@ -356,7 +356,7 @@ func TestMove_InProgressBlockedByDependencyGuard(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -372,7 +372,7 @@ func TestMove_InProgressBlockedByDependencyGuard(t *testing.T) {
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	sm = ticketmove.WithInProgressGuard(sm, stubInProgressGuard{err: ticketmove.ErrInvalidMove})
 
-	_, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+	_, err := sm.Move(context.Background(), "t-1", ticket.MoveCommand{
 		Status:    ticket.StatusInProgress,
 		Substatus: string(ticket.StatusInProgress),
 		Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "transition"},
@@ -394,7 +394,7 @@ func TestMove_InProgressBotSkipsDependencyGuard(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
@@ -410,7 +410,7 @@ func TestMove_InProgressBotSkipsDependencyGuard(t *testing.T) {
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
 	sm = ticketmove.WithInProgressGuard(sm, stubInProgressGuard{err: errors.New("guard should not run for bot")})
 
-	_, err := sm.Move(context.Background(), "org-1", "t-1", ticket.MoveCommand{
+	_, err := sm.Move(context.Background(), "t-1", ticket.MoveCommand{
 		Status:    ticket.StatusInProgress,
 		Substatus: string(ticket.StatusInProgress),
 		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: "TICKETS_EXECUTION"},

@@ -41,7 +41,7 @@ Short guide to what each folder covers. Tables below link every route and job to
 |--------|------|
 | **runtime** | Liveness probe for orchestrators. |
 | **auth** | Signup, login, refresh, OTP, logout; list orgs for the signed-in user. |
-| **organizations** | Tenant CRUD, members, invites, org roles. |
+| **organizations** | Organization CRUD, members, invites, org roles. |
 | **roles** | Project role definitions (read-only catalog). |
 | **projects** | Project lifecycle, members, directives, env vars and secrets, declared runtime requirements. |
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
@@ -75,7 +75,7 @@ Sign up, sign in (password or OTP), refresh tokens, logout, and list organizatio
 | 7 | POST | `/v1/auth/logout` | [logout-session](auth/logout-session.md) |
 | 8 | GET | `/v1/me/organizations` | [list-my-organizations](auth/list-my-organizations.md) |
 
-### organizations — tenant and membership (10)
+### organizations — Organization and membership (10)
 
 Create and manage the organization, members, invites, and org-level role names.
 

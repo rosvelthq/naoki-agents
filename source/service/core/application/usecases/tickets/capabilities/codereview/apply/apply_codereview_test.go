@@ -42,7 +42,7 @@ type fakeTicketMove struct {
 	ft *fakeTickets
 }
 
-func (m fakeTicketMove) Move(_ context.Context, _, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (m fakeTicketMove) Move(_ context.Context, ticketID string, move ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	t, err := m.ft.GetByID(context.Background(), ticketID)
 	if err != nil {
 		return nil, err
@@ -130,7 +130,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvents, *UseCase) {
 	fe := &fakeEvents{}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
 	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})

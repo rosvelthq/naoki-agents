@@ -10,9 +10,9 @@ import (
 )
 
 func (r *Repository) GetByID(ctx context.Context, id string) (*ticketevent.Event, error) {
-	q := `SELECT ` + eventColumns + ` FROM tkt_events WHERE id = $1`
+	q := `SELECT ` + eventColumns + ` FROM tkt_events WHERE organization_id = $1 AND id = $2`
 
-	e, err := scanEvent(r.pg.Conn(ctx).QueryRowContext(ctx, q, id))
+	e, err := scanEvent(r.pg.Conn(ctx).QueryRowContext(ctx, q, r.org.ID(), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

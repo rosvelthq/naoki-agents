@@ -1,9 +1,9 @@
 package workbench
 
-// extraMembers returns collaborator accounts added to the five city orgs
-// after the owner tenants are seeded. Names follow municipalities in each
+// extraMembers returns collaborator accounts added to the six city orgs
+// after the owner org fixtures are seeded. Names follow municipalities in each
 // region (e.g. Osaka prefecture cities for Osaka). Some users belong to
-// multiple orgs to exercise cross-tenant membership in the workbench.
+// multiple orgs to exercise cross-organization membership in the workbench.
 func extraMembers() []ExtraMember {
 	return []ExtraMember{
 		{

@@ -22,7 +22,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("get tracker: %w", err)
 	}
-	if tracker == nil || tracker.OrganizationID != cmd.OrganizationID {
+	if tracker == nil {
 		return Response{}, fmt.Errorf("%w: %s", ticket.ErrNotFound, cmd.TicketID)
 	}
 
@@ -50,7 +50,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			changed = true
 			agentAssignChanged = true
 		case next != "" && (t.AssignedAgentID == nil || *t.AssignedAgentID != next):
-			ag, err := h.orgAgents.GetByID(ctx, cmd.OrganizationID, next)
+			ag, err := h.orgAgents.GetByID(ctx, next)
 			if err != nil {
 				return Response{}, fmt.Errorf("get agent: %w", err)
 			}
@@ -84,7 +84,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			}
 		}
 		if agentAssignChanged {
-			if err := h.ticketAgents.SetAssignment(writeCtx, cmd.OrganizationID, t.ID, nextAgentID); err != nil {
+			if err := h.ticketAgents.SetAssignment(writeCtx, t.ID, nextAgentID); err != nil {
 				return Response{}, fmt.Errorf("set ticket agent: %w", err)
 			}
 		}
@@ -104,7 +104,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			queued := ticket.AgenticQueued
 			move.Agentic = &queued
 		}
-		if _, err := h.ticketMove.Move(ctx, cmd.OrganizationID, t.ID, move); err != nil {
+		if _, err := h.ticketMove.Move(ctx, t.ID, move); err != nil {
 			return Response{}, fmt.Errorf("agentic move: %w", err)
 		}
 		t, err = h.tickets.GetByID(ctx, cmd.TicketID)

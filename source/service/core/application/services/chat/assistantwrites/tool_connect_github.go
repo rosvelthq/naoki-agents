@@ -6,6 +6,7 @@ import (
 
 	"naokiagents/service/core/application/library/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/currentorganization"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	"naokiagents/service/core/ports/output"
 )
@@ -39,7 +40,7 @@ func (t *connectGitHubTool) Execute(ctx context.Context, _ output.LLMToolCall) (
 	}
 	resp, err := t.svc.deps.StartGitHubOAuth.Execute(ctx, startoauth.Command{
 		UserID:         t.accountID,
-		OrganizationID: t.orgID,
+		OrganizationID: currentorganization.IDFromContext(ctx),
 	})
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err

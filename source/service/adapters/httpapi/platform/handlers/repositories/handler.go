@@ -10,33 +10,30 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	"naokiagents/service/core/domain/template"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 // Handler hosts the repository initialization and template marketplace endpoints.
 type Handler struct {
-	initializeRepository *initializerepo.UseCase
-	templates            output.TemplateRepository
+	templates output.TemplateRepository
+	vcsReady  bool
 }
 
-// NewHandler wires the repositories handler. initializeRepository may be nil
-// when the VCS registry is not configured — the endpoint is simply skipped.
-func NewHandler(
-	initializeRepository *initializerepo.UseCase,
-	templates output.TemplateRepository,
-) *Handler {
-	return &Handler{
-		initializeRepository: initializeRepository,
-		templates:            templates,
-	}
+// NewHandler wires the repositories handler. vcsReady indicates hosted/async
+// repository initialization is configured.
+func NewHandler(templates output.TemplateRepository, vcsReady bool) *Handler {
+	return &Handler{templates: templates, vcsReady: vcsReady}
 }
 
 // InitializeRepositoryEnabled reports whether the async repository
 // initialization endpoint is wired.
 func (h *Handler) InitializeRepositoryEnabled() bool {
-	return h.initializeRepository != nil
+	return h.vcsReady
 }
 
 // ---- Repository initialization ----
@@ -57,6 +54,14 @@ type InitializeResponse struct {
 
 // Initialize handles POST /v1/projects/{projectId}/repositories/initialize.
 func (h *Handler) Initialize(w http.ResponseWriter, r *http.Request) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	initializeUC := di.Resolve[*initializerepo.UseCase](scope)
+
 	var req InitializeRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -81,18 +86,17 @@ func (h *Handler) Initialize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := acct.ID
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	org := di.Resolve[input.CurrentOrganization](scope)
 	projectID := r.PathValue("projectId")
 
-	if maxLen := maxRepoNameLength(req.InstallationID, orgID); len(req.Name) > maxLen {
+	if maxLen := maxRepoNameLength(req.InstallationID, org.ID()); len(req.Name) > maxLen {
 		httputil.WriteError(w, http.StatusBadRequest,
 			fmt.Sprintf("name exceeds maximum length of %d characters", maxLen))
 		return
 	}
 
-	resp, err := h.initializeRepository.Execute(r.Context(), initializerepo.Command{
+	resp, err := initializeUC.Execute(r.Context(), initializerepo.Command{
 		UserID:         userID,
-		OrganizationID: orgID,
 		ProjectID:      projectID,
 		InstallationID: req.InstallationID,
 		TemplateID:     req.TemplateID,
@@ -146,6 +150,7 @@ func (h *Handler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 	for _, t := range templates {
 		items = append(items, mapTemplateToResponse(t))
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"templates": items,
 		"total":     total,
@@ -164,6 +169,7 @@ func (h *Handler) GetTemplate(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusNotFound, "template not found")
 		return
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, mapTemplateToResponse(*t))
 }
 
@@ -175,10 +181,12 @@ func (h *Handler) ListTemplateVersions(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
 	items := make([]TemplateResponse, 0, len(versions))
 	for _, t := range versions {
 		items = append(items, mapTemplateToResponse(t))
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"versions": items})
 }
 

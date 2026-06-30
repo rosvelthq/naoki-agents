@@ -21,7 +21,7 @@ type recordingMove struct {
 	moves []ticket.MoveCommand
 }
 
-func (m *recordingMove) Move(_ context.Context, _ string, _ string, cmd ticket.MoveCommand) (*ticketmove.MoveResult, error) {
+func (m *recordingMove) Move(_ context.Context, _ string, cmd ticket.MoveCommand) (*ticketmove.MoveResult, error) {
 	m.moves = append(m.moves, cmd)
 	return &ticketmove.MoveResult{Status: string(cmd.Status)}, nil
 }
@@ -54,7 +54,7 @@ func TestApplyBlocker_NewBlockedWithDependency(t *testing.T) {
 	}
 	move := &recordingMove{}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
-	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+	if err := svc.ApplyBlocker(context.Background(), "dep", dependencyanalyzer.DetectedBlocker{
 		BlockerTicketID: "blk", Reason: "overlap",
 	}); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestApplyBlocker_InProgressMovesToBlocked(t *testing.T) {
 	}
 	move := &recordingMove{}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
-	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+	if err := svc.ApplyBlocker(context.Background(), "dep", dependencyanalyzer.DetectedBlocker{
 		BlockerTicketID: "blk", Reason: "overlap",
 	}); err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestApplyBlocker_RejectsCycleAB(t *testing.T) {
 		},
 	}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: &recordingMove{}})
-	err := svc.ApplyBlocker(context.Background(), "org", "A", dependencyanalyzer.DetectedBlocker{
+	err := svc.ApplyBlocker(context.Background(), "A", dependencyanalyzer.DetectedBlocker{
 		BlockerTicketID: "B", Reason: "would close cycle",
 	})
 	if !errors.Is(err, dependencyanalyzer.ErrCycleDetected) {
@@ -163,7 +163,7 @@ func TestApplyBlocker_AlreadyBlockedHuman_NoMove(t *testing.T) {
 	}
 	move := &recordingMove{}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
-	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{BlockerTicketID: "blk"}); err != nil {
+	if err := svc.ApplyBlocker(context.Background(), "dep", dependencyanalyzer.DetectedBlocker{BlockerTicketID: "blk"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(relations) != 1 {
@@ -192,7 +192,7 @@ func TestAnalyzeDependencies_TextualPeer(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
 			if id == "trk" {
-				return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+				return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 			}
 			return nil, nil
 		},
@@ -212,7 +212,7 @@ func TestAnalyzeDependencies_FileOverlapFromOpenPR(t *testing.T) {
 	self := &ticket.Ticket{
 		ID:              "self",
 		TicketTrackerID: "trk",
-		Description:       "touch aa.go bb.go cc.go dd.go ee.go ff.go gg.go hh.go ii.go jj.go",
+		Description:     "touch aa.go bb.go cc.go dd.go ee.go ff.go gg.go hh.go ii.go jj.go",
 	}
 	peer := ticket.Ticket{ID: peerID, Status: ticket.StatusInProgress}
 
@@ -230,7 +230,7 @@ func TestAnalyzeDependencies_FileOverlapFromOpenPR(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	links := &testutil.MockVCSRepositoryLinkRepository{
@@ -305,7 +305,7 @@ func TestAnalyzeDependencies_VCSErrorStillFindsTextualPeer(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	links := &testutil.MockVCSRepositoryLinkRepository{
@@ -363,7 +363,7 @@ func TestApplySuggestions_AppendsDependencyHint(t *testing.T) {
 		Kind:            dependencyanalyzer.BlockerKindFileOverlap,
 		Reason:          "file overlap 35%",
 	}}
-	if err := svc.ApplySuggestions(context.Background(), "org", "t-1", "job-1", blockers); err != nil {
+	if err := svc.ApplySuggestions(context.Background(), "t-1", "job-1", blockers); err != nil {
 		t.Fatal(err)
 	}
 	if len(appendSvc.reqs) != 1 {
@@ -399,7 +399,7 @@ func TestApplySuggestions_SkipsAutoBlockBand(t *testing.T) {
 		BlockerTicketID: "peer-1",
 		Confidence:      0.8,
 	}}
-	if err := svc.ApplySuggestions(context.Background(), "org", "t-1", "", blockers); err != nil {
+	if err := svc.ApplySuggestions(context.Background(), "t-1", "", blockers); err != nil {
 		t.Fatal(err)
 	}
 	if len(appendSvc.reqs) != 0 {
@@ -431,7 +431,7 @@ func TestPreflightCheck_PassesJobIDToSuggestions(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	links := &testutil.MockVCSRepositoryLinkRepository{
@@ -464,7 +464,7 @@ func TestPreflightCheck_PassesJobIDToSuggestions(t *testing.T) {
 		Tickets: tickets, Trackers: trackers, Links: links,
 		Installations: installations, VCS: vcsReg, EventAppend: appendSvc,
 	})
-	if _, err := svc.PreflightCheck(context.Background(), "org", self.ID, "job-42"); err != nil {
+	if _, err := svc.PreflightCheck(context.Background(), self.ID, "job-42"); err != nil {
 		t.Fatal(err)
 	}
 	if len(appendSvc.reqs) == 0 {
@@ -502,11 +502,11 @@ func TestPreflightCheck_AutoBlocksAboveThreshold(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, Trackers: trackers, TicketMove: move})
-	blocker, err := svc.PreflightCheck(context.Background(), "org", dep.ID, "job-1")
+	blocker, err := svc.PreflightCheck(context.Background(), dep.ID, "job-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,11 +528,11 @@ func TestWireOnStart_BlocksTodoPeerWithDependency(t *testing.T) {
 	dep := &ticket.Ticket{
 		ID: "dep", TicketTrackerID: "trk",
 		Description: "Must follow the design in: Design the auth module for nsb-kanban-backend (token issuance + middleware).",
-		Status: ticket.StatusToDo,
+		Status:      ticket.StatusToDo,
 	}
 	peer := ticket.Ticket{
 		ID: "peer-design", TicketTrackerID: "trk",
-		Name: "Design the auth module for nsb-kanban-backend (token issuance + middleware)",
+		Name:   "Design the auth module for nsb-kanban-backend (token issuance + middleware)",
 		Status: ticket.StatusToDo,
 	}
 	move := &recordingMove{}
@@ -562,11 +562,11 @@ func TestWireOnStart_BlocksTodoPeerWithDependency(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, Trackers: trackers, TicketMove: move})
-	if err := svc.WireOnStart(context.Background(), "org", dep.ID, "job-1"); err != nil {
+	if err := svc.WireOnStart(context.Background(), dep.ID, "job-1"); err != nil {
 		t.Fatal(err)
 	}
 	if len(relations) != 1 || relations[0].Type != ticket.RelationBlockedBy {
@@ -609,7 +609,7 @@ func TestApplyBlocker_IdempotentWhenEdgeExists(t *testing.T) {
 		},
 	}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
-	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+	if err := svc.ApplyBlocker(context.Background(), "dep", dependencyanalyzer.DetectedBlocker{
 		BlockerTicketID: "blk", Reason: "name reference",
 	}); err != nil {
 		t.Fatal(err)
@@ -641,7 +641,7 @@ func TestApplyBlocker_SkipsWhenBlockerDone(t *testing.T) {
 		},
 	}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, TicketMove: move})
-	if err := svc.ApplyBlocker(context.Background(), "org", "dep", dependencyanalyzer.DetectedBlocker{
+	if err := svc.ApplyBlocker(context.Background(), "dep", dependencyanalyzer.DetectedBlocker{
 		BlockerTicketID: "blk", Reason: "name reference",
 	}); err != nil {
 		t.Fatal(err)
@@ -678,7 +678,7 @@ func TestPostPublishCheck_BlocksOnHighOverlap(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	links := &testutil.MockVCSRepositoryLinkRepository{
@@ -708,7 +708,7 @@ func TestPostPublishCheck_BlocksOnHighOverlap(t *testing.T) {
 		Tickets: tickets, Trackers: trackers, Links: links,
 		Installations: installations, VCS: vcsReg, TicketMove: move,
 	})
-	blocker, err := svc.PostPublishCheck(context.Background(), "org", self.ID, "job-1", []string{"aa.go", "bb.go", "cc.go", "dd.go"})
+	blocker, err := svc.PostPublishCheck(context.Background(), self.ID, "job-1", []string{"aa.go", "bb.go", "cc.go", "dd.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,11 +745,11 @@ func TestBeforeMoveToInProgress_BlocksOnConflict(t *testing.T) {
 	}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj", OrganizationID: "org"}, nil
+			return &tickettracker.TicketTracker{ID: "trk", ProjectID: "proj"}, nil
 		},
 	}
 	svc := dependencyanalyzer.New(dependencyanalyzer.Deps{Tickets: tickets, Trackers: trackers, TicketMove: move})
-	err := svc.BeforeMoveToInProgress(context.Background(), "org", "dep")
+	err := svc.BeforeMoveToInProgress(context.Background(), "dep")
 	if err == nil {
 		t.Fatal("expected error")
 	}

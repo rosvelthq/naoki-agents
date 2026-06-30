@@ -1570,17 +1570,10 @@ paths:
         Generates a signed `state` token and returns the URL the browser must
         follow to install the Naoki GitHub App. The caller must be authenticated;
         no organization membership is required because installations are global
-        and not scoped to a tenant. The optional `initiating_organization_id`
-        is captured for telemetry only.
+        and not scoped to an organization.
       tags: [Integrations]
       security:
         - bearerAuth: []
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/StartGitHubInstallRequest"
       responses:
         "200":
           description: Redirect URL to send the browser to.
@@ -1645,9 +1638,9 @@ paths:
       summary: Start the GitHub OAuth (user) flow
       description: |
         Returns the GitHub OAuth authorize URL the browser must follow. Unlike
-        the install flow above, this one is **tenant-scoped** — the signed
+        the install flow above, this one is **organization-scoped** — the signed
         `state` carries the `X-Organization-Id` so the subsequent repo→project
-        link action is bound to a specific tenant (plan 07).
+        link action is bound to a specific organization (plan 07).
       tags: [Integrations]
       security:
         - bearerAuth: []
@@ -1831,7 +1824,7 @@ paths:
       operationId: createRepositoryLink
       summary: Link a GitHub repository to a project
       description: |
-        Creates a tenant-scoped repo→project link after **live** re-validation
+        Creates an organization-scoped repo→project link after **live** re-validation
         with GitHub using the caller's OAuth token. The server looks up the
         installation row id from the provided external id; clients cannot
         reference Naoki's row id directly.
@@ -3789,16 +3782,6 @@ components:
           $ref: "#/components/schemas/DirectiveRel"
 
     # ── Integrations ────────────────────────────────────────────────
-    StartGitHubInstallRequest:
-      type: object
-      properties:
-        initiating_organization_id:
-          type: string
-          description: |
-            Optional Naoki organization id from which the user clicked "install".
-            Captured for telemetry only — installations are global and never
-            scoped to a tenant.
-
     StartGitHubInstallResponse:
       type: object
       required: [redirect_url]
@@ -3812,7 +3795,7 @@ components:
       type: object
       required: [id, project_id, installation_id, provider, repo_id, repo_full_name, created_by_user_id, created_at]
       description: |
-        A tenant-scoped binding between a VCS repository (under a global
+        An organization-scoped binding between a VCS repository (under a global
         installation) and a Naoki project. See plan-07 for the authorisation
         model — the server re-validates every create against GitHub using the
         caller's OAuth token.

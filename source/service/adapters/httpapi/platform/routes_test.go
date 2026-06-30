@@ -15,6 +15,7 @@ import (
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -33,6 +34,7 @@ import (
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 const testOrgID = "550e8400-e29b-41d4-a716-446655440000"
@@ -69,9 +71,9 @@ func TestRegisterRoutes_noInstallationListRoutes(t *testing.T) {
 }
 
 // TestRegisterRoutes_oauthRouting covers the plan-07 endpoints. The start
-// endpoint is tenant-scoped so it 400s without X-Organization-Id; the
+// endpoint is organization-scoped so it 400s without X-Organization-Id; the
 // complete endpoint is auth-only because the workbench POSTs to it
-// without a tenant header (org is recovered from the signed state). The
+// without an organization header (org is recovered from the signed state). The
 // list endpoints live behind orgMw.
 func TestRegisterRoutes_oauthRouting(t *testing.T) {
 	t.Parallel()
@@ -242,18 +244,16 @@ func TestRegisterRoutes_installRoutesRequireAuthNotOrg(t *testing.T) {
 
 func newTestMux(t *testing.T) http.Handler {
 	t.Helper()
+	app := newTestApp(t)
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
-	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler()
+	ticketsH := ticketspkg.NewHandler()
 
-	// Stub RBAC handlers — their routes are registered but not exercised by
-	// these routing tests. Nil use cases are fine because the handler methods
-	// are never called in this file.
-	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
+	orgsH := platform.NewOrganizationsHandler(nil, fakeOrgRepo{})
+	prjMembersH := platform.NewProjectMembersHandler()
 	rolesH := platform.NewRolesHandler(nil, nil)
 	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
 		return func(next http.HandlerFunc) http.HandlerFunc { return next }
@@ -266,30 +266,49 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, projectsH, nil, ticketsH, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil,
 		middleware.Auth(authProvider),
-		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
 	)
 	return mux
 }
 
-// newTestUserOAuthDeps wires plan-07 use cases with in-memory mocks so the
-// route matrix covers start/callback/list/link without spinning up real
-// adapters. Each component returns deterministic values — this file's tests
-// only assert routing (200 vs 401/404), not business logic.
-func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
-	oauthSigner := &testutil.MockOAuthStateSigner{
-		SignFn: func(_ context.Context, p output.OAuthStatePayload) (string, error) {
-			return "oauth-token:" + p.UserID, nil
-		},
-		VerifyFn: func(_ context.Context, tok string) (*output.OAuthStatePayload, error) {
-			if tok == "" {
-				return nil, errors.New("empty")
-			}
-			return &output.OAuthStatePayload{UserID: "acc-1", OrganizationID: testOrgID, Nonce: "n", ExpiresAt: time.Now().Add(time.Minute)}, nil
-		},
-	}
+func newTestApp(t *testing.T) *testorgscope.Factory {
+	t.Helper()
+	app := testorgscope.New()
+	oauth := newTestOAuthMocks()
+	c := app.Container()
+	di.Register(c, di.Scoped, func(_ *di.Scope) *listinstallations.UseCase {
+		return listinstallations.NewUseCase(oauth.idents, oauth.userClient)
+	})
+	di.Register(c, di.Scoped, func(_ *di.Scope) *listforinstallation.UseCase {
+		return listforinstallation.NewUseCase(oauth.idents, oauth.userClient)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *createlink.UseCase {
+		return createlink.NewUseCase(
+			oauth.idents, oauth.userClient, oauth.insts, oauth.projs, oauth.repos, oauth.links,
+			newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deletelink.UseCase {
+		return deletelink.NewUseCase(oauth.projs, oauth.links, broadcastutil.NoopBroadcast)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listrepolinks.UseCase {
+		return listrepolinks.NewUseCase(oauth.projs, oauth.links, oauth.insts)
+	})
+	return app
+}
+
+type testOAuthMocks struct {
+	userClient *testutil.MockVCSUserOAuthClient
+	idents     *testutil.MockVCSUserIdentityRepository
+	insts      *testutil.MockVCSInstallationRepository
+	projs      *testutil.MockProjectRepository
+	repos      *testutil.MockVCSRepositoryRepository
+	links      *testutil.MockVCSRepositoryLinkRepository
+}
+
+func newTestOAuthMocks() testOAuthMocks {
 	userClient := &testutil.MockVCSUserOAuthClient{
 		AuthorizeURLFn: func(state string) string { return "https://github.example/authorize?state=" + state },
 		ExchangeCodeFn: func(context.Context, string) (*output.OAuthTokenResult, error) {
@@ -314,11 +333,8 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		},
 	}
 	projs := &testutil.MockProjectRepository{
-		GetByIDFn: func(_ context.Context, orgID, projectID string) (*project.Project, error) {
-			if orgID == testOrgID {
-				return &project.Project{ID: projectID, OrganizationID: orgID}, nil
-			}
-			return nil, nil
+		GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
+			return &project.Project{ID: projectID, OrganizationID: testOrgID}, nil
 		},
 	}
 	repos := &testutil.MockVCSRepositoryRepository{
@@ -334,16 +350,28 @@ func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
 		ListByProjectWithRepoFn:        func(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) { return nil, nil },
 		ExistsByProjectAndRepositoryFn: func(context.Context, string, string) (bool, error) { return false, nil },
 	}
+	return testOAuthMocks{userClient: userClient, idents: idents, insts: insts, projs: projs, repos: repos, links: links}
+}
 
+// newTestUserOAuthDeps wires plan-07 handler deps (start/complete only).
+func newTestUserOAuthDeps() integrationspkg.UserOAuthDeps {
+	oauthSigner := &testutil.MockOAuthStateSigner{
+		SignFn: func(_ context.Context, p output.OAuthStatePayload) (string, error) {
+			return "oauth-token:" + p.UserID, nil
+		},
+		VerifyFn: func(_ context.Context, tok string) (*output.OAuthStatePayload, error) {
+			if tok == "" {
+				return nil, errors.New("empty")
+			}
+			return &output.OAuthStatePayload{UserID: "acc-1", OrganizationID: testOrgID, Nonce: "n", ExpiresAt: time.Now().Add(time.Minute)}, nil
+		},
+	}
+	oauth := newTestOAuthMocks()
+	userClient := oauth.userClient
 	return integrationspkg.UserOAuthDeps{
-		Start:                        startoauth.NewUseCase(userClient, oauthSigner),
-		Complete:                     completeoauth.NewUseCase(oauthSigner, userClient, idents),
-		ListUserInstallations:        listinstallations.NewUseCase(idents, userClient),
-		ListInstallationRepositories: listforinstallation.NewUseCase(idents, userClient),
-		LinkRepository:               createlink.NewUseCase(idents, userClient, insts, projs, repos, links, newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast),
-		UnlinkRepository:             deletelink.NewUseCase(projs, links, broadcastutil.NoopBroadcast),
-		ListRepositoryLinks:          listrepolinks.NewUseCase(projs, links, insts),
-		OAuthCallbackRedirectURL:     "http://localhost:5173/integrations/github/oauth/callback",
+		Start:                    startoauth.NewUseCase(userClient, oauthSigner),
+		Complete:                 completeoauth.NewUseCase(oauthSigner, userClient, oauth.idents),
+		OAuthCallbackRedirectURL: "http://localhost:5173/integrations/github/oauth/callback",
 	}
 }
 
@@ -384,8 +412,8 @@ func (fakeOrgRepo) IsMember(context.Context, string, string) (bool, error) {
 func (fakeOrgRepo) ListByAccount(context.Context, string) ([]organization.OrganizationWithMembership, error) {
 	return nil, nil
 }
-func (fakeOrgRepo) GetByID(context.Context, string) (*organization.Organization, error) {
-	return nil, nil
+func (fakeOrgRepo) GetByID(_ context.Context, id string) (*organization.Organization, error) {
+	return &organization.Organization{ID: id, Name: "Test Org"}, nil
 }
 func (fakeOrgRepo) Update(context.Context, organization.Organization) error { return nil }
 func (fakeOrgRepo) Delete(context.Context, string) error                    { return nil }
@@ -399,6 +427,9 @@ func (fakeOrgRepo) GetMember(context.Context, string, string) (*organization.Mem
 func (fakeOrgRepo) UpdateMember(context.Context, organization.Member) error { return nil }
 func (fakeOrgRepo) RemoveMember(context.Context, string, string) error      { return nil }
 func (fakeOrgRepo) CountOwners(context.Context, string) (int, error)        { return 1, nil }
+func (fakeOrgRepo) GetOrganizationIDByToken(context.Context, string) (string, error) {
+	return "", nil
+}
 
 type memSigner struct {
 	payload *output.InstallStatePayload
@@ -476,26 +507,27 @@ func (noopJobDispatch) Enqueue(_ context.Context, _ ...interfaces.JobEnqueueRequ
 // newTestMuxWithChat wires a real ChatHandler (with nil use cases) so that
 // routing tests can verify auth/org middleware behaviour on chat routes.
 // Nil use cases are safe here because the middleware rejects unauthenticated or
-// tenant-missing requests before the handler methods are ever invoked.
-func newTestMuxWithChat() http.Handler {
+// org-missing requests before the handler methods are ever invoked.
+func newTestMuxWithChat(t *testing.T) http.Handler {
+	t.Helper()
+	app := testorgscope.New()
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
-	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler()
+	ticketsH := ticketspkg.NewHandler()
+	orgsH := platform.NewOrganizationsHandler(nil, fakeOrgRepo{})
+	prjMembersH := platform.NewProjectMembersHandler()
 	rolesH := platform.NewRolesHandler(nil, nil)
 	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
 		return func(next http.HandlerFunc) http.HandlerFunc { return next }
 	}
-	chatH := platform.NewChatHandler(nil, nil, nil, nil, nil, nil, nil, nil)
+	chatH := platform.NewChatHandler()
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, projectsH, nil, ticketsH, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH,
 		middleware.Auth(authProvider),
-		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
 	)
 	return mux
@@ -528,7 +560,7 @@ func TestRegisterRoutes_chat(t *testing.T) {
 
 	t.Run("chat routes 401 without auth token", func(t *testing.T) {
 		t.Parallel()
-		h := newTestMuxWithChat()
+		h := newTestMuxWithChat(t)
 
 		req := httptest.NewRequest(http.MethodGet, "/v1/chat/conversations", nil)
 		req.Header.Set("X-Organization-Id", testOrgID)
@@ -541,7 +573,7 @@ func TestRegisterRoutes_chat(t *testing.T) {
 
 	t.Run("chat routes 400 without X-Organization-Id", func(t *testing.T) {
 		t.Parallel()
-		h := newTestMuxWithChat()
+		h := newTestMuxWithChat(t)
 
 		req := httptest.NewRequest(http.MethodGet, "/v1/chat/conversations", nil)
 		req.Header.Set("Authorization", "Bearer good-token")
@@ -554,7 +586,7 @@ func TestRegisterRoutes_chat(t *testing.T) {
 
 	t.Run("send route 400 without X-Organization-Id", func(t *testing.T) {
 		t.Parallel()
-		h := newTestMuxWithChat()
+		h := newTestMuxWithChat(t)
 
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/conversations/conv-1/messages",
 			strings.NewReader(`{"content":"hi"}`))
@@ -568,25 +600,26 @@ func TestRegisterRoutes_chat(t *testing.T) {
 	})
 }
 
-func newTestMuxWithRepositories() http.Handler {
+func newTestMuxWithRepositories(t *testing.T) http.Handler {
+	t.Helper()
+	app := testorgscope.New()
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
 	}
 	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
-	projectsH := projectspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil)
-	ticketsH := ticketspkg.NewHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	orgsH := platform.NewOrganizationsHandler(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-	prjMembersH := platform.NewProjectMembersHandler(nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler()
+	ticketsH := ticketspkg.NewHandler()
+	orgsH := platform.NewOrganizationsHandler(nil, fakeOrgRepo{})
+	prjMembersH := platform.NewProjectMembersHandler()
 	rolesH := platform.NewRolesHandler(nil, nil)
 	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
 		return func(next http.HandlerFunc) http.HandlerFunc { return next }
 	}
-	repositoriesH := platform.NewRepositoriesHandler(nil, &testutil.MockTemplateRepository{})
+	repositoriesH := platform.NewRepositoriesHandler(&testutil.MockTemplateRepository{}, false)
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, nil, authH, projectsH, nil, ticketsH, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, projectsH, nil, ticketsH, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil,
 		middleware.Auth(authProvider),
-		middleware.Organization(fakeOrgRepo{}),
 		noopPerm, noopPerm,
 	)
 	return mux
@@ -597,7 +630,7 @@ func TestRegisterRoutes_templateMarketplace(t *testing.T) {
 
 	t.Run("template list and versions return 200", func(t *testing.T) {
 		t.Parallel()
-		h := newTestMuxWithRepositories()
+		h := newTestMuxWithRepositories(t)
 
 		// List returns 200 with empty results.
 		req := httptest.NewRequest(http.MethodGet, "/v1/templates", nil)
@@ -631,7 +664,7 @@ func TestRegisterRoutes_templateMarketplace(t *testing.T) {
 
 	t.Run("template routes 401 without auth", func(t *testing.T) {
 		t.Parallel()
-		h := newTestMuxWithRepositories()
+		h := newTestMuxWithRepositories(t)
 
 		req := httptest.NewRequest(http.MethodGet, "/v1/templates", nil)
 		rec := httptest.NewRecorder()
@@ -675,7 +708,7 @@ func TestRegisterRoutes_repositoryCreation(t *testing.T) {
 
 	t.Run("repo creation 404 when InitializeRepositoryEnabled is false", func(t *testing.T) {
 		t.Parallel()
-		h := newTestMuxWithRepositories() // handler wired but initializeRepository is nil
+		h := newTestMuxWithRepositories(t) // handler wired but initializeRepository is nil
 
 		req := httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repositories/initialize", strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer good-token")

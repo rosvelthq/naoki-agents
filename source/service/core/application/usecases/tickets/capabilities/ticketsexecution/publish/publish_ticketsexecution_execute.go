@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
+	"naokiagents/service/core/application/library/jobenqueue"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
@@ -92,7 +93,7 @@ func (u *UseCase) runPostPublishCheck(
 	if tracker == nil {
 		return false, "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
-	blocker, err := u.deps.PostPublishCheck(ctx, tracker.OrganizationID, t.ID, cmd.JobID, shipped)
+	blocker, err := u.deps.PostPublishCheck(ctx, t.ID, cmd.JobID, shipped)
 	if err != nil {
 		return false, "", err
 	}
@@ -161,7 +162,7 @@ func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ti
 		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
 	queued := ticket.AgenticQueued
-	if _, err := u.ticketMove.Move(ctx, tracker.OrganizationID, ticketID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, ticketID, ticket.MoveCommand{
 		Status:    ticket.StatusInReview,
 		Substatus: string(ticket.StatusInReview),
 		Agentic:   &queued,
@@ -289,6 +290,22 @@ func (u *UseCase) enqueueCodeReviews(
 	if u.dispatch == nil || len(opened) == 0 {
 		return nil, nil
 	}
+	t, err := u.tickets.GetByID(ctx, att.TicketID)
+	if err != nil {
+		return nil, fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return nil, fmt.Errorf("ticket not found: %s", att.TicketID)
+	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return nil, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return nil, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	jobCfg := jobenqueue.JobConfiguration{OrgID: tracker.OrganizationID}
+
 	routeByRepoID := publishlib.RoutesByRepository(routes)
 	routeByRepoKey := publishlib.RoutesByRepoKey(routes)
 
@@ -307,6 +324,7 @@ func (u *UseCase) enqueueCodeReviews(
 			return nil, fmt.Errorf("missing VCS route for PR %d (repo %s)", pr.Number, pr.RepoKey)
 		}
 		reqs = append(reqs, codereviewenqueue.JobRequest{
+			JobConfiguration: jobCfg,
 			InstallationID: route.InstallationID,
 			RepoFullName:   pr.RepoKey,
 			PRNumber:       pr.Number,

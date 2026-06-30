@@ -20,15 +20,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, nil
 	}
 
-	orgID, err := u.orgID(ctx, cmd.TicketID)
-	if err != nil {
-		return Response{}, err
-	}
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)}
 
 	if cmd.MergeErr != nil {
 		mergeFailed := ticket.AgenticMergeFailed
-		if _, err := u.ticketMove.Move(ctx, orgID, cmd.TicketID, ticket.MoveCommand{
+		if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 			Status:    ticket.StatusInReview,
 			Substatus: string(ticket.StatusInReview),
 			Agentic:   &mergeFailed,
@@ -42,7 +38,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	automatic := ticket.AgenticAutomatic
-	if _, err := u.ticketMove.Move(ctx, orgID, cmd.TicketID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 		Status:    ticket.StatusDone,
 		Substatus: string(ticket.StatusDone),
 		Agentic:   &automatic,
@@ -58,13 +54,9 @@ func (u *UseCase) MarkReviewFailed(ctx context.Context, ticketID, reason string)
 	if ticketID == "" || u.ticketMove == nil {
 		return nil
 	}
-	orgID, err := u.orgID(ctx, ticketID)
-	if err != nil {
-		return err
-	}
 	reviewFailed := ticket.AgenticReviewFailed
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)}
-	if _, err := u.ticketMove.Move(ctx, orgID, ticketID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, ticketID, ticket.MoveCommand{
 		Status:    ticket.StatusInReview,
 		Substatus: string(ticket.StatusInReview),
 		Agentic:   &reviewFailed,
@@ -74,24 +66,6 @@ func (u *UseCase) MarkReviewFailed(ctx context.Context, ticketID, reason string)
 		return fmt.Errorf("ticket %s: move review failed: %w", ticketID, err)
 	}
 	return nil
-}
-
-func (u *UseCase) orgID(ctx context.Context, ticketID string) (string, error) {
-	t, err := u.tickets.GetByID(ctx, ticketID)
-	if err != nil {
-		return "", fmt.Errorf("get ticket %s: %w", ticketID, err)
-	}
-	if t == nil {
-		return "", fmt.Errorf("ticket %s not found", ticketID)
-	}
-	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
-	if err != nil {
-		return "", fmt.Errorf("get tracker: %w", err)
-	}
-	if tracker == nil {
-		return "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
-	}
-	return tracker.OrganizationID, nil
 }
 
 func (u *UseCase) postMergeFailureNote(ctx context.Context, cmd Command) {

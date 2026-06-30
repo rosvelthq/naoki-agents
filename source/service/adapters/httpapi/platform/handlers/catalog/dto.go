@@ -124,7 +124,7 @@ func toDirectiveDTO(d organization.Directive) DirectiveDTO {
 	return DirectiveDTO{
 		ID: d.ID, OrganizationID: d.OrganizationID, Kind: string(d.Kind),
 		Name: d.Name, Description: d.Description, Content: d.Content,
-		Rel: toDirectiveRelDTO(d.Rel),
+		Rel:       toDirectiveRelDTO(d.Rel),
 		CreatedAt: formatTime(d.CreatedAt), UpdatedAt: formatTime(d.UpdatedAt),
 	}
 }

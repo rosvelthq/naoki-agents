@@ -74,14 +74,13 @@ func (u *UseCase) applyAgenticMoves(ctx context.Context, cmd Command) error {
 	if tracker == nil {
 		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
-	orgID := tracker.OrganizationID
 	botActor := ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindCodeReview)}
 
 	agentic := verdictToAgentic(cmd.Verdict)
 	if agentic == "" {
 		return nil
 	}
-	if _, err := u.ticketMove.Move(ctx, orgID, cmd.TicketID, ticket.MoveCommand{
+	if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 		Status:    ticket.StatusInReview,
 		Substatus: string(ticket.StatusInReview),
 		Agentic:   &agentic,

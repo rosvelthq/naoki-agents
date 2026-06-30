@@ -20,12 +20,12 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, cu
 		limit = maxMessageLimit
 	}
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx, `
-		SELECT id, conversation_id, position, role, account_id, content, created_at, interrupted
+		SELECT id, organization_id, conversation_id, position, role, account_id, content, created_at, interrupted
 		FROM cht_messages
-		WHERE conversation_id = $1 AND position > $2
+		WHERE organization_id = $1 AND conversation_id = $2 AND position > $3
 		ORDER BY position ASC
-		LIMIT $3
-	`, conversationID, cursor, limit)
+		LIMIT $4
+	`, r.org.ID(), conversationID, cursor, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list chat messages: %w", err)
 	}

@@ -49,7 +49,6 @@ func (t *deleteProjectTool) Execute(ctx context.Context, call output.LLMToolCall
 			return msg, nil
 		}
 		if _, err := t.svc.deps.DeleteProject.Execute(ctx, deleteproject.Command{
-			OrganizationID: t.orgID,
 			ProjectID:      a.ProjectID,
 		}); err != nil {
 			return "", err

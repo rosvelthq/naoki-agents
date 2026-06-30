@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) AddLabel(w http.ResponseWriter, r *http.Request) {
@@ -16,6 +18,14 @@ func (h *Handler) AddLabel(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "update") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*addlabel.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req AddLabelRequest
@@ -28,10 +38,9 @@ func (h *Handler) AddLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.addLabel.Execute(r.Context(), addlabel.Command{
-		OrganizationID: h.organizationID(r),
-		TicketID:       id,
-		Label:          req.Label,
+	if _, err := uc.Execute(r.Context(), addlabel.Command{
+		TicketID: id,
+		Label:    req.Label,
 	}); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return

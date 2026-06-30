@@ -7,9 +7,8 @@ import (
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	OrganizationID string
-	AgentID        string
-	Name           *string
-	Description    *string
-	Status         *domorganization.AgentStatus
+	AgentID     string
+	Name        *string
+	Description *string
+	Status      *domorganization.AgentStatus
 }

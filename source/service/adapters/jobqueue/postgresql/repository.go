@@ -30,13 +30,13 @@ func NewRepository(pg *postgresql.Client) *Repository {
 
 // jobColumns is the canonical SELECT list for orc_jobs.
 const jobColumns = `
-	id, idempotency, kind, status, payload, COALESCE(result, '{}'::jsonb), priority,
+	id, organization_id, idempotency, kind, status, payload, COALESCE(result, '{}'::jsonb), priority,
 	lock_key, attempt, max_attempts,
 	claimable_at, expires_at, created_at, last_activity_at`
 
 // jobLogColumns is the canonical SELECT list for orc_job_logs.
 const jobLogColumns = `
-	id, job_id, status, COALESCE(note, ''), COALESCE(locked_by, ''), COALESCE(locked_key, ''),
+	id, job_id, organization_id, status, COALESCE(note, ''), COALESCE(locked_by, ''), COALESCE(locked_key, ''),
 	attempt, started_at, finished_at`
 
 // scanJob reads one row in the jobColumns order.
@@ -47,13 +47,14 @@ func scanJob(row interface {
 		j              job.Job
 		kind           string
 		status         string
+		orgID          sql.NullString
 		lockKey        sql.NullString
 		result         []byte
 		expiresAt      sql.NullTime
 		lastActivityAt sql.NullTime
 	)
 	if err := row.Scan(
-		&j.ID, &j.Idempotency, &kind, &status, &j.Payload, &result, &j.Priority,
+		&j.ID, &orgID, &j.Idempotency, &kind, &status, &j.Payload, &result, &j.Priority,
 		&lockKey, &j.Attempt, &j.MaxAttempts,
 		&j.ClaimableAt, &expiresAt, &j.CreatedAt, &lastActivityAt,
 	); err != nil {
@@ -62,6 +63,9 @@ func scanJob(row interface {
 	j.Kind = job.Kind(kind)
 	j.Status = job.Status(status)
 	j.Result = result
+	if orgID.Valid {
+		j.OrganizationID = orgID.String
+	}
 	if lockKey.Valid {
 		j.LockKey = lockKey.String
 	}
@@ -83,15 +87,19 @@ func scanJobLog(row interface {
 	var (
 		l          job.JobLog
 		status     string
+		orgID      sql.NullString
 		finishedAt sql.NullTime
 	)
 	if err := row.Scan(
-		&l.ID, &l.JobID, &status, &l.Note, &l.LockedBy, &l.LockedKey,
+		&l.ID, &l.JobID, &orgID, &status, &l.Note, &l.LockedBy, &l.LockedKey,
 		&l.Attempt, &l.StartedAt, &finishedAt,
 	); err != nil {
 		return job.JobLog{}, fmt.Errorf("scan job log: %w", err)
 	}
 	l.Status = job.LogStatus(status)
+	if orgID.Valid {
+		l.OrganizationID = orgID.String
+	}
 	if finishedAt.Valid {
 		t := finishedAt.Time
 		l.FinishedAt = &t

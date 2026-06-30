@@ -1,8 +1,6 @@
 package integrations
 
 import (
-	"errors"
-	"io"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
@@ -20,15 +18,8 @@ func (h *Handler) StartGitHubInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req StartGitHubInstallRequest
-	if err := httputil.DecodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
 	resp, err := h.startGitHubInstall.Execute(r.Context(), start.Command{
-		UserID:                   acct.ID,
-		InitiatingOrganizationID: req.InitiatingOrganizationID,
+		UserID: acct.ID,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())

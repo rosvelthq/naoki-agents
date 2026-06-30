@@ -6,7 +6,7 @@ import (
 )
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if err := h.projects.Delete(ctx, cmd.OrganizationID, cmd.ProjectID); err != nil {
+	if err := h.projects.Delete(ctx, cmd.ProjectID); err != nil {
 		return Response{}, fmt.Errorf("delete project: %w", err)
 	}
 

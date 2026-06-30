@@ -24,10 +24,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	state, err := u.signer.Sign(ctx, output.InstallStatePayload{
-		UserID:                   cmd.UserID,
-		Nonce:                    nonce,
-		ExpiresAt:                u.now().Add(stateTTL),
-		InitiatingOrganizationID: cmd.InitiatingOrganizationID,
+		UserID:    cmd.UserID,
+		Nonce:     nonce,
+		ExpiresAt: u.now().Add(stateTTL),
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("sign install state: %w", err)

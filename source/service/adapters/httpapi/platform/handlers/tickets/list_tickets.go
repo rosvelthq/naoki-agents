@@ -4,7 +4,10 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	listtickets "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
+	"naokiagents/service/core/ports/input"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
@@ -16,14 +19,22 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "read") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	org := di.Resolve[input.CurrentOrganization](scope)
+	uc := di.Resolve[*listtickets.UseCase](scope)
 	trackerID := r.PathValue("ticketTrackerId")
 	offset, limit := httputil.PaginationFromRequest(r)
 
-	resp, err := h.listTickets.Execute(r.Context(), listtickets.Command{
-		OrganizationID: h.organizationID(r),
-		TrackerID:      trackerID,
-		Offset:         offset,
-		Limit:          limit,
+	resp, err := uc.Execute(r.Context(), listtickets.Command{
+		TrackerID: trackerID,
+		Offset:    offset,
+		Limit:     limit,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -34,6 +45,7 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	for i, t := range resp.Items {
 		items[i] = TicketSummaryDTO{
 			ID:              t.ID,
+			OrganizationID:  org.ID(),
 			Name:            t.Name,
 			Status:          t.Status,
 			Substatus:       t.Substatus,
@@ -44,6 +56,7 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 			AssignedAgentID: t.AssignedAgentID,
 		}
 	}
+
 	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[TicketSummaryDTO]{
 		Offset: offset,
 		Limit:  limit,

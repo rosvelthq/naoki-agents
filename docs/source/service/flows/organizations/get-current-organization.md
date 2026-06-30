@@ -1,6 +1,6 @@
 # GET /v1/organizations
 
-Returns the organization identified by `X-Organization-Id` (current tenant context). Organizations are created via [create-organization.md](./create-organization.md) and discovered via [list-my-organizations.md](../auth/list-my-organizations.md).
+Returns the organization identified by `X-Organization-Id` (current organization context). Organizations are created via [create-organization.md](./create-organization.md) and discovered via [list-my-organizations.md](../auth/list-my-organizations.md).
 
 ## HTTP chain
 

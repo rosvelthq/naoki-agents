@@ -76,10 +76,21 @@ func (e *EvalEnqueuer) EnqueueIfWorkable(ctx context.Context, ticketID string) (
 		return EvalEnqueueResult{Enqueued: false}, nil
 	}
 
+	tracker, err := e.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return EvalEnqueueResult{}, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return EvalEnqueueResult{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+
 	stored, err := e.dispatch.Enqueue(ctx, evalenqueue.JobRequest{
-		JobConfiguration: jobenqueue.JobConfiguration{CustomPriority: t.Priority},
-		Tickets:          []string{t.ID},
-		ProjectID:        projectID,
+		JobConfiguration: jobenqueue.JobConfiguration{
+			OrgID:            tracker.OrganizationID,
+			CustomPriority: t.Priority,
+		},
+		Tickets:   []string{t.ID},
+		ProjectID: projectID,
 	})
 	if err != nil {
 		return EvalEnqueueResult{}, fmt.Errorf("enqueue: %w", err)

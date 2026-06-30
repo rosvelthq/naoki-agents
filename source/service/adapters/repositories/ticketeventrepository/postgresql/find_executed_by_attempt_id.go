@@ -13,13 +13,14 @@ func (r *Repository) FindExecutedByAttemptID(ctx context.Context, ticketID, atte
 	q := `
 		SELECT ` + eventColumns + `
 		FROM tkt_events
-		WHERE ticket_id = $1
-		  AND kind = $2
-		  AND payload->>'attempt_id' = $3
+		WHERE organization_id = $1
+		  AND ticket_id = $2
+		  AND kind = $3
+		  AND payload->>'attempt_id' = $4
 		ORDER BY created_at DESC
 		LIMIT 1`
 
-	e, err := scanEvent(r.pg.Conn(ctx).QueryRowContext(ctx, q, ticketID, string(ticketevent.KindExecuted), attemptID))
+	e, err := scanEvent(r.pg.Conn(ctx).QueryRowContext(ctx, q, r.org.ID(), ticketID, string(ticketevent.KindExecuted), attemptID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

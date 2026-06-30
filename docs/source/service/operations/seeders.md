@@ -6,17 +6,17 @@ explicitly from the CLI.
 
 ## What seeders are for
 
-- Bootstrapping demo/workbench tenants quickly.
+- Bootstrapping demo/workbench org fixtures quickly.
 - Keeping test and manual QA data shapes consistent.
 - Re-seeding safely: sets are designed to be idempotent.
 
 ## Available sets
 
-- `demo`: minimal tenant for the UOne demo flow.
+- `demo`: minimal org fixture for the UOne demo flow.
 - `blocker-lab`: stages the Alajuela Kanban Board textual-reference blocker
   scenario on top of `workbench` (auto-runs `workbench` when tickets are
   missing). For manual QA of dependency preflight / IN_PROGRESS guard.
-- `workbench`: multi-tenant fixture set used for workbench and intelligence
+- `workbench`: multi-org fixture set used for workbench and intelligence
 flows.
 
 Run this to list registered sets:
@@ -126,24 +126,25 @@ and re-enqueues evaluation when no active job exists.
 
 ### `workbench` result snapshot
 
-`workbench` seeds five city tenants and is self-sufficient after a clean
+`workbench` seeds six city org fixtures and is self-sufficient after a clean
 database reset (no manual install/OAuth bootstrap required before the seed).
 
 It writes:
 
 - one `vcs_installations` row for the pinned sandbox installation,
 - sixteen `vcs_repository_links` rows (all sandbox repos, disjoint partition),
-- five `vcs_user_identities` rows (one per seeded city user),
+- six `vcs_user_identities` rows (one per seeded city user),
 - fixture rows across `agents`, `accounts`, `organizations`, `projects`,
 `ticket_trackers`, `tickets`, `ticket_labels`, `ticket_relations`,
 and `directives`.
 
-Tenant/project inventory:
+Org fixture/project inventory:
 
 
 | Org       | Project count | Ticket count | Role                                   |
 | --------- | ------------- | ------------ | -------------------------------------- |
-| Osaka     | 2             | 12           | Workable demo tenant                   |
+| Osaka     | 2             | 12           | Workable demo org                      |
+| Berlin    | 1             | 1            | Multi-org isolation QA                 |
 | Vancouver | 2             | 6            | Auto sub-division scenarios            |
 | Alajuela  | 2             | 9            | Blocker/dependency detection scenarios |
 | Shanghai  | 2             | 8            | Decision framework scenarios           |
@@ -152,9 +153,9 @@ Tenant/project inventory:
 
 Totals:
 
-- `9` projects
+- `10` projects
 - `16` repository links
-- `42` tickets — `29` start in `TODO`, `13` in `BACKLOG`
+- `43` tickets — `30` start in `TO_DO`, `13` in `BACKLOG`
 
 Status distribution is intentional, not uniform: tickets immediately
 pickable by the `EVALUATION` job sit in `TODO`; tickets that are explicitly
@@ -170,11 +171,10 @@ backing each row, see
 Data-shape notes:
 
 - Repo links are disjoint across projects; no two seeded projects share a repo.
-- One internal tracker is created per tenant organization and shared by that
-tenant's projects.
+- Each project gets its own tracker (name derived from the org fixture prefix).
 - Osaka is intentionally "workable": tickets are assigned to `Naoki Fullstack`
 and includes a small seeded `BLOCKED_BY` graph.
-- Analyzer-focused tenants are intentionally sparse: no agent assignment and
+- Analyzer-focused org fixtures are intentionally sparse: no agent assignment and
 minimal pre-linked relations so intelligence flows can infer structure.
 - Ticket bodies are grounded in the actual state of the 16 sandbox repos
 under `.context/repositories`: 5 carry real code (bookmark-manager
@@ -231,7 +231,7 @@ ticket state.
 
 - `scripts/service/seed/internal/sets/workbench/seed.go`: workbench set
 orchestration.
-- `scripts/service/seed/internal/sets/workbench/fixtures.go`: tenant/project
+- `scripts/service/seed/internal/sets/workbench/fixtures.go`: org fixture/project
 fixture catalog.
 - `scripts/service/seed/internal/sets/workbench/repos.go`: repository
 assignment and partition logic for fixture projects.

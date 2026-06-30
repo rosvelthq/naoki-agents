@@ -31,7 +31,7 @@ func (t *listAgentsTool) Schema() output.ToolSchema {
 
 func (t *listAgentsTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return runVirtual(ctx, call, func(ctx context.Context, _ json.RawMessage) (string, error) {
-		resp, err := t.svc.deps.ListAgents.Execute(ctx, listagents.Command{OrganizationID: t.orgID})
+		resp, err := t.svc.deps.ListAgents.Execute(ctx, listagents.Command{})
 		if err != nil {
 			return "", err
 		}

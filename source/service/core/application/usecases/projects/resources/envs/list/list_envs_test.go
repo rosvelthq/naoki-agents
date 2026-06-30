@@ -21,7 +21,7 @@ func TestExecute_HappyPath_SortsByName(t *testing.T) {
 	}
 	uc := list.NewUseCase(&envstest.FakeProjects{}, envs)
 
-	resp, err := uc.Execute(context.Background(), list.Command{OrganizationID: "o", ProjectID: "p"})
+	resp, err := uc.Execute(context.Background(), list.Command{ProjectID: "p"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -32,12 +32,12 @@ func TestExecute_HappyPath_SortsByName(t *testing.T) {
 
 func TestExecute_ProjectNotFound(t *testing.T) {
 	uc := list.NewUseCase(&envstest.FakeProjects{
-		GetByIDFn: func(context.Context, string, string) (*project.Project, error) {
+		GetByIDFn: func(context.Context, string) (*project.Project, error) {
 			return nil, nil
 		},
 	}, &envstest.FakeEnvs{})
 
-	if _, err := uc.Execute(context.Background(), list.Command{OrganizationID: "o", ProjectID: "p"}); err == nil {
+	if _, err := uc.Execute(context.Background(), list.Command{ProjectID: "p"}); err == nil {
 		t.Fatal("expected error")
 	}
 }

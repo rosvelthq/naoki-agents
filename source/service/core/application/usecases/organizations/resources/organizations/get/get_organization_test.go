@@ -3,11 +3,11 @@ package get_test
 import (
 	"context"
 	"errors"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
 	"naokiagents/service/core/application/usecases/testutil"
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	"naokiagents/service/core/domain/organization"
 )
 
@@ -20,8 +20,8 @@ func TestExecute_ReturnsOrganization(t *testing.T) {
 			return &organization.Organization{ID: "org-1", Name: "Acme"}, nil
 		},
 	}
-	uc := get.NewUseCase(orgs)
-	resp, err := uc.Execute(context.Background(), get.Command{OrganizationID: "org-1"})
+	uc := get.NewUseCase(orgs, currentorganization.New("org-1"))
+	resp, err := uc.Execute(context.Background(), get.Command{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -36,17 +36,9 @@ func TestExecute_NotFound(t *testing.T) {
 			return nil, nil
 		},
 	}
-	uc := get.NewUseCase(orgs)
-	_, err := uc.Execute(context.Background(), get.Command{OrganizationID: "org-missing"})
+	uc := get.NewUseCase(orgs, currentorganization.New("org-1"))
+	_, err := uc.Execute(context.Background(), get.Command{})
 	if !errors.Is(err, organization.ErrOrganizationNotFound) {
 		t.Fatalf("expected ErrOrganizationNotFound, got %v", err)
-	}
-}
-
-func TestExecute_EmptyOrganizationID(t *testing.T) {
-	uc := get.NewUseCase(&testutil.MockOrganizationRepository{})
-	_, err := uc.Execute(context.Background(), get.Command{})
-	if !errors.Is(err, orgcommand.ErrOrganizationIDRequired) {
-		t.Fatalf("expected ErrOrganizationIDRequired, got %v", err)
 	}
 }

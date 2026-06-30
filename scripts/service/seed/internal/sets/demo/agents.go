@@ -14,7 +14,7 @@ func seedAgent(ctx context.Context, deps *wiring.Deps, orgID string) error {
 	_, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO org_agents (id, organization_id, name, description, status, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, 'ACTIVE', now(), now())
-		 ON CONFLICT (id) DO NOTHING`,
+		 ON CONFLICT (organization_id, id) DO NOTHING`,
 		FullstackAgentID, orgID, FullstackAgentName,
 		"Default fullstack coding agent. Assigned on demo tickets so the plan-02 workable rule picks them up.",
 	)

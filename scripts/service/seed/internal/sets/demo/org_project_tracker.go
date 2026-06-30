@@ -43,12 +43,11 @@ func seedOrganization(ctx context.Context, deps *wiring.Deps, accountID string) 
 }
 
 // seedProject creates UOne Project in the given org, or returns the existing
-// id. projects.name is UNIQUE in the schema, so a plain SELECT by name is
-// safe.
+// id. Unique per (organization_id, name).
 func seedProject(ctx context.Context, deps *wiring.Deps, orgID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM prj_projects WHERE name = $1`, ProjectName,
+		`SELECT id FROM prj_projects WHERE organization_id = $1 AND name = $2`, orgID, ProjectName,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -70,11 +69,11 @@ func seedProject(ctx context.Context, deps *wiring.Deps, orgID string) (string, 
 
 // seedTracker creates the UOne Tracker as an INTERNAL tracker for the project.
 // UNIQUE (project_id, alias) is the schema-level natural key.
-func seedTracker(ctx context.Context, deps *wiring.Deps, projectID string) (string, error) {
+func seedTracker(ctx context.Context, deps *wiring.Deps, orgID, projectID string) (string, error) {
 	var id string
 	err := deps.DB.QueryRowContext(ctx,
-		`SELECT id FROM tkt_trackers WHERE project_id = $1 AND alias = $2`,
-		projectID, TrackerAlias,
+		`SELECT id FROM tkt_trackers WHERE organization_id = $1 AND project_id = $2 AND alias = $3`,
+		orgID, projectID, TrackerAlias,
 	).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -83,10 +82,10 @@ func seedTracker(ctx context.Context, deps *wiring.Deps, projectID string) (stri
 		return "", fmt.Errorf("select tracker: %w", err)
 	}
 	err = deps.DB.QueryRowContext(ctx,
-		`INSERT INTO tkt_trackers (project_id, name, alias, integration, created_at, updated_at)
-		 VALUES ($1, $2, $3, 'INTERNAL', now(), now())
+		`INSERT INTO tkt_trackers (organization_id, project_id, name, alias, integration, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, 'INTERNAL', now(), now())
 		 RETURNING id`,
-		projectID, TrackerName, TrackerAlias,
+		orgID, projectID, TrackerName, TrackerAlias,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert tracker: %w", err)

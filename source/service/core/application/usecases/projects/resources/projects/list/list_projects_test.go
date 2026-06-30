@@ -12,7 +12,7 @@ import (
 
 func TestExecute_HappyPath(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
+		ListFn: func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 			return []project.Summary{
 				{ID: "pa", Name: "proj-a", Repositories: 2},
 				{ID: "pb", Name: "proj-b", Repositories: 0},
@@ -21,7 +21,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	uc := listprojects.NewUseCase(projects)
 
-	resp, err := uc.Execute(context.Background(), listprojects.Command{OrganizationID: "org-1"})
+	resp, err := uc.Execute(context.Background(), listprojects.Command{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -41,13 +41,13 @@ func TestExecute_HappyPath(t *testing.T) {
 
 func TestExecute_EmptyList(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
+		ListFn: func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 			return []project.Summary{}, 0, nil
 		},
 	}
 	uc := listprojects.NewUseCase(projects)
 
-	resp, err := uc.Execute(context.Background(), listprojects.Command{OrganizationID: "org-1"})
+	resp, err := uc.Execute(context.Background(), listprojects.Command{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -58,13 +58,13 @@ func TestExecute_EmptyList(t *testing.T) {
 
 func TestExecute_ListFails(t *testing.T) {
 	projects := &testutil.MockProjectRepository{
-		ListFn: func(_ context.Context, _ string, _, _ int) ([]project.Summary, int, error) {
+		ListFn: func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
 			return nil, 0, errors.New("db error")
 		},
 	}
 	uc := listprojects.NewUseCase(projects)
 
-	_, err := uc.Execute(context.Background(), listprojects.Command{OrganizationID: "org-1"})
+	_, err := uc.Execute(context.Background(), listprojects.Command{})
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

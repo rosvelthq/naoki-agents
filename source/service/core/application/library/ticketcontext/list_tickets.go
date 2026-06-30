@@ -73,7 +73,7 @@ func ListTickets(ctx context.Context, r Repos, scope JobScope, in ListTicketsInp
 		if r.Projects == nil {
 			return nil, fmt.Errorf("list tickets: project repository required for organization scope")
 		}
-		summaries, _, err := r.Projects.List(ctx, scope.OrganizationID, 0, maxOrgProjects)
+		summaries, _, err := r.Projects.List(ctx, 0, maxOrgProjects)
 		if err != nil {
 			return nil, fmt.Errorf("list projects: %w", err)
 		}

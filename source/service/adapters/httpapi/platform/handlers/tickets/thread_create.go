@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {
@@ -16,6 +18,14 @@ func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "update") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*createthread.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req CreateThreadRequest
@@ -28,10 +38,9 @@ func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.createThread.Execute(r.Context(), createthread.Command{
-		OrganizationID: h.organizationID(r),
-		TicketID:       id,
-		Type:           req.Type,
+	resp, err := uc.Execute(r.Context(), createthread.Command{
+		TicketID: id,
+		Type:     req.Type,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

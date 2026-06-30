@@ -4,7 +4,9 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	getticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/get"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
@@ -16,11 +18,18 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 	if h.forbid(w, r, projectID, "tickets", "read") {
 		return
 	}
+
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*getticket.UseCase](scope)
 	id := r.PathValue("ticketId")
 
-	resp, err := h.getTicket.Execute(r.Context(), getticket.Command{
-		OrganizationID: h.organizationID(r),
-		TicketID:       id,
+	resp, err := uc.Execute(r.Context(), getticket.Command{
+		TicketID: id,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

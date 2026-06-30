@@ -24,17 +24,17 @@ type Deps struct {
 // Service detects ticket-to-ticket blockers at preflight, post-publish, and manual IN_PROGRESS moves.
 type Service interface {
 	AnalyzeDependencies(ctx context.Context, ticketID string) (AnalyzeResult, error)
-	ApplyBlocker(ctx context.Context, orgID, dependentTicketID string, blocker DetectedBlocker) error
-	ApplySuggestions(ctx context.Context, orgID, ticketID, jobID string, blockers []DetectedBlocker) error
-	BeforeMoveToInProgress(ctx context.Context, orgID, ticketID string) error
+	ApplyBlocker(ctx context.Context, dependentTicketID string, blocker DetectedBlocker) error
+	ApplySuggestions(ctx context.Context, ticketID, jobID string, blockers []DetectedBlocker) error
+	BeforeMoveToInProgress(ctx context.Context, ticketID string) error
 	// WireOnStart is deprecated for TICKETS_EVALUATION (agent-owned naoki_create_relation).
 	// Retained for tests and legacy callers; execution uses PreflightCheck/PostPublishCheck.
-	WireOnStart(ctx context.Context, orgID, ticketID, jobID string) error
-	PreflightCheck(ctx context.Context, orgID, ticketID, jobID string) (*DetectedBlocker, error)
+	WireOnStart(ctx context.Context, ticketID, jobID string) error
+	PreflightCheck(ctx context.Context, ticketID, jobID string) (*DetectedBlocker, error)
 	// PostPublishCheck compares shipped diff paths with peer open exec PR file lists.
 	//
 	// Deprecated: file overlap only; no migration or textual rules. IP-438.
-	PostPublishCheck(ctx context.Context, orgID, ticketID, jobID string, shippedPaths []string) (*DetectedBlocker, error)
+	PostPublishCheck(ctx context.Context, ticketID, jobID string, shippedPaths []string) (*DetectedBlocker, error)
 }
 
 type service struct {

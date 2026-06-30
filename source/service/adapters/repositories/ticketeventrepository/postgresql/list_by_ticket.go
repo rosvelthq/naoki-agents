@@ -13,10 +13,10 @@ func (r *Repository) ListByTicket(ctx context.Context, ticketID string, offset, 
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT `+eventColumns+`, count(*) OVER() AS total
 		 FROM tkt_events
-		 WHERE ticket_id = $1
+		 WHERE organization_id = $1 AND ticket_id = $2
 		 ORDER BY created_at DESC, id
-		 OFFSET $2 LIMIT NULLIF($3, 0)`,
-		ticketID, offset, limit,
+		 OFFSET $3 LIMIT NULLIF($4, 0)`,
+		r.org.ID(), ticketID, offset, limit,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query ticket events: %w", err)
@@ -30,7 +30,7 @@ func (r *Repository) ListByTicket(ctx context.Context, ticketID string, offset, 
 		var kindStr, statusStr string
 		var payload []byte
 		var jobID sql.NullString
-		if err := rows.Scan(&e.ID, &e.TicketID, &jobID, &kindStr, &statusStr, &payload, &e.CreatedAt, &total); err != nil {
+		if err := rows.Scan(&e.ID, &e.OrganizationID, &e.TicketID, &jobID, &kindStr, &statusStr, &payload, &e.CreatedAt, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan ticket event: %w", err)
 		}
 		if jobID.Valid {

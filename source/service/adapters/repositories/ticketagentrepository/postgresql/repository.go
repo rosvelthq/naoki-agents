@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
@@ -15,11 +16,12 @@ import (
 var _ output.TicketAgentRepository = (*Repository)(nil)
 
 type Repository struct {
-	pg *postgresql.Client
+	pg  *postgresql.Client
+	org input.CurrentOrganization
 }
 
-func NewRepository(pg *postgresql.Client) *Repository {
-	return &Repository{pg: pg}
+func NewRepository(pg *postgresql.Client, org input.CurrentOrganization) *Repository {
+	return &Repository{pg: pg, org: org}
 }
 
 func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticket.TicketAgent, error) {
@@ -27,8 +29,8 @@ func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticke
 	var createdAt time.Time
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, organization_id, ticket_id, agent_id, created_at
-		 FROM tkt_ticket_agents WHERE ticket_id = $1`,
-		ticketID,
+		 FROM tkt_ticket_agents WHERE organization_id = $1 AND ticket_id = $2`,
+		r.org.ID(), ticketID,
 	).Scan(&id, &orgID, &tid, &agentID, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -41,10 +43,10 @@ func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticke
 	}, nil
 }
 
-func (r *Repository) SetAssignment(ctx context.Context, organizationID, ticketID string, agentID *string) error {
+func (r *Repository) SetAssignment(ctx context.Context, ticketID string, agentID *string) error {
 	if agentID == nil || *agentID == "" {
 		_, err := r.pg.Conn(ctx).ExecContext(ctx,
-			`DELETE FROM tkt_ticket_agents WHERE ticket_id = $1`, ticketID)
+			`DELETE FROM tkt_ticket_agents WHERE organization_id = $1 AND ticket_id = $2`, r.org.ID(), ticketID)
 		if err != nil {
 			return fmt.Errorf("clear ticket agent: %w", err)
 		}
@@ -53,8 +55,8 @@ func (r *Repository) SetAssignment(ctx context.Context, organizationID, ticketID
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`INSERT INTO tkt_ticket_agents (organization_id, ticket_id, agent_id)
 		 VALUES ($1, $2, $3)
-		 ON CONFLICT (ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
-		organizationID, ticketID, *agentID,
+		 ON CONFLICT (organization_id, ticket_id) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
+		r.org.ID(), ticketID, *agentID,
 	)
 	if err != nil {
 		return fmt.Errorf("set ticket agent: %w", err)
@@ -67,10 +69,10 @@ func (r *Repository) HasActiveAssignment(ctx context.Context, ticketID string) (
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT EXISTS (
 			SELECT 1 FROM tkt_ticket_agents ta
-			JOIN org_agents a ON a.id = ta.agent_id
-			WHERE ta.ticket_id = $1 AND a.status = 'ACTIVE'
+			JOIN org_agents a ON a.organization_id = ta.organization_id AND a.id = ta.agent_id
+			WHERE ta.organization_id = $1 AND ta.ticket_id = $2 AND a.status = 'ACTIVE'
 		)`,
-		ticketID,
+		r.org.ID(), ticketID,
 	).Scan(&ok)
 	if err != nil {
 		return false, fmt.Errorf("has active assignment: %w", err)

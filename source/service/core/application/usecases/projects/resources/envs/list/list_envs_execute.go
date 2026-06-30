@@ -9,7 +9,7 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	p, err := u.projects.GetByID(ctx, cmd.OrganizationID, cmd.ProjectID)
+	p, err := u.projects.GetByID(ctx, cmd.ProjectID)
 	if err != nil {
 		return Response{}, fmt.Errorf("get project: %w", err)
 	}

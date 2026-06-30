@@ -18,7 +18,7 @@ Apply in order; stop at the first match.
 | ---- | --------- | ------- |
 | 1 | Triggered **directly** by HTTP, job handler, or inbound webhook | **Use case** ([RUC-01]). Zero-domain adapter glue stays in adapters. |
 | 2 | Stateless mechanics or factory only | **Library** ([RAP-01]) |
-| 3 | Stable capability needing ports, tenancy, enqueue, or orchestration **shared across inbound boundaries** | **Service** ([RSC-01]) |
+| 3 | Stable capability needing ports, organization-scoped access, enqueue, or orchestration **shared across inbound boundaries** | **Service** ([RSC-01]) |
 | 4 | Otherwise — single inbound operation | **Use case** |
 
 Multi-phase work under the **same** inbound trigger and **same** command/response **MUST** remain one use case ([RUC-03]) — not a service and not a second use case leaf.

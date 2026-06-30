@@ -36,19 +36,17 @@ func New(secret []byte) (*Signer, error) {
 }
 
 type wireFormat struct {
-	UserID                   string `json:"u"`
-	Nonce                    string `json:"n"`
-	ExpiresAtUnix            int64  `json:"e"`
-	InitiatingOrganizationID string `json:"o,omitempty"`
+	UserID        string `json:"u"`
+	Nonce         string `json:"n"`
+	ExpiresAtUnix int64  `json:"e"`
 }
 
 // Sign serialises payload and appends an HMAC tag.
 func (s *Signer) Sign(_ context.Context, p output.InstallStatePayload) (string, error) {
 	body, err := json.Marshal(wireFormat{
-		UserID:                   p.UserID,
-		Nonce:                    p.Nonce,
-		ExpiresAtUnix:            p.ExpiresAt.Unix(),
-		InitiatingOrganizationID: p.InitiatingOrganizationID,
+		UserID:        p.UserID,
+		Nonce:         p.Nonce,
+		ExpiresAtUnix: p.ExpiresAt.Unix(),
 	})
 	if err != nil {
 		return "", fmt.Errorf("marshal install state payload: %w", err)
@@ -92,10 +90,9 @@ func (s *Signer) Verify(_ context.Context, token string) (*output.InstallStatePa
 		return nil, errors.New("invalid install state: missing required fields")
 	}
 	return &output.InstallStatePayload{
-		UserID:                   w.UserID,
-		Nonce:                    w.Nonce,
-		ExpiresAt:                expiry,
-		InitiatingOrganizationID: w.InitiatingOrganizationID,
+		UserID:    w.UserID,
+		Nonce:     w.Nonce,
+		ExpiresAt: expiry,
 	}, nil
 }
 

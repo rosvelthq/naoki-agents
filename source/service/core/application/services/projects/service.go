@@ -47,7 +47,7 @@ func NewService(
 }
 
 func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID string) (*DeclaredView, error) {
-	p, err := s.projects.GetByID(ctx, orgID, projectID)
+	p, err := s.projects.GetByID(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}

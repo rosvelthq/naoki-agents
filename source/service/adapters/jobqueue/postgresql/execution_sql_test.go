@@ -14,6 +14,13 @@ func TestExecutionPayloadTicketIDExpr_IncludesCanonicalAndLegacy(t *testing.T) {
 	}
 }
 
+func TestExecutionTicketJoinCondition_IncludesOrganizationID(t *testing.T) {
+	cond := executionTicketJoinCondition("q", "t")
+	if !strings.Contains(cond, "t.organization_id = q.organization_id") {
+		t.Fatalf("expected org join: %q", cond)
+	}
+}
+
 func TestExecutionTicketJoinCondition_DoesNotCastPayloadToUUID(t *testing.T) {
 	cond := executionTicketJoinCondition("q", "t")
 	if strings.Contains(cond, "::uuid") {
@@ -30,7 +37,7 @@ func TestExecutionOrgRunningCountSubquery_ReusesPayloadExpr(t *testing.T) {
 	if !strings.Contains(subq, payloadExpr) {
 		t.Fatalf("org count subquery must reuse payload expr")
 	}
-	if !strings.Contains(subq, "p.organization_id") {
-		t.Fatalf("org count subquery must correlate to candidate org")
+	if !strings.Contains(subq, "ott.organization_id = ot.organization_id") {
+		t.Fatalf("org count subquery must join tracker by organization_id: %q", subq)
 	}
 }

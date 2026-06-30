@@ -27,7 +27,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if strings.TrimSpace(cmd.Content) == "" {
 		return Response{}, fmt.Errorf("%w: content required", chat.ErrInvalid)
 	}
-	conv, err := u.chats.GetConversation(ctx, cmd.OrganizationID, cmd.ConversationID)
+	conv, err := u.chats.GetConversation(ctx, cmd.ConversationID)
 	if err != nil {
 		return Response{}, err
 	}
@@ -44,7 +44,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, err
 		}
 	}
-	acquired, err := u.chats.AcquireSendLease(ctx, cmd.OrganizationID, cmd.ConversationID, cmd.AccountID, leaseID, u.leaseTimeout)
+	acquired, err := u.chats.AcquireSendLease(ctx, cmd.ConversationID, cmd.AccountID, leaseID, u.leaseTimeout)
 	if err != nil {
 		return Response{}, err
 	}
@@ -182,7 +182,7 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		}
 		result, err := u.loop.Run(runCtx, agentloop.RunInput{
 			Conversation: prepared.history,
-			Tools:        u.toolset(cmd.OrganizationID, cmd.AccountID, sendlib.ParseMode(cmd.Mode)),
+			Tools:        u.toolset(sendlib.ParseMode(cmd.Mode), cmd.AccountID),
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
@@ -209,19 +209,19 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 // toolset assembles the tool surface for the active mode. Reads are always
 // available; web search, planning, and writes are added per mode when their
 // dependencies are configured.
-func (u *UseCase) toolset(organizationID, accountID string, mode sendlib.Mode) []agentloop.Tool {
-	tools := u.assistantReads.Tools(organizationID)
+func (u *UseCase) toolset(mode sendlib.Mode, accountID string) []agentloop.Tool {
+	tools := u.assistantReads.Tools()
 	if mode.AllowsWebSearch() && u.webSearch != nil {
 		tools = append(tools, websearch.New(u.webSearch))
 	}
 	if mode.AllowsPlanning() && u.assistantPlan != nil {
-		tools = append(tools, u.assistantPlan.Tools(organizationID, accountID)...)
+		tools = append(tools, u.assistantPlan.Tools(accountID)...)
 	}
 	switch {
 	case mode.AllowsWrites() && u.assistantWrites != nil:
-		tools = append(tools, u.assistantWrites.Tools(organizationID, accountID)...)
+		tools = append(tools, u.assistantWrites.Tools(accountID)...)
 	case mode.AllowsPlanning() && u.assistantWrites != nil:
-		tools = append(tools, u.assistantWrites.InteractionTools(organizationID, accountID)...)
+		tools = append(tools, u.assistantWrites.InteractionTools(accountID)...)
 	}
 	return tools
 }

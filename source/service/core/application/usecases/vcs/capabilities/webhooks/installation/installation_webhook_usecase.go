@@ -1,6 +1,6 @@
 // Package installation handles GitHub `installation` webhook events.
 //
-// Installations are global (no tenant scoping) and are an executional concern:
+// Installations are global (no organization scoping) and are an executional concern:
 // the row is what the agent uses to mint installation tokens. We track the
 // lifecycle (active / suspended / deleted) so the registry can stop using a
 // suspended/deleted installation, and so audit info recorded by the install

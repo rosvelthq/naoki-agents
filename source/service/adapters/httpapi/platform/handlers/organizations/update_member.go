@@ -3,14 +3,21 @@ package organizations
 import (
 	"net/http"
 
-	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
+	"naokiagents/service/infrastructure/di"
 )
 
 func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := authctx.OrganizationIDFromContext(r.Context())
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		requestscope.WriteMissingScope(w)
+		return
+	}
+
+	uc := di.Resolve[*updateorganizationmember.UseCase](scope)
 	accountID := r.PathValue("accountId")
 
 	var req UpdateMemberRequest
@@ -19,8 +26,7 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.updateMember.Execute(r.Context(), updateorganizationmember.Command{
-		OrganizationID:      orgID,
+	resp, err := uc.Execute(r.Context(), updateorganizationmember.Command{
 		AccountID:           accountID,
 		RoleID:              req.RoleID,
 		IsOrganizationOwner: req.IsOrganizationOwner,

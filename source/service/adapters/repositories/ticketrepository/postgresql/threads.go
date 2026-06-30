@@ -12,8 +12,10 @@ import (
 func (r *Repository) CreateThread(ctx context.Context, t ticket.Thread) (string, error) {
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`INSERT INTO tkt_threads (ticket_id, type, created_at) VALUES ($1, $2, now()) RETURNING id`,
-		t.TicketID, string(t.Type),
+		`INSERT INTO tkt_threads (organization_id, ticket_id, type, created_at)
+		 VALUES ($1, $2, $3, now())
+		 RETURNING id`,
+		r.org.ID(), t.TicketID, string(t.Type),
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("insert thread: %w", err)
@@ -24,9 +26,9 @@ func (r *Repository) CreateThread(ctx context.Context, t ticket.Thread) (string,
 func (r *Repository) GetThreadByID(ctx context.Context, id string) (*ticket.Thread, error) {
 	var th ticket.Thread
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, ticket_id, type, created_at FROM tkt_threads WHERE id = $1`,
-		id,
-	).Scan(&th.ID, &th.TicketID, &th.Type, &th.CreatedAt)
+		`SELECT id, organization_id, ticket_id, type, created_at FROM tkt_threads WHERE organization_id = $1 AND id = $2`,
+		r.org.ID(), id,
+	).Scan(&th.ID, &th.OrganizationID, &th.TicketID, &th.Type, &th.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -38,12 +40,12 @@ func (r *Repository) GetThreadByID(ctx context.Context, id string) (*ticket.Thre
 
 func (r *Repository) ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, ticket_id, type, created_at, count(*) OVER() AS total
+		`SELECT id, organization_id, ticket_id, type, created_at, count(*) OVER() AS total
 		 FROM tkt_threads
-		 WHERE ticket_id = $1
+		 WHERE organization_id = $1 AND ticket_id = $2
 		 ORDER BY created_at DESC, id
-		 OFFSET $2 LIMIT NULLIF($3, 0)`,
-		ticketID, offset, limit,
+		 OFFSET $3 LIMIT NULLIF($4, 0)`,
+		r.org.ID(), ticketID, offset, limit,
 	)
 	if err != nil {
 		return nil, 0, fmt.Errorf("query threads: %w", err)
@@ -54,7 +56,7 @@ func (r *Repository) ListThreads(ctx context.Context, ticketID string, offset, l
 	var total int
 	for rows.Next() {
 		var th ticket.Thread
-		if err := rows.Scan(&th.ID, &th.TicketID, &th.Type, &th.CreatedAt, &total); err != nil {
+		if err := rows.Scan(&th.ID, &th.OrganizationID, &th.TicketID, &th.Type, &th.CreatedAt, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan thread: %w", err)
 		}
 		items = append(items, th)

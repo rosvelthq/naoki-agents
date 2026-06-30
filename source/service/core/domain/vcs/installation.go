@@ -53,9 +53,9 @@ const (
 	InstallationStatusDeleted   InstallationStatus = "deleted"
 )
 
-// Installation is the global, tenant-agnostic record of a VCS App install.
+// Installation is the global, platform-scoped record of a VCS App install.
 // It is created from data the provider returned (callback or webhook) — never
-// from client-supplied identifiers. The tenant-aware link between an
+// from client-supplied identifiers. The organization-aware link between an
 // installation's repos and a Naoki project lives in a separate table.
 type Installation struct {
 	ID                string

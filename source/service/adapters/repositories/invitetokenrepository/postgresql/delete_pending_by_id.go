@@ -5,14 +5,14 @@ import (
 	"fmt"
 )
 
-func (r *Repository) DeletePendingByID(ctx context.Context, organizationID, inviteID string) (bool, error) {
+func (r *Repository) DeletePendingByID(ctx context.Context, inviteID string) (bool, error) {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`DELETE FROM invite_tokens
 		 WHERE id = $1
 		   AND organization_id = $2
 		   AND used = false
 		   AND expires_at > now()`,
-		inviteID, organizationID,
+		inviteID, r.org.ID(),
 	)
 	if err != nil {
 		return false, fmt.Errorf("delete pending invite token: %w", err)

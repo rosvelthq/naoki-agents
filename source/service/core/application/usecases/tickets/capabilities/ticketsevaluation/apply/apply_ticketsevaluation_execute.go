@@ -6,6 +6,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/jobenqueue"
 	decompenqueue "naokiagents/service/core/application/library/jobenqueue/decomposition"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	evalapplib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply/library"
@@ -62,7 +63,6 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	if tracker == nil {
 		return "", "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
 	}
-	orgID := tracker.OrganizationID
 
 	verdict := ticket.NormalizeVerdict(e.Verdict, e.Confidence, u.cfg.AmbiguityThreshold)
 
@@ -86,7 +86,7 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 			case ticket.VerdictUnworkable:
 				ag = ticket.AgenticUnworkable
 			}
-			if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
+			if _, err := u.ticketMove.Move(ctx, e.TicketID, ticket.MoveCommand{
 				Status:    ticket.StatusBlocked,
 				Substatus: string(ticket.StatusBlocked),
 				Agentic:   &ag,
@@ -99,7 +99,7 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 	case ticket.VerdictExecute:
 		if t.Status == ticket.StatusToDo && u.ticketMove != nil {
 			evaluated := ticket.AgenticEvaluated
-			if _, err := u.ticketMove.Move(ctx, orgID, e.TicketID, ticket.MoveCommand{
+			if _, err := u.ticketMove.Move(ctx, e.TicketID, ticket.MoveCommand{
 				Status:    ticket.StatusToDo,
 				Substatus: string(ticket.StatusToDo),
 				Agentic:   &evaluated,
@@ -162,12 +162,28 @@ func (u *UseCase) applyOne(ctx context.Context, jobID string, e evallib.TicketEv
 // evaluation's payload.
 func (u *UseCase) enqueueFollowUp(ctx context.Context, kind job.Kind, ticketID, evaluationID string) (string, error) {
 	ref := evaluationID
+	t, err := u.tickets.GetByID(ctx, ticketID)
+	if err != nil {
+		return "", fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return "", fmt.Errorf("ticket not found: %s", ticketID)
+	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return "", fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return "", fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	cfg := jobenqueue.JobConfiguration{OrgID: tracker.OrganizationID}
+
 	var req interfaces.JobEnqueueRequest
 	switch kind {
 	case job.KindExecution:
-		req = execenqueue.JobRequest{TicketID: ticketID, EvaluationRef: &ref}
+		req = execenqueue.JobRequest{JobConfiguration: cfg, TicketID: ticketID, EvaluationRef: &ref}
 	case job.KindDecomposition:
-		req = decompenqueue.JobRequest{TicketID: ticketID, EvaluationRef: ref}
+		req = decompenqueue.JobRequest{JobConfiguration: cfg, TicketID: ticketID, EvaluationRef: ref}
 	default:
 		return "", fmt.Errorf("unsupported follow-up kind %s", kind)
 	}

@@ -6,20 +6,18 @@ import (
 	"testing"
 	"time"
 
+	invitecommand "naokiagents/service/core/application/errors/invitecommand"
+	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
 	previewinvite "naokiagents/service/core/application/usecases/organizations/resources/invites/preview"
 	"naokiagents/service/core/application/usecases/testutil"
-	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
-	invitecommand "naokiagents/service/core/application/errors/invitecommand"
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 )
 
 func validToken() *invite.InviteToken {
-	return &invite.InviteToken{
-		OrganizationID: "org-1",
-		Email:          "a@b.com",
-		ExpiresAt:      time.Now().Add(24 * time.Hour),
-		Used:           false,
+	return &invite.InviteToken{OrganizationID: "org-1", Email: "a@b.com",
+		ExpiresAt: time.Now().Add(24 * time.Hour),
+		Used:      false,
 	}
 }
 

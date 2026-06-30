@@ -25,23 +25,17 @@ type fakeProjects struct {
 func (f *fakeProjects) Create(context.Context, project.Project) (string, error) {
 	return "", errors.New("not implemented")
 }
-func (f *fakeProjects) GetByID(_ context.Context, org, pid string) (*project.Project, error) {
+func (f *fakeProjects) GetByID(_ context.Context, pid string) (*project.Project, error) {
 	if f.p == nil {
 		return nil, nil
 	}
 	return f.p, nil
 }
-func (f *fakeProjects) List(context.Context, string, int, int) ([]project.Summary, int, error) {
+func (f *fakeProjects) List(context.Context, int, int) ([]project.Summary, int, error) {
 	return nil, 0, nil
 }
-func (f *fakeProjects) Update(context.Context, string, string, string) error { return nil }
-func (f *fakeProjects) Delete(context.Context, string, string) error         { return nil }
-func (f *fakeProjects) GetOrgIDByProjectID(_ context.Context, _ string) (string, error) {
-	if f.p == nil {
-		return "", nil
-	}
-	return f.p.OrganizationID, nil
-}
+func (f *fakeProjects) Update(context.Context, string, string) error { return nil }
+func (f *fakeProjects) Delete(context.Context, string) error         { return nil }
 
 type fakeLinks struct {
 	rows []vcs.RepositoryLinkWithRepo
@@ -139,7 +133,7 @@ func TestAggregateDeclared_AcrossRepos_AndComputesDiff(t *testing.T) {
 	}}}
 
 	svc := projects.NewService(
-		&fakeProjects{p: &project.Project{ID: "p", OrganizationID: "o"}},
+		&fakeProjects{p: &project.Project{ID: "p"}},
 		&fakeLinks{rows: []vcs.RepositoryLinkWithRepo{repoA, repoB}},
 		&fakeFiles{byRepo: map[string]output.VirtualNaokifile{
 			"repo-a": {RepoID: "repo-a", Content: []byte("A"), UpdatedAt: now},
@@ -181,7 +175,7 @@ func TestAggregateDeclared_SkipsSupersededAndMissing(t *testing.T) {
 	now := time.Now()
 	supersededAt := now
 	svc := projects.NewService(
-		&fakeProjects{p: &project.Project{ID: "p", OrganizationID: "o"}},
+		&fakeProjects{p: &project.Project{ID: "p"}},
 		&fakeLinks{rows: []vcs.RepositoryLinkWithRepo{repoLink("repo-a"), repoLink("repo-b")}},
 		&fakeFiles{byRepo: map[string]output.VirtualNaokifile{
 			"repo-a": {RepoID: "repo-a", Content: []byte("A"), UpdatedAt: now, SupersededAt: &supersededAt},

@@ -4,7 +4,6 @@ import "naokiagents/service/core/application/interfaces"
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	OrganizationID string
-	Email          string
-	RoleName       string
+	Email    string
+	RoleName string
 }

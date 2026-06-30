@@ -44,7 +44,6 @@ func (t *createProjectTool) Execute(ctx context.Context, call output.LLMToolCall
 			return toolFeedback("%s: missing required `name` argument", createProjectName)
 		}
 		resp, err := t.svc.deps.CreateProject.Execute(ctx, createproject.Command{
-			OrganizationID: t.orgID,
 			Name:           a.Name,
 		})
 		if err != nil {

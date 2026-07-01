@@ -16,6 +16,7 @@ import (
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
+	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
@@ -87,10 +88,14 @@ import (
 	secretsdelete "naokiagents/service/core/application/usecases/projects/resources/secrets/delete"
 	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
 	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
+	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
 	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
 	removelabel "naokiagents/service/core/application/usecases/tickets/resources/labels/remove"
+	assignmember "naokiagents/service/core/application/usecases/tickets/resources/members/assign"
+	listmembers "naokiagents/service/core/application/usecases/tickets/resources/members/list"
+	unassignmember "naokiagents/service/core/application/usecases/tickets/resources/members/unassign"
 	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
 	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
@@ -203,6 +208,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketAgentRepository {
 		return ticketagentrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketMemberRepository {
+		return ticketmemberrepo.NewRepository(deps.PG, org(s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectMemberRepository {
 		return projectmemberrepo.NewRepository(deps.PG, org(s))
@@ -579,12 +587,24 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 		return getticket.NewUseCase(
 			di.Resolve[output.TicketTrackerRepository](s),
 			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
 		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *listtickets.UseCase {
 		return listtickets.NewUseCase(
 			di.Resolve[output.TicketTrackerRepository](s),
 			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getboard.UseCase {
+		return getboard.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.ProjectMemberRepository](s),
+			di.Resolve[output.PermissionEnforcer](s),
 		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *deleteticket.UseCase {
@@ -665,6 +685,29 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.OrgAgentRepository](s),
 			di.Resolve[ticketmove.TicketMoveService](s),
 			deps.TxMgr,
+			deps.Platform.JobQueue,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *assignmember.UseCase {
+		return assignmember.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.ProjectMemberRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *unassignmember.UseCase {
+		return unassignmember.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listmembers.UseCase {
+		return listmembers.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
 		)
 	})
 }

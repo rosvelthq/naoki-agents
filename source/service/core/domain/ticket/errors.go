@@ -7,6 +7,10 @@ import (
 
 var ErrNotFound = errors.New("ticket not found")
 
+// ErrAssigneeNotProjectMember indicates an account cannot be assigned to a
+// ticket because it is not a member of the ticket's project.
+var ErrAssigneeNotProjectMember = errors.New("account is not a member of the ticket's project")
+
 // InvalidTransitionError indicates a disallowed status transition.
 // It is returned by Status.ValidateTransition so callers can classify
 // validation failures without parsing strings.

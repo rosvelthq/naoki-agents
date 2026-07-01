@@ -2010,6 +2010,40 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  # ── Board (cross-project aggregate) ─────────────────────────────────
+  /v1/board:
+    get:
+      operationId: getBoard
+      summary: Cross-project board snapshot
+      description: >
+        Returns tickets from every INTERNAL tracker the caller may read
+        (hydrated with labels, relations and member assignees), the visible
+        projects, and the per-project membership index — in a single payload.
+        Projects the caller cannot read are omitted. Pass projectId to narrow
+        the board to one project.
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Restrict the board to a single project.
+      responses:
+        "200":
+          description: Board snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Board"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   # ── Tickets (under tracker) ─────────────────────────────────────────
   /v1/ticket-trackers/{ticketTrackerId}/tickets:
     post:
@@ -2155,6 +2189,88 @@ paths:
           $ref: "#/components/responses/Unauthorized"
 
   # ── Labels ──────────────────────────────────────────────────────────
+  # ── Members (people assignees) ──────────────────────────────────────
+  /v1/tickets/{ticketId}/members:
+    post:
+      operationId: assignMember
+      summary: Assign a person (project member) to a ticket
+      description: >
+        Assigns an organization account that is a member of the ticket's
+        project. A ticket may have many people assigned; people never trigger
+        automated agent execution.
+      tags: [Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignMemberRequest"
+      responses:
+        "200":
+          description: Updated assignee list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketMembers"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: listMembers
+      summary: List people assigned to a ticket
+      tags: [Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Assignee list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketMembers"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/tickets/{ticketId}/members/{accountId}:
+    delete:
+      operationId: unassignMember
+      summary: Unassign a person from a ticket
+      tags: [Members]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Updated assignee list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketMembers"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/tickets/{ticketId}/labels:
     post:
       operationId: addLabel
@@ -3913,6 +4029,121 @@ components:
           type: string
           format: uuid
           description: Org catalog agent assigned to this ticket; omitted when unset.
+        assignedMemberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Account IDs of people (project members) assigned to this ticket.
+
+    Board:
+      type: object
+      required: [tickets, projects, membersByProject]
+      properties:
+        tickets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BoardTicket"
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/BoardProject"
+        membersByProject:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              format: uuid
+          description: >
+            Per-project assignable member account IDs, keyed by project id.
+            Resolve display names against the org member roster.
+
+    BoardProject:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+
+    BoardRelation:
+      type: object
+      required: [type, toTicketId]
+      properties:
+        type:
+          type: string
+          enum: [CHILD_OF, BLOCKED_BY]
+        toTicketId:
+          type: string
+        toTicketName:
+          type: string
+          description: Resolved from the board's ticket set; omitted when outside the board.
+
+    BoardTicket:
+      type: object
+      required: [id, name, status, subStatus, priority, projectId, projectName, trackerId, trackerAlias, labels, relations, assignedMemberIds, createdAt]
+      properties:
+        id:
+          type: string
+        organizationId:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
+        subStatus:
+          type: string
+        agentic:
+          readOnly: true
+          oneOf:
+            - $ref: "#/components/schemas/AgenticTier"
+            - type: "null"
+        priority:
+          type: integer
+        confidence:
+          readOnly: true
+          oneOf:
+            - type: integer
+            - type: "null"
+        effort:
+          readOnly: true
+          oneOf:
+            - $ref: "#/components/schemas/EffortTier"
+            - type: "null"
+        assignedAgentId:
+          type: string
+          format: uuid
+        assignedMemberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        projectId:
+          type: string
+        projectName:
+          type: string
+        trackerId:
+          type: string
+        trackerAlias:
+          type: string
+        labels:
+          type: array
+          items:
+            type: string
+        relations:
+          type: array
+          items:
+            $ref: "#/components/schemas/BoardRelation"
+        createdAt:
+          type: string
+          format: date-time
+        dueDate:
+          type: string
+          format: date-time
+          description: Omitted when unset.
 
     Ticket:
       type: object
@@ -3969,6 +4200,12 @@ components:
           type: string
           format: uuid
           description: Org catalog agent assigned to this ticket; omitted when unset.
+        assignedMemberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Account IDs of people (project members) assigned to this ticket.
 
     CreateTicketRequest:
       type: object
@@ -4018,6 +4255,28 @@ components:
           enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
 
     # ── Labels & relations ────────────────────────────────────────
+    AssignMemberRequest:
+      type: object
+      required: [accountId]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Account of the person to assign; must be a member of the ticket's project.
+
+    TicketMembers:
+      type: object
+      required: [ticketId, accountIds]
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        accountIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
     AddLabelRequest:
       type: object
       required: [label]

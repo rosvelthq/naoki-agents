@@ -24,6 +24,11 @@ type MoveCommand struct {
 	Agentic   *Agentic
 	Actor     Actor
 	Reason    string
+	// AllowAnyTransition skips the status-transition and agentic-allowed
+	// invariants in ApplyMove. Set only for human-driven moves (a person
+	// assigned to a ticket can move it anywhere); agent/bot moves must leave
+	// it false so the agentic state machine stays enforced.
+	AllowAnyTransition bool
 }
 
 // MoveSnapshot captures the (status, substatus, agentic) triple at a

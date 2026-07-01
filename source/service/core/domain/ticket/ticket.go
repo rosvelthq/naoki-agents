@@ -44,7 +44,11 @@ type Ticket struct {
 	// unassigned. Enqueue treats a ticket as workable when status is TODO and an
 	// ACTIVE org agent is assigned (any agent, not a fixed UUID).
 	AssignedAgentID *string
-	DueDate         *time.Time
+	// AssignedMemberIDs holds the account IDs of people assigned to the ticket
+	// (tkt_ticket_members). Read-only hydration: it is populated by read paths
+	// that need it and is not persisted through Ticket writes.
+	AssignedMemberIDs []string
+	DueDate           *time.Time
 	// Purpose classifies whether the ticket expects a concrete artifact
 	// (IMPLEMENTATION, the default) or is exploratory (INVESTIGATION).
 	// Defaults to PurposeImplementation when the column is NULL.
@@ -107,15 +111,17 @@ func (t *Ticket) TransitionTo(next Status) (*TicketStatusChanged, error) {
 // the caller (it requires a repository); ApplyMove only validates status and
 // agentic invariants.
 func (t *Ticket) ApplyMove(m MoveCommand) (*TicketMoved, error) {
-	if err := t.Status.ValidateTransition(m.Status); err != nil {
-		return nil, err
-	}
-	var ag Agentic
-	if m.Agentic != nil {
-		ag = *m.Agentic
-	}
-	if !m.Status.AllowsAgentic(ag) {
-		return nil, AgenticNotAllowedError{Agentic: ag, Status: m.Status}
+	if !m.AllowAnyTransition {
+		if err := t.Status.ValidateTransition(m.Status); err != nil {
+			return nil, err
+		}
+		var ag Agentic
+		if m.Agentic != nil {
+			ag = *m.Agentic
+		}
+		if !m.Status.AllowsAgentic(ag) {
+			return nil, AgenticNotAllowedError{Agentic: ag, Status: m.Status}
+		}
 	}
 	if m.Substatus == "" {
 		// Default: builtin substatus equals the status string.

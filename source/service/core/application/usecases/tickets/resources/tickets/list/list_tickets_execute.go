@@ -21,16 +21,21 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	out := make([]TicketSummary, len(items))
 	for i, t := range items {
+		memberIDs, err := h.ticketMembers.ListAccountIDsByTicketID(ctx, t.ID)
+		if err != nil {
+			return Response{}, fmt.Errorf("list ticket members: %w", err)
+		}
 		out[i] = TicketSummary{
-			ID:              t.ID,
-			Name:            t.Name,
-			Status:          string(t.Status),
-			Substatus:       t.Substatus,
-			Agentic:         t.Agentic,
-			Priority:        t.Priority,
-			Confidence:      t.Confidence,
-			Effort:          t.Effort,
-			AssignedAgentID: t.AssignedAgentID,
+			ID:                t.ID,
+			Name:              t.Name,
+			Status:            string(t.Status),
+			Substatus:         t.Substatus,
+			Agentic:           t.Agentic,
+			Priority:          t.Priority,
+			Confidence:        t.Confidence,
+			Effort:            t.Effort,
+			AssignedAgentID:   t.AssignedAgentID,
+			AssignedMemberIDs: memberIDs,
 		}
 	}
 	return Response{Items: out, Total: total}, nil

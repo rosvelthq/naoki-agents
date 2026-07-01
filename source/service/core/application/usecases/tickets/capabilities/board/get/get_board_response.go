@@ -1,0 +1,55 @@
+package get
+
+import (
+	"time"
+
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/ticket"
+)
+
+// BoardRelation is an outgoing relation from a board ticket, resolved against
+// the board's own ticket set so the client can render links without extra
+// fetches. ToTicketName is empty when the target is outside the board.
+type BoardRelation struct {
+	Type         string
+	ToTicketID   string
+	ToTicketName string
+}
+
+// BoardTicket carries everything a card needs to render, so the board no
+// longer fans out one detail/labels/relations request per card.
+type BoardTicket struct {
+	ID                string
+	Name              string
+	Status            string
+	Substatus         string
+	Agentic           *ticket.Agentic
+	Priority          int
+	Confidence        *int
+	Effort            *ticket.Effort
+	AssignedAgentID   *string
+	AssignedMemberIDs []string
+	ProjectID         string
+	ProjectName       string
+	TrackerID         string
+	TrackerAlias      string
+	Labels            []string
+	Relations         []BoardRelation
+	CreatedAt         time.Time
+	DueDate           *time.Time
+}
+
+type BoardProject struct {
+	ID   string
+	Name string
+}
+
+type Response struct {
+	interfaces.UseCaseBaseResponse
+	Tickets  []BoardTicket
+	Projects []BoardProject
+	// MembersByProject maps a project id to its assignable member account ids.
+	// Combined with the org member roster it drives every card's assignment
+	// dropdown locally.
+	MembersByProject map[string][]string
+}

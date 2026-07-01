@@ -26,7 +26,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := listtickets.NewUseCase(trackers, tickets)
+	uc := listtickets.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{})
 	resp, err := uc.Execute(context.Background(), listtickets.Command{
 		TrackerID: "tracker-1",
 	})
@@ -57,7 +57,7 @@ func TestExecute_TrackerNotFound(t *testing.T) {
 		},
 	}
 
-	uc := listtickets.NewUseCase(trackers, &testutil.MockTicketRepository{})
+	uc := listtickets.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketMemberRepository{})
 	_, err := uc.Execute(context.Background(), listtickets.Command{
 		TrackerID: "nope",
 	})

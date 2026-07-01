@@ -35,7 +35,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := getticket.NewUseCase(trackers, tickets)
+	uc := getticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{})
 	resp, err := uc.Execute(context.Background(), getticket.Command{
 		TicketID: "ticket-1",
 	})
@@ -71,7 +71,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	uc := getticket.NewUseCase(trackers, tickets)
+	uc := getticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{})
 	_, err := uc.Execute(context.Background(), getticket.Command{
 		TicketID: "nonexistent",
 	})
@@ -92,7 +92,7 @@ func TestExecute_GetError(t *testing.T) {
 		},
 	}
 
-	uc := getticket.NewUseCase(trackers, tickets)
+	uc := getticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{})
 	_, err := uc.Execute(context.Background(), getticket.Command{
 		TicketID: "ticket-1",
 	})

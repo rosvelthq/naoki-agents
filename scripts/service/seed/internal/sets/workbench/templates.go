@@ -261,8 +261,8 @@ func expoReactNative() Template {
 		PackageID:   "expo-react-native",
 		Version:     1,
 		Name:        "Expo React Native",
-		Description: "Cross-platform mobile application with Expo SDK 53, React Native, TypeScript, and file-based routing via Expo Router.",
-		Stacks:      `{"language": {"typescript": "5"}, "framework": {"expo": "53", "react-native": "0.79", "react": "19"}, "routing": {"expo-router": "4"}}`,
+		Description: "Cross-platform mobile application with Expo SDK 54, React Native, TypeScript, and file-based routing via Expo Router.",
+		Stacks:      `{"language": {"typescript": "5"}, "framework": {"expo": "54", "react-native": "0.81", "react": "19.1"}, "routing": {"expo-router": "6"}}`,
 		Naokifile: `COMPILER: "1.0"
 TAG: expo-react-native-v1
 IMAGE:

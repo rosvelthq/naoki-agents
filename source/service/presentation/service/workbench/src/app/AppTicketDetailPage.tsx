@@ -16,7 +16,7 @@ import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { canonicalTicketStatus, statusSelectOptions } from "@/lib/ticketWorkflow";
 import { agentNameById } from "@/lib/agents";
 import { useOrgAgents } from "@/lib/useOrgAgents";
-import type { TicketDetail } from "@/app/types";
+import type { ProjectMemberRow, TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
 import { TicketEventsSection } from "@/app/TicketEventsSection";
 import { TicketJobBroadcastPanel } from "@/app/TicketJobBroadcastPanel";
@@ -41,6 +41,34 @@ function isTicketDetail(json: unknown): json is TicketDetail {
   return typeof o.id === "string" && typeof o.name === "string" && typeof o.status === "string";
 }
 
+function parseProjectMembers(json: unknown): ProjectMemberRow[] {
+  const raw = (json as { members?: unknown } | null)?.members;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .map((r) => (r ?? {}) as Record<string, unknown>)
+    .filter((r) => typeof r.accountId === "string")
+    .map((r) => ({
+      id: typeof r.id === "string" ? r.id : "",
+      projectId: typeof r.projectId === "string" ? r.projectId : "",
+      accountId: r.accountId as string,
+      roleId: typeof r.roleId === "string" ? r.roleId : "",
+    }));
+}
+
+function memberLabel(accountId: string): string {
+  return accountId.length > 8 ? `${accountId.slice(0, 8)}…` : accountId;
+}
+
+function accountIdsFromMembersResponse(json: unknown): string[] {
+  const raw = (json as { accountIds?: unknown } | null)?.accountIds;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((x): x is string => typeof x === "string");
+}
+
 export function AppTicketDetailPage() {
   const { projectId = "", trackerId = "", ticketId = "" } = useParams();
   const { agents } = useOrgAgents();
@@ -60,6 +88,10 @@ export function AppTicketDetailPage() {
   const [patchBusy, setPatchBusy] = useState(false);
   const [transBusy, setTransBusy] = useState(false);
   const [assigneeBusy, setAssigneeBusy] = useState(false);
+
+  const [projectMembers, setProjectMembers] = useState<ProjectMemberRow[]>([]);
+  const [memberDraft, setMemberDraft] = useState("");
+  const [memberBusy, setMemberBusy] = useState(false);
 
   const [descEditing, setDescEditing] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState("");
@@ -198,7 +230,7 @@ export function AppTicketDetailPage() {
       return;
     }
     void (async () => {
-      const [pRes, tRes] = await Promise.all([
+      const [pRes, tRes, mRes] = await Promise.all([
         apiFetch({
           useProxy,
           apiBaseUrl,
@@ -217,12 +249,22 @@ export function AppTicketDetailPage() {
           organizationId,
           withOrgHeader: true,
         }),
+        apiFetch({
+          useProxy,
+          apiBaseUrl,
+          method: "GET",
+          path: `/v1/projects/${encodeURIComponent(projectId)}/members`,
+          bearerToken,
+          organizationId,
+          withOrgHeader: true,
+        }),
       ]);
       if (cancelled) {
         return;
       }
       setCrumbProjectName(pRes.ok ? nameField(pRes.json) : null);
       setCrumbTrackerName(tRes.ok ? nameField(tRes.json) : null);
+      setProjectMembers(mRes.ok ? parseProjectMembers(mRes.json) : []);
     })();
     return () => {
       cancelled = true;
@@ -354,6 +396,59 @@ export function AppTicketDetailPage() {
       setAssigneeDraft(refresh.json.assignedAgentId ?? "");
     }
     setActionMsg(next ? "Assignee updated." : "Assignee cleared.");
+  }
+
+  async function addMember() {
+    const acct = memberDraft.trim();
+    if (!ticket || !acct) {
+      return;
+    }
+    setMemberBusy(true);
+    setActionMsg(null);
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "POST",
+      path: `/v1/tickets/${encodeURIComponent(ticketId)}/members`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+      body: { accountId: acct },
+    });
+    setMemberBusy(false);
+    if (!res.ok) {
+      setActionMsg(apiErrorMessage(res));
+      return;
+    }
+    const ids = accountIdsFromMembersResponse(res.json);
+    setTicket((prev) => (prev ? { ...prev, assignedMemberIds: ids } : prev));
+    setMemberDraft("");
+    setActionMsg("Person assigned.");
+  }
+
+  async function removeMember(accountId: string) {
+    if (!ticket) {
+      return;
+    }
+    setMemberBusy(true);
+    setActionMsg(null);
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "DELETE",
+      path: `/v1/tickets/${encodeURIComponent(ticketId)}/members/${encodeURIComponent(accountId)}`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+    });
+    setMemberBusy(false);
+    if (!res.ok) {
+      setActionMsg(apiErrorMessage(res));
+      return;
+    }
+    const ids = accountIdsFromMembersResponse(res.json);
+    setTicket((prev) => (prev ? { ...prev, assignedMemberIds: ids } : prev));
+    setActionMsg("Person unassigned.");
   }
 
   const descriptionDirty =
@@ -609,6 +704,65 @@ export function AppTicketDetailPage() {
                 className="shrink-0"
               >
                 {assigneeBusy ? "…" : "Apply"}
+              </WbButton>
+            </div>
+          </div>
+          <div className="space-y-2 border-t border-mint-200 pt-3">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                People
+              </span>
+              {(ticket.assignedMemberIds ?? []).length === 0 ? (
+                <span className="text-[11px] text-ink-muted">No people assigned</span>
+              ) : (
+                (ticket.assignedMemberIds ?? []).map((accountId) => (
+                  <span
+                    key={accountId}
+                    className="inline-flex items-center gap-1 rounded bg-mint-200/90 px-1.5 py-0.5 text-[11px] font-semibold text-mint-900"
+                    title={accountId}
+                  >
+                    {memberLabel(accountId)}
+                    <button
+                      type="button"
+                      aria-label={`Unassign ${accountId}`}
+                      disabled={memberBusy}
+                      onClick={() => void removeMember(accountId)}
+                      className="text-mint-900/70 hover:text-mint-900 disabled:opacity-50"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+            <div className="flex flex-wrap items-stretch gap-2">
+              <label htmlFor="ticket-member" className="sr-only">
+                Assign ticket to a person
+              </label>
+              <WbSelect
+                id="ticket-member"
+                className="min-w-[6.5rem] flex-1 text-xs"
+                value={memberDraft}
+                onChange={(e) => setMemberDraft(e.target.value)}
+                aria-label="Person to assign"
+              >
+                <option value="">Select person…</option>
+                {projectMembers
+                  .filter((m) => !(ticket.assignedMemberIds ?? []).includes(m.accountId))
+                  .map((m) => (
+                    <option key={m.accountId} value={m.accountId}>
+                      {memberLabel(m.accountId)}
+                    </option>
+                  ))}
+              </WbSelect>
+              <WbButton
+                type="button"
+                disabled={memberBusy || !memberDraft.trim()}
+                onClick={() => void addMember()}
+                size="sm"
+                className="shrink-0"
+              >
+                {memberBusy ? "…" : "Add"}
               </WbButton>
             </div>
           </div>

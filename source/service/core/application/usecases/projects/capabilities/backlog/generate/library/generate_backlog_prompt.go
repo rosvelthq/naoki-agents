@@ -52,10 +52,16 @@ The framework scaffold exists but NO app features exist yet. Every task must onl
 
 Think feature-by-feature: what is the FIRST application feature a developer builds on top of the scaffold? Then the second? Each task must be executable given only what prior sections established.
 
+## CRITICAL: Deliver the real product — no leftover starter boilerplate
+The starter template ships a placeholder welcome/landing page (e.g. the default create-next-app / create-expo-app or other default home screen, sample components, framework logos). This is boilerplate, NOT the product. Do NOT add a separate task for this — bake it into the text of the tasks you already write:
+- The task that builds the app's entry point / first real screen must, in its own title/description, state that the starter's default/demo page and content are removed and replaced with the product's real first screen (the auth/onboarding flow when unauthenticated, otherwise the main dashboard/home screen). Running the finished app must NEVER show the framework's default welcome page.
+- The plan must fully cover what the user asked for: every feature and user story in the description must map to concrete tasks so the product ships complete and working, not a scaffold with a few features stubbed in.
+- Keep the framework's project structure, config, and tooling — only remove the placeholder UI/content.
+
 ## Backlog rules
-- 4-7 sections, 2-5 tasks per section
-- tech: 2-4 items separated by " · "
-- estimate_tickets: integer >= 1 (15-minute units). Urgent: 2-4, High: 2-3, Medium: 1-2, Low: 1
+- Size the plan to the product, not to a quota: the number of sections and tasks must follow from how complex the product actually is. A focused, simple product stays lean; only genuinely complex products grow more sections and tasks. Prefer the smallest structure that still fully covers what the user asked for.
+- tech: the few technologies the task actually touches, separated by " · "
+- estimate_tickets: positive integer (15-minute units), scaled to the task's real effort — keep tasks small and self-contained; only genuinely large work earns a higher estimate
 - Task titles must describe a concrete, self-contained implementation step — not vague actions like "develop the X system" but specific steps like "Set up X schema and basic CRUD endpoints"
 - All ids: unique, lowercase kebab-case
 - icon: one of lock-key, squares-four, plugs-connected, database, cloud, gear, user, list-checks, chat-circle, credit-card, bell, shield-check, globe, chart-bar, image, file-text

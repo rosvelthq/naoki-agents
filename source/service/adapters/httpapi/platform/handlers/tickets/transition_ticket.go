@@ -50,6 +50,9 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 		Substatus: string(next),
 		Actor:     domainticket.Actor{Kind: domainticket.ActorIdentity, Name: "transition"},
 		Reason:    "transition",
+		// A person can move a ticket anywhere; skip state-machine invariants
+		// for human-driven transitions.
+		AllowAnyTransition: true,
 	})
 	if err != nil {
 		log.Printf("tickets transition: org_id=%s ticket_id=%s target_status=%q err=%v", org.ID(), id, req.Status, err)

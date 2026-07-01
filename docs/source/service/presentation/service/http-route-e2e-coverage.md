@@ -27,6 +27,7 @@ Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../
 | 16 | `GET` | `/v1/projects/{projectId}/ticket-trackers` | `trackers/trackers_test.go`; helpers in `tickets`, `security/pagination_test.go` | L5 `TestHTTPAPI_Trackers_L5_ListPagination` |
 | 17 | `GET` | `/v1/ticket-trackers/{ticketTrackerId}` | `trackers/trackers_test.go` `TestHTTPAPI_Trackers_L1_ListAndGet` | L4 `TestHTTPAPI_Trackers_L4_GetUnknownID` |
 | 18 | `DELETE` | `/v1/ticket-trackers/{ticketTrackerId}` | `trackers/trackers_test.go` `TestHTTPAPI_Trackers_L1_DeleteTracker_Isolated` | L4 `TestHTTPAPI_Trackers_L4_DeleteUnknownID` |
+| 18b | `GET` | `/v1/board` | `tickets/board_test.go` `TestHTTPAPI_Board_L1_AggregatesTicketsAndMembers` | L5 `TestHTTPAPI_Board_L5_ProjectFilter`; per-project read access filtered in use case |
 | 19 | `POST` | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | `tickets/tickets_test.go` `TestHTTPAPI_Tickets_L1_CRUDListTransitionDelete`; L4 create | — |
 | 20 | `GET` | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | Same; `TestHTTPAPI_Tickets_L5_ListPagination`; `security/pagination_test.go` | L5 |
 | 21 | `GET` | `/v1/tickets/{ticketId}` | `tickets_test.go`; `transitions_extended_test.go` | L4 `TestHTTPAPI_Tickets_L4_GetUnknownID` |

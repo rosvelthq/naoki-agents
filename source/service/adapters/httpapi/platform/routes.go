@@ -216,6 +216,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	orgProtected.HandleFunc("GET /v1/ticket-trackers/{ticketTrackerId}", ticketsH.GetTracker)
 	orgProtected.HandleFunc("DELETE /v1/ticket-trackers/{ticketTrackerId}", ticketsH.DeleteTracker)
 
+	// Board (cross-project aggregate; per-project read access enforced in the use case)
+	orgProtected.HandleFunc("GET /v1/board", ticketsH.GetBoard)
+
 	// Tickets (scoped under tracker)
 	orgProtected.HandleFunc("POST /v1/ticket-trackers/{ticketTrackerId}/tickets", ticketsH.CreateTicket)
 	orgProtected.HandleFunc("GET /v1/ticket-trackers/{ticketTrackerId}/tickets", ticketsH.ListTickets)
@@ -225,6 +228,11 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	orgProtected.HandleFunc("PATCH /v1/tickets/{ticketId}", ticketsH.UpdateTicket)
 	orgProtected.HandleFunc("DELETE /v1/tickets/{ticketId}", ticketsH.DeleteTicket)
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/transition", ticketsH.TransitionTicket)
+
+	// Members (people assignees)
+	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/members", ticketsH.AssignMember)
+	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/members", ticketsH.ListMembers)
+	orgProtected.HandleFunc("DELETE /v1/tickets/{ticketId}/members/{accountId}", ticketsH.UnassignMember)
 
 	// Labels
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/labels", ticketsH.AddLabel)
@@ -278,6 +286,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.Handle("/v1/directives/", orgMw(orgProtected))
 		protected.Handle("/v1/directives", orgMw(orgProtected))
 	}
+	protected.Handle("/v1/board", orgMw(orgProtected))
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))

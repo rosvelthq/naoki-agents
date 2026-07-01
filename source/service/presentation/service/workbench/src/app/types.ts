@@ -38,6 +38,8 @@ export type TicketDetail = {
   complexity?: string;
   dueDate?: string;
   assignedAgentId?: string | null;
+  /** Account IDs of people (project members) assigned to the ticket. */
+  assignedMemberIds?: string[];
 };
 
 /** Ticket thread (e.g. DISCUSSION, WORKLOG). */

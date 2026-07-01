@@ -13,6 +13,7 @@ const (
 	KindTicketDeleted          = "TICKET_DELETED"
 	KindTicketStatusChanged    = "TICKET_STATUS_CHANGED"
 	KindTicketRelationChanged  = "TICKET_RELATION_CHANGED"
+	KindTicketMemberChanged    = "TICKET_MEMBER_CHANGED"
 	KindMessageUpsert          = "MESSAGE_UPSERT"
 	KindTicketEventAppended    = "TICKET_EVENT_APPENDED"
 	KindProjectJobClaimed      = "PROJECT_JOB_CLAIMED"

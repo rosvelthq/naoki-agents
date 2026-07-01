@@ -2,12 +2,14 @@ package testutil
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"time"
 
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/invite"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/template"
@@ -1016,3 +1018,76 @@ func (m *MockTicketAgentRepository) HasActiveAssignment(ctx context.Context, tic
 }
 
 var _ output.TicketAgentRepository = (*MockTicketAgentRepository)(nil)
+
+type MockTicketMemberRepository struct {
+	ListByTicketIDFn           func(ctx context.Context, ticketID string) ([]ticket.TicketMember, error)
+	ListAccountIDsByTicketIDFn func(ctx context.Context, ticketID string) ([]string, error)
+	AddFn                      func(ctx context.Context, ticketID, accountID string) error
+	RemoveFn                   func(ctx context.Context, ticketID, accountID string) error
+}
+
+func (m *MockTicketMemberRepository) ListByTicketID(ctx context.Context, ticketID string) ([]ticket.TicketMember, error) {
+	if m.ListByTicketIDFn != nil {
+		return m.ListByTicketIDFn(ctx, ticketID)
+	}
+	return nil, nil
+}
+func (m *MockTicketMemberRepository) ListAccountIDsByTicketID(ctx context.Context, ticketID string) ([]string, error) {
+	if m.ListAccountIDsByTicketIDFn != nil {
+		return m.ListAccountIDsByTicketIDFn(ctx, ticketID)
+	}
+	return nil, nil
+}
+func (m *MockTicketMemberRepository) Add(ctx context.Context, ticketID, accountID string) error {
+	if m.AddFn != nil {
+		return m.AddFn(ctx, ticketID, accountID)
+	}
+	return nil
+}
+func (m *MockTicketMemberRepository) Remove(ctx context.Context, ticketID, accountID string) error {
+	if m.RemoveFn != nil {
+		return m.RemoveFn(ctx, ticketID, accountID)
+	}
+	return nil
+}
+
+var _ output.TicketMemberRepository = (*MockTicketMemberRepository)(nil)
+
+// MockJobQueue stubs output.JobQueue. Only the methods a test needs are
+// wired via func fields; the rest return zero values.
+type MockJobQueue struct {
+	ListByTicketIDFn func(ctx context.Context, ticketID string) ([]job.Job, error)
+	CancelFn         func(ctx context.Context, jobID string) error
+}
+
+func (m *MockJobQueue) Enqueue(context.Context, job.Job) (job.Job, error) { return job.Job{}, nil }
+func (m *MockJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	return job.Job{}, job.JobLog{}, output.ErrNoJob
+}
+func (m *MockJobQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	return nil
+}
+func (m *MockJobQueue) Fail(context.Context, string, string, time.Time) error   { return nil }
+func (m *MockJobQueue) Snooze(context.Context, string, string, time.Time) error { return nil }
+func (m *MockJobQueue) Cancel(ctx context.Context, jobID string) error {
+	if m.CancelFn != nil {
+		return m.CancelFn(ctx, jobID)
+	}
+	return nil
+}
+func (m *MockJobQueue) ListByTicketID(ctx context.Context, ticketID string) ([]job.Job, error) {
+	if m.ListByTicketIDFn != nil {
+		return m.ListByTicketIDFn(ctx, ticketID)
+	}
+	return nil, nil
+}
+func (m *MockJobQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	return nil, nil
+}
+func (m *MockJobQueue) GetByID(context.Context, string) (*job.Job, error) { return nil, nil }
+func (m *MockJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
+	return map[string]*job.Job{}, nil
+}
+func (m *MockJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }
+
+var _ output.JobQueue = (*MockJobQueue)(nil)

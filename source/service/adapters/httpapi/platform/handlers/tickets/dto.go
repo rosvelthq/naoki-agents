@@ -24,6 +24,15 @@ func AgenticString(ag *ticket.Agentic) *string {
 	return &s
 }
 
+// nonNilIDs returns a non-nil slice so JSON encodes [] instead of null for
+// fields that should always be present as an array.
+func nonNilIDs(ids []string) []string {
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
 type CreateTicketRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -39,6 +48,15 @@ type UpdateTicketRequest struct {
 
 type TransitionRequest struct {
 	Status string `json:"status"`
+}
+
+type AssignMemberRequest struct {
+	AccountID string `json:"accountId"`
+}
+
+type TicketMembersDTO struct {
+	TicketID   string   `json:"ticketId"`
+	AccountIDs []string `json:"accountIds"`
 }
 
 type AddLabelRequest struct {
@@ -75,33 +93,77 @@ type TrackerDTO struct {
 }
 
 type TicketDTO struct {
-	ID              string     `json:"id"`
-	OrganizationID  string     `json:"organizationId"`
-	Name            string     `json:"name"`
-	Description     string     `json:"description"`
-	Status          string     `json:"status"`
-	Substatus       string     `json:"subStatus"`
-	Agentic         *string    `json:"agentic,omitempty"`
-	Priority        int        `json:"priority"`
-	Confidence      *int       `json:"confidence,omitempty"`
-	Effort          *string    `json:"effort,omitempty"`
-	AssignedAgentID *string    `json:"assignedAgentId,omitempty"`
-	DueDate         *time.Time `json:"dueDate,omitempty"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
+	ID                string     `json:"id"`
+	OrganizationID    string     `json:"organizationId"`
+	Name              string     `json:"name"`
+	Description       string     `json:"description"`
+	Status            string     `json:"status"`
+	Substatus         string     `json:"subStatus"`
+	Agentic           *string    `json:"agentic,omitempty"`
+	Priority          int        `json:"priority"`
+	Confidence        *int       `json:"confidence,omitempty"`
+	Effort            *string    `json:"effort,omitempty"`
+	AssignedAgentID   *string    `json:"assignedAgentId,omitempty"`
+	AssignedMemberIDs []string   `json:"assignedMemberIds"`
+	DueDate           *time.Time `json:"dueDate,omitempty"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	UpdatedAt         time.Time  `json:"updatedAt"`
 }
 
 type TicketSummaryDTO struct {
-	ID              string  `json:"id"`
-	OrganizationID  string  `json:"organizationId"`
-	Name            string  `json:"name"`
-	Status          string  `json:"status"`
-	Substatus       string  `json:"subStatus"`
-	Agentic         *string `json:"agentic,omitempty"`
-	Priority        int     `json:"priority"`
-	Confidence      *int    `json:"confidence,omitempty"`
-	Effort          *string `json:"effort,omitempty"`
-	AssignedAgentID *string `json:"assignedAgentId,omitempty"`
+	ID                string   `json:"id"`
+	OrganizationID    string   `json:"organizationId"`
+	Name              string   `json:"name"`
+	Status            string   `json:"status"`
+	Substatus         string   `json:"subStatus"`
+	Agentic           *string  `json:"agentic,omitempty"`
+	Priority          int      `json:"priority"`
+	Confidence        *int     `json:"confidence,omitempty"`
+	Effort            *string  `json:"effort,omitempty"`
+	AssignedAgentID   *string  `json:"assignedAgentId,omitempty"`
+	AssignedMemberIDs []string `json:"assignedMemberIds,omitempty"`
+}
+
+// BoardRelationDTO is an outgoing relation on a board card.
+type BoardRelationDTO struct {
+	Type         string `json:"type"`
+	ToTicketID   string `json:"toTicketId"`
+	ToTicketName string `json:"toTicketName,omitempty"`
+}
+
+// BoardTicketDTO carries everything a board card renders in one payload.
+type BoardTicketDTO struct {
+	ID                string             `json:"id"`
+	OrganizationID    string             `json:"organizationId"`
+	Name              string             `json:"name"`
+	Status            string             `json:"status"`
+	Substatus         string             `json:"subStatus"`
+	Agentic           *string            `json:"agentic,omitempty"`
+	Priority          int                `json:"priority"`
+	Confidence        *int               `json:"confidence,omitempty"`
+	Effort            *string            `json:"effort,omitempty"`
+	AssignedAgentID   *string            `json:"assignedAgentId,omitempty"`
+	AssignedMemberIDs []string           `json:"assignedMemberIds"`
+	ProjectID         string             `json:"projectId"`
+	ProjectName       string             `json:"projectName"`
+	TrackerID         string             `json:"trackerId"`
+	TrackerAlias      string             `json:"trackerAlias"`
+	Labels            []string           `json:"labels"`
+	Relations         []BoardRelationDTO `json:"relations"`
+	CreatedAt         time.Time          `json:"createdAt"`
+	DueDate           *time.Time         `json:"dueDate,omitempty"`
+}
+
+type BoardProjectDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// BoardDTO is the single cross-project board snapshot response.
+type BoardDTO struct {
+	Tickets          []BoardTicketDTO    `json:"tickets"`
+	Projects         []BoardProjectDTO   `json:"projects"`
+	MembersByProject map[string][]string `json:"membersByProject"`
 }
 
 type LabelDTO struct {

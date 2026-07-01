@@ -8,11 +8,11 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **78** | `flows/{module}/` |
+| HTTP routes | **81** | `flows/{module}/` |
 | Jobs and background workers | **9** | `flows/jobs/` |
-| **Total** | **87** | |
+| **Total** | **90** | |
 
-Extra reference (not in the 79): [request-context.md](auth/request-context.md) (how auth and org headers work on protected routes).
+Extra reference (not in the 82): [request-context.md](auth/request-context.md) (how auth and org headers work on protected routes).
 
 ## Where to start
 
@@ -53,7 +53,7 @@ Short guide to what each folder covers. Tables below link every route and job to
 
 ---
 
-## HTTP routes — 78
+## HTTP routes — 81
 
 ### runtime — health (1)
 
@@ -160,9 +160,9 @@ Projects, membership, agent directives, non-secret env vars, secret names/values
 | 50 | DELETE | `/v1/projects/{projectId}/secrets/{name}` | [delete-project-secret](projects/delete-project-secret.md) |
 | 51 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
 
-### tickets — work items and discussion (19)
+### tickets — work items and discussion (22)
 
-Trackers, tickets, workflow transitions (including enqueueing evaluation), labels, relations, and threads.
+Trackers, tickets, workflow transitions (including enqueueing evaluation), member (people) assignees, labels, relations, and threads.
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
@@ -175,29 +175,32 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), label
 | 58 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
 | 59 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
 | 60 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
-| 61 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
-| 62 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
-| 63 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
-| 64 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
-| 65 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
-| 66 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
-| 67 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
-| 68 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
-| 69 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
-| 70 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
+| 61 | POST | `/v1/tickets/{ticketId}/members` | [assign-ticket-member](tickets/assign-ticket-member.md) |
+| 62 | GET | `/v1/tickets/{ticketId}/members` | [list-ticket-members](tickets/list-ticket-members.md) |
+| 63 | DELETE | `/v1/tickets/{ticketId}/members/{accountId}` | [unassign-ticket-member](tickets/unassign-ticket-member.md) |
+| 64 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
+| 65 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
+| 66 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
+| 67 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
+| 68 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
+| 69 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
+| 70 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
+| 71 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
+| 72 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
+| 73 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
 
 ### assistant chat — conversations and send (8)
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 71 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 72 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 73 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 74 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 75 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 76 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
-| 77 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
-| 78 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 74 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 75 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 76 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 77 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 78 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 79 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 80 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
+| 81 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
 
 ---
 

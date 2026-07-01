@@ -107,6 +107,7 @@ require (
 	naokiagents/service/adapters/repositories/orgskillrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/templaterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketagentrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql v0.0.0
 	naokiagents/service/core/domain v0.0.0
 )
 
@@ -177,3 +178,5 @@ replace naokiagents/service/adapters/repositories/orgdirectiverepository/postgre
 replace naokiagents/service/adapters/repositories/orgskillrepository/postgresql => ../../adapters/repositories/orgskillrepository/postgresql
 
 replace naokiagents/service/adapters/repositories/ticketagentrepository/postgresql => ../../adapters/repositories/ticketagentrepository/postgresql
+
+replace naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql => ../../adapters/repositories/ticketmemberrepository/postgresql

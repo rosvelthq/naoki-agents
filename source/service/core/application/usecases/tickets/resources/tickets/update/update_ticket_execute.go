@@ -9,6 +9,29 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
+// cancelInFlightJobs cancels every non-terminal job attached to the ticket.
+// Called when the agent assignment is cleared so a running execution does not
+// keep working a ticket no agent owns anymore. Cancel is idempotent and skips
+// terminal rows, so best-effort iteration is safe.
+func (h *UseCase) cancelInFlightJobs(ctx context.Context, ticketID string) error {
+	if h.jobs == nil {
+		return nil
+	}
+	jobs, err := h.jobs.ListByTicketID(ctx, ticketID)
+	if err != nil {
+		return fmt.Errorf("list ticket jobs: %w", err)
+	}
+	for _, j := range jobs {
+		if j.Status.IsTerminal() {
+			continue
+		}
+		if err := h.jobs.Cancel(ctx, j.ID); err != nil {
+			return fmt.Errorf("cancel job %s: %w", j.ID, err)
+		}
+	}
+	return nil
+}
+
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	t, err := h.tickets.GetByID(ctx, cmd.TicketID)
 	if err != nil {
@@ -27,6 +50,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	agentAssignChanged := false
+	agentCleared := false
 	var nextAgentID *string
 	changed := false
 	if cmd.Name != nil && *cmd.Name != t.Name {
@@ -49,6 +73,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			t.AssignedAgentID = nil
 			changed = true
 			agentAssignChanged = true
+			agentCleared = true
 		case next != "" && (t.AssignedAgentID == nil || *t.AssignedAgentID != next):
 			ag, err := h.orgAgents.GetByID(ctx, next)
 			if err != nil {
@@ -86,6 +111,11 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if agentAssignChanged {
 			if err := h.ticketAgents.SetAssignment(writeCtx, t.ID, nextAgentID); err != nil {
 				return Response{}, fmt.Errorf("set ticket agent: %w", err)
+			}
+		}
+		if agentCleared {
+			if err := h.cancelInFlightJobs(writeCtx, t.ID); err != nil {
+				return Response{}, err
 			}
 		}
 		if err := tx.Commit(); err != nil {

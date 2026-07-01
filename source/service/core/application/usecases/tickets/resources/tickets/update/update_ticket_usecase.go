@@ -14,6 +14,7 @@ type UseCase struct {
 	orgAgents    output.OrgAgentRepository
 	ticketMove   ticketmove.TicketMoveService
 	txMgr        output.TxManager
+	jobs         output.JobQueue
 }
 
 func NewUseCase(
@@ -23,10 +24,11 @@ func NewUseCase(
 	orgAgents output.OrgAgentRepository,
 	ticketMove ticketmove.TicketMoveService,
 	txMgr output.TxManager,
+	jobs output.JobQueue,
 ) *UseCase {
 	return &UseCase{
 		trackers: trackers, tickets: tickets, ticketAgents: ticketAgents,
-		orgAgents: orgAgents, ticketMove: ticketMove, txMgr: txMgr,
+		orgAgents: orgAgents, ticketMove: ticketMove, txMgr: txMgr, jobs: jobs,
 	}
 }
 

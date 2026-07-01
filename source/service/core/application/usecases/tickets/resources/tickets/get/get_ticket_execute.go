@@ -22,19 +22,25 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketID)
 	}
 
+	memberIDs, err := h.ticketMembers.ListAccountIDsByTicketID(ctx, t.ID)
+	if err != nil {
+		return Response{}, fmt.Errorf("list ticket members: %w", err)
+	}
+
 	return Response{
-		ID:              t.ID,
-		Name:            t.Name,
-		Description:     t.Description,
-		Status:          string(t.Status),
-		Substatus:       t.Substatus,
-		Agentic:         t.Agentic,
-		Priority:        t.Priority,
-		Confidence:      t.Confidence,
-		Effort:          t.Effort,
-		AssignedAgentID: t.AssignedAgentID,
-		DueDate:         t.DueDate,
-		CreatedAt:       t.CreatedAt,
-		UpdatedAt:       t.UpdatedAt,
+		ID:                t.ID,
+		Name:              t.Name,
+		Description:       t.Description,
+		Status:            string(t.Status),
+		Substatus:         t.Substatus,
+		Agentic:           t.Agentic,
+		Priority:          t.Priority,
+		Confidence:        t.Confidence,
+		Effort:            t.Effort,
+		AssignedAgentID:   t.AssignedAgentID,
+		AssignedMemberIDs: memberIDs,
+		DueDate:           t.DueDate,
+		CreatedAt:         t.CreatedAt,
+		UpdatedAt:         t.UpdatedAt,
 	}, nil
 }

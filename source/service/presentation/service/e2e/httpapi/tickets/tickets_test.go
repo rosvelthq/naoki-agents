@@ -305,7 +305,7 @@ func TestHTTPAPI_Tickets_L4_TransitionEmptyStatus(t *testing.T) {
 	}
 }
 
-func TestHTTPAPI_Tickets_L4_TransitionInvalidStatus(t *testing.T) {
+func TestHTTPAPI_Tickets_L1_HumanTransitionBypassesStateMachine(t *testing.T) {
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -320,10 +320,15 @@ func TestHTTPAPI_Tickets_L4_TransitionInvalidStatus(t *testing.T) {
 	}
 	ticketID := httpclient.DecodeJSON[ticketSummaryDTO](t, httpclient.ReadBody(t, resC)).ID
 
-	// BACKLOG cannot transition directly to DOING.
+	// Human-driven transitions skip the state-machine invariants, so a ticket
+	// can move anywhere (e.g. BACKLOG straight to IN_PROGRESS).
 	res := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/transition", strings.NewReader(`{"status":"IN_PROGRESS"}`), sess.AccessToken, orgID)
-	if res.StatusCode != http.StatusBadRequest {
-		t.Fatalf("invalid transition: status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("human transition: status = %d, body = %s", res.StatusCode, string(httpclient.ReadBody(t, res)))
+	}
+	got := httpclient.DecodeJSON[ticketSummaryDTO](t, httpclient.ReadBody(t, res))
+	if got.Status != "IN_PROGRESS" {
+		t.Fatalf("status after transition = %q, want IN_PROGRESS", got.Status)
 	}
 }
 

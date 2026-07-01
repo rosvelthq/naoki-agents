@@ -12,9 +12,10 @@ type TicketSummary struct {
 	Substatus       string
 	Agentic         *ticket.Agentic
 	Priority        int
-	Confidence      *int
-	Effort          *ticket.Effort
-	AssignedAgentID *string
+	Confidence        *int
+	Effort            *ticket.Effort
+	AssignedAgentID   *string
+	AssignedMemberIDs []string
 }
 
 type Response struct {

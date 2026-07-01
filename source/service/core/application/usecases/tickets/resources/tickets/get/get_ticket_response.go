@@ -18,8 +18,9 @@ type Response struct {
 	Priority        int
 	Confidence      *int
 	Effort          *ticket.Effort
-	AssignedAgentID *string
-	DueDate         *time.Time
+	AssignedAgentID   *string
+	AssignedMemberIDs []string
+	DueDate           *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }

@@ -10,3 +10,14 @@ type TicketAgent struct {
 	AgentID        string
 	CreatedAt      time.Time
 }
+
+// TicketMember links a ticket to a person (account). A ticket may have many
+// member assignees. Members never trigger automated execution — only an
+// assigned agent does (see TicketAgent).
+type TicketMember struct {
+	ID             string
+	OrganizationID string
+	TicketID       string
+	AccountID      string
+	CreatedAt      time.Time
+}

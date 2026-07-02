@@ -7,6 +7,7 @@ import (
 	backlogpkg "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
 	catalogpkg "naokiagents/service/adapters/httpapi/platform/handlers/catalog"
 	chatpkg "naokiagents/service/adapters/httpapi/platform/handlers/chat"
+	imagespkg "naokiagents/service/adapters/httpapi/platform/handlers/images"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
@@ -51,9 +52,14 @@ type IntegrationsHandler = integrationspkg.Handler
 type RepositoriesHandler = repositoriespkg.Handler
 type CatalogHandler = catalogpkg.Handler
 type ChatHandler = chatpkg.Handler
+type ImagesHandler = imagespkg.Handler
 
 func NewChatHandler() *ChatHandler {
 	return chatpkg.NewHandler()
+}
+
+func NewImagesHandler() *ImagesHandler {
+	return imagespkg.NewHandler()
 }
 
 func NewProjectRuntimeHandler() *ProjectRuntimeHandler {

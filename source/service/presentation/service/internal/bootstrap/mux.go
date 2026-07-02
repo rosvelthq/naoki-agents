@@ -71,5 +71,10 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		chatHandler = platform.NewChatHandler()
 	}
 
-	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, requirePerm, requirePrjPerm)
+	var imagesHandler *platform.ImagesHandler
+	if d.App != nil && d.Infra.BlobStore != nil {
+		imagesHandler = platform.NewImagesHandler()
+	}
+
+	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, imagesHandler, authMw, requirePerm, requirePrjPerm)
 }

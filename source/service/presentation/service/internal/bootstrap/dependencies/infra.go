@@ -28,6 +28,7 @@ type InfraDeps struct {
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
 	BroadcastPublisher output.BroadcastPublisher
+	BlobStore          output.BlobStore
 	GitHubPushInbox    <-chan push.Command
 	DispatchGitHubPush func(context.Context, push.Command) error
 }

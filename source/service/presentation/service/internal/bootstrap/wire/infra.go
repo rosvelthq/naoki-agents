@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"naokiagents/service/adapters/authprovider/supabase"
+	supabaseblobstore "naokiagents/service/adapters/blobstore/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
@@ -101,6 +102,22 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			d.Infra.BroadcastPublisher = pub
 		}
 	}
+	// ── Blob store (Supabase Storage) ────────────────────────────
+	// Best-effort: without the service-role key the media endpoints stay
+	// off (RegisterAll skips them when BlobStore is nil).
+	if cfg.Application.SecretKey != "" {
+		bs, err := supabaseblobstore.New(supabaseblobstore.Config{
+			SupabaseURL: cfg.Application.SupabaseURL,
+			Bucket:      cfg.Storage.Bucket,
+			SecretKey:   cfg.Application.SecretKey,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "blob store init failed; media endpoints disabled: %v\n", err)
+		} else {
+			d.Infra.BlobStore = bs
+		}
+	}
+
 	pg := postgresql.New(db)
 	txMgr := pgtx.NewTxManager(pg)
 
@@ -197,6 +214,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		SMTPOutboundFrom:               cfg.SMTP.OutboundNotifyFrom,
 		VCSRegistry:                    d.Infra.VCSRegistry,
 		WebSearch:                      d.Infra.WebSearch,
+		BlobStore:                      d.Infra.BlobStore,
+		MediaBucket:                    cfg.Storage.Bucket,
+		MediaSignedURLTTL:              cfg.Storage.SignedURLTTL,
 		Chat: composition.ChatConfig{
 			Enabled:            cfg.Chat.Enabled,
 			MaxIterations:      cfg.Chat.MaxIterations,

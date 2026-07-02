@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +39,10 @@ func gitTopLevel() (string, error) {
 }
 
 func runE2E(root string) error {
+	if err := checkDockerEngine(); err != nil {
+		return err
+	}
+
 	start := exec.Command("supabase", "start")
 	start.Dir = root
 	start.Stdout = os.Stdout
@@ -112,8 +117,36 @@ func runE2E(root string) error {
 	return test.Run()
 }
 
+func checkDockerEngine() error {
+	dockerBin, err := exec.LookPath("docker")
+	if err != nil {
+		return fmt.Errorf("docker not found on PATH")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, dockerBin, "version", "--format", "{{.Server.Version}}")
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return fmt.Errorf("docker engine did not respond within 30s; start Docker Desktop or set DOCKER_HOST")
+		}
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			return fmt.Errorf("docker engine is not reachable: %s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		return fmt.Errorf("docker engine is not reachable: %w", err)
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return fmt.Errorf("docker client works but server version is empty; is the daemon running?")
+	}
+	return nil
+}
+
 func supabaseStatusEnvQuiet(root string) string {
-	cmd := exec.Command("supabase", "status", "-o", "env")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "supabase", "status", "-o", "env")
 	cmd.Dir = root
 	cmd.Stderr = io.Discard
 	out, err := cmd.Output()

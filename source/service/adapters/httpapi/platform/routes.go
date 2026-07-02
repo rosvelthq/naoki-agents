@@ -11,7 +11,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, imagesH *ImagesHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	orgMw := middleware.Organization(orgs, container)
 	inviteOrgMw := middleware.InviteOrganization(orgs, container)
 	// Public routes
@@ -210,6 +210,41 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "read")(projectRuntimeH.DeclaredRequirements))
 	}
 
+	// Images (avatars, logos, attachments). Org membership (orgMw) is the
+	// access boundary for the MVP: any member of the current org may
+	// upload and read; cross-org isolation is enforced by the org-scoped
+	// repository. Per-owner project permissions are a future refinement.
+	if imagesH != nil {
+		orgProtected.HandleFunc("POST /v1/images", imagesH.Upload)
+		orgProtected.HandleFunc("GET /v1/images/{imageId}", imagesH.GetSignedURL)
+		orgProtected.HandleFunc("DELETE /v1/images/{imageId}", imagesH.Delete)
+
+		// Single current-image endpoints (upload-replace semantics). Avatar
+		// is per-org membership, so it lives under the org-scoped mux; the
+		// caller manages their own avatar (no extra permission).
+		orgProtected.HandleFunc("PUT /v1/me/avatar", imagesH.PutAvatar)
+		orgProtected.HandleFunc("GET /v1/me/avatar", imagesH.GetAvatar)
+		orgProtected.HandleFunc("DELETE /v1/me/avatar", imagesH.DeleteAvatar)
+
+		orgProtected.HandleFunc("PUT /v1/organizations/logo",
+			requirePerm("organization", "update")(imagesH.PutLogo))
+		orgProtected.HandleFunc("GET /v1/organizations/logo",
+			requirePerm("organization", "read")(imagesH.GetLogo))
+		orgProtected.HandleFunc("DELETE /v1/organizations/logo",
+			requirePerm("organization", "update")(imagesH.DeleteLogo))
+
+		// Agent images sit on the catalog surface; only wired when the
+		// catalog (and thus the /v1/agents/ org-scoped prefix) is enabled.
+		if catalogH != nil {
+			orgProtected.HandleFunc("PUT /v1/agents/{agentId}/image",
+				requirePerm("agents", "update")(imagesH.PutAgentImage))
+			orgProtected.HandleFunc("GET /v1/agents/{agentId}/image",
+				requirePerm("agents", "read")(imagesH.GetAgentImage))
+			orgProtected.HandleFunc("DELETE /v1/agents/{agentId}/image",
+				requirePerm("agents", "update")(imagesH.DeleteAgentImage))
+		}
+	}
+
 	// Ticket trackers
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}/ticket-trackers",
 		requirePrjPerm("tickets", "read")(ticketsH.ListTrackers))
@@ -287,6 +322,13 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.Handle("/v1/directives", orgMw(orgProtected))
 	}
 	protected.Handle("/v1/board", orgMw(orgProtected))
+	if imagesH != nil {
+		protected.Handle("/v1/images", orgMw(orgProtected))
+		protected.Handle("/v1/images/", orgMw(orgProtected))
+		// Avatar is org-scoped; the org logo and agent image reuse the
+		// existing /v1/organizations/ and /v1/agents/ prefix handlers.
+		protected.Handle("/v1/me/avatar", orgMw(orgProtected))
+	}
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
 	protected.Handle("/v1/threads/", orgMw(orgProtected))

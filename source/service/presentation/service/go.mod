@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/jackc/pgx/v5 v5.9.1
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
+	naokiagents/service/adapters/blobstore/supabase v0.0.0
 	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/environments/docker v0.0.0
@@ -28,6 +29,8 @@ require (
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/entityimagerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/imagerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
@@ -113,6 +116,7 @@ require (
 
 replace (
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
+	naokiagents/service/adapters/blobstore/supabase => ../../adapters/blobstore/supabase
 	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
@@ -138,6 +142,8 @@ replace (
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
+	naokiagents/service/adapters/repositories/entityimagerepository/postgresql => ../../adapters/repositories/entityimagerepository/postgresql
+	naokiagents/service/adapters/repositories/imagerepository/postgresql => ../../adapters/repositories/imagerepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql

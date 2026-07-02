@@ -7,6 +7,8 @@ import (
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
+	entityimagerepo "naokiagents/service/adapters/repositories/entityimagerepository/postgresql"
+	imagerepo "naokiagents/service/adapters/repositories/imagerepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
 	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
@@ -16,8 +18,8 @@ import (
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
-	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
+	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
@@ -26,12 +28,12 @@ import (
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
@@ -41,6 +43,12 @@ import (
 	updateconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/update"
 	getchatmessage "naokiagents/service/core/application/usecases/chat/resources/messages/get"
 	listchatmessages "naokiagents/service/core/application/usecases/chat/resources/messages/list"
+	clearentityimage "naokiagents/service/core/application/usecases/media/resources/images/clearentityimage"
+	deleteimage "naokiagents/service/core/application/usecases/media/resources/images/delete"
+	getentityimage "naokiagents/service/core/application/usecases/media/resources/images/getentityimage"
+	getsignedurl "naokiagents/service/core/application/usecases/media/resources/images/getsignedurl"
+	setentityimage "naokiagents/service/core/application/usecases/media/resources/images/setentityimage"
+	uploadimage "naokiagents/service/core/application/usecases/media/resources/images/upload"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
@@ -69,6 +77,9 @@ import (
 	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
 	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
@@ -76,9 +87,6 @@ import (
 	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
 	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
-	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
-	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
-	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
@@ -111,12 +119,12 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
-	"naokiagents/service/core/ports/input"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
@@ -180,6 +188,10 @@ type RegisterDeps struct {
 
 	VCSRegistry output.VCSProviderRegistry
 	WebSearch   output.WebSearchProvider
+
+	BlobStore         output.BlobStore
+	MediaBucket       string
+	MediaSignedURLTTL time.Duration
 }
 
 // RegisterAll registers org-scoped repositories, services, and org-scoped use cases.
@@ -345,6 +357,19 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		})
 	}
 
+	// Media (images) is registered only when a BlobStore is configured;
+	// otherwise the endpoints stay off and the use cases are never
+	// resolvable (mirrors the ProjectSecretVault gating).
+	if deps.BlobStore != nil {
+		di.Register(c, di.Scoped, func(s *di.Scope) output.ImageRepository {
+			return imagerepo.NewRepository(deps.PG, org(s))
+		})
+		di.Register(c, di.Scoped, func(s *di.Scope) output.EntityImageRepository {
+			return entityimagerepo.NewRepository(deps.PG, org(s))
+		})
+		registerMediaUseCases(c, deps)
+	}
+
 	registerOrgInviteUseCases(c, deps)
 	registerCatalogUseCases(c, deps)
 	registerProjectUseCases(c, deps)
@@ -354,6 +379,51 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	}
 
 	return nil
+}
+
+func registerMediaUseCases(c *di.Container, deps RegisterDeps) {
+	di.Register(c, di.Scoped, func(s *di.Scope) *uploadimage.UseCase {
+		return uploadimage.NewUseCase(
+			deps.BlobStore,
+			di.Resolve[output.ImageRepository](s),
+			di.Resolve[input.CurrentOrganization](s),
+			deps.TxMgr,
+			deps.MediaBucket,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getsignedurl.UseCase {
+		return getsignedurl.NewUseCase(
+			di.Resolve[output.ImageRepository](s),
+			deps.BlobStore,
+			deps.MediaSignedURLTTL,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *deleteimage.UseCase {
+		return deleteimage.NewUseCase(
+			di.Resolve[output.ImageRepository](s),
+			deps.BlobStore,
+			deps.TxMgr,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *setentityimage.UseCase {
+		return setentityimage.NewUseCase(
+			di.Resolve[*uploadimage.UseCase](s),
+			di.Resolve[output.EntityImageRepository](s),
+			di.Resolve[*deleteimage.UseCase](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getentityimage.UseCase {
+		return getentityimage.NewUseCase(
+			di.Resolve[output.EntityImageRepository](s),
+			di.Resolve[*getsignedurl.UseCase](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *clearentityimage.UseCase {
+		return clearentityimage.NewUseCase(
+			di.Resolve[output.EntityImageRepository](s),
+			di.Resolve[*deleteimage.UseCase](s),
+		)
+	})
 }
 
 func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
@@ -604,6 +674,7 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.TicketRepository](s),
 			di.Resolve[output.TicketMemberRepository](s),
 			di.Resolve[output.ProjectMemberRepository](s),
+			deps.Platform.ProjectRole,
 			di.Resolve[output.PermissionEnforcer](s),
 		)
 	})

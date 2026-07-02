@@ -77,6 +77,13 @@ tags:
     description: Provider integration flows (GitHub App install, etc.)
   - name: Webhooks
     description: Inbound provider webhooks (signature-based, not Bearer auth)
+  - name: Images
+    description: |
+      Org-scoped image storage. `POST /v1/images` is the generic store
+      keyed by `(owner_kind, owner_id)`; the entity endpoints
+      (`/v1/me/avatar`, `/v1/organizations/logo`, `/v1/agents/{id}/image`)
+      manage the single current image of an entity with upload-replace
+      semantics. Binaries are served only via short-lived signed URLs.
 
 paths:
   # ── Health ──────────────────────────────────────────────────────────
@@ -2747,6 +2754,267 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ── Images ──────────────────────────────────────────────────────────
+  /v1/images:
+    post:
+      operationId: uploadImage
+      summary: Upload an image
+      description: |
+        Multipart upload. The object is stored under `{organizationId}/{owner_kind}/{id}`;
+        the download is later fetched via `GET /v1/images/{imageId}`. Per-kind
+        MIME and size limits are enforced server-side.
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, owner_kind, owner_id]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                owner_kind:
+                  $ref: "#/components/schemas/ImageOwnerKind"
+                owner_id:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Image stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /v1/images/{imageId}:
+    get:
+      operationId: getImageSignedURL
+      summary: Get a signed download URL for an image
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Short-lived signed URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignedURLResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteImage
+      summary: Delete an image
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/me/avatar:
+    put:
+      operationId: setMyAvatar
+      summary: Set the caller's avatar (current organization)
+      description: |
+        Upload-replace: uploads the new image, repoints the caller's org
+        membership at it, and deletes the previous avatar. The avatar is
+        per organization membership.
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        $ref: "#/components/requestBodies/EntityImageUpload"
+      responses:
+        "200":
+          description: Avatar set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    get:
+      operationId: getMyAvatar
+      summary: Get the caller's avatar (current organization)
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Signed URL for the current avatar.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntitySignedURLResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: clearMyAvatar
+      summary: Remove the caller's avatar (current organization)
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "204":
+          description: Cleared (idempotent).
+
+  /v1/organizations/logo:
+    put:
+      operationId: setOrganizationLogo
+      summary: Set the organization logo
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        $ref: "#/components/requestBodies/EntityImageUpload"
+      responses:
+        "200":
+          description: Logo set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: getOrganizationLogo
+      summary: Get the organization logo
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Signed URL for the current logo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntitySignedURLResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: clearOrganizationLogo
+      summary: Remove the organization logo
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "204":
+          description: Cleared (idempotent).
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/agents/{agentId}/image:
+    put:
+      operationId: setAgentImage
+      summary: Set an agent's image
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: agentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        $ref: "#/components/requestBodies/EntityImageUpload"
+      responses:
+        "200":
+          description: Image set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityImageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: getAgentImage
+      summary: Get an agent's image
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: agentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Signed URL for the agent image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntitySignedURLResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: clearAgentImage
+      summary: Remove an agent's image
+      tags: [Images]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: agentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Cleared (idempotent).
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2902,6 +3170,20 @@ components:
         maximum: 1000
         default: 20
       description: Page size (default 20, max 1000).
+
+  requestBodies:
+    EntityImageUpload:
+      required: true
+      description: Multipart body carrying the single `file` to store.
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [file]
+            properties:
+              file:
+                type: string
+                format: binary
 
   responses:
     BadRequest:
@@ -4517,3 +4799,67 @@ components:
         error:
           type: string
           example: email and password are required
+
+    # ── Images ──────────────────────────────────────────────────────
+    ImageOwnerKind:
+      type: string
+      description: What a stored image belongs to.
+      enum:
+        - USER_AVATAR
+        - ORG_LOGO
+        - AGENT_IMAGE
+        - PROJECT_ATTACHMENT
+        - TICKET_ATTACHMENT
+
+    UploadImageResponse:
+      type: object
+      required: [id, bucket, object_path, content_type, size]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bucket:
+          type: string
+        object_path:
+          type: string
+          description: Storage key, "{organizationId}/{owner_kind}/{id}".
+        content_type:
+          type: string
+        size:
+          type: integer
+          format: int64
+
+    SignedURLResponse:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time
+
+    EntityImageResponse:
+      type: object
+      required: [image_id, object_path]
+      properties:
+        image_id:
+          type: string
+          format: uuid
+        object_path:
+          type: string
+
+    EntitySignedURLResponse:
+      type: object
+      required: [image_id, url, expires_at]
+      properties:
+        image_id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time

@@ -11,6 +11,7 @@ type Config struct {
 	SMTP         SMTPConfig
 	Secrets      SecretsConfig
 	HostedVCS    HostedVCSConfig
+	Storage      StorageConfig
 }
 
 func Load() (Config, error) {
@@ -30,6 +31,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	storage, err := loadStorage()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		Application:  loadApplication(),
 		GitHub:       gh,
@@ -41,5 +46,6 @@ func Load() (Config, error) {
 		SMTP:         smtp,
 		Secrets:      loadSecrets(),
 		HostedVCS:    loadHostedVCS(),
+		Storage:      storage,
 	}, nil
 }

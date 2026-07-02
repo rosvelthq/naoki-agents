@@ -20,7 +20,7 @@ func newBoardUseCase(
 	prjMembers *testutil.MockProjectMemberRepository,
 	perms *testutil.MockPermissionEnforcer,
 ) *getboard.UseCase {
-	return getboard.NewUseCase(projects, trackers, tickets, members, prjMembers, perms)
+	return getboard.NewUseCase(projects, trackers, tickets, members, prjMembers, &testutil.MockProjectRoleRepository{}, perms)
 }
 
 func TestExecute_AggregatesTicketsAndMembers(t *testing.T) {

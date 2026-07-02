@@ -26,7 +26,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("list projects: %w", err)
 	}
 
-	resp := Response{MembersByProject: map[string][]string{}}
+	roleNameByID, err := u.projectRoleNames(ctx)
+	if err != nil {
+		return Response{}, err
+	}
+
+	resp := Response{
+		MembersByProject: map[string][]string{},
+		MyRoleByProject:  map[string]string{},
+	}
 	for _, p := range summaries {
 		if cmd.ProjectID != "" && p.ID != cmd.ProjectID {
 			continue
@@ -41,9 +49,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 		resp.Projects = append(resp.Projects, BoardProject{ID: p.ID, Name: p.Name})
 
-		memberIDs, err := u.projectMemberIDs(ctx, p.ID)
+		members, err := u.projectMembers.List(ctx, p.ID)
 		if err != nil {
-			return Response{}, err
+			return Response{}, fmt.Errorf("list project members: %w", err)
+		}
+		memberIDs := make([]string, 0, len(members))
+		for _, m := range members {
+			memberIDs = append(memberIDs, m.AccountID)
+			if m.AccountID == cmd.AccountID {
+				if name, ok := roleNameByID[m.RoleID]; ok {
+					resp.MyRoleByProject[p.ID] = name
+				}
+			}
 		}
 		resp.MembersByProject[p.ID] = memberIDs
 
@@ -86,16 +103,18 @@ func (u *UseCase) canReadTickets(ctx context.Context, accountID, projectID strin
 	return false, fmt.Errorf("permission check: %w", err)
 }
 
-func (u *UseCase) projectMemberIDs(ctx context.Context, projectID string) ([]string, error) {
-	members, err := u.projectMembers.List(ctx, projectID)
+// projectRoleNames returns a role-id → role-name lookup for the (small, fixed)
+// project role catalog, used to label the caller's per-project role.
+func (u *UseCase) projectRoleNames(ctx context.Context) (map[string]string, error) {
+	roles, err := u.projectRoles.ListRoles(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list project members: %w", err)
+		return nil, fmt.Errorf("list project roles: %w", err)
 	}
-	ids := make([]string, 0, len(members))
-	for _, m := range members {
-		ids = append(ids, m.AccountID)
+	byID := make(map[string]string, len(roles))
+	for _, r := range roles {
+		byID[r.ID] = r.Name
 	}
-	return ids, nil
+	return byID, nil
 }
 
 func (u *UseCase) internalTracker(ctx context.Context, projectID string) (*tickettracker.TicketTracker, error) {

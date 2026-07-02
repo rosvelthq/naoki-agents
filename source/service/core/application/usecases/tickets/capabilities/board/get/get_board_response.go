@@ -52,4 +52,8 @@ type Response struct {
 	// Combined with the org member roster it drives every card's assignment
 	// dropdown locally.
 	MembersByProject map[string][]string
+	// MyRoleByProject maps a project id to the caller's project role name
+	// (admin/member/viewer). Only set for projects the caller is a member of;
+	// org owners bypass project roles and are absent here.
+	MyRoleByProject map[string]string
 }

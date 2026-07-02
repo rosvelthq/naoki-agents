@@ -15,6 +15,7 @@ type UseCase struct {
 	tickets        output.TicketRepository
 	ticketMembers  output.TicketMemberRepository
 	projectMembers output.ProjectMemberRepository
+	projectRoles   output.ProjectRoleRepository
 	perms          output.PermissionEnforcer
 }
 
@@ -24,6 +25,7 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	ticketMembers output.TicketMemberRepository,
 	projectMembers output.ProjectMemberRepository,
+	projectRoles output.ProjectRoleRepository,
 	perms output.PermissionEnforcer,
 ) *UseCase {
 	if projects == nil {
@@ -41,6 +43,9 @@ func NewUseCase(
 	if projectMembers == nil {
 		panic("get_board: project member repository is required")
 	}
+	if projectRoles == nil {
+		panic("get_board: project role repository is required")
+	}
 	if perms == nil {
 		panic("get_board: permission enforcer is required")
 	}
@@ -50,6 +55,7 @@ func NewUseCase(
 		tickets:        tickets,
 		ticketMembers:  ticketMembers,
 		projectMembers: projectMembers,
+		projectRoles:   projectRoles,
 		perms:          perms,
 	}
 }

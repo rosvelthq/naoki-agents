@@ -54,7 +54,7 @@ Layout: `projects/resources/` (CRUD + sub-entities) + `projects/capabilities/` (
 | Package | Purpose |
 |---|---|
 | `projects/resources/members/{add,list,update,remove}` | Project membership. |
-| `projects/resources/envs/{delete,list,upsert}` | Per-project environment variables backing WORKFLOWS.RUNTIME. |
+| `projects/resources/envs/{delete,list,upsert}` | Per-project environment variables backing NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES`. |
 | `projects/resources/secrets/{delete,list,upsert}` | Per-project secret references resolved via the vault. |
 | `projects/resources/roles/list` | Project role catalog. |
 
@@ -219,7 +219,7 @@ Three-step pipeline orchestrated by the `codereview` worker (`CODE_REVIEW`).
 | Service | Purpose |
 |---|---|
 | `services/authprovision` | First-login Naoki account + Personal org provisioning after Supabase session (`FinalizeSession`). Used by signin, signup, verify OTP. |
-| `services/projects` | Runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation (diff NAOKIFILE declarations against configured envs/secrets). |
+| `services/projects` | Runtime env resolution (vault secrets + per-job overrides → env map) and declared-requirements aggregation (diff NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES` against configured project envs). |
 | `services/ticketmove` | Org-scoped ticket moves (status, substatus, agentic, cascades, evaluation enqueue, outbound check, broadcast). `EvalEnqueuer` gates workable evaluation jobs. |
 | `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence). |
 | `services/jobdispatch` | `JobDispatchService.Enqueue` — persists `library/jobenqueue/<kind>/JobRequest` rows via `output.JobQueue`. |

@@ -5,15 +5,15 @@ import (
 	"time"
 )
 
-func TestRuntime_WithDefaults(t *testing.T) {
-	r := Runtime{}.WithDefaults()
-	if r.CPU != DefaultRuntimeCPU || r.Memory != DefaultRuntimeMemory || r.Timeout != DefaultRuntimeTimeout {
-		t.Fatalf("got %+v", r)
+func TestEnvironment_WithDefaults(t *testing.T) {
+	e := Environment{}.WithDefaults()
+	if e.CPU != DefaultRuntimeCPU || e.Memory != DefaultRuntimeMemory || e.Timeout != DefaultRuntimeTimeout {
+		t.Fatalf("got %+v", e)
 	}
 }
 
-func TestRuntime_ResolvedLimits_emptyUsesDefaults(t *testing.T) {
-	lim := Runtime{}.ResolvedLimits()
+func TestEnvironment_ResolvedLimits_emptyUsesDefaults(t *testing.T) {
+	lim := Environment{}.ResolvedLimits()
 	if lim.CPUCores != 1 {
 		t.Fatalf("cpu: %v", lim.CPUCores)
 	}
@@ -22,8 +22,8 @@ func TestRuntime_ResolvedLimits_emptyUsesDefaults(t *testing.T) {
 	}
 }
 
-func TestRuntime_ResolvedTimeout_emptyUses30m(t *testing.T) {
-	got := (Runtime{}).ResolvedTimeout()
+func TestEnvironment_ResolvedTimeout_emptyUses30m(t *testing.T) {
+	got := (Environment{}).ResolvedTimeout()
 	if got != 30*time.Minute {
 		t.Fatalf("got %v", got)
 	}

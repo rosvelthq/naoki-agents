@@ -42,10 +42,11 @@ func validNaokifile() naokifile.Naokifile {
 		Tag:      "r-go",
 		Image: naokifile.Image{
 			Name: "r", Base: "golang:1.23", Workdir: "/app",
-			Build: naokifile.Build{Steps: []naokifile.Step{{Run: "apk add git"}}},
+			Build: naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add git"}},
 		},
 		Workflows: naokifile.Workflows{Scripts: map[string]naokifile.Script{
-			naokifile.SetupScriptName: {Steps: []naokifile.Step{{Run: "go mod download"}}},
+			naokifile.SetupScriptName: {{Kind: naokifile.ActionRun, Run: "go mod download"}},
+			naokifile.RunScriptName:   {{Kind: naokifile.ActionRun, Run: "go run ."}},
 		}},
 	}
 }
@@ -296,7 +297,7 @@ func TestExecute_ValidateFailureReturnsErrInvalidDraft(t *testing.T) {
 	parser := &fakeParser{
 		parseFn: func(_ context.Context, text []byte) (naokifile.ParseResult, error) {
 			n := validNaokifile()
-			n.Image.Build.Steps = nil // NormalizeDraft does not invent BUILD steps
+			n.Image.Build = nil // NormalizeDraft does not invent BUILD steps
 			return naokifile.ParseResult{Naokifile: n, NormalizedBytes: text}, nil
 		},
 	}

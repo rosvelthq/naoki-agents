@@ -17,16 +17,15 @@ func sampleNaokifile() naokifile.Naokifile {
 			Name:    "my/repo",
 			Base:    "node:20-alpine",
 			Workdir: "/app",
-			Build: naokifile.Build{Steps: []naokifile.Step{
-				{Run: "apk add --no-cache git"},
-				{Run: "echo hello\necho world"},
-			}},
-			Verify: naokifile.Verify{Steps: []naokifile.Step{
-				{Run: "node --version"},
-			}},
+			Build: naokifile.Script{
+				{Kind: naokifile.ActionRun, Run: "apk add --no-cache git"},
+				{Kind: naokifile.ActionRun, Run: "echo hello\necho world"},
+			},
+			Verify: naokifile.Script{{Kind: naokifile.ActionRun, Run: "node --version"}},
 		},
 		Workflows: naokifile.Workflows{Scripts: map[string]naokifile.Script{
-			naokifile.SetupScriptName: {Steps: []naokifile.Step{{Run: "npm install"}}},
+			naokifile.SetupScriptName: {{Kind: naokifile.ActionRun, Run: "npm install"}},
+			naokifile.RunScriptName:   {{Kind: naokifile.ActionRun, Run: "npm start"}},
 		}},
 	}
 }

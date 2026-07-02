@@ -15,7 +15,7 @@ import (
 //
 // Smoke is a separate phase from IMAGE.VERIFY: VERIFY runs repo-less
 // (image-internal sanity), smoke runs with the cloned workspace and
-// resolved RUNTIME envs/secrets. The adapter is runtime-agnostic
+// resolved WORKFLOWS.ENVIRONMENT variables and vault secrets. The adapter
 // (Docker / ECS); the production target is ECS, but tests use a
 // fake.
 //
@@ -26,8 +26,8 @@ type ImageSmoker interface {
 
 // SmokeInput bundles everything the smoker needs to launch a single
 // project-level smoke run. The caller (smoke_repo_image usecase) is
-// responsible for resolving RUNTIME.{ENVS,SECRETS} via the project
-// resolver before calling.
+// responsible for resolving WORKFLOWS.ENVIRONMENT.VARIABLES and vault
+// secrets via the project resolver before calling.
 type SmokeInput struct {
 	// Digest is the manifest digest label (e.g. "sha256:abc…") for logs
 	// and persistence. Prefer [SmokeInput.ImageRef] for the runtime pull.
@@ -49,26 +49,20 @@ type SmokeInput struct {
 	// value is rejected so smoke cannot drift from execution.
 	WorkDir string
 
-	// Runtime carries CPU / MEMORY / TIMEOUT hints. The smoker treats
-	// CPU and MEMORY as advisory and clamps TIMEOUT against its own
-	// hard cap (see [SmokeInput.Timeout]).
-	Runtime naokifile.Runtime
+	// Scheduler carries CPU / MEMORY / TIMEOUT hints (merged WORKFLOWS ENVIRONMENT).
+	Scheduler naokifile.Environment
 
-	// ResolvedEnv is RUNTIME.ENVS with interpolation already evaluated.
+	// ResolvedEnv is WORKFLOWS ENVIRONMENT VARIABLES with interpolation applied.
 	ResolvedEnv map[string]string
 
-	// ResolvedSecrets is RUNTIME.SECRETS resolved by the vault: name →
-	// cleartext value. The smoker injects these as environment
-	// variables alongside ResolvedEnv.
+	// ResolvedSecrets maps secret name → cleartext value from the vault.
 	ResolvedSecrets map[string]string
 
-	// Setup is WORKFLOWS.SCRIPTS.SETUP. Always run first when present.
-	Setup []naokifile.Step
+	// Setup is WORKFLOWS.SCRIPTS.SETUP.
+	Setup naokifile.Script
 
-	// Smoke is the configured smoke entry's steps (e.g.
-	// WORKFLOWS.SCRIPTS.CHECK). May be empty — in which case smoke
-	// runs SETUP only.
-	Smoke []naokifile.Step
+	// Smoke is the configured smoke entry script (e.g. WORKFLOWS.SCRIPTS.CHECK).
+	Smoke naokifile.Script
 
 	// Timeout is the hard wall-clock cap for the entire smoke run
 	// (SETUP + smoke entry combined). The caller derives this from

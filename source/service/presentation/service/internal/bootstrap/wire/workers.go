@@ -67,9 +67,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		if cfg.Secrets.ProjectKey == "" {
 			fmt.Fprintln(os.Stderr,
 				"WARNING: smoke orchestrator wired without a project secret vault "+
-					"(NAOKI_PROJECT_SECRETS_KEY unset) — NAOKIFILEs that declare "+
-					"WORKFLOWS.RUNTIME.SECRETS will be recorded as awaiting_configuration "+
-					"and skipped; declarations without secrets smoke normally.")
+					"(NAOKI_PROJECT_SECRETS_KEY unset) — jobs that need vault secrets "+
+					"will be recorded as awaiting_configuration and skipped; "+
+					"declarations without secrets smoke normally.")
 		}
 		if cfg.Environments.ProviderMode == "docker" && cfg.Environments.OCI.Registry == "" && !usingLocalRegistry(cfg.Environments.OCI.ImageBuildImpl) {
 			fmt.Fprintln(os.Stderr,

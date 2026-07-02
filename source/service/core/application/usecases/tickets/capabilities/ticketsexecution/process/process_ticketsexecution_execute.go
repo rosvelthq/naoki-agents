@@ -252,8 +252,8 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID:       projectID,
-		Image:           ws.Naoki.Image,
-		Runtime:         ws.Naoki.Workflows.Runtime,
+		ImageEnv:        ws.Naoki.MergedImageEnvironment(),
+		WorkflowsEnv:    ws.Naoki.MergedWorkflowsEnvironment(),
 		PerJobOverrides: envOverrides,
 	})
 	if err != nil {
@@ -388,11 +388,11 @@ func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.Enviro
 	}
 
 	if setup, ok := env.Naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
-		setupCtx, cancel := context.WithTimeout(ctx, env.Naoki.Workflows.Runtime.ResolvedTimeout())
+		setupCtx, cancel := context.WithTimeout(ctx, env.Naoki.MergedWorkflowsEnvironment().ResolvedTimeout())
 		stepOut, setupErr := u.shellUC.Execute(setupCtx, shellsteps.Command{
 			Environment:  wsEnv,
 			WorkingDir:   agentlooptools.WorkspacePath,
-			Steps:        setup.Steps,
+			Script:       setup,
 			Logger:       tracing.LoggerFromContext(ctx, u.log),
 			SecretValues: env.Env.SecretValues,
 			EnvValues:    env.Env.EnvValues,

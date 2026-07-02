@@ -86,7 +86,7 @@ func TestSmoke_SetupOnly_Success(t *testing.T) {
 		},
 	}
 	in := baseInput(t)
-	in.Setup = []naokifile.Step{{Run: "true"}}
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
 	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestSmoke_CheckOnly_Success(t *testing.T) {
 		},
 	}
 	in := baseInput(t)
-	in.Smoke = []naokifile.Step{{Run: "echo hi"}}
+	in.Smoke = naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo hi"}}
 
 	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
@@ -129,8 +129,11 @@ func TestSmoke_SetupAndCheck_Success(t *testing.T) {
 		},
 	}
 	in := baseInput(t)
-	in.Setup = []naokifile.Step{{Run: "setup-1"}, {Run: "setup-2"}}
-	in.Smoke = []naokifile.Step{{Run: "check-1"}}
+	in.Setup = naokifile.Script{
+		{Kind: naokifile.ActionRun, Run: "setup-1"},
+		{Kind: naokifile.ActionRun, Run: "setup-2"},
+	}
+	in.Smoke = naokifile.Script{{Kind: naokifile.ActionRun, Run: "check-1"}}
 
 	if _, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in); err != nil {
 		t.Fatalf("smoke: %v", err)
@@ -156,8 +159,8 @@ func TestSmoke_SetupFails_StopsBeforeCheck(t *testing.T) {
 		},
 	}
 	in := baseInput(t)
-	in.Setup = []naokifile.Step{{Run: "setup"}}
-	in.Smoke = []naokifile.Step{{Run: "check"}}
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "setup"}}
+	in.Smoke = naokifile.Script{{Kind: naokifile.ActionRun, Run: "check"}}
 
 	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
@@ -184,8 +187,11 @@ func TestSmoke_CheckFails(t *testing.T) {
 		},
 	}
 	in := baseInput(t)
-	in.Setup = []naokifile.Step{{Run: "ok"}}
-	in.Smoke = []naokifile.Step{{Run: "ok"}, {Run: "fail"}}
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "ok"}}
+	in.Smoke = naokifile.Script{
+		{Kind: naokifile.ActionRun, Run: "ok"},
+		{Kind: naokifile.ActionRun, Run: "fail"},
+	}
 
 	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
@@ -200,7 +206,7 @@ func TestSmoke_RejectsWorkDirDriftFromExec(t *testing.T) {
 	rt := &environmentmock.Runtime{}
 	in := baseInput(t)
 	in.WorkDir = "/app"
-	in.Setup = []naokifile.Step{{Run: "true"}}
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
 	_, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
 	if err == nil {
@@ -238,7 +244,7 @@ func TestSmoke_PrefersImageRefForRuntimePull(t *testing.T) {
 	in := baseInput(t)
 	in.Digest = "sha256:digest-alone-would-pull-wrong"
 	in.ImageRef = "127.0.0.1:5000/naoki/repo@sha256:real-manifest"
-	in.Setup = []naokifile.Step{{Run: "true"}}
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
 	if _, err := New(mockProviderFor(inner), "", "").Smoke(context.Background(), in); err != nil {
 		t.Fatalf("smoke: %v", err)
@@ -253,7 +259,7 @@ func TestSmoke_RuntimeUnavailable_PropagatesAsCrashClass(t *testing.T) {
 		FailOn: map[string]error{"Create": output.ErrRuntimeUnavailable},
 	}
 	in := baseInput(t)
-	in.Setup = []naokifile.Step{{Run: "true"}}
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
 	_, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
 	if err == nil {
@@ -286,24 +292,24 @@ func TestUntarStripFirst_StripsLeadingDir(t *testing.T) {
 	}
 }
 
-func TestResourceLimitsFromRuntime(t *testing.T) {
+func TestResourceLimitsFromEnvironment(t *testing.T) {
 	cases := []struct {
 		name    string
-		rt      naokifile.Runtime
+		env     naokifile.Environment
 		wantCPU float64
 		wantMem uint64
 	}{
-		{"empty uses defaults", naokifile.Runtime{}, 1, 1024 << 20},
-		{"cores", naokifile.Runtime{CPU: "2", Memory: "1024"}, 2, 1024},
-		{"millicpu", naokifile.Runtime{CPU: "500m"}, 0.5, 1024 << 20},
-		{"mebi", naokifile.Runtime{Memory: "512Mi"}, 1, 512 * 1024 * 1024},
-		{"gibi", naokifile.Runtime{Memory: "1Gi"}, 1, 1 << 30},
-		{"junk falls back to defaults", naokifile.Runtime{CPU: "fast", Memory: "lots"}, 1, 1024 << 20},
+		{"empty uses defaults", naokifile.Environment{}, 1, 1024 << 20},
+		{"cores", naokifile.Environment{CPU: "2", Memory: "1024"}, 2, 1024},
+		{"millicpu", naokifile.Environment{CPU: "500m"}, 0.5, 1024 << 20},
+		{"mebi", naokifile.Environment{Memory: "512Mi"}, 1, 512 * 1024 * 1024},
+		{"gibi", naokifile.Environment{Memory: "1Gi"}, 1, 1 << 30},
+		{"junk falls back to defaults", naokifile.Environment{CPU: "fast", Memory: "lots"}, 1, 1024 << 20},
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			got := resourceLimitsFromRuntime(tc.rt)
+			got := resourceLimitsFromEnvironment(tc.env)
 			if got.CPUCores != tc.wantCPU {
 				t.Errorf("CPU: got %v want %v", got.CPUCores, tc.wantCPU)
 			}

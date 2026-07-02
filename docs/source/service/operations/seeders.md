@@ -51,17 +51,16 @@ From the repository root (with local Supabase DB running):
 ```bash
 supabase db reset
 go run -C scripts/service/seed . workbench
-./scripts/enqueue-all-linked-naokifile-evaluations.sh
+go run -C scripts/service/jobsgen . -only naokifile
 ```
 
-The script inserts jobs with the same `idempotency_key`, `lock_key`, and
-`payload` shape as
-`source/service/core/application/services/workspace/use_case.go`.
-Re-run the script safely: it skips repos that already have a **QUEUED** or
-**RUNNING** job for that key.
+`service-jobsgen` inserts rows with the same `idempotency_key`, `lock_key`, and
+`payload` shape as the live link/webhook enqueue paths
+(`library/jobenqueue/naokifileevaluation`). Re-run safely: it skips repos that
+already have a **QUEUED** or **RUNNING** job for that key.
 
-For a **single** deterministic repo and virtual NAOKIFILE (no GitHub blob),
-use `scripts/run-local-naokifile-eval.sh` instead.
+Preview the plan first with `-dry-run`. Force re-enqueue after a succeeded build
+with `-include-built`. See `scripts/service/jobsgen/README.md`.
 
 ### Smoke + registry local
 

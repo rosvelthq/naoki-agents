@@ -190,7 +190,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	}
 
 	// Project runtime configuration: per-project envs and secrets that
-	// back NAOKIFILE WORKFLOWS.RUNTIME resolution. Secret values are
+	// back NAOKIFILE WORKFLOWS.ENVIRONMENT resolution. Secret values are
 	// never returned by the API; the vault Resolve path is server-side
 	// only.
 	if projectRuntimeH != nil {

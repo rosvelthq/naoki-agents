@@ -1,6 +1,6 @@
 // Package projectruntime serves the project-scoped runtime
 // configuration endpoints — the env vars and secret references that
-// back NAOKIFILE WORKFLOWS.RUNTIME resolution at job start. Values for
+// back NAOKIFILE WORKFLOWS.ENVIRONMENT resolution at job start. Values for
 // envs are visible; values for secrets are not (the vault Resolve path
 // is the only code path that exposes cleartext, and it is server-side
 // only at job start).

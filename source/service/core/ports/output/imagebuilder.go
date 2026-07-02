@@ -32,7 +32,7 @@ type ImageBuilder interface {
 
 	// Verify runs verify steps against the built image. Any step failure
 	// means the image must not be published.
-	Verify(ctx context.Context, d Digest, steps []naokifile.Step) error
+	Verify(ctx context.Context, d Digest, script naokifile.Script) error
 
 	// Publish promotes a verified image so subsequent [ImageBuilder.Exists]
 	// calls find it. fingerprint is the cache key; tag is a human alias

@@ -1,8 +1,5 @@
 // Package yaml implements [output.NaokifileParser] for YAML-encoded
-// NAOKIFILE source text. UPPERCASE canonical keys are accepted as written;
-// lowercase / mixed-case structural keys are accepted per the spec and
-// normalized to UPPERCASE on output. User-defined script names under
-// WORKFLOWS.SCRIPTS are normalized to canonical UPPERCASE.
+// NAOKIFILE source text (v2 dialect).
 package yaml
 
 import (
@@ -16,9 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// SupportedCompilerVersions enumerates the COMPILER values this parser
-// can decode. NAOKIFILEs whose COMPILER value is outside this set fail
-// to parse with a hard error per spec.
+// SupportedCompilerVersions enumerates the COMPILER values this parser can decode.
 var SupportedCompilerVersions = []string{"1.0"}
 
 type Parser struct{}
@@ -88,6 +83,12 @@ func decodeRoot(root *yaml.Node) (naokifile.Naokifile, error) {
 				return n, err
 			}
 			n.Tag = s
+		case "ENVIRONMENT":
+			env, err := decodeEnvironment(v, "$root.ENVIRONMENT")
+			if err != nil {
+				return n, err
+			}
+			n.Environment = env
 		case "IMAGE":
 			img, err := decodeImage(v)
 			if err != nil {
@@ -110,10 +111,6 @@ func decodeRoot(root *yaml.Node) (naokifile.Naokifile, error) {
 	return n, nil
 }
 
-// compilerScalar accepts both quoted strings ("1.0") and unquoted YAML
-// floats (1.0). YAML by default decodes 1.0 as a float scalar with the
-// !!float tag; we coerce it back to its source representation so the
-// COMPILER field stays a plain string and so "1.0" round-trips losslessly.
 func compilerScalar(v *yaml.Node) (string, error) {
 	if v.Kind != yaml.ScalarNode {
 		return "", fmt.Errorf("naokifile: COMPILER must be a scalar string")
@@ -155,30 +152,26 @@ func decodeImage(v *yaml.Node) (naokifile.Image, error) {
 				return img, err
 			}
 			img.Cmd = list
-		case "ARGS":
-			m, err := decodeStringMap(c, "IMAGE.ARGS")
+		case "ENVIRONMENT":
+			env, err := decodeEnvironment(c, "IMAGE.ENVIRONMENT")
 			if err != nil {
 				return img, err
 			}
-			img.Args = m
-		case "ENVS":
-			m, err := decodeStringMap(c, "IMAGE.ENVS")
-			if err != nil {
-				return img, err
-			}
-			img.Envs = m
+			img.Environment = env
 		case "BUILD":
-			steps, err := decodeStepList(c, "IMAGE.BUILD")
+			script, err := decodeScript(c, "IMAGE.BUILD")
 			if err != nil {
 				return img, err
 			}
-			img.Build = naokifile.Build{Steps: steps}
+			img.Build = script
 		case "VERIFY":
-			steps, err := decodeStepList(c, "IMAGE.VERIFY")
+			script, err := decodeScript(c, "IMAGE.VERIFY")
 			if err != nil {
 				return img, err
 			}
-			img.Verify = naokifile.Verify{Steps: steps}
+			img.Verify = script
+		case "ARGS", "ENVS":
+			return img, fmt.Errorf("naokifile: IMAGE.%s was renamed to IMAGE.ENVIRONMENT in v2", k)
 		default:
 			return img, fmt.Errorf("naokifile: unknown IMAGE key %q", raw)
 		}
@@ -196,18 +189,20 @@ func decodeWorkflows(v *yaml.Node) (naokifile.Workflows, error) {
 		k := strings.ToUpper(raw)
 		c := v.Content[i+1]
 		switch k {
-		case "RUNTIME":
-			rt, err := decodeRuntime(c)
+		case "ENVIRONMENT":
+			env, err := decodeEnvironment(c, "WORKFLOWS.ENVIRONMENT")
 			if err != nil {
 				return w, err
 			}
-			w.Runtime = rt
+			w.Environment = env
 		case "SCRIPTS":
 			scripts, err := decodeScripts(c)
 			if err != nil {
 				return w, err
 			}
 			w.Scripts = scripts
+		case "RUNTIME":
+			return w, fmt.Errorf("naokifile: WORKFLOWS.RUNTIME was renamed to WORKFLOWS.ENVIRONMENT in v2")
 		default:
 			return w, fmt.Errorf("naokifile: unknown WORKFLOWS key %q", raw)
 		}
@@ -215,51 +210,53 @@ func decodeWorkflows(v *yaml.Node) (naokifile.Workflows, error) {
 	return w, nil
 }
 
-func decodeRuntime(v *yaml.Node) (naokifile.Runtime, error) {
-	var rt naokifile.Runtime
+func decodeEnvironment(v *yaml.Node, where string) (naokifile.Environment, error) {
+	var env naokifile.Environment
 	if v.Kind != yaml.MappingNode {
-		return rt, fmt.Errorf("naokifile: WORKFLOWS.RUNTIME must be a mapping")
+		return env, fmt.Errorf("naokifile: %s must be a mapping", where)
 	}
 	for i := 0; i < len(v.Content); i += 2 {
 		raw := v.Content[i].Value
 		k := strings.ToUpper(raw)
 		c := v.Content[i+1]
 		switch k {
+		case "ARGUMENTS":
+			m, err := decodeStringMap(c, where+".ARGUMENTS")
+			if err != nil {
+				return env, err
+			}
+			env.Arguments = m
+		case "VARIABLES":
+			m, err := decodeStringMap(c, where+".VARIABLES")
+			if err != nil {
+				return env, err
+			}
+			env.Variables = m
 		case "CPU":
-			s, err := scalarString(c, "WORKFLOWS.RUNTIME.CPU")
+			s, err := scalarString(c, where+".CPU")
 			if err != nil {
-				return rt, err
+				return env, err
 			}
-			rt.CPU = s
+			env.CPU = s
 		case "MEMORY":
-			s, err := scalarString(c, "WORKFLOWS.RUNTIME.MEMORY")
+			s, err := scalarString(c, where+".MEMORY")
 			if err != nil {
-				return rt, err
+				return env, err
 			}
-			rt.Memory = s
+			env.Memory = s
 		case "TIMEOUT":
-			s, err := scalarString(c, "WORKFLOWS.RUNTIME.TIMEOUT")
+			s, err := scalarString(c, where+".TIMEOUT")
 			if err != nil {
-				return rt, err
+				return env, err
 			}
-			rt.Timeout = s
-		case "ENVS":
-			m, err := decodeStringMap(c, "WORKFLOWS.RUNTIME.ENVS")
-			if err != nil {
-				return rt, err
-			}
-			rt.Envs = m
-		case "SECRETS":
-			m, err := decodeStringMap(c, "WORKFLOWS.RUNTIME.SECRETS")
-			if err != nil {
-				return rt, err
-			}
-			rt.Secrets = m
+			env.Timeout = s
+		case "ENVS", "SECRETS", "ARGS":
+			return env, fmt.Errorf("naokifile: %s.%s was renamed in v2 (use VARIABLES or drop SECRETS)", where, k)
 		default:
-			return rt, fmt.Errorf("naokifile: unknown WORKFLOWS.RUNTIME key %q", raw)
+			return env, fmt.Errorf("naokifile: unknown %s key %q", where, raw)
 		}
 	}
-	return rt, nil
+	return env, nil
 }
 
 func decodeScripts(v *yaml.Node) (map[string]naokifile.Script, error) {
@@ -269,55 +266,127 @@ func decodeScripts(v *yaml.Node) (map[string]naokifile.Script, error) {
 	out := make(map[string]naokifile.Script, len(v.Content)/2)
 	for i := 0; i < len(v.Content); i += 2 {
 		raw := v.Content[i].Value
-		// Script names are case-insensitive identifiers. We canonicalize
-		// to UPPERCASE on the way in so two entries that differ only in
-		// case are detected as duplicates.
 		name := strings.ToUpper(raw)
 		if _, dup := out[name]; dup {
 			return nil, fmt.Errorf("naokifile: duplicate WORKFLOWS.SCRIPTS key %q", raw)
 		}
 		body := v.Content[i+1]
-		steps, err := decodeStepList(body, fmt.Sprintf("WORKFLOWS.SCRIPTS.%s", name))
+		script, err := decodeScript(body, fmt.Sprintf("WORKFLOWS.SCRIPTS.%s", name))
 		if err != nil {
 			return nil, err
 		}
-		out[name] = naokifile.Script{Steps: steps}
+		out[name] = script
 	}
 	return out, nil
 }
 
-// decodeStepList decodes a flat ordered list of {RUN: ...} mappings. Used
-// for IMAGE.BUILD, IMAGE.VERIFY, and every WORKFLOWS.SCRIPTS.<NAME>.
-func decodeStepList(v *yaml.Node, where string) ([]naokifile.Step, error) {
-	if v.Kind != yaml.SequenceNode {
-		return nil, fmt.Errorf("naokifile: %s must be a list of steps", where)
+func decodeScript(v *yaml.Node, where string) (naokifile.Script, error) {
+	if v.Kind == yaml.ScalarNode {
+		return nil, fmt.Errorf("naokifile: %s .nscript references are not supported", where)
 	}
-	steps := make([]naokifile.Step, 0, len(v.Content))
-	for _, item := range v.Content {
-		if item.Kind != yaml.MappingNode {
-			return nil, fmt.Errorf("naokifile: %s entries must be mappings", where)
+	return decodeNScript(v, where)
+}
+
+func decodeNScript(v *yaml.Node, where string) (naokifile.Script, error) {
+	if v.Kind != yaml.SequenceNode {
+		return nil, fmt.Errorf("naokifile: %s must be a list of actions", where)
+	}
+	out := make(naokifile.Script, 0, len(v.Content))
+	for i, item := range v.Content {
+		a, err := decodeAction(item, fmt.Sprintf("%s[%d]", where, i))
+		if err != nil {
+			return nil, err
 		}
-		var run string
-		haveRun := false
-		for j := 0; j < len(item.Content); j += 2 {
-			rawk := item.Content[j].Value
-			kk := strings.ToUpper(rawk)
-			cc := item.Content[j+1]
-			if kk != "RUN" {
-				return nil, fmt.Errorf("naokifile: unknown %s step key %q", where, rawk)
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func decodeAction(v *yaml.Node, where string) (naokifile.Action, error) {
+	if v.Kind != yaml.MappingNode {
+		return naokifile.Action{}, fmt.Errorf("naokifile: %s must be a mapping", where)
+	}
+	if len(v.Content) == 0 {
+		return naokifile.Action{}, fmt.Errorf("naokifile: %s is empty", where)
+	}
+
+	var discriminant string
+	var run, set, label string
+	var childActions []naokifile.Action
+
+	for i := 0; i < len(v.Content); i += 2 {
+		rawk := v.Content[i].Value
+		kk := strings.ToUpper(rawk)
+		cc := v.Content[i+1]
+		switch kk {
+		case "RUN":
+			if discriminant != "" {
+				return naokifile.Action{}, fmt.Errorf("naokifile: %s has multiple action discriminants", where)
 			}
+			discriminant = kk
 			if cc.Kind != yaml.ScalarNode {
-				return nil, fmt.Errorf("naokifile: %s[].RUN must be a scalar", where)
+				return naokifile.Action{}, fmt.Errorf("naokifile: %s.RUN must be a scalar", where)
 			}
 			run = strings.TrimRight(cc.Value, "\n")
-			haveRun = true
+		case "SET":
+			if discriminant != "" {
+				return naokifile.Action{}, fmt.Errorf("naokifile: %s has multiple action discriminants", where)
+			}
+			discriminant = kk
+			if cc.Kind != yaml.ScalarNode {
+				return naokifile.Action{}, fmt.Errorf("naokifile: %s.SET must be a scalar", where)
+			}
+			set = cc.Value
+		case "STEP", "PARALLEL":
+			if discriminant != "" {
+				return naokifile.Action{}, fmt.Errorf("naokifile: %s has multiple action discriminants", where)
+			}
+			discriminant = kk
+			if cc.Kind != yaml.ScalarNode {
+				return naokifile.Action{}, fmt.Errorf("naokifile: %s.%s label must be a scalar", where, kk)
+			}
+			label = cc.Value
+		case "ACTIONS":
+			var err error
+			childActions, err = decodeNScript(cc, where)
+			if err != nil {
+				return naokifile.Action{}, err
+			}
+		default:
+			return naokifile.Action{}, fmt.Errorf("naokifile: unknown %s key %q", where, rawk)
 		}
-		if !haveRun {
-			return nil, fmt.Errorf("naokifile: %s entry missing RUN", where)
-		}
-		steps = append(steps, naokifile.Step{Run: run})
 	}
-	return steps, nil
+
+	switch discriminant {
+	case "RUN":
+		if len(v.Content) > 2 {
+			return naokifile.Action{}, fmt.Errorf("naokifile: %s.RUN must be the only key", where)
+		}
+		return naokifile.Action{Kind: naokifile.ActionRun, Run: run}, nil
+	case "SET":
+		if len(v.Content) > 2 {
+			return naokifile.Action{}, fmt.Errorf("naokifile: %s.SET must be the only key", where)
+		}
+		return naokifile.Action{Kind: naokifile.ActionSet, Set: set}, nil
+	case "STEP":
+		if label == "" {
+			return naokifile.Action{}, fmt.Errorf("naokifile: %s.STEP label is required", where)
+		}
+		if len(childActions) == 0 {
+			return naokifile.Action{}, fmt.Errorf("naokifile: %s.STEP.%s ACTIONS is required", where, label)
+		}
+		return naokifile.Action{Kind: naokifile.ActionStep, Label: label, Actions: childActions}, nil
+	case "PARALLEL":
+		if label == "" {
+			return naokifile.Action{}, fmt.Errorf("naokifile: %s.PARALLEL label is required", where)
+		}
+		if len(childActions) == 0 {
+			return naokifile.Action{}, fmt.Errorf("naokifile: %s.PARALLEL.%s ACTIONS is required", where, label)
+		}
+		return naokifile.Action{Kind: naokifile.ActionParallel, Label: label, Actions: childActions}, nil
+	default:
+		return naokifile.Action{}, fmt.Errorf("naokifile: %s missing action discriminant", where)
+	}
 }
 
 func decodeStringList(v *yaml.Node, where string) ([]string, error) {
@@ -334,10 +403,6 @@ func decodeStringList(v *yaml.Node, where string) ([]string, error) {
 	return out, nil
 }
 
-// decodeStringMap decodes a YAML mapping into a Go string-to-string map.
-// Used for IMAGE.ARGS, IMAGE.ENVS, RUNTIME.ENVS, RUNTIME.SECRETS. Keys
-// preserve their source case (env-var names are case-sensitive at the
-// shell level); duplicate keys are an error.
 func decodeStringMap(v *yaml.Node, where string) (map[string]string, error) {
 	if v.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("naokifile: %s must be a mapping", where)

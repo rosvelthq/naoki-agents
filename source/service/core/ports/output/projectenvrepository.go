@@ -13,8 +13,7 @@ import (
 // Project-scoped (not per-repository-link): a single set of envs is
 // shared by every repo linked to the project. Isolation between repos
 // is governed at the NAOKIFILE layer — a repo that should not see a
-// given variable simply does not reference it from
-// `WORKFLOWS.RUNTIME.ENVS`.
+// given variable simply does not reference it from WORKFLOWS.ENVIRONMENT.VARIABLES.
 type ProjectEnvRepository interface {
 	// ListByProject returns every env for a project. Order is unspecified.
 	ListByProject(ctx context.Context, projectID string) ([]projectenv.Env, error)

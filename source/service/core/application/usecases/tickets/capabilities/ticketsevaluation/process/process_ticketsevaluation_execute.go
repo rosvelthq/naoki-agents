@@ -161,7 +161,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 		stepOut, runErr := u.shellUC.Execute(ctx, shellsteps.Command{
 			Environment: wsEnv,
 			WorkingDir:  "/workspace",
-			Steps:       []naokifile.Step{{Run: proclib.EvalScript}},
+			Script:      naokifile.Script{{Kind: naokifile.ActionRun, Run: proclib.EvalScript}},
 		})
 		if runErr != nil {
 			return nil, fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)

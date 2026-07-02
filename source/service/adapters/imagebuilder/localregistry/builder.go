@@ -76,6 +76,7 @@ type pendingBuild struct {
 	tagSuffix string
 	localRef  string
 	dir       string
+	img       naokifile.Image
 }
 
 // New validates cfg.
@@ -229,6 +230,7 @@ func (b *Builder) Build(ctx context.Context, img naokifile.Image, fingerprint st
 		tagSuffix: tagSuffix,
 		localRef:  localRef,
 		dir:       dir,
+		img:       img,
 	}
 	b.mu.Lock()
 	if prev := b.byFP[fingerprint]; prev != nil {
@@ -246,21 +248,23 @@ func (b *Builder) Build(ctx context.Context, img naokifile.Image, fingerprint st
 }
 
 // Verify runs VERIFY steps inside a throwaway container from the local tag.
-func (b *Builder) Verify(ctx context.Context, d output.Digest, steps []naokifile.Step) error {
-	if len(steps) == 0 {
-		return nil
-	}
+func (b *Builder) Verify(ctx context.Context, d output.Digest, script naokifile.Script) error {
 	b.mu.Lock()
 	pend := b.byDigest[string(d)]
 	b.mu.Unlock()
 	if pend == nil {
 		return errors.New("localregistry verify: no pending build for digest — call Build first")
 	}
+	scopes := naokifile.ImageInterpScopes(pend.img.Environment)
+	runs, _ := naokifile.FlattenRuns(script, scopes)
+	if len(runs) == 0 {
+		return nil
+	}
 	workdirFlags := dockerWorkdir(workDirFromDockerContext(pend.dir))
-	for _, step := range steps {
+	for _, run := range runs {
 		args := []string{"docker", "run", "--rm"}
 		args = append(args, workdirFlags...)
-		args = append(args, pend.localRef, "/bin/sh", "-c", step.Run)
+		args = append(args, pend.localRef, "/bin/sh", "-c", run)
 		if err := runDockerArgv(ctx, args); err != nil {
 			b.purgePending(pend)
 			return fmt.Errorf("localregistry verify step: %w", err)
@@ -473,16 +477,26 @@ func writeDockerfile(dockerfilePath, contextDir string, img naokifile.Image) err
 		sb.WriteString("WORKDIR /\n")
 		_ = os.Remove(workDirFile)
 	}
-	for _, e := range envPairs(img.Envs) {
+	scopes := naokifile.ImageInterpScopes(img.Environment)
+	for _, e := range envPairs(img.Environment.Arguments) {
+		sb.WriteString("ARG ")
+		sb.WriteString(e.key)
+		sb.WriteString("=")
+		sb.WriteString(e.val)
+		sb.WriteString("\n")
+	}
+	resolvedVars, _ := naokifile.ResolveVariables(img.Environment, nil)
+	for _, e := range envPairs(resolvedVars) {
 		sb.WriteString("ENV ")
 		sb.WriteString(e.key)
 		sb.WriteString("=")
 		sb.WriteString(e.val)
 		sb.WriteString("\n")
 	}
-	for _, step := range img.Build.Steps {
+	runs, _ := naokifile.FlattenRuns(img.Build, scopes)
+	for _, run := range runs {
 		sb.WriteString("RUN ")
-		sb.WriteString(trimOneLine(step.Run))
+		sb.WriteString(trimOneLine(run))
 		sb.WriteString("\n")
 	}
 	// git is a worker-side runtime dependency (rev-parse, diff, push,

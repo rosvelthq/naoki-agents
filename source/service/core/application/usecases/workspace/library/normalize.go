@@ -35,11 +35,15 @@ func NormalizeDraft(nf naokifile.Naokifile, repoShortName string) naokifile.Naok
 		nf.Workflows.Scripts = map[string]naokifile.Script{}
 	}
 	setup, ok := nf.Workflows.Scripts[naokifile.SetupScriptName]
-	if !ok || len(setup.Steps) == 0 {
+	if !ok || len(setup) == 0 {
 		nf.Workflows.Scripts[naokifile.SetupScriptName] = naokifile.Script{
-			Steps: []naokifile.Step{{
-				Run: "echo 'NAOKIFILE bootstrap placeholder — replace with project install steps'",
-			}},
+			{Kind: naokifile.ActionRun, Run: "echo 'NAOKIFILE bootstrap placeholder — replace with project install steps'"},
+		}
+	}
+	run, ok := nf.Workflows.Scripts[naokifile.RunScriptName]
+	if !ok || len(run) == 0 {
+		nf.Workflows.Scripts[naokifile.RunScriptName] = naokifile.Script{
+			{Kind: naokifile.ActionRun, Run: "echo 'NAOKIFILE run placeholder — replace with project run command'"},
 		}
 	}
 

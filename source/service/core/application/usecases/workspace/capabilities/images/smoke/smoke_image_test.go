@@ -49,19 +49,20 @@ func (f *fakeBuilds) UpdateSmoke(_ context.Context, id string, s repoimagebuild.
 	return f.updateErr
 }
 
-func validNaokifile(extra map[string][]naokifile.Step) naokifile.Naokifile {
+func validNaokifile(extra map[string]naokifile.Script) naokifile.Naokifile {
 	scripts := map[string]naokifile.Script{
-		naokifile.SetupScriptName: {Steps: []naokifile.Step{{Run: "npm install"}}},
+		naokifile.SetupScriptName: {{Kind: naokifile.ActionRun, Run: "npm install"}},
+		naokifile.RunScriptName:   {{Kind: naokifile.ActionRun, Run: "npm start"}},
 	}
-	for name, steps := range extra {
-		scripts[name] = naokifile.Script{Steps: steps}
+	for name, script := range extra {
+		scripts[name] = script
 	}
 	return naokifile.Naokifile{
 		Compiler: "1.0",
 		Tag:      "v1",
 		Image: naokifile.Image{
 			Name: "x", Base: "alpine:3.20", Workdir: "/app",
-			Build: naokifile.Build{Steps: []naokifile.Step{{Run: "apk add bash"}}},
+			Build: naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add bash"}},
 		},
 		Workflows: naokifile.Workflows{Scripts: scripts},
 	}
@@ -78,8 +79,8 @@ func TestExecute_Passed(t *testing.T) {
 		RepositoryID: "r-1",
 		Fingerprint:  "fp",
 		Digest:       "sha256:abc",
-		Naokifile: validNaokifile(map[string][]naokifile.Step{
-			"CHECK": {{Run: "npm run lint"}},
+		Naokifile: validNaokifile(map[string]naokifile.Script{
+			"CHECK": {{Kind: naokifile.ActionRun, Run: "npm run lint"}},
 		}),
 		ResolvedEnv: map[string]string{"NODE_ENV": "production"},
 	})
@@ -202,7 +203,7 @@ func TestExecute_RuntimeTimeoutClampedToMax(t *testing.T) {
 	uc := NewUseCase(smk, bld, nil)
 
 	n := validNaokifile(nil)
-	n.Workflows.Runtime.Timeout = "1h" // exceeds MaxTimeout
+	n.Workflows.Environment.Timeout = "1h" // exceeds MaxTimeout
 	_, _ = uc.Execute(context.Background(), Command{
 		BuildID: "b-1", Digest: "sha256:abc", Naokifile: n,
 	})
@@ -217,7 +218,7 @@ func TestExecute_RuntimeTimeoutHonoredWhenWithinBounds(t *testing.T) {
 	uc := NewUseCase(smk, bld, nil)
 
 	n := validNaokifile(nil)
-	n.Workflows.Runtime.Timeout = "3m"
+	n.Workflows.Environment.Timeout = "3m"
 	_, _ = uc.Execute(context.Background(), Command{
 		BuildID: "b-1", Digest: "sha256:abc", Naokifile: n,
 	})

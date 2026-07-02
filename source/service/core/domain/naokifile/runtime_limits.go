@@ -6,30 +6,30 @@ import (
 	"time"
 )
 
-// ResolvedLimits are numeric caps derived from WORKFLOWS.RUNTIME after
-// [Runtime.WithDefaults].
+// ResolvedLimits are numeric caps derived from a merged WORKFLOWS ENVIRONMENT
+// after [Environment.WithDefaults].
 type ResolvedLimits struct {
 	CPUCores    float64
 	MemoryBytes uint64
 }
 
-// ResolvedLimits parses CPU and MEMORY from r (apply defaults first).
-func (r Runtime) ResolvedLimits() ResolvedLimits {
-	r = r.WithDefaults()
+// ResolvedLimits parses CPU and MEMORY from e (defaults applied first).
+func (e Environment) ResolvedLimits() ResolvedLimits {
+	e = e.WithDefaults()
 	out := ResolvedLimits{CPUCores: 1, MemoryBytes: 1024 << 20}
-	if cpu, ok := ParseCPUCores(r.CPU); ok {
+	if cpu, ok := ParseCPUCores(e.CPU); ok {
 		out.CPUCores = cpu
 	}
-	if mem, ok := ParseMemoryBytes(r.Memory); ok {
+	if mem, ok := ParseMemoryBytes(e.Memory); ok {
 		out.MemoryBytes = mem
 	}
 	return out
 }
 
-// ResolvedTimeout parses TIMEOUT from r (apply defaults first).
-func (r Runtime) ResolvedTimeout() time.Duration {
-	r = r.WithDefaults()
-	d, err := time.ParseDuration(strings.TrimSpace(r.Timeout))
+// ResolvedTimeout parses TIMEOUT from e (defaults applied first).
+func (e Environment) ResolvedTimeout() time.Duration {
+	e = e.WithDefaults()
+	d, err := time.ParseDuration(strings.TrimSpace(e.Timeout))
 	if err != nil || d <= 0 {
 		return 30 * time.Minute
 	}

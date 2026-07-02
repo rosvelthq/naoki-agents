@@ -12,7 +12,7 @@ func TestNormalizeDraft_TAGAndName(t *testing.T) {
 		Image: naokifile.Image{
 			Name:  "naoki-private-repos/nsb-bookmark-manager",
 			Base:  "alpine:3.20",
-			Build: naokifile.Build{Steps: []naokifile.Step{{Run: "apk add git"}}},
+			Build: naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add git"}},
 		},
 	}, "nsb-bookmark-manager")
 
@@ -37,8 +37,8 @@ func TestNormalizeDraft_passesValidate(t *testing.T) {
 			Name:    "y",
 			Base:    "alpine:3.20",
 			Workdir: "/app",
-			Build:   naokifile.Build{Steps: []naokifile.Step{{Run: "apk add --no-cache git"}}},
-			Verify:  naokifile.Verify{Steps: []naokifile.Step{{Run: "which git"}}},
+			Build:  naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add --no-cache git"}},
+			Verify: naokifile.Script{{Kind: naokifile.ActionRun, Run: "which git"}},
 		},
 	}, "myrepo")
 	if err := naokifile.Validate(nf); err != nil {

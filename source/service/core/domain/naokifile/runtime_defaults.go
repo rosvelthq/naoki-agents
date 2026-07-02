@@ -2,17 +2,16 @@ package naokifile
 
 import "strings"
 
-// Default WORKFLOWS.RUNTIME hints when the NAOKIFILE omits them.
+// Default scheduler hints when ENVIRONMENT omits them at job launch.
 const (
 	DefaultRuntimeCPU     = "1"
 	DefaultRuntimeMemory  = "1024Mi"
 	DefaultRuntimeTimeout = "30m"
 )
 
-// WithDefaults returns a copy of r with empty CPU, Memory, and Timeout
-// filled from the platform defaults above.
-func (r Runtime) WithDefaults() Runtime {
-	out := r
+// WithDefaults returns a copy with empty CPU, Memory, and Timeout filled.
+func (e Environment) WithDefaults() Environment {
+	out := e
 	if strings.TrimSpace(out.CPU) == "" {
 		out.CPU = DefaultRuntimeCPU
 	}

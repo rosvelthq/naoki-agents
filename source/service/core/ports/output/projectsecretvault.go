@@ -6,8 +6,8 @@ import (
 	"naokiagents/service/core/domain/projectenv"
 )
 
-// ProjectSecretVault is the project-scoped store for secrets referenced
-// by `WORKFLOWS.RUNTIME.SECRETS`. The interim adapter is Supabase
+// ProjectSecretVault is the project-scoped store for secrets injected at
+// job start (v2 NAOKIFILE does not declare secrets inline). The interim
 // Postgres + pgcrypto; the eventual production adapter is AWS KMS
 // envelope encryption. The port is the seam — callers don't move when
 // the adapter swaps.

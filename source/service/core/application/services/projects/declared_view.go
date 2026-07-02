@@ -1,7 +1,7 @@
 package projects
 
 // EnvRequirement is one runtime env declared by at least one repo's
-// NAOKIFILE under WORKFLOWS.RUNTIME.ENVS. Default carries the raw
+// NAOKIFILE under WORKFLOWS.ENVIRONMENT.VARIABLES. Default carries the raw
 // declared value (which may contain `${VAR:-default}` interpolation
 // syntax). DeclaredBy lists the repository ids that declare it, in
 // stable lexicographic order.
@@ -11,8 +11,9 @@ type EnvRequirement struct {
 	DeclaredBy []string
 }
 
-// SecretRequirement is one runtime secret reference declared by at
-// least one repo's NAOKIFILE under WORKFLOWS.RUNTIME.SECRETS.
+// SecretRequirement is retained for API shape compatibility. v2 NAOKIFILE
+// no longer declares secrets inline — operators configure them in the
+// project vault; [DeclaredView.ConfiguredSecrets] lists stored names.
 type SecretRequirement struct {
 	Name       string
 	Reference  string
@@ -21,13 +22,11 @@ type SecretRequirement struct {
 
 // DeclaredView is the aggregated declared-vs-configured view.
 //
-//   - Envs / Secrets are the de-duplicated set of declarations across
-//     every linked repo's latest non-superseded virtual NAOKIFILE.
-//   - ConfiguredEnvs / ConfiguredSecrets are the set of names already
-//     stored on the project (cleartext envs and vault metadata names).
-//   - MissingEnvs / MissingSecrets are the set difference: declared
-//     names with no configured row. The UI uses these to drive the
-//     "set up your runtime" prompt.
+//   - Envs lists VARIABLES declared across linked repos' NAOKIFILEs.
+//   - Secrets is always empty in v2 (secrets are vault-only).
+//   - ConfiguredEnvs / ConfiguredSecrets are names stored on the project.
+//   - MissingEnvs are declared variable names with no project_env row.
+//   - MissingSecrets is always empty in v2.
 type DeclaredView struct {
 	Envs    []EnvRequirement
 	Secrets []SecretRequirement

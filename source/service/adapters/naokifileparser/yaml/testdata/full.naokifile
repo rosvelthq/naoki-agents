@@ -1,5 +1,4 @@
-# Naokifile example
-# Defines the immutable OCI image, the human alias, and the per-job workflows.
+# Naokifile example (v2)
 COMPILER: "1.0"
 TAG: v1
 
@@ -9,11 +8,11 @@ IMAGE:
   WORKDIR: /app
   CMD: ["sh"]
 
-  ARGS:
-    DOTNET_CHANNEL: "8.0"
-
-  ENVS:
-    DOTNET_ROOT: /usr/share/dotnet
+  ENVIRONMENT:
+    ARGUMENTS:
+      DOTNET_CHANNEL: "8.0"
+    VARIABLES:
+      DOTNET_ROOT: /usr/share/dotnet
 
   BUILD:
     - RUN: apk add --no-cache bash curl icu-libs libgcc libstdc++
@@ -30,16 +29,12 @@ IMAGE:
     - RUN: node --version
 
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
     CPU: "1"
-    MEMORY: "1024Mi"
-    TIMEOUT: "30m"
-
-    ENVS:
+    MEMORY: 1024Mi
+    TIMEOUT: 30m
+    VARIABLES:
       NODE_ENV: production
-
-    SECRETS:
-      GITHUB_TOKEN: secret://naoki/github-token
 
   SCRIPTS:
     setup:

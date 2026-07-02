@@ -25,8 +25,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		entry = DefaultSmokeEntry
 	}
 
-	setup := stepsOrNil(cmd.Naokifile.Workflows.Scripts, naokifile.SetupScriptName)
-	smoke := stepsOrNil(cmd.Naokifile.Workflows.Scripts, entry)
+	setup := scriptOrNil(cmd.Naokifile.Workflows.Scripts, naokifile.SetupScriptName)
+	smoke := scriptOrNil(cmd.Naokifile.Workflows.Scripts, entry)
 
 	if len(setup) == 0 && len(smoke) == 0 {
 		// Nothing to run — record Skipped without invoking the smoker.
@@ -41,14 +41,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{Status: repoimagebuild.SmokeStatusSkipped}, nil
 	}
 
-	timeout := resolveTimeout(cmd.Naokifile.Workflows.Runtime)
+	wfEnv := cmd.Naokifile.MergedWorkflowsEnvironment()
+	timeout := resolveTimeout(wfEnv)
 
 	in := output.SmokeInput{
 		Digest:          cmd.Digest,
 		ImageRef:        cmd.ImageRef,
 		RepoTar:         cmd.RepoTar,
 		WorkDir:         wshelpers.PlatformWorkspaceMount,
-		Runtime:         cmd.Naokifile.Workflows.Runtime,
+		Scheduler:       wfEnv,
 		ResolvedEnv:     cmd.ResolvedEnv,
 		ResolvedSecrets: cmd.ResolvedSecrets,
 		Setup:           setup,
@@ -103,17 +104,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}, fmt.Errorf("%w: %s exit %d", ErrSmokeFailed, res.Failed, res.ExitCode)
 }
 
-func stepsOrNil(scripts map[string]naokifile.Script, name string) []naokifile.Step {
+func scriptOrNil(scripts map[string]naokifile.Script, name string) naokifile.Script {
 	if s, ok := scripts[name]; ok {
-		return s.Steps
+		return s
 	}
 	return nil
 }
 
-// resolveTimeout maps WORKFLOWS.RUNTIME.TIMEOUT onto a smoke wall-clock
-// cap (defaults via [naokifile.Runtime.WithDefaults]), clamped to MaxTimeout.
-func resolveTimeout(rt naokifile.Runtime) time.Duration {
-	d := rt.ResolvedTimeout()
+func resolveTimeout(env naokifile.Environment) time.Duration {
+	d := env.ResolvedTimeout()
 	if d > MaxTimeout {
 		return MaxTimeout
 	}

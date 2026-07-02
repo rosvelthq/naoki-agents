@@ -19,7 +19,7 @@ func MergedRuntimeEnv(ws WorkspaceEnv) map[string]string {
 
 // ExecutionBootConfig builds the environment provider config for one execution workspace.
 func ExecutionBootConfig(jobID, repoKey string, ws WorkspaceEnv) output.EnvironmentConfig {
-	rtLim := ws.Naoki.Workflows.Runtime.ResolvedLimits()
+	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
 	return output.EnvironmentConfig{
 		Image: ws.Build.Digest,
 		Mounts: []output.Mount{{

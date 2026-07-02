@@ -1,6 +1,8 @@
 # GET /v1/projects/{projectId}/declared_requirements
 
-Aggregates env and secret requirements declared in linked repositories' NAOKIFILE `WORKFLOWS.RUNTIME` sections, then compares them to configured project envs (listed via [list-project-envs.md](./list-project-envs.md)) and secrets (listed via [list-project-secrets.md](./list-project-secrets.md)). Used by the workbench to show gaps before running workflows.
+Aggregates env requirements declared in linked repositories' NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES`, then compares them to configured project envs (listed via [list-project-envs.md](./list-project-envs.md)) and secrets stored in the project vault (listed via [list-project-secrets.md](./list-project-secrets.md)). Used by the workbench to show gaps before running workflows.
+
+v2 NAOKIFILE does not declare secrets inline — `secrets` and `missing_secrets` in the response are always empty; `configured_secrets` lists vault metadata names for operator visibility.
 
 This route calls `declared.Service.AggregateDeclared` directly from the handler—not a thin use-case wrapper under `usecases/projects/`.
 
@@ -43,10 +45,10 @@ If `DeclaredRequirements` is nil, handler returns **503** `"declared_requirement
    - `files.GetByRepoID(repoID)` — `ErrNaokifileNotFound` → skip repo
    - Skip superseded virtual naokifiles (`SupersededAt != nil`)
    - `parser.Parse(vf.Content)` — parse error → skip repo (no fail-fast)
-   - Merge `Workflows.Runtime.Envs` and `.Secrets` into aggregates keyed by name, tracking declaring repo ids
+   - Merge `Workflows.Environment.Variables` into aggregates keyed by name, tracking declaring repo ids
 4. **`envs.ListByProject(ctx, p.ID)`** — build configured env name list
 5. **`vault.ListMetadata(ctx, p.ID)`** — configured secret names (requires non-nil vault in service ctor)
-6. Build `DeclaredView`: declared envs/secrets with defaults/references and `declared_by` repo ids; compute `missing_envs` / `missing_secrets` as declared names without configuration
+6. Build `DeclaredView`: declared envs with defaults and `declared_by` repo ids; compute `missing_envs` as declared names without a project_env row; secrets/missing_secrets remain empty in v2
 
 `ResolveRuntime` on the same service is used at job execution—not this HTTP route.
 
@@ -57,7 +59,7 @@ If `DeclaredRequirements` is nil, handler returns **503** `"declared_requirement
 | `ProjectRepository` | Project existence |
 | `VCSRepositoryLinkRepository` | Linked repos per project |
 | `NaokifileRepository` | Virtual NAOKIFILE content per repo |
-| `NaokifileParser` | YAML → runtime env/secret maps (`yamlparser.New()` in bootstrap) |
+| `NaokifileParser` | YAML → WORKFLOWS.ENVIRONMENT (`yamlparser.New()` in bootstrap) |
 | `ProjectEnvRepository` | Configured env keys |
 | `ProjectSecretVault` | Configured secret metadata |
 
@@ -72,11 +74,11 @@ Read-only aggregation; no enqueue. Parse failures on individual repos are silent
 ```json
 {
   "envs": [{ "name", "default", "declared_by": ["repo-id", ...] }],
-  "secrets": [{ "name", "reference", "declared_by": [...] }],
+  "secrets": [],
   "configured_envs": ["..."],
   "configured_secrets": ["..."],
   "missing_envs": ["..."],
-  "missing_secrets": ["..."]
+  "missing_secrets": []
 }
 ```
 

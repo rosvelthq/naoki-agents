@@ -9,11 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Marshal renders n as canonical NAOKIFILE bytes with every string scalar
-// in double-quoted style. Section order matches the parser's canonical
-// form (COMPILER, TAG, IMAGE, WORKFLOWS). Multi-line RUN bodies stay in
-// literal-block style — wrapping a multi-line shell script in double
-// quotes would force escapes that no human wants to read.
+// Marshal renders n as canonical NAOKIFILE bytes with double-quoted scalars.
 func (Parser) Marshal(n naokifile.Naokifile) ([]byte, error) {
 	root := &yaml.Node{Kind: yaml.MappingNode}
 
@@ -22,6 +18,9 @@ func (Parser) Marshal(n naokifile.Naokifile) ([]byte, error) {
 	}
 	if n.Tag != "" {
 		appendKV(root, "TAG", quotedScalar(n.Tag))
+	}
+	if !n.Environment.IsZero() {
+		appendKV(root, "ENVIRONMENT", environmentNode(n.Environment, quotedScalar))
 	}
 	if !imageIsZero(n.Image) {
 		appendKV(root, "IMAGE", imageNodeQuoted(n.Image))
@@ -56,32 +55,29 @@ func imageNodeQuoted(img naokifile.Image) *yaml.Node {
 	if len(img.Cmd) > 0 {
 		appendKV(m, "CMD", quotedStringList(img.Cmd))
 	}
-	if len(img.Args) > 0 {
-		appendKV(m, "ARGS", stringMapNode(img.Args, quotedScalar))
+	if !img.Environment.IsZero() {
+		appendKV(m, "ENVIRONMENT", environmentNode(img.Environment, quotedScalar))
 	}
-	if len(img.Envs) > 0 {
-		appendKV(m, "ENVS", stringMapNode(img.Envs, quotedScalar))
+	if len(img.Build) > 0 {
+		appendKV(m, "BUILD", scriptNode(img.Build, runScalarQuoted))
 	}
-	if len(img.Build.Steps) > 0 {
-		appendKV(m, "BUILD", stepListNode(img.Build.Steps, runScalarQuoted))
-	}
-	if len(img.Verify.Steps) > 0 {
-		appendKV(m, "VERIFY", stepListNode(img.Verify.Steps, runScalarQuoted))
+	if len(img.Verify) > 0 {
+		appendKV(m, "VERIFY", scriptNode(img.Verify, runScalarQuoted))
 	}
 	return m
 }
 
 func workflowsNodeQuoted(w naokifile.Workflows) *yaml.Node {
 	m := &yaml.Node{Kind: yaml.MappingNode}
-	if !runtimeIsZero(w.Runtime) {
-		appendKV(m, "RUNTIME", runtimeNode(w.Runtime, quotedScalar))
+	if !w.Environment.IsZero() {
+		appendKV(m, "ENVIRONMENT", environmentNode(w.Environment, quotedScalar))
 	}
 	if len(w.Scripts) == 0 {
 		return m
 	}
 	scripts := &yaml.Node{Kind: yaml.MappingNode}
 	for _, name := range sortedScriptNames(w.Scripts) {
-		appendKV(scripts, name, stepListNode(w.Scripts[name].Steps, runScalarQuoted))
+		appendKV(scripts, name, scriptNode(w.Scripts[name], runScalarQuoted))
 	}
 	appendKV(m, "SCRIPTS", scripts)
 	return m
@@ -104,9 +100,6 @@ func quotedScalar(s string) *yaml.Node {
 	}
 }
 
-// runScalarQuoted forces double-quoting for single-line RUNs and falls
-// back to literal block style for multi-line bodies, which double quotes
-// can't represent without escaping every newline.
 func runScalarQuoted(s string) *yaml.Node {
 	if strings.Contains(s, "\n") {
 		return &yaml.Node{Kind: yaml.ScalarNode, Value: s, Tag: "!!str", Style: yaml.LiteralStyle}

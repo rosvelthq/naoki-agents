@@ -23,50 +23,49 @@ func fullNaokifile() Naokifile {
 			Base:    "alpine:3.20",
 			Workdir: "/app",
 			Cmd:     []string{"sh"},
-			Args: map[string]string{
-				"DOTNET_CHANNEL": "8.0",
+			Environment: Environment{
+				Arguments: map[string]string{
+					"DOTNET_CHANNEL": "8.0",
+				},
+				Variables: map[string]string{
+					"DOTNET_ROOT": "/usr/share/dotnet",
+				},
 			},
-			Envs: map[string]string{
-				"DOTNET_ROOT": "/usr/share/dotnet",
-			},
-			Build: Build{Steps: []Step{
-				{Run: "apk add --no-cache bash curl icu-libs libgcc libstdc++"},
-				{Run: "apk add --no-cache nodejs npm"},
-				{Run: "wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh\n" +
+			Build: Script{
+				{Kind: ActionRun, Run: "apk add --no-cache bash curl icu-libs libgcc libstdc++"},
+				{Kind: ActionRun, Run: "apk add --no-cache nodejs npm"},
+				{Kind: ActionRun, Run: "wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh\n" +
 					"chmod +x dotnet-install.sh\n" +
 					"./dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet\n" +
 					"ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet\n" +
 					"rm dotnet-install.sh"},
-			}},
-			Verify: Verify{Steps: []Step{
-				{Run: "dotnet --version"},
-				{Run: "node --version"},
-			}},
+			},
+			Verify: Script{
+				{Kind: ActionRun, Run: "dotnet --version"},
+				{Kind: ActionRun, Run: "node --version"},
+			},
 		},
 		Workflows: Workflows{
-			Runtime: Runtime{
+			Environment: Environment{
 				CPU:     "1",
 				Memory:  "1024Mi",
 				Timeout: "30m",
-				Envs: map[string]string{
+				Variables: map[string]string{
 					"NODE_ENV": "production",
-				},
-				Secrets: map[string]string{
-					"GITHUB_TOKEN": "secret://naoki/github-token",
 				},
 			},
 			Scripts: map[string]Script{
-				SetupScriptName: {Steps: []Step{
-					{Run: "npm install"},
-					{Run: "npx prisma generate"},
-				}},
-				"RUN": {Steps: []Step{
-					{Run: "npm start"},
-				}},
-				"ARCHIVE": {Steps: []Step{
-					{Run: "npm run build"},
-					{Run: "tar -czvf app.tar.gz . --exclude=node_modules --exclude=dist"},
-				}},
+				SetupScriptName: {
+					{Kind: ActionRun, Run: "npm install"},
+					{Kind: ActionRun, Run: "npx prisma generate"},
+				},
+				RunScriptName: {
+					{Kind: ActionRun, Run: "npm start"},
+				},
+				"ARCHIVE": {
+					{Kind: ActionRun, Run: "npm run build"},
+					{Kind: ActionRun, Run: "tar -czvf app.tar.gz . --exclude=node_modules --exclude=dist"},
+				},
 			},
 		},
 	}
@@ -76,15 +75,16 @@ func fullNaokifile() Naokifile {
 func minimalNaokifile() Naokifile {
 	return Naokifile{
 		Compiler: "1.0",
+		Tag:      "v1",
 		Image: Image{
-			Name: "naoki/minimal",
-			Base: "alpine:3.20",
-			Build: Build{Steps: []Step{
-				{Run: "apk add --no-cache bash"},
-			}},
+			Name:    "naoki/minimal",
+			Base:    "alpine:3.20",
+			Workdir: "/app",
+			Build:   Script{{Kind: ActionRun, Run: "apk add --no-cache bash"}},
 		},
 		Workflows: Workflows{Scripts: map[string]Script{
-			SetupScriptName: {Steps: []Step{{Run: "true"}}},
+			SetupScriptName: {{Kind: ActionRun, Run: "true"}},
+			RunScriptName:   {{Kind: ActionRun, Run: "true"}},
 		}},
 	}
 }
@@ -142,25 +142,24 @@ func TestFingerprint_WorkflowsInvariance(t *testing.T) {
 	n := fullNaokifile()
 	before := Fingerprint(n)
 
-	n.Workflows.Scripts[SetupScriptName] = Script{Steps: []Step{{Run: "echo new"}}}
+	n.Workflows.Scripts[SetupScriptName] = Script{{Kind: ActionRun, Run: "echo new"}}
 	if got := Fingerprint(n); got != before {
 		t.Fatalf("changing setup script changed fingerprint")
 	}
 
-	n.Workflows.Scripts["SEED"] = Script{Steps: []Step{{Run: "echo seed"}}}
+	n.Workflows.Scripts["SEED"] = Script{{Kind: ActionRun, Run: "echo seed"}}
 	if got := Fingerprint(n); got != before {
 		t.Fatalf("adding custom script changed fingerprint")
 	}
 
-	n.Workflows.Runtime = Runtime{
-		CPU:     "8",
-		Memory:  "16Gi",
-		Timeout: "1h",
-		Envs:    map[string]string{"OTHER": "x"},
-		Secrets: map[string]string{"OTHER_SECRET": "secret://naoki/other"},
+	n.Workflows.Environment = Environment{
+		CPU:       "8",
+		Memory:    "16Gi",
+		Timeout:   "1h",
+		Variables: map[string]string{"OTHER": "x"},
 	}
 	if got := Fingerprint(n); got != before {
-		t.Fatalf("changing runtime changed fingerprint")
+		t.Fatalf("changing workflows environment changed fingerprint")
 	}
 
 	n.Workflows = Workflows{}
@@ -181,11 +180,11 @@ func TestFingerprint_CompilerSensitivity(t *testing.T) {
 
 func TestFingerprint_BuildStepOrderSensitivity(t *testing.T) {
 	n := fullNaokifile()
-	if len(n.Image.Build.Steps) < 2 {
+	if len(n.Image.Build) < 2 {
 		t.Fatalf("fixture must have ≥2 build steps")
 	}
 	before := Fingerprint(n)
-	n.Image.Build.Steps[0], n.Image.Build.Steps[1] = n.Image.Build.Steps[1], n.Image.Build.Steps[0]
+	n.Image.Build[0], n.Image.Build[1] = n.Image.Build[1], n.Image.Build[0]
 	after := Fingerprint(n)
 	if before == after {
 		t.Fatalf("swapping build steps did not change fingerprint")
@@ -195,7 +194,7 @@ func TestFingerprint_BuildStepOrderSensitivity(t *testing.T) {
 func TestFingerprint_BuildStepContentSensitivity(t *testing.T) {
 	n := fullNaokifile()
 	before := Fingerprint(n)
-	n.Image.Build.Steps[0].Run += " "
+	n.Image.Build[0].Run += " "
 	after := Fingerprint(n)
 	if before == after {
 		t.Fatalf("one-byte change in build step did not change fingerprint")
@@ -205,7 +204,7 @@ func TestFingerprint_BuildStepContentSensitivity(t *testing.T) {
 func TestFingerprint_VerifySensitivity(t *testing.T) {
 	n := fullNaokifile()
 	before := Fingerprint(n)
-	n.Image.Verify.Steps = append(n.Image.Verify.Steps, Step{Run: "echo extra"})
+	n.Image.Verify = append(n.Image.Verify, Action{Kind: ActionRun, Run: "echo extra"})
 	after := Fingerprint(n)
 	if before == after {
 		t.Fatalf("adding verify step did not change fingerprint")
@@ -215,31 +214,29 @@ func TestFingerprint_VerifySensitivity(t *testing.T) {
 func TestFingerprint_ImageArgsSensitivity(t *testing.T) {
 	n := fullNaokifile()
 	before := Fingerprint(n)
-	n.Image.Args["DOTNET_CHANNEL"] = "9.0"
+	n.Image.Environment.Arguments["DOTNET_CHANNEL"] = "9.0"
 	if got := Fingerprint(n); got == before {
-		t.Fatalf("changing IMAGE.ARGS value did not change fingerprint")
+		t.Fatalf("changing IMAGE.ENVIRONMENT.ARGUMENTS value did not change fingerprint")
 	}
 }
 
 func TestFingerprint_ImageEnvsSensitivity(t *testing.T) {
 	n := fullNaokifile()
 	before := Fingerprint(n)
-	n.Image.Envs["NEW_VAR"] = "x"
+	n.Image.Environment.Variables["NEW_VAR"] = "x"
 	if got := Fingerprint(n); got == before {
-		t.Fatalf("adding IMAGE.ENVS entry did not change fingerprint")
+		t.Fatalf("adding IMAGE.ENVIRONMENT.VARIABLES entry did not change fingerprint")
 	}
 }
 
 func TestFingerprint_ImageEnvsKeyOrderInvariance(t *testing.T) {
 	n := fullNaokifile()
-	n.Image.Envs = map[string]string{"A": "1", "B": "2", "C": "3"}
+	n.Image.Environment.Variables = map[string]string{"A": "1", "B": "2", "C": "3"}
 	before := Fingerprint(n)
 
-	// Build a fresh map with same content; map iteration order is
-	// nondeterministic but the fingerprint must not depend on it.
-	n.Image.Envs = map[string]string{"C": "3", "B": "2", "A": "1"}
+	n.Image.Environment.Variables = map[string]string{"C": "3", "B": "2", "A": "1"}
 	after := Fingerprint(n)
 	if before != after {
-		t.Fatalf("IMAGE.ENVS map order changed fingerprint")
+		t.Fatalf("IMAGE.ENVIRONMENT.VARIABLES map order changed fingerprint")
 	}
 }

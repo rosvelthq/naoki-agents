@@ -148,12 +148,12 @@ func TestYAMLParser_Errors(t *testing.T) {
 		{
 			name:    "unknown WORKFLOWS.RUNTIME key",
 			input:   cp + "IMAGE:\n  NAME: x\n  BASE: y\n  BUILD:\n    - RUN: echo\nWORKFLOWS:\n  RUNTIME:\n    NETWORK: open\n",
-			wantSub: "unknown WORKFLOWS.RUNTIME key",
+			wantSub: "WORKFLOWS.RUNTIME was renamed to WORKFLOWS.ENVIRONMENT in v2",
 		},
 		{
 			name:    "BUILD with old STEPS wrapper",
 			input:   cp + "IMAGE:\n  NAME: x\n  BASE: y\n  BUILD:\n    STEPS:\n      - RUN: echo\n",
-			wantSub: "IMAGE.BUILD must be a list of steps",
+			wantSub: "IMAGE.BUILD must be a list of actions",
 		},
 	}
 	p := New()

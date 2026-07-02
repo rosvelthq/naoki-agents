@@ -1,5 +1,5 @@
 // Package projectenv carries the per-project environment and secret
-// records that back the resolution of WORKFLOWS.RUNTIME at job start.
+// records that back NAOKIFILE runtime resolution at job start.
 //
 // Two records live here, both project-scoped (not per-repository-link):
 //
@@ -7,12 +7,11 @@
 //     interpolation scope per the NAOKIFILE spec. Plain rows; no
 //     encryption.
 //
-//   - [Secret] backs the resolution of `RUNTIME.SECRETS` references.
+//   - [Secret] is injected by name at job start from the project vault.
 //     The reference (e.g. "secret://naoki/github-token") is the lookup
-//     key used by the runtime; the cleartext value never leaves the
-//     vault adapter via any read path other than [output.ProjectSecretVault.Resolve].
+//     key; cleartext never leaves [output.ProjectSecretVault.Resolve].
 //
-// Spec: .context/plan/IP-184/17-env-and-secrets.md
+// Spec: .context/.specs/.naoki/NAOKIFILE.ts (v2)
 package projectenv
 
 import "time"
@@ -37,11 +36,10 @@ type SecretMetadata struct {
 	ID             string
 	OrganizationID string
 	ProjectID      string
-	// Name is the bare environment name as it will appear inside the
-	// running job (e.g. "GITHUB_TOKEN").
+	// Name is the bare environment name injected into the running job
+	// (e.g. "GITHUB_TOKEN").
 	Name string
-	// Reference is the lookup key as it appears in
-	// `WORKFLOWS.RUNTIME.SECRETS` (e.g. "secret://naoki/github-token").
+	// Reference is the vault lookup key (e.g. "secret://naoki/github-token").
 	Reference string
 	// KeyID identifies the encryption key version used for the stored
 	// ciphertext. Rotation increments this without rewriting all rows.

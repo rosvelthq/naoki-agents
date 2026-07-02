@@ -6,10 +6,11 @@ IMAGE:
   WORKDIR: /app
   CMD:
     - sh
-  ARGS:
-    DOTNET_CHANNEL: "8.0"
-  ENVS:
-    DOTNET_ROOT: /usr/share/dotnet
+  ENVIRONMENT:
+    ARGUMENTS:
+      DOTNET_CHANNEL: "8.0"
+    VARIABLES:
+      DOTNET_ROOT: /usr/share/dotnet
   BUILD:
     - RUN: apk add --no-cache bash curl icu-libs libgcc libstdc++
     - RUN: apk add --no-cache nodejs npm
@@ -23,14 +24,12 @@ IMAGE:
     - RUN: dotnet --version
     - RUN: node --version
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
+    VARIABLES:
+      NODE_ENV: production
     CPU: "1"
     MEMORY: 1024Mi
     TIMEOUT: 30m
-    ENVS:
-      NODE_ENV: production
-    SECRETS:
-      GITHUB_TOKEN: secret://naoki/github-token
   SCRIPTS:
     ARCHIVE:
       - RUN: npm run build

@@ -8,27 +8,11 @@ import (
 	"sort"
 )
 
-// builderContract is bumped whenever the platform changes the contents
-// of the image it builds on top of the user's NAOKIFILE (e.g. adjusting
-// the baseline tools the Naokifile Evaluation Worker injects, like
-// git). Mixing it into [Fingerprint] guarantees that cached images
-// built under an older platform contract are rebuilt rather than
-// silently reused.
-const builderContract = "v2-baseline-git"
+// builderContract is bumped when the platform changes image build semantics.
+const builderContract = "v3-nscript-ast"
 
 // Fingerprint returns a deterministic content hash over COMPILER + IMAGE
 // plus the current platform builder contract.
-//
-// Format: "sha256:" + lowercase hex of the sha256 digest (full 64 chars).
-// The "sha256:" prefix mirrors OCI digest convention so future migration
-// to other algorithms is explicit.
-//
-// The hash changes with COMPILER, IMAGE.NAME, IMAGE.BASE, IMAGE.WORKDIR,
-// IMAGE.CMD, IMAGE.ARGS, IMAGE.ENVS, the order/content of IMAGE.BUILD
-// and IMAGE.VERIFY, and [builderContract].
-//
-// The hash is invariant to TAG, WORKFLOWS (RUNTIME and every script under
-// SCRIPTS), comments, and any formatting outside command bodies.
 func Fingerprint(n Naokifile) string {
 	h := sha256.New()
 	writeField(h, "BUILDER_CONTRACT", builderContract)
@@ -37,11 +21,38 @@ func Fingerprint(n Naokifile) string {
 	writeField(h, "BASE", n.Image.Base)
 	writeField(h, "WORKDIR", n.Image.Workdir)
 	writeStringList(h, "CMD", n.Image.Cmd)
-	writeStringMap(h, "ARGS", n.Image.Args)
-	writeStringMap(h, "ENVS", n.Image.Envs)
-	writeSteps(h, "BUILD", n.Image.Build.Steps)
-	writeSteps(h, "VERIFY", n.Image.Verify.Steps)
+	writeEnvironment(h, "IMAGE_ENVIRONMENT", n.MergedImageEnvironment())
+	writeScript(h, "BUILD", n.Image.Build)
+	writeScript(h, "VERIFY", n.Image.Verify)
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+func writeEnvironment(h hash.Hash, tag string, e Environment) {
+	writeTag(h, tag)
+	writeStringMap(h, "ARGUMENTS", e.Arguments)
+	writeStringMap(h, "VARIABLES", e.Variables)
+}
+
+func writeScript(h hash.Hash, tag string, script Script) {
+	writeTag(h, tag)
+	writeUint64(h, uint64(len(script)))
+	writeActions(h, script)
+}
+
+func writeActions(h hash.Hash, actions []Action) {
+	for _, a := range actions {
+		writeField(h, "KIND", string(a.Kind))
+		switch a.Kind {
+		case ActionRun:
+			writeField(h, "RUN", a.Run)
+		case ActionSet:
+			writeField(h, "SET", a.Set)
+		case ActionStep, ActionParallel:
+			writeField(h, "LABEL", a.Label)
+			writeUint64(h, uint64(len(a.Actions)))
+			writeActions(h, a.Actions)
+		}
+	}
 }
 
 func writeField(h hash.Hash, tag, value string) {
@@ -57,9 +68,6 @@ func writeStringList(h hash.Hash, tag string, xs []string) {
 	}
 }
 
-// writeStringMap hashes a string-to-string map deterministically by
-// sorting keys before writing. Used for IMAGE.ARGS and IMAGE.ENVS where
-// declaration order is not semantically meaningful.
 func writeStringMap(h hash.Hash, tag string, m map[string]string) {
 	writeTag(h, tag)
 	keys := make([]string, 0, len(m))
@@ -71,14 +79,6 @@ func writeStringMap(h hash.Hash, tag string, m map[string]string) {
 	for _, k := range keys {
 		writeBytes(h, []byte(k))
 		writeBytes(h, []byte(m[k]))
-	}
-}
-
-func writeSteps(h hash.Hash, tag string, steps []Step) {
-	writeTag(h, tag)
-	writeUint64(h, uint64(len(steps)))
-	for _, s := range steps {
-		writeBytes(h, []byte(s.Run))
 	}
 }
 

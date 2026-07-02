@@ -13,7 +13,7 @@ func TestNormalizeDraft_TAGAndName(t *testing.T) {
 		Image: naokifile.Image{
 			Name:    "rosvelthq/nsb-bookmark-manager:latest",
 			Base:    "alpine:3.20",
-			Build:   naokifile.Build{Steps: []naokifile.Step{{Run: "apk add git"}}},
+			Build:   naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add git"}},
 			Workdir: "/app",
 		},
 	}, "nsb-bookmark-manager")
@@ -44,7 +44,7 @@ func TestNormalizeDraft_passesValidate(t *testing.T) {
 		Image: naokifile.Image{
 			Name:    "rosvelthq/nsb-bookmark-manager",
 			Base:    "php:8.3-cli-alpine",
-			Build:   naokifile.Build{Steps: []naokifile.Step{{Run: "apk add --no-cache git"}}},
+			Build:   naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add --no-cache git"}},
 			Workdir: "/app",
 		},
 	}, "nsb-bookmark-manager")

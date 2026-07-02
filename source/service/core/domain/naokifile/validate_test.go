@@ -14,12 +14,13 @@ func validFixture() Naokifile {
 			Base:    "alpine:3.20",
 			Workdir: "/app",
 			Cmd:     []string{"sh"},
-			Build:   Build{Steps: []Step{{Run: "apk add --no-cache bash"}}},
-			Verify:  Verify{Steps: []Step{{Run: "bash --version"}}},
+			Build:   Script{{Kind: ActionRun, Run: "apk add --no-cache bash"}},
+			Verify:  Script{{Kind: ActionRun, Run: "bash --version"}},
 		},
 		Workflows: Workflows{
 			Scripts: map[string]Script{
-				SetupScriptName: {Steps: []Step{{Run: "echo ready"}}},
+				SetupScriptName: {{Kind: ActionRun, Run: "echo ready"}},
+				RunScriptName:   {{Kind: ActionRun, Run: "echo run"}},
 			},
 		},
 	}
@@ -63,14 +64,14 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:     "empty BUILD",
-			mutate:   func(n *Naokifile) { n.Image.Build.Steps = nil },
+			mutate:   func(n *Naokifile) { n.Image.Build = nil },
 			wantErr:  true,
 			wantSubs: []string{"IMAGE.BUILD"},
 		},
 		{
 			name: "empty RUN body in build",
 			mutate: func(n *Naokifile) {
-				n.Image.Build.Steps = []Step{{Run: "   "}}
+				n.Image.Build = Script{{Kind: ActionRun, Run: "   "}}
 			},
 			wantErr:  true,
 			wantSubs: []string{"IMAGE.BUILD[0].RUN"},
@@ -78,7 +79,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "empty RUN body in verify",
 			mutate: func(n *Naokifile) {
-				n.Image.Verify.Steps = []Step{{Run: ""}}
+				n.Image.Verify = Script{{Kind: ActionRun, Run: ""}}
 			},
 			wantErr:  true,
 			wantSubs: []string{"IMAGE.VERIFY[0].RUN"},
@@ -87,7 +88,7 @@ func TestValidate(t *testing.T) {
 			name: "missing setup script",
 			mutate: func(n *Naokifile) {
 				n.Workflows.Scripts = map[string]Script{
-					"RUN": {Steps: []Step{{Run: "echo run"}}},
+					RunScriptName: {{Kind: ActionRun, Run: "echo run"}},
 				}
 			},
 			wantErr:  true,
@@ -97,7 +98,7 @@ func TestValidate(t *testing.T) {
 			name: "empty RUN body in setup",
 			mutate: func(n *Naokifile) {
 				n.Workflows.Scripts = map[string]Script{
-					SetupScriptName: {Steps: []Step{{Run: "  \t  "}}},
+					SetupScriptName: {{Kind: ActionRun, Run: "  \t  "}},
 				}
 			},
 			wantErr:  true,
@@ -114,7 +115,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "invalid script name",
 			mutate: func(n *Naokifile) {
-				n.Workflows.Scripts["bad name!"] = Script{Steps: []Step{{Run: "echo"}}}
+				n.Workflows.Scripts["bad name!"] = Script{{Kind: ActionRun, Run: "echo"}}
 			},
 			wantErr:  true,
 			wantSubs: []string{"WORKFLOWS.SCRIPTS key"},
@@ -154,49 +155,41 @@ func TestValidate(t *testing.T) {
 		{
 			name: "bad IMAGE.ARGS key",
 			mutate: func(n *Naokifile) {
-				n.Image.Args = map[string]string{"3FOO": "bar"}
+				n.Image.Environment.Arguments = map[string]string{"3FOO": "bar"}
 			},
 			wantErr:  true,
-			wantSubs: []string{"IMAGE.ARGS key"},
+			wantSubs: []string{"IMAGE.ENVIRONMENT.ARGUMENTS key"},
 		},
 		{
 			name: "bad IMAGE.ENVS key",
 			mutate: func(n *Naokifile) {
-				n.Image.Envs = map[string]string{"FOO BAR": "x"}
+				n.Image.Environment.Variables = map[string]string{"FOO BAR": "x"}
 			},
 			wantErr:  true,
-			wantSubs: []string{"IMAGE.ENVS key"},
+			wantSubs: []string{"IMAGE.ENVIRONMENT.VARIABLES key"},
 		},
 		{
-			name: "bad RUNTIME.TIMEOUT",
+			name: "bad WORKFLOWS.ENVIRONMENT.TIMEOUT",
 			mutate: func(n *Naokifile) {
-				n.Workflows.Runtime.Timeout = "not-a-duration"
+				n.Workflows.Environment.Timeout = "not-a-duration"
 			},
 			wantErr:  true,
-			wantSubs: []string{"WORKFLOWS.RUNTIME.TIMEOUT"},
+			wantSubs: []string{"WORKFLOWS.ENVIRONMENT.TIMEOUT"},
 		},
 		{
-			name: "valid RUNTIME.TIMEOUT",
+			name: "valid WORKFLOWS.ENVIRONMENT.TIMEOUT",
 			mutate: func(n *Naokifile) {
-				n.Workflows.Runtime.Timeout = "30m"
+				n.Workflows.Environment.Timeout = "30m"
 			},
 			wantErr: false,
 		},
 		{
-			name: "bad RUNTIME.ENVS key",
+			name: "bad WORKFLOWS.ENVIRONMENT.VARIABLES key",
 			mutate: func(n *Naokifile) {
-				n.Workflows.Runtime.Envs = map[string]string{"bad-name": "x"}
+				n.Workflows.Environment.Variables = map[string]string{"bad-name": "x"}
 			},
 			wantErr:  true,
-			wantSubs: []string{"WORKFLOWS.RUNTIME.ENVS key"},
-		},
-		{
-			name: "empty RUNTIME.SECRETS reference",
-			mutate: func(n *Naokifile) {
-				n.Workflows.Runtime.Secrets = map[string]string{"GITHUB_TOKEN": "  "}
-			},
-			wantErr:  true,
-			wantSubs: []string{"WORKFLOWS.RUNTIME.SECRETS.GITHUB_TOKEN"},
+			wantSubs: []string{"WORKFLOWS.ENVIRONMENT.VARIABLES key"},
 		},
 		{
 			name: "multiple errors aggregated",
@@ -249,7 +242,7 @@ func TestLint(t *testing.T) {
 			name: "npm install in BUILD warns",
 			input: func() Naokifile {
 				n := validFixture()
-				n.Image.Build.Steps = append(n.Image.Build.Steps, Step{Run: "npm install"})
+				n.Image.Build = append(n.Image.Build, Action{Kind: ActionRun, Run: "npm install"})
 				return n
 			}(),
 			wantPath: "IMAGE.BUILD[1].RUN",
@@ -259,7 +252,7 @@ func TestLint(t *testing.T) {
 			name: "yarn ci in BUILD warns",
 			input: func() Naokifile {
 				n := validFixture()
-				n.Image.Build.Steps = []Step{{Run: "yarn ci --frozen-lockfile"}}
+				n.Image.Build = Script{{Kind: ActionRun, Run: "yarn ci --frozen-lockfile"}}
 				return n
 			}(),
 			wantPath: "IMAGE.BUILD[0].RUN",
@@ -269,7 +262,7 @@ func TestLint(t *testing.T) {
 			name: "apt-get install in setup warns",
 			input: func() Naokifile {
 				n := validFixture()
-				n.Workflows.Scripts[SetupScriptName] = Script{Steps: []Step{{Run: "apt-get install -y curl"}}}
+				n.Workflows.Scripts[SetupScriptName] = Script{{Kind: ActionRun, Run: "apt-get install -y curl"}}
 				return n
 			}(),
 			wantPath: "WORKFLOWS.SCRIPTS.SETUP[0].RUN",
@@ -279,7 +272,7 @@ func TestLint(t *testing.T) {
 			name: "apk add in custom script warns",
 			input: func() Naokifile {
 				n := validFixture()
-				n.Workflows.Scripts["SEED"] = Script{Steps: []Step{{Run: "apk add bash"}}}
+				n.Workflows.Scripts["SEED"] = Script{{Kind: ActionRun, Run: "apk add bash"}}
 				return n
 			}(),
 			wantPath: "WORKFLOWS.SCRIPTS.SEED[0].RUN",
@@ -294,9 +287,7 @@ func TestLint(t *testing.T) {
 			name: "multi-line RUN: only first line considered",
 			input: func() Naokifile {
 				n := validFixture()
-				n.Image.Build.Steps = []Step{
-					{Run: "echo bootstrap\nnpm install"},
-				}
+				n.Image.Build = Script{{Kind: ActionRun, Run: "echo bootstrap\nnpm install"}}
 				return n
 			}(),
 			wantLen: 0,
@@ -332,7 +323,7 @@ func TestLint_AndChain(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			n := validFixture()
-			n.Image.Build.Steps = []Step{{Run: tc.run}}
+			n.Image.Build = Script{{Kind: ActionRun, Run: tc.run}}
 			ws := Lint(n)
 			got := 0
 			for _, w := range ws {
@@ -349,9 +340,7 @@ func TestLint_AndChain(t *testing.T) {
 
 func TestLint_AndChainInScript(t *testing.T) {
 	n := validFixture()
-	n.Workflows.Scripts[SetupScriptName] = Script{Steps: []Step{
-		{Run: "npm install && npm run build"},
-	}}
+	n.Workflows.Scripts[SetupScriptName] = Script{{Kind: ActionRun, Run: "npm install && npm run build"}}
 	ws := Lint(n)
 	found := false
 	for _, w := range ws {

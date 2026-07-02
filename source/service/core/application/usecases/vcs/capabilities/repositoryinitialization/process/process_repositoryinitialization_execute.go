@@ -52,7 +52,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("build image: %w", err)
 	}
 
-	rtLim := nf.Workflows.Runtime.ResolvedLimits()
+	rtLim := nf.MergedWorkflowsEnvironment().ResolvedLimits()
 	bootOut, err := u.bootstrap.Execute(ctx, bootstrap.Command{
 		Image: buildOut.ImageRef,
 		ResourceLimits: output.ResourceLimits{
@@ -77,18 +77,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	workdir := sess.ExecWorkingDir()
 
 	if len(tmpl.Installation) > 0 {
-		steps := make([]naokifile.Step, len(tmpl.Installation))
+		install := make(naokifile.Script, len(tmpl.Installation))
 		for i, s := range tmpl.Installation {
 			run := s.Run
 			if s.Workdir != "" {
 				run = fmt.Sprintf("cd %s && %s", s.Workdir, s.Run)
 			}
-			steps[i] = naokifile.Step{Run: run}
+			install[i] = naokifile.Action{Kind: naokifile.ActionRun, Run: run}
 		}
 		stepOut, stepErr := u.shellSteps.Execute(ctx, shellsteps.Command{
 			Environment: wsEnv,
 			WorkingDir:  workdir,
-			Steps:       steps,
+			Script:      install,
 			Logger:      u.log,
 		})
 		if stepErr != nil {
@@ -107,7 +107,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		stepOut, stepErr := u.shellSteps.Execute(setupCtx, shellsteps.Command{
 			Environment: wsEnv,
 			WorkingDir:  workdir,
-			Steps:       setup.Steps,
+			Script:      setup,
 			Logger:      u.log,
 		})
 		setupCancel()

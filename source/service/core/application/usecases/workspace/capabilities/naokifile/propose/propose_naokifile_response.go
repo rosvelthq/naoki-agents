@@ -20,8 +20,8 @@ type Response struct {
 // can surface back to the LLM. The prompt template renders a kind-
 // specific block so the model can correct course.
 //
-// Resolution gaps (RUNTIME.SECRETS / RUNTIME.ENVS that don't resolve)
-// are deliberately NOT in this enum — during evaluation the project
+// Resolution gaps (unbound WORKFLOWS.ENVIRONMENT.VARIABLES or vault secrets
+// that fail to resolve) are deliberately NOT in this enum — during evaluation the project
 // has no envs/secrets configured, so those declarations are detected
 // and surfaced to the user via UI rather than being treated as LLM
 // errors. See plan step 19 §A.

@@ -7,11 +7,11 @@ image:
   workdir: /app
   cmd: ["sh"]
 
-  args:
-    DOTNET_CHANNEL: "8.0"
-
-  envs:
-    DOTNET_ROOT: /usr/share/dotnet
+  environment:
+    arguments:
+      DOTNET_CHANNEL: "8.0"
+    variables:
+      DOTNET_ROOT: /usr/share/dotnet
 
   build:
     - run: apk add --no-cache bash curl icu-libs libgcc libstdc++
@@ -28,16 +28,12 @@ image:
     - run: node --version
 
 workflows:
-  runtime:
+  environment:
     cpu: "1"
-    memory: "1024Mi"
-    timeout: "30m"
-
-    envs:
+    memory: 1024Mi
+    timeout: 30m
+    variables:
       NODE_ENV: production
-
-    secrets:
-      GITHUB_TOKEN: secret://naoki/github-token
 
   scripts:
     setup:

@@ -99,7 +99,7 @@ All `NAOKI__CHAT__*` values are plain scalars — positive integers, `true`/`fal
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `NAOKI_PROJECT_SECRETS_KEY` | empty | Symmetric key for `project_secrets` vault. Empty disables secrets CRUD and smoke for declarations with `RUNTIME.SECRETS`. |
+| `NAOKI_PROJECT_SECRETS_KEY` | empty | Symmetric key for `project_secrets` vault. Empty disables secrets CRUD; jobs that need vault secrets may record `awaiting_configuration` at smoke/execution time. |
 | `NAOKI_PROJECT_SECRETS_KEY_ID` | `v1` | Ciphertext key version for rotation. |
 
 ## OCI / image build

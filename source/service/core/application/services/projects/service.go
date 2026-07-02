@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	"naokiagents/service/core/application/usecases/projects/projecterrs"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -17,8 +17,8 @@ type Service interface {
 	// across every repo linked to the project.
 	AggregateDeclared(ctx context.Context, orgID, projectID string) (*DeclaredView, error)
 
-	// ResolveRuntime materializes the WORKFLOWS.RUNTIME contract into a
-	// concrete set of env/secret values for one job execution.
+	// ResolveRuntime materializes WORKFLOWS.ENVIRONMENT.VARIABLES and project
+	// vault secrets into concrete env/secret values for one job execution.
 	ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*ResolvedRuntime, error)
 }
 
@@ -64,12 +64,7 @@ func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID string
 		def     string
 		repoIDs map[string]struct{}
 	}
-	type secretAgg struct {
-		ref     string
-		repoIDs map[string]struct{}
-	}
 	envByName := map[string]*envAgg{}
-	secretByName := map[string]*secretAgg{}
 
 	for _, l := range links {
 		repoID := l.Repository.ID
@@ -87,19 +82,11 @@ func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID string
 		if err != nil {
 			continue
 		}
-		for name, def := range parsed.Naokifile.Workflows.Runtime.Envs {
+		for name, def := range parsed.Naokifile.Workflows.Environment.Variables {
 			a, ok := envByName[name]
 			if !ok {
 				a = &envAgg{def: def, repoIDs: map[string]struct{}{}}
 				envByName[name] = a
-			}
-			a.repoIDs[repoID] = struct{}{}
-		}
-		for name, ref := range parsed.Naokifile.Workflows.Runtime.Secrets {
-			a, ok := secretByName[name]
-			if !ok {
-				a = &secretAgg{ref: ref, repoIDs: map[string]struct{}{}}
-				secretByName[name] = a
 			}
 			a.repoIDs[repoID] = struct{}{}
 		}
@@ -143,19 +130,8 @@ func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID string
 		}
 	}
 
-	secrets := make([]SecretRequirement, 0, len(secretByName))
+	var secrets []SecretRequirement
 	var missingSecrets []string
-	for _, name := range sortedKeys(secretByName) {
-		a := secretByName[name]
-		secrets = append(secrets, SecretRequirement{
-			Name:       name,
-			Reference:  a.ref,
-			DeclaredBy: sortedSet(a.repoIDs),
-		})
-		if _, ok := configuredSecrets[name]; !ok {
-			missingSecrets = append(missingSecrets, name)
-		}
-	}
 
 	return &DeclaredView{
 		Envs:              envs,
@@ -172,7 +148,19 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 		return nil, fmt.Errorf("resolve_runtime_env: project_id is required")
 	}
 
-	refs := uniqueSortedValues(in.Runtime.Secrets)
+	secretRefs := in.SecretRefs
+	if secretRefs == nil && s.vault != nil {
+		rows, err := s.vault.ListMetadata(ctx, in.ProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("resolve_runtime_env: list secrets: %w", err)
+		}
+		secretRefs = make(map[string]string, len(rows))
+		for _, row := range rows {
+			secretRefs[row.Name] = row.Reference
+		}
+	}
+
+	refs := uniqueSortedValues(secretRefs)
 	var (
 		resolved map[string]string
 		missing  []string
@@ -190,13 +178,13 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 		}
 	}
 
-	secretValues := make(map[string]string, len(in.Runtime.Secrets))
+	secretValues := make(map[string]string, len(secretRefs))
 	missingSet := make(map[string]struct{}, len(missing))
 	for _, ref := range missing {
 		missingSet[ref] = struct{}{}
 	}
 	var unresolvedNames []string
-	for name, ref := range in.Runtime.Secrets {
+	for name, ref := range secretRefs {
 		if _, gone := missingSet[ref]; gone {
 			unresolvedNames = append(unresolvedNames, name)
 			continue
@@ -207,14 +195,16 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 	}
 	sort.Strings(unresolvedNames)
 
-	envValues := make(map[string]string, len(in.Runtime.Envs))
+	envValues := make(map[string]string, len(in.WorkflowsEnv.Variables))
 	var unbound []string
 	unboundSet := map[string]struct{}{}
-	for _, name := range sortedKeys(in.Runtime.Envs) {
-		raw := in.Runtime.Envs[name]
-		val, gaps := interpolate(raw, []map[string]string{
+	imageVars := in.ImageEnv.Variables
+	for _, name := range sortedKeys(in.WorkflowsEnv.Variables) {
+		raw := in.WorkflowsEnv.Variables[name]
+		val, gaps := naokifile.Interpolate(raw, []map[string]string{
 			in.PerJobOverrides,
-			in.Image.Envs,
+			in.WorkflowsEnv.Variables,
+			imageVars,
 			secretValues,
 		})
 		if v, ok := in.PerJobOverrides[name]; ok {
@@ -262,78 +252,6 @@ func sortedSet(m map[string]struct{}) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func interpolate(raw string, scopes []map[string]string) (string, []string) {
-	var b strings.Builder
-	var gaps []string
-	for i := 0; i < len(raw); {
-		if raw[i] == '$' && i+1 < len(raw) && raw[i+1] == '{' {
-			end := strings.IndexByte(raw[i+2:], '}')
-			if end < 0 {
-				b.WriteString(raw[i:])
-				break
-			}
-			expr := raw[i+2 : i+2+end]
-			i = i + 2 + end + 1
-
-			name, def, hasDef := parseToken(expr)
-			if name == "" {
-				b.WriteString("${")
-				b.WriteString(expr)
-				b.WriteString("}")
-				continue
-			}
-			if v, ok := lookup(scopes, name); ok {
-				b.WriteString(v)
-				continue
-			}
-			if hasDef {
-				b.WriteString(def)
-				continue
-			}
-			gaps = append(gaps, name)
-		} else {
-			b.WriteByte(raw[i])
-			i++
-		}
-	}
-	return b.String(), gaps
-}
-
-func parseToken(expr string) (name, def string, hasDef bool) {
-	if idx := strings.Index(expr, ":-"); idx >= 0 {
-		return expr[:idx], expr[idx+2:], true
-	}
-	if !isIdentifier(expr) {
-		return "", "", false
-	}
-	return expr, "", false
-}
-
-func isIdentifier(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i, r := range s {
-		if r == '_' || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
-			continue
-		}
-		if i > 0 && r >= '0' && r <= '9' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-func lookup(scopes []map[string]string, name string) (string, bool) {
-	for _, s := range scopes {
-		if v, ok := s[name]; ok {
-			return v, true
-		}
-	}
-	return "", false
 }
 
 func uniqueSortedValues(m map[string]string) []string {

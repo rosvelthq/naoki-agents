@@ -33,6 +33,6 @@ type Response struct {
 
 	// Naokifile is the parsed, normalized representation that produced
 	// Digest/Fingerprint. The smoke orchestrator consumes it for
-	// IMAGE.WORKDIR + WORKFLOWS.{RUNTIME,SCRIPTS} without re-parsing.
+	// IMAGE.WORKDIR + WORKFLOWS.{ENVIRONMENT,SCRIPTS} without re-parsing.
 	Naokifile naokifile.Naokifile
 }

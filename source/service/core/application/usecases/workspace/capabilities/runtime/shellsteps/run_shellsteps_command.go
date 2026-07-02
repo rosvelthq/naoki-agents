@@ -5,13 +5,13 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Command runs /bin/sh -c for each Step in order. Requires a Linux/POSIX image (/bin/sh); Windows workloads need a separate use case.
+// Command runs /bin/sh -c for each RUN in Script order (sequential flatten).
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
 	Environment output.Environment
 	WorkingDir  string
-	Steps       []naokifile.Step
+	Script      naokifile.Script
 
 	Emit func(stdout, stderr string) `json:"-"`
 

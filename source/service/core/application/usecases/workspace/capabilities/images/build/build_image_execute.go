@@ -33,18 +33,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	lg.Log(domainlog.NewDebug("build_image: cache miss — building", domainlog.Field("duration_exists_ms", msSince(tEx))))
 
 	tB := time.Now()
-	d, err := u.builder.Build(ctx, cmd.Naokifile.Image, fp)
+	buildImg := cmd.Naokifile.Image
+	buildImg.Environment = cmd.Naokifile.MergedImageEnvironment()
+	d, err := u.builder.Build(ctx, buildImg, fp)
 	if err != nil {
 		lg.Log(domainlog.NewInfo("build_image: build failed", domainlog.Fields("err", truncateErr(err), "duration_ms", msSince(tB), "duration_total_ms", msSince(t0))))
 		return Response{}, fmt.Errorf("naokifile: build: %w", err)
 	}
 	lg.Log(domainlog.NewDebug("build_image: build ok", domainlog.Fields("digest", string(d), "duration_ms", msSince(tB))))
 
-	steps := cmd.Naokifile.Image.Verify.Steps
-	lg.Log(domainlog.NewDebug("build_image: verify start", domainlog.Fields("verify_steps", len(steps), "verify_cmds", verifyStepSummaries(steps))))
+	verify := cmd.Naokifile.Image.Verify
+	lg.Log(domainlog.NewDebug("build_image: verify start", domainlog.Fields("verify_runs", len(naokifile.RunsSequential(verify)), "verify_cmds", verifyRunSummaries(verify))))
 	tV := time.Now()
-	if err := u.builder.Verify(ctx, d, steps); err != nil {
-		lg.Log(domainlog.NewInfo("build_image: verify failed", domainlog.Fields("err", truncateErr(err), "verify_steps", len(steps), "duration_ms", msSince(tV), "duration_total_ms", msSince(t0))))
+	if err := u.builder.Verify(ctx, d, verify); err != nil {
+		lg.Log(domainlog.NewInfo("build_image: verify failed", domainlog.Fields("err", truncateErr(err), "verify_runs", len(naokifile.RunsSequential(verify)), "duration_ms", msSince(tV), "duration_total_ms", msSince(t0))))
 		return Response{}, fmt.Errorf("naokifile: verify: %w", err)
 	}
 	lg.Log(domainlog.NewDebug("build_image: verify ok", domainlog.Field("duration_ms", msSince(tV))))
@@ -93,13 +95,13 @@ func ociDigestFromImageRef(imageRef string) output.Digest {
 	return output.Digest(d)
 }
 
-func verifyStepSummaries(steps []naokifile.Step) string {
-	if len(steps) == 0 {
+func verifyRunSummaries(script naokifile.Script) string {
+	runs := naokifile.RunsSequential(script)
+	if len(runs) == 0 {
 		return ""
 	}
-	parts := make([]string, 0, len(steps))
-	for i, st := range steps {
-		s := strings.TrimSpace(st.Run)
+	parts := make([]string, 0, len(runs))
+	for i, s := range runs {
 		if utf8.RuneCountInString(s) > 80 {
 			r := []rune(s)
 			s = string(r[:80]) + "…"

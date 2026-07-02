@@ -19,11 +19,12 @@ func validParseResult() naokifile.ParseResult {
 				Base:    "alpine:3.20",
 				Workdir: "/app",
 				Cmd:     []string{"sh"},
-				Build:   naokifile.Build{Steps: []naokifile.Step{{Run: "apk add --no-cache bash"}}},
-				Verify:  naokifile.Verify{Steps: []naokifile.Step{{Run: "bash --version"}}},
+				Build:  naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add --no-cache bash"}},
+				Verify: naokifile.Script{{Kind: naokifile.ActionRun, Run: "bash --version"}},
 			},
 			Workflows: naokifile.Workflows{Scripts: map[string]naokifile.Script{
-				naokifile.SetupScriptName: {Steps: []naokifile.Step{{Run: "echo ready"}}},
+				naokifile.SetupScriptName: {{Kind: naokifile.ActionRun, Run: "echo ready"}},
+				naokifile.RunScriptName:   {{Kind: naokifile.ActionRun, Run: "echo run"}},
 			}},
 		},
 	}

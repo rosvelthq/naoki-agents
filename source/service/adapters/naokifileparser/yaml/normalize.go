@@ -10,11 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// canonicalize renders n into the canonical NAOKIFILE byte form:
-// COMPILER + TAG + IMAGE + WORKFLOWS in fixed order, UPPERCASE
-// structural keys, BUILD/VERIFY/SCRIPTS as flat ordered lists of {RUN:}
-// mappings, RUN bodies emitted as YAML literal blocks where appropriate.
-// The result is byte-stable and idempotent under re-parse.
 func canonicalize(n naokifile.Naokifile) ([]byte, error) {
 	root := &yaml.Node{Kind: yaml.MappingNode}
 
@@ -23,6 +18,9 @@ func canonicalize(n naokifile.Naokifile) ([]byte, error) {
 	}
 	if n.Tag != "" {
 		appendKV(root, "TAG", plainScalar(n.Tag))
+	}
+	if !n.Environment.IsZero() {
+		appendKV(root, "ENVIRONMENT", environmentNode(n.Environment, plainScalar))
 	}
 	if !imageIsZero(n.Image) {
 		appendKV(root, "IMAGE", imageNode(n.Image))
@@ -57,58 +55,78 @@ func imageNode(img naokifile.Image) *yaml.Node {
 	if len(img.Cmd) > 0 {
 		appendKV(m, "CMD", stringListNode(img.Cmd))
 	}
-	if len(img.Args) > 0 {
-		appendKV(m, "ARGS", stringMapNode(img.Args, plainScalar))
+	if !img.Environment.IsZero() {
+		appendKV(m, "ENVIRONMENT", environmentNode(img.Environment, plainScalar))
 	}
-	if len(img.Envs) > 0 {
-		appendKV(m, "ENVS", stringMapNode(img.Envs, plainScalar))
+	if len(img.Build) > 0 {
+		appendKV(m, "BUILD", scriptNode(img.Build, runScalar))
 	}
-	if len(img.Build.Steps) > 0 {
-		appendKV(m, "BUILD", stepListNode(img.Build.Steps, runScalar))
-	}
-	if len(img.Verify.Steps) > 0 {
-		appendKV(m, "VERIFY", stepListNode(img.Verify.Steps, runScalar))
+	if len(img.Verify) > 0 {
+		appendKV(m, "VERIFY", scriptNode(img.Verify, runScalar))
 	}
 	return m
 }
 
 func workflowsNode(w naokifile.Workflows) *yaml.Node {
 	m := &yaml.Node{Kind: yaml.MappingNode}
-	if !runtimeIsZero(w.Runtime) {
-		appendKV(m, "RUNTIME", runtimeNode(w.Runtime, plainScalar))
+	if !w.Environment.IsZero() {
+		appendKV(m, "ENVIRONMENT", environmentNode(w.Environment, plainScalar))
 	}
 	if len(w.Scripts) > 0 {
 		scripts := &yaml.Node{Kind: yaml.MappingNode}
 		for _, name := range sortedScriptNames(w.Scripts) {
-			appendKV(scripts, name, stepListNode(w.Scripts[name].Steps, runScalar))
+			appendKV(scripts, name, scriptNode(w.Scripts[name], runScalar))
 		}
 		appendKV(m, "SCRIPTS", scripts)
 	}
 	return m
 }
 
-func runtimeNode(rt naokifile.Runtime, scalar func(string) *yaml.Node) *yaml.Node {
+func environmentNode(e naokifile.Environment, scalar func(string) *yaml.Node) *yaml.Node {
 	m := &yaml.Node{Kind: yaml.MappingNode}
-	if rt.CPU != "" {
-		appendKV(m, "CPU", scalar(rt.CPU))
+	if len(e.Arguments) > 0 {
+		appendKV(m, "ARGUMENTS", stringMapNode(e.Arguments, scalar))
 	}
-	if rt.Memory != "" {
-		appendKV(m, "MEMORY", scalar(rt.Memory))
+	if len(e.Variables) > 0 {
+		appendKV(m, "VARIABLES", stringMapNode(e.Variables, scalar))
 	}
-	if rt.Timeout != "" {
-		appendKV(m, "TIMEOUT", scalar(rt.Timeout))
+	if e.CPU != "" {
+		appendKV(m, "CPU", scalar(e.CPU))
 	}
-	if len(rt.Envs) > 0 {
-		appendKV(m, "ENVS", stringMapNode(rt.Envs, scalar))
+	if e.Memory != "" {
+		appendKV(m, "MEMORY", scalar(e.Memory))
 	}
-	if len(rt.Secrets) > 0 {
-		appendKV(m, "SECRETS", stringMapNode(rt.Secrets, scalar))
+	if e.Timeout != "" {
+		appendKV(m, "TIMEOUT", scalar(e.Timeout))
 	}
 	return m
 }
 
-// sortedScriptNames keeps WORKFLOWS.SCRIPTS map iteration deterministic
-// in the canonical output.
+func scriptNode(script naokifile.Script, runScalarFn func(string) *yaml.Node) *yaml.Node {
+	seq := &yaml.Node{Kind: yaml.SequenceNode}
+	for _, a := range script {
+		seq.Content = append(seq.Content, actionNode(a, runScalarFn))
+	}
+	return seq
+}
+
+func actionNode(a naokifile.Action, runScalarFn func(string) *yaml.Node) *yaml.Node {
+	item := &yaml.Node{Kind: yaml.MappingNode}
+	switch a.Kind {
+	case naokifile.ActionRun:
+		appendKV(item, "RUN", runScalarFn(a.Run))
+	case naokifile.ActionSet:
+		appendKV(item, "SET", plainScalar(a.Set))
+	case naokifile.ActionStep:
+		appendKV(item, "STEP", plainScalar(a.Label))
+		appendKV(item, "ACTIONS", scriptNode(a.Actions, runScalarFn))
+	case naokifile.ActionParallel:
+		appendKV(item, "PARALLEL", plainScalar(a.Label))
+		appendKV(item, "ACTIONS", scriptNode(a.Actions, runScalarFn))
+	}
+	return item
+}
+
 func sortedScriptNames(m map[string]naokifile.Script) []string {
 	names := make([]string, 0, len(m))
 	for k := range m {
@@ -127,19 +145,6 @@ func sortedStringMapKeys(m map[string]string) []string {
 	return keys
 }
 
-// stepListNode emits BUILD/VERIFY/SCRIPTS as a flat ordered sequence of
-// {RUN: ...} mappings. The scalar fn lets callers pick plain or quoted
-// styling for the RUN body.
-func stepListNode(steps []naokifile.Step, scalar func(string) *yaml.Node) *yaml.Node {
-	seq := &yaml.Node{Kind: yaml.SequenceNode}
-	for _, s := range steps {
-		item := &yaml.Node{Kind: yaml.MappingNode}
-		appendKV(item, "RUN", scalar(s.Run))
-		seq.Content = append(seq.Content, item)
-	}
-	return seq
-}
-
 func stringListNode(xs []string) *yaml.Node {
 	seq := &yaml.Node{Kind: yaml.SequenceNode}
 	for _, x := range xs {
@@ -148,8 +153,6 @@ func stringListNode(xs []string) *yaml.Node {
 	return seq
 }
 
-// stringMapNode emits a string-string map sorted by key for deterministic
-// output. Used by IMAGE.ARGS, IMAGE.ENVS, RUNTIME.ENVS, RUNTIME.SECRETS.
 func stringMapNode(m map[string]string, scalar func(string) *yaml.Node) *yaml.Node {
 	out := &yaml.Node{Kind: yaml.MappingNode}
 	for _, k := range sortedStringMapKeys(m) {
@@ -170,10 +173,6 @@ func plainScalar(s string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Value: s, Tag: "!!str"}
 }
 
-// runScalar picks a stable YAML style for a RUN command body.
-// Multi-line or YAML-significant content uses block-literal style ("|"),
-// which round-trips cleanly because the parser strips the trailing
-// newline added by the literal style indicator.
 func runScalar(s string) *yaml.Node {
 	style := yaml.Style(0)
 	if needsLiteral(s) {
@@ -204,15 +203,10 @@ func needsLiteral(s string) bool {
 
 func imageIsZero(i naokifile.Image) bool {
 	return i.Name == "" && i.Base == "" && i.Workdir == "" &&
-		len(i.Cmd) == 0 && len(i.Args) == 0 && len(i.Envs) == 0 &&
-		len(i.Build.Steps) == 0 && len(i.Verify.Steps) == 0
+		len(i.Cmd) == 0 && i.Environment.IsZero() &&
+		len(i.Build) == 0 && len(i.Verify) == 0
 }
 
 func workflowsIsZero(w naokifile.Workflows) bool {
-	return runtimeIsZero(w.Runtime) && len(w.Scripts) == 0
-}
-
-func runtimeIsZero(rt naokifile.Runtime) bool {
-	return rt.CPU == "" && rt.Memory == "" && rt.Timeout == "" &&
-		len(rt.Envs) == 0 && len(rt.Secrets) == 0
+	return w.Environment.IsZero() && len(w.Scripts) == 0
 }

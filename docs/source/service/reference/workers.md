@@ -70,7 +70,7 @@ Optional [`IsHandleable`](../../../../source/service/adapters/workers/handler.go
 | `DECOMPOSITION` | `decomposition/` | `tickets/capabilities/decomposition/{process,apply}` | [run-ticket-decomposition](../flows/jobs/run-ticket-decomposition.md) |
 | `TICKETS_EXECUTION` | `execution/` | `tickets/capabilities/ticketsexecution/{process,apply,publish}` | [run-ticket-execution](../flows/jobs/run-ticket-execution.md) |
 | `CODE_REVIEW` | `codereview/` | `tickets/capabilities/codereview/{process,apply,publish}` | [run-code-review](../flows/jobs/run-code-review.md) |
-| `NAOKIFILE_EVALUATION` | `naokifileevaluation/` | `workspace/*`, image build, optional agent loop | [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md) |
+| `NAOKIFILE_EVALUATION` | `naokifileevaluation/` | evaluate + build + smoke; Hatsu `set_naokifile` fallback | [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md) |
 | `REPOSITORY_INITIALIZATION` | `repositoryinitialization/` | template scaffold + push | [create-repository-from-template](../flows/vcs/repositories/create-repository-from-template.md) |
 | `SEND_EMAIL` | `emailsender/` | SMTP send for org invites | [send-invite-email](../flows/jobs/send-invite-email.md) |
 
@@ -82,7 +82,11 @@ Kinds without a registered handler are never claimed. Wiring is skipped when pre
 
 ## NAOKIFILE evaluation
 
-Fast path: resolve blob → build image. Else bounded agentic propose loop (`MaxProposeAttempts`). Tool-class errors stay in the loop; crash-class bubbles to the pool.
+Fast path: resolve committed blob or virtual draft → parse v2 NAOKIFILE → build
+image → optional smoke. On repairable failure, a **Hatsu agent loop** explores
+the repo and calls **`set_naokifile`** until the full pipeline passes or
+`DefaultMaxSetFailures` (10) is exhausted. Tool-class errors stay in the loop;
+crash-class bubbles to the pool. See [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md).
 
 ## Stuck rows on shutdown
 

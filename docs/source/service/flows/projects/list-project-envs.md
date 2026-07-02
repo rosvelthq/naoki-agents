@@ -1,6 +1,6 @@
 # GET /v1/projects/{projectId}/envs
 
-Lists plaintext project environment variables used for NAOKIFILE `WORKFLOWS.RUNTIME` resolution. Handler package: `projectruntime`. Envs are set via [upsert-project-env.md](./upsert-project-env.md) and removed via [delete-project-env.md](./delete-project-env.md).
+Lists plaintext project environment variables used for NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES` resolution. Handler package: `projectruntime`. Envs are set via [upsert-project-env.md](./upsert-project-env.md) and removed via [delete-project-env.md](./delete-project-env.md).
 
 ## Route availability
 

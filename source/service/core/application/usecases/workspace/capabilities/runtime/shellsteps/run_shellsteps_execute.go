@@ -1,11 +1,17 @@
 package shellsteps
+
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/domain/naokifile"
 )
+
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.Environment == nil {
 		return Response{}, fmt.Errorf("posix_shell_steps: Environment is required")
@@ -14,39 +20,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("posix_shell_steps: WorkingDir is required")
 	}
 
+	scopes := []map[string]string{cmd.EnvValues, cmd.SecretValues}
 	var combined strings.Builder
-	for i := range cmd.Steps {
-		step := cmd.Steps[i]
-		ex, execErr := cmd.Environment.Exec(ctx, []string{"/bin/sh", "-c", step.Run}, cmd.WorkingDir)
-		combined.WriteString(ex.Stdout)
-		if cmd.Emit != nil {
-			cmd.Emit(ex.Stdout, ex.Stderr)
-		}
-		if cmd.Logger != nil {
-			raw := ex.Stdout
-			if ex.Stderr != "" {
-				raw += ex.Stderr
-			}
-			sanitized := redact(cmd.EnvValues, redact(cmd.SecretValues, raw))
-			cmd.Logger.Log(domainlog.NewDebug("step_output", domainlog.Fields(
-				"step_index", i,
-				"exit_code", ex.ExitCode,
-				"output", truncate(sanitized, 4096),
-			)))
-		}
-		if execErr != nil {
-			return Response{
-				CombinedStdout: combined.String(),
-				LastStderr:     ex.Stderr,
-			}, fmt.Errorf("posix_shell_steps: step %d: %w", i+1, execErr)
-		}
-		if ex.ExitCode != 0 {
-			return Response{
-				ExitCode:       ex.ExitCode,
-				CombinedStdout: combined.String(),
-				LastStderr:     ex.Stderr,
-			}, nil
-		}
+	var stepIndex atomic.Int32
+
+	resp, err := u.runScript(ctx, cmd, scopes, map[string]string{}, cmd.Script, &combined, &stepIndex)
+	if err != nil {
+		return resp, err
+	}
+	if resp.ExitCode != 0 {
+		return Response{
+			ExitCode:       resp.ExitCode,
+			CombinedStdout: combined.String(),
+			LastStderr:     resp.LastStderr,
+		}, nil
 	}
 	return Response{
 		ExitCode:       0,
@@ -54,7 +41,156 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}, nil
 }
 
-// redact replaces every value in values with "[redacted]" in s.
+func (u *UseCase) runScript(
+	ctx context.Context,
+	cmd Command,
+	scopes []map[string]string,
+	locals map[string]string,
+	script naokifile.Script,
+	combined *strings.Builder,
+	stepIndex *atomic.Int32,
+) (Response, error) {
+	for _, a := range script {
+		resp, err := u.runAction(ctx, cmd, scopes, locals, a, combined, stepIndex)
+		if err != nil || resp.ExitCode != 0 {
+			return resp, err
+		}
+	}
+	return Response{}, nil
+}
+
+func (u *UseCase) runAction(
+	ctx context.Context,
+	cmd Command,
+	scopes []map[string]string,
+	locals map[string]string,
+	a naokifile.Action,
+	combined *strings.Builder,
+	stepIndex *atomic.Int32,
+) (Response, error) {
+	switch a.Kind {
+	case naokifile.ActionRun:
+		merged := append([]map[string]string{locals}, scopes...)
+		run, _ := naokifile.Interpolate(a.Run, merged)
+		return u.runShell(ctx, cmd, run, combined, int(stepIndex.Add(1)-1))
+	case naokifile.ActionSet:
+		name, rawVal, ok := naokifile.ParseSetBinding(a.Set)
+		if !ok {
+			return Response{}, nil
+		}
+		merged := append([]map[string]string{locals}, scopes...)
+		val, _ := naokifile.Interpolate(rawVal, merged)
+		locals[name] = val
+		return Response{}, nil
+	case naokifile.ActionStep:
+		return u.runScript(ctx, cmd, scopes, locals, a.Actions, combined, stepIndex)
+	case naokifile.ActionParallel:
+		return u.runParallel(ctx, cmd, scopes, locals, a, combined, stepIndex)
+	default:
+		return Response{}, fmt.Errorf("posix_shell_steps: unknown action kind %q", a.Kind)
+	}
+}
+
+func (u *UseCase) runParallel(
+	ctx context.Context,
+	cmd Command,
+	scopes []map[string]string,
+	locals map[string]string,
+	a naokifile.Action,
+	combined *strings.Builder,
+	stepIndex *atomic.Int32,
+) (Response, error) {
+	parCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		errs    []error
+		fail    Response
+		hasFail bool
+	)
+
+	for _, child := range a.Actions {
+		wg.Add(1)
+		go func(child naokifile.Action) {
+			defer wg.Done()
+			if parCtx.Err() != nil {
+				return
+			}
+			childLocals := map[string]string{}
+			for k, v := range locals {
+				childLocals[k] = v
+			}
+			var localOut strings.Builder
+			resp, err := u.runAction(parCtx, cmd, scopes, childLocals, child, &localOut, stepIndex)
+			mu.Lock()
+			defer mu.Unlock()
+			combined.WriteString(localOut.String())
+			if err != nil {
+				errs = append(errs, err)
+				cancel()
+				return
+			}
+			if resp.ExitCode != 0 && !hasFail {
+				hasFail = true
+				fail = resp
+				cancel()
+			}
+		}(child)
+	}
+	wg.Wait()
+
+	if len(errs) > 0 {
+		return Response{CombinedStdout: combined.String(), LastStderr: fail.LastStderr},
+			fmt.Errorf("posix_shell_steps: parallel %q: %w", a.Label, errors.Join(errs...))
+	}
+	if hasFail {
+		return fail, nil
+	}
+	return Response{}, nil
+}
+
+func (u *UseCase) runShell(
+	ctx context.Context,
+	cmd Command,
+	run string,
+	combined *strings.Builder,
+	idx int,
+) (Response, error) {
+	ex, execErr := cmd.Environment.Exec(ctx, []string{"/bin/sh", "-c", run}, cmd.WorkingDir)
+	combined.WriteString(ex.Stdout)
+	if cmd.Emit != nil {
+		cmd.Emit(ex.Stdout, ex.Stderr)
+	}
+	if cmd.Logger != nil {
+		raw := ex.Stdout
+		if ex.Stderr != "" {
+			raw += ex.Stderr
+		}
+		sanitized := redact(cmd.EnvValues, redact(cmd.SecretValues, raw))
+		cmd.Logger.Log(domainlog.NewDebug("step_output", domainlog.Fields(
+			"step_index", idx,
+			"exit_code", ex.ExitCode,
+			"output", truncate(sanitized, 4096),
+		)))
+	}
+	if execErr != nil {
+		return Response{
+			CombinedStdout: combined.String(),
+			LastStderr:     ex.Stderr,
+		}, fmt.Errorf("posix_shell_steps: step %d: %w", idx+1, execErr)
+	}
+	if ex.ExitCode != 0 {
+		return Response{
+			ExitCode:       ex.ExitCode,
+			CombinedStdout: combined.String(),
+			LastStderr:     ex.Stderr,
+		}, nil
+	}
+	return Response{}, nil
+}
+
 func redact(values map[string]string, s string) string {
 	if len(values) == 0 || s == "" {
 		return s

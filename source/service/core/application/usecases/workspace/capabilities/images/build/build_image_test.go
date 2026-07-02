@@ -37,7 +37,7 @@ type fakeBuilder struct {
 
 type verifyCall struct {
 	digest output.Digest
-	steps  []naokifile.Step
+	script naokifile.Script
 }
 
 type publishCall struct {
@@ -59,9 +59,9 @@ func (f *fakeBuilder) Build(_ context.Context, img naokifile.Image, fp string) (
 	return f.buildDigest, f.buildErr
 }
 
-func (f *fakeBuilder) Verify(_ context.Context, d output.Digest, steps []naokifile.Step) error {
+func (f *fakeBuilder) Verify(_ context.Context, d output.Digest, script naokifile.Script) error {
 	f.calls = append(f.calls, "Verify")
-	f.lastVerifyArgs = verifyCall{digest: d, steps: steps}
+	f.lastVerifyArgs = verifyCall{digest: d, script: script}
 	return f.verifyErr
 }
 
@@ -100,11 +100,12 @@ func validNaokifile() naokifile.Naokifile {
 			Base:    "alpine:3.20",
 			Workdir: "/app",
 			Cmd:     []string{"sh"},
-			Build:   naokifile.Build{Steps: []naokifile.Step{{Run: "apk add --no-cache bash"}}},
-			Verify:  naokifile.Verify{Steps: []naokifile.Step{{Run: "bash --version"}}},
+			Build:  naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add --no-cache bash"}},
+			Verify: naokifile.Script{{Kind: naokifile.ActionRun, Run: "bash --version"}},
 		},
 		Workflows: naokifile.Workflows{Scripts: map[string]naokifile.Script{
-			naokifile.SetupScriptName: {Steps: []naokifile.Step{{Run: "echo ready"}}},
+			naokifile.SetupScriptName: {{Kind: naokifile.ActionRun, Run: "echo ready"}},
+			naokifile.RunScriptName:   {{Kind: naokifile.ActionRun, Run: "echo run"}},
 		}},
 	}
 }
@@ -165,8 +166,8 @@ func TestExecute_CacheMissSuccess(t *testing.T) {
 	if fb.lastPublishArgs.fingerprint != resp.Fingerprint {
 		t.Fatalf("Publish fingerprint mismatch")
 	}
-	if len(fb.lastVerifyArgs.steps) != 1 || fb.lastVerifyArgs.steps[0].Run != "bash --version" {
-		t.Fatalf("Verify steps not threaded correctly: %v", fb.lastVerifyArgs.steps)
+	if len(fb.lastVerifyArgs.script) != 1 || fb.lastVerifyArgs.script[0].Run != "bash --version" {
+		t.Fatalf("Verify script not threaded correctly: %v", fb.lastVerifyArgs.script)
 	}
 }
 

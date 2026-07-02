@@ -176,9 +176,8 @@ func TestSmokeAfterBuild_UnresolvedConfigIsStrictGate(t *testing.T) {
 		Digest:       "sha256:abc",
 		Naokifile: naokifile.Naokifile{
 			Workflows: naokifile.Workflows{
-				Runtime: naokifile.Runtime{
-					Envs:    map[string]string{"DB_URL": "${MISSING}"},
-					Secrets: map[string]string{"API_KEY": "ref/api-key"},
+				Environment: naokifile.Environment{
+					Variables: map[string]string{"DB_URL": "${MISSING}"},
 				},
 			},
 		},

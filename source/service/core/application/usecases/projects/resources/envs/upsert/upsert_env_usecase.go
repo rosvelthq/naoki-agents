@@ -9,7 +9,7 @@ import (
 
 // envNameRE accepts shell-style identifiers: leading letter or
 // underscore, then alphanumerics/underscores. Matches the convention
-// used by NAOKIFILE WORKFLOWS.RUNTIME.ENVS keys.
+// used by NAOKIFILE WORKFLOWS.ENVIRONMENT.VARIABLES keys.
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 type UseCase struct {

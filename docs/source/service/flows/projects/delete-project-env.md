@@ -1,6 +1,6 @@
 # DELETE /v1/projects/{projectId}/envs/{name}
 
-Removes one plaintext project environment variable by key. Used to drop overrides from NAOKIFILE `WORKFLOWS.RUNTIME` resolution. Envs are listed via [list-project-envs.md](./list-project-envs.md) and set via [upsert-project-env.md](./upsert-project-env.md).
+Removes one plaintext project environment variable by key. Used to drop overrides from NAOKIFILE `WORKFLOWS.ENVIRONMENT` resolution. Envs are listed via [list-project-envs.md](./list-project-envs.md) and set via [upsert-project-env.md](./upsert-project-env.md).
 
 ## Route availability
 

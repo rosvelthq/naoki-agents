@@ -115,7 +115,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		Image:          pullRef,
 		ReadOnly:       false,
 		Env:            mergeEnv(in.ResolvedEnv, in.ResolvedSecrets),
-		ResourceLimits: resourceLimitsFromRuntime(in.Runtime),
+		ResourceLimits: resourceLimitsFromEnvironment(in.Scheduler),
 		NetworkMode:    s.networkMode,
 		// JobID is embedded in Docker network/container names (njob-<jobID>-<key>).
 		// Colons are invalid — use a hyphenated prefix, not "smoke:".
@@ -162,7 +162,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		setupOut, err := runUC.Execute(ctx, shellsteps.Command{
 			Environment: sess.Environment(),
 			WorkingDir:  sess.ExecWorkingDir(),
-			Steps:       in.Setup,
+			Script:      in.Setup,
 			Emit: func(so, se string) {
 				logBuf.WriteString(so)
 				logBuf.WriteString(se)
@@ -185,7 +185,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		smokeOut, err := runUC.Execute(ctx, shellsteps.Command{
 			Environment: sess.Environment(),
 			WorkingDir:  sess.ExecWorkingDir(),
-			Steps:       in.Smoke,
+			Script:      in.Smoke,
 			Emit: func(so, se string) {
 				logBuf.WriteString(so)
 				logBuf.WriteString(se)
@@ -368,8 +368,8 @@ func mergeEnv(envs, secrets map[string]string) map[string]string {
 	return out
 }
 
-func resourceLimitsFromRuntime(rt naokifile.Runtime) output.ResourceLimits {
-	lim := rt.ResolvedLimits()
+func resourceLimitsFromEnvironment(env naokifile.Environment) output.ResourceLimits {
+	lim := env.ResolvedLimits()
 	return output.ResourceLimits{
 		CPUCores:    lim.CPUCores,
 		MemoryBytes: lim.MemoryBytes,

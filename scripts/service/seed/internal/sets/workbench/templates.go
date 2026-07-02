@@ -42,12 +42,13 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   CMD: ["sh"]
-  ARGS:
-    PHP_VERSION: "8.3"
-  ENVS:
-    COMPOSER_HOME: /tmp/composer
-    COMPOSER_ALLOW_SUPERUSER: "1"
-    PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  ENVIRONMENT:
+    ARGUMENTS:
+      PHP_VERSION: "8.3"
+    VARIABLES:
+      COMPOSER_HOME: /tmp/composer
+      COMPOSER_ALLOW_SUPERUSER: "1"
+      PATH: /usr/sbin:/usr/bin:/sbin:/bin
   BUILD:
     - RUN: apk add --no-cache bash git curl unzip php83 php83-fpm php83-cli php83-common php83-openssl php83-mbstring php83-pdo php83-pdo_mysql php83-pdo_pgsql php83-xml php83-tokenizer php83-json php83-curl php83-zip php83-dom php83-session php83-ctype php83-fileinfo php83-pecl-redis composer
     - RUN: ln -sf /usr/bin/php83 /usr/bin/php
@@ -56,11 +57,11 @@ IMAGE:
     - RUN: composer --version
     - RUN: git --version
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
     CPU: "1"
     MEMORY: "1024Mi"
     TIMEOUT: "30m"
-    ENVS:
+    VARIABLES:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_URL: "${APP_URL:-http://localhost:8000}"
@@ -109,11 +110,12 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   CMD: ["sh"]
-  ARGS:
-    NODE_VERSION: "22"
-  ENVS:
-    NODE_ENV: development
-    PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  ENVIRONMENT:
+    ARGUMENTS:
+      NODE_VERSION: "22"
+    VARIABLES:
+      NODE_ENV: development
+      PATH: /usr/sbin:/usr/bin:/sbin:/bin
   BUILD:
     - RUN: apk add --no-cache bash git nodejs npm
   VERIFY:
@@ -121,11 +123,11 @@ IMAGE:
     - RUN: npm --version
     - RUN: git --version
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
     CPU: "1"
     MEMORY: "1024Mi"
     TIMEOUT: "30m"
-    ENVS:
+    VARIABLES:
       NODE_ENV: "${NODE_ENV:-development}"
       NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}"
       NEXT_PUBLIC_APP_URL: "${NEXT_PUBLIC_APP_URL:-http://localhost:3000}"
@@ -162,11 +164,12 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   CMD: ["sh"]
-  ARGS:
-    NODE_VERSION: "22"
-  ENVS:
-    NODE_ENV: development
-    PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  ENVIRONMENT:
+    ARGUMENTS:
+      NODE_VERSION: "22"
+    VARIABLES:
+      NODE_ENV: development
+      PATH: /usr/sbin:/usr/bin:/sbin:/bin
   BUILD:
     - RUN: apk add --no-cache bash git nodejs npm
   VERIFY:
@@ -174,11 +177,11 @@ IMAGE:
     - RUN: npm --version
     - RUN: git --version
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
     CPU: "1"
     MEMORY: "512Mi"
     TIMEOUT: "30m"
-    ENVS:
+    VARIABLES:
       NODE_ENV: "${NODE_ENV:-development}"
       PORT: "${PORT:-3000}"
       DATABASE_URL: "${DATABASE_URL:-postgresql://localhost:5432/express}"
@@ -216,22 +219,23 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   CMD: ["sh"]
-  ARGS:
-    JAVA_VERSION: "21"
-  ENVS:
-    JAVA_HOME: /usr/lib/jvm/java-21-openjdk
-    PATH: /usr/lib/jvm/java-21-openjdk/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  ENVIRONMENT:
+    ARGUMENTS:
+      JAVA_VERSION: "21"
+    VARIABLES:
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk
+      PATH: /usr/lib/jvm/java-21-openjdk/bin:/usr/sbin:/usr/bin:/sbin:/bin
   BUILD:
     - RUN: apk add --no-cache bash git curl unzip openjdk21-jdk
   VERIFY:
     - RUN: java --version
     - RUN: git --version
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
     CPU: "2"
     MEMORY: "2048Mi"
     TIMEOUT: "30m"
-    ENVS:
+    VARIABLES:
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-development}"
       SERVER_PORT: "${SERVER_PORT:-8080}"
       SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:-jdbc:postgresql://localhost:5432/app}"
@@ -270,11 +274,12 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   CMD: ["sh"]
-  ARGS:
-    NODE_VERSION: "22"
-  ENVS:
-    NODE_ENV: development
-    PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  ENVIRONMENT:
+    ARGUMENTS:
+      NODE_VERSION: "22"
+    VARIABLES:
+      NODE_ENV: development
+      PATH: /usr/sbin:/usr/bin:/sbin:/bin
   BUILD:
     - RUN: apk add --no-cache bash git nodejs npm
   VERIFY:
@@ -282,11 +287,11 @@ IMAGE:
     - RUN: npm --version
     - RUN: git --version
 WORKFLOWS:
-  RUNTIME:
+  ENVIRONMENT:
     CPU: "1"
     MEMORY: "1024Mi"
     TIMEOUT: "30m"
-    ENVS:
+    VARIABLES:
       NODE_ENV: "${NODE_ENV:-development}"
       EXPO_PUBLIC_API_URL: "${EXPO_PUBLIC_API_URL:-http://localhost:3000}"
       EXPO_PUBLIC_APP_ENV: "${EXPO_PUBLIC_APP_ENV:-development}"

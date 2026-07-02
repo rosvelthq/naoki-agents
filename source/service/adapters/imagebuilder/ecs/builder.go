@@ -72,7 +72,7 @@ func (b *Builder) Build(_ context.Context, _ naokifile.Image, fingerprint string
 	return d, nil
 }
 
-func (b *Builder) Verify(_ context.Context, d output.Digest, _ []naokifile.Step) error {
+func (b *Builder) Verify(_ context.Context, d output.Digest, _ naokifile.Script) error {
 	if d == "" {
 		return errors.New("digest is required")
 	}

@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// Warning is a soft lint finding. Path uses dotted UPPERCASE notation
-// (e.g. "IMAGE.BUILD[2].RUN"). Warnings never block execution.
+// Warning is a soft lint finding.
 type Warning struct {
 	Path    string
 	Message string
@@ -19,17 +18,14 @@ type Warning struct {
 var (
 	tagPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
-	// Heuristic lint patterns.
 	devInBuildPattern = regexp.MustCompile(`^\s*(npm|pnpm|yarn)\s+(install|ci)\b`)
 	buildInDevPattern = regexp.MustCompile(`^\s*(apk\s+add|apt-get\s+install|yum\s+install|dnf\s+install)\b`)
 	scriptNamePattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 	envNamePattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	setPattern        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.+$`)
 
-	// Shell-chain split: && or ; with surrounding whitespace.
 	chainSplitRE = regexp.MustCompile(`\s*(?:&&|;)\s*`)
 
-	// Segments allowed inside a chained RUN — the canonical Debian/Alpine
-	// cache-bust idiom. Anything else in a chain triggers a warning.
 	chainWhitelist = []*regexp.Regexp{
 		regexp.MustCompile(`^apt-get\s+update(\s.*)?$`),
 		regexp.MustCompile(`^apt-get\s+install\b.*`),
@@ -39,13 +35,7 @@ var (
 	}
 )
 
-// Validate returns nil if n is semantically well-formed, or a joined
-// error listing every detected problem in one pass. Validate is pure
-// and cheap — call it after Parse and before Fingerprint.
-//
-// Validate does NOT check whether n.Compiler is in the implementation's
-// supported set; that is the parser's responsibility (it knows which
-// dialects it can read). Validate only checks that COMPILER is present.
+// Validate returns nil if n is semantically well-formed.
 func Validate(n Naokifile) error {
 	var errs []error
 
@@ -59,20 +49,11 @@ func Validate(n Naokifile) error {
 	if strings.TrimSpace(n.Image.Base) == "" {
 		errs = append(errs, errors.New("IMAGE.BASE is required"))
 	}
-	if len(n.Image.Build.Steps) == 0 {
-		errs = append(errs, errors.New("IMAGE.BUILD must contain at least one step"))
+	if len(n.Image.Build) == 0 {
+		errs = append(errs, errors.New("IMAGE.BUILD must contain at least one action"))
 	}
-
-	for i, s := range n.Image.Build.Steps {
-		if strings.TrimSpace(s.Run) == "" {
-			errs = append(errs, fmt.Errorf("IMAGE.BUILD[%d].RUN is empty", i))
-		}
-	}
-	for i, s := range n.Image.Verify.Steps {
-		if strings.TrimSpace(s.Run) == "" {
-			errs = append(errs, fmt.Errorf("IMAGE.VERIFY[%d].RUN is empty", i))
-		}
-	}
+	validateScript(&errs, "IMAGE.BUILD", n.Image.Build)
+	validateScript(&errs, "IMAGE.VERIFY", n.Image.Verify)
 
 	if strings.TrimSpace(n.Image.Workdir) == "" {
 		errs = append(errs, errors.New("IMAGE.WORKDIR is required"))
@@ -91,16 +72,9 @@ func Validate(n Naokifile) error {
 		}
 	}
 
-	for _, k := range sortedMapKeys(n.Image.Args) {
-		if !envNamePattern.MatchString(k) {
-			errs = append(errs, fmt.Errorf("IMAGE.ARGS key %q must match %s", k, envNamePattern.String()))
-		}
-	}
-	for _, k := range sortedMapKeys(n.Image.Envs) {
-		if !envNamePattern.MatchString(k) {
-			errs = append(errs, fmt.Errorf("IMAGE.ENVS key %q must match %s", k, envNamePattern.String()))
-		}
-	}
+	validateEnvironmentScope(&errs, "$root.ENVIRONMENT", n.Environment, envScopeRoot)
+	validateEnvironmentScope(&errs, "IMAGE.ENVIRONMENT", n.Image.Environment, envScopeImage)
+	validateEnvironmentScope(&errs, "WORKFLOWS.ENVIRONMENT", n.Workflows.Environment, envScopeWorkflows)
 
 	if strings.TrimSpace(n.Tag) == "" {
 		errs = append(errs, errors.New("TAG is required"))
@@ -108,94 +82,139 @@ func Validate(n Naokifile) error {
 		errs = append(errs, fmt.Errorf("TAG %q must match %s", n.Tag, tagPattern.String()))
 	}
 
-	// WORKFLOWS.RUNTIME — opaque CPU/MEMORY, parseable TIMEOUT, env-name
-	// keys for ENVS and SECRETS. Reference scheme of SECRETS values is
-	// not enforced here (parser is shape-only per spec).
-	if t := strings.TrimSpace(n.Workflows.Runtime.Timeout); t != "" {
-		if _, err := time.ParseDuration(t); err != nil {
-			errs = append(errs, fmt.Errorf("WORKFLOWS.RUNTIME.TIMEOUT %q is not a valid duration: %v", t, err))
-		}
-	}
-	for _, k := range sortedMapKeys(n.Workflows.Runtime.Envs) {
-		if !envNamePattern.MatchString(k) {
-			errs = append(errs, fmt.Errorf("WORKFLOWS.RUNTIME.ENVS key %q must match %s", k, envNamePattern.String()))
-		}
-	}
-	for _, k := range sortedMapKeys(n.Workflows.Runtime.Secrets) {
-		if !envNamePattern.MatchString(k) {
-			errs = append(errs, fmt.Errorf("WORKFLOWS.RUNTIME.SECRETS key %q must match %s", k, envNamePattern.String()))
-		}
-		if strings.TrimSpace(n.Workflows.Runtime.Secrets[k]) == "" {
-			errs = append(errs, fmt.Errorf("WORKFLOWS.RUNTIME.SECRETS.%s reference is empty", k))
-		}
-	}
-
-	// WORKFLOWS.SCRIPTS — setup is required, every script must have ≥1
-	// non-empty step, names must be reasonable identifiers.
 	if _, ok := n.Workflows.Scripts[SetupScriptName]; !ok {
 		errs = append(errs, fmt.Errorf("WORKFLOWS.SCRIPTS.%s is required", SetupScriptName))
 	}
+	if _, ok := n.Workflows.Scripts[RunScriptName]; !ok {
+		errs = append(errs, fmt.Errorf("WORKFLOWS.SCRIPTS.%s is required", RunScriptName))
+	}
+
 	for _, name := range sortedScriptNames(n.Workflows.Scripts) {
 		script := n.Workflows.Scripts[name]
 		if !scriptNamePattern.MatchString(name) {
 			errs = append(errs, fmt.Errorf("WORKFLOWS.SCRIPTS key %q must match %s", name, scriptNamePattern.String()))
 		}
-		if len(script.Steps) == 0 {
-			errs = append(errs, fmt.Errorf("WORKFLOWS.SCRIPTS.%s must contain at least one step", name))
+		if len(script) == 0 {
+			errs = append(errs, fmt.Errorf("WORKFLOWS.SCRIPTS.%s must contain at least one action", name))
 		}
-		for i, s := range script.Steps {
-			if strings.TrimSpace(s.Run) == "" {
-				errs = append(errs, fmt.Errorf("WORKFLOWS.SCRIPTS.%s[%d].RUN is empty", name, i))
-			}
-		}
+		validateScript(&errs, fmt.Sprintf("WORKFLOWS.SCRIPTS.%s", name), script)
 	}
 
 	return errors.Join(errs...)
 }
 
-// Lint returns soft heuristic warnings. It never returns errors and
-// never fails. The usecase decides whether to log, surface, or ignore.
+type envScope int
+
+const (
+	envScopeRoot envScope = iota
+	envScopeImage
+	envScopeWorkflows
+)
+
+func validateEnvironmentScope(errs *[]error, where string, e Environment, scope envScope) {
+	if t := strings.TrimSpace(e.Timeout); t != "" {
+		if _, err := time.ParseDuration(t); err != nil {
+			*errs = append(*errs, fmt.Errorf("%s.TIMEOUT %q is not a valid duration: %v", where, t, err))
+		}
+	}
+	for _, k := range sortedMapKeys(e.Arguments) {
+		if scope == envScopeWorkflows {
+			*errs = append(*errs, fmt.Errorf("%s.ARGUMENTS is not allowed at WORKFLOWS scope", where))
+			break
+		}
+		if !envNamePattern.MatchString(k) {
+			*errs = append(*errs, fmt.Errorf("%s.ARGUMENTS key %q must match %s", where, k, envNamePattern.String()))
+		}
+	}
+	for _, k := range sortedMapKeys(e.Variables) {
+		if !envNamePattern.MatchString(k) {
+			*errs = append(*errs, fmt.Errorf("%s.VARIABLES key %q must match %s", where, k, envNamePattern.String()))
+		}
+	}
+	if scope == envScopeImage {
+		if strings.TrimSpace(e.CPU) != "" || strings.TrimSpace(e.Memory) != "" || strings.TrimSpace(e.Timeout) != "" {
+			*errs = append(*errs, fmt.Errorf("%s scheduler keys (CPU/MEMORY/TIMEOUT) are not allowed at IMAGE scope", where))
+		}
+	}
+}
+
+func validateScript(errs *[]error, path string, script Script) {
+	var walk func(string, []Action)
+	walk = func(prefix string, actions []Action) {
+		for i, a := range actions {
+			item := fmt.Sprintf("%s[%d]", prefix, i)
+			switch a.Kind {
+			case ActionRun:
+				if strings.TrimSpace(a.Run) == "" {
+					*errs = append(*errs, fmt.Errorf("%s.RUN is empty", item))
+				}
+			case ActionSet:
+				if !setPattern.MatchString(strings.TrimSpace(a.Set)) {
+					*errs = append(*errs, fmt.Errorf("%s.SET %q must be NAME=value", item, a.Set))
+				} else {
+					name := strings.SplitN(a.Set, "=", 2)[0]
+					if !envNamePattern.MatchString(name) {
+						*errs = append(*errs, fmt.Errorf("%s.SET name %q must match %s", item, name, envNamePattern.String()))
+					}
+				}
+			case ActionStep:
+				if strings.TrimSpace(a.Label) == "" {
+					*errs = append(*errs, fmt.Errorf("%s.STEP label is empty", item))
+				}
+				if len(a.Actions) == 0 {
+					*errs = append(*errs, fmt.Errorf("%s.STEP.%s ACTIONS is empty", item, a.Label))
+				}
+				walk(item+".STEP."+a.Label, a.Actions)
+			case ActionParallel:
+				if strings.TrimSpace(a.Label) == "" {
+					*errs = append(*errs, fmt.Errorf("%s.PARALLEL label is empty", item))
+				}
+				if len(a.Actions) == 0 {
+					*errs = append(*errs, fmt.Errorf("%s.PARALLEL.%s ACTIONS is empty", item, a.Label))
+				}
+				walk(item+".PARALLEL."+a.Label, a.Actions)
+			default:
+				*errs = append(*errs, fmt.Errorf("%s has unknown action kind %q", item, a.Kind))
+			}
+		}
+	}
+	walk(path, script)
+}
+
+// Lint returns soft heuristic warnings.
 func Lint(n Naokifile) []Warning {
 	var ws []Warning
-	for i, s := range n.Image.Build.Steps {
-		path := fmt.Sprintf("IMAGE.BUILD[%d].RUN", i)
-		if firstLineMatches(s.Run, devInBuildPattern) {
-			ws = append(ws, Warning{
-				Path:    path,
-				Message: "package-manager install command likely belongs in WORKFLOWS.SCRIPTS.SETUP, not IMAGE.BUILD",
-			})
-		}
-		if w := lintAndChain(path, s.Run); w != nil {
-			ws = append(ws, *w)
-		}
-	}
-	for i, s := range n.Image.Verify.Steps {
-		path := fmt.Sprintf("IMAGE.VERIFY[%d].RUN", i)
-		if w := lintAndChain(path, s.Run); w != nil {
-			ws = append(ws, *w)
-		}
-	}
+	lintScriptRuns(&ws, "IMAGE.BUILD", n.Image.Build, devInBuildPattern, "package-manager install command likely belongs in WORKFLOWS.SCRIPTS.SETUP, not IMAGE.BUILD", "")
+	lintScriptRuns(&ws, "IMAGE.VERIFY", n.Image.Verify, nil, "", "")
 	for _, name := range sortedScriptNames(n.Workflows.Scripts) {
-		script := n.Workflows.Scripts[name]
-		for i, s := range script.Steps {
-			path := fmt.Sprintf("WORKFLOWS.SCRIPTS.%s[%d].RUN", name, i)
-			if firstLineMatches(s.Run, buildInDevPattern) {
-				ws = append(ws, Warning{
-					Path:    path,
-					Message: "system package install likely belongs in IMAGE.BUILD, not WORKFLOWS.SCRIPTS",
-				})
-			}
-			if w := lintAndChain(path, s.Run); w != nil {
-				ws = append(ws, *w)
-			}
-		}
+		lintScriptRuns(&ws, "WORKFLOWS.SCRIPTS."+name, n.Workflows.Scripts[name], buildInDevPattern, "system package install likely belongs in IMAGE.BUILD, not WORKFLOWS.SCRIPTS", name)
 	}
 	return ws
 }
 
-// lintAndChain warns when a single RUN chains commands with `&&` or `;`,
-// except for the canonical apt/apk update+install cache-bust idiom. Only
-// the first line is inspected — multiline scripts are out of scope.
+func lintScriptRuns(ws *[]Warning, prefix string, script Script, devPattern *regexp.Regexp, devMsg, _ string) {
+	var walk func(string, []Action)
+	walk = func(p string, actions []Action) {
+		for i, a := range actions {
+			switch a.Kind {
+			case ActionRun:
+				path := fmt.Sprintf("%s[%d].RUN", p, i)
+				if devPattern != nil && firstLineMatches(a.Run, devPattern) {
+					*ws = append(*ws, Warning{Path: path, Message: devMsg})
+				}
+				if w := lintAndChain(path, a.Run); w != nil {
+					*ws = append(*ws, *w)
+				}
+			case ActionStep:
+				walk(p+fmt.Sprintf("[%d].STEP.%s", i, a.Label), a.Actions)
+			case ActionParallel:
+				walk(p+fmt.Sprintf("[%d].PARALLEL.%s", i, a.Label), a.Actions)
+			}
+		}
+	}
+	walk(prefix, script)
+}
+
 func lintAndChain(path, run string) *Warning {
 	first := run
 	if i := strings.IndexByte(first, '\n'); i >= 0 {
@@ -243,8 +262,6 @@ func firstLineMatches(s string, re *regexp.Regexp) bool {
 	return re.MatchString(s)
 }
 
-// sortedScriptNames returns the script-map keys in deterministic order so
-// validation/lint output is stable regardless of map iteration order.
 func sortedScriptNames(m map[string]Script) []string {
 	names := make([]string, 0, len(m))
 	for k := range m {
@@ -254,8 +271,6 @@ func sortedScriptNames(m map[string]Script) []string {
 	return names
 }
 
-// sortedMapKeys returns the keys of a string-string map in deterministic
-// order.
 func sortedMapKeys(m map[string]string) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

@@ -4,8 +4,8 @@
 //
 // Responsibilities (per IP-184/16, parity-aligned with EXEC preflight):
 //   - Look up the project that owns the repo (via repo links).
-//   - Materialize WORKFLOWS.RUNTIME.{ENVS,SECRETS} from project_envs +
-//     the secret vault. Unresolved declarations trip a terminal
+//   - Materialize WORKFLOWS.ENVIRONMENT.VARIABLES and vault secrets from
+//     project_envs + the secret vault. Unresolved values trip a terminal
 //     awaiting-configuration gate (same policy as EXEC): smoke does not run.
 //   - Stream the repo snapshot at the same base branch EXEC clones
 //     from (link.DefaultBranch), directly
@@ -102,8 +102,8 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 
 	resolved, err := o.resolveEnv.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID:       projectID,
-		Image:           in.Naokifile.Image,
-		Runtime:         in.Naokifile.Workflows.Runtime,
+		ImageEnv:        in.Naokifile.MergedImageEnvironment(),
+		WorkflowsEnv:    in.Naokifile.MergedWorkflowsEnvironment(),
 		PerJobOverrides: overrides,
 	})
 	if err != nil {

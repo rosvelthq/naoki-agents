@@ -3,6 +3,7 @@ package ticketeventappend
 import (
 	"context"
 	"fmt"
+	"time"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/interfaces"
@@ -48,6 +49,9 @@ func (s *service) Append(ctx context.Context, requests ...interfaces.TicketEvent
 				AppendRecordID: id,
 				EventKind:      string(ev.Kind),
 				Status:         string(ev.Status),
+				JobID:          ev.JobID,
+				CreatedAt:      time.Now().UTC().Format(time.RFC3339Nano),
+				Payload:        payload,
 			})
 		}
 	}

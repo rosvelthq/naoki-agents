@@ -95,15 +95,32 @@ func TestAppend_Evaluated(t *testing.T) {
 	if bcast.envelopes[0].Kind() != broadcastenvelope.KindTicketEventAppended {
 		t.Fatalf("kind = %q", bcast.envelopes[0].Kind())
 	}
-	var wire map[string]string
+	var wire struct {
+		TicketID       string          `json:"ticket_id"`
+		AppendRecordID string          `json:"append_record_id"`
+		EventKind      string          `json:"event_kind"`
+		Status         string          `json:"status"`
+		JobID          string          `json:"job_id"`
+		CreatedAt      string          `json:"created_at"`
+		Payload        json.RawMessage `json:"payload"`
+	}
 	if err := json.Unmarshal(bcast.envelopes[0].Data(), &wire); err != nil {
 		t.Fatal(err)
 	}
-	if wire["event_kind"] != "EVALUATED" ||
-		wire["ticket_id"] != "t-1" ||
-		wire["append_record_id"] != "evt-t-1-EVALUATED" ||
-		wire["status"] != "SUCCEEDED" {
+	if wire.EventKind != "EVALUATED" ||
+		wire.TicketID != "t-1" ||
+		wire.AppendRecordID != "evt-t-1-EVALUATED" ||
+		wire.Status != "SUCCEEDED" ||
+		wire.JobID != "job-1" ||
+		wire.CreatedAt == "" {
 		t.Fatalf("wire = %+v", wire)
+	}
+	var payload evalpayload.Payload
+	if err := json.Unmarshal(wire.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Verdict != "MEDIUM_OR_LOWER" {
+		t.Fatalf("payload = %+v", payload)
 	}
 }
 

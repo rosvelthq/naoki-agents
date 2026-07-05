@@ -150,6 +150,9 @@ export type TicketEventAppendedBroadcastData = {
   append_record_id: string;
   event_kind: string;
   status: string;
+  job_id?: string;
+  created_at: string;
+  payload?: unknown;
 };
 
 export type EnvironmentChangedBroadcastData = {

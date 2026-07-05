@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Chunk, TicketEventRow } from "@/app/types";
 import { TicketEventBody } from "@/app/TicketEventBody";
+import { Callout } from "@/components/workbench/Callout";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
@@ -9,7 +10,7 @@ import {
   BROADCAST_KIND_TICKET_EVENT_APPENDED,
   type TicketEventAppendedBroadcastData,
 } from "@/lib/broadcastEvents";
-import { usePolling } from "@/lib/usePolling";
+import { isSupabaseRealtimeConfigured } from "@/lib/supabaseWorkbench";
 import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 import {
   ticketEventKindLabel,
@@ -17,7 +18,6 @@ import {
 } from "@/lib/ticketEventDisplay";
 
 const EVENTS_LIMIT = 200;
-const POLL_INTERVAL_MS = 4_000;
 
 type Props = {
   ticketId: string;
@@ -114,12 +114,15 @@ function mergeEvents(prev: TicketEventRow[], incoming: TicketEventRow[]): Ticket
 }
 
 function eventFromBroadcast(data: TicketEventAppendedBroadcastData): TicketEventRow {
+  const jobId = typeof data.job_id === "string" && data.job_id.trim() !== "" ? data.job_id : null;
   return {
     id: data.append_record_id,
     ticketId: data.ticket_id,
+    jobId,
     kind: data.event_kind,
     status: data.status,
-    createdAt: new Date().toISOString(),
+    payload: data.payload,
+    createdAt: data.created_at,
   };
 }
 
@@ -138,6 +141,7 @@ export function TicketEventsSection({
 
   const authed = bearerToken.trim() !== "" && organizationId.trim() !== "";
   const canLoad = authed && ticketId.trim() !== "";
+  const realtimeEnabled = canLoad && isSupabaseRealtimeConfigured();
 
   const markLive = useCallback(() => {
     setLivePulse(true);
@@ -209,10 +213,6 @@ export function TicketEventsSection({
     void loadEvents();
   }, [loadEvents]);
 
-  usePolling(() => loadEvents({ silent: true }), POLL_INTERVAL_MS, {
-    enabled: canLoad,
-  });
-
   useTicketBroadcastChannel({
     ticketId,
     accessToken: bearerToken,
@@ -224,7 +224,6 @@ export function TicketEventsSection({
       const appended = data as TicketEventAppendedBroadcastData;
       setEvents((prev) => mergeEvents(prev, [eventFromBroadcast(appended)]));
       markLive();
-      void loadEvents({ silent: true });
     },
   });
 
@@ -248,9 +247,12 @@ export function TicketEventsSection({
               <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-sky-600" aria-hidden />
               Live
             </span>
-          ) : canLoad ? (
-            <span className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
-              Poll {POLL_INTERVAL_MS / 1000}s
+          ) : realtimeEnabled ? (
+            <span
+              className="text-[10px] font-medium uppercase tracking-wide text-ink-muted"
+              title="Subscribed to ticket realtime channel"
+            >
+              Realtime
             </span>
           ) : null}
           <RefreshButton loading={loading} disabled={!canLoad} onClick={() => void loadEvents()} />
@@ -259,6 +261,15 @@ export function TicketEventsSection({
     >
       {!canLoad ? (
         <p className="text-sm text-ink-muted">Sign in and set organization id to load events.</p>
+      ) : null}
+
+      {canLoad && !realtimeEnabled ? (
+        <Callout tone="warning" title="Live updates unavailable">
+          Set <code className="rounded bg-amber-100/80 px-1">VITE_SUPABASE_URL</code> and{" "}
+          <code className="rounded bg-amber-100/80 px-1">VITE_SUPABASE_PUBLISHABLE_KEY</code> (or run{" "}
+          <code className="rounded bg-amber-100/80 px-1">go run -C scripts/service/workbench .</code>) so
+          Activity can subscribe to ticket broadcasts. Use Refresh until then.
+        </Callout>
       ) : null}
 
       {error ? (

@@ -19,6 +19,7 @@ import { useOrgAgents } from "@/lib/useOrgAgents";
 import type { ProjectMemberRow, TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
 import { TicketEventsSection } from "@/app/TicketEventsSection";
+import { TicketEnvironmentsSection } from "@/app/TicketEnvironmentsSection";
 import { TicketJobBroadcastPanel } from "@/app/TicketJobBroadcastPanel";
 import { TicketRelationsSection } from "@/app/TicketRelationsSection";
 import { WbSelect, WbTextarea } from "@/components/workbench/FormField";
@@ -859,6 +860,14 @@ export function AppTicketDetailPage() {
         entries={jobBroadcastEntries}
         runningJob={runningJob}
         onClear={clearJobBroadcast}
+      />
+
+      <TicketEnvironmentsSection
+        ticketId={ticketId}
+        useProxy={useProxy}
+        apiBaseUrl={apiBaseUrl}
+        bearerToken={bearerToken}
+        organizationId={organizationId}
       />
 
       <TicketEventsSection

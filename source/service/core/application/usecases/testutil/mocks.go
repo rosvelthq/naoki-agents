@@ -8,10 +8,14 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/projectenv"
+	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/template"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -1091,3 +1095,124 @@ func (m *MockJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job,
 func (m *MockJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }
 
 var _ output.JobQueue = (*MockJobQueue)(nil)
+
+type MockEnvironmentRepository struct {
+	GetByIDFn                      func(ctx context.Context, id string) (*environment.Environment, error)
+	ListFn                         func(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error)
+	ListEndpointsByEnvironmentIDFn func(ctx context.Context, environmentID string) ([]environment.Endpoint, error)
+}
+
+func (m *MockEnvironmentRepository) Insert(context.Context, environment.Environment) (*environment.Environment, error) {
+	return nil, nil
+}
+func (m *MockEnvironmentRepository) GetByID(ctx context.Context, id string) (*environment.Environment, error) {
+	if m.GetByIDFn != nil {
+		return m.GetByIDFn(ctx, id)
+	}
+	return nil, nil
+}
+func (m *MockEnvironmentRepository) GetActiveByTicketID(context.Context, string) (*environment.Environment, error) {
+	return nil, nil
+}
+func (m *MockEnvironmentRepository) List(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error) {
+	if m.ListFn != nil {
+		return m.ListFn(ctx, filter)
+	}
+	return nil, 0, nil
+}
+func (m *MockEnvironmentRepository) Update(context.Context, environment.Environment) error { return nil }
+func (m *MockEnvironmentRepository) ReplaceEndpoints(context.Context, string, []environment.Endpoint) error {
+	return nil
+}
+func (m *MockEnvironmentRepository) ListEndpointsByEnvironmentID(ctx context.Context, environmentID string) ([]environment.Endpoint, error) {
+	if m.ListEndpointsByEnvironmentIDFn != nil {
+		return m.ListEndpointsByEnvironmentIDFn(ctx, environmentID)
+	}
+	return nil, nil
+}
+func (m *MockEnvironmentRepository) GetEndpoint(context.Context, string, string, int) (*environment.Endpoint, error) {
+	return nil, nil
+}
+func (m *MockEnvironmentRepository) DeleteEndpointsByEnvironmentID(context.Context, string) error {
+	return nil
+}
+
+var _ output.EnvironmentRepository = (*MockEnvironmentRepository)(nil)
+
+type MockRepoImageBuildRepository struct {
+	GetLatestFn func(ctx context.Context, repositoryID string) (*repoimagebuild.Build, error)
+}
+
+func (m *MockRepoImageBuildRepository) Upsert(context.Context, repoimagebuild.Build) (*repoimagebuild.Build, error) {
+	return nil, nil
+}
+func (m *MockRepoImageBuildRepository) MarkSucceeded(context.Context, string, string) error { return nil }
+func (m *MockRepoImageBuildRepository) MarkFailed(context.Context, string, string) error  { return nil }
+func (m *MockRepoImageBuildRepository) GetLatest(ctx context.Context, repositoryID string) (*repoimagebuild.Build, error) {
+	if m.GetLatestFn != nil {
+		return m.GetLatestFn(ctx, repositoryID)
+	}
+	return nil, nil
+}
+func (m *MockRepoImageBuildRepository) GetByFingerprint(context.Context, string, string) (*repoimagebuild.Build, error) {
+	return nil, nil
+}
+func (m *MockRepoImageBuildRepository) UpdateSmoke(context.Context, string, repoimagebuild.SmokeUpdate) error {
+	return nil
+}
+
+var _ output.RepoImageBuildRepository = (*MockRepoImageBuildRepository)(nil)
+
+type MockProjectEnvRepository struct {
+	ListByProjectFn func(ctx context.Context, projectID string) ([]projectenv.Env, error)
+}
+
+func (m *MockProjectEnvRepository) ListByProject(ctx context.Context, projectID string) ([]projectenv.Env, error) {
+	if m.ListByProjectFn != nil {
+		return m.ListByProjectFn(ctx, projectID)
+	}
+	return nil, nil
+}
+func (m *MockProjectEnvRepository) Upsert(context.Context, projectenv.Env) error { return nil }
+func (m *MockProjectEnvRepository) Delete(context.Context, string, string) error { return nil }
+
+var _ output.ProjectEnvRepository = (*MockProjectEnvRepository)(nil)
+
+type MockNaokifileParser struct {
+	ParseFn func(ctx context.Context, text []byte) (naokifile.ParseResult, error)
+}
+
+func (m *MockNaokifileParser) Parse(ctx context.Context, text []byte) (naokifile.ParseResult, error) {
+	if m.ParseFn != nil {
+		return m.ParseFn(ctx, text)
+	}
+	return naokifile.ParseResult{}, nil
+}
+func (m *MockNaokifileParser) Marshal(naokifile.Naokifile) ([]byte, error) { return nil, nil }
+
+var _ output.NaokifileParser = (*MockNaokifileParser)(nil)
+
+type MockEnvironmentsProvider struct {
+	NewGroupFn func() output.EnvironmentsGroup
+}
+
+func (m *MockEnvironmentsProvider) NewGroup() output.EnvironmentsGroup {
+	if m.NewGroupFn != nil {
+		return m.NewGroupFn()
+	}
+	return nil
+}
+func (m *MockEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+	return nil, nil
+}
+func (m *MockEnvironmentsProvider) Remove(context.Context, string) error { return nil }
+func (m *MockEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
+	return output.ExecResult{}, nil
+}
+func (m *MockEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+	return "", nil
+}
+func (m *MockEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error { return nil }
+func (m *MockEnvironmentsProvider) Close() error                                   { return nil }
+
+var _ output.EnvironmentsProvider = (*MockEnvironmentsProvider)(nil)

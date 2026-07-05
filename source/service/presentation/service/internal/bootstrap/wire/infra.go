@@ -8,6 +8,8 @@ import (
 
 	"naokiagents/service/adapters/authprovider/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
+	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
+	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/adapters/emailsender/smtp"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
@@ -19,6 +21,7 @@ import (
 	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
+	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
@@ -73,7 +76,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		d.Infra.LLMRegistry = llmregistry.NewFromEnv()
 	}
 
-	envProvider, err := buildEnvironmentsProvider(cfg.Environments, cfg.Jobs.Eval.Image)
+	envProvider, err := buildEnvironmentsProvider(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
@@ -102,6 +105,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		}
 	}
 	pg := postgresql.New(db)
+	d.Infra.EnvironmentRoutingReader = environmentrepo.NewRoutingReader(pg)
 	txMgr := pgtx.NewTxManager(pg)
 
 	// ── Platform-scoped repositories ─────────────────────────────
@@ -197,6 +201,10 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		SMTPOutboundFrom:               cfg.SMTP.OutboundNotifyFrom,
 		VCSRegistry:                    d.Infra.VCSRegistry,
 		WebSearch:                      d.Infra.WebSearch,
+		EnvironmentsProvider:           d.Infra.EnvironmentsProvider,
+		EnvironmentDomain:                  cfg.Application.EnvironmentDomain,
+		EnvironmentPublicBaseURL:           cfg.Application.BaseURL,
+		EnvironmentTTL:                     cfg.Application.EnvironmentTTL,
 		Chat: composition.ChatConfig{
 			Enabled:            cfg.Chat.Enabled,
 			MaxIterations:      cfg.Chat.MaxIterations,
@@ -210,6 +218,25 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		return nil, err
 	}
 	d.App = app
+
+	if d.Infra.EnvironmentsProvider != nil {
+		proxy, err := environmenthandlers.NewProxy(
+			environmenthandlers.ProxyConfig{
+				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
+				SecureCookies:         cfg.Application.EnvironmentSecureCookies,
+				AllowedSessionOrigins: envshared.SessionCORSOriginsFromBaseURL(cfg.Application.BaseURL, sessionCORSExtraOrigins()...),
+			},
+			app.Container(),
+			d.Infra.EnvironmentRoutingReader,
+			d.Infra.EnvironmentsProvider,
+			auth,
+			cfg.Secrets.EnvironmentSessionSecret,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("environment proxy: %w", err)
+		}
+		d.Infra.EnvironmentProxy = proxy
+	}
 
 	// ── Identity ─────────────────────────────────────────────────
 	d.Services.OrganizationMembership = organizationmembership.NewService(r.Organization)
@@ -241,5 +268,6 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		imgBuilder:   imgBuilder,
 		emailSender:  emailSender,
 		vcsAppClient: vcsAppClient,
+		pg:           pg,
 	}, nil
 }

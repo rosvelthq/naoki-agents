@@ -1,0 +1,91 @@
+package create
+
+import (
+	"time"
+
+	"naokiagents/service/core/application/interfaces"
+	declaredreqs "naokiagents/service/core/application/services/projects"
+	resolvenaokifile "naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/ports/output"
+)
+
+type Config struct {
+	EnvironmentDomain string
+	PublicBaseURL     string
+	TTL               time.Duration
+}
+
+type UseCase struct {
+	cfg           Config
+	tickets       output.TicketRepository
+	trackers      output.TicketTrackerRepository
+	links         output.VCSRepositoryLinkRepository
+	installations output.VCSInstallationRepository
+	vcs           output.VCSProviderRegistry
+	imageBuilds   output.RepoImageBuildRepository
+	naokifileRes  resolvenaokifile.Service
+	naokifilePars output.NaokifileParser
+	projectEnvs   output.ProjectEnvRepository
+	envResolver   declaredreqs.Service
+	lifecycle     interfaces.EnvironmentLifecycleService
+}
+
+func NewUseCase(
+	cfg Config,
+	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
+	links output.VCSRepositoryLinkRepository,
+	installations output.VCSInstallationRepository,
+	vcs output.VCSProviderRegistry,
+	imageBuilds output.RepoImageBuildRepository,
+	naokifileRes resolvenaokifile.Service,
+	naokifilePars output.NaokifileParser,
+	projectEnvs output.ProjectEnvRepository,
+	envResolver declaredreqs.Service,
+	lifecycle interfaces.EnvironmentLifecycleService,
+) *UseCase {
+	if cfg.TTL <= 0 {
+		cfg.TTL = 24 * time.Hour
+	}
+	if tickets == nil {
+		panic("create_environment: ticket repository is required")
+	}
+	if trackers == nil {
+		panic("create_environment: ticket tracker repository is required")
+	}
+	if links == nil {
+		panic("create_environment: vcs repository link repository is required")
+	}
+	if installations == nil {
+		panic("create_environment: vcs installation repository is required")
+	}
+	if vcs == nil {
+		panic("create_environment: vcs provider registry is required")
+	}
+	if imageBuilds == nil {
+		panic("create_environment: repo image build repository is required")
+	}
+	if naokifileRes == nil {
+		panic("create_environment: naokifile resolver is required")
+	}
+	if naokifilePars == nil {
+		panic("create_environment: naokifile parser is required")
+	}
+	if projectEnvs == nil {
+		panic("create_environment: project env repository is required")
+	}
+	if envResolver == nil {
+		panic("create_environment: runtime env resolver is required")
+	}
+	if lifecycle == nil {
+		panic("create_environment: environment lifecycle service is required")
+	}
+	return &UseCase{
+		cfg: cfg, tickets: tickets,
+		trackers: trackers, links: links, installations: installations, vcs: vcs,
+		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
+		projectEnvs: projectEnvs, envResolver: envResolver, lifecycle: lifecycle,
+	}
+}
+
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

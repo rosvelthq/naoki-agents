@@ -22,6 +22,11 @@ type EnvironmentsGroup interface {
 	// Environments returns every environment currently in the group.
 	Environments() map[string]Environment
 
+	// Release drops management of key without stopping its container. The
+	// environment must have been booted in this group. Used when a container
+	// outlives the job that provisioned it (e.g. environment boot).
+	Release(key string) error
+
 	// Disconnect stops and removes all environments and releases group-level
 	// resources (e.g. per-job network).
 	Disconnect() error
@@ -105,11 +110,16 @@ type EnvironmentInfo struct {
 
 // EnvironmentsProvider is the sole port for isolated execution environments.
 // Session workloads use [NewGroup]; maintenance (reaper) uses [List], [Remove],
-// and [PruneOrphanJobNetworks].
+// [ExecContainer], and [PruneOrphanJobNetworks].
 type EnvironmentsProvider interface {
 	NewGroup() EnvironmentsGroup
 	List(ctx context.Context, labelSelector map[string]string) ([]ListedEnvironment, error)
 	Remove(ctx context.Context, id string) error
+	// ExecContainer runs command in an existing container by adapter id.
+	ExecContainer(ctx context.Context, containerID string, command []string, workdir string) (ExecResult, error)
+	// ContainerReachableAddr returns host:port dialable from the API process for
+	// a workload in the given job scope ([EnvironmentConfig.JobID]).
+	ContainerReachableAddr(ctx context.Context, containerID, jobID string, port int) (string, error)
 	PruneOrphanJobNetworks(ctx context.Context) error
 	Close() error
 }
@@ -165,9 +175,8 @@ const (
 	// NetworkNone gives the environment no external network beyond loopback.
 	NetworkNone NetworkMode = "none"
 
-	// NetworkBridge attaches the environment to a per-job network when
-	// [EnvironmentConfig.JobID] is set (Docker: njob-<jobID>). [EnvironmentConfig.Ports]
-	// are ignored in v1.
+	// NetworkBridge attaches the environment to a per-job isolated network when
+	// [EnvironmentConfig.JobID] is set. [EnvironmentConfig.Ports] are ignored in v1.
 	NetworkBridge NetworkMode = "bridge"
 
 	// NetworkHost shares the host network namespace. Discouraged for isolation.

@@ -180,6 +180,11 @@ type RegisterDeps struct {
 
 	VCSRegistry output.VCSProviderRegistry
 	WebSearch   output.WebSearchProvider
+
+	EnvironmentsProvider output.EnvironmentsProvider
+	EnvironmentDomain        string
+	EnvironmentPublicBaseURL string
+	EnvironmentTTL           time.Duration
 }
 
 // RegisterAll registers org-scoped repositories, services, and org-scoped use cases.
@@ -349,6 +354,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	registerCatalogUseCases(c, deps)
 	registerProjectUseCases(c, deps)
 	registerTicketUseCases(c, deps)
+	registerEnvironmentUseCases(c, deps, org)
 	if deps.Chat.Enabled {
 		registerChatUseCases(c, deps)
 	}

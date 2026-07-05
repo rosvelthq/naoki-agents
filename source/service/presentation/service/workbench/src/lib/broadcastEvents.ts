@@ -10,6 +10,7 @@ export const BROADCAST_KIND_TICKET_STATUS_CHANGED = "TICKET_STATUS_CHANGED";
 export const BROADCAST_KIND_TICKET_RELATION_CHANGED = "TICKET_RELATION_CHANGED";
 export const BROADCAST_KIND_MESSAGE_UPSERT = "MESSAGE_UPSERT";
 export const BROADCAST_KIND_TICKET_EVENT_APPENDED = "TICKET_EVENT_APPENDED";
+export const BROADCAST_KIND_ENVIRONMENT_CHANGED = "ENVIRONMENT_CHANGED";
 
 /** camelCase wire payload for ticket job broadcasts (tracker channel). */
 export type BroadcastTicketJobEnvelopeData = {
@@ -149,4 +150,12 @@ export type TicketEventAppendedBroadcastData = {
   append_record_id: string;
   event_kind: string;
   status: string;
+};
+
+export type EnvironmentChangedBroadcastData = {
+  ticket_id: string;
+  environment_id: string;
+  status: string;
+  last_error?: string;
+  error_summary?: string;
 };

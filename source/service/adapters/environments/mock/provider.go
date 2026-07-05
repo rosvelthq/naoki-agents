@@ -2,6 +2,7 @@ package mock
 
 import (
 	"context"
+	"fmt"
 
 	"naokiagents/service/core/ports/output"
 )
@@ -41,6 +42,17 @@ func (p *Provider) List(ctx context.Context, selector map[string]string) ([]outp
 func (p *Provider) Remove(ctx context.Context, id string) error {
 	_ = p.rt.Stop(ctx, id, 0)
 	return p.rt.Remove(ctx, id)
+}
+
+func (p *Provider) ExecContainer(ctx context.Context, containerID string, command []string, workdir string) (output.ExecResult, error) {
+	return p.rt.Exec(ctx, containerID, command, workdir)
+}
+
+func (p *Provider) ContainerReachableAddr(_ context.Context, _ string, _ string, port int) (string, error) { // jobID ignored
+	if port <= 0 {
+		port = 8080
+	}
+	return fmt.Sprintf("127.0.0.1:%d", port), nil
 }
 
 func (p *Provider) PruneOrphanJobNetworks(context.Context) error {

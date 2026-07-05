@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -72,7 +73,8 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 }
 
 // createSessionContainer provisions a container for [EnvironmentsGroup.Boot].
-func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfig, networkName, containerName string) (string, error) {
+// serviceKey is the network alias (D-06) when networkName is set.
+func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfig, networkName, containerName, serviceKey string) (string, error) {
 	if cfg.Image == "" {
 		return "", fmt.Errorf("container image is required: %w", output.ErrImageNotFound)
 	}
@@ -91,8 +93,11 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 		envSlice = append(envSlice, k+"="+v)
 	}
 
+	exposedPorts, portBindings := translatePorts(cfg.Ports, cfg.NetworkMode)
+
 	hostCfg := &container.HostConfig{
-		Mounts: translateMounts(cfg.Mounts),
+		Mounts:       translateMounts(cfg.Mounts),
+		PortBindings: portBindings,
 	}
 	setResourceLimits(hostCfg, cfg.Resources)
 	switch cfg.NetworkMode {
@@ -109,10 +114,11 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 	}
 
 	containerCfg := &container.Config{
-		Image:      cfg.Image,
-		Env:        envSlice,
-		WorkingDir: cfg.WorkingDir,
-		Labels:     mergedLabels(r.cfg.Labels, cfg.Labels),
+		Image:        cfg.Image,
+		Env:          envSlice,
+		WorkingDir:   cfg.WorkingDir,
+		Labels:       mergedLabels(r.cfg.Labels, cfg.Labels),
+		ExposedPorts: exposedPorts,
 	}
 	if len(cfg.Command) > 0 {
 		containerCfg.Entrypoint = strslice.StrSlice(cfg.Command)
@@ -122,7 +128,15 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 	if name == "" {
 		name = newContainerID()
 	}
-	resp, err := r.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, name)
+	var netCfg *network.NetworkingConfig
+	if networkName != "" && strings.TrimSpace(serviceKey) != "" {
+		netCfg = &network.NetworkingConfig{
+			EndpointsConfig: map[string]*network.EndpointSettings{
+				networkName: {Aliases: []string{serviceKey}},
+			},
+		}
+	}
+	resp, err := r.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, nil, name)
 	if err != nil {
 		return "", translateError(err)
 	}

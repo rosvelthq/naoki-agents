@@ -10,7 +10,7 @@ import (
 )
 
 func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{}, "")
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +20,7 @@ func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
 }
 
 func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "mock"}, "")
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,9 +30,32 @@ func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
 }
 
 func TestBuildEnvironmentsProvider_Unsupported(t *testing.T) {
-	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "podman"}, "")
+	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "podman"}, "", "localhost")
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestGuardEnvironmentDaemonSocketMount(t *testing.T) {
+	for _, domain := range []string{"localhost", "127.0.0.1", "previews.localhost"} {
+		if err := guardEnvironmentDaemonSocketMount(domain); err != nil {
+			t.Fatalf("domain %q: %v", domain, err)
+		}
+	}
+	for _, domain := range []string{"", "naoki.example.com", "localhost.example.com"} {
+		if err := guardEnvironmentDaemonSocketMount(domain); err == nil {
+			t.Fatalf("domain %q: expected refusal", domain)
+		}
+	}
+}
+
+func TestDockerProviderConfig_DaemonSocketMount(t *testing.T) {
+	cfg := dockerProviderConfig(config.EnvironmentsConfig{}, "", true)
+	if len(cfg.EnvironmentHostBindMounts) != 1 {
+		t.Fatalf("mounts = %+v", cfg.EnvironmentHostBindMounts)
+	}
+	if !cfg.EnvironmentHostBindMounts[0].ReadOnly {
+		t.Fatal("expected read-only daemon socket bind")
 	}
 }
 
@@ -75,7 +98,7 @@ func TestDockerProviderConfig_LocalRegistry(t *testing.T) {
 			Registry:         "127.0.0.1:5051",
 			RepositoryPrefix: "acme",
 		},
-	}, "docker.io/library/alpine:3.19")
+	}, "docker.io/library/alpine:3.19", false)
 	if cfg.OCIPullRegistryHost != "127.0.0.1:5051" || cfg.OCIPullRepository != "acme/naoki-build" {
 		t.Fatalf("host=%q repo=%q", cfg.OCIPullRegistryHost, cfg.OCIPullRepository)
 	}
@@ -85,7 +108,7 @@ func TestDockerProviderConfig_LocalRegistry(t *testing.T) {
 }
 
 func TestDockerProviderConfig_ECSUnset(t *testing.T) {
-	cfg := dockerProviderConfig(config.EnvironmentsConfig{}, "")
+	cfg := dockerProviderConfig(config.EnvironmentsConfig{}, "", false)
 	if cfg.OCIPullRegistryHost != "" || cfg.OCIPullRepository != "" {
 		t.Fatalf("host=%q repo=%q", cfg.OCIPullRegistryHost, cfg.OCIPullRepository)
 	}

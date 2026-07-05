@@ -2,6 +2,7 @@ package dependencies
 
 import (
 	"context"
+	"net/http"
 
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
@@ -15,6 +16,7 @@ type InfraDeps struct {
 	AuthProvider                 output.AuthProvider
 	PermissionEnforcer           output.PermissionEnforcer
 	EnvironmentsProvider         output.EnvironmentsProvider
+	EnvironmentRoutingReader     output.EnvironmentRoutingReader
 	VCSRegistry                  output.VCSProviderRegistry
 	VCSWebhookSecret             string
 	VCSInstallSuccessRedirectURL string
@@ -23,6 +25,10 @@ type InfraDeps struct {
 	WorkerPool         *pkgworkers.Pool
 	WorkerActivity     interfaces.WorkerActivityService
 	Reaper             *evaluationworker.Reaper
+	EnvironmentReaper      interface{ Run(context.Context) }
+	EnvironmentProxy       interface {
+		Wrap(http.Handler) http.Handler
+	}
 	JobQueue           output.JobQueue
 	LLMRegistry        *llmregistry.Registry
 	WebSearch          output.WebSearchProvider

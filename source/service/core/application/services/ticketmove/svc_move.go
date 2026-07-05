@@ -7,6 +7,7 @@ import (
 	"log"
 
 	outboundenqueue "naokiagents/service/core/application/library/jobenqueue/outboundcheck"
+	environmentteardenqueue "naokiagents/service/core/application/library/jobenqueue/environmentteardown"
 	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/application/services/ticketmove/library"
 	"naokiagents/service/core/domain/outbound"
@@ -124,6 +125,12 @@ func (s *ticketMoveService) Move(ctx context.Context, ticketID string, m ticket.
 		}
 	}
 
+	if s.dispatch != nil && t.Status == ticket.StatusDone {
+		if err := s.enqueueEnvironmentTeardown(txCtx, tracker.OrganizationID, t.ID); err != nil {
+			return nil, fmt.Errorf("%w: enqueue environment teardown: %w", output.ErrInfrastructure, err)
+		}
+	}
+
 	if tx != nil {
 		if err := tx.Commit(); err != nil {
 			return nil, fmt.Errorf("%w: commit: %w", output.ErrInfrastructure, err)
@@ -169,6 +176,16 @@ func (s *ticketMoveService) enqueueOutboundCheck(ctx context.Context, orgID, tic
 	if _, err := s.dispatch.Enqueue(ctx, outboundenqueue.JobRequest{
 		JobConfiguration: jobenqueue.JobConfiguration{OrgID: orgID},
 		Scope:            scope,
+	}); err != nil {
+		return fmt.Errorf("enqueue: %w", err)
+	}
+	return nil
+}
+
+func (s *ticketMoveService) enqueueEnvironmentTeardown(ctx context.Context, orgID, ticketID string) error {
+	if _, err := s.dispatch.Enqueue(ctx, environmentteardenqueue.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: orgID},
+		TicketID:         ticketID,
 	}); err != nil {
 		return fmt.Errorf("enqueue: %w", err)
 	}

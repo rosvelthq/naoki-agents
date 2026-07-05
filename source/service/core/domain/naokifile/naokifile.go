@@ -22,6 +22,7 @@ type Image struct {
 	Base        string      `json:"base"`
 	Workdir     string      `json:"workdir"`
 	Cmd         []string    `json:"cmd,omitempty"`
+	Ports       []string    `json:"ports,omitempty"`
 	Environment Environment `json:"environment,omitempty"`
 	Build       Script      `json:"build"`
 	Verify      Script      `json:"verify,omitempty"`

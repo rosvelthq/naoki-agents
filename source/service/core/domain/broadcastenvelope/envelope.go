@@ -19,6 +19,7 @@ const (
 	KindProjectJobClaimed      = "PROJECT_JOB_CLAIMED"
 	KindProjectJobUpdate       = "PROJECT_JOB_UPDATE"
 	KindProjectJobFinished     = "PROJECT_JOB_FINISHED"
+	KindEnvironmentChanged     = "ENVIRONMENT_CHANGED"
 )
 
 // Envelope is the JSON object sent as the Realtime broadcast body (Supabase "payload").

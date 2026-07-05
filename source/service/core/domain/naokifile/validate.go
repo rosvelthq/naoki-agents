@@ -71,6 +71,9 @@ func Validate(n Naokifile) error {
 			}
 		}
 	}
+	if _, err := n.Image.ResolvedPorts(); err != nil {
+		errs = append(errs, err)
+	}
 
 	validateEnvironmentScope(&errs, "$root.ENVIRONMENT", n.Environment, envScopeRoot)
 	validateEnvironmentScope(&errs, "IMAGE.ENVIRONMENT", n.Image.Environment, envScopeImage)

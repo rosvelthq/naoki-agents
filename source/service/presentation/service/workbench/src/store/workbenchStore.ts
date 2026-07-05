@@ -97,13 +97,21 @@ function accountIdFrom(userId: string, userEmail: string): string {
   return `account:${Date.now()}`;
 }
 
+function defaultApiBaseUrl(): string {
+  const fromEnv = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return "http://127.0.0.1:8080";
+}
+
 export const useWorkbenchStore = create<WorkbenchState>()(
   persist(
     (set, get) => ({
       savedAccounts: [],
       activeAccountId: "guest",
       useProxy: true,
-      apiBaseUrl: "http://127.0.0.1:8080",
+      apiBaseUrl: defaultApiBaseUrl(),
       bearerToken: "",
       refreshToken: "",
       organizationId: "",
@@ -392,6 +400,21 @@ export const useWorkbenchStore = create<WorkbenchState>()(
         path: s.path,
         body: s.body,
       }),
+      onRehydrateStorage: () => (_state, err) => {
+        if (err) {
+          return;
+        }
+        const envBase = import.meta.env.VITE_API_BASE_URL?.trim();
+        if (!envBase?.startsWith("https://")) {
+          return;
+        }
+        useWorkbenchStore.setState((s) => {
+          if (!s.apiBaseUrl.startsWith("http://") || s.apiBaseUrl.startsWith("https://")) {
+            return {};
+          }
+          return { apiBaseUrl: envBase, useProxy: true };
+        });
+      },
     },
   ),
 );

@@ -25,6 +25,16 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		projectRuntimeHandler = platform.NewProjectRuntimeHandler()
 	}
 	ticketsHandler := platform.NewTicketsHandler()
+	var environmentsHandler *platform.EnvironmentsHandler
+	if d.Infra.EnvironmentsProvider != nil {
+		environmentsHandler = platform.NewEnvironmentsHandler(
+			d.Config.Application.EnvironmentDomain,
+			d.Config.Application.BaseURL,
+			d.Infra.AuthProvider,
+			d.App.Container(),
+			d.Infra.EnvironmentRoutingReader,
+		)
+	}
 
 	orgsHandler := platform.NewOrganizationsHandler(
 		uc.CreateOrganization, d.Repos.Organization,
@@ -71,5 +81,5 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		chatHandler = platform.NewChatHandler()
 	}
 
-	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, requirePerm, requirePrjPerm)
 }

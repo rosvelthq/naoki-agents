@@ -51,6 +51,8 @@ tags:
     description: Per-project env vars, secrets, and declared NAOKIFILE requirements
   - name: Jobs
     description: Background job status (orchestrator queue)
+  - name: Environments
+    description: Ticket-scoped environments (Docker v0)
   - name: Projects
     description: Project CRUD
   - name: Agents
@@ -2489,6 +2491,211 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ── Environments ────────────────────────────────────────────────────────
+  /v1/environments:
+    post:
+      operationId: createEnvironment
+      summary: Create a environment for a ticket
+      description: >
+        Boots a long-lived container (clone, SETUP, RUN supervisor). Requires
+        `environment:create` on the ticket's project. The ticket must have at least
+        one linked repository with a successful image build and a NAOKIFILE `RUN` step.
+        Missing permission responds `404` (anti-enumeration), never `403`.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEnvironmentRequest"
+      responses:
+        "201":
+          description: Environment created (may still be booting).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Environment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: listEnvironments
+      summary: List environments for a ticket or project
+      description: >
+        Requires `environment:read` on the resolved project. Missing permission
+        responds `404` (anti-enumeration), never `403`.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: ticket_id
+          in: query
+          schema:
+            type: string
+          description: Filter by ticket (mutually exclusive with project_id).
+        - name: project_id
+          in: query
+          schema:
+            type: string
+          description: Filter by project (mutually exclusive with ticket_id).
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated environments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkEnvironment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/environments/{environmentId}:
+    get:
+      operationId: getEnvironment
+      summary: Get an environment by ID
+      description: >
+        Requires `environment:read`. Unknown ids and missing permission both
+        respond `404` (anti-enumeration), never `403`.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/EnvironmentId"
+      responses:
+        "200":
+          description: Environment details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvironmentDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: destroyEnvironment
+      summary: Destroy a environment
+      description: >
+        Idempotent; requires `environment:delete` on the environment's project.
+        Missing permission responds `404` (anti-enumeration), never `403`.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/EnvironmentId"
+      responses:
+        "200":
+          description: Environment destroyed or already stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DestroyEnvironmentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/environments/{environmentId}/reboot:
+    post:
+      operationId: rebootEnvironment
+      summary: Reboot an environment (soft or hard)
+      description: >
+        Soft reboot runs `git pull` and restarts the RUN supervisor. Hard reboot
+        destroys and recreates the environment: the response carries the **new**
+        environment id (the old row remains `STOPPED`), and endpoints/URL stay empty
+        until the boot job finishes — same as create. Requires `environment:create`
+        on the project; missing permission responds `404` (anti-enumeration), never `403`.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/EnvironmentId"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RebootEnvironmentRequest"
+      responses:
+        "200":
+          description: Environment rebooted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RebootEnvironmentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/environments/{environmentId}/open:
+    post:
+      operationId: openEnvironment
+      summary: Bootstrap browser session on the environment host
+      description: >
+        Validates the Supabase access token and returns HTML that auto-POSTs to
+        `POST /_naoki/session` on the public environment host to set the HttpOnly
+        environment session cookie. Does not require `X-Organization-Id`; project
+        membership (`environment:read`) is enforced from the environment row before
+        any operational state is reported: unknown ids and missing permission both
+        respond `404`, and `502` (not running) is only reachable for authorized
+        accounts. Used by the workbench iframe flow.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/EnvironmentId"
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - access_token
+              properties:
+                access_token:
+                  type: string
+                  description: Supabase JWT (bootstrap only; not stored by the API).
+                host_port:
+                  type: integer
+                  description: Published host port when not using the entry endpoint.
+                redirect:
+                  type: string
+                  description: Path on the environment host after session bootstrap (must start with `/`).
+      responses:
+        "200":
+          description: HTML form that POSTs to the environment host session endpoint.
+          content:
+            text/html:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          description: Environment not running or endpoints not ready.
+
   # ── Messages ────────────────────────────────────────────────────────
   /v1/threads/{threadId}/messages:
     post:
@@ -2788,6 +2995,15 @@ components:
         type: string
       description: Ticket identifier.
 
+    EnvironmentId:
+      name: environmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Environment identifier.
+
     AgentId:
       name: agentId
       in: path
@@ -3044,6 +3260,135 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/TicketEvent"
+
+    ChunkEnvironment:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Environment"
+
+    EnvironmentStatus:
+      type: string
+      enum: [PENDING, BOOTING, RUNNING, REBOOTING, STOPPED, ERROR]
+
+    CreateEnvironmentRequest:
+      type: object
+      required: [ticket_id]
+      properties:
+        ticket_id:
+          type: string
+          description: Ticket to attach the environment to.
+
+    RebootEnvironmentRequest:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [soft, hard]
+          default: soft
+          description: Soft pulls latest git and restarts RUN; hard destroys and recreates.
+
+    EnvironmentEndpoint:
+      type: object
+      required: [container_name, port, container_port, is_entry]
+      properties:
+        container_name:
+          type: string
+        port:
+          type: integer
+          description: Compose host port used in the public hostname (`{port}.{environmentId}.environments.<domain>`).
+        container_port:
+          type: integer
+          description: Container port dialed on the environment Docker network.
+        url:
+          type: string
+          format: uri
+          description: Public host URL for this endpoint when published.
+        is_entry:
+          type: boolean
+
+    Environment:
+      type: object
+      required:
+        - id
+        - ticket_id
+        - project_id
+        - status
+        - url
+        - endpoints
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        ticket_id:
+          type: string
+        project_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/EnvironmentStatus"
+        url:
+          type: string
+          format: uri
+          description: Entry endpoint URL (`{port}.{environmentId}.environments.<domain>`).
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvironmentEndpoint"
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    EnvironmentDetail:
+      allOf:
+        - $ref: "#/components/schemas/Environment"
+        - type: object
+          properties:
+            last_error:
+              type: string
+            updated_at:
+              type: string
+              format: date-time
+
+    DestroyEnvironmentResponse:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/EnvironmentStatus"
+
+    RebootEnvironmentResponse:
+      type: object
+      required: [id, status, url, endpoints, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/EnvironmentStatus"
+        url:
+          type: string
+          format: uri
+        endpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/EnvironmentEndpoint"
+          format: uri
+        updated_at:
+          type: string
+          format: date-time
 
     # ── Auth ────────────────────────────────────────────────────────
     SignupRequest:

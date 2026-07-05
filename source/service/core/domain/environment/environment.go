@@ -1,0 +1,52 @@
+package environment
+
+import "time"
+
+// Status is the lifecycle state of an environment.
+type Status string
+
+const (
+	StatusPending   Status = "PENDING"
+	StatusBooting   Status = "BOOTING"
+	StatusRunning   Status = "RUNNING"
+	StatusRebooting Status = "REBOOTING"
+	StatusStopped   Status = "STOPPED"
+	StatusError     Status = "ERROR"
+)
+
+const DefaultPort = 8080
+
+// Environment is a ticket-scoped long-lived web environment.
+type Environment struct {
+	ID             string
+	OrganizationID string
+	ProjectID      string
+	TicketID       string
+	RepositoryID   string
+	Branch         string
+	ImageDigest    string
+	Status         Status
+	LastError      string
+	ExpiresAt      *time.Time
+	CreatedBy      string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// Endpoint is a routable container/port tuple behind the environment proxy.
+// HostPort is the compose host side ({hostPort}.{environmentId}.environments.<domain>).
+// ContainerPort is dialed on the environment job network.
+type Endpoint struct {
+	ID            string
+	EnvironmentID     string
+	ContainerName string
+	HostPort      int
+	ContainerPort int
+	ContainerRef  string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+func (s Status) IsActive() bool {
+	return s != StatusStopped && s != StatusError
+}

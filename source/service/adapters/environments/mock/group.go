@@ -89,6 +89,28 @@ func (g *EnvironmentsGroup) Environments() map[string]output.Environment {
 	return out
 }
 
+func (g *EnvironmentsGroup) Release(key string) error {
+	key = trim(key)
+	if key == "" {
+		return fmt.Errorf("environment key is required")
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.disconnected {
+		return output.ErrEnvironmentGroupDisconnected
+	}
+	e, ok := g.envs[key]
+	if !ok {
+		return fmt.Errorf("environment %q not found", key)
+	}
+	delete(g.envs, key)
+	if len(g.envs) == 0 {
+		g.jobID = ""
+	}
+	e.active = false
+	return nil
+}
+
 func (g *EnvironmentsGroup) Disconnect() error {
 	g.mu.Lock()
 	if g.disconnected {

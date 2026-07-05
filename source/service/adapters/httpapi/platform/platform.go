@@ -12,6 +12,7 @@ import (
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
+	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	repositoriespkg "naokiagents/service/adapters/httpapi/platform/handlers/repositories"
 	rolespkg "naokiagents/service/adapters/httpapi/platform/handlers/roles"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
@@ -36,6 +37,7 @@ import (
 	mergereviewwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/mergereview"
 	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/di"
 )
 
 type BacklogHandler = backlogpkg.Handler
@@ -46,6 +48,7 @@ type ProjectsHandler = projectspkg.Handler
 type ProjectRuntimeHandler = projectruntimepkg.Handler
 type RolesHandler = rolespkg.Handler
 type TicketsHandler = ticketspkg.Handler
+type EnvironmentsHandler = environmentspkg.Handler
 type WebhooksHandler = webhookspkg.Handler
 type IntegrationsHandler = integrationspkg.Handler
 type RepositoriesHandler = repositoriespkg.Handler
@@ -81,6 +84,10 @@ func NewCatalogHandler() *CatalogHandler {
 
 func NewTicketsHandler() *TicketsHandler {
 	return ticketspkg.NewHandler()
+}
+
+func NewEnvironmentsHandler(environmentDomain, publicBaseURL string, auth output.AuthProvider, container *di.Container, routing output.EnvironmentRoutingReader) *EnvironmentsHandler {
+	return environmentspkg.NewHandler(environmentspkg.ProxyConfig{EnvironmentDomain: environmentDomain}, publicBaseURL, auth, container, routing)
 }
 
 func AuthMiddleware(provider output.AuthProvider) func(http.Handler) http.Handler {

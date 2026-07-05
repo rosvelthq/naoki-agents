@@ -12,7 +12,18 @@ Config structs: [`internal/bootstrap/config/`](../../../../../source/service/pre
 |----------|---------|-------|
 | `PRESENTATION_PORT` | `:8080` | Listen port; numeric values become `:PORT`. |
 | `PRESENTATION_BASE_URL` | `http://127.0.0.1:8080` | Public API base URL (scheme + host + port) for absolute links back to this service. |
+| `PRESENTATION_TLS_CERT` | empty | Path to TLS certificate PEM (relative to this directory or absolute). With `PRESENTATION_TLS_KEY`, API listens with HTTPS. |
+| `PRESENTATION_TLS_KEY` | empty | Path to TLS private key PEM. |
+| `VITE_PROXY_TARGET` | `PRESENTATION_BASE_URL` or `http://127.0.0.1:8080` | Workbench Vite dev proxy target. Set to `https://127.0.0.1:8080` when the API uses TLS. |
+| `NAOKI_ENVIRONMENT_SECURE_COOKIES` | `false` | When `true`, environment session cookies use `Secure` + CHIPS (`SameSite=None; Partitioned`) for HTTPS iframe embeds. Requires TLS on the API edge. |
+| `NAOKI_ENVIRONMENT_SESSION_SECRET` | empty | **Required** when environment runtime is enabled. HMAC secret for stateless environment session tokens (`openssl rand -hex 32`). Not a Supabase JWT. |
+| `NAOKI_ENVIRONMENT_DOMAIN` | `localhost` | Suffix for environment hosts (`{port}--{environmentId}.environments.<domain>`). |
+| `NAOKI_ENVIRONMENT_TTL_HOURS` | `24` | Environment expiry, in hours. |
+| `NAOKI_ENVIRONMENT_MOUNT_DOCKER_SOCKET` | `false` | **Never in prod — local dev only.** Binds the host `docker.sock` (read-only) into environment workloads; read-only does not limit the Docker API, so any environment container that reaches the socket controls the host. Bootstrap refuses to start with this flag unless `NAOKI_ENVIRONMENT_DOMAIN` is local (`localhost`, `*.localhost`, `127.0.0.1`); there is deliberately no production override. |
+| `NAOKI_ENVIRONMENT_DOCKER_WORKSPACE_ROOT` | `/tmp/naoki-environment-workspaces` | Host workspace root used only with the socket mount above (Studio bind mounts). |
 | `ORGANIZATION_INVITATION_CALLBACK` | workbench invite URL | Prefix for org invite links; token is appended. |
+
+Optional TLS on the API edge: set `PRESENTATION_TLS_CERT` + `PRESENTATION_TLS_KEY`, use `https://` in `PRESENTATION_BASE_URL` and `VITE_PROXY_TARGET`, and `NAOKI_ENVIRONMENT_SECURE_COOKIES=true` for environment iframe CHIPS. Environment hostname, cookie scope, and prod cert strategy: [environment-tls-hostnames-decision.md](../flows/orchestrator/environment-tls-hostnames-decision.md).
 
 ## Database / Supabase
 

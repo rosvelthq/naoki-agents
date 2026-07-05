@@ -18,9 +18,13 @@ import (
 	pkgworkers "naokiagents/service/adapters/workers"
 	emailsender "naokiagents/service/adapters/workers/emailsender"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	environmentreaper "naokiagents/service/adapters/workers/environmentreaper"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	workeractivitysvc "naokiagents/service/core/application/services/workeractivity"
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -121,6 +125,10 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	})
 
 	pool.Register(&scopedOutboundCheckWorker{app: d.App}, 1)
+	if d.Infra.EnvironmentsProvider != nil {
+		pool.Register(&scopedEnvironmentTeardownWorker{app: d.App}, 1)
+		pool.Register(&scopedEnvironmentBootWorker{app: d.App}, 2)
+	}
 
 	var reaperW *evaluationworker.Reaper
 	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil {
@@ -176,4 +184,35 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 	d.Infra.WorkerPool = pool
 	d.Infra.Reaper = reaperW
+	if d.Infra.EnvironmentsProvider != nil && d.App != nil {
+		d.Infra.EnvironmentReaper = environmentreaper.New(
+			func(ctx context.Context) ([]environmentreaper.ExpiredEnvironment, error) {
+				rows, err := s.pg.Conn(ctx).QueryContext(ctx,
+					`SELECT id, organization_id FROM orc_environments
+					 WHERE status = 'RUNNING' AND expires_at IS NOT NULL AND expires_at < now()`)
+				if err != nil {
+					return nil, err
+				}
+				defer rows.Close()
+				var out []environmentreaper.ExpiredEnvironment
+				for rows.Next() {
+					var row environmentreaper.ExpiredEnvironment
+					if err := rows.Scan(&row.ID, &row.OrganizationID); err != nil {
+						return nil, err
+					}
+					out = append(out, row)
+				}
+				return out, rows.Err()
+			},
+			func(ctx context.Context, orgID, environmentID string) error {
+				scope := d.App.Container().NewScope()
+				di.Resolve[input.ScopeContext](scope).SetOrganizationID(orgID)
+				di.Seed(scope, currentorganization.New(orgID))
+				_, err := di.Resolve[*destroyenvironment.UseCase](scope).Execute(ctx, destroyenvironment.Command{EnvironmentID: environmentID})
+				return err
+			},
+			environmentreaper.Config{},
+			logger,
+		)
+	}
 }

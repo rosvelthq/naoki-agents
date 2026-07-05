@@ -157,8 +157,12 @@ func translatePorts(ports []output.PortMapping, mode output.NetworkMode) (nat.Po
 			continue
 		}
 		exposed[port] = struct{}{}
+		hostPort := ""
+		if p.HostPort > 0 {
+			hostPort = fmt.Sprintf("%d", p.HostPort)
+		}
 		bindings[port] = append(bindings[port], nat.PortBinding{
-			HostPort: fmt.Sprintf("%d", p.HostPort),
+			HostPort: hostPort,
 		})
 	}
 	return exposed, bindings

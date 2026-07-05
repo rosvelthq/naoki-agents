@@ -41,7 +41,7 @@ func TestBootstrapWorkspace_FreshBranch(t *testing.T) {
 		{ExitCode: 0},
 		{ExitCode: 0},
 	}}
-	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1"); err != nil {
+	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1", ""); err != nil {
 		t.Fatalf("BootstrapWorkspace: %v", err)
 	}
 	if env.calls != 3 {
@@ -54,7 +54,7 @@ func TestBootstrapWorkspace_ExistingRemoteBranch(t *testing.T) {
 		{ExitCode: 0, Stdout: "abc123\trefs/heads/naoki/exec/t-1/1\n"},
 		{ExitCode: 0},
 	}}
-	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1"); err != nil {
+	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1", ""); err != nil {
 		t.Fatalf("BootstrapWorkspace: %v", err)
 	}
 	if env.calls != 2 {
@@ -67,7 +67,7 @@ func TestBootstrapWorkspace_CloneFails(t *testing.T) {
 		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 128, Stderr: "fatal: repository not found"},
 	}}
-	err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1")
+	err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1", "")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -117,7 +117,7 @@ func TestBootstrapWorkspace_ResumesExistingRemoteBranch(t *testing.T) {
 	runGitIn(seed, "push", "origin", "main", branchName)
 
 	env := &localGitEnv{workspace: ws}
-	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", bare, branchName); err != nil {
+	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", bare, branchName, ""); err != nil {
 		t.Fatalf("BootstrapWorkspace: %v", err)
 	}
 

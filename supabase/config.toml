@@ -14,7 +14,13 @@ port = 54324
 
 [auth]
 site_url = "http://127.0.0.1:3000"
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+additional_redirect_urls = [
+  "https://127.0.0.1:3000",
+  "http://localhost:5173",
+  "https://localhost:5173",
+  "http://127.0.0.1:5173",
+  "https://127.0.0.1:5173",
+]
 
 # Email OTP login (workbench primary auth path).
 # Locally, the Magic Link email is delivered to Inbucket (port 54324) and the

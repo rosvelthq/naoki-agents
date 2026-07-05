@@ -11,9 +11,14 @@ import (
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
+	environmentbootworker "naokiagents/service/adapters/workers/environmentboot"
+	environmentteardownworker "naokiagents/service/adapters/workers/environmentteardown"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	"naokiagents/service/core/application/interfaces"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
+	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
+	listenvironments "naokiagents/service/core/application/usecases/orchestrator/resources/environments/list"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
@@ -250,4 +255,59 @@ func (w *scopedOutboundCheckWorker) Handle(ctx context.Context, j job.Job) (inte
 		return interfaces.WorkerHandlerResult{}, err
 	}
 	return w.outboundCheckHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedEnvironmentTeardownWorker struct {
+	app *composition.App
+}
+
+func (w *scopedEnvironmentTeardownWorker) Kind() job.Kind { return job.KindEnvironmentTeardown }
+
+func (w *scopedEnvironmentTeardownWorker) environmentTeardownHandler(scope *di.Scope) *environmentteardownworker.Handler {
+	return environmentteardownworker.New(
+		di.Resolve[*listenvironments.UseCase](scope),
+		di.Resolve[*destroyenvironment.UseCase](scope),
+	)
+}
+
+func (w *scopedEnvironmentTeardownWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.environmentTeardownHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedEnvironmentTeardownWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.environmentTeardownHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedEnvironmentBootWorker struct {
+	app *composition.App
+}
+
+func (w *scopedEnvironmentBootWorker) Kind() job.Kind { return job.KindEnvironmentBoot }
+
+func (w *scopedEnvironmentBootWorker) environmentBootHandler(scope *di.Scope) *environmentbootworker.Handler {
+	return environmentbootworker.New(di.Resolve[*bootenvironment.UseCase](scope))
+}
+
+func (w *scopedEnvironmentBootWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.environmentBootHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedEnvironmentBootWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.environmentBootHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
 }

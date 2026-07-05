@@ -72,6 +72,7 @@ func (g *fakeGroup) Environments() map[string]output.Environment {
 	return map[string]output.Environment{"ws": g.env}
 }
 func (g *fakeGroup) Disconnect() error { return nil }
+func (g *fakeGroup) Release(string) error { return nil }
 
 func testHost(execFn func(cmd []string) (output.ExecResult, error)) *agentlooptools.Host {
 	return agentlooptools.NewHost(&fakeGroup{env: &fakeEnvironment{exec: execFn}})

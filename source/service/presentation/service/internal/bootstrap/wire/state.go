@@ -3,6 +3,7 @@ package wire
 import (
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/postgresql"
 )
 
 // state carries intermediate wiring values from wireInfra to wireVCS and wireWorkers.
@@ -14,4 +15,5 @@ type state struct {
 	imgBuilder   output.ImageBuilder
 	emailSender  output.EmailSender
 	vcsAppClient output.VCSAppClient
+	pg           *postgresql.Client
 }

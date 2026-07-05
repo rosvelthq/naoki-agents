@@ -378,7 +378,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.Enviro
 			repoKey, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 
-	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, env.Branch, cloneURL, branchName); err != nil {
+	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, env.Branch, cloneURL, branchName, ""); err != nil {
 		return nil, err
 	}
 

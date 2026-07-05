@@ -32,6 +32,21 @@ type Config struct {
 	DefaultCPUCores      float64
 	DefaultMemoryBytes   uint64
 	DefaultDiskSizeBytes uint64
+	// EnvironmentHostBindMounts are appended to environment workloads only (label
+	// naoki.phase=environment). Adapter-local wiring; not part of NAOKIFILE.
+	EnvironmentHostBindMounts []HostBindMount
+	// EnvironmentDockerWorkspaceRoot is the host directory prefix for environment
+	// backends that run sibling containers via the mounted Docker socket.
+	// Each environment uses <root>/<jobID> bind-mounted at the identical path
+	// so Supabase Studio can share supabase/snippets with the host daemon.
+	EnvironmentDockerWorkspaceRoot string
+}
+
+// HostBindMount binds a host path into a container.
+type HostBindMount struct {
+	HostPath      string
+	ContainerPath string
+	ReadOnly      bool
 }
 
 const defaultBridgeNetwork = "bridge"

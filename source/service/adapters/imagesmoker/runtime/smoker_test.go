@@ -31,6 +31,12 @@ func (*mockProvider) List(context.Context, map[string]string) ([]output.ListedEn
 	return nil, nil
 }
 func (*mockProvider) Remove(context.Context, string) error { return nil }
+func (*mockProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
+	return output.ExecResult{}, nil
+}
+func (*mockProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+	return "127.0.0.1:8080", nil
+}
 func (*mockProvider) PruneOrphanJobNetworks(context.Context) error {
 	return nil
 }

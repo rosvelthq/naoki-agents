@@ -48,16 +48,34 @@ func main() {
 
 	mux := http.NewServeMux()
 	bootstrap.ConfigureHTTPMux(mux, deps)
+	handler := http.Handler(mux)
+	if deps.Infra.EnvironmentProxy != nil {
+		handler = deps.Infra.EnvironmentProxy.Wrap(mux)
+	}
 
 	serverCfg := platform.ServerConfig{
 		Addr:         cfg.Application.Port,
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 90 * time.Second,
 	}
-	srv := platform.NewServer(serverCfg, mux)
+	srv := platform.NewServer(serverCfg, handler)
 
 	go func() {
-		fmt.Printf("Service API listening on %s\n", serverCfg.Addr)
+		if deps.Infra.EnvironmentReaper != nil {
+			deps.Infra.EnvironmentReaper.Run(workerCtx)
+		}
+	}()
+
+	go func() {
+		addr := serverCfg.Addr
+		if cfg.Application.TLSCert != "" && cfg.Application.TLSKey != "" {
+			fmt.Printf("Service API listening on %s (TLS)\n", addr)
+			if err := srv.ListenAndServeTLS(cfg.Application.TLSCert, cfg.Application.TLSKey); err != nil && err != http.ErrServerClosed {
+				log.Fatalf("listen: %v", err)
+			}
+			return
+		}
+		fmt.Printf("Service API listening on %s\n", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen: %v", err)
 		}

@@ -41,6 +41,8 @@ IMAGE:
   NAME: naoki/laravel
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
+  PORTS:
+    - "10000:8000"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -109,6 +111,8 @@ IMAGE:
   NAME: naoki/nextjs
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
+  PORTS:
+    - "10001:3000"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -163,6 +167,8 @@ IMAGE:
   NAME: naoki/express
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
+  PORTS:
+    - "10002:3000"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -218,6 +224,8 @@ IMAGE:
   NAME: naoki/spring-boot
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
+  PORTS:
+    - "10080:8080"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -273,6 +281,8 @@ IMAGE:
   NAME: naoki/expo
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
+  PORTS:
+    - "10081:8081"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:

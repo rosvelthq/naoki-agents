@@ -18,7 +18,11 @@ func BranchName(ticketID string) string {
 // already exists on origin, the clone checks out that branch at its remote tip
 // so later commits fast-forward on push. Otherwise it clones defaultBranch and
 // creates a fresh local branchName.
-func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, defaultBranch, cloneURL, branchName string) error {
+func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, defaultBranch, cloneURL, branchName, workspaceDir string) error {
+	ws := strings.TrimSpace(workspaceDir)
+	if ws == "" {
+		ws = agentlooptools.WorkspacePath
+	}
 	exists, err := remoteBranchExists(ctx, env, cloneURL, branchName)
 	if err != nil {
 		return fmt.Errorf("%s: probe branch %s: %w", repoKey, branchName, err)
@@ -30,7 +34,7 @@ func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, de
 	}
 
 	cloneRes, err := env.Exec(ctx,
-		[]string{"git", "clone", "--depth=1", "--branch", cloneBranch, cloneURL, agentlooptools.WorkspacePath},
+		[]string{"git", "clone", "--depth=1", "--branch", cloneBranch, cloneURL, ws},
 		"/")
 	if err != nil {
 		return fmt.Errorf("%s: clone: %w", repoKey, err)
@@ -44,8 +48,8 @@ func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, de
 	}
 
 	coRes, err := env.Exec(ctx,
-		[]string{"git", "-C", agentlooptools.WorkspacePath, "checkout", "-b", branchName},
-		agentlooptools.WorkspacePath)
+		[]string{"git", "-C", ws, "checkout", "-b", branchName},
+		ws)
 	if err != nil {
 		return fmt.Errorf("%s: checkout %s: %w", repoKey, branchName, err)
 	}

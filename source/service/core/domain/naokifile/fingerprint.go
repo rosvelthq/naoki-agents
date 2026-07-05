@@ -21,6 +21,9 @@ func Fingerprint(n Naokifile) string {
 	writeField(h, "BASE", n.Image.Base)
 	writeField(h, "WORKDIR", n.Image.Workdir)
 	writeStringList(h, "CMD", n.Image.Cmd)
+	if len(n.Image.Ports) > 0 {
+		writeStringList(h, "PORTS", n.Image.Ports)
+	}
 	writeEnvironment(h, "IMAGE_ENVIRONMENT", n.MergedImageEnvironment())
 	writeScript(h, "BUILD", n.Image.Build)
 	writeScript(h, "VERIFY", n.Image.Verify)

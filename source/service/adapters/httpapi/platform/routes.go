@@ -11,7 +11,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	orgMw := middleware.Organization(orgs, container)
 	inviteOrgMw := middleware.InviteOrganization(orgs, container)
 	// Public routes
@@ -25,6 +25,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	mux.HandleFunc("POST /v1/auth/otp", authH.SendOTP)
 	mux.HandleFunc("POST /v1/auth/otp/verify", authH.VerifyOTP)
 
+	if environmentsH != nil {
+		mux.Handle("POST /v1/environments/{environmentId}/open", middleware.Recovery()(http.HandlerFunc(environmentsH.OpenEnvironment)))
+	}
 	// Webhook routes (public — providers authenticate via signature)
 	if webhooksH != nil {
 		mux.HandleFunc("POST /v1/webhooks/github", webhooksH.GitHub)
@@ -47,8 +50,6 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 
 	// Organizations (auth-only — org is the resource being created/listed)
 	protected.HandleFunc("POST /v1/organizations", orgsH.CreateOrganization)
-
-	// Role definitions (auth-only, read-only)
 	protected.HandleFunc("GET /v1/organizations/roles", rolesH.ListOrgRoles)
 	protected.HandleFunc("GET /v1/projects/roles", rolesH.ListProjectRoles)
 
@@ -251,6 +252,14 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	// Events (append-only activity log)
 	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/events", ticketsH.ListEvents)
 
+	if environmentsH != nil {
+		orgProtected.HandleFunc("POST /v1/environments", environmentsH.CreateEnvironment)
+		orgProtected.HandleFunc("GET /v1/environments", environmentsH.ListEnvironments)
+		orgProtected.HandleFunc("GET /v1/environments/{environmentId}", environmentsH.GetEnvironment)
+		orgProtected.HandleFunc("POST /v1/environments/{environmentId}/reboot", environmentsH.RebootEnvironment)
+		orgProtected.HandleFunc("DELETE /v1/environments/{environmentId}", environmentsH.DestroyEnvironment)
+	}
+
 	// Messages
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
@@ -289,6 +298,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	protected.Handle("/v1/board", orgMw(orgProtected))
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
+	if environmentsH != nil {
+		protected.Handle("/v1/environments/", orgMw(orgProtected))
+		protected.Handle("/v1/environments", orgMw(orgProtected))
+	}
 	protected.Handle("/v1/threads/", orgMw(orgProtected))
 	if chatH != nil {
 		protected.Handle("/v1/chat/", orgMw(orgProtected))

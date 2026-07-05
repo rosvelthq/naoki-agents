@@ -47,6 +47,14 @@ func (f *fakeProvider) Remove(_ context.Context, id string) error {
 	return nil
 }
 
+func (*fakeProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
+	return output.ExecResult{}, nil
+}
+
+func (*fakeProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+	return "127.0.0.1:8080", nil
+}
+
 func (f *fakeProvider) PruneOrphanJobNetworks(context.Context) error {
 	f.pruned = true
 	return nil

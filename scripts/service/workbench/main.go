@@ -89,6 +89,7 @@ func presentationRunEnv(repoRoot, dotenvPath string) (map[string]string, error) 
 			env["VITE_PROXY_TARGET"] = origin
 		}
 	}
+	wireWorkbenchDevEnv(env, dotenvPath)
 	if env["SUPABASE_URL"] != "" {
 		env["VITE_SUPABASE_URL"] = env["SUPABASE_URL"]
 	}
@@ -252,6 +253,40 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// wireWorkbenchDevEnv applies presentation .env values that must win over stale shell exports.
+func wireWorkbenchDevEnv(env map[string]string, dotenvPath string) {
+	data, err := os.ReadFile(dotenvPath)
+	if err != nil {
+		return
+	}
+	file := parseEnvLines(string(data))
+	presentationDir := filepath.Dir(dotenvPath)
+
+	base := strings.TrimSpace(file["PRESENTATION_BASE_URL"])
+	if base != "" {
+		env["PRESENTATION_BASE_URL"] = base
+		env["VITE_PROXY_TARGET"] = base
+		env["VITE_API_BASE_URL"] = base
+	} else if proxy := strings.TrimSpace(file["VITE_PROXY_TARGET"]); proxy != "" {
+		env["VITE_PROXY_TARGET"] = proxy
+		env["VITE_API_BASE_URL"] = proxy
+	}
+
+	for _, key := range []string{"PRESENTATION_TLS_CERT", "PRESENTATION_TLS_KEY"} {
+		if v := strings.TrimSpace(file[key]); v != "" {
+			env[key] = resolvePresentationPath(presentationDir, v)
+		}
+	}
+}
+
+func resolvePresentationPath(presentationDir, p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(presentationDir, p)
 }
 
 func presentationDotenvPath(repoRoot string) string {

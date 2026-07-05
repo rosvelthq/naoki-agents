@@ -92,6 +92,12 @@ func (*bfEnvironmentsProvider) List(context.Context, map[string]string) ([]outpu
 	return nil, nil
 }
 func (*bfEnvironmentsProvider) Remove(context.Context, string) error         { return nil }
+func (*bfEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
+	return output.ExecResult{}, nil
+}
+func (*bfEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+	return "127.0.0.1:8080", nil
+}
 func (*bfEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error { return nil }
 func (*bfEnvironmentsProvider) Close() error                                 { return nil }
 
@@ -203,6 +209,13 @@ func (g *bfGroup) Environments() map[string]output.Environment {
 		out[k] = v
 	}
 	return out
+}
+
+func (g *bfGroup) Release(key string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.envs, key)
+	return nil
 }
 
 func (g *bfGroup) Disconnect() error {

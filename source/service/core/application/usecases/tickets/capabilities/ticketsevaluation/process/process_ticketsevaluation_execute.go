@@ -154,7 +154,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 		}
 
 		branchName := execlib.BranchName(cmd.TicketIDs[0])
-		if err := execlib.BootstrapWorkspace(ctx, wsEnv, repo.Key(), repo.DefaultBranch, cloneURL, branchName); err != nil {
+		if err := execlib.BootstrapWorkspace(ctx, wsEnv, repo.Key(), repo.DefaultBranch, cloneURL, branchName, ""); err != nil {
 			return nil, err
 		}
 

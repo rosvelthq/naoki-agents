@@ -62,6 +62,12 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 	}
 
 	cfg = applyEnvironmentDefaults(cfg, g.rt.cfg)
+	var err error
+	cfg, err = applyEnvironmentDockerHostWorkspace(cfg, g.rt.cfg)
+	if err != nil {
+		return nil, err
+	}
+	cfg = applyEnvironmentHostBindMounts(cfg, g.rt.cfg.EnvironmentHostBindMounts)
 
 	ctrCfg := environmentConfigToContainer(cfg)
 	var networkName, containerName string
@@ -74,7 +80,7 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 		containerName = jobContainerName(cfg.JobID, key)
 		ctrCfg.Labels = withDockerDesktopGroupingLabels(ctrCfg.Labels, cfg.JobID, key)
 	}
-	id, err := g.rt.createSessionContainer(ctx, ctrCfg, networkName, containerName)
+	id, err := g.rt.createSessionContainer(ctx, ctrCfg, networkName, containerName, key)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +115,31 @@ func (g *EnvironmentsGroup) Environments() map[string]output.Environment {
 		out[k] = v
 	}
 	return out
+}
+
+// Release drops key from the group without stopping its container.
+func (g *EnvironmentsGroup) Release(key string) error {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return fmt.Errorf("environment key is required")
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.disconnected {
+		return output.ErrEnvironmentGroupDisconnected
+	}
+	e, ok := g.envs[key]
+	if !ok {
+		return fmt.Errorf("environment %q not found", key)
+	}
+	delete(g.envs, key)
+	if len(g.envs) == 0 {
+		g.jobID = ""
+	}
+	e.mu.Lock()
+	e.active = false
+	e.mu.Unlock()
+	return nil
 }
 
 func (g *EnvironmentsGroup) Disconnect() error {

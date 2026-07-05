@@ -152,6 +152,12 @@ func decodeImage(v *yaml.Node) (naokifile.Image, error) {
 				return img, err
 			}
 			img.Cmd = list
+		case "PORTS":
+			list, err := decodeStringList(c, "IMAGE.PORTS")
+			if err != nil {
+				return img, err
+			}
+			img.Ports = list
 		case "ENVIRONMENT":
 			env, err := decodeEnvironment(c, "IMAGE.ENVIRONMENT")
 			if err != nil {

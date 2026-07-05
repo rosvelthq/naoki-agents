@@ -110,6 +110,12 @@ func (*evalEnvironmentsProvider) Remove(context.Context, string) error { return 
 func (*evalEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error {
 	return nil
 }
+func (*evalEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
+	return output.ExecResult{}, nil
+}
+func (*evalEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+	return "127.0.0.1:8080", nil
+}
 func (*evalEnvironmentsProvider) Close() error { return nil }
 
 type evalGroup struct {
@@ -162,6 +168,13 @@ func (g *evalGroup) Environments() map[string]output.Environment {
 		out[k] = v
 	}
 	return out
+}
+
+func (g *evalGroup) Release(key string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.envs, key)
+	return nil
 }
 
 func (g *evalGroup) Disconnect() error {

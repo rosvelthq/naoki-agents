@@ -47,6 +47,14 @@ func (p *Provider) Remove(ctx context.Context, id string) error {
 	return p.rt.Remove(ctx, id)
 }
 
+func (p *Provider) ExecContainer(ctx context.Context, containerID string, command []string, workdir string) (output.ExecResult, error) {
+	return p.rt.Exec(ctx, containerID, command, workdir)
+}
+
+func (p *Provider) ContainerReachableAddr(ctx context.Context, containerID, jobID string, port int) (string, error) {
+	return p.rt.ContainerReachableAddr(ctx, containerID, jobID, port)
+}
+
 func (p *Provider) PruneOrphanJobNetworks(ctx context.Context) error {
 	return p.rt.PruneOrphanJobNetworks(ctx)
 }

@@ -87,5 +87,15 @@ func boardDTO(orgID string, resp getboard.Response) BoardDTO {
 		members = map[string][]string{}
 	}
 
-	return BoardDTO{Tickets: tickets, Projects: projects, MembersByProject: members}
+	myRoles := resp.MyRoleByProject
+	if myRoles == nil {
+		myRoles = map[string]string{}
+	}
+
+	return BoardDTO{
+		Tickets:          tickets,
+		Projects:         projects,
+		MembersByProject: members,
+		MyRoleByProject:  myRoles,
+	}
 }

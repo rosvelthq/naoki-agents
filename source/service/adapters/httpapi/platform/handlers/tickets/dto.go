@@ -164,6 +164,8 @@ type BoardDTO struct {
 	Tickets          []BoardTicketDTO    `json:"tickets"`
 	Projects         []BoardProjectDTO   `json:"projects"`
 	MembersByProject map[string][]string `json:"membersByProject"`
+	// MyRoleByProject maps a project id to the caller's project role name.
+	MyRoleByProject map[string]string `json:"myRoleByProject"`
 }
 
 type LabelDTO struct {

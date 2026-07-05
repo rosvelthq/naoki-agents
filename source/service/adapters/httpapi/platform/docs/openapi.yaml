@@ -4383,7 +4383,7 @@ components:
 
     Board:
       type: object
-      required: [tickets, projects, membersByProject]
+      required: [tickets, projects, membersByProject, myRoleByProject]
       properties:
         tickets:
           type: array
@@ -4403,6 +4403,14 @@ components:
           description: >
             Per-project assignable member account IDs, keyed by project id.
             Resolve display names against the org member roster.
+        myRoleByProject:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            The caller's project role name (e.g. admin/member/viewer), keyed by
+            project id. Only present for projects the caller is a member of; org
+            owners bypass project roles and non-members are absent from the map.
 
     BoardProject:
       type: object

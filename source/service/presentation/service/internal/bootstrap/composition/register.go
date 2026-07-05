@@ -610,6 +610,7 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.TicketRepository](s),
 			di.Resolve[output.TicketMemberRepository](s),
 			di.Resolve[output.ProjectMemberRepository](s),
+			deps.Platform.ProjectRole,
 			di.Resolve[output.PermissionEnforcer](s),
 		)
 	})

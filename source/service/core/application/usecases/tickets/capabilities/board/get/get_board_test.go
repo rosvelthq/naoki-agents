@@ -20,7 +20,7 @@ func newBoardUseCase(
 	prjMembers *testutil.MockProjectMemberRepository,
 	perms *testutil.MockPermissionEnforcer,
 ) *getboard.UseCase {
-	return getboard.NewUseCase(projects, trackers, tickets, members, prjMembers, perms)
+	return getboard.NewUseCase(projects, trackers, tickets, members, prjMembers, &testutil.MockProjectRoleRepository{}, perms)
 }
 
 func TestExecute_AggregatesTicketsAndMembers(t *testing.T) {
@@ -140,6 +140,82 @@ func TestExecute_SkipsForbiddenProjects(t *testing.T) {
 	}
 	if len(resp.Tickets) != 1 {
 		t.Errorf("Tickets len = %d, want 1 (only from p-1)", len(resp.Tickets))
+	}
+}
+
+func TestExecute_MyRoleByProject(t *testing.T) {
+	projects := &testutil.MockProjectRepository{
+		ListFn: func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
+			return []project.Summary{{ID: "p-1", Name: "Alpha"}}, 1, nil
+		},
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		ListByProjectFn: func(_ context.Context, projectID string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+			return []tickettracker.TicketTracker{
+				{ID: "trk-int", ProjectID: projectID, Integration: tickettracker.IntegrationInternal},
+			}, 1, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		ListByTrackerFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Ticket, int, error) { return nil, 0, nil },
+	}
+	prjMembers := &testutil.MockProjectMemberRepository{
+		ListFn: func(_ context.Context, projectID string) ([]project.Member, error) {
+			return []project.Member{{ProjectID: projectID, AccountID: "acc-1", RoleID: "role-admin"}}, nil
+		},
+	}
+	roles := &testutil.MockProjectRoleRepository{
+		ListRolesFn: func(_ context.Context) ([]project.Role, error) {
+			return []project.Role{{ID: "role-admin", Name: "admin"}}, nil
+		},
+	}
+
+	uc := getboard.NewUseCase(projects, trackers, tickets, &testutil.MockTicketMemberRepository{}, prjMembers, roles, &testutil.MockPermissionEnforcer{})
+	resp, err := uc.Execute(context.Background(), getboard.Command{AccountID: "acc-1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := resp.MyRoleByProject["p-1"]; got != "admin" {
+		t.Errorf("MyRoleByProject[p-1] = %q, want admin", got)
+	}
+}
+
+// TestExecute_MyRoleByProject_OmitsNonMembers covers the org-owner case: the
+// caller can read the board but has no prj_members row, so no role is exposed.
+func TestExecute_MyRoleByProject_OmitsNonMembers(t *testing.T) {
+	projects := &testutil.MockProjectRepository{
+		ListFn: func(_ context.Context, _, _ int) ([]project.Summary, int, error) {
+			return []project.Summary{{ID: "p-1", Name: "Alpha"}}, 1, nil
+		},
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		ListByProjectFn: func(_ context.Context, projectID string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+			return []tickettracker.TicketTracker{
+				{ID: "trk-int", ProjectID: projectID, Integration: tickettracker.IntegrationInternal},
+			}, 1, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		ListByTrackerFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Ticket, int, error) { return nil, 0, nil },
+	}
+	prjMembers := &testutil.MockProjectMemberRepository{
+		ListFn: func(_ context.Context, projectID string) ([]project.Member, error) {
+			return []project.Member{{ProjectID: projectID, AccountID: "acc-2", RoleID: "role-admin"}}, nil
+		},
+	}
+	roles := &testutil.MockProjectRoleRepository{
+		ListRolesFn: func(_ context.Context) ([]project.Role, error) {
+			return []project.Role{{ID: "role-admin", Name: "admin"}}, nil
+		},
+	}
+
+	uc := getboard.NewUseCase(projects, trackers, tickets, &testutil.MockTicketMemberRepository{}, prjMembers, roles, &testutil.MockPermissionEnforcer{})
+	resp, err := uc.Execute(context.Background(), getboard.Command{AccountID: "acc-1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, ok := resp.MyRoleByProject["p-1"]; ok {
+		t.Errorf("MyRoleByProject should omit p-1 for a non-member caller, got %q", resp.MyRoleByProject["p-1"])
 	}
 }
 

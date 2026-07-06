@@ -46,6 +46,24 @@ func augmentDescription(description string, clarifications []createbacklog.Clari
 	return sb.String()
 }
 
+func formatSkillNames(skills []createbacklog.SkillRef) string {
+	if len(skills) == 0 {
+		return "none"
+	}
+	names := make([]string, 0, len(skills))
+	for _, skill := range skills {
+		name := strings.TrimSpace(skill.Name)
+		if name == "" {
+			continue
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}
+
 // ── Editable-canvas card ─────────────────────────────────────────────────────
 //
 // The plan tool returns this JSON (tagged with card="plan_backlog") instead of
@@ -105,6 +123,43 @@ type planBacklogCard struct {
 	Stories        []cardStorySection  `json:"stories"`
 	Routes         []cardRouteSection  `json:"routes"`
 	Clarifications []cardClarification `json:"clarifications,omitempty"`
+}
+
+// ── Design-style picker card ─────────────────────────────────────────────────
+//
+
+type designStyleOptionCard struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+	Default     bool   `json:"default,omitempty"`
+}
+
+type designStyleCard struct {
+	Card    string                  `json:"card"`
+	Options []designStyleOptionCard `json:"options"`
+}
+
+// designStyleCardPayload serializes the style catalog as the design_style canvas.
+func designStyleCardPayload() (string, error) {
+	catalog := createbacklog.DesignStyleCatalog()
+	card := designStyleCard{
+		Card:    "design_style",
+		Options: make([]designStyleOptionCard, 0, len(catalog)),
+	}
+	for _, o := range catalog {
+		card.Options = append(card.Options, designStyleOptionCard{
+			Key:         o.Key,
+			Label:       o.Label,
+			Description: o.Description,
+			Default:     o.Default,
+		})
+	}
+	payload, err := json.Marshal(card)
+	if err != nil {
+		return "", err
+	}
+	return string(payload), nil
 }
 
 // backlogCard serializes a generated backlog as the plan_backlog canvas payload.

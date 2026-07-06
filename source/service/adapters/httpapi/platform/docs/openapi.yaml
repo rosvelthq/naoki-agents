@@ -806,6 +806,39 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/projects/from-backlog:
+    post:
+      operationId: createProjectFromBacklog
+      summary: Create a project from a generated backlog
+      description: >
+        Provisions a project, ticket tracker, and design/tech skills from a
+        generated backlog. The chosen `design_style` shapes the generated design
+        skill; when it is omitted or names an unknown style, the style is
+        resolved from a style mentioned in the clarifications, and otherwise
+        falls back to the default (`minimal`).
+      tags: [Projects]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectFromBacklogRequest"
+      responses:
+        "201":
+          description: Project created from backlog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateProjectFromBacklogResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v1/projects/{projectId}:
     get:
       operationId: getProject
@@ -3651,6 +3684,184 @@ components:
         trackerAlias:
           type: string
           description: Alias of the default ticket tracker created with the project.
+
+    CreateProjectFromBacklogRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: my-project
+        description:
+          type: string
+          description: Optional free-text description of the project.
+        product_type:
+          type: string
+          description: >
+            Product surface for the project. Mirrors `backlog.product_type`
+            and is used when the backlog omits its own product type.
+          enum: [web, mobile, ios, android, api, fullstack, desktop]
+          example: web
+        backlog:
+          $ref: "#/components/schemas/Backlog"
+        clarifications:
+          type: array
+          description: Question/answer pairs captured while refining the backlog.
+          items:
+            $ref: "#/components/schemas/Clarification"
+        design_style:
+          type: string
+          description: >
+            Visual style selected in the design-style picker. Known keys are
+            `minimal`, `neobrutalism`, `brutalism`, `native`, and `startup`.
+            An empty or unknown value falls back to a style named in the
+            clarifications, then to the default (`minimal`).
+          example: minimal
+
+    Backlog:
+      type: object
+      properties:
+        product_type:
+          type: string
+          enum: [web, mobile, ios, android, api, fullstack, desktop]
+          example: web
+        sections:
+          type: array
+          items:
+            $ref: "#/components/schemas/BacklogSection"
+        stories:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorySection"
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteSection"
+
+    BacklogSection:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        icon:
+          type: string
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/BacklogTask"
+
+    BacklogTask:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        tech:
+          type: string
+        priority:
+          type: string
+          enum: [Urgent, High, Medium, Low]
+        estimate_tickets:
+          type: integer
+
+    StorySection:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoryItem"
+
+    StoryItem:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+
+    RouteSection:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteItem"
+
+    RouteItem:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+
+    Clarification:
+      type: object
+      properties:
+        question:
+          type: string
+        answer:
+          type: string
+
+    CreateProjectFromBacklogResponse:
+      type: object
+      required: [project_id, project_name, tracker_id]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+          description: Newly created project identifier.
+        project_name:
+          type: string
+          example: my-project
+        tracker_id:
+          type: string
+          description: Identifier of the ticket tracker created with the project.
+        ticket_id:
+          type: string
+          description: Identifier of the root ticket created for the backlog.
+        tickets_created:
+          type: integer
+          description: Number of tickets created from the backlog.
+        agent_id:
+          type: string
+        agent_name:
+          type: string
+        skill_id:
+          type: string
+          description: Identifier of the design skill generated for the project.
+        skill_name:
+          type: string
+        specialized_skills:
+          type: array
+          description: >
+            Additional tech-specific skills generated alongside the design
+            skill. Omitted when none were created.
+          items:
+            $ref: "#/components/schemas/SkillRef"
+
+    SkillRef:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
 
     ProjectSummary:
       type: object

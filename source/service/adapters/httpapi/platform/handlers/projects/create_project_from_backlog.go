@@ -47,6 +47,7 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		Description:    req.Description,
 		Backlog:        bl,
 		Clarifications: toClarificationsDomain(req.Clarifications),
+		DesignStyle:    req.DesignStyle,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -54,16 +55,28 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 	}
 
 	httputil.WriteJSON(w, http.StatusCreated, CreateProjectFromBacklogResponse{
-		ProjectID:      resp.ProjectID,
-		ProjectName:    resp.ProjectName,
-		TrackerID:      resp.TrackerID,
-		TicketID:       resp.TicketID,
-		TicketsCreated: resp.TicketsCreated,
-		AgentID:        resp.AgentID,
-		AgentName:      resp.AgentName,
-		SkillID:        resp.SkillID,
-		SkillName:      resp.SkillName,
+		ProjectID:         resp.ProjectID,
+		ProjectName:       resp.ProjectName,
+		TrackerID:         resp.TrackerID,
+		TicketID:          resp.TicketID,
+		TicketsCreated:    resp.TicketsCreated,
+		AgentID:           resp.AgentID,
+		AgentName:         resp.AgentName,
+		SkillID:           resp.SkillID,
+		SkillName:         resp.SkillName,
+		SpecializedSkills: toSkillRefsDTO(resp.SpecializedSkills),
 	})
+}
+
+func toSkillRefsDTO(in []createbacklog.SkillRef) []SkillRef {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]SkillRef, 0, len(in))
+	for _, sk := range in {
+		out = append(out, SkillRef{ID: sk.ID, Name: sk.Name})
+	}
+	return out
 }
 
 func toClarificationsDomain(in []ClarificationJSON) []createbacklog.Clarification {

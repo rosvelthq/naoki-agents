@@ -67,6 +67,16 @@ The starter template ships a placeholder welcome/landing page (e.g. the default 
 - icon: one of lock-key, squares-four, plugs-connected, database, cloud, gear, user, list-checks, chat-circle, credit-card, bell, shield-check, globe, chart-bar, image, file-text
 - Adapt to the actual app — no generic boilerplate
 
+## Clarification-driven depth
+The description may include user answers gathered during a short planning interview. Treat those answers as requirements, not decoration.
+- If the user chose a fast plan, keep the backlog lean and bias toward the shortest executable v1.
+- If the user asked for a technical deep dive, include concrete architecture, infrastructure/deployment, integrations, security/auth, observability, and operational tasks where they materially apply.
+- If the user focused on UX/product, include the primary workflow, information architecture, empty/loading/error states, accessibility, responsive behavior, and design-system tasks needed for the chosen style.
+- If the user focused on business/requirements, include domain rules, roles/permissions, acceptance criteria, non-goals, pricing/entitlements, or success metrics when relevant.
+- If data concerns appear, include entity modeling, ownership, lifecycle, privacy/retention, import/export, analytics, and migration tasks.
+- If testing/release concerns appear, include acceptance tests for critical flows, integration tests for risky boundaries, and a launch/readiness gate.
+Do not add every category automatically. Add only the depth the user asked for or the product clearly requires.
+
 ## Priority = build order (strict)
 Sections must be ordered top-to-bottom from most foundational to least. Assign priority based on dependency:
 

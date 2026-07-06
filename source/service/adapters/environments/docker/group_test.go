@@ -33,7 +33,7 @@ func TestEnvironmentsGroup_DisconnectTwiceIsNoOp(t *testing.T) {
 func TestDockerEnvironment_ExecRejectedAfterDisconnect(t *testing.T) {
 	e := &dockerEnvironment{id: "ctr", active: true}
 	e.active = false
-	_, err := e.Exec(nil, []string{"true"}, "/")
+	_, err := e.Exec(context.Background(), []string{"true"}, "/")
 	if err != output.ErrEnvironmentNotFound {
 		t.Fatalf("got %v", err)
 	}
@@ -50,7 +50,7 @@ func TestDockerEnvironment_disconnectSetsInactiveUnderLock(t *testing.T) {
 		e.mu.Unlock()
 	}()
 	wg.Wait()
-	_, err := e.Exec(nil, []string{"true"}, "/")
+	_, err := e.Exec(context.Background(), []string{"true"}, "/")
 	if err != output.ErrEnvironmentNotFound {
 		t.Fatalf("got %v", err)
 	}

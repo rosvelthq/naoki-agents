@@ -9,7 +9,10 @@ require (
 	naokiagents/service/core/ports v0.0.0
 )
 
-require github.com/google/go-querystring v1.1.0 // indirect
+require (
+	github.com/google/go-cmp v0.7.0 // indirect
+	github.com/google/go-querystring v1.1.0 // indirect
+)
 
 replace (
 	naokiagents/service/core/domain => ../../../core/domain

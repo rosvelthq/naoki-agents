@@ -33,7 +33,9 @@ profile.cov
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
-# Go workspace file
+# Go workspace file — dev-local only, never committed. Nothing in CI
+# needs it (lint, rulecheck, tests and modtidy all run per module).
+# Regenerate on demand with `go work init && go work use -r .`.
 go.work
 go.work.sum
 

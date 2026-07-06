@@ -45,14 +45,24 @@ type Vault struct {
 
 var _ output.ProjectSecretVault = (*Vault)(nil)
 
+// ValidateKeyConfig reports whether key/keyID form a usable vault
+// configuration. Call it at boot so a bad configuration fails startup
+// instead of the first request that touches the vault.
+func ValidateKeyConfig(key, keyID string) error {
+	if key == "" {
+		return errors.New("encryption key is required")
+	}
+	if keyID == "" {
+		return errors.New("key id is required")
+	}
+	return nil
+}
+
 // New constructs the vault. key and keyID are required; the adapter
 // will not encrypt with an empty key.
 func New(pg *postgresql.Client, org input.CurrentOrganization, key, keyID string) (*Vault, error) {
-	if key == "" {
-		return nil, errors.New("encryption key is required")
-	}
-	if keyID == "" {
-		return nil, errors.New("key id is required")
+	if err := ValidateKeyConfig(key, keyID); err != nil {
+		return nil, err
 	}
 	return &Vault{pg: pg, org: org, Key: key, KeyID: keyID}, nil
 }

@@ -21,26 +21,37 @@ source/service/
 ├── adapters/
 │   ├── httpapi/platform/    inbound HTTP (routes, handlers, OpenAPI)
 │   ├── workers/             inbound job-queue poller + per-kind handlers
-│   ├── repositories/        outbound Postgres repositories
+│   ├── repositories/        outbound Postgres repositories (one per aggregate)
 │   ├── jobqueue/postgresql/ outbound job queue
 │   ├── vcsprovider/github/  outbound GitHub client
-│   ├── llmclient/           outbound LLM clients (deepseek, openai, mock)
+│   ├── llmclient/           outbound LLM clients (anthropic, openai, gemini, deepseek, openaicompat, retry, mock)
 │   ├── authprovider/        outbound auth (supabase, mock)
-│   ├── container/           outbound container runtime (docker, mock)
+│   ├── environments/        outbound environment runtime (docker, mock)
+│   ├── previewproxy/        environment/workbench HTTP proxy
 │   ├── txmanager/postgresql/outbound transaction manager
 │   ├── installstatesigner/  outbound HMAC signer for OAuth state
-│   └── broadcastpublisher/ outbound realtime broadcasts (supabase)
+│   ├── broadcastpublisher/  outbound realtime broadcasts (supabase)
+│   ├── emailsender/smtp/    outbound email
+│   ├── imagebuilder/        outbound repo image builds (ecs, localregistry)
+│   ├── imagesmoker/         image smoke-test runner
+│   ├── logging/             outbound loggers (slog, postgres, cloudwatch)
+│   ├── naokifileblobreader/ outbound NAOKIFILE blob reads (github)
+│   ├── naokifileparser/     NAOKIFILE parsing (yaml)
+│   ├── permissionenforcer/  permission policy adapter
+│   ├── webfetch/            outbound web fetch (readability)
+│   └── websearch/           outbound web search (brave, tavily)
 │
 ├── infrastructure/
-│   └── postgresql/          shared Postgres client
+│   ├── postgresql/          shared Postgres client
+│   └── di/                  reflection DI container (scopes, lifetimes)
 │
 ├── presentation/
 │   └── service/             composition root: main.go + bootstrap wiring
 │
-└── manifests/               deployment manifests (future)
+└── manifests/               deployment manifests
 ```
 
-There is no `source/service/shared/` package today. LLM HTTP retry lives in `adapters/llmclient/retry/`.
+There is no shared code package: `source/shared/` holds only a scaffold README (the package was removed). LLM HTTP retry lives in `adapters/llmclient/retry/`.
 
 ## `core/domain/`
 
@@ -54,7 +65,7 @@ Key packages:
 ### `core/ports/`
 
 Go interfaces. Two subfolders:
-- `input/` — use-case entry points (what HTTP handlers and workers call).
+- `input/` — ambient request-scope contracts (`CurrentOrganization`, `ScopeContext`), seeded per request/job and consumed mostly by org-scoped repositories. These are **not** use-case entry points: the entry contract of the application is `interfaces.UseCase[C, R]` (HTTP handlers) and `interfaces.WorkerHandler` (workers), both in `core/application/interfaces/`.
 - `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `EnvironmentsProvider`, `BroadcastPublisher`, and one repository port per aggregate.
 
 Adding a new external dependency **always** means adding an outbound port here first.
@@ -80,7 +91,7 @@ Cross-module coordination or reusable domain logic called by multiple consumers:
 - `services/ticketmove` — ticket moves, cascades, evaluation enqueue.
 - `services/workspace` — NAOKIFILE blob resolver (repo blob > database draft).
 - `services/jobdispatch` — application enqueue: `JobDispatchService` + `library/jobenqueue/<kind>/`.
-- `services/auth` — auth provider orchestration.
+- `services/authprovision` — auth provider orchestration.
 - `services/logging` — logger group builders.
 
 Services sit between use cases and ports. They exist to share logic that would otherwise cause usecase→usecase coupling across module boundaries.
@@ -124,7 +135,7 @@ GitHub App client. Owns both app-level JWT auth and per-installation token minti
 
 ### `adapters/llmclient/`
 
-One subfolder per provider (`deepseek/`, `openai/`, `mock/`). Bootstrap picks one based on env vars and falls back to `mock` if no API key is present.
+One subfolder per provider (`anthropic/`, `openai/`, `gemini/`, `deepseek/`, `openaicompat/`, `mock/`) plus the `retry/` decorator. Bootstrap registers providers based on env vars and falls back to `mock` if no API key is present.
 
 ### `adapters/authprovider/supabase/`
 
@@ -157,6 +168,21 @@ The composition root. This is the **only** place that knows the concrete type of
 
 ## Multi-module layout
 
-Each leaf package has its own `go.mod`. That is deliberate: `core/domain` literally cannot import from `adapters/` because they are in separate modules with no dependency declared. The test runner (`scripts/service/test`) discovers every module and runs them in sequence.
+Each leaf package has its own `go.mod`. That is deliberate: `core/domain` literally cannot import from `adapters/` because they are in separate modules with no dependency declared. Those hard boundaries live in each `go.mod`'s `require` + `replace` block (every inter-module edge is a local-path `replace`), and CI enforces them per module — lint, rulecheck, tests and modtidy all run one module at a time, so a module that builds locally but is missing a `require` still fails CI. The test runner (`scripts/service/test`) discovers every module and runs them in sequence.
 
-When you add a new adapter or use case, you usually add a `go.mod` for it and a `replace` directive pointing at its dependencies. Follow the pattern of a neighboring package.
+A `go.work` at the repo root is **optional dev-local convenience** — it is gitignored, never committed, because nothing in the pipeline depends on it. Generate one when you want repo-wide commands or gopls workspace mode in an editor:
+
+```
+go work init && go work use -r .   # dev-local, gitignored
+```
+
+With it, repo-wide commands work from anywhere in the tree:
+
+```
+go build naokiagents/service/...   # build everything
+go vet naokiagents/service/...     # vet everything
+```
+
+(`go build ./...` from the repo root does **not** work — the root is not itself a module; use the module-path pattern above, or build per module.) gopls also picks up the workspace, so cross-module navigation and rename work in editors. Note the workspace can mask a missing `require` in an individual `go.mod` (it resolves any listed module), which is exactly why CI builds per module rather than through the workspace.
+
+When you add a new adapter or use case, add a `go.mod` for it and a `replace` directive pointing at its dependencies (and `go work use <dir>` if you keep a local workspace). Follow the pattern of a neighboring package. Keep everything tidy with `go run -C scripts/service/modtidy .`.

@@ -103,7 +103,7 @@ func TestList_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if items != nil && len(items) != 0 {
+	if len(items) != 0 {
 		t.Errorf("expected nil/empty, got %v", items)
 	}
 }

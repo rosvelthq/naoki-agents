@@ -245,8 +245,5 @@ func isValidationMoveError(err error) bool {
 		return true
 	}
 	var ag ticket.AgenticNotAllowedError
-	if errors.As(err, &ag) {
-		return true
-	}
-	return false
+	return errors.As(err, &ag)
 }

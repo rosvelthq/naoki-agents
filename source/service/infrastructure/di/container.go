@@ -3,6 +3,7 @@ package di
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"sync"
 )
 
@@ -97,9 +98,15 @@ func TryResolve[T any](s *Scope) (T, bool) {
 
 // Resolve returns the registered instance for T from the scope or container.
 func Resolve[T any](s *Scope) T {
-	t := typeOf[T]()
+	return ResolveType(s, typeOf[T]()).(T)
+}
+
+// ResolveType is the non-generic counterpart of [Resolve], used by boot-time
+// smoke checks that iterate [Container.Types]. It panics like Resolve when t
+// is not registered.
+func ResolveType(s *Scope, t reflect.Type) any {
 	if v, ok := s.instances[t]; ok {
-		return v.(T)
+		return v
 	}
 
 	s.container.mu.RLock()
@@ -114,16 +121,31 @@ func Resolve[T any](s *Scope) T {
 		s.container.mu.Lock()
 		defer s.container.mu.Unlock()
 		if v, ok := s.container.singletons[t]; ok {
-			return v.(T)
+			return v
 		}
-		v := p.build(s).(T)
+		v := p.build(s)
 		s.container.singletons[t] = v
 		return v
 	case Scoped:
-		v := p.build(s).(T)
+		v := p.build(s)
 		s.instances[t] = v
 		return v
 	default:
 		panic(fmt.Sprintf("di: unknown lifetime for %v", t))
 	}
+}
+
+// Types returns every registered type, sorted by name. Boot-time smoke
+// checks iterate this to build the whole graph once before serving.
+func (c *Container) Types() []reflect.Type {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	types := make([]reflect.Type, 0, len(c.providers))
+	for t := range c.providers {
+		types = append(types, t)
+	}
+	sort.Slice(types, func(i, j int) bool {
+		return types[i].String() < types[j].String()
+	})
+	return types
 }

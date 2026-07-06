@@ -135,7 +135,7 @@ func (h *coloredTextHandler) Handle(_ context.Context, r slog.Record) error {
 	var wire wireEntry
 	parsed := json.Unmarshal([]byte(r.Message), &wire) == nil && len(r.Message) > 0 && r.Message[0] == '{'
 	expanded := parsed && (wire.Level != "" || wire.Message != "" ||
-		len(wire.Tags) > 0 || (wire.Context != nil && len(wire.Context) > 0))
+		len(wire.Tags) > 0 || len(wire.Context) > 0)
 
 	lbl := levelLabel(r.Level)
 	if h.noColor {

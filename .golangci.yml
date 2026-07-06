@@ -1,0 +1,78 @@
+# Lint policy for all Go modules (source/service/** and scripts/**).
+# Run repo-wide with: go run -C scripts/service/lint .
+# Layering is enforced twice: physically (per-module go.mod) and here
+# (depguard), so a future module collapse keeps the same guarantees.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - depguard
+  settings:
+    errcheck:
+      exclude-functions:
+        # deferred cleanup where the error has nowhere to go
+        - (*database/sql.Tx).Rollback
+        - (naokiagents/service/core/ports/output.Tx).Rollback
+        - (net.Conn).SetDeadline
+        - (*net/smtp.Client).Quit
+    staticcheck:
+      checks:
+        - all
+        # golangci defaults
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # cosmetic-only additions: error-string punctuation, deliberate
+        # typed declarations, and quickfix style suggestions; they fight
+        # legitimate messages and idioms
+        - -ST1005
+        - -ST1023
+        - -QF1001
+        - -QF1002
+        - -QF1008
+        - -QF1011
+        - -QF1012
+    depguard:
+      rules:
+        core-inward-only:
+          files:
+            - "**/source/service/core/**"
+          deny:
+            - pkg: naokiagents/service/adapters
+              desc: core must not import adapters (hexagonal direction)
+            - pkg: naokiagents/service/presentation
+              desc: core must not import presentation
+            - pkg: naokiagents/service/infrastructure/di
+              desc: core must not know the DI container
+        domain-pure:
+          files:
+            - "**/source/service/core/domain/**"
+          deny:
+            - pkg: naokiagents/service/core/application
+              desc: domain must not import application
+            - pkg: naokiagents/service/core/ports
+              desc: domain must not import ports
+            - pkg: log
+              desc: domain does not log
+  exclusions:
+    generated: lax
+    presets:
+      # excludes errcheck on idiomatic unchecked calls:
+      # *Close, *Flush, fmt.*print*, os.Remove(All), os.(Un)Setenv
+      - std-error-handling
+    rules:
+      # tests exercise error paths on purpose; unchecked writes are noise
+      - path: _test\.go$
+        linters:
+          - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

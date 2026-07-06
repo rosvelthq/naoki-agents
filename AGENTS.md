@@ -12,7 +12,7 @@ Human and AI contributors must follow the same Git and review rules.
 
 ## Codebase
 
-- **Language / layout**: Go, hexagonal architecture under `src/` (domain → ports → usecases/services → adapters → presentation). Prefer existing patterns over new abstractions.
+- **Language / layout**: Go, hexagonal architecture under `source/service/` (domain → ports → usecases/services → adapters → presentation). Prefer existing patterns over new abstractions.
 - **Changes**: Match surrounding style; keep diffs focused on the task; do not refactor unrelated code.
 
 ## Safety

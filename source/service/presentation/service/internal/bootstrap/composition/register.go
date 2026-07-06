@@ -246,10 +246,13 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 
 	if deps.ProjectSecretKey != "" {
+		if err := projectsecretvault.ValidateKeyConfig(deps.ProjectSecretKey, deps.ProjectSecretKeyID); err != nil {
+			return fmt.Errorf("project secret vault config: %w", err)
+		}
 		di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectSecretVault {
 			v, err := projectsecretvault.New(deps.PG, org(s), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
 			if err != nil {
-				panic(fmt.Sprintf("init project secret vault: %v", err))
+				panic(fmt.Sprintf("init project secret vault: %v", err)) // unreachable: config validated at boot
 			}
 			return v
 		})

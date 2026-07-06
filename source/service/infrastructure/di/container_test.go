@@ -127,3 +127,45 @@ func TestResolve_Singleton_Concurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestTypes_ListsRegisteredSorted(t *testing.T) {
+	t.Parallel()
+	c := di.New()
+	di.Register[*counter](c, di.Scoped, func(_ *di.Scope) *counter { return &counter{} })
+	di.Register[int](c, di.Singleton, func(_ *di.Scope) int { return 1 })
+
+	types := c.Types()
+	if len(types) != 2 {
+		t.Fatalf("expected 2 registered types, got %d", len(types))
+	}
+	for i := 1; i < len(types); i++ {
+		if types[i-1].String() > types[i].String() {
+			t.Fatalf("types not sorted: %v before %v", types[i-1], types[i])
+		}
+	}
+}
+
+func TestResolveType_MatchesGenericResolve(t *testing.T) {
+	t.Parallel()
+	c := di.New()
+	di.Register[*counter](c, di.Scoped, func(_ *di.Scope) *counter { return &counter{n: 7} })
+
+	s := c.NewScope()
+	types := c.Types()
+	got := di.ResolveType(s, types[0])
+	if got.(*counter) != di.Resolve[*counter](s) {
+		t.Fatal("ResolveType and Resolve returned different scoped instances")
+	}
+}
+
+func TestResolveType_UnregisteredPanics(t *testing.T) {
+	t.Parallel()
+	c := di.New()
+	s := c.NewScope()
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic for unregistered type")
+		}
+	}()
+	_ = di.Resolve[string](s)
+}

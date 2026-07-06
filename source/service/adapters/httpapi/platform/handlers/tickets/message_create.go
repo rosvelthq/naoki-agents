@@ -10,6 +10,15 @@ import (
 )
 
 func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
+	projectID, err := h.projectIDByThread(r, r.PathValue("threadId"))
+	if err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "thread not found")
+		return
+	}
+	if h.forbid(w, r, projectID, "tickets", "update") {
+		return
+	}
+
 	scope, err := requestscope.Get(r.Context())
 	if err != nil {
 		requestscope.WriteMissingScope(w)

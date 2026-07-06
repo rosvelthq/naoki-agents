@@ -54,6 +54,22 @@ func (h *Handler) projectIDByTicket(r *http.Request, ticketID string) (string, e
 	return h.projectIDByTracker(r, t.TicketTrackerID)
 }
 
+func (h *Handler) projectIDByThread(r *http.Request, threadID string) (string, error) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		return "", fmt.Errorf("missing org scope")
+	}
+	tickets := di.Resolve[output.TicketRepository](scope)
+	th, err := tickets.GetThreadByID(r.Context(), threadID)
+	if err != nil {
+		return "", fmt.Errorf("get thread: %w", err)
+	}
+	if th == nil {
+		return "", fmt.Errorf("thread not found: %s", threadID)
+	}
+	return h.projectIDByTicket(r, th.TicketID)
+}
+
 func (h *Handler) forbid(w http.ResponseWriter, r *http.Request, projectID, resource, action string) bool {
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {

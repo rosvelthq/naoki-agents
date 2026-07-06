@@ -53,6 +53,7 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 	}
 	b := toolBinding{svc: s, accountID: accountID}
 	return []agentloopsvc.Tool{
+		&chooseDesignStyleTool{b},
 		&planBacklogTool{b},
 		&createProjectFromPlanTool{b},
 	}

@@ -18,4 +18,5 @@ type Command struct {
 	Description    string
 	Backlog        backlog.Backlog
 	Clarifications []Clarification
+	DesignStyle string
 }

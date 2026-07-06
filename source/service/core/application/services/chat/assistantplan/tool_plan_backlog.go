@@ -21,7 +21,7 @@ type planBacklogTool struct {
 func (t *planBacklogTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        planBacklogName,
-		Description: fmt.Sprintf("Generate a product plan from an idea: a backlog of tasks grouped by area, user stories, and app routes/screens. This only produces the plan for review (it opens an editable canvas) — it does not create anything. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Write questions specific to this product (e.g. target users, must-have features for v1, integrations). Two questions are REQUIRED: (1) the tech stack/framework to build with (e.g. mobile → React Native/Expo, Flutter; web → Next.js; backend → Go, Node/Express) — this later drives which template the repo is created from; and (2) if it has a UI (web, mobile, desktop, fullstack) the desired design style, or if it's a backend (api) the infrastructure structure. Pass every question and the user's answer back in `clarifications` so the plan reflects them.", minClarifications),
+		Description: fmt.Sprintf("Generate a product plan from an idea: a backlog of tasks grouped by area, user stories, and app routes/screens. This only produces the plan for review (it opens an editable canvas) -- it does not create anything. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Do not use a fixed questionnaire. Prefer exactly %d high-signal questions unless the user asks for deeper planning or the idea is materially ambiguous. Keep questions user-friendly: ask where people will use the product, who uses it, workflow, look and feel, integrations, or launch needs before technical implementation. Capture usage surface/device because it drives product_type and the starter template, but use non-technical labels such as browser, phone, desktop, other systems/API, or not sure. Never ask the user to choose a framework, stack, or template. Then ask only the few answers that materially change architecture, business logic, UX/design, data, integrations, testing, or release scope. For UI products include one UX/design decision unless already clear; for API/backend products include one architecture/infrastructure decision. Pass every question and the user's answer back in `clarifications` so the plan and generated skills reflect them.", minClarifications, minClarifications),
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -34,7 +34,7 @@ func (t *planBacklogTool) Schema() output.ToolSchema {
 				},
 				"clarifications": {
 					Type:        definition.SchemaArray,
-					Description: fmt.Sprintf("The at least %d clarifying questions you asked via naoki_ask_user and the user's answers. Required — do not invent answers; gather them from the user first.", minClarifications),
+					Description: fmt.Sprintf("The at least %d adaptive, user-friendly clarifying questions you asked via naoki_ask_user and the user's answers. Required -- do not invent answers; gather them from the user first.", minClarifications),
 					MinItems:    definition.Ptr(minClarifications),
 					Items: &definition.ToolSchema{
 						Type: definition.SchemaObject,

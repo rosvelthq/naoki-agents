@@ -22,6 +22,7 @@ func templates() []Template {
 	return []Template{
 		laravelStarter(),
 		nextjsStarter(),
+		viteReactStarter(),
 		expressAPI(),
 		springBootStarter(),
 		expoReactNative(),
@@ -151,6 +152,56 @@ WORKFLOWS:
     BUILD:
       - RUN: npm run build`,
 		Installation: `[{"run": "npx --yes create-next-app@latest /tmp/nextjs-scaffold --typescript --eslint --tailwind --src-dir --app --no-import-alias --no-turbopack && cp -a /tmp/nextjs-scaffold/. . && rm -rf /tmp/nextjs-scaffold", "timeout_seconds": 300}]`,
+	}
+}
+
+func viteReactStarter() Template {
+	return Template{
+		PackageID:   "vite-react-starter",
+		Version:     1,
+		Name:        "Vite React Starter",
+		Description: "Single-page React application scaffolded with Vite 6, React 19, and TypeScript. Fast HMR dev server, no SSR.",
+		Stacks:      `{"language": {"typescript": "5"}, "framework": {"vite": "6", "react": "19"}, "runtime": {"nodejs": "22"}}`,
+		Naokifile: `COMPILER: "1.0"
+TAG: vite-react-starter-v1
+IMAGE:
+  NAME: naoki/vite
+  BASE: alpine:3.20
+  WORKDIR: /workspace/repo
+  PORTS:
+    - "10003:5173"
+  CMD: ["sh"]
+  ENVIRONMENT:
+    ARGUMENTS:
+      NODE_VERSION: "22"
+    VARIABLES:
+      NODE_ENV: development
+      PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  BUILD:
+    - RUN: apk add --no-cache bash git nodejs npm
+  VERIFY:
+    - RUN: node --version
+    - RUN: npm --version
+    - RUN: git --version
+WORKFLOWS:
+  ENVIRONMENT:
+    CPU: "1"
+    MEMORY: "1024Mi"
+    TIMEOUT: "30m"
+    VARIABLES:
+      NODE_ENV: "${NODE_ENV:-development}"
+      VITE_API_URL: "${VITE_API_URL:-http://localhost:5173/api}"
+      VITE_APP_ENV: "${VITE_APP_ENV:-development}"
+  SCRIPTS:
+    SETUP:
+      - RUN: npm install
+    RUN:
+      - RUN: npm run dev -- --host 0.0.0.0 --port 5173
+    CHECK:
+      - RUN: npm run lint
+    BUILD:
+      - RUN: npm run build`,
+		Installation: `[{"run": "npx --yes create-vite@latest /tmp/vite-scaffold --template react-ts && cp -a /tmp/vite-scaffold/. . && rm -rf /tmp/vite-scaffold", "timeout_seconds": 300}, {"run": "cat > vite.config.ts << 'NAOKI_EOF'\nimport { defineConfig } from \"vite\";\nimport react from \"@vitejs/plugin-react\";\n\nexport default defineConfig({\n  plugins: [react()],\n  server: { host: true, port: 5173, allowedHosts: true },\n});\nNAOKI_EOF", "timeout_seconds": 60}]`,
 	}
 }
 

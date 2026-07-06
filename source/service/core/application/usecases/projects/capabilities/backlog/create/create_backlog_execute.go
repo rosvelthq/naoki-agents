@@ -84,6 +84,11 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("link build-playbook skill to agent: %w", err)
 	}
 
+	specializedSkills, err := uc.createSpecializedSkills(ctx, expertAgentID, cmd)
+	if err != nil {
+		return Response{}, err
+	}
+
 	var techSkillID, techSkillName string
 	if techContent := buildTechSkillContent(cmd); techContent != "" {
 		techSkillResp, err := uc.createSkill.Execute(ctx, createskill.Command{
@@ -120,17 +125,18 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{
-		ProjectID:      projectResp.ID,
-		ProjectName:    projectResp.Name,
-		TrackerID:      tracker.ID,
-		TicketID:       ticketResp.ID,
-		TicketsCreated: 1,
-		AgentID:        agentResp.Agent.ID,
-		AgentName:      agentResp.Agent.Name,
-		SkillID:        skillResp.Skill.ID,
-		SkillName:      skillResp.Skill.Name,
-		TechSkillID:    techSkillID,
-		TechSkillName:  techSkillName,
+		ProjectID:         projectResp.ID,
+		ProjectName:       projectResp.Name,
+		TrackerID:         tracker.ID,
+		TicketID:          ticketResp.ID,
+		TicketsCreated:    1,
+		AgentID:           agentResp.Agent.ID,
+		AgentName:         agentResp.Agent.Name,
+		SkillID:           skillResp.Skill.ID,
+		SkillName:         skillResp.Skill.Name,
+		TechSkillID:       techSkillID,
+		TechSkillName:     techSkillName,
+		SpecializedSkills: specializedSkills,
 	}, nil
 }
 
@@ -230,8 +236,10 @@ func buildFatTicketDescription(appName, appDescription string, b backlog.Backlog
 		sb.WriteString(".\n\n")
 	}
 
-	sb.WriteString("Build the complete product described below. This is the single ticket for the whole plan — ")
-	sb.WriteString("implement every module, satisfy every user story, and ship every screen/route until the product is fully working.\n")
+	sb.WriteString("Build the complete product described below. This is one cohesive no complex build ticket for the whole plan, in a single repository — ")
+	sb.WriteString("implement every section, satisfy every user story, and ship every screen/route until the product is fully working.\n")
+	sb.WriteString("The sections below are an ordered build checklist for one execution, not independently shippable workstreams. ")
+	sb.WriteString("Execute them end to end as a single job — do not split this into separate tickets.\n")
 
 	if decisions := renderClarifications(clarifications); decisions != "" {
 		sb.WriteString("\n### Decisions confirmed with the user\n")
@@ -264,7 +272,7 @@ func renderFullPlan(b backlog.Backlog) string {
 	var sb strings.Builder
 
 	if len(b.Sections) > 0 {
-		sb.WriteString("### Modules & tasks\n")
+		sb.WriteString("### Build checklist (in build order)\n")
 		for _, sec := range b.Sections {
 			if len(sec.Children) == 0 {
 				continue

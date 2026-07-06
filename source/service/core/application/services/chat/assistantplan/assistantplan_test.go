@@ -82,11 +82,29 @@ func find(t *testing.T, tools []agentloopsvc.Tool, name string) agentloopsvc.Too
 func TestTools_PlanSet(t *testing.T) {
 	svc, _, _ := newSvc()
 	tools := svc.Tools("acc-1")
-	if len(tools) != 2 {
-		t.Fatalf("tools = %d, want 2", len(tools))
+	if len(tools) != 3 {
+		t.Fatalf("tools = %d, want 3", len(tools))
 	}
+	find(t, tools, "naoki_choose_design_style")
 	find(t, tools, "naoki_plan_backlog")
 	find(t, tools, "naoki_create_project_from_plan")
+}
+
+func TestChooseDesignStyle_ReturnsPickerCanvasCard(t *testing.T) {
+	svc, _, _ := newSvc()
+	tool := find(t, svc.Tools("acc-1"), "naoki_choose_design_style")
+	out, err := tool.Execute(context.Background(), call(map[string]any{}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !out.Abort || out.StopReason != agentloopsvc.StopDone {
+		t.Errorf("choose_design_style must end the turn for the canvas: abort=%v reason=%q", out.Abort, out.StopReason)
+	}
+	for _, want := range []string{`"card":"design_style"`, `"key":"minimal"`, `"key":"neobrutalism"`, `"default":true`} {
+		if !strings.Contains(out.Content, want) {
+			t.Errorf("style card missing %q\n--- got ---\n%s", want, out.Content)
+		}
+	}
 }
 
 func TestPlanBacklog_ReturnsEditableCanvasCard(t *testing.T) {

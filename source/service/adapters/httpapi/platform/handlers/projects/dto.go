@@ -78,18 +78,25 @@ type CreateProjectFromBacklogRequest struct {
 	ProductType    string              `json:"product_type"`
 	Backlog        BacklogJSON         `json:"backlog"`
 	Clarifications []ClarificationJSON `json:"clarifications"`
+	DesignStyle string `json:"design_style"`
 }
 
 type CreateProjectFromBacklogResponse struct {
-	ProjectID      string `json:"project_id"`
-	ProjectName    string `json:"project_name"`
-	TrackerID      string `json:"tracker_id"`
-	TicketID       string `json:"ticket_id"`
-	TicketsCreated int    `json:"tickets_created"`
-	AgentID        string `json:"agent_id"`
-	AgentName      string `json:"agent_name"`
-	SkillID        string `json:"skill_id"`
-	SkillName      string `json:"skill_name"`
+	ProjectID         string     `json:"project_id"`
+	ProjectName       string     `json:"project_name"`
+	TrackerID         string     `json:"tracker_id"`
+	TicketID          string     `json:"ticket_id"`
+	TicketsCreated    int        `json:"tickets_created"`
+	AgentID           string     `json:"agent_id"`
+	AgentName         string     `json:"agent_name"`
+	SkillID           string     `json:"skill_id"`
+	SkillName         string     `json:"skill_name"`
+	SpecializedSkills []SkillRef `json:"specialized_skills,omitempty"`
+}
+
+type SkillRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type DirectiveRefDTO struct {

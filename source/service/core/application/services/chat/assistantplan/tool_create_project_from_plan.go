@@ -24,7 +24,7 @@ type createProjectFromPlanTool struct {
 func (t *createProjectFromPlanTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        createProjectFromPlanName,
-		Description: fmt.Sprintf("Generate a product plan (backlog, user stories, routes) and create a real project from it. In order, this: finds the best-fitting template for the chosen stack and creates the repository from it first, creates a project-specific expert agent, mints a build-playbook skill from the plan and answers and links it to that agent, then opens a single TO_DO ticket carrying the whole plan, assigned to the agent. This persists data. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Write questions specific to this product (e.g. target users, must-have features for v1, integrations). Two questions are REQUIRED: (1) the tech stack/framework to build with (e.g. mobile → React Native/Expo, Flutter; web → Next.js; backend → Go, Node/Express) — this drives which template the repo is created from; and (2) if it has a UI (web, mobile, desktop, fullstack) the desired design style, or if it's a backend (api) the infrastructure structure. Pass every question and the user's answer back in `clarifications`.", minClarifications),
+		Description: fmt.Sprintf("Generate a product plan (backlog, user stories, routes) and create a real project from it. In order, this: finds the best-fitting template for the chosen usage surface and creates the repository from it first, creates a project-specific expert agent, mints a build playbook plus specialized requirements/product/design/data/testing skills from the plan and answers and links them to that agent, then opens a single TO_DO ticket carrying the whole plan, assigned to the agent. This persists data. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Do not use a fixed questionnaire. Prefer exactly %d high-signal questions unless the user asks for deeper planning or the idea is materially ambiguous. Keep questions user-friendly: ask where people will use the product, who uses it, workflow, look and feel, integrations, or launch needs before technical implementation. Capture usage surface/device because it drives product_type and the starter template, but use non-technical labels such as browser, phone, desktop, other systems/API, or not sure. Never ask the user to choose a framework, stack, or template. Then ask only the few answers that materially change architecture, business logic, UX/design, data, integrations, testing, or release scope. For UI products include one UX/design decision unless already clear; for API/backend products include one architecture/infrastructure decision. Pass every question and the user's answer back in `clarifications`.", minClarifications, minClarifications),
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -37,7 +37,7 @@ func (t *createProjectFromPlanTool) Schema() output.ToolSchema {
 				},
 				"clarifications": {
 					Type:        definition.SchemaArray,
-					Description: fmt.Sprintf("The at least %d clarifying questions you asked via naoki_ask_user and the user's answers. Required — do not invent answers; gather them from the user first.", minClarifications),
+					Description: fmt.Sprintf("The at least %d adaptive, user-friendly clarifying questions you asked via naoki_ask_user and the user's answers. Required -- do not invent answers; gather them from the user first.", minClarifications),
 					MinItems:    definition.Ptr(minClarifications),
 					Items: &definition.ToolSchema{
 						Type: definition.SchemaObject,
@@ -48,6 +48,10 @@ func (t *createProjectFromPlanTool) Schema() output.ToolSchema {
 						Required:             []string{"question", "answer"},
 						AdditionalProperties: definition.Ptr(false),
 					},
+				},
+				"design_style": {
+					Type:        definition.SchemaString,
+					Description: "Optional visual style key for UI products (e.g. \"minimal\", \"neobrutalism\"). Only set this if the user already told you the style in chat; otherwise leave it empty and let the design-style picker canvas capture it. Empty or unknown falls back to the default style.",
 				},
 			},
 			Required:             []string{"name", "description", "clarifications"},
@@ -62,6 +66,7 @@ func (t *createProjectFromPlanTool) Execute(ctx context.Context, call output.LLM
 			Name           string `json:"name"`
 			Description    string `json:"description"`
 			ProductType    string `json:"product_type"`
+			DesignStyle    string `json:"design_style"`
 			Clarifications []struct {
 				Question string `json:"question"`
 				Answer   string `json:"answer"`
@@ -100,13 +105,14 @@ func (t *createProjectFromPlanTool) Execute(ctx context.Context, call output.LLM
 			Description:    a.Description,
 			Backlog:        gen.Backlog,
 			Clarifications: clarifications,
+			DesignStyle:    a.DesignStyle,
 		})
 		if err != nil {
 			return "", err
 		}
 		return fmt.Sprintf(
-			"Created project %s (%q) with tracker %s from the plan. Spun up expert agent %s (%q), minted skill %s (%q) and linked it to the agent, and opened a single TO_DO ticket carrying the whole plan, assigned to that agent.",
-			created.ProjectID, created.ProjectName, created.TrackerID, created.AgentID, created.AgentName, created.SkillID, created.SkillName,
+			"Created project %s (%q) with tracker %s from the plan. Spun up expert agent %s (%q), minted skill %s (%q), linked specialized skills %s to the agent, and opened a single TO_DO ticket carrying the whole plan, assigned to that agent.",
+			created.ProjectID, created.ProjectName, created.TrackerID, created.AgentID, created.AgentName, created.SkillID, created.SkillName, formatSkillNames(created.SpecializedSkills),
 		), nil
 	})
 }

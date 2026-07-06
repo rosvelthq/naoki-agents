@@ -122,10 +122,19 @@ func skipRepoBlob() bool {
 }
 
 func skipRepoBlobFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("NAOKI_SKIP_REPO_BLOB"))) {
+	switch strings.ToLower(strings.TrimSpace(firstEnv("INTERNAL__DEV__SKIP_REPO_BLOB"))) {
 	case "1", "true", "yes", "on":
 		return true
 	default:
 		return false
 	}
+}
+
+func firstEnv(keys ...string) string {
+	for _, key := range keys {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
 }

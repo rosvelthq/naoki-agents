@@ -12,7 +12,7 @@ import (
 )
 
 // Run is for TestMain: os.Exit(integration.Run(m)).
-// Waits until Auth responds at SUPABASE_URL (or default local) unless WAIT_SUPABASE_AUTH=1.
+// Waits until Auth responds at EXTERNALS__SUPABASE__URL (or default local) unless WAIT_SUPABASE_AUTH=1.
 func Run(m *testing.M) int {
 	loadPresentationEnvForTests()
 	if os.Getenv("WAIT_SUPABASE_AUTH") != "1" {
@@ -22,7 +22,7 @@ func Run(m *testing.M) int {
 }
 
 func waitForSupabaseAuthReady() {
-	base := strings.TrimRight(os.Getenv("SUPABASE_URL"), "/")
+	base := strings.TrimRight(os.Getenv("EXTERNALS__SUPABASE__URL"), "/")
 	if base == "" {
 		base = "http://127.0.0.1:54321"
 	}

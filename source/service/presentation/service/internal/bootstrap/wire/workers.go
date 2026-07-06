@@ -53,7 +53,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		d.Infra.LLMRegistry = llmReg
 	}
 
-	backlogProvider := env.GetString("NAOKI_LLM_PROVIDER").Default("deepseek")
+	backlogProvider := env.GetString("INTERNAL:LLM:PROVIDER").Default("deepseek")
 	d.UseCases.GenerateBacklog = generatebacklog.NewUseCase(llmReg.Client(backlogProvider))
 	// Expose the global backlog generator to the scoped graph so the chat
 	// planning tools (assistantplan) can resolve it per request.
@@ -62,8 +62,8 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	})
 
 	var imageSmoker output.ImageSmoker
-	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil && !env.GetBool("NAOKI_SMOKE_DISABLED").Default(false) {
-		netMode := output.NetworkMode(strings.ToLower(strings.TrimSpace(env.GetString("NAOKI_SMOKE_NETWORK_MODE").Default(""))))
+	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil && !env.GetBool("INTERNAL:SMOKE:DISABLED").Default(false) {
+		netMode := output.NetworkMode(strings.ToLower(strings.TrimSpace(env.GetString("INTERNAL:SMOKE:NETWORK_MODE").Default(""))))
 		if netMode == "" {
 			netMode = output.NetworkBridge
 		}
@@ -71,13 +71,13 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		if cfg.Secrets.ProjectKey == "" {
 			fmt.Fprintln(os.Stderr,
 				"WARNING: smoke orchestrator wired without a project secret vault "+
-					"(NAOKI_PROJECT_SECRETS_KEY unset) — jobs that need vault secrets "+
+					"(INTERNAL__SECRETS__PROJECT__KEY unset) — jobs that need vault secrets "+
 					"will be recorded as awaiting_configuration and skipped; "+
 					"declarations without secrets smoke normally.")
 		}
 		if cfg.Environments.ProviderMode == "docker" && cfg.Environments.OCI.Registry == "" && !usingLocalRegistry(cfg.Environments.OCI.ImageBuildImpl) {
 			fmt.Fprintln(os.Stderr,
-				"WARNING: docker smoke is wired but NAOKI_OCI_REGISTRY is unset — builds still use "+
+				"WARNING: docker smoke is wired but INTERNAL__OCI__REGISTRY is unset — builds still use "+
 					"the ECS stub (digest without registry); image pulls will fail until "+
 					"a real publisher backs ImageRef.")
 		}

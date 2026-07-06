@@ -21,16 +21,16 @@ type OCIConfig struct {
 
 func loadEnvironments() EnvironmentsConfig {
 	return EnvironmentsConfig{
-		ProviderMode: strings.TrimSpace(strings.ToLower(env.GetString("NAOKI_ENVIRONMENTS_PROVIDER").Default(""))),
+		ProviderMode: strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:ENVIRONMENT:PROVIDER").Default(""))),
 		OCI:          loadOCI(),
 	}
 }
 
 func loadOCI() OCIConfig {
 	return OCIConfig{
-		Registry:           strings.TrimSpace(env.GetString("NAOKI_OCI_REGISTRY").Default("")),
-		AdvertisedRegistry: strings.TrimSpace(env.GetString("NAOKI_OCI_ADVERTISED_HOST").Default("")),
-		RepositoryPrefix:   strings.TrimSpace(env.GetString("NAOKI_OCI_REPOSITORY_PREFIX").Default("")),
-		ImageBuildImpl:     strings.TrimSpace(strings.ToLower(env.GetString("NAOKI_IMAGE_BUILD_IMPL").Default(""))),
+		Registry:           strings.TrimSpace(env.GetString("INTERNAL:OCI:REGISTRY").Default("")),
+		AdvertisedRegistry: strings.TrimSpace(env.GetString("INTERNAL:OCI:ADVERTISED_HOST").Default("")),
+		RepositoryPrefix:   strings.TrimSpace(env.GetString("INTERNAL:OCI:REPOSITORY_PREFIX").Default("")),
+		ImageBuildImpl:     strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:OCI:IMAGE_BUILD_IMPL").Default(""))),
 	}
 }

@@ -90,7 +90,7 @@ func (r *stubRegistry) ForInstallation(context.Context, string) (output.VCSProvi
 }
 
 func TestReader_Get_dotNaokiPath(t *testing.T) {
-	t.Setenv("NAOKI_SKIP_REPO_BLOB", "")
+	t.Setenv("INTERNAL__DEV__SKIP_REPO_BLOB", "")
 	prov := &stubProvider{files: map[string][]byte{
 		".naoki/NAOKIFILE": []byte("from-dot-naoki"),
 	}}
@@ -108,8 +108,8 @@ func TestReader_Get_dotNaokiPath(t *testing.T) {
 	}
 }
 
-func TestReader_Get_NAOKI_SKIP_REPO_BLOB(t *testing.T) {
-	t.Setenv("NAOKI_SKIP_REPO_BLOB", "1")
+func TestReader_Get_INTERNAL_DEV_SKIP_REPO_BLOB(t *testing.T) {
+	t.Setenv("INTERNAL__DEV__SKIP_REPO_BLOB", "1")
 	r := NewReader(nil)
 	_, err := r.Get(context.Background(), vcs.Repository{InstallationRID: "1", FullName: "o/r"})
 	if !errors.Is(err, output.ErrNaokifileBlobNotFound) {

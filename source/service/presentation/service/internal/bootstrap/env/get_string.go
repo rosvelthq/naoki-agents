@@ -1,12 +1,11 @@
 package env
 
 import (
-	"os"
 	"strings"
 )
 
 func GetString(name string) Variable[string] {
-	value, exists := os.LookupEnv(name)
+	value, exists := lookupEnv(name)
 	if !exists || strings.TrimSpace(value) == "" {
 		return Variable[string]{value: nil}
 	}

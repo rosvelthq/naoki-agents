@@ -26,33 +26,15 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigFromEnv reads NAOKI_DEEPSEEK_* with optional NAOKI_DEEPSEEK_AGENT_*
-// overrides for model (execution / agent loops often use a different default).
+// ConfigFromEnv reads EXTERNALS:DEEPSEEK:* (EXTERNALS__DEEPSEEK__*).
 func ConfigFromEnv() (Config, bool) {
 	c := DefaultConfig()
-	c.APIKey = firstNonEmpty(
-		os.Getenv("NAOKI_DEEPSEEK_AGENT_API_KEY"),
-		os.Getenv("NAOKI_DEEPSEEK_API_KEY"),
-	)
-	if v := firstNonEmpty(
-		os.Getenv("NAOKI_DEEPSEEK_AGENT_BASE_URL"),
-		os.Getenv("NAOKI_DEEPSEEK_BASE_URL"),
-	); v != "" {
+	c.APIKey = os.Getenv("EXTERNALS__DEEPSEEK__API_KEY")
+	if v := os.Getenv("EXTERNALS__DEEPSEEK__BASE_URL"); v != "" {
 		c.BaseURL = v
 	}
-	if v := os.Getenv("NAOKI_DEEPSEEK_AGENT_MODEL"); v != "" {
-		c.DefaultModel = v
-	} else if v := os.Getenv("NAOKI_DEEPSEEK_MODEL"); v != "" {
+	if v := os.Getenv("EXTERNALS__DEEPSEEK__MODEL"); v != "" {
 		c.DefaultModel = v
 	}
 	return c, c.APIKey != ""
-}
-
-func firstNonEmpty(vs ...string) string {
-	for _, v := range vs {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }

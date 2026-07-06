@@ -41,9 +41,9 @@ func (d *Deps) Close() error {
 // configs.
 func ConfigFromEnv(env map[string]string) Config {
 	return Config{
-		DatabaseURL:    env["DATABASE_URL"],
-		SupabaseURL:    env["SUPABASE_URL"],
-		PublishableKey: env["SUPABASE_PUBLISHABLE_KEY"],
+		DatabaseURL:    env["INTERNAL__DATABASE_URLS__PRIMARY"],
+		SupabaseURL:    env["EXTERNALS__SUPABASE__URL"],
+		PublishableKey: env["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"],
 	}
 }
 
@@ -51,10 +51,10 @@ func ConfigFromEnv(env map[string]string) Config {
 // Deps.Close when done.
 func Build(ctx context.Context, cfg Config) (*Deps, error) {
 	if cfg.DatabaseURL == "" {
-		return nil, errors.New("DATABASE_URL is required")
+		return nil, errors.New("INTERNAL__DATABASE_URLS__PRIMARY is required")
 	}
 	if cfg.SupabaseURL == "" || cfg.PublishableKey == "" {
-		return nil, errors.New("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required")
+		return nil, errors.New("EXTERNALS__SUPABASE__URL and EXTERNALS__SUPABASE__PUBLISHABLE_KEY are required")
 	}
 
 	db, err := sql.Open("pgx", cfg.DatabaseURL)

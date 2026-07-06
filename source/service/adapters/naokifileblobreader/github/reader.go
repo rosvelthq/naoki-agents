@@ -34,7 +34,7 @@ func NewReader(registry output.VCSProviderRegistry) *Reader {
 func (r *Reader) Get(ctx context.Context, repo vcs.Repository) ([]byte, error) {
 	// Local/dev: skip the GitHub content API and fall through to the
 	// virtual_naokifiles draft in resolve_for_repo (no App token needed).
-	switch strings.TrimSpace(strings.ToLower(os.Getenv("NAOKI_SKIP_REPO_BLOB"))) {
+	switch strings.TrimSpace(strings.ToLower(os.Getenv("INTERNAL__DEV__SKIP_REPO_BLOB"))) {
 	case "1", "true", "yes", "on":
 		return nil, output.ErrNaokifileBlobNotFound
 	}

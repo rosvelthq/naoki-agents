@@ -68,7 +68,7 @@ After successful publish: when auto-merge attempted and succeeded → `DONE`/`AU
 - `finalizecodereview.NewUseCase(tickets, ticketTracker, ticketMove)`
 - `pool.Register(WithTicketJobBroadcast(codereviewworker.New(proc, apply, publish, finalize, autoMerge).WithLogger(logger), broadcast), cfg.Jobs.CodeReview.Workers)`
 
-Auto-merge flag: `WORKERS__CODE_REVIEW__AUTO_MERGE` (default `false`; legacy `NAOKI_CODE_REVIEW_AUTO_MERGE` deprecated). See [continuous-delivery.md](../../domain/continuous-delivery.md).
+Auto-merge flag: `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE` (default `false`). See [continuous-delivery.md](../../domain/continuous-delivery.md).
 
 ## Multi-repo aggregate
 

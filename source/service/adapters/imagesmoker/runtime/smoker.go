@@ -145,7 +145,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	var logBuf logTail
 
 	// Diagnostic listing of the workdir as the container sees it — gated
-	// behind NAOKI_SMOKE_DIAG=1 because the bind-mount + tar-unpack path
+	// behind INTERNAL__SMOKE__DIAG=1 because the bind-mount + tar-unpack path
 	// is now stable and most callers don't need this byte tax on every
 	// smoke. Flip the env var to one of 1/true/yes/on to re-enable when
 	// debugging "why is /app empty inside the container" again.
@@ -457,11 +457,11 @@ func stripFirstComponent(p string) string {
 	return ""
 }
 
-// smokeDiagEnabled reports whether NAOKI_SMOKE_DIAG opts in to the
+// smokeDiagEnabled reports whether INTERNAL__SMOKE__DIAG opts in to the
 // per-smoke workdir listing. Accepts the usual truthy strings; anything
 // else (including empty) keeps the diag off.
 func smokeDiagEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("NAOKI_SMOKE_DIAG"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("INTERNAL__SMOKE__DIAG"))) {
 	case "1", "true", "yes", "on":
 		return true
 	}

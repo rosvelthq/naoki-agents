@@ -15,29 +15,29 @@ type ChatConfig struct {
 }
 
 func loadChat() (ChatConfig, error) {
-	maxHistoryTokens, err := env.GetInt("NAOKI__CHAT__MAX_HISTORY_TOKENS").PositiveDefault(64_000)
+	maxHistoryTokens, err := env.GetInt("INTERNAL:CHAT:MAX_HISTORY_TOKENS").PositiveDefault(64_000)
 	if err != nil {
 		return ChatConfig{}, err
 	}
-	maxHistoryMessages, err := env.GetInt("NAOKI__CHAT__MAX_HISTORY_MESSAGES").PositiveDefault(200)
+	maxHistoryMessages, err := env.GetInt("INTERNAL:CHAT:MAX_HISTORY_MESSAGES").PositiveDefault(200)
 	if err != nil {
 		return ChatConfig{}, err
 	}
-	maxMinutesLease, err := env.GetInt("NAOKI__CHAT__MAX_MINUTES_LEASE").PositiveDefault(10)
+	maxMinutesLease, err := env.GetInt("INTERNAL:CHAT:MAX_MINUTES_LEASE").PositiveDefault(10)
 	if err != nil {
 		return ChatConfig{}, err
 	}
-	maxIter, err := env.GetInt("NAOKI__CHAT__MAX_ITERATIONS").PositiveDefault(200)
+	maxIter, err := env.GetInt("INTERNAL:CHAT:MAX_ITERATIONS").PositiveDefault(200)
 	if err != nil {
 		return ChatConfig{}, err
 	}
-	maxMinutesTimeout, err := env.GetInt("NAOKI__CHAT__MAX_MINUTES_TIMEOUT").PositiveDefault(10)
+	maxMinutesTimeout, err := env.GetInt("INTERNAL:CHAT:MAX_MINUTES_TIMEOUT").PositiveDefault(10)
 	if err != nil {
 		return ChatConfig{}, err
 	}
 	return ChatConfig{
-		Enabled:            env.GetBool("NAOKI__CHAT__ENABLED").Default(false),
-		DefaultModel:       env.GetString("NAOKI__CHAT__DEFAULT_MODEL").Default(""),
+		Enabled:            env.GetBool("INTERNAL:CHAT:ENABLED").Default(false),
+		DefaultModel:       env.GetString("INTERNAL:CHAT:DEFAULT_MODEL").Default(""),
 		MaxHistoryTokens:   maxHistoryTokens,
 		MaxHistoryMessages: maxHistoryMessages,
 		MaxMinutesLease:    maxMinutesLease,

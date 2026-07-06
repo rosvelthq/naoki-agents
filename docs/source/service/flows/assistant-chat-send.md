@@ -10,7 +10,7 @@ User submits a message in an existing assistant chat conversation.
 
 `middleware.Recovery()` -> `authMw` -> `orgMw` -> `requirePerm("chat", "use")` -> `ChatHandler.SendMessage`.
 
-Chat routes are registered only when `NAOKI__CHAT__ENABLED=true`. When disabled, `/v1/chat/...` returns 404 because the routes are absent.
+Chat routes are registered only when `INTERNAL__CHAT__ENABLED=true`. When disabled, `/v1/chat/...` returns 404 because the routes are absent.
 
 ## Request
 
@@ -18,7 +18,7 @@ Chat routes are registered only when `NAOKI__CHAT__ENABLED=true`. When disabled,
 |------|--------|
 | Headers | `Authorization`, `X-Organization-Id`, `Accept: text/event-stream` |
 | Path | `id` conversation id |
-| Body JSON | `{ "content": "<text>", "model": "openai/gpt-4o" }`; `model` optional when `NAOKI__CHAT__DEFAULT_MODEL` is set |
+| Body JSON | `{ "content": "<text>", "model": "openai/gpt-4o" }`; `model` optional when `INTERNAL__CHAT__DEFAULT_MODEL` is set |
 
 The client uses `fetch` and reads `response.body`; native `EventSource` is not used because it cannot send a POST body.
 

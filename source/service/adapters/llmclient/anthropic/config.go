@@ -30,33 +30,14 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigFromEnv reads NAOKI_ANTHROPIC_* with optional NAOKI_ANTHROPIC_AGENT_*
-// overrides for agent loops.
 func ConfigFromEnv() (Config, bool) {
 	c := DefaultConfig()
-	c.APIKey = firstNonEmpty(
-		os.Getenv("NAOKI_ANTHROPIC_AGENT_API_KEY"),
-		os.Getenv("NAOKI_ANTHROPIC_API_KEY"),
-	)
-	if v := firstNonEmpty(
-		os.Getenv("NAOKI_ANTHROPIC_AGENT_BASE_URL"),
-		os.Getenv("NAOKI_ANTHROPIC_BASE_URL"),
-	); v != "" {
+	c.APIKey = os.Getenv("EXTERNALS__ANTHROPIC__API_KEY")
+	if v := os.Getenv("EXTERNALS__ANTHROPIC__BASE_URL"); v != "" {
 		c.BaseURL = v
 	}
-	if v := os.Getenv("NAOKI_ANTHROPIC_AGENT_MODEL"); v != "" {
-		c.DefaultModel = v
-	} else if v := os.Getenv("NAOKI_ANTHROPIC_MODEL"); v != "" {
+	if v := os.Getenv("EXTERNALS__ANTHROPIC__MODEL"); v != "" {
 		c.DefaultModel = v
 	}
 	return c, c.APIKey != ""
-}
-
-func firstNonEmpty(vs ...string) string {
-	for _, v := range vs {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }

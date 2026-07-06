@@ -1,12 +1,11 @@
 package env
 
 import (
-	"os"
 	"strings"
 )
 
 func GetBool(name string) Variable[bool] {
-	value, exists := os.LookupEnv(name)
+	value, exists := lookupEnv(name)
 	if !exists {
 		return Variable[bool]{value: nil}
 	}

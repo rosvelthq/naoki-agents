@@ -38,8 +38,8 @@ go run -C scripts/service/seed . workbench
 go run -C scripts/service/seed . blocker-lab
 ```
 
-The seeder reads `DATABASE_URL`, `SUPABASE_URL`, and
-`SUPABASE_PUBLISHABLE_KEY` from the shell environment.
+The seeder reads `INTERNAL__DATABASE_URLS__PRIMARY`, `EXTERNALS__SUPABASE__URL`, and
+`EXTERNALS__SUPABASE__PUBLISHABLE_KEY` from the shell environment (via `.env` / `service-dotenv`).
 
 ### After a reset: enqueue NAOKIFILE evaluation for every linked repo
 
@@ -68,11 +68,11 @@ El plan `.cursor/plans/` pide un **registry OCI local** y push real: con el stub
 no hay pull posible. Pon en tu `.env` (tras `docker compose up -d compose-registry` en
 la raíz del repo):
 
-- `NAOKI_OCI_REGISTRY=127.0.0.1:5051` — destino donde **Docker del host** hace `push`
+- `INTERNAL__OCI__REGISTRY=127.0.0.1:5051` — destino donde **Docker del host** hace `push`
   (el `docker-compose.yml` en la raíz mapea **5051→5000**; en macOS el **5000** suele estar
   ocupado por AirPlay).
-- `NAOKI_IMAGE_BUILD_IMPL=localregistry`
-- `NAOKI_OCI_REPOSITORY_PREFIX=naoki/dev` (opcional)
+- `INTERNAL__OCI__IMAGE_BUILD_IMPL=localregistry`
+- `INTERNAL__OCI__REPOSITORY_PREFIX=naoki/dev` (opcional)
 
 Local runtime: Docker. Configura Docker Desktop con **insecure-registries**
 para `127.0.0.1:5051` (Settings → Docker Engine) — sin eso `docker pull`
@@ -83,7 +83,7 @@ Mantén `docker` en el `PATH`; el adapter usa `docker build`, `docker push` y la
 API HTTP del registry para obtener el digest del manifiesto (`ImageRef`).
 
 Si **5051** también está ocupado: `REGISTRY_HOST_PORT=<puerto> docker compose up -d compose-registry`
-en la raíz del repo y usa ese mismo puerto en `NAOKI_OCI_REGISTRY`.
+en la raíz del repo y usa ese mismo puerto en `INTERNAL__OCI__REGISTRY`.
 
 ## Result data
 

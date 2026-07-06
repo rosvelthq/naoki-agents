@@ -1,4 +1,5 @@
-// Command service-dotenv reads the presentation service .env and prints it for the shell or as JSON.
+// Command service-dotenv reads the presentation service config file (.env or YAML)
+// and prints flat env vars for the shell or as JSON.
 package main
 
 import (
@@ -14,13 +15,15 @@ import (
 )
 
 func main() {
-	jsonMode, flagArgs := peelJSON(os.Args[1:])
+	jsonMode, yamlMode, flagArgs := peelOutput(os.Args[1:])
 	fs := flag.NewFlagSet("service-dotenv", flag.ExitOnError)
 	dotenvFile := fs.String("file", "", "path to .env (default: presentation service .env under git top-level)")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: service-dotenv [-file path] [json]")
+		fmt.Fprintln(os.Stderr, "usage: service-dotenv [-file path] [json|yaml]")
 		fmt.Fprintln(os.Stderr, "  default: print export KEY=value lines (dotenv contents only; eval in your shell)")
+		fmt.Fprintln(os.Stderr, "  Supported file formats (first line): # FORMAT: DOTENV|SHEXPORT|YAML")
 		fmt.Fprintln(os.Stderr, "  json:    print JSON object of those keys only")
+		fmt.Fprintln(os.Stderr, "  yaml:    print nested YAML (PRESENTATION / INTERNAL / EXTERNALS)")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(flagArgs); err != nil {
@@ -45,7 +48,7 @@ func main() {
 		path = filepath.Join(root, path)
 	}
 
-	m, err := parseDotenvFile(path)
+	m, err := parseConfigFile(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
 		os.Exit(1)
@@ -60,6 +63,15 @@ func main() {
 		}
 		return
 	}
+	if yamlMode {
+		body, err := flatEnvToYAML(m)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Print(body)
+		return
+	}
 
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -71,14 +83,29 @@ func main() {
 	}
 }
 
+func peelOutput(args []string) (jsonMode, yamlMode bool, rest []string) {
+	if len(args) > 0 {
+		switch args[0] {
+		case "json":
+			return true, false, args[1:]
+		case "yaml":
+			return false, true, args[1:]
+		}
+	}
+	if len(args) > 0 {
+		switch args[len(args)-1] {
+		case "json":
+			return true, false, args[:len(args)-1]
+		case "yaml":
+			return false, true, args[:len(args)-1]
+		}
+	}
+	return false, false, args
+}
+
 func peelJSON(args []string) (jsonMode bool, rest []string) {
-	if len(args) > 0 && args[0] == "json" {
-		return true, args[1:]
-	}
-	if len(args) > 0 && args[len(args)-1] == "json" {
-		return true, args[:len(args)-1]
-	}
-	return false, args
+	jsonMode, _, rest = peelOutput(args)
+	return jsonMode, rest
 }
 
 func gitTopLevel() (string, error) {
@@ -93,16 +120,9 @@ func presentationDotenvPath(repoRoot string) string {
 	return filepath.Join(repoRoot, "source", "service", "presentation", "service", ".env")
 }
 
-// parseDotenvFile returns KEY=VALUE pairs from a dotenv file. A missing file yields an empty map.
+// parseDotenvFile is deprecated; use parseConfigFile. Kept for tests calling DOTENV bodies directly.
 func parseDotenvFile(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]string{}, nil
-		}
-		return nil, err
-	}
-	return parseEnvLines(string(data)), nil
+	return parseConfigFile(path)
 }
 
 func parseEnvLines(raw string) map[string]string {
@@ -122,7 +142,7 @@ func parseEnvLines(raw string) map[string]string {
 		if k == "" {
 			continue
 		}
-		m[k] = parseValue(vpart)
+		m[normalizeEnvKey(k)] = parseValue(vpart)
 	}
 	return m
 }

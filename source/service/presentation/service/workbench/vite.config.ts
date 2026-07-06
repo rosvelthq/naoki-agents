@@ -14,28 +14,38 @@ function resolveEnvPath(envDir: string, p: string): string {
   return path.resolve(envDir, t);
 }
 
+function firstEnv(fileEnv: Record<string, string>, keys: string[]): string {
+  for (const key of keys) {
+    const v = process.env[key]?.trim() || fileEnv[key]?.trim();
+    if (v) {
+      return v;
+    }
+  }
+  return "";
+}
+
 export default defineConfig(({ mode }) => {
-  /** Same folder as presentation service `.env` (DATABASE_URL for local Supabase DB). */
+  /** Presentation service `.env` (any FORMAT; INTERNAL__DATABASE_URLS__PRIMARY for local Supabase DB). */
   const envDir = path.resolve(__dirname, "..");
   const env = loadEnv(mode, envDir, "");
   let proxyTarget =
-    env.VITE_PROXY_TARGET?.trim() ||
-    env.PRESENTATION_BASE_URL?.trim() ||
+    firstEnv(env, ["VITE_PROXY_TARGET", "PRESENTATION__WORKBENCH__VITE__PROXY_TARGET", "PRESENTATION__API__BASE_URL"]) ||
     "http://127.0.0.1:8080";
-  const baseURL = env.PRESENTATION_BASE_URL?.trim();
+  const baseURL = firstEnv(env, ["PRESENTATION__API__BASE_URL"]);
   if (baseURL?.startsWith("https://") && proxyTarget.startsWith("http://")) {
     proxyTarget = baseURL;
   }
-  const workbenchPgUrl =
-    env.WORKBENCH_DATABASE_URL?.trim() ||
-    env.DATABASE_URL?.trim() ||
-    "";
+  const workbenchPgUrl = firstEnv(env, [
+    "PRESENTATION__WORKBENCH__DATABASE_URL",
+    "INTERNAL__DATABASE_URLS__PRIMARY",
+  ]);
 
-  const tlsCert = resolveEnvPath(envDir, env.PRESENTATION_TLS_CERT?.trim() || "");
-  const tlsKey = resolveEnvPath(envDir, env.PRESENTATION_TLS_KEY?.trim() || "");
+  const tlsCert = resolveEnvPath(envDir, firstEnv(env, ["PRESENTATION__API__TLS__CERT"]));
+  const tlsKey = resolveEnvPath(envDir, firstEnv(env, ["PRESENTATION__API__TLS__KEY"]));
   const devHttps =
+    process.env.VITE_DEV_HTTPS === "true" ||
     env.VITE_DEV_HTTPS === "true" ||
-    (env.VITE_DEV_HTTPS !== "false" && proxyTarget.startsWith("https://"));
+    ((process.env.VITE_DEV_HTTPS ?? env.VITE_DEV_HTTPS) !== "false" && proxyTarget.startsWith("https://"));
   const https =
     devHttps && tlsCert && tlsKey
       ? {

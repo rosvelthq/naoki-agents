@@ -32,11 +32,11 @@ func buildEnvironmentLabImage(ctx context.Context, fingerprint, dockerfile strin
 		return "", err
 	}
 
-	registry := strings.TrimSpace(os.Getenv("NAOKI_OCI_REGISTRY"))
+	registry := strings.TrimSpace(os.Getenv("INTERNAL__OCI__REGISTRY"))
 	if registry == "" {
 		registry = "127.0.0.1:5051"
 	}
-	prefix := strings.Trim(strings.TrimSpace(os.Getenv("NAOKI_OCI_REPOSITORY_PREFIX")), "/")
+	prefix := strings.Trim(strings.TrimSpace(os.Getenv("INTERNAL__OCI__REPOSITORY_PREFIX")), "/")
 	if prefix == "" {
 		prefix = "naoki/dev"
 	}

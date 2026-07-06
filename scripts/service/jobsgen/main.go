@@ -97,9 +97,9 @@ func run(argv []string, stdout, stderr *os.File) error {
 	if err != nil {
 		return err
 	}
-	databaseURL := env["DATABASE_URL"]
+	databaseURL := env["INTERNAL__DATABASE_URLS__PRIMARY"]
 	if databaseURL == "" {
-		return errors.New("DATABASE_URL is required")
+		return errors.New("INTERNAL__DATABASE_URLS__PRIMARY is required")
 	}
 
 	ctx := context.Background()

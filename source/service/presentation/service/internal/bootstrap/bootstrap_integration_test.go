@@ -15,8 +15,8 @@ import (
 )
 
 func TestIntegration_Bootstrap_RealEnv(t *testing.T) {
-	if os.Getenv("SUPABASE_PUBLISHABLE_KEY") == "" {
-		t.Skip("SUPABASE_PUBLISHABLE_KEY required")
+	if os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") == "" {
+		t.Skip("EXTERNALS__SUPABASE__PUBLISHABLE_KEY required")
 	}
 
 	cfg, err := config.Load()
@@ -45,10 +45,10 @@ func TestIntegration_Bootstrap_RealEnv(t *testing.T) {
 }
 
 func TestIntegration_Bootstrap_RejectsSlugWithoutInstallSecret(t *testing.T) {
-	if os.Getenv("SUPABASE_PUBLISHABLE_KEY") == "" {
-		t.Skip("SUPABASE_PUBLISHABLE_KEY required")
+	if os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") == "" {
+		t.Skip("EXTERNALS__SUPABASE__PUBLISHABLE_KEY required")
 	}
-	if os.Getenv("GITHUB_APP_ID") == "" || os.Getenv("GITHUB_PRIVATE_KEY_PATH") == "" {
+	if os.Getenv("EXTERNALS__GITHUB__APP__ID") == "" || os.Getenv("EXTERNALS__GITHUB__PRIVATE_KEY_PATH") == "" {
 		t.Skip("GitHub App env required to exercise install wiring")
 	}
 
@@ -69,8 +69,8 @@ func TestIntegration_Bootstrap_RejectsSlugWithoutInstallSecret(t *testing.T) {
 }
 
 func TestIntegration_ConfigureHTTPMux_HealthViaHarnessDeps(t *testing.T) {
-	if os.Getenv("SUPABASE_PUBLISHABLE_KEY") == "" {
-		t.Skip("SUPABASE_PUBLISHABLE_KEY required")
+	if os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") == "" {
+		t.Skip("EXTERNALS__SUPABASE__PUBLISHABLE_KEY required")
 	}
 
 	cfg, err := config.Load()

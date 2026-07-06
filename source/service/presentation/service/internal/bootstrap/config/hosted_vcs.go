@@ -9,7 +9,7 @@ type HostedVCSConfig struct {
 
 func loadHostedVCS() HostedVCSConfig {
 	return HostedVCSConfig{
-		Provider:     env.GetString("HOSTED_VCS_PROVIDER").Default(""),
-		Installation: env.GetString("HOSTED_VCS_INSTALLATION").Default(""),
+		Provider:     env.GetString("EXTERNALS:HOSTED:VCS:PROVIDER").Default(""),
+		Installation: env.GetString("EXTERNALS:HOSTED:VCS:INSTALLATION").Default(""),
 	}
 }

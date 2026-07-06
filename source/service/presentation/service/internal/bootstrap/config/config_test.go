@@ -9,9 +9,9 @@ import (
 )
 
 func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
-	t.Setenv("NAOKI_GITHUB_PUSH_QUEUE_SIZE", "")
-	t.Setenv("NAOKI_EVAL_WORKERS", "")
-	t.Setenv("SMTP_PORT", "")
+	t.Setenv("EXTERNALS__GITHUB__PUSH_QUEUE_SIZE", "")
+	t.Setenv("PRESENTATION__WORKERS__EVALUATION__WORKERS", "")
+	t.Setenv("EXTERNALS__SMTP__PORT", "")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -38,8 +38,8 @@ func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
 }
 
 func TestLoad_ExecutionWorkerCapsClamp(t *testing.T) {
-	t.Setenv("WORKERS__EXECUTION__TOTAL_COUNT", "2")
-	t.Setenv("WORKERS__EXECUTION__PER_ORGANIZATION_COUNT", "5")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__WORKERS", "2")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__PER_ORGANIZATION_WORKERS", "5")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -54,7 +54,7 @@ func TestLoad_ExecutionWorkerCapsClamp(t *testing.T) {
 }
 
 func TestLoad_AllowsZeroExecutionTotalCount(t *testing.T) {
-	t.Setenv("WORKERS__EXECUTION__TOTAL_COUNT", "0")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__WORKERS", "0")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -69,79 +69,79 @@ func TestLoad_AllowsZeroExecutionTotalCount(t *testing.T) {
 }
 
 func TestLoad_RejectsNegativeExecutionTotalCount(t *testing.T) {
-	t.Setenv("WORKERS__EXECUTION__TOTAL_COUNT", "-1")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__WORKERS", "-1")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "WORKERS__EXECUTION__TOTAL_COUNT") {
+	if !strings.Contains(err.Error(), "PRESENTATION__WORKERS__EXECUTION__WORKERS") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_RejectsInvalidExecutionPerOrgCount(t *testing.T) {
-	t.Setenv("WORKERS__EXECUTION__PER_ORGANIZATION_COUNT", "-1")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__PER_ORGANIZATION_WORKERS", "-1")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "WORKERS__EXECUTION__PER_ORGANIZATION_COUNT") {
+	if !strings.Contains(err.Error(), "PRESENTATION__WORKERS__EXECUTION__PER_ORGANIZATION_WORKERS") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_RejectsInvalidEvalWorkers(t *testing.T) {
-	t.Setenv("NAOKI_EVAL_WORKERS", "nope")
+	t.Setenv("PRESENTATION__WORKERS__EVALUATION__WORKERS", "nope")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "NAOKI_EVAL_WORKERS") {
+	if !strings.Contains(err.Error(), "PRESENTATION__WORKERS__EVALUATION__WORKERS") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_RejectsInvalidGitHubAppID(t *testing.T) {
-	t.Setenv("GITHUB_APP_ID", "not-a-number")
+	t.Setenv("EXTERNALS__GITHUB__APP__ID", "not-a-number")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "GITHUB_APP_ID") {
+	if !strings.Contains(err.Error(), "EXTERNALS__GITHUB__APP__ID") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_RejectsInvalidSMTPPort(t *testing.T) {
-	t.Setenv("SMTP_PORT", "0")
+	t.Setenv("EXTERNALS__SMTP__PORT", "0")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "SMTP_PORT") {
+	if !strings.Contains(err.Error(), "EXTERNALS__SMTP__PORT") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_RejectsInvalidExecutionMaxTokens(t *testing.T) {
-	t.Setenv("NAOKI_EXECUTION_MAX_TOKENS", "-1")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__MAX_TOKENS", "-1")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "NAOKI_EXECUTION_MAX_TOKENS") {
+	if !strings.Contains(err.Error(), "PRESENTATION__WORKERS__EXECUTION__MAX_TOKENS") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_ExecutionMaxWallClockDefault(t *testing.T) {
-	t.Setenv("NAOKI_EXECUTION_MAX_WALLCLOCK", "")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__MAX_WALLCLOCK", "")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -153,7 +153,7 @@ func TestLoad_ExecutionMaxWallClockDefault(t *testing.T) {
 }
 
 func TestLoad_CodeReviewThresholdDefault(t *testing.T) {
-	t.Setenv("NAOKI_CODE_REVIEW_THRESHOLD", "")
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__THRESHOLD", "")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -165,31 +165,31 @@ func TestLoad_CodeReviewThresholdDefault(t *testing.T) {
 }
 
 func TestLoad_RejectsInvalidExecutionMaxWallClock(t *testing.T) {
-	t.Setenv("NAOKI_EXECUTION_MAX_WALLCLOCK", "nope")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__MAX_WALLCLOCK", "nope")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "NAOKI_EXECUTION_MAX_WALLCLOCK") {
+	if !strings.Contains(err.Error(), "PRESENTATION__WORKERS__EXECUTION__MAX_WALLCLOCK") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_RejectsInvalidReaperStaleAge(t *testing.T) {
-	t.Setenv("NAOKI_REAPER_STALE_AGE", "not-a-duration")
+	t.Setenv("INTERNAL__JOBS__REAPER_STALE_AGE", "not-a-duration")
 
 	_, err := config.Load()
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "NAOKI_REAPER_STALE_AGE") {
+	if !strings.Contains(err.Error(), "INTERNAL__JOBS__REAPER_STALE_AGE") {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestLoad_ApplicationPortNumeric(t *testing.T) {
-	t.Setenv("PRESENTATION_PORT", "3001")
+	t.Setenv("PRESENTATION__API__PORT", "3001")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -201,7 +201,7 @@ func TestLoad_ApplicationPortNumeric(t *testing.T) {
 }
 
 func TestLoad_JobsEnabledFromEnv(t *testing.T) {
-	t.Setenv("NAOKI_JOBS_ENABLED", "true")
+	t.Setenv("INTERNAL__JOBS__ENABLED", "true")
 
 	cfg, err := config.Load()
 	if err != nil {

@@ -21,7 +21,7 @@ type LoggingCWConfig struct {
 
 func loadLogging() LoggingConfig {
 	return LoggingConfig{
-		Sink: env.GetString("NAOKI_LOG_SINK").Default(""),
+		Sink: env.GetString("INTERNAL:LOGGING:SINK").Default(""),
 		PG:   loadLoggingPG(),
 		CW:   loadLoggingCW(),
 	}
@@ -29,15 +29,15 @@ func loadLogging() LoggingConfig {
 
 func loadLoggingPG() LoggingPGConfig {
 	return LoggingPGConfig{
-		Table:  env.GetString("NAOKI_LOGGING_PG_TABLE").Default("__logs"),
-		Group:  env.GetString("NAOKI_LOGGING_PG_GROUP").Default(""),
-		Stream: env.GetString("NAOKI_LOGGING_PG_STREAM").Default(""),
+		Table:  env.GetString("INTERNAL:LOGGING:PG:TABLE").Default("__logs"),
+		Group:  env.GetString("INTERNAL:LOGGING:PG:GROUP").Default(""),
+		Stream: env.GetString("INTERNAL:LOGGING:PG:STREAM").Default(""),
 	}
 }
 
 func loadLoggingCW() LoggingCWConfig {
 	return LoggingCWConfig{
-		Group:  env.GetString("NAOKI_LOGGING_CW_GROUP").Default(""),
-		Stream: env.GetString("NAOKI_LOGGING_CW_STREAM").Default(""),
+		Group:  env.GetString("INTERNAL:LOGGING:CW:GROUP").Default(""),
+		Stream: env.GetString("INTERNAL:LOGGING:CW:STREAM").Default(""),
 	}
 }

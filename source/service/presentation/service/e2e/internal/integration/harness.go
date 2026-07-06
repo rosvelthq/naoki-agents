@@ -30,7 +30,7 @@ func Dependencies(t *testing.T) *dependencies.Dependencies {
 			return
 		}
 		if cfg.Application.PublishableKey == "" {
-			depsErr = fmt.Errorf("SUPABASE_PUBLISHABLE_KEY is required for integration tests")
+			depsErr = fmt.Errorf("EXTERNALS__SUPABASE__PUBLISHABLE_KEY is required for integration tests")
 			return
 		}
 		rootDeps, depsErr = bootstrap.Bootstrap(cfg, context.Background())

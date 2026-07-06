@@ -24,11 +24,11 @@ func TestColorEnabled_force(t *testing.T) {
 func TestHighlightMsg_termsAndQuotes(t *testing.T) {
 	t.Setenv("FORCE_COLOR", "1")
 	os.Unsetenv("NO_COLOR")
-	got := highlightMsg(`GITHUB_PRIVATE_KEY_PATH "/tmp/key.pem" missing in .env`)
+	got := highlightMsg(`EXTERNALS__GITHUB__PRIVATE_KEY_PATH "/tmp/key.pem" missing in .env`)
 	if !strings.Contains(got, "\033[") {
 		t.Fatalf("expected ANSI highlights, got %q", got)
 	}
-	if strings.Count(got, "GITHUB_PRIVATE_KEY_PATH") != 1 {
+	if strings.Count(got, "EXTERNALS__GITHUB__PRIVATE_KEY_PATH") != 1 {
 		t.Fatal("term should appear once")
 	}
 }

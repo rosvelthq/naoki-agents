@@ -11,8 +11,8 @@ import (
 
 func requireIntegrationEnv(t *testing.T) {
 	t.Helper()
-	if os.Getenv("SUPABASE_PUBLISHABLE_KEY") == "" {
-		t.Skip("SUPABASE_PUBLISHABLE_KEY required")
+	if os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") == "" {
+		t.Skip("EXTERNALS__SUPABASE__PUBLISHABLE_KEY required")
 	}
 }
 

@@ -6,49 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
-// loadPresentationEnvForTests fills unset env vars from presentation/service/.env
-// and, when needed, from `supabase status -o env` (same as scripts/service/e2e).
+// loadPresentationEnvForTests fills unset env vars when tests run without
+// scripts/service/e2e (which loads presentation/service/.env via service-dotenv).
 func loadPresentationEnvForTests() {
-	applyEnvMap(loadDotenvFile(presentationEnvFilePath()))
 	fillFromSupabaseStatusIfNeeded()
 	applyDefaultsForLocalSupabase()
 }
 
-func presentationEnvFilePath() string {
-	if p := os.Getenv("PRESENTATION_SERVICE_ENV_FILE"); p != "" {
-		return p
-	}
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		return ".env"
-	}
-	// .../presentation/service/e2e/internal/integration/dotenv.go → .../presentation/service/.env
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".env"))
-}
-
-func loadDotenvFile(path string) map[string]string {
-	m, err := parseDotenvFile(path)
-	if err != nil || len(m) == 0 {
-		return nil
-	}
-	return m
-}
-
-func applyEnvMap(m map[string]string) {
-	for k, v := range m {
-		if v == "" || os.Getenv(k) != "" {
-			continue
-		}
-		_ = os.Setenv(k, v)
-	}
-}
-
 func fillFromSupabaseStatusIfNeeded() {
-	if os.Getenv("SUPABASE_PUBLISHABLE_KEY") != "" {
+	if os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") != "" {
 		return
 	}
 	root, err := gitTopLevel()
@@ -63,23 +32,23 @@ func fillFromSupabaseStatusIfNeeded() {
 	}
 	m := parseEnvLines(string(out))
 	pub := firstNonEmpty(m["PUBLISHABLE_KEY"], m["ANON_KEY"])
-	if pub != "" && os.Getenv("SUPABASE_PUBLISHABLE_KEY") == "" {
-		_ = os.Setenv("SUPABASE_PUBLISHABLE_KEY", pub)
+	if pub != "" && os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") == "" {
+		_ = os.Setenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY", pub)
 	}
-	if v := m["API_URL"]; v != "" && os.Getenv("SUPABASE_URL") == "" {
-		_ = os.Setenv("SUPABASE_URL", v)
+	if v := m["API_URL"]; v != "" && os.Getenv("EXTERNALS__SUPABASE__URL") == "" {
+		_ = os.Setenv("EXTERNALS__SUPABASE__URL", v)
 	}
-	if v := m["DB_URL"]; v != "" && os.Getenv("DATABASE_URL") == "" {
-		_ = os.Setenv("DATABASE_URL", v)
+	if v := m["DB_URL"]; v != "" && os.Getenv("INTERNAL__DATABASE_URLS__PRIMARY") == "" {
+		_ = os.Setenv("INTERNAL__DATABASE_URLS__PRIMARY", v)
 	}
 }
 
 func applyDefaultsForLocalSupabase() {
-	if os.Getenv("SUPABASE_URL") == "" {
-		_ = os.Setenv("SUPABASE_URL", "http://127.0.0.1:54321")
+	if os.Getenv("EXTERNALS__SUPABASE__URL") == "" {
+		_ = os.Setenv("EXTERNALS__SUPABASE__URL", "http://127.0.0.1:54321")
 	}
-	if os.Getenv("DATABASE_URL") == "" {
-		_ = os.Setenv("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+	if os.Getenv("INTERNAL__DATABASE_URLS__PRIMARY") == "" {
+		_ = os.Setenv("INTERNAL__DATABASE_URLS__PRIMARY", "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
 	}
 }
 
@@ -98,17 +67,6 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func parseDotenvFile(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return parseEnvLines(string(data)), nil
 }
 
 func parseEnvLines(raw string) map[string]string {

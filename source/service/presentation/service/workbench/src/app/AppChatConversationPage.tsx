@@ -408,7 +408,7 @@ export function AppChatConversationPage() {
               <FormField
                 label="Model"
                 htmlFor="chat-model"
-                hint="Provider-prefixed id. Empty uses NAOKI__CHAT__DEFAULT_MODEL."
+                hint="Provider-prefixed id. Empty uses INTERNAL__CHAT__DEFAULT_MODEL."
               >
                 <WbInput
                   id="chat-model"

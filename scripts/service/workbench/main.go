@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -73,28 +74,31 @@ func presentationRunEnv(repoRoot, dotenvPath string) (map[string]string, error) 
 		pub = m["ANON_KEY"]
 	}
 	if pub != "" {
-		env["SUPABASE_PUBLISHABLE_KEY"] = pub
+		env["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"] = pub
 	}
 	if sr := m["SERVICE_ROLE_KEY"]; sr != "" {
-		env["SUPABASE_SECRET_KEY"] = sr
+		env["EXTERNALS__SUPABASE__SECRET_KEY"] = sr
 	}
-	if env["SUPABASE_URL"] == "" {
-		env["SUPABASE_URL"] = firstNonEmpty(m["API_URL"], "http://127.0.0.1:54321")
+	if env["EXTERNALS__SUPABASE__URL"] == "" {
+		env["EXTERNALS__SUPABASE__URL"] = firstNonEmpty(m["API_URL"], "http://127.0.0.1:54321")
 	}
-	if env["DATABASE_URL"] == "" {
-		env["DATABASE_URL"] = firstNonEmpty(m["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+	if env["INTERNAL__DATABASE_URLS__PRIMARY"] == "" {
+		env["INTERNAL__DATABASE_URLS__PRIMARY"] = firstNonEmpty(m["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
 	}
-	if env["VITE_PROXY_TARGET"] == "" {
-		if origin := serviceHTTPOrigin(env["PRESENTATION_PORT"]); origin != "" {
-			env["VITE_PROXY_TARGET"] = origin
+	if env["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"] == "" {
+		if origin := serviceHTTPOrigin(env["PRESENTATION__API__PORT"]); origin != "" {
+			env["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"] = origin
 		}
 	}
 	wireWorkbenchDevEnv(env, dotenvPath)
-	if env["SUPABASE_URL"] != "" {
-		env["VITE_SUPABASE_URL"] = env["SUPABASE_URL"]
+	if proxy := env["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"]; proxy != "" {
+		env["VITE_PROXY_TARGET"] = proxy
 	}
-	if env["SUPABASE_PUBLISHABLE_KEY"] != "" {
-		env["VITE_SUPABASE_PUBLISHABLE_KEY"] = env["SUPABASE_PUBLISHABLE_KEY"]
+	if url := env["EXTERNALS__SUPABASE__URL"]; url != "" {
+		env["VITE_SUPABASE_URL"] = url
+	}
+	if pubKey := env["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"]; pubKey != "" {
+		env["VITE_SUPABASE_PUBLISHABLE_KEY"] = pubKey
 	}
 	return env, nil
 }
@@ -150,19 +154,37 @@ func fromEnviron() map[string]string {
 }
 
 func mergeFileIfAbsent(dest map[string]string, path string) error {
-	data, err := os.ReadFile(path)
+	m, err := loadPresentationConfigFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
 		return err
 	}
-	for k, v := range parseEnvLines(string(data)) {
+	for k, v := range m {
 		if _, exists := dest[k]; !exists {
 			dest[k] = v
 		}
 	}
 	return nil
+}
+
+func loadPresentationConfigFile(path string) (map[string]string, error) {
+	root, err := gitTopLevel()
+	if err != nil {
+		return nil, fmt.Errorf("git top-level: %w", err)
+	}
+	dotenvDir := filepath.Join(root, "scripts", "service", "dotenv")
+	out, err := exec.Command("go", "run", "-C", dotenvDir, ".", "-file", path, "json").Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return nil, fmt.Errorf("service-dotenv: %w: %s", err, ee.Stderr)
+		}
+		return nil, fmt.Errorf("service-dotenv: %w", err)
+	}
+	var m map[string]string
+	if err := json.Unmarshal(out, &m); err != nil {
+		return nil, fmt.Errorf("service-dotenv json: %w", err)
+	}
+	return m, nil
 }
 
 func parseEnvLines(raw string) map[string]string {
@@ -257,25 +279,24 @@ func firstNonEmpty(vals ...string) string {
 
 // wireWorkbenchDevEnv applies presentation .env values that must win over stale shell exports.
 func wireWorkbenchDevEnv(env map[string]string, dotenvPath string) {
-	data, err := os.ReadFile(dotenvPath)
-	if err != nil {
+	file, err := loadPresentationConfigFile(dotenvPath)
+	if err != nil || len(file) == 0 {
 		return
 	}
-	file := parseEnvLines(string(data))
 	presentationDir := filepath.Dir(dotenvPath)
 
-	base := strings.TrimSpace(file["PRESENTATION_BASE_URL"])
+	base := file["PRESENTATION__API__BASE_URL"]
 	if base != "" {
-		env["PRESENTATION_BASE_URL"] = base
-		env["VITE_PROXY_TARGET"] = base
+		env["PRESENTATION__API__BASE_URL"] = base
+		env["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"] = base
 		env["VITE_API_BASE_URL"] = base
-	} else if proxy := strings.TrimSpace(file["VITE_PROXY_TARGET"]); proxy != "" {
-		env["VITE_PROXY_TARGET"] = proxy
+	} else if proxy := file["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"]; proxy != "" {
+		env["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"] = proxy
 		env["VITE_API_BASE_URL"] = proxy
 	}
 
-	for _, key := range []string{"PRESENTATION_TLS_CERT", "PRESENTATION_TLS_KEY"} {
-		if v := strings.TrimSpace(file[key]); v != "" {
+	for _, key := range []string{"PRESENTATION__API__TLS__CERT", "PRESENTATION__API__TLS__KEY"} {
+		if v := file[key]; v != "" {
 			env[key] = resolvePresentationPath(presentationDir, v)
 		}
 	}

@@ -39,7 +39,7 @@ func ociRegistryHost(repoRoot, dotenvFlag string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	host := strings.TrimSpace(values["NAOKI_OCI_REGISTRY"])
+	host := strings.TrimSpace(values["INTERNAL__OCI__REGISTRY"])
 	if host == "" {
 		return defaultOCIRegistry, nil
 	}

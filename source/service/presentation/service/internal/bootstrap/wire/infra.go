@@ -58,7 +58,7 @@ import (
 
 func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) {
 	if cfg.Application.PublishableKey == "" {
-		return nil, fmt.Errorf("SUPABASE_PUBLISHABLE_KEY is required")
+		return nil, fmt.Errorf("EXTERNALS__SUPABASE__PUBLISHABLE_KEY is required")
 	}
 
 	// ── Database ─────────────────────────────────────────────────

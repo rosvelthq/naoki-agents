@@ -129,7 +129,7 @@ func TestResolve_EmptyRepoID(t *testing.T) {
 }
 
 func TestResolve_SkipRepoBlobEnv_ShortCircuitsBlob(t *testing.T) {
-	t.Setenv("NAOKI_SKIP_REPO_BLOB", "1")
+	t.Setenv("INTERNAL__DEV__SKIP_REPO_BLOB", "1")
 	r := &fakeRepos{repo: validRepo()}
 	b := &fakeBlobs{getErr: errors.New("blob reader must not be called")}
 	v := &fakeVirtuals{vn: output.VirtualNaokifile{

@@ -19,7 +19,7 @@ func consoleSlog(w io.Writer) *slog.Logger {
 	return slog.New(slogadapter.NewColoredTextHandler(w, nil))
 }
 
-// BuildLogger returns [output.Logger] from NAOKI_LOG_SINK (comma-separated).
+// BuildLogger returns [output.Logger] from INTERNAL__LOGGING__SINK (comma-separated).
 // stdout/stderr: [INF] time then one line TGS… MSG… CTX… when message is Entry JSON. postgres|pg: table rows.
 // cloudwatch: not wired — warns and returns [output.Discard]. Unknown tokens skipped.
 // Empty / no recognized sinks: [output.Discard].
@@ -33,7 +33,7 @@ func BuildLogger(cfg config.Config, db *sql.DB) output.Logger {
 			loggers = append(loggers, slogadapter.New(consoleSlog(os.Stderr)))
 		case "postgres", "pg":
 			if db == nil {
-				fmt.Fprintln(os.Stderr, "bootstrap: NAOKI_LOG_SINK=postgres requires a database pool, falling back to discard logger")
+				fmt.Fprintln(os.Stderr, "bootstrap: INTERNAL__LOGGING__SINK=postgres requires a database pool, falling back to discard logger")
 				return output.Discard
 			}
 			loggers = append(loggers, pglog.New(db, pglog.Options{
@@ -42,7 +42,7 @@ func BuildLogger(cfg config.Config, db *sql.DB) output.Logger {
 				LogStream: cfg.Logging.PG.Stream,
 			}))
 		case "cloudwatch":
-			fmt.Fprintln(os.Stderr, "bootstrap: NAOKI_LOG_SINK=cloudwatch not wired, falling back to discard logger")
+			fmt.Fprintln(os.Stderr, "bootstrap: INTERNAL__LOGGING__SINK=cloudwatch not wired, falling back to discard logger")
 			return output.Discard
 		default:
 			continue

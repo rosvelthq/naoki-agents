@@ -38,13 +38,13 @@ func checkPresentationEnv(repoRoot, dotenvFlag string, minimal bool) error {
 	if minimal {
 		return validateMinimalBootEnv(values)
 	}
-	return validateGithubPrivateKeyPath(values["GITHUB_PRIVATE_KEY_PATH"], filepath.Dir(path))
+	return validateGithubPrivateKeyPath(values["EXTERNALS__GITHUB__PRIVATE_KEY_PATH"], filepath.Dir(path))
 }
 
 var minimalBootEnvKeys = []string{
-	"DATABASE_URL",
-	"SUPABASE_URL",
-	"SUPABASE_PUBLISHABLE_KEY",
+	"INTERNAL__DATABASE_URLS__PRIMARY",
+	"EXTERNALS__SUPABASE__URL",
+	"EXTERNALS__SUPABASE__PUBLISHABLE_KEY",
 }
 
 func validateMinimalBootEnv(values map[string]string) error {
@@ -95,7 +95,7 @@ func validateGithubPrivateKeyPath(raw, envFileDir string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return fmt.Errorf(
-			"GITHUB_PRIVATE_KEY_PATH is empty in .env — set it to the absolute path of your GitHub App private key PEM file",
+			"EXTERNALS__GITHUB__PRIVATE_KEY_PATH is empty in .env — set it to the absolute path of your GitHub App private key PEM file",
 		)
 	}
 	resolved, err := resolveKeyPath(raw, envFileDir)
@@ -105,31 +105,31 @@ func validateGithubPrivateKeyPath(raw, envFileDir string) error {
 	info, err := os.Stat(resolved)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return fmt.Errorf("GITHUB_PRIVATE_KEY_PATH points to a missing file — fix the path in your .env")
+			return fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH points to a missing file — fix the path in your .env")
 		}
-		return fmt.Errorf("GITHUB_PRIVATE_KEY_PATH is not accessible — check the path in your .env: %w", err)
+		return fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH is not accessible — check the path in your .env: %w", err)
 	}
 	if info.IsDir() {
-		return fmt.Errorf("GITHUB_PRIVATE_KEY_PATH points to a directory, expected a PEM file — fix the path in your .env")
+		return fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH points to a directory, expected a PEM file — fix the path in your .env")
 	}
 	f, err := os.Open(resolved)
 	if err != nil {
-		return fmt.Errorf("GITHUB_PRIVATE_KEY_PATH cannot be read — check permissions and your .env: %w", err)
+		return fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH cannot be read — check permissions and your .env: %w", err)
 	}
 	_ = f.Close()
-	logPass("valid GITHUB_PRIVATE_KEY_PATH")
+	logPass("valid EXTERNALS__GITHUB__PRIVATE_KEY_PATH")
 	return nil
 }
 
 func resolveKeyPath(raw, baseDir string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
-		return "", fmt.Errorf("GITHUB_PRIVATE_KEY_PATH is empty")
+		return "", fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH is empty")
 	}
 	if strings.HasPrefix(p, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", fmt.Errorf("GITHUB_PRIVATE_KEY_PATH uses ~ but home directory is unknown: %w", err)
+			return "", fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH uses ~ but home directory is unknown: %w", err)
 		}
 		p = filepath.Join(home, p[2:])
 	}

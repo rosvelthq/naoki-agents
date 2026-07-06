@@ -26,33 +26,14 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigFromEnv reads NAOKI_OPENAI_* with optional NAOKI_OPENAI_AGENT_*
-// overrides for agent loops.
 func ConfigFromEnv() (Config, bool) {
 	c := DefaultConfig()
-	c.APIKey = firstNonEmpty(
-		os.Getenv("NAOKI_OPENAI_AGENT_API_KEY"),
-		os.Getenv("NAOKI_OPENAI_API_KEY"),
-	)
-	if v := firstNonEmpty(
-		os.Getenv("NAOKI_OPENAI_AGENT_BASE_URL"),
-		os.Getenv("NAOKI_OPENAI_BASE_URL"),
-	); v != "" {
+	c.APIKey = os.Getenv("EXTERNALS__OPENAI__API_KEY")
+	if v := os.Getenv("EXTERNALS__OPENAI__BASE_URL"); v != "" {
 		c.BaseURL = v
 	}
-	if v := os.Getenv("NAOKI_OPENAI_AGENT_MODEL"); v != "" {
-		c.DefaultModel = v
-	} else if v := os.Getenv("NAOKI_OPENAI_MODEL"); v != "" {
+	if v := os.Getenv("EXTERNALS__OPENAI__MODEL"); v != "" {
 		c.DefaultModel = v
 	}
 	return c, c.APIKey != ""
-}
-
-func firstNonEmpty(vs ...string) string {
-	for _, v := range vs {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }

@@ -85,7 +85,7 @@ go run -C scripts/service/seed . blocker-lab
 go run -C scripts/service/seed . --list
 ```
 
-`DATABASE_URL`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` are read from
+`INTERNAL__DATABASE_URLS__PRIMARY`, `EXTERNALS__SUPABASE__URL`, and `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` are read from
 the **ambient shell environment** — the same values the service itself uses.
 Source them however you already do (direnv, `source
 source/service/presentation/service/.env`, `supabase status -o env`, etc.).
@@ -100,8 +100,8 @@ Per set:
 
 ### `demo`
 
-- A running Supabase stack that the service's `DATABASE_URL`,
-  `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY` point at. `supabase start`
+- A running Supabase stack that the service's `INTERNAL__DATABASE_URLS__PRIMARY`,
+  `EXTERNALS__SUPABASE__URL`, and `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` point at. `supabase start`
   in the repo root is the happy path.
 - All migrations applied (the agents table is created in
   [supabase/migrations/20260425120105_create_agents_table.sql](../../../supabase/migrations/20260425120105_create_agents_table.sql)).

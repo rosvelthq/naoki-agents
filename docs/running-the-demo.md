@@ -34,36 +34,36 @@ are required for the demo; the rest have sensible defaults.
 
 ```bash
 # --- Supabase / DB (required) ---
-SUPABASE_URL=http://127.0.0.1:54321
-SUPABASE_PUBLISHABLE_KEY=<copy from `supabase status`>
-SUPABASE_SECRET_KEY=<copy from `supabase status`>
-DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+EXTERNALS__SUPABASE__URL=http://127.0.0.1:54321
+EXTERNALS__SUPABASE__PUBLISHABLE_KEY=<copy from `supabase status`>
+EXTERNALS__SUPABASE__SECRET_KEY=<copy from `supabase status`>
+INTERNAL__DATABASE_URLS__PRIMARY=postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
 # --- GitHub App (required for real-repo demo) ---
-GITHUB_APP_ID=<numeric id>
-GITHUB_APP_SLUG=<kebab-slug>
-GITHUB_PRIVATE_KEY_PATH=/absolute/path/to/private-key.pem
-GITHUB_WEBHOOK_SECRET=<shared secret>
-GITHUB_INSTALL_STATE_SECRET=<32-byte random>
-GITHUB_INSTALL_SUCCESS_REDIRECT_URL=http://localhost:5173/integrations/github/callback
+EXTERNALS__GITHUB__APP__ID=<numeric id>
+EXTERNALS__GITHUB__APP__SLUG=<kebab-slug>
+EXTERNALS__GITHUB__PRIVATE_KEY_PATH=/absolute/path/to/private-key.pem
+EXTERNALS__GITHUB__WEBHOOK_SECRET=<shared secret>
+EXTERNALS__GITHUB__INSTALL_STATE_SECRET=<32-byte random>
+EXTERNALS__GITHUB__INSTALL_SUCCESS_REDIRECT_URL=http://localhost:5173/integrations/github/callback
 
 # GitHub OAuth (user-level) — required to link repos from the UI
-GITHUB_OAUTH_CLIENT_ID=<from your GH App "OAuth" screen>
-GITHUB_OAUTH_CLIENT_SECRET=<same>
-GITHUB_OAUTH_REDIRECT_URL=http://localhost:5173/integrations/github/oauth-callback
-GITHUB_OAUTH_STATE_SECRET=<32-byte random>
+EXTERNALS__GITHUB__OAUTH__CLIENT_ID=<from your GH App "OAuth" screen>
+EXTERNALS__GITHUB__OAUTH__CLIENT_SECRET=<same>
+EXTERNALS__GITHUB__OAUTH__REDIRECT_URL=http://localhost:5173/integrations/github/oauth-callback
+EXTERNALS__GITHUB__OAUTH__STATE_SECRET=<32-byte random>
 
 # --- Evaluation loop (required) ---
-NAOKI_ENVIRONMENTS_PROVIDER=docker
-NAOKI_JOBS_ENABLED=true
+INTERNAL__ENVIRONMENT__PROVIDER=docker
+INTERNAL__JOBS__ENABLED=true
 
 # --- LLM (recommended) ---
-NAOKI_DEEPSEEK_API_KEY=sk-...
-NAOKI_EVAL_MODEL=deepseek-chat
+EXTERNALS__DEEPSEEK__API_KEY=sk-...
+PRESENTATION__WORKERS__EVALUATION__MODEL=deepseek-chat
 ```
 
-If `NAOKI_DEEPSEEK_API_KEY` is empty the service logs
-`NAOKI_DEEPSEEK_API_KEY unset — using mock LLM` on boot and every
+If `EXTERNALS__DEEPSEEK__API_KEY` is empty the service logs
+`EXTERNALS__DEEPSEEK__API_KEY unset — using mock LLM` on boot and every
 evaluation returns `mock: no response queued` as the "plan". This is
 acceptable for testing the plumbing; not for a user-facing demo.
 
@@ -115,7 +115,7 @@ from the installation picker. This hits
 Confirm the link row exists:
 
 ```bash
-psql "$DATABASE_URL" -c "SELECT project_id, repo_full_name, installation_id FROM vcs_repository_links;"
+psql "$INTERNAL__DATABASE_URLS__PRIMARY" -c "SELECT project_id, repo_full_name, installation_id FROM vcs_repository_links;"
 ```
 
 ---
@@ -146,7 +146,7 @@ Three watch windows (in separate terminals) make it obvious:
 ```bash
 # 1. The job row — should go QUEUED → RUNNING → FINISHED in ~30s.
 #    GET /v1/jobs was removed; query orc_jobs directly:
-watch -n1 'psql "$DATABASE_URL" -t -c "SELECT id, kind, status, attempt FROM orc_jobs WHERE payload::jsonb @> '\''{\"tickets\":[\"<ticketId>\"]}'\''::jsonb ORDER BY created_at DESC LIMIT 3"'
+watch -n1 'psql "$INTERNAL__DATABASE_URLS__PRIMARY" -t -c "SELECT id, kind, status, attempt FROM orc_jobs WHERE payload::jsonb @> '\''{\"tickets\":[\"<ticketId>\"]}'\''::jsonb ORDER BY created_at DESC LIMIT 3"'
 
 # 2. The container lifecycle.
 watch -n1 'docker ps --filter label=naoki.job_id'
@@ -225,7 +225,7 @@ yet — they are follow-up work, not bugs:
   enqueue nothing.
 - **Internal tickets only.** GitHub-issue-backed tickets return
   `ErrGitHubNotImplemented` from the publish use case — future work.
-- **Mock LLM fallback.** When `NAOKI_DEEPSEEK_API_KEY` is missing the
+- **Mock LLM fallback.** When `EXTERNALS__DEEPSEEK__API_KEY` is missing the
   service still boots and evaluates — useful for CI, not for demo.
 
 ---
@@ -234,8 +234,8 @@ yet — they are follow-up work, not bugs:
 
 | Symptom | Likely cause |
 |---|---|
-| `evaluation worker disabled: NAOKI_ENVIRONMENTS_PROVIDER is not set` | set it to `docker` or `mock`. |
-| `evaluation worker disabled: GitHub App credentials are not configured` | `GITHUB_APP_ID` or `GITHUB_PRIVATE_KEY_PATH` missing. |
+| `evaluation worker disabled: INTERNAL__ENVIRONMENT__PROVIDER is not set` | set it to `docker` or `mock`. |
+| `evaluation worker disabled: GitHub App credentials are not configured` | `EXTERNALS__GITHUB__APP__ID` or `EXTERNALS__GITHUB__PRIVATE_KEY_PATH` missing. |
 | Job stuck in `QUEUED` | No worker claiming — check the startup logs for `evaluation worker starting`. |
 | Job goes straight to `FAILED` | Check `last_error` on the jobs row — usual culprits: Docker daemon unreachable, private repo without a valid installation token, DeepSeek key invalid. |
 | Comment doesn't appear on the ticket | Ensure the ticket has a `SYSTEM` thread (created lazily on first publish). The raw comment is in `messages` table keyed on that thread. |

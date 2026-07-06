@@ -646,7 +646,7 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     defaultBody: '{\n  "code": "<code-from-github>",\n  "state": "<state-from-github>"\n}',
   },
 
-  // Assistant Chat (org-scoped; routes registered when NAOKI__CHAT__ENABLED=true).
+  // Assistant Chat (org-scoped; routes registered when INTERNAL__CHAT__ENABLED=true).
   {
     id: "chat-conversations-create",
     label: "Chat — create conversation",

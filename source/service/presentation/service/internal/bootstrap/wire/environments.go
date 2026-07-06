@@ -22,7 +22,7 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 	case "":
 		return nil, nil
 	case "docker":
-		mountDaemonSocket := env.GetBool("NAOKI_ENVIRONMENT_MOUNT_DOCKER_SOCKET").Default(false)
+		mountDaemonSocket := env.GetBool("INTERNAL:ENVIRONMENT:MOUNT_DOCKER_SOCKET").Default(false)
 		if mountDaemonSocket {
 			if err := guardEnvironmentDaemonSocketMount(environmentDomain); err != nil {
 				return nil, err
@@ -38,7 +38,7 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 	case "mock":
 		return environmentmock.NewProvider(), nil
 	default:
-		return nil, fmt.Errorf("unsupported NAOKI_ENVIRONMENTS_PROVIDER %q (want docker, mock, or empty)", envCfg.ProviderMode)
+		return nil, fmt.Errorf("unsupported INTERNAL__ENVIRONMENT__PROVIDER %q (want docker, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 
@@ -49,14 +49,14 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 func guardEnvironmentDaemonSocketMount(environmentDomain string) error {
 	if !localEnvironmentDomain(environmentDomain) {
 		return fmt.Errorf(
-			"NAOKI_ENVIRONMENT_MOUNT_DOCKER_SOCKET=true is restricted to local development"+
-				" (docker.sock grants host-level control) but NAOKI_ENVIRONMENT_DOMAIN=%q is not local"+
+			"INTERNAL__ENVIRONMENT__MOUNT_DOCKER_SOCKET=true is restricted to local development"+
+				" (docker.sock grants host-level control) but INTERNAL__ENVIRONMENT__DOMAIN=%q is not local"+
 				" — unset the flag or use a localhost environment domain",
 			environmentDomain,
 		)
 	}
 	fmt.Fprintln(os.Stderr, "bootstrap: WARNING environment containers mount docker.sock"+
-		" (NAOKI_ENVIRONMENT_MOUNT_DOCKER_SOCKET=true) — the daemon socket grants host-level"+
+		" (INTERNAL__ENVIRONMENT__MOUNT_DOCKER_SOCKET=true) — the daemon socket grants host-level"+
 		" control; keep this to trusted local dev only")
 	return nil
 }
@@ -81,7 +81,7 @@ func dockerProviderConfig(envCfg config.EnvironmentsConfig, defaultWorkspaceImag
 	}
 	if mountDaemonSocket {
 		cfg.EnvironmentHostBindMounts = []dockerruntime.HostBindMount{dockerruntime.DefaultEnvironmentDaemonSocketMount()}
-		if root := strings.TrimSpace(os.Getenv("NAOKI_ENVIRONMENT_DOCKER_WORKSPACE_ROOT")); root != "" {
+		if root := strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:DOCKER_WORKSPACE_ROOT").Default("")); root != "" {
 			cfg.EnvironmentDockerWorkspaceRoot = root
 		}
 	}
@@ -93,10 +93,10 @@ func buildImageBuilder(impl, registry, advertisedRegistry, repositoryPrefix stri
 	case "localregistry", "docker":
 		host := normalizeOCIRegistryHost(registry)
 		if host == "" {
-			return nil, fmt.Errorf("NAOKI_IMAGE_BUILD_IMPL=%q requires NAOKI_OCI_REGISTRY (host[:port])", impl)
+			return nil, fmt.Errorf("INTERNAL__OCI__IMAGE_BUILD_IMPL=%q requires INTERNAL__OCI__REGISTRY (host[:port])", impl)
 		}
 		advHost := normalizeOCIRegistryHost(advertisedRegistry)
-		forcePlain := env.GetBool("NAOKI_OCI_REGISTRY_PLAIN_HTTP").Default(false)
+		forcePlain := env.GetBool("INTERNAL:OCI:REGISTRY_PLAIN_HTTP").Default(false)
 		plain := forcePlain || ociRegistryPlainHTTP(host, false) || ociRegistryPlainHTTP(advHost, false)
 		b, err := imagebuilderlocal.New(imagebuilderlocal.Config{
 			RegistryHost:     host,
@@ -117,7 +117,7 @@ func buildImageBuilder(impl, registry, advertisedRegistry, repositoryPrefix stri
 }
 
 func sessionCORSExtraOrigins() []string {
-	raw := strings.TrimSpace(os.Getenv("NAOKI_ENVIRONMENT_SESSION_CORS_ORIGINS"))
+	raw := strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:SESSION_CORS_ORIGINS").Default(""))
 	if raw == "" {
 		return nil
 	}

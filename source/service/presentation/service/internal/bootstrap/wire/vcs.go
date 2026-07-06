@@ -138,7 +138,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 func missingJobPrereqs(rt output.EnvironmentsProvider, reg output.VCSProviderRegistry) []string {
 	var missing []string
 	if rt == nil {
-		missing = append(missing, "NAOKI_ENVIRONMENTS_PROVIDER is not set")
+		missing = append(missing, "INTERNAL__ENVIRONMENT__PROVIDER is not set")
 	}
 	if reg == nil {
 		missing = append(missing, "GitHub App credentials are not configured")

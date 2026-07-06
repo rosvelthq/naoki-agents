@@ -2,25 +2,25 @@ package env
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 )
 
 func GetInt(name string) Variable[int] {
-	value, exists := os.LookupEnv(name)
+	resolved := ResolveKey(name)
+	value, exists := lookupEnv(name)
 	if !exists {
-		return Variable[int]{name: name}
+		return Variable[int]{name: resolved}
 	}
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return Variable[int]{name: name}
+		return Variable[int]{name: resolved}
 	}
 	n, err := strconv.Atoi(trimmed)
 	if err != nil {
-		return Variable[int]{name: name, invalid: true}
+		return Variable[int]{name: resolved, invalid: true}
 	}
-	return Variable[int]{name: name, value: &n}
+	return Variable[int]{name: resolved, value: &n}
 }
 
 // IntDefault returns def when unset. When set, the value must parse as int.

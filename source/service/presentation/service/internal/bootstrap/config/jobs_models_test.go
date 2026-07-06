@@ -8,12 +8,12 @@ import (
 )
 
 func TestJobsConfig_ModelFor_PerJobAndDefault(t *testing.T) {
-	t.Setenv("NAOKI_LLM_DEFAULT_MODEL", "deepseek-chat")
-	t.Setenv("NAOKI_EVAL_MODEL", "gpt-4o")
-	t.Setenv("NAOKI_DECOMPOSITION_MODEL", "")
-	t.Setenv("NAOKI_EXECUTION_MODEL", "claude-sonnet-4-6")
-	t.Setenv("NAOKI_CODE_REVIEW_MODEL", "")
-	t.Setenv("NAOKI_NAOKIFILE_EVAL_MODEL", "gemini-2.0-flash")
+	t.Setenv("INTERNAL__LLM__DEFAULT_MODEL", "deepseek-chat")
+	t.Setenv("PRESENTATION__WORKERS__EVALUATION__MODEL", "gpt-4o")
+	t.Setenv("PRESENTATION__WORKERS__DECOMPOSITION__MODEL", "")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__MODEL", "claude-sonnet-4-6")
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__MODEL", "")
+	t.Setenv("PRESENTATION__WORKERS__NAOKIFILE_EVAL__MODEL", "gemini-2.0-flash")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -34,19 +34,19 @@ func TestJobsConfig_ModelFor_PerJobAndDefault(t *testing.T) {
 	}
 }
 
-func TestJobsConfig_ModelFor_LegacyEvalModelAsDefault(t *testing.T) {
-	t.Setenv("NAOKI_LLM_DEFAULT_MODEL", "")
-	t.Setenv("NAOKI_EVAL_MODEL", "deepseek-chat")
-	t.Setenv("NAOKI_DECOMPOSITION_MODEL", "")
-	t.Setenv("NAOKI_EXECUTION_MODEL", "")
-	t.Setenv("NAOKI_CODE_REVIEW_MODEL", "")
-	t.Setenv("NAOKI_NAOKIFILE_EVAL_MODEL", "")
+func TestJobsConfig_ModelFor_EvalModelAsDefault(t *testing.T) {
+	t.Setenv("INTERNAL__LLM__DEFAULT_MODEL", "")
+	t.Setenv("PRESENTATION__WORKERS__EVALUATION__MODEL", "deepseek-chat")
+	t.Setenv("PRESENTATION__WORKERS__DECOMPOSITION__MODEL", "")
+	t.Setenv("PRESENTATION__WORKERS__EXECUTION__MODEL", "")
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__MODEL", "")
+	t.Setenv("PRESENTATION__WORKERS__NAOKIFILE_EVAL__MODEL", "")
 
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := cfg.Jobs.ModelFor(job.KindDecomposition); got != "deepseek-chat" {
-		t.Fatalf("legacy fallback = %q", got)
+		t.Fatalf("eval model fallback = %q", got)
 	}
 }

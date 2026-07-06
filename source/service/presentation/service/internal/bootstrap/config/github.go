@@ -26,7 +26,7 @@ type GitHubOAuthConfig struct {
 }
 
 func loadGitHub() (GitHubConfig, error) {
-	pushQ, err := env.GetInt("NAOKI_GITHUB_PUSH_QUEUE_SIZE").PositiveDefault(64)
+	pushQ, err := env.GetInt("EXTERNALS:GITHUB:PUSH_QUEUE_SIZE").PositiveDefault(64)
 	if err != nil {
 		return GitHubConfig{}, err
 	}
@@ -42,26 +42,26 @@ func loadGitHub() (GitHubConfig, error) {
 }
 
 func loadGitHubApp() (GitHubAppConfig, error) {
-	appID, err := env.GetInt64("GITHUB_APP_ID").Int64Default(0)
+	appID, err := env.GetInt64("EXTERNALS:GITHUB:APP:ID").Int64Default(0)
 	if err != nil {
 		return GitHubAppConfig{}, err
 	}
 	return GitHubAppConfig{
 		AppID:                     appID,
-		Slug:                      env.GetString("GITHUB_APP_SLUG").Default(""),
-		PrivateKeyPath:            env.GetString("GITHUB_PRIVATE_KEY_PATH").Default(""),
-		WebhookSecret:             env.GetString("GITHUB_WEBHOOK_SECRET").Default(""),
-		InstallStateSecret:        env.GetString("GITHUB_INSTALL_STATE_SECRET").Default(""),
-		InstallSuccessRedirectURL: env.GetString("GITHUB_INSTALL_SUCCESS_REDIRECT_URL").Default(""),
+		Slug:                      env.GetString("EXTERNALS:GITHUB:APP:SLUG").Default(""),
+		PrivateKeyPath:            env.GetString("EXTERNALS:GITHUB:PRIVATE_KEY_PATH").Default(""),
+		WebhookSecret:             env.GetString("EXTERNALS:GITHUB:WEBHOOK_SECRET").Default(""),
+		InstallStateSecret:        env.GetString("EXTERNALS:GITHUB:INSTALL_STATE_SECRET").Default(""),
+		InstallSuccessRedirectURL: env.GetString("EXTERNALS:GITHUB:INSTALL_SUCCESS_REDIRECT_URL").Default(""),
 	}, nil
 }
 
 func loadGitHubOAuth() GitHubOAuthConfig {
 	return GitHubOAuthConfig{
-		ClientID:     env.GetString("GITHUB_OAUTH_CLIENT_ID").Default(""),
-		ClientSecret: env.GetString("GITHUB_OAUTH_CLIENT_SECRET").Default(""),
-		RedirectURL:  env.GetString("GITHUB_OAUTH_REDIRECT_URL").Default(""),
-		Scope:        env.GetString("GITHUB_OAUTH_SCOPE").Default("read:user"),
-		StateSecret:  env.GetString("GITHUB_OAUTH_STATE_SECRET").Default(""),
+		ClientID:     env.GetString("EXTERNALS:GITHUB:OAUTH:CLIENT_ID").Default(""),
+		ClientSecret: env.GetString("EXTERNALS:GITHUB:OAUTH:CLIENT_SECRET").Default(""),
+		RedirectURL:  env.GetString("EXTERNALS:GITHUB:OAUTH:REDIRECT_URL").Default(""),
+		Scope:        env.GetString("EXTERNALS:GITHUB:OAUTH:SCOPE").Default("read:user"),
+		StateSecret:  env.GetString("EXTERNALS:GITHUB:OAUTH:STATE_SECRET").Default(""),
 	}
 }

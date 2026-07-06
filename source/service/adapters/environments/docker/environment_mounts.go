@@ -14,7 +14,7 @@ const platformWorkspaceMount = "/workspace"
 const defaultDaemonControlSocket = "/var/run/docker.sock"
 
 // DefaultEnvironmentDaemonSocketMount is the read-only host daemon socket bind
-// used when NAOKI_ENVIRONMENT_MOUNT_DOCKER_SOCKET is enabled for local environments.
+// used when INTERNAL__ENVIRONMENT__MOUNT_DOCKER_SOCKET is enabled for local environments.
 func DefaultEnvironmentDaemonSocketMount() HostBindMount {
 	return HostBindMount{
 		HostPath:      defaultDaemonControlSocket,

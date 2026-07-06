@@ -10,9 +10,9 @@ import (
 type ApplicationConfig struct {
 	Port                           string
 	BaseURL                        string
-	EnvironmentDomain                  string
-	EnvironmentSecureCookies           bool
-	EnvironmentTTL                     time.Duration
+	EnvironmentDomain              string
+	EnvironmentSecureCookies       bool
+	EnvironmentTTL                   time.Duration
 	TLSCert                        string
 	TLSKey                         string
 	OrganizationInvitationCallback string
@@ -23,20 +23,20 @@ type ApplicationConfig struct {
 }
 
 func loadApplication() ApplicationConfig {
-	baseURL := env.GetString("PRESENTATION_BASE_URL").Default("http://127.0.0.1:8080")
-	secureCookies := env.GetBool("NAOKI_ENVIRONMENT_SECURE_COOKIES").Default(strings.HasPrefix(strings.ToLower(strings.TrimSpace(baseURL)), "https://"))
+	baseURL := env.GetString("PRESENTATION:API:BASE_URL").Default("http://127.0.0.1:8080")
+	secureCookies := env.GetBool("INTERNAL:ENVIRONMENT:SECURE_COOKIES").Default(strings.HasPrefix(strings.ToLower(strings.TrimSpace(baseURL)), "https://"))
 	return ApplicationConfig{
-		Port:                           env.NormalizeTCPListenAddr(env.GetString("PRESENTATION_PORT").Default(":8080")),
+		Port:                           env.NormalizeTCPListenAddr(env.GetString("PRESENTATION:API:PORT").Default(":8080")),
 		BaseURL:                        baseURL,
-		EnvironmentDomain:                  env.GetString("NAOKI_ENVIRONMENT_DOMAIN").Default("localhost"),
-		EnvironmentSecureCookies:           secureCookies,
-		EnvironmentTTL:                     time.Duration(env.GetInt("NAOKI_ENVIRONMENT_TTL_HOURS").Default(24)) * time.Hour,
-		TLSCert:                        env.GetString("PRESENTATION_TLS_CERT").Default(""),
-		TLSKey:                         env.GetString("PRESENTATION_TLS_KEY").Default(""),
-		OrganizationInvitationCallback: env.GetString("ORGANIZATION_INVITATION_CALLBACK").Default("http://localhost:5173/invites?token="),
-		SupabaseURL:                    env.GetString("SUPABASE_URL").Default("http://127.0.0.1:54321"),
-		PublishableKey:                 env.GetString("SUPABASE_PUBLISHABLE_KEY").Default(""),
-		SecretKey:                      env.GetString("SUPABASE_SECRET_KEY").Default(""),
-		DatabaseURL:                    env.GetString("DATABASE_URL").Default("postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
+		EnvironmentDomain:              env.GetString("INTERNAL:ENVIRONMENT:DOMAIN").Default("localhost"),
+		EnvironmentSecureCookies:       secureCookies,
+		EnvironmentTTL:                 time.Duration(env.GetInt("INTERNAL:ENVIRONMENT:TTL_HOURS").Default(24)) * time.Hour,
+		TLSCert:                        env.GetString("PRESENTATION:API:TLS:CERT").Default(""),
+		TLSKey:                         env.GetString("PRESENTATION:API:TLS:KEY").Default(""),
+		OrganizationInvitationCallback: env.GetString("PRESENTATION:ORGANIZATION:INVITATION_CALLBACK").Default("http://localhost:5173/invites?token="),
+		SupabaseURL:                    env.GetString("EXTERNALS:SUPABASE:URL").Default("http://127.0.0.1:54321"),
+		PublishableKey:                 env.GetString("EXTERNALS:SUPABASE:PUBLISHABLE_KEY").Default(""),
+		SecretKey:                      env.GetString("EXTERNALS:SUPABASE:SECRET_KEY").Default(""),
+		DatabaseURL:                    env.GetString("INTERNAL:DATABASE_URLS:PRIMARY").Default("postgresql://postgres:postgres@127.0.0.1:54322/postgres"),
 	}
 }

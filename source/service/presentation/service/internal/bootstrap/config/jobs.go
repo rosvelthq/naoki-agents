@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
@@ -51,8 +50,8 @@ type NaokifileEvalJobsConfig struct {
 }
 
 func loadJobs() (JobsConfig, error) {
-	defaultModel := env.GetString("NAOKI_LLM_DEFAULT_MODEL").Default("")
-	evalModel := env.GetString("NAOKI_EVAL_MODEL").Default("")
+	defaultModel := env.GetString("INTERNAL:LLM:DEFAULT_MODEL").Default("")
+	evalModel := env.GetString("PRESENTATION:WORKERS:EVALUATION:MODEL").Default("")
 	if defaultModel == "" {
 		defaultModel = evalModel
 	}
@@ -82,7 +81,7 @@ func loadJobs() (JobsConfig, error) {
 		return JobsConfig{}, err
 	}
 	return JobsConfig{
-		Enabled:        env.GetBool("NAOKI_JOBS_ENABLED").Default(false),
+		Enabled:        env.GetBool("INTERNAL:JOBS:ENABLED").Default(false),
 		DefaultModel:   defaultModel,
 		Eval:           eval,
 		Decomposition:  decomp,
@@ -94,45 +93,45 @@ func loadJobs() (JobsConfig, error) {
 }
 
 func loadEvalJobs(model string) (EvalJobsConfig, error) {
-	workers, err := env.GetInt("NAOKI_EVAL_WORKERS").PositiveDefault(3)
+	workers, err := env.GetInt("PRESENTATION:WORKERS:EVALUATION:WORKERS").PositiveDefault(3)
 	if err != nil {
 		return EvalJobsConfig{}, err
 	}
 	return EvalJobsConfig{
 		Model:   model,
-		Image:   env.GetString("NAOKI_EVAL_IMAGE").Default(""),
+		Image:   env.GetString("PRESENTATION:WORKERS:EVALUATION:IMAGE").Default(""),
 		Workers: workers,
 	}, nil
 }
 
 func loadDecompositionJobs() (DecompositionJobsConfig, error) {
-	workers, err := env.GetInt("NAOKI_DECOMPOSITION_WORKERS").PositiveDefault(1)
+	workers, err := env.GetInt("PRESENTATION:WORKERS:DECOMPOSITION:WORKERS").PositiveDefault(1)
 	if err != nil {
 		return DecompositionJobsConfig{}, err
 	}
 	return DecompositionJobsConfig{
-		Model:   env.GetString("NAOKI_DECOMPOSITION_MODEL").Default(""),
+		Model:   env.GetString("PRESENTATION:WORKERS:DECOMPOSITION:MODEL").Default(""),
 		Workers: workers,
 	}, nil
 }
 
 func loadExecutionJobs() (ExecutionJobsConfig, error) {
-	total, err := env.GetInt("WORKERS__EXECUTION__TOTAL_COUNT").NonNegativeDefault(1)
+	total, err := env.GetInt("PRESENTATION:WORKERS:EXECUTION:WORKERS").NonNegativeDefault(1)
 	if err != nil {
 		return ExecutionJobsConfig{}, err
 	}
-	perOrg, err := env.GetInt("WORKERS__EXECUTION__PER_ORGANIZATION_COUNT").NonNegativeDefault(1)
+	perOrg, err := env.GetInt("PRESENTATION:WORKERS:EXECUTION:PER_ORGANIZATION_WORKERS").NonNegativeDefault(1)
 	if err != nil {
 		return ExecutionJobsConfig{}, err
 	}
 	if perOrg > total {
 		perOrg = total
 	}
-	maxTokens, err := env.GetInt("NAOKI_EXECUTION_MAX_TOKENS").PositiveDefault(10_000_000)
+	maxTokens, err := env.GetInt("PRESENTATION:WORKERS:EXECUTION:MAX_TOKENS").PositiveDefault(10_000_000)
 	if err != nil {
 		return ExecutionJobsConfig{}, err
 	}
-	maxIter, err := env.GetInt("NAOKI_EXECUTION_MAX_ITERATIONS").PositiveDefault(200)
+	maxIter, err := env.GetInt("PRESENTATION:WORKERS:EXECUTION:MAX_ITERATIONS").PositiveDefault(200)
 	if err != nil {
 		return ExecutionJobsConfig{}, err
 	}
@@ -141,7 +140,7 @@ func loadExecutionJobs() (ExecutionJobsConfig, error) {
 		return ExecutionJobsConfig{}, err
 	}
 	return ExecutionJobsConfig{
-		Model:                env.GetString("NAOKI_EXECUTION_MODEL").Default(""),
+		Model:                env.GetString("PRESENTATION:WORKERS:EXECUTION:MODEL").Default(""),
 		TotalCount:           total,
 		PerOrganizationCount: perOrg,
 		MaxTokens:            maxTokens,
@@ -150,59 +149,43 @@ func loadExecutionJobs() (ExecutionJobsConfig, error) {
 	}, nil
 }
 
-// loadExecutionMaxWallClock caps a single ticket execution attempt. The loop
-// fires escalating soft-landing nudges before this so the agent commits and ends
-// cleanly; the hard cap is the safety net.
 func loadExecutionMaxWallClock() (time.Duration, error) {
-	raw := env.GetString("NAOKI_EXECUTION_MAX_WALLCLOCK").Default("30m")
+	raw := env.GetString("PRESENTATION:WORKERS:EXECUTION:MAX_WALLCLOCK").Default("30m")
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("NAOKI_EXECUTION_MAX_WALLCLOCK: invalid duration %q", raw)
+		return 0, fmt.Errorf("%s: invalid duration %q", env.ResolveKey("PRESENTATION:WORKERS:EXECUTION:MAX_WALLCLOCK"), raw)
 	}
 	return d, nil
 }
 
 func loadCodeReviewJobs() (CodeReviewJobsConfig, error) {
-	workers, err := env.GetInt("NAOKI_CODE_REVIEW_WORKERS").PositiveDefault(2)
+	workers, err := env.GetInt("PRESENTATION:WORKERS:CODE_REVIEW:WORKERS").PositiveDefault(2)
 	if err != nil {
 		return CodeReviewJobsConfig{}, err
 	}
-	threshold, err := env.GetInt("NAOKI_CODE_REVIEW_THRESHOLD").PositiveDefault(70)
+	threshold, err := env.GetInt("PRESENTATION:WORKERS:CODE_REVIEW:THRESHOLD").PositiveDefault(70)
 	if err != nil {
 		return CodeReviewJobsConfig{}, err
 	}
 	return CodeReviewJobsConfig{
 		Workers:   workers,
-		Model:     env.GetString("NAOKI_CODE_REVIEW_MODEL").Default(""),
+		Model:     env.GetString("PRESENTATION:WORKERS:CODE_REVIEW:MODEL").Default(""),
 		Threshold: threshold,
-		AutoMerge: loadCodeReviewAutoMerge(),
+		AutoMerge: env.GetBool("PRESENTATION:WORKERS:CODE_REVIEW:AUTO_MERGE").Default(false),
 	}, nil
-}
-
-func loadCodeReviewAutoMerge() bool {
-	autoMerge := env.GetBool("WORKERS__CODE_REVIEW__AUTO_MERGE")
-	if autoMerge.Value() != nil {
-		return autoMerge.Default(false)
-	}
-	legacy := env.GetBool("NAOKI_CODE_REVIEW_AUTO_MERGE")
-	if legacy.Value() != nil {
-		log.Printf("deprecated: NAOKI_CODE_REVIEW_AUTO_MERGE is deprecated; use WORKERS__CODE_REVIEW__AUTO_MERGE")
-		return legacy.Default(false)
-	}
-	return false
 }
 
 func loadNaokifileEvalJobs() (NaokifileEvalJobsConfig, error) {
 	return NaokifileEvalJobsConfig{
-		Model: env.GetString("NAOKI_NAOKIFILE_EVAL_MODEL").Default(""),
+		Model: env.GetString("PRESENTATION:WORKERS:NAOKIFILE_EVAL:MODEL").Default(""),
 	}, nil
 }
 
 func loadReaperStaleAge() (time.Duration, error) {
-	raw := env.GetString("NAOKI_REAPER_STALE_AGE").Default("1h")
+	raw := env.GetString("INTERNAL:JOBS:REAPER_STALE_AGE").Default("1h")
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
-		return 0, fmt.Errorf("NAOKI_REAPER_STALE_AGE: invalid duration %q", raw)
+		return 0, fmt.Errorf("%s: invalid duration %q", env.ResolveKey("INTERNAL:JOBS:REAPER_STALE_AGE"), raw)
 	}
 	return d, nil
 }

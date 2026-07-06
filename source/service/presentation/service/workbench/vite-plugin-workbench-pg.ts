@@ -5,7 +5,7 @@ import type { Plugin } from "vite";
 const PATH = "/__workbench__/pg/idn-accounts";
 
 /**
- * DEV ONLY: Postgres query wired into the Vite dev server so the browser never sees `DATABASE_URL`.
+ * DEV ONLY: Postgres query wired into the Vite dev server so the browser never sees the DB URL.
  * Rows include `auth.users.email` when `idn_accounts.rid` matches (read access to `auth` schema required). */
 export function workbenchPgDevPlugin(connectionString: string | undefined): Plugin {
   const url = connectionString?.trim();
@@ -13,7 +13,7 @@ export function workbenchPgDevPlugin(connectionString: string | undefined): Plug
     name: "workbench-pg-dev",
     configureServer(server) {
       if (!url) {
-        server.config.logger.info(`[workbench-pg] no DB URL (${PATH} disabled — set DATABASE_URL or WORKBENCH_DATABASE_URL)`);
+        server.config.logger.info(`[workbench-pg] no DB URL (${PATH} disabled — set INTERNAL__DATABASE_URLS__PRIMARY or PRESENTATION__WORKBENCH__DATABASE_URL)`);
         return;
       }
       server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {

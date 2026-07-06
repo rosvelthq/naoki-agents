@@ -33,18 +33,19 @@ Tests exercise the real stack (HTTP + Postgres + Supabase Auth), not mocks. Code
 ## Prerequisites
 
 - From the **repository root**: `supabase start`
-- Export `SUPABASE_PUBLISHABLE_KEY` (and typically `SUPABASE_URL`) from `supabase status`
-- `DATABASE_URL` defaults to local Postgres if unset (see [`bootstrap`](../../../../../source/service/presentation/service/internal/bootstrap/bootstrap.go))
+- Or use **`go run -C scripts/service/e2e .`** (loads `.env` via `service-dotenv`, merges `supabase status`, runs tests)
 
 ## Environment variables
 
+Set in `source/service/presentation/service/.env` (see [configuration](configuration.md)) or passed by `service-e2e`. Canonical keys:
+
 | Variable | Effect |
 |----------|--------|
-| `SUPABASE_PUBLISHABLE_KEY` | **Required** for integration tests (JWT validation) |
-| `SUPABASE_URL` | Auth API base (default `http://127.0.0.1:54321`) |
-| `SUPABASE_SECRET_KEY` | Optional; used if the bootstrap path needs it |
-| `DATABASE_URL` | Postgres DSN (default local Supabase Postgres) |
-| `SKIP_SUPABASE_AUTH_WAIT=1` | Do not wait for `GET {SUPABASE_URL}/auth/v1/health` before tests |
+| `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` | **Required** for integration tests (JWT validation) |
+| `EXTERNALS__SUPABASE__URL` | Auth API base (default `http://127.0.0.1:54321`) |
+| `EXTERNALS__SUPABASE__SECRET_KEY` | Optional; used if the bootstrap path needs it |
+| `INTERNAL__DATABASE_URLS__PRIMARY` | Postgres DSN (default local Supabase Postgres) |
+| `WAIT_SUPABASE_AUTH=1` | Skip wait for `GET {EXTERNALS__SUPABASE__URL}/auth/v1/health` before tests |
 
 ## Run
 
@@ -79,17 +80,17 @@ go test -tags=integration -v ./e2e/... -run TestHTTPAPI_Healthz
 If Auth is already up:
 
 ```bash
-SKIP_SUPABASE_AUTH_WAIT=1 go test -tags=integration -v ./e2e/...
+WAIT_SUPABASE_AUTH=1 go test -tags=integration -v ./e2e/...
 ```
 
 ## CI
 
-- Running integration tests requires **`-tags=integration`**, a reachable **Postgres** instance, and a valid **`SUPABASE_PUBLISHABLE_KEY`** (and Supabase Auth at `SUPABASE_URL` unless tests avoid signup).
+- Running integration tests requires **`-tags=integration`**, a reachable **Postgres** instance, and a valid **`EXTERNALS__SUPABASE__PUBLISHABLE_KEY`** (and Supabase Auth at `EXTERNALS__SUPABASE__URL` unless tests avoid signup).
 - Prefer a **separate job** or gate with secrets; do not run them in the default `go test ./...` without tags and without services.
 - If the full stack is unavailable in CI, skip that job or use `t.Skip` with a tracked issue — do not silently omit `-tags=integration`.
 
-**GitHub Actions:** the workflow [`.github/workflows/service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml) runs `go run -C scripts/service/e2e .`, which runs `supabase start` at the repo root (Docker), loads `supabase status -o env`, sets `SUPABASE_PUBLISHABLE_KEY` from **`PUBLISHABLE_KEY`** with fallback to **`ANON_KEY`**, and runs `go test -tags=integration -count=1 ./e2e/...` from `source/service/presentation/service`. Use the same command locally. No hosted-project secrets are required for that path.
+**GitHub Actions:** the workflow [`.github/workflows/service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml) runs `go run -C scripts/service/e2e .`, which runs `supabase start` at the repo root (Docker), loads `.env` via `service-dotenv`, fills missing vars from `supabase status -o env`, and runs `go test -tags=integration -count=1 ./e2e/...` from `source/service/presentation/service`. Use the same command locally. No hosted-project secrets are required for that path.
 
 ## Behavior
 
-`integration.Run` waits until `GET {SUPABASE_URL}/auth/v1/health` returns 200 **unless** `SKIP_SUPABASE_AUTH_WAIT=1` is set (then the wait is skipped). It does not run Supabase CLI commands.
+`integration.Run` waits until `GET {EXTERNALS__SUPABASE__URL}/auth/v1/health` returns 200 **unless** `WAIT_SUPABASE_AUTH=1` is set (then the wait is skipped). It does not run Supabase CLI commands.

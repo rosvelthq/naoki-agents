@@ -21,7 +21,7 @@ const (
 
 // highlightTerms are replaced longest-first so ".env.example" wins over ".env".
 var highlightTerms = []string{
-	"GITHUB_PRIVATE_KEY_PATH",
+	"EXTERNALS__GITHUB__PRIVATE_KEY_PATH",
 	"DOCKER_HOST",
 	".env.example",
 	".env",

@@ -111,7 +111,7 @@ export function AppChatPage() {
 
       {chatDisabled ? (
         <Callout tone="warning">
-          Chat routes returned 404 — enable <code className="text-xs">NAOKI__CHAT__ENABLED=true</code> in the
+          Chat routes returned 404 — enable <code className="text-xs">INTERNAL__CHAT__ENABLED=true</code> in the
           presentation service and restart the API.
         </Callout>
       ) : null}

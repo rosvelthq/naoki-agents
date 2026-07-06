@@ -34,7 +34,7 @@ go run -C scripts/service/jobsgen . -only evaluation
 go run -C scripts/service/jobsgen . -only naokifile -include-built
 ```
 
-`DATABASE_URL` is required. Env loading mirrors `service-seed`: presentation
+`INTERNAL__DATABASE_URLS__PRIMARY` is required. Env loading mirrors `service-seed`: presentation
 `.env` via `scripts/service/dotenv`, merged over the current shell.
 
 ## Idempotency

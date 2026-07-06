@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/llmclient/anthropic
 
-go 1.23
+go 1.23.0
 
 require (
 	naokiagents/service/adapters/llmclient/retry v0.0.0

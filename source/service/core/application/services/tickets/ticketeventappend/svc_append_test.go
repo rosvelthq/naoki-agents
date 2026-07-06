@@ -9,7 +9,7 @@ import (
 
 	evalpayload "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/services/ticketeventappend"
+	"naokiagents/service/core/application/services/tickets/ticketeventappend"
 	"naokiagents/service/core/domain/broadcastenvelope"
 	"naokiagents/service/core/domain/ticketevent"
 )
@@ -70,7 +70,7 @@ func (r *recordingBroadcast) Publish(_ context.Context, envelopes ...interfaces.
 func TestAppend_Evaluated(t *testing.T) {
 	events := &fakeEvents{}
 	bcast := &recordingBroadcast{}
-	svc := ticketeventappend.New(events, bcast)
+	svc := ticketeventappend.NewService(events, bcast)
 
 	ids, err := svc.Append(context.Background(), testEvaluatedAppend{
 		TicketID: "t-1",
@@ -126,7 +126,7 @@ func TestAppend_Evaluated(t *testing.T) {
 
 func TestAppend_BroadcastFailureDoesNotRollback(t *testing.T) {
 	events := &fakeEvents{}
-	svc := ticketeventappend.New(events, errBroadcast{})
+	svc := ticketeventappend.NewService(events, errBroadcast{})
 
 	ids, err := svc.Append(context.Background(), testEvaluatedAppend{
 		TicketID: "t-1",
@@ -141,7 +141,7 @@ func TestAppend_BroadcastFailureDoesNotRollback(t *testing.T) {
 }
 
 func TestAppend_NilRepo(t *testing.T) {
-	svc := ticketeventappend.New(nil, nil)
+	svc := ticketeventappend.NewService(nil, nil)
 	if _, err := svc.Append(context.Background(), testEvaluatedAppend{TicketID: "t-1"}); err == nil {
 		t.Fatal("expected error")
 	}

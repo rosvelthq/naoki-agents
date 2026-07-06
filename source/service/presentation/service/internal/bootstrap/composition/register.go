@@ -30,7 +30,7 @@ import (
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
-	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
+	ticketeventappendsvc "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
@@ -277,7 +277,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 
 	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.TicketEventAppendService {
-		return ticketeventappendsvc.New(di.Resolve[output.TicketEventRepository](s), deps.Broadcast)
+		return ticketeventappendsvc.NewService(di.Resolve[output.TicketEventRepository](s), deps.Broadcast)
 	})
 
 	di.Register(c, di.Scoped, func(s *di.Scope) organizationinvitesvc.Service {

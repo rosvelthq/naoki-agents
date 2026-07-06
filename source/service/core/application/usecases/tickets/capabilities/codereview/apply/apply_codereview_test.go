@@ -8,7 +8,7 @@ import (
 	"time"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/testutil"
 	codereviewlib "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library"
@@ -133,7 +133,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvents, *UseCase) {
 			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
+	uc := NewUseCase(ft, trackers, ticketeventappend.NewService(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
 	return ft, fe, uc
 }
 

@@ -11,7 +11,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	evalpayload "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	"naokiagents/service/core/application/services/jobdispatch"
-	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/testutil"
 	evallib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library"
@@ -201,7 +201,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, trackers, ticketeventappend.NewService(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fe, fq, uc
 }
 

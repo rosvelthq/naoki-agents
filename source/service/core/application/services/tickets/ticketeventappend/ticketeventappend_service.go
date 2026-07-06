@@ -12,6 +12,7 @@ type service struct {
 
 var _ interfaces.TicketEventAppendService = (*service)(nil)
 
-func New(events output.TicketEventRepository, broadcast interfaces.BroadcastService) interfaces.TicketEventAppendService {
+// NewService returns the ticket event append service wired to its ports.
+func NewService(events output.TicketEventRepository, broadcast interfaces.BroadcastService) interfaces.TicketEventAppendService {
 	return &service{events: events, broadcast: broadcast}
 }

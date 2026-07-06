@@ -11,7 +11,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	decomppayload "naokiagents/service/core/application/library/ticketeventappend/decomposed"
 	"naokiagents/service/core/application/services/jobdispatch"
-	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/testutil"
 	decomplib "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/library"
@@ -267,7 +267,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	tr := &fakeTrackers{tracker: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "proj-1", OrganizationID: "org-1"}}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, &fakeTicketAgents{}, ticketeventappend.New(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, tr, &fakeTicketAgents{}, ticketeventappend.NewService(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fd, fq, uc
 }
 

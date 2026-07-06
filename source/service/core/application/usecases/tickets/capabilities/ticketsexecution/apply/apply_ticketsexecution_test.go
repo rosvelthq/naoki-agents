@@ -10,7 +10,7 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
-	ticketeventappend "naokiagents/service/core/application/services/ticketeventappend"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/application/usecases/testutil"
 	applib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply/library"
@@ -205,7 +205,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeExecutions, *UseCase) {
 			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fe, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
+	uc := NewUseCase(ft, trackers, fe, ticketeventappend.NewService(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft})
 	return ft, fe, uc
 }
 
@@ -326,7 +326,7 @@ func TestExecute_RequiresMoveSvc(t *testing.T) {
 			return &tickettracker.TicketTracker{ID: id}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fe, ticketeventappend.New(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, nil)
+	uc := NewUseCase(ft, trackers, fe, ticketeventappend.NewService(fe, broadcastutil.NoopBroadcast), broadcastutil.NoopBroadcast, nil)
 	att := attempt(ticketexecution.StatusSucceeded, ticketexecution.StoppedReasonDone)
 	_, err := uc.Execute(context.Background(), cmd(att))
 	if err == nil || !strings.Contains(err.Error(), "TicketMoveService is required") {

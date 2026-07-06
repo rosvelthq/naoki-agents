@@ -5,6 +5,9 @@ import (
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
 	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
+	getavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/get"
+	removeavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/remove"
+	setavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/set"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -32,6 +35,11 @@ type UseCaseDeps struct {
 	SendOTP             *sendotp.UseCase
 	VerifyOTP           *verifyotp.UseCase
 	ListMyOrganizations *listorganizations.UseCase
+
+	// Account avatar use cases (nil when image storage is disabled).
+	SetAvatar    *setavatar.UseCase
+	GetAvatar    *getavatar.UseCase
+	RemoveAvatar *removeavatar.UseCase
 
 	CreateOrganization *createorganization.UseCase
 	ListOrgRoles       *listorganizationroles.UseCase

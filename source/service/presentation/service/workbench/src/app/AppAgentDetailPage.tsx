@@ -5,6 +5,7 @@ import { FormField, WbInput, WbSelect } from "@/components/workbench/FormField";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { ImageManager } from "@/components/workbench/ImageManager";
 import { KeyValueGrid } from "@/components/workbench/KeyValueGrid";
 import { WbButton } from "@/components/workbench/WbButton";
 import { AGENT_STATUSES, type AgentDetail, type SkillRow } from "@/app/types";
@@ -217,6 +218,14 @@ export function AppAgentDetailPage() {
           ]}
         />
       </GuidedSection>
+
+      <ImageManager
+        title="Avatar"
+        description="Agent avatar, served as a short-lived signed URL (D-27)."
+        basePath={`/v1/agents/${encodeURIComponent(agentId)}/avatar`}
+        withOrgHeader
+        organizationId={organizationId}
+      />
 
       <GuidedSection title="Edit" divided>
         <form className="grid max-w-2xl gap-4" onSubmit={(e) => void updateAgent(e)}>

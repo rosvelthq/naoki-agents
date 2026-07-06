@@ -23,6 +23,19 @@ Without modules, every use case package is a peer of every other — the directo
 
 AIGateway and Logging are cross-cutting — ports + adapters only, no tables, no module directory.
 
+## Storage (`stg_`)
+
+Storage is cross-cutting infra, **not** a ninth domain module. It owns two tables
+(`stg_buckets`, `stg_objects`), the `ObjectStore` / `BucketRepository` /
+`ObjectRepository` ports, the Supabase `objectstore` adapter, and the
+`services/storage/objectstorage` service — but **no use case module of its own**.
+The product use cases that store images live in the modules that own the subject:
+account avatars under `identity/resources/avatars/*`, org logos and agent avatars
+under `organizations/resources/{logos,agentavatars}/*`. Each subject carries one
+`*_object_id` pointer column (see
+[../reference/data-model.md#storage-stg_](../reference/data-model.md#storage-stg_)).
+An idempotent background reaper reclaims orphaned objects.
+
 ## Edge rules
 
 These rules keep modules from collapsing into a distributed monolith.

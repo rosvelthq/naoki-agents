@@ -81,5 +81,15 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		chatHandler = platform.NewChatHandler()
 	}
 
-	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, authMw, requirePerm, requirePrjPerm)
+	// Storage handlers are wired only when image storage is enabled.
+	var avatarsHandler *platform.AvatarsHandler
+	if uc.SetAvatar != nil {
+		avatarsHandler = platform.NewAvatarsHandler(uc.SetAvatar, uc.GetAvatar, uc.RemoveAvatar)
+	}
+	var orgStorageHandler *platform.OrgStorageHandler
+	if d.Services.ObjectStorage != nil {
+		orgStorageHandler = platform.NewOrgStorageHandler()
+	}
+
+	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
 }

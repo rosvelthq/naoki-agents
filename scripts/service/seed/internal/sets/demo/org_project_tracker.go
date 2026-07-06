@@ -29,6 +29,9 @@ func seedOrganization(ctx context.Context, deps *wiring.Deps, accountID string) 
 			return "", fmt.Errorf("insert organization: %w", err)
 		}
 	}
+	if err := wiring.EnsureOrganizationBucket(ctx, deps.DB, id); err != nil {
+		return "", err
+	}
 
 	// Ensure the owning account is a member of the org (idempotent).
 	if _, err := deps.DB.ExecContext(ctx,

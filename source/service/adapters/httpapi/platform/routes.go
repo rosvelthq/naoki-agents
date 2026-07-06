@@ -11,7 +11,7 @@ import (
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	orgMw := middleware.Organization(orgs, container)
 	inviteOrgMw := middleware.InviteOrganization(orgs, container)
 	// Public routes
@@ -47,6 +47,13 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	protected := http.NewServeMux()
 	protected.HandleFunc("POST /v1/auth/logout", authH.Logout)
 	protected.HandleFunc("GET /v1/me/organizations", authH.ListMyOrganizations)
+
+	// Account avatar (auth tier — owner only, no X-Organization-Id, D-19).
+	if avatarsH != nil {
+		protected.HandleFunc("PUT /v1/me/avatar", avatarsH.Put)
+		protected.HandleFunc("GET /v1/me/avatar", avatarsH.Get)
+		protected.HandleFunc("DELETE /v1/me/avatar", avatarsH.Delete)
+	}
 
 	// Organizations (auth-only — org is the resource being created/listed)
 	protected.HandleFunc("POST /v1/organizations", orgsH.CreateOrganization)
@@ -88,6 +95,24 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		requirePerm("organization", "update")(orgsH.UpdateOrganization))
 	orgProtected.HandleFunc("DELETE /v1/organizations",
 		requirePerm("organization", "delete")(orgsH.DeleteOrganization))
+
+	// Organization logo (org-scoped, D-18).
+	if orgStorageH != nil {
+		orgProtected.HandleFunc("PUT /v1/organizations/logo",
+			requirePerm("organization", "update")(orgStorageH.PutLogo))
+		orgProtected.HandleFunc("GET /v1/organizations/logo",
+			requirePerm("organization", "read")(orgStorageH.GetLogo))
+		orgProtected.HandleFunc("DELETE /v1/organizations/logo",
+			requirePerm("organization", "update")(orgStorageH.DeleteLogo))
+
+		// Agent avatar (org-scoped, D-17).
+		orgProtected.HandleFunc("PUT /v1/agents/{agentId}/avatar",
+			requirePerm("agents", "update")(orgStorageH.PutAgentAvatar))
+		orgProtected.HandleFunc("GET /v1/agents/{agentId}/avatar",
+			requirePerm("agents", "read")(orgStorageH.GetAgentAvatar))
+		orgProtected.HandleFunc("DELETE /v1/agents/{agentId}/avatar",
+			requirePerm("agents", "update")(orgStorageH.DeleteAgentAvatar))
+	}
 
 	// Organization members
 	orgProtected.HandleFunc("GET /v1/organizations/members",
@@ -287,9 +312,11 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	protected.Handle("/v1/projects", orgMw(orgProtected))
 	protected.Handle("/v1/organizations/", orgMw(orgProtected))
 	protected.Handle("/v1/organizations", orgMw(orgProtected))
-	if catalogH != nil {
+	if catalogH != nil || orgStorageH != nil {
 		protected.Handle("/v1/agents/", orgMw(orgProtected))
 		protected.Handle("/v1/agents", orgMw(orgProtected))
+	}
+	if catalogH != nil {
 		protected.Handle("/v1/skills/", orgMw(orgProtected))
 		protected.Handle("/v1/skills", orgMw(orgProtected))
 		protected.Handle("/v1/directives/", orgMw(orgProtected))

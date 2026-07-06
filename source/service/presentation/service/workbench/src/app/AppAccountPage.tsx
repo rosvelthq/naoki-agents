@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Callout } from "@/components/workbench/Callout";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { ImageManager } from "@/components/workbench/ImageManager";
 import { Button } from "@/components/ui/button";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 import { useWorkbenchStore } from "@/store/workbenchStore";
@@ -38,6 +39,15 @@ export function AppAccountPage() {
             Open sign-in
           </Button>
         </Callout>
+      ) : null}
+
+      {signedIn ? (
+        <ImageManager
+          title="Avatar"
+          description="Your account avatar, served as a short-lived signed URL (D-27)."
+          basePath="/v1/me/avatar"
+          withOrgHeader={false}
+        />
       ) : null}
 
       <GuidedSection

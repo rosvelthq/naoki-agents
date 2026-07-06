@@ -13,8 +13,11 @@ import (
 	"naokiagents/service/adapters/emailsender/smtp"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
+	objectstoresupabase "naokiagents/service/adapters/objectstore/supabase"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
+	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
+	objectrepo "naokiagents/service/adapters/repositories/objectrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
 	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
@@ -23,24 +26,30 @@ import (
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
-	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
+	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
+	storagereaper "naokiagents/service/adapters/workers/storagereaper"
+	"naokiagents/service/core/application/interfaces"
 	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
 	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
 	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
+	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
 	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
+	getavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/get"
+	removeavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/remove"
+	setavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/set"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -124,6 +133,36 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
 
+	// ── Object storage (stg_ metadata + Supabase Storage bytes) ──
+	bucketRepo := bucketrepo.NewRepository(pg)
+	objectRepo := objectrepo.NewRepository(pg)
+	// Concrete repos that also satisfy the narrow object-pointer ports.
+	accountAvatarPtr := acctrepo.NewRepository(pg)
+	orgLogoPtr := orgrepo.NewRepository(pg)
+
+	var objectStore output.ObjectStore
+	if cfg.Application.SecretKey != "" {
+		store, err := objectstoresupabase.New(objectstoresupabase.Config{
+			SupabaseURL: cfg.Application.SupabaseURL,
+			SecretKey:   cfg.Application.SecretKey,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "object store init failed; image storage disabled: %v\n", err)
+		} else {
+			objectStore = store
+		}
+	}
+	var objectStorageSvc interfaces.ObjectStorageService
+	if objectStore != nil {
+		objectStorageSvc = objectstorage.NewService(objectStore, objectRepo, bucketRepo, 0)
+		d.UseCases.SetAvatar = setavatar.NewUseCase(objectStorageSvc, bucketRepo, accountAvatarPtr)
+		d.UseCases.GetAvatar = getavatar.NewUseCase(objectStorageSvc, accountAvatarPtr)
+		d.UseCases.RemoveAvatar = removeavatar.NewUseCase(objectStorageSvc, accountAvatarPtr)
+		// Idempotent background reaper for orphaned objects (plan §5).
+		d.Infra.StorageReaper = storagereaper.NewReaper(objectRepo, bucketRepo, objectStore, storagereaper.Config{}, logger)
+	}
+	d.Services.ObjectStorage = objectStorageSvc
+
 	parser := yamlparser.New()
 	imgBuilder, err := buildImageBuilder(cfg.Environments.OCI.ImageBuildImpl, cfg.Environments.OCI.Registry, cfg.Environments.OCI.AdvertisedRegistry, cfg.Environments.OCI.RepositoryPrefix)
 	if err != nil {
@@ -191,6 +230,10 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			Template:        r.Template,
 			JobQueue:        jobQueueAll,
 		},
+		ObjectStorage:                  objectStorageSvc,
+		BucketRepo:                     bucketRepo,
+		OrgLogoPointer:                 orgLogoPtr,
+		AccountAvatarPointer:           accountAvatarPtr,
 		LLMRegistry:                    d.Infra.LLMRegistry,
 		Parser:                         parser,
 		JobsEnabled:                    cfg.Jobs.Enabled,
@@ -245,6 +288,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		func(orgID string) output.OrgAgentRepository {
 			return orgagentrepo.NewRepository(pg, currentorganization.New(orgID))
 		},
+		bucketRepo,
 	)
 	d.Services.AuthProvision = authprovision.NewService(txMgr, r.Account, r.Organization, d.Services.OrganizationProvision)
 	d.UseCases.Signup = signup.NewUseCase(auth, d.Services.AuthProvision)

@@ -42,6 +42,12 @@ import (
 	getchatmessage "naokiagents/service/core/application/usecases/chat/resources/messages/get"
 	listchatmessages "naokiagents/service/core/application/usecases/chat/resources/messages/list"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
+	getagentavatar "naokiagents/service/core/application/usecases/organizations/resources/agentavatars/get"
+	removeagentavatar "naokiagents/service/core/application/usecases/organizations/resources/agentavatars/remove"
+	setagentavatar "naokiagents/service/core/application/usecases/organizations/resources/agentavatars/set"
+	getlogo "naokiagents/service/core/application/usecases/organizations/resources/logos/get"
+	removelogo "naokiagents/service/core/application/usecases/organizations/resources/logos/remove"
+	setlogo "naokiagents/service/core/application/usecases/organizations/resources/logos/set"
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
 	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
@@ -163,6 +169,15 @@ type RegisterDeps struct {
 	JobDispatch interfaces.JobDispatchService
 
 	Platform PlatformRepos
+
+	// Object storage (nil ObjectStorage disables the org-scoped image use cases).
+	// The pointer accessors are plain DB reads with no storage dependency, so
+	// they are always supplied and let list/detail reads embed signed URLs (D-27)
+	// only when ObjectStorage is present.
+	ObjectStorage        interfaces.ObjectStorageService
+	BucketRepo           output.BucketRepository
+	OrgLogoPointer       output.OrganizationLogoPointer
+	AccountAvatarPointer output.AccountAvatarPointer
 
 	LLMRegistry *llmregistry.Registry
 	Parser      yamlparser.Parser
@@ -358,13 +373,48 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	if deps.Chat.Enabled {
 		registerChatUseCases(c, deps)
 	}
+	if deps.ObjectStorage != nil {
+		registerStorageUseCases(c, deps)
+	}
 
 	return nil
 }
 
+// registerStorageUseCases registers the org-scoped image use cases (org logo,
+// agent avatar). Account avatars are auth tier and wired as singletons in
+// WireInfra. Only called when object storage is enabled.
+func registerStorageUseCases(c *di.Container, deps RegisterDeps) {
+	// output.AgentAvatarPointer is registered in registerCatalogUseCases (always),
+	// so the agents list can embed signed URLs whether or not storage is enabled.
+	di.Register(c, di.Scoped, func(s *di.Scope) *setlogo.UseCase {
+		return setlogo.NewUseCase(deps.ObjectStorage, deps.BucketRepo, deps.OrgLogoPointer, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getlogo.UseCase {
+		return getlogo.NewUseCase(deps.ObjectStorage, deps.OrgLogoPointer, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removelogo.UseCase {
+		return removelogo.NewUseCase(deps.ObjectStorage, deps.OrgLogoPointer, di.Resolve[input.CurrentOrganization](s))
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) *setagentavatar.UseCase {
+		return setagentavatar.NewUseCase(deps.ObjectStorage, deps.BucketRepo, di.Resolve[output.AgentAvatarPointer](s), di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getagentavatar.UseCase {
+		return getagentavatar.NewUseCase(deps.ObjectStorage, di.Resolve[output.AgentAvatarPointer](s), di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removeagentavatar.UseCase {
+		return removeagentavatar.NewUseCase(deps.ObjectStorage, di.Resolve[output.AgentAvatarPointer](s), di.Resolve[input.CurrentOrganization](s))
+	})
+}
+
 func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
 	di.Register(c, di.Scoped, func(s *di.Scope) *getorganization.UseCase {
-		return getorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
+		return getorganization.NewUseCase(
+			deps.Platform.Organization,
+			deps.OrgLogoPointer,
+			deps.ObjectStorage,
+			di.Resolve[input.CurrentOrganization](s),
+		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *updateorganization.UseCase {
 		return updateorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
@@ -376,6 +426,8 @@ func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
 		return listorganizationmembers.NewUseCase(
 			deps.Platform.Organization,
 			deps.Platform.Account,
+			deps.AccountAvatarPointer,
+			deps.ObjectStorage,
 			di.Resolve[input.CurrentOrganization](s),
 		)
 	})
@@ -426,9 +478,21 @@ func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
 	})
 }
 
-func registerCatalogUseCases(c *di.Container, _ RegisterDeps) {
+func registerCatalogUseCases(c *di.Container, deps RegisterDeps) {
+	// The agent avatar pointer is a plain DB accessor (org_agents.avatar_object_id)
+	// with no storage dependency, so it is registered here (always) rather than in
+	// the storage-gated block: the agents list embeds signed avatar URLs (D-27)
+	// only when ObjectStorage is present, but must resolve the pointer regardless.
+	di.Register(c, di.Scoped, func(s *di.Scope) output.AgentAvatarPointer {
+		return orgagentrepo.NewRepository(deps.PG, di.Resolve[input.CurrentOrganization](s))
+	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *listagents.UseCase {
-		return listagents.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+		return listagents.NewUseCase(
+			di.Resolve[output.OrgAgentRepository](s),
+			di.Resolve[output.AgentAvatarPointer](s),
+			deps.ObjectStorage,
+			di.Resolve[input.CurrentOrganization](s),
+		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *getagent.UseCase {
 		return getagent.NewUseCase(di.Resolve[output.OrgAgentRepository](s))

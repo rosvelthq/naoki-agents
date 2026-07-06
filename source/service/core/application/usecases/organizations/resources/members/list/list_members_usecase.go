@@ -9,11 +9,16 @@ import (
 type UseCase struct {
 	orgs       output.OrganizationRepository
 	accounts   output.AccountRepository
+	avatars    output.AccountAvatarPointer
+	images     interfaces.ObjectStorageService
 	currentOrg input.CurrentOrganization
 }
 
-func NewUseCase(orgs output.OrganizationRepository, accounts output.AccountRepository, currentOrg input.CurrentOrganization) *UseCase {
-	return &UseCase{orgs: orgs, accounts: accounts, currentOrg: currentOrg}
+// NewUseCase builds the list-members use case. avatars and images are optional:
+// when object storage is disabled they may be nil and member avatar URLs are
+// simply omitted (D-27).
+func NewUseCase(orgs output.OrganizationRepository, accounts output.AccountRepository, avatars output.AccountAvatarPointer, images interfaces.ObjectStorageService, currentOrg input.CurrentOrganization) *UseCase {
+	return &UseCase{orgs: orgs, accounts: accounts, avatars: avatars, images: images, currentOrg: currentOrg}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

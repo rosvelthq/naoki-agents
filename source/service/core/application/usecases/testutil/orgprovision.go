@@ -18,5 +18,6 @@ func NewOrganizationProvision(orgs output.OrganizationRepository) organizationpr
 				CreateFn: func(_ context.Context, _ organization.Agent) (string, error) { return "agent-1", nil },
 			}
 		},
+		&MockBucketRepository{},
 	)
 }

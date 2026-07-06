@@ -338,6 +338,250 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /v1/me/avatar:
+    put:
+      operationId: setMyAvatar
+      summary: Set or replace the current account's avatar
+      description: >
+        Owner-only, auth tier — does not require `X-Organization-Id` (D-19). The
+        request body is the raw image bytes; the `Content-Type` header selects the
+        format (`image/jpeg`, `image/png`, `image/webp`). Max 5 MiB. The stored
+        object lives in the platform public bucket (D-20).
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Avatar stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoredImageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: Image exceeds the 5 MiB maximum.
+        "415":
+          description: Unsupported image content type.
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: getMyAvatar
+      summary: Get a signed URL for the current account's avatar
+      description: >-
+        Returns a short-lived signed URL (D-27). Responds `200` with
+        `hasImage: false` when no avatar is set, so clients can poll without
+        treating "no avatar" as an error.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: >-
+            Signed URL for the avatar (`hasImage: true`), or `hasImage: false`
+            when no avatar is set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageURLResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: deleteMyAvatar
+      summary: Remove the current account's avatar
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Avatar removed (or none was set).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/organizations/logo:
+    put:
+      operationId: setOrganizationLogo
+      summary: Set or replace the organization logo
+      description: >
+        Org-scoped. Requires `organization:update` (D-18). Raw image body;
+        `Content-Type` selects the format. Max 5 MiB.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Logo stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoredImageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          description: Image exceeds the 5 MiB maximum.
+        "415":
+          description: Unsupported image content type.
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: getOrganizationLogo
+      summary: Get a signed URL for the organization logo
+      description: >-
+        Requires `organization:read`. Responds `200` with `hasImage: false`
+        when no logo is set, so clients can poll without treating "no logo" as
+        an error.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: >-
+            Signed URL for the logo (`hasImage: true`), or `hasImage: false`
+            when no logo is set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageURLResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: deleteOrganizationLogo
+      summary: Remove the organization logo
+      description: Requires `organization:update`.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "204":
+          description: Logo removed (or none was set).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/agents/{agentId}/avatar:
+    put:
+      operationId: setAgentAvatar
+      summary: Set or replace an agent's avatar
+      description: >
+        Org-scoped. Requires `agents:update` (D-17). Raw image body; `Content-Type`
+        selects the format. Max 5 MiB.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Avatar stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoredImageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          description: Image exceeds the 5 MiB maximum.
+        "415":
+          description: Unsupported image content type.
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      operationId: getAgentAvatar
+      summary: Get a signed URL for an agent's avatar
+      description: >-
+        Requires `agents:read`. Responds `200` with `hasImage: false` when the
+        agent has no avatar set, so clients can poll without treating "no
+        avatar" as an error.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "200":
+          description: >-
+            Signed URL for the avatar (`hasImage: true`), or `hasImage: false`
+            when no avatar is set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageURLResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      operationId: deleteAgentAvatar
+      summary: Remove an agent's avatar
+      description: Requires `agents:update`.
+      tags: [Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/AgentId"
+      responses:
+        "204":
+          description: Avatar removed (or none was set).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /v1/invites/{token}/preview:
     get:
       operationId: previewOrganizationInvitation
@@ -3485,6 +3729,31 @@ components:
           items:
             $ref: "#/components/schemas/OrganizationMembership"
 
+    StoredImageResponse:
+      type: object
+      description: Result of storing an image (avatar or logo).
+      required: [objectId]
+      properties:
+        objectId:
+          type: string
+          format: uuid
+          description: The stg_objects row id for the stored image.
+        signedUrl:
+          type: string
+          format: uri
+          description: Short-lived signed URL for the freshly stored image (D-27).
+
+    ImageURLResponse:
+      type: object
+      description: A short-lived signed URL for reading a stored image (D-27).
+      required: [hasImage, signedUrl]
+      properties:
+        hasImage:
+          type: boolean
+        signedUrl:
+          type: string
+          format: uri
+
     OrganizationMembership:
       type: object
       required: [id, name, isAdministrator]
@@ -3521,6 +3790,12 @@ components:
         creatorAccountId:
           type: string
           format: uuid
+        logoSignedUrl:
+          type: string
+          format: uri
+          description: >-
+            Short-lived signed URL to the organization logo (D-27). Present on
+            the organization detail read when a logo is set; omitted otherwise.
 
     OrganizationWithWarning:
       type: object
@@ -3570,6 +3845,13 @@ components:
         status:
           type: string
           description: Membership status (e.g. active, invited).
+        avatarSignedUrl:
+          type: string
+          format: uri
+          description: >-
+            Short-lived signed URL to the member's account avatar (D-27).
+            Present when the member has an avatar and storage is enabled;
+            omitted otherwise.
 
     ListOrganizationMembersResponse:
       type: object
@@ -4049,6 +4331,13 @@ components:
         updatedAt:
           type: string
           format: date-time
+        avatarSignedUrl:
+          type: string
+          format: uri
+          description: >-
+            Short-lived signed URL to the agent avatar (D-27). Present in the
+            agents list when the agent has an avatar and storage is enabled;
+            omitted otherwise.
 
     AgentDetail:
       allOf:

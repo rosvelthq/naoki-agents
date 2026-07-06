@@ -22,7 +22,7 @@ import (
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
-	workeractivitysvc "naokiagents/service/core/application/services/workeractivity"
+	workeractivitysvc "naokiagents/service/core/application/services/jobs/workeractivity"
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
@@ -35,7 +35,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 	jobQueue := output.JobQueue(s.jobQueueAll)
 	d.Infra.JobQueue = jobQueue
-	workerActivity := workeractivitysvc.NewService(workerCtx, jobQueue)
+	workerActivity := workeractivitysvc.NewService(workerCtx, jobQueue, logger)
 	d.Infra.WorkerActivity = workerActivity
 	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{
 		ExecutionTotalCount:           cfg.Jobs.Execution.TotalCount,

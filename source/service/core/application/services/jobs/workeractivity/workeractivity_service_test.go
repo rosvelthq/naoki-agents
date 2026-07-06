@@ -54,7 +54,7 @@ func newTestService(t *testing.T, q output.JobQueue) *service {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	return NewService(ctx, q).(*service)
+	return NewService(ctx, q, nil).(*service)
 }
 
 func TestTouch_DedupesPending(t *testing.T) {
@@ -142,7 +142,7 @@ func TestFlushNow_RequeuesOnFailure(t *testing.T) {
 func TestNewService_NilQueueIsNoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	s := NewService(ctx, nil)
+	s := NewService(ctx, nil, nil)
 	if s != workeractivitylib.Noop {
 		t.Fatal("expected library noop for nil queue")
 	}

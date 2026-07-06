@@ -4,7 +4,6 @@
 core-imports-log	source/service/core/application/library/environments/publish_environment.go	log
 core-imports-log	source/service/core/application/library/pushdispatch/pushdispatch.go	log
 core-imports-log	source/service/core/application/services/ticketmove/svc_move.go	log
-core-imports-log	source/service/core/application/services/workeractivity/workeractivity_service.go	log
 core-imports-log	source/service/core/application/usecases/organizations/resources/invites/create/create_invite_execute.go	log
 core-imports-log	source/service/core/application/usecases/vcs/capabilities/webhooks/mergecomment/mergecomment_webhook_execute.go	log
 core-imports-log	source/service/core/application/usecases/vcs/capabilities/webhooks/mergerequest/mergerequest_webhook_execute.go	log

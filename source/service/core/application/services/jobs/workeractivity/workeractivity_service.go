@@ -3,18 +3,19 @@ package workeractivity
 
 import (
 	"context"
-	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	workeractivitylib "naokiagents/service/core/application/library/workeractivity"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 
 type service struct {
 	batch   output.JobQueue
+	logger  output.Logger
 	mu      sync.Mutex
 	pending map[string]struct{}
 }
@@ -22,12 +23,16 @@ type service struct {
 var _ interfaces.WorkerActivityService = (*service)(nil)
 
 // NewService returns a worker activity batcher wired to queue and starts its flush loop.
-func NewService(ctx context.Context, queue output.JobQueue) interfaces.WorkerActivityService {
+func NewService(ctx context.Context, queue output.JobQueue, logger output.Logger) interfaces.WorkerActivityService {
 	if queue == nil {
 		return workeractivitylib.Noop
 	}
+	if logger == nil {
+		logger = output.Discard
+	}
 	s := &service{
 		batch:   queue,
+		logger:  logger,
 		pending: map[string]struct{}{},
 	}
 	go s.run(ctx)
@@ -64,7 +69,8 @@ func (s *service) swapAndFlush(ctx context.Context) {
 		return
 	}
 	if err := s.batch.TouchActivityBatch(ctx, ids); err != nil {
-		log.Printf("workeractivity: TouchActivityBatch failed (%d jobs): %v", len(ids), err)
+		s.logger.Log(domainlog.NewError("workeractivity: TouchActivityBatch failed",
+			domainlog.Fields("jobs", len(ids), "err", err)))
 		s.requeuePending(ids)
 	}
 }

@@ -9,6 +9,11 @@ type PullRequestRef struct {
 	RepoKey string `json:"repo_key,omitempty"`
 	Number  int    `json:"pr_number,omitempty"`
 	URL     string `json:"pr_url,omitempty"`
+	// InstallationID is the provider-native installation id used to resolve a
+	// VCSProvider for later actions (manual publish/merge). Persisting it in
+	// the event log keeps the ticket's PRs fully derivable from tkt_events —
+	// no separate synced table needed.
+	InstallationID string `json:"installation_id,omitempty"`
 }
 
 type Payload struct {

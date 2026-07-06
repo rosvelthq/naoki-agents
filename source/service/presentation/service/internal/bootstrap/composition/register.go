@@ -96,6 +96,7 @@ import (
 	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
 	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
+	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
 	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
@@ -794,6 +795,14 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 		return listmembers.NewUseCase(
 			di.Resolve[output.TicketRepository](s),
 			di.Resolve[output.TicketMemberRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *publishticket.UseCase {
+		return publishticket.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketEventRepository](s),
+			deps.VCSRegistry,
+			di.Resolve[ticketmove.TicketMoveService](s),
 		)
 	})
 }

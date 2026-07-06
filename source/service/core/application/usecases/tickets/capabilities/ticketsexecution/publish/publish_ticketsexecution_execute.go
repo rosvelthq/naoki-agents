@@ -58,6 +58,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return resp, nil
 		}
 
+		if !u.codeReviewEnabled {
+			// Automated review disabled: leave the PR(s) open and move the
+			// ticket to IN_REVIEW for a manual accept.
+			if len(opened) > 0 {
+				if err := u.markInReviewManual(ctx, t, att.TicketID); err != nil {
+					return Response{}, err
+				}
+			}
+			return resp, nil
+		}
+
 		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Outcomes, cmd.PublishRoutes, opened)
 		if err != nil {
 			return Response{}, err
@@ -174,6 +185,30 @@ func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ti
 	return nil
 }
 
+// markInReviewManual moves the ticket to IN_REVIEW with no agentic tag, used
+// when automated code review is disabled and the PR awaits a manual accept.
+func (u *UseCase) markInReviewManual(ctx context.Context, t *ticket.Ticket, ticketID string) error {
+	if u.ticketMove == nil {
+		return fmt.Errorf("publishexecution: TicketMoveService is required")
+	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	if _, err := u.ticketMove.Move(ctx, ticketID, ticket.MoveCommand{
+		Status:    ticket.StatusInReview,
+		Substatus: string(ticket.StatusInReview),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)},
+		Reason:    "code review disabled; awaiting manual accept",
+	}); err != nil {
+		return fmt.Errorf("ticket %s: move in review (manual): %w", ticketID, err)
+	}
+	return nil
+}
+
 func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute, att ticketexecution.Attempt, ticketTitle, finalMessage string) ([]PublishedPR, error) {
 	routeByRepo := publishlib.RoutesByRepository(routes)
 	var opened []PublishedPR
@@ -190,10 +225,11 @@ func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.Worksp
 			return opened, fmt.Errorf("open PR for %s: %w", route.RepoKey, err)
 		}
 		opened = append(opened, PublishedPR{
-			RepoKey:   route.RepoKey,
-			Number:    num,
-			URL:       url,
-			OutcomeID: o.ID,
+			RepoKey:        route.RepoKey,
+			Number:         num,
+			URL:            url,
+			InstallationID: route.InstallationID,
+			OutcomeID:      o.ID,
 		})
 	}
 	return opened, nil

@@ -170,7 +170,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				)
 			}
 
-			if vcsReg != nil {
+			if vcsReg != nil && cfg.Jobs.CodeReview.Enabled {
 				pool.Register(
 					broadcastdecorators.WithTicketJobBroadcast(
 						&scopedCodeReviewWorker{app: d.App, log: logger},

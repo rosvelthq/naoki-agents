@@ -1,0 +1,133 @@
+package publishticket
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/ticketevent"
+	"naokiagents/service/core/domain/vcs"
+)
+
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
+	if cmd.TicketID == "" {
+		return Response{}, fmt.Errorf("ticketID is required")
+	}
+
+	t, err := u.tickets.GetByID(ctx, cmd.TicketID)
+	if err != nil {
+		return Response{}, fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return Response{}, fmt.Errorf("%w: %s", ticket.ErrNotFound, cmd.TicketID)
+	}
+
+	prs, err := u.ticketPullRequests(ctx, cmd.TicketID)
+	if err != nil {
+		return Response{}, err
+	}
+
+	var merged []int
+	var open int
+	for _, pr := range prs {
+		owner, repoName, err := splitFullName(pr.RepoKey)
+		if err != nil {
+			return Response{}, err
+		}
+		provider, err := u.vcs.ForInstallation(ctx, pr.InstallationID)
+		if err != nil {
+			return Response{}, fmt.Errorf("resolve vcs provider for %s#%d: %w", pr.RepoKey, pr.Number, err)
+		}
+
+		// Live state from the platform is the source of truth: skip PRs already
+		// merged or closed (e.g. by code-review auto-merge or manually on the
+		// remote). No local state column to fall out of sync.
+		live, err := provider.GetPR(ctx, owner, repoName, pr.Number)
+		if err != nil {
+			return Response{}, fmt.Errorf("get PR %s#%d: %w", pr.RepoKey, pr.Number, err)
+		}
+		if live.State == vcs.PRStateMerged || live.State == vcs.PRStateClosed {
+			continue
+		}
+		open++
+
+		if err := provider.MergePR(ctx, owner, repoName, pr.Number, vcs.MergeMethodSquash); err != nil {
+			return Response{}, fmt.Errorf("merge PR %s#%d: %w", pr.RepoKey, pr.Number, err)
+		}
+		merged = append(merged, pr.Number)
+	}
+
+	if open == 0 {
+		return Response{}, fmt.Errorf("ticket %s has no open pull request to publish", cmd.TicketID)
+	}
+
+	resp := Response{TicketID: cmd.TicketID, MergedPRs: merged}
+
+	automatic := ticket.AgenticAutomatic
+	if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
+		Status:    ticket.StatusDone,
+		Substatus: string(ticket.StatusDone),
+		Agentic:   &automatic,
+		Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "publish"},
+		Reason:    "manual publish: merged pull request(s)",
+	}); err != nil {
+		return resp, fmt.Errorf("ticket %s: move done after merge (reconcile manually): %w", cmd.TicketID, err)
+	}
+	resp.MovedToDone = true
+	return resp, nil
+}
+
+// ticketPullRequests derives the ticket's pull requests from the append-only
+// event log. Every EXECUTION publish records an EXECUTED event whose payload
+// carries the PRs it opened (repo, number, url, installation), so the ticket's
+// PRs are computed by folding those events — deduped by (repo, number), newest
+// coordinates winning — rather than kept in a separate synced table.
+func (u *UseCase) ticketPullRequests(ctx context.Context, ticketID string) ([]execpayload.PullRequestRef, error) {
+	const pageSize = 100
+	seen := map[string]bool{}
+	var out []execpayload.PullRequestRef
+
+	for offset := 0; ; offset += pageSize {
+		// ListByTicket returns newest first, so the first sighting of a PR is
+		// its most recent record.
+		events, total, err := u.events.ListByTicket(ctx, ticketID, offset, pageSize)
+		if err != nil {
+			return nil, fmt.Errorf("list ticket events: %w", err)
+		}
+		for _, e := range events {
+			if e.Kind != ticketevent.KindExecuted {
+				continue
+			}
+			p, err := execpayload.DecodePayload(e.Payload)
+			if err != nil {
+				return nil, fmt.Errorf("decode executed payload (event %s): %w", e.ID, err)
+			}
+			for _, ref := range p.PullRequests {
+				if ref.RepoKey == "" || ref.Number == 0 {
+					continue
+				}
+				key := fmt.Sprintf("%s#%d", ref.RepoKey, ref.Number)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				out = append(out, ref)
+			}
+		}
+		if len(events) == 0 || offset+len(events) >= total {
+			break
+		}
+	}
+	return out, nil
+}
+
+func splitFullName(full string) (owner, name string, err error) {
+	full = strings.TrimSpace(full)
+	i := strings.IndexByte(full, '/')
+	if i <= 0 || i >= len(full)-1 {
+		return "", "", fmt.Errorf("invalid repo full name %q (want owner/name)", full)
+	}
+	return full[:i], full[i+1:], nil
+}

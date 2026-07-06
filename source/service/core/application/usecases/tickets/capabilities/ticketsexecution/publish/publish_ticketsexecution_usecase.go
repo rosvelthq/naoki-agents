@@ -22,13 +22,14 @@ import (
 )
 
 type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	vcs        output.VCSProviderRegistry
-	dispatch   interfaces.JobDispatchService
-	broadcast  interfaces.BroadcastService
-	ticketMove ticketmove.TicketMoveService
-	deps       dependencyanalyzer.Service
+	tickets           output.TicketRepository
+	trackers          output.TicketTrackerRepository
+	vcs               output.VCSProviderRegistry
+	dispatch          interfaces.JobDispatchService
+	broadcast         interfaces.BroadcastService
+	ticketMove        ticketmove.TicketMoveService
+	deps              dependencyanalyzer.Service
+	codeReviewEnabled bool
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -45,12 +46,21 @@ func NewUseCase(
 	deps dependencyanalyzer.Service,
 ) *UseCase {
 	return &UseCase{
-		tickets:    tickets,
-		trackers:   trackers,
-		vcs:        vcs,
-		dispatch:   dispatch,
-		broadcast:  broadcast,
-		ticketMove: ticketMove,
-		deps:       deps,
+		tickets:           tickets,
+		trackers:          trackers,
+		vcs:               vcs,
+		dispatch:          dispatch,
+		broadcast:         broadcast,
+		ticketMove:        ticketMove,
+		deps:              deps,
+		codeReviewEnabled: true,
 	}
+}
+
+// WithCodeReviewEnabled toggles automated code review. When false, opened PRs
+// do not enqueue CODE_REVIEW jobs; the ticket is moved to IN_REVIEW to await a
+// manual accept. Defaults to true.
+func (u *UseCase) WithCodeReviewEnabled(enabled bool) *UseCase {
+	u.codeReviewEnabled = enabled
+	return u
 }

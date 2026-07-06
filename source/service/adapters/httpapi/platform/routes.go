@@ -254,6 +254,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	orgProtected.HandleFunc("PATCH /v1/tickets/{ticketId}", ticketsH.UpdateTicket)
 	orgProtected.HandleFunc("DELETE /v1/tickets/{ticketId}", ticketsH.DeleteTicket)
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/transition", ticketsH.TransitionTicket)
+	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/publish", ticketsH.PublishTicket)
 
 	// Members (people assignees)
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/members", ticketsH.AssignMember)

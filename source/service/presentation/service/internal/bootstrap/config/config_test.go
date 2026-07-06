@@ -164,6 +164,57 @@ func TestLoad_CodeReviewThresholdDefault(t *testing.T) {
 	}
 }
 
+func TestLoad_CodeReviewEnabledDefault(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Jobs.CodeReview.Enabled {
+		t.Fatal("CodeReview.Enabled = false, want true by default")
+	}
+}
+
+func TestLoad_CodeReviewDisabled_IgnoresWorkers(t *testing.T) {
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__ENABLED", "false")
+	// An otherwise-invalid worker count must not fail startup when review is off.
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__WORKERS", "0")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Jobs.CodeReview.Enabled {
+		t.Fatal("CodeReview.Enabled = true, want false")
+	}
+	if cfg.Jobs.CodeReview.AutoMerge {
+		t.Fatal("CodeReview.AutoMerge = true, want false when disabled")
+	}
+}
+
+func TestLoad_CodeReviewZeroWorkersDisables(t *testing.T) {
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__WORKERS", "0")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Jobs.CodeReview.Enabled {
+		t.Fatal("CodeReview.Enabled = true, want false when workers = 0")
+	}
+}
+
+func TestLoad_RejectsNegativeCodeReviewWorkers(t *testing.T) {
+	t.Setenv("PRESENTATION__WORKERS__CODE_REVIEW__WORKERS", "-1")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error for negative worker count")
+	}
+	if !strings.Contains(err.Error(), "PRESENTATION__WORKERS__CODE_REVIEW__WORKERS") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestLoad_RejectsInvalidExecutionMaxWallClock(t *testing.T) {
 	t.Setenv("PRESENTATION__WORKERS__EXECUTION__MAX_WALLCLOCK", "nope")
 

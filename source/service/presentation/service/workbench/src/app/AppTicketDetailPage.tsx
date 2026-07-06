@@ -88,6 +88,7 @@ export function AppTicketDetailPage() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [patchBusy, setPatchBusy] = useState(false);
   const [transBusy, setTransBusy] = useState(false);
+  const [publishBusy, setPublishBusy] = useState(false);
   const [assigneeBusy, setAssigneeBusy] = useState(false);
 
   const [projectMembers, setProjectMembers] = useState<ProjectMemberRow[]>([]);
@@ -353,6 +354,44 @@ export function AppTicketDetailPage() {
       setAssigneeDraft(refresh.json.assignedAgentId ?? "");
     }
     setActionMsg("Transition applied.");
+  }
+
+  async function applyPublish() {
+    if (!ticket) {
+      return;
+    }
+    setPublishBusy(true);
+    setActionMsg(null);
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "POST",
+      path: `/v1/tickets/${encodeURIComponent(ticketId)}/publish`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+    });
+    setPublishBusy(false);
+    if (!res.ok) {
+      setActionMsg(apiErrorMessage(res));
+      return;
+    }
+    const refresh = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "GET",
+      path: `/v1/tickets/${encodeURIComponent(ticketId)}`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+    });
+    if (refresh.ok && isTicketDetail(refresh.json)) {
+      setTicket(refresh.json);
+      setNewName(refresh.json.name);
+      setTransitionStatus(canonicalTicketStatus(refresh.json.status));
+      setAssigneeDraft(refresh.json.assignedAgentId ?? "");
+    }
+    setActionMsg("Published: pull request(s) merged.");
   }
 
   async function applyAssignee() {
@@ -663,6 +702,18 @@ export function AppTicketDetailPage() {
               {transBusy ? "…" : "Apply"}
             </WbButton>
           </div>
+          {canonicalTicketStatus(ticket.status) === "IN_REVIEW" ? (
+            <WbButton
+              type="button"
+              disabled={publishBusy}
+              onClick={() => void applyPublish()}
+              size="sm"
+              className="w-full"
+              title="Squash-merge the ticket's pull request(s) and move it to Done"
+            >
+              {publishBusy ? "Publishing…" : "Publish (merge PR)"}
+            </WbButton>
+          ) : null}
           <div className="space-y-2 border-t border-mint-200 pt-3">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">

@@ -106,10 +106,13 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 | `PRESENTATION__WORKERS__EXECUTION__MAX_TOKENS` | `10000000` | |
 | `PRESENTATION__WORKERS__EXECUTION__MAX_ITERATIONS` | `200` | |
 | `INTERNAL__JOBS__REAPER_STALE_AGE` | `1h` | Container reaper stale age. |
-| `PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` | `2` | |
-| `PRESENTATION__WORKERS__CODE_REVIEW__THRESHOLD` | `70` | |
-| `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE` | `false` | Squash-merge on approve. |
+| `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED` | `true` | Master switch for automated code review. When `false`, no CODE_REVIEW workers spawn and no jobs are enqueued (`PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` is not read, so any value is safe); opened PRs leave the ticket `IN_REVIEW` for a manual accept. |
+| `PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` | `2` | CODE_REVIEW pool size. Only read when `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED=true`; `0` also disables review. |
+| `PRESENTATION__WORKERS__CODE_REVIEW__THRESHOLD` | `70` | Minimum score for approve verdict. |
+| `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE` | `false` | Squash-merge all PRs for an approved review attempt when `true`; when `false` the ticket stays `IN_REVIEW` awaiting manual approval/merge. Ignored when review is disabled. Product rules: [continuous-delivery.md](../../domain/continuous-delivery.md). |
 | `EXTERNALS__GITHUB__PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
+
+`DOCKER_HOST` is read by the Docker SDK when using `INTERNAL__ENVIRONMENT__PROVIDER=docker` (optional; Docker Desktop usually needs no override).
 
 ## Assistant Chat
 

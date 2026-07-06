@@ -16,8 +16,9 @@ type Response struct {
 
 // PublishedPR records one PR opened (or pre-existing) for an outcome.
 type PublishedPR struct {
-	RepoKey   string
-	Number    int
-	URL       string
-	OutcomeID string
+	RepoKey        string
+	Number         int
+	URL            string
+	InstallationID string
+	OutcomeID      string
 }

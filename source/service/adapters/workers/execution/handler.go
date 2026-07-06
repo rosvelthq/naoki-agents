@@ -12,8 +12,8 @@ import (
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobresult"
-	"naokiagents/service/core/application/library/tracing"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
+	"naokiagents/service/core/application/library/tracing"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
 	applyexecutionlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply/library"
 	executionpayload "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library/payload"
@@ -150,9 +150,10 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 			pullRequests := make([]execpayload.PullRequestRef, len(pubResp.PRs))
 			for i, pr := range pubResp.PRs {
 				pullRequests[i] = execpayload.PullRequestRef{
-					RepoKey: pr.RepoKey,
-					Number:  pr.Number,
-					URL:     pr.URL,
+					RepoKey:        pr.RepoKey,
+					Number:         pr.Number,
+					URL:            pr.URL,
+					InstallationID: pr.InstallationID,
 				}
 			}
 			recordResp, recordErr = h.apply.RecordExecutedEvent(ctx, applyexecutionlib.RecordCommand{

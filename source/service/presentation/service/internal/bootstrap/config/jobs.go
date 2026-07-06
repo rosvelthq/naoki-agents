@@ -39,7 +39,16 @@ type ExecutionJobsConfig struct {
 	MaxWallClock         time.Duration
 }
 
+// CodeReviewJobsConfig controls the three code-review modes for tickets that
+// reach IN_REVIEW after their PRs are opened:
+//
+//	Enabled=true,  AutoMerge=true  -> review the PR and auto-merge on approval.
+//	Enabled=true,  AutoMerge=false -> review the PR but stay IN_REVIEW awaiting
+//	                                  manual approval/merge.
+//	Enabled=false                  -> no automated review; the ticket stays
+//	                                  IN_REVIEW awaiting manual accept.
 type CodeReviewJobsConfig struct {
+	Enabled   bool
 	Workers   int
 	Model     string
 	Threshold int
@@ -163,15 +172,34 @@ func loadExecutionMaxWallClock() (time.Duration, error) {
 }
 
 func loadCodeReviewJobs() (CodeReviewJobsConfig, error) {
-	workers, err := env.GetInt("NAOKI_CODE_REVIEW_WORKERS").PositiveDefault(2)
+	// Review can be disabled two equivalent ways, neither of which fails startup:
+	//   WORKERS__CODE_REVIEW__ENABLED=false, or
+	//   NAOKI_CODE_REVIEW_WORKERS=0 (0 workers => nothing to review).
+	enabled := env.GetBool("WORKERS__CODE_REVIEW__ENABLED").Default(true)
+
+	workers, err := env.GetInt("NAOKI_CODE_REVIEW_WORKERS").NonNegativeDefault(2)
 	if err != nil {
 		return CodeReviewJobsConfig{}, err
 	}
+	if workers == 0 {
+		enabled = false
+	}
+	if !enabled {
+		// No workers spawn and no CODE_REVIEW jobs are enqueued; PRs are opened
+		// and the ticket stays IN_REVIEW for manual accept.
+		return CodeReviewJobsConfig{
+			Enabled:   false,
+			Model:     env.GetString("NAOKI_CODE_REVIEW_MODEL").Default(""),
+			AutoMerge: false,
+		}, nil
+	}
+
 	threshold, err := env.GetInt("NAOKI_CODE_REVIEW_THRESHOLD").PositiveDefault(70)
 	if err != nil {
 		return CodeReviewJobsConfig{}, err
 	}
 	return CodeReviewJobsConfig{
+		Enabled:   true,
 		Workers:   workers,
 		Model:     env.GetString("NAOKI_CODE_REVIEW_MODEL").Default(""),
 		Threshold: threshold,

@@ -59,6 +59,12 @@ type TicketMembersDTO struct {
 	AccountIDs []string `json:"accountIds"`
 }
 
+type PublishTicketDTO struct {
+	TicketID    string `json:"ticketId"`
+	MergedPRs   []int  `json:"mergedPrs"`
+	MovedToDone bool   `json:"movedToDone"`
+}
+
 type AddLabelRequest struct {
 	Label string `json:"label"`
 }

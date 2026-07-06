@@ -16,8 +16,8 @@ import (
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
-	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
+	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
@@ -26,12 +26,12 @@ import (
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
@@ -69,6 +69,9 @@ import (
 	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
 	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
@@ -76,9 +79,6 @@ import (
 	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
 	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
-	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
-	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
-	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
@@ -89,6 +89,7 @@ import (
 	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
 	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
+	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
 	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
@@ -111,12 +112,12 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
-	"naokiagents/service/core/ports/input"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
@@ -181,7 +182,7 @@ type RegisterDeps struct {
 	VCSRegistry output.VCSProviderRegistry
 	WebSearch   output.WebSearchProvider
 
-	EnvironmentsProvider output.EnvironmentsProvider
+	EnvironmentsProvider     output.EnvironmentsProvider
 	EnvironmentDomain        string
 	EnvironmentPublicBaseURL string
 	EnvironmentTTL           time.Duration
@@ -228,6 +229,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketRepository {
 		return ticketrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketPullRequestRepository {
+		return ticketrepo.NewPullRequestRepository(deps.PG, org(s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketEventRepository {
 		return tkteventrepo.NewRepository(deps.PG, org(s))
@@ -715,6 +719,14 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 		return listmembers.NewUseCase(
 			di.Resolve[output.TicketRepository](s),
 			di.Resolve[output.TicketMemberRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *publishticket.UseCase {
+		return publishticket.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketPullRequestRepository](s),
+			deps.VCSRegistry,
+			di.Resolve[ticketmove.TicketMoveService](s),
 		)
 	})
 }

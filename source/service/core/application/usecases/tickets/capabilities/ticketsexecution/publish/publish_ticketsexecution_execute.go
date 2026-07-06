@@ -8,8 +8,8 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	"naokiagents/service/core/application/library/jobenqueue"
+	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
@@ -55,6 +55,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		} else if blocked {
 			resp.PostPublishBlocked = true
 			resp.PostPublishNote = note
+			return resp, nil
+		}
+
+		if !u.codeReviewEnabled {
+			// Automated review disabled: leave the PR(s) open and move the
+			// ticket to IN_REVIEW for a manual accept.
+			if len(opened) > 0 {
+				if err := u.markInReviewManual(ctx, t, att.TicketID); err != nil {
+					return Response{}, err
+				}
+			}
 			return resp, nil
 		}
 
@@ -174,6 +185,30 @@ func (u *UseCase) markCodeReviewQueued(ctx context.Context, t *ticket.Ticket, ti
 	return nil
 }
 
+// markInReviewManual moves the ticket to IN_REVIEW with no agentic tag, used
+// when automated code review is disabled and the PR awaits a manual accept.
+func (u *UseCase) markInReviewManual(ctx context.Context, t *ticket.Ticket, ticketID string) error {
+	if u.ticketMove == nil {
+		return fmt.Errorf("publishexecution: TicketMoveService is required")
+	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+	}
+	if _, err := u.ticketMove.Move(ctx, ticketID, ticket.MoveCommand{
+		Status:    ticket.StatusInReview,
+		Substatus: string(ticket.StatusInReview),
+		Actor:     ticket.Actor{Kind: ticket.ActorBot, Name: string(job.KindExecution)},
+		Reason:    "code review disabled; awaiting manual accept",
+	}); err != nil {
+		return fmt.Errorf("ticket %s: move in review (manual): %w", ticketID, err)
+	}
+	return nil
+}
+
 func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute, att ticketexecution.Attempt, ticketTitle, finalMessage string) ([]PublishedPR, error) {
 	routeByRepo := publishlib.RoutesByRepository(routes)
 	var opened []PublishedPR
@@ -195,6 +230,18 @@ func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.Worksp
 			URL:       url,
 			OutcomeID: o.ID,
 		})
+		if u.pullRequests != nil {
+			if err := u.pullRequests.Save(ctx, ticket.PullRequest{
+				TicketID:       att.TicketID,
+				InstallationID: route.InstallationID,
+				RepoFullName:   route.RepoKey,
+				PRNumber:       num,
+				URL:            url,
+				State:          ticket.PullRequestOpen,
+			}); err != nil {
+				return opened, fmt.Errorf("persist PR %s#%d: %w", route.RepoKey, num, err)
+			}
+		}
 	}
 	return opened, nil
 }
@@ -325,11 +372,11 @@ func (u *UseCase) enqueueCodeReviews(
 		}
 		reqs = append(reqs, codereviewenqueue.JobRequest{
 			JobConfiguration: jobCfg,
-			InstallationID: route.InstallationID,
-			RepoFullName:   pr.RepoKey,
-			PRNumber:       pr.Number,
-			TicketID:       att.TicketID,
-			AttemptID:      att.ID,
+			InstallationID:   route.InstallationID,
+			RepoFullName:     pr.RepoKey,
+			PRNumber:         pr.Number,
+			TicketID:         att.TicketID,
+			AttemptID:        att.ID,
 		})
 	}
 	stored, err := u.dispatch.Enqueue(ctx, reqs...)

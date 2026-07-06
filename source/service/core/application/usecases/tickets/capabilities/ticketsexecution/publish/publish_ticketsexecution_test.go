@@ -689,6 +689,35 @@ func TestExecute_MarksAgenticQueuedWhenCodeReviewEnqueued(t *testing.T) {
 	}
 }
 
+func TestExecute_CodeReviewDisabled_OpensPRMovesInReviewNoEnqueue(t *testing.T) {
+	move := &recordingTicketMove{}
+	_, fp, _, fq, uc := seedWithQueue(move)
+	uc.WithCodeReviewEnabled(false)
+
+	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if fp.prNumber == 0 {
+		t.Fatal("expected PR to be opened")
+	}
+	if len(fq.enqueued) != 0 {
+		t.Fatalf("enqueued jobs = %d, want 0", len(fq.enqueued))
+	}
+	if len(resp.EnqueuedCodeReviewIDs) != 0 {
+		t.Fatalf("code review ids = %+v, want none", resp.EnqueuedCodeReviewIDs)
+	}
+	if len(move.moves) != 1 {
+		t.Fatalf("moves = %d, want 1", len(move.moves))
+	}
+	if move.moves[0].Status != ticket.StatusInReview {
+		t.Fatalf("status = %q, want IN_REVIEW", move.moves[0].Status)
+	}
+	if move.moves[0].Agentic != nil {
+		t.Fatalf("agentic = %v, want nil (awaiting manual accept)", *move.moves[0].Agentic)
+	}
+}
+
 type mockPublishDependencyAnalyzer struct {
 	blocker *dependencyanalyzer.DetectedBlocker
 }

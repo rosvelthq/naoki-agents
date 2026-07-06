@@ -350,7 +350,8 @@ func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDe
 			deps.Broadcast,
 			di.Resolve[ticketmove.TicketMoveService](s),
 			di.Resolve[dependencyanalyzer.Service](s),
-		)
+		).WithCodeReviewEnabled(deps.Jobs.CodeReview.Enabled).
+			WithPullRequestRepo(di.Resolve[output.TicketPullRequestRepository](s))
 	})
 
 	crModel := deps.Jobs.ModelFor(job.KindCodeReview)

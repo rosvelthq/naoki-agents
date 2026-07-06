@@ -1,16 +1,31 @@
 project_id = "naoki-agents"
 
 [api]
-port = 54321
+port = 11021
 
 [db]
-port = 54322
+port = 11022
+shadow_port = 11020
+
+[db.pooler]
+enabled = false
+port = 11029
 
 [studio]
-port = 54323
+port = 11023
 
 [inbucket]
-port = 54324
+port = 11024
+pop3_port = 11026
+
+[analytics]
+enabled = true
+port = 11027
+vector_port = 11028
+backend = "postgres"
+
+[edge_runtime]
+inspector_port = 11083
 
 [auth]
 site_url = "http://127.0.0.1:3000"
@@ -23,10 +38,10 @@ additional_redirect_urls = [
 ]
 
 # Email OTP login (workbench primary auth path).
-# Locally, the Magic Link email is delivered to Inbucket (port 54324) and the
+# Locally, the Magic Link email is delivered to Inbucket (port 11024) and the
 # 6-digit `{{ .Token }}` is shown in the message body regardless of template —
 # you can paste it straight into the workbench OTP panel.
 # In hosted Supabase, edit the Magic Link template via the dashboard
 # (Authentication → Email Templates → Magic Link) and ensure it includes
 # `{{ .Token }}` so users receive the 6-digit code.
-# A reference HTML body lives at supabase/templates/magic_link.html.
+# A reference HTML body lives at supabase/templates/magic_link.html`.

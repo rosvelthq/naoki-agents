@@ -68,21 +68,21 @@ El plan `.cursor/plans/` pide un **registry OCI local** y push real: con el stub
 no hay pull posible. Pon en tu `.env` (tras `docker compose up -d compose-registry` en
 la raíz del repo):
 
-- `INTERNAL__OCI__REGISTRY=127.0.0.1:5051` — destino donde **Docker del host** hace `push`
-  (el `docker-compose.yml` en la raíz mapea **5051→5000**; en macOS el **5000** suele estar
+- `INTERNAL__OCI__REGISTRY=127.0.0.1:11032` — destino donde **Docker del host** hace `push`
+  (el `docker-compose.yml` en la raíz mapea **11032→5000**; en macOS el **5000** suele estar
   ocupado por AirPlay).
 - `INTERNAL__OCI__IMAGE_BUILD_IMPL=localregistry`
 - `INTERNAL__OCI__REPOSITORY_PREFIX=naoki/dev` (opcional)
 
 Local runtime: Docker. Configura Docker Desktop con **insecure-registries**
-para `127.0.0.1:5051` (Settings → Docker Engine) — sin eso `docker pull`
+para `127.0.0.1:11032` (Settings → Docker Engine) — sin eso `docker pull`
 falla por mismatch HTTP/HTTPS. Push host == advertised host == el mismo
-`127.0.0.1:5051`; ya no hay un guest VM con vista DNS distinta.
+`127.0.0.1:11032`; ya no hay un guest VM con vista DNS distinta.
 
 Mantén `docker` en el `PATH`; el adapter usa `docker build`, `docker push` y la
 API HTTP del registry para obtener el digest del manifiesto (`ImageRef`).
 
-Si **5051** también está ocupado: `REGISTRY_HOST_PORT=<puerto> docker compose up -d compose-registry`
+Si **11032** también está ocupado: `REGISTRY_HOST_PORT=<puerto> docker compose up -d compose-registry`
 en la raíz del repo y usa ese mismo puerto en `INTERNAL__OCI__REGISTRY`.
 
 ## Result data

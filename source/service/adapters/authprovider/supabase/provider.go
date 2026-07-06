@@ -17,7 +17,7 @@ import (
 var _ output.AuthProvider = (*Provider)(nil)
 
 type Config struct {
-	BaseURL string // e.g. "http://127.0.0.1:54321"
+	BaseURL string // e.g. "http://127.0.0.1:11021"
 	APIKey  string // publishable key for auth API calls
 }
 

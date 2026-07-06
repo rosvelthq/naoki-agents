@@ -77,13 +77,13 @@ func TestBuildImageBuilder_LocalRequiresRegistry(t *testing.T) {
 }
 
 func TestNormalizeOCIRegistryHost(t *testing.T) {
-	if got := normalizeOCIRegistryHost("https://127.0.0.1:5051/extra"); got != "127.0.0.1:5051" {
+	if got := normalizeOCIRegistryHost("https://127.0.0.1:11032/extra"); got != "127.0.0.1:11032" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestOCIRegistryPlainHTTP_Localhost(t *testing.T) {
-	if !ociRegistryPlainHTTP("127.0.0.1:5051", false) {
+	if !ociRegistryPlainHTTP("127.0.0.1:11032", false) {
 		t.Fatal("expected plain http for loopback")
 	}
 	if ociRegistryPlainHTTP("registry.example.com", false) {
@@ -95,11 +95,11 @@ func TestDockerProviderConfig_LocalRegistry(t *testing.T) {
 	cfg := dockerProviderConfig(config.EnvironmentsConfig{
 		OCI: config.OCIConfig{
 			ImageBuildImpl:   "localregistry",
-			Registry:         "127.0.0.1:5051",
+			Registry:         "127.0.0.1:11032",
 			RepositoryPrefix: "acme",
 		},
 	}, "docker.io/library/alpine:3.19", false)
-	if cfg.OCIPullRegistryHost != "127.0.0.1:5051" || cfg.OCIPullRepository != "acme/naoki-build" {
+	if cfg.OCIPullRegistryHost != "127.0.0.1:11032" || cfg.OCIPullRepository != "acme/naoki-build" {
 		t.Fatalf("host=%q repo=%q", cfg.OCIPullRegistryHost, cfg.OCIPullRepository)
 	}
 	if cfg.DefaultWorkspaceImage != "docker.io/library/alpine:3.19" {
@@ -115,8 +115,8 @@ func TestDockerProviderConfig_ECSUnset(t *testing.T) {
 }
 
 func TestExecutionImageRefBase_LocalRegistry(t *testing.T) {
-	host, repo := ociImageRefBase("localregistry", "127.0.0.1:5051", "", "acme")
-	if host != "127.0.0.1:5051" || repo != "acme/naoki-build" {
+	host, repo := ociImageRefBase("localregistry", "127.0.0.1:11032", "", "acme")
+	if host != "127.0.0.1:11032" || repo != "acme/naoki-build" {
 		t.Fatalf("host=%q repo=%q", host, repo)
 	}
 }

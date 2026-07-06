@@ -80,10 +80,10 @@ func presentationRunEnv(repoRoot, dotenvPath string) (map[string]string, error) 
 		env["EXTERNALS__SUPABASE__SECRET_KEY"] = sr
 	}
 	if env["EXTERNALS__SUPABASE__URL"] == "" {
-		env["EXTERNALS__SUPABASE__URL"] = firstNonEmpty(m["API_URL"], "http://127.0.0.1:54321")
+		env["EXTERNALS__SUPABASE__URL"] = firstNonEmpty(m["API_URL"], "http://127.0.0.1:11021")
 	}
 	if env["INTERNAL__DATABASE_URLS__PRIMARY"] == "" {
-		env["INTERNAL__DATABASE_URLS__PRIMARY"] = firstNonEmpty(m["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+		env["INTERNAL__DATABASE_URLS__PRIMARY"] = firstNonEmpty(m["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:11022/postgres")
 	}
 	if env["PRESENTATION__WORKBENCH__VITE__PROXY_TARGET"] == "" {
 		if origin := serviceHTTPOrigin(env["PRESENTATION__API__PORT"]); origin != "" {

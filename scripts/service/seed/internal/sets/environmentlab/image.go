@@ -34,7 +34,7 @@ func buildEnvironmentLabImage(ctx context.Context, fingerprint, dockerfile strin
 
 	registry := strings.TrimSpace(os.Getenv("INTERNAL__OCI__REGISTRY"))
 	if registry == "" {
-		registry = "127.0.0.1:5051"
+		registry = "127.0.0.1:11032"
 	}
 	prefix := strings.Trim(strings.TrimSpace(os.Getenv("INTERNAL__OCI__REPOSITORY_PREFIX")), "/")
 	if prefix == "" {

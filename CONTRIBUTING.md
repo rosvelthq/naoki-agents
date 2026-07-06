@@ -42,7 +42,7 @@ Standalone script (`scripts/service/preflight`):
 
 1. **Presentation `.env`** — file must exist; `GITHUB_PRIVATE_KEY_PATH` must point to a readable PEM file.
 2. **`supabase` and `docker` on PATH** — install hints are OS-aware where possible.
-3. **Docker engine** — `docker version` / `docker info`; verifies `INTERNAL__OCI__REGISTRY` (default `127.0.0.1:5051`) is an active insecure registry in the engine config (Docker Desktop → Docker Engine → `insecure-registries`).
+3. **Docker engine** — `docker version` / `docker info`; verifies `INTERNAL__OCI__REGISTRY` (default `127.0.0.1:11032`) is an active insecure registry in the engine config (Docker Desktop → Docker Engine → `insecure-registries`).
 4. **Supabase local stack** — if not ready, runs `supabase start` and waits for status env.
 5. **Root `docker-compose.yml`** — ensures `mailpit-smtp` and `compose-registry` are up (`docker compose up -d` after Supabase, because compose uses the Supabase Docker network).
 

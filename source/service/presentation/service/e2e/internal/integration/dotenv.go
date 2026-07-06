@@ -45,10 +45,10 @@ func fillFromSupabaseStatusIfNeeded() {
 
 func applyDefaultsForLocalSupabase() {
 	if os.Getenv("EXTERNALS__SUPABASE__URL") == "" {
-		_ = os.Setenv("EXTERNALS__SUPABASE__URL", "http://127.0.0.1:54321")
+		_ = os.Setenv("EXTERNALS__SUPABASE__URL", "http://127.0.0.1:11021")
 	}
 	if os.Getenv("INTERNAL__DATABASE_URLS__PRIMARY") == "" {
-		_ = os.Setenv("INTERNAL__DATABASE_URLS__PRIMARY", "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+		_ = os.Setenv("INTERNAL__DATABASE_URLS__PRIMARY", "postgresql://postgres:postgres@127.0.0.1:11022/postgres")
 	}
 }
 

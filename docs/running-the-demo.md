@@ -17,7 +17,7 @@ are the source of truth — this page is optimised for "demo today" not
   Docker on Linux, or colima with `DOCKER_HOST` set). `docker version`
   must succeed.
 - **Supabase stack** running locally (`supabase start`) — the service
-  speaks directly to its Postgres at `127.0.0.1:54322`.
+  speaks directly to its Postgres at `127.0.0.1:11022`.
 - **A GitHub App** you control, installed on the repo you want to
   evaluate. Installation ID + app private key available.
 - **A DeepSeek API key** (recommended) — sign up at
@@ -34,10 +34,10 @@ are required for the demo; the rest have sensible defaults.
 
 ```bash
 # --- Supabase / DB (required) ---
-EXTERNALS__SUPABASE__URL=http://127.0.0.1:54321
+EXTERNALS__SUPABASE__URL=http://127.0.0.1:11021
 EXTERNALS__SUPABASE__PUBLISHABLE_KEY=<copy from `supabase status`>
 EXTERNALS__SUPABASE__SECRET_KEY=<copy from `supabase status`>
-INTERNAL__DATABASE_URLS__PRIMARY=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+INTERNAL__DATABASE_URLS__PRIMARY=postgresql://postgres:postgres@127.0.0.1:11022/postgres
 
 # --- GitHub App (required for real-repo demo) ---
 EXTERNALS__GITHUB__APP__ID=<numeric id>

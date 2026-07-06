@@ -24,7 +24,7 @@ func Run(m *testing.M) int {
 func waitForSupabaseAuthReady() {
 	base := strings.TrimRight(os.Getenv("EXTERNALS__SUPABASE__URL"), "/")
 	if base == "" {
-		base = "http://127.0.0.1:54321"
+		base = "http://127.0.0.1:11021"
 	}
 	health := base + "/auth/v1/health"
 	client := &http.Client{Timeout: 5 * time.Second}

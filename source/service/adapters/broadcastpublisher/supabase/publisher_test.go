@@ -19,14 +19,14 @@ func TestNew_RequiresSupabaseURL(t *testing.T) {
 }
 
 func TestNew_RequiresPublishableKey(t *testing.T) {
-	_, err := New(Config{SupabaseURL: "http://localhost:54321", PublishableKey: "", SecretKey: "secret"})
+	_, err := New(Config{SupabaseURL: "http://localhost:11021", PublishableKey: "", SecretKey: "secret"})
 	if err == nil {
 		t.Fatal("expected error for empty PublishableKey")
 	}
 }
 
 func TestNew_RequiresSecretKey(t *testing.T) {
-	_, err := New(Config{SupabaseURL: "http://localhost:54321", PublishableKey: "anon", SecretKey: ""})
+	_, err := New(Config{SupabaseURL: "http://localhost:11021", PublishableKey: "anon", SecretKey: ""})
 	if err == nil {
 		t.Fatal("expected error for empty SecretKey")
 	}

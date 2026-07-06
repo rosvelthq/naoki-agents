@@ -42,7 +42,7 @@ Set in `source/service/presentation/service/.env` (see [configuration](configura
 | Variable | Effect |
 |----------|--------|
 | `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` | **Required** for integration tests (JWT validation) |
-| `EXTERNALS__SUPABASE__URL` | Auth API base (default `http://127.0.0.1:54321`) |
+| `EXTERNALS__SUPABASE__URL` | Auth API base (default `http://127.0.0.1:11021`) |
 | `EXTERNALS__SUPABASE__SECRET_KEY` | Optional; used if the bootstrap path needs it |
 | `INTERNAL__DATABASE_URLS__PRIMARY` | Postgres DSN (default local Supabase Postgres) |
 | `WAIT_SUPABASE_AUTH=1` | Skip wait for `GET {EXTERNALS__SUPABASE__URL}/auth/v1/health` before tests |

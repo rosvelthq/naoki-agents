@@ -78,14 +78,14 @@ func runE2E(root string) error {
 	// Fill missing vars from supabase status output using local-dev defaults as fallback.
 	sbEnv := parseEnvLines(supabaseStatusEnvQuiet(root))
 	if envMap["EXTERNALS__SUPABASE__URL"] == "" {
-		envMap["EXTERNALS__SUPABASE__URL"] = firstNonEmpty(sbEnv["API_URL"], "http://127.0.0.1:54321")
+		envMap["EXTERNALS__SUPABASE__URL"] = firstNonEmpty(sbEnv["API_URL"], "http://127.0.0.1:11021")
 	}
 	pub := firstNonEmpty(sbEnv["PUBLISHABLE_KEY"], sbEnv["ANON_KEY"])
 	if envMap["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"] == "" && pub != "" {
 		envMap["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"] = pub
 	}
 	if envMap["INTERNAL__DATABASE_URLS__PRIMARY"] == "" {
-		envMap["INTERNAL__DATABASE_URLS__PRIMARY"] = firstNonEmpty(sbEnv["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:54322/postgres")
+		envMap["INTERNAL__DATABASE_URLS__PRIMARY"] = firstNonEmpty(sbEnv["DB_URL"], "postgresql://postgres:postgres@127.0.0.1:11022/postgres")
 	}
 
 	if envMap["EXTERNALS__SUPABASE__URL"] == "" {

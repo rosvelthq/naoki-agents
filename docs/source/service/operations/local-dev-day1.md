@@ -39,7 +39,7 @@ Fast path for a solo developer who only needs the API, local Postgres, and Supab
 | `.env` | Must exist | Must exist; `INTERNAL__DATABASE_URLS__PRIMARY`, `EXTERNALS__SUPABASE__URL`, `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` required |
 | `GITHUB_PRIVATE_KEY_PATH` | Required | Skipped |
 | Docker engine | Version + context | Same |
-| Insecure registry (`127.0.0.1:5051`) | Checked | Skipped |
+| Insecure registry (`127.0.0.1:11032`) | Checked | Skipped |
 | Supabase local stack | Start if needed | Same |
 | Root compose (mailpit, registry) | Started | Skipped |
 

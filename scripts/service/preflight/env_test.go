@@ -54,8 +54,8 @@ func TestResolveKeyPath_tilde(t *testing.T) {
 
 func TestValidateMinimalBootEnv_ok(t *testing.T) {
 	err := validateMinimalBootEnv(map[string]string{
-		"INTERNAL__DATABASE_URLS__PRIMARY":   "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-		"EXTERNALS__SUPABASE__URL":           "http://127.0.0.1:54321",
+		"INTERNAL__DATABASE_URLS__PRIMARY":   "postgresql://postgres:postgres@127.0.0.1:11022/postgres",
+		"EXTERNALS__SUPABASE__URL":           "http://127.0.0.1:11021",
 		"EXTERNALS__SUPABASE__PUBLISHABLE_KEY": "sb_publishable_test",
 	})
 	if err != nil {
@@ -65,8 +65,8 @@ func TestValidateMinimalBootEnv_ok(t *testing.T) {
 
 func TestValidateMinimalBootEnv_missingKey(t *testing.T) {
 	err := validateMinimalBootEnv(map[string]string{
-		"INTERNAL__DATABASE_URLS__PRIMARY": "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-		"EXTERNALS__SUPABASE__URL":         "http://127.0.0.1:54321",
+		"INTERNAL__DATABASE_URLS__PRIMARY": "postgresql://postgres:postgres@127.0.0.1:11022/postgres",
+		"EXTERNALS__SUPABASE__URL":         "http://127.0.0.1:11021",
 	})
 	if err == nil {
 		t.Fatal("expected error")

@@ -19,7 +19,7 @@ type Config struct {
 	// (e.g. "linux/amd64"). Empty uses the daemon's host platform.
 	TargetPlatform string
 	// OCIPullRegistryHost qualifies bare sha256:… digests on pull (e.g.
-	// 127.0.0.1:5051). Empty skips qualification.
+	// 127.0.0.1:11032). Empty skips qualification.
 	OCIPullRegistryHost string
 	// OCIPullRepository is the repository path paired with OCIPullRegistryHost
 	// (e.g. naoki/naoki-build).

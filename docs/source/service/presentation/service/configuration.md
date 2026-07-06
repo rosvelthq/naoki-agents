@@ -56,7 +56,7 @@ Optional TLS: `PRESENTATION__API__TLS__*` + `https://` base URL + `INTERNAL__ENV
 |----------|---------|-------|
 | `INTERNAL__DATABASE_URLS__PRIMARY` | local Supabase Postgres | **Per environment.** |
 | `PRESENTATION__WORKBENCH__DATABASE_URL` | — | Optional workbench-only override; falls back to `INTERNAL__DATABASE_URLS__PRIMARY`. |
-| `EXTERNALS__SUPABASE__URL` | `http://127.0.0.1:54321` | Auth API base. |
+| `EXTERNALS__SUPABASE__URL` | `http://127.0.0.1:11021` | Auth API base. |
 | `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` | — | **Required** to boot the API. |
 | `EXTERNALS__SUPABASE__SECRET_KEY` | — | **Required for Realtime broadcast publish.** Use `SERVICE_ROLE_KEY` from `supabase status -o env`. |
 
@@ -136,7 +136,7 @@ Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.
 
 | Variable | Notes |
 |----------|-------|
-| `INTERNAL__OCI__REGISTRY` | Registry host (`127.0.0.1:5051` dev). |
+| `INTERNAL__OCI__REGISTRY` | Registry host (`127.0.0.1:11032` dev). |
 | `INTERNAL__OCI__ADVERTISED_HOST` | Pull ref qualification when DNS differs. |
 | `INTERNAL__OCI__REPOSITORY_PREFIX` | e.g. `naoki/dev`. |
 | `INTERNAL__OCI__REGISTRY_PLAIN_HTTP` | Force HTTP for registry client. |
@@ -161,7 +161,7 @@ Bootstrap registers adapters whose `EXTERNALS__{VENDOR}__API_KEY` is set (`DEEPS
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `EXTERNALS__SMTP__HOST` | empty | Empty → no email worker. |
-| `EXTERNALS__SMTP__PORT` | `587` | Local Inbucket: `54325`. |
+| `EXTERNALS__SMTP__PORT` | `587` | Local Inbucket SMTP: `11025`. |
 | `EXTERNALS__SMTP__USER`, `EXTERNALS__SMTP__PASSWORD` | empty | |
 | `INTERNAL__OUTBOUND__NOTIFY__FROM`, `INTERNAL__OUTBOUND__NOTIFY__TO` | | Invite email defaults. |
 

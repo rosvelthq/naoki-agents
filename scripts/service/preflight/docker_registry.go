@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const defaultOCIRegistry = "127.0.0.1:5051"
+const defaultOCIRegistry = "127.0.0.1:11032"
 
 type dockerIndexConfig struct {
 	Name   string `json:"Name"`

@@ -13,7 +13,7 @@ func TestParseComposePS(t *testing.T) {
 }
 
 func TestSupabaseReadyLine(t *testing.T) {
-	raw := "API_URL=http://127.0.0.1:54321\nDB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres\n"
+	raw := "API_URL=http://127.0.0.1:11021\nDB_URL=postgresql://postgres:postgres@127.0.0.1:11022/postgres\n"
 	if !supabaseReadyLine.MatchString(raw) {
 		t.Fatal("expected ready")
 	}

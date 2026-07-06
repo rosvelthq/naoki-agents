@@ -47,7 +47,7 @@ var _ output.ImageBuilder = (*Builder)(nil)
 
 // Config drives registry URL and repository layout.
 type Config struct {
-	// RegistryHost is host[:port] without a scheme, e.g. "127.0.0.1:5051".
+	// RegistryHost is host[:port] without a scheme, e.g. "127.0.0.1:11032".
 	// Docker build/push and HTTP digest probes hit this endpoint.
 	RegistryHost string
 	// AdvertisedHost, when set, replaces RegistryHost inside returned ImageRefs

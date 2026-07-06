@@ -1,9 +1,9 @@
 # Local dev — OCI registry (Docker Distribution v2) for NAOKIFILE image build/push parity.
 #
 # Start: docker compose up -d compose-registry
-# Host port defaults to 5051 (macOS AirPlay often binds :5000).
+# Host port defaults to 11032 (macOS AirPlay often binds :5000).
 # Override: REGISTRY_HOST_PORT=5500 docker compose up -d compose-registry
-# Probe:       curl -sS http://127.0.0.1:5051/v2/
+# Probe:       curl -sS http://127.0.0.1:11032/v2/
 #
 # Pair with INTERNAL__OCI__REGISTRY / .env.example in presentation/service.
 
@@ -12,12 +12,12 @@ name: naoki-agents
 services:
   # SMTP proxy — forwards host → Mailpit (Supabase) so invite emails work.
   # Mailpit's SMTP port (1025) isn't exposed to the host by Supabase CLI,
-  # only its web UI (54324). This proxy sits on the Supabase Docker network
-  # and exposes 54325 to the host.
+  # only its web UI (11024). This proxy sits on the Supabase Docker network
+  # and exposes 11025 to the host (offset from default 54325).
   mailpit-smtp:
     image: alpine/socat
     ports:
-      - "127.0.0.1:54325:1025"
+      - "127.0.0.1:11025:1025"
     command: TCP-LISTEN:1025,fork,reuseaddr TCP:supabase_inbucket_naoki-agents:1025
     restart: unless-stopped
     networks:
@@ -26,9 +26,9 @@ services:
   compose-registry:
     image: registry:2
     # Bind all interfaces so Lima/containerd VMs can reach the host port.
-    # Host-only binding example: "127.0.0.1:5051:5000".
+    # Host-only binding example: "127.0.0.1:11032:5000".
     ports:
-      - "${REGISTRY_HOST_PORT:-5051}:5000"
+      - "${REGISTRY_HOST_PORT:-11032}:5000"
     volumes:
       - registry-data:/var/lib/registry
 

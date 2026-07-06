@@ -86,7 +86,7 @@ INTERNAL:
         DEFAULT_MODEL: deepseek/deepseek-v4-flash
 EXTERNALS:
     SUPABASE:
-        URL: http://127.0.0.1:54321
+        URL: http://127.0.0.1:11021
         PUBLISHABLE_KEY: pk
 `
 	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
@@ -108,7 +108,7 @@ EXTERNALS:
 	if m["PRESENTATION__WORKERS__EXECUTION__WORKERS"] != "2" {
 		t.Fatalf("WORKERS = %q", m["PRESENTATION__WORKERS__EXECUTION__WORKERS"])
 	}
-	if m["EXTERNALS__SUPABASE__URL"] != "http://127.0.0.1:54321" {
+	if m["EXTERNALS__SUPABASE__URL"] != "http://127.0.0.1:11021" {
 		t.Fatalf("EXTERNALS__SUPABASE__URL = %q", m["EXTERNALS__SUPABASE__URL"])
 	}
 	if m["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"] != "pk" {

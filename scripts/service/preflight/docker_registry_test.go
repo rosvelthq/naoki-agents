@@ -10,9 +10,9 @@ func TestNormalizeOCIRegistryHost(t *testing.T) {
 	tests := []struct {
 		in, want string
 	}{
-		{"127.0.0.1:5051", "127.0.0.1:5051"},
-		{"http://127.0.0.1:5051", "127.0.0.1:5051"},
-		{"https://127.0.0.1:5051/v2/", "127.0.0.1:5051"},
+		{"127.0.0.1:11032", "127.0.0.1:11032"},
+		{"http://127.0.0.1:11032", "127.0.0.1:11032"},
+		{"https://127.0.0.1:11032/v2/", "127.0.0.1:11032"},
 	}
 	for _, tc := range tests {
 		if got := normalizeOCIRegistryHost(tc.in); got != tc.want {
@@ -22,10 +22,10 @@ func TestNormalizeOCIRegistryHost(t *testing.T) {
 }
 
 func TestDockerEngineRegistryExample(t *testing.T) {
-	got := dockerEngineRegistryExample("127.0.0.1:5051")
+	got := dockerEngineRegistryExample("127.0.0.1:11032")
 	for _, want := range []string{
 		`"insecure-registries": [`,
-		`"127.0.0.1:5051"`,
+		`"127.0.0.1:11032"`,
 		`"defaultKeepStorage": "20GB"`,
 	} {
 		if !strings.Contains(got, want) {
@@ -35,12 +35,12 @@ func TestDockerEngineRegistryExample(t *testing.T) {
 }
 
 func TestDockerIndexConfig_insecureEntry(t *testing.T) {
-	raw := `{"127.0.0.1:5051":{"Name":"127.0.0.1:5051","Secure":false},"docker.io":{"Name":"docker.io","Secure":true}}`
+	raw := `{"127.0.0.1:11032":{"Name":"127.0.0.1:11032","Secure":false},"docker.io":{"Name":"docker.io","Secure":true}}`
 	var configs map[string]dockerIndexConfig
 	if err := json.Unmarshal([]byte(raw), &configs); err != nil {
 		t.Fatal(err)
 	}
-	cfg, ok := configs["127.0.0.1:5051"]
+	cfg, ok := configs["127.0.0.1:11032"]
 	if !ok || cfg.Secure {
 		t.Fatalf("expected insecure registry entry, got %+v", cfg)
 	}

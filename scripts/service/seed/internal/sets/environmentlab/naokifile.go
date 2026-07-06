@@ -17,7 +17,7 @@ WORKFLOWS:
     MEMORY: "2Gi"
     TIMEOUT: "30m"
     VARIABLES:
-      SUPABASE_URL: "http://host.docker.internal:54321"
+      SUPABASE_URL: "http://host.docker.internal:11021"
       SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
   SCRIPTS:
     SETUP:

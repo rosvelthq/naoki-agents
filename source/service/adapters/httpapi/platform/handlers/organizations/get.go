@@ -24,5 +24,7 @@ func (h *Handler) GetOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httputil.WriteJSON(w, http.StatusOK, toOrganizationDTO(resp.Organization))
+	dto := toOrganizationDTO(resp.Organization)
+	dto.LogoSignedURL = resp.LogoSignedURL
+	httputil.WriteJSON(w, http.StatusOK, dto)
 }

@@ -46,8 +46,8 @@ func (t *unlinkSkillTool) Execute(ctx context.Context, call output.LLMToolCall) 
 			return toolFeedback("%s: `agent_id` and `skill_id` are required", unlinkSkillName)
 		}
 		if _, err := t.svc.deps.UnlinkSkill.Execute(ctx, unlinkskill.Command{
-			AgentID:        a.AgentID,
-			SkillID:        a.SkillID,
+			AgentID: a.AgentID,
+			SkillID: a.SkillID,
 		}); err != nil {
 			return "", err
 		}

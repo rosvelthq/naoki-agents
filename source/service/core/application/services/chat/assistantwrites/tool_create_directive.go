@@ -78,11 +78,11 @@ func (t *createDirectiveTool) Execute(ctx context.Context, call output.LLMToolCa
 			return toolFeedback("%s: `name`, `content` and `kind` are required", createDirectiveName)
 		}
 		resp, err := t.svc.deps.CreateDirective.Execute(ctx, createdirective.Command{
-			Name:           a.Name,
-			Description:    a.Description,
-			Content:        a.Content,
-			Kind:           domorganization.DirectiveKind(strings.ToUpper(strings.TrimSpace(a.Kind))),
-			Rel:            domorganization.DirectiveRel{Projects: a.Projects, Agents: a.Agents},
+			Name:        a.Name,
+			Description: a.Description,
+			Content:     a.Content,
+			Kind:        domorganization.DirectiveKind(strings.ToUpper(strings.TrimSpace(a.Kind))),
+			Rel:         domorganization.DirectiveRel{Projects: a.Projects, Agents: a.Agents},
 		})
 		if err != nil {
 			return "", err

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	pingpayload "naokiagents/service/core/application/library/ticketeventappend/outboundping"
 	"naokiagents/service/core/application/interfaces"
+	pingpayload "naokiagents/service/core/application/library/ticketeventappend/outboundping"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/domain/ticketevent"
 )

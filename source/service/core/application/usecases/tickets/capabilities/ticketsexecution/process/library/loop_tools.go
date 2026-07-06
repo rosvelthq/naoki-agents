@@ -2,8 +2,6 @@ package library
 
 import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/library/tools/namespaces/naoki"
-	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
 	fseditfile "naokiagents/service/core/application/library/tools/namespaces/fs/editfile"
 	fsfindfiles "naokiagents/service/core/application/library/tools/namespaces/fs/findfiles"
@@ -15,6 +13,8 @@ import (
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki"
+	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
 	virtualaskclarification "naokiagents/service/core/application/library/tools/namespaces/virtual/askclarification"
 	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"

@@ -8,6 +8,7 @@ import (
 	"naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/organization"
+	"naokiagents/service/core/domain/storageobject"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -41,9 +42,20 @@ func TestOnOrganizationCreated_RunsRBACAndDefaultCatalog(t *testing.T) {
 		},
 	}
 
+	var bucketEnsured bool
+	buckets := &testutil.MockBucketRepository{
+		EnsureForOrganizationFn: func(_ context.Context, organizationID string) (storageobject.Bucket, error) {
+			if organizationID == "org-1" {
+				bucketEnsured = true
+			}
+			return storageobject.Bucket{ID: "bucket-1", StorageName: storageobject.OrganizationStorageName(organizationID)}, nil
+		},
+	}
+
 	svc := organizationprovision.NewService(
 		organizationmembership.NewService(orgs),
 		func(string) output.OrgAgentRepository { return agents },
+		buckets,
 	)
 
 	if err := svc.OnOrganizationCreated(context.Background(), "org-1", "acct-1"); err != nil {
@@ -54,5 +66,8 @@ func TestOnOrganizationCreated_RunsRBACAndDefaultCatalog(t *testing.T) {
 	}
 	if !agentCreated {
 		t.Fatal("default catalog hook did not create agent")
+	}
+	if !bucketEnsured {
+		t.Fatal("storage_bucket hook did not ensure org bucket")
 	}
 }

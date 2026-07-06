@@ -112,7 +112,9 @@ func (r *cascadeTestRepo) LinkChildren(context.Context, string, []string) error 
 func (r *cascadeTestRepo) GetRelationByID(context.Context, string) (*ticket.Relation, error) {
 	panic("unused in cascade tests")
 }
-func (r *cascadeTestRepo) RemoveRelation(context.Context, string) error { panic("unused in cascade tests") }
+func (r *cascadeTestRepo) RemoveRelation(context.Context, string) error {
+	panic("unused in cascade tests")
+}
 func (r *cascadeTestRepo) CreateThread(context.Context, ticket.Thread) (string, error) {
 	panic("unused in cascade tests")
 }

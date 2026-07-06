@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	agenthelpers "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library"
-	setnaokifiletool "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	fsgrep "naokiagents/service/core/application/library/tools/namespaces/fs/grep"
 	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
@@ -17,6 +14,9 @@ import (
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	agenthelpers "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library"
+	setnaokifiletool "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )

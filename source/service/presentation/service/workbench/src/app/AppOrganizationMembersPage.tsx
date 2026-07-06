@@ -34,6 +34,7 @@ function parseMembers(json: unknown): OrgMemberRow[] {
       isOrganizationOwner: typeof r.isOrganizationOwner === "boolean" ? r.isOrganizationOwner : false,
       roleId: typeof r.roleId === "string" ? r.roleId : undefined,
       status: typeof r.status === "string" ? r.status : "",
+      avatarSignedUrl: typeof r.avatarSignedUrl === "string" ? r.avatarSignedUrl : undefined,
     });
   }
   return out;
@@ -306,6 +307,7 @@ export function AppOrganizationMembersPage() {
           <DataTable>
             <thead>
               <tr>
+                <th>Avatar</th>
                 <th>Account ID</th>
                 <th>Status</th>
                 <th>Owner</th>
@@ -316,6 +318,19 @@ export function AppOrganizationMembersPage() {
             <tbody>
               {members.map((member) => (
                 <tr key={member.accountId}>
+                  <td>
+                    <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-mint-200 bg-mint-50 text-[10px] text-ink-muted">
+                      {member.avatarSignedUrl ? (
+                        <img
+                          src={member.avatarSignedUrl}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span aria-hidden>—</span>
+                      )}
+                    </div>
+                  </td>
                   <td className="max-w-[12rem] truncate font-mono text-xs text-ink-muted">
                     {member.accountId}
                   </td>

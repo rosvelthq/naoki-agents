@@ -7,10 +7,10 @@ import (
 
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	JobID          string
-	ParentID       string
-	EvaluationRef  string
-	Children       []decomplib.ChildTicket
-	Summary        string
-	Reasoning      string
+	JobID         string
+	ParentID      string
+	EvaluationRef string
+	Children      []decomplib.ChildTicket
+	Summary       string
+	Reasoning     string
 }

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"sync"
 
+	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
 	resolveenv "naokiagents/service/core/application/services/projects"
-	"naokiagents/service/core/application/interfaces"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
-	"naokiagents/service/core/domain/naokifile"
 	domainenvironment "naokiagents/service/core/domain/environment"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -244,7 +244,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, wor
 		}
 		for _, binding := range res.ports {
 			endpoints = append(endpoints, domainenvironment.Endpoint{
-				EnvironmentID:     environmentID,
+				EnvironmentID: environmentID,
 				ContainerName: res.key,
 				HostPort:      binding.HostPort,
 				ContainerPort: binding.ContainerPort,

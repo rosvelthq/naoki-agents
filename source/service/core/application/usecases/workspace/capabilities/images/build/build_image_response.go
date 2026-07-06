@@ -8,8 +8,8 @@ import (
 type Response struct {
 	interfaces.UseCaseBaseResponse
 
-	Digest output.Digest
-	ImageRef string
+	Digest      output.Digest
+	ImageRef    string
 	Fingerprint string
-	Cached bool
+	Cached      bool
 }

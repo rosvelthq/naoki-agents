@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	"naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	"naokiagents/service/core/application/usecases/testutil"
-	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	"naokiagents/service/core/domain/organization"
 )
 

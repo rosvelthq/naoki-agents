@@ -49,7 +49,7 @@ func (t *deleteDirectiveTool) Execute(ctx context.Context, call output.LLMToolCa
 			return msg, nil
 		}
 		if _, err := t.svc.deps.DeleteDirective.Execute(ctx, deletedirective.Command{
-			DirectiveID:    a.DirectiveID,
+			DirectiveID: a.DirectiveID,
 		}); err != nil {
 			return "", err
 		}

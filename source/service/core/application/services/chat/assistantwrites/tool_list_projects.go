@@ -56,8 +56,8 @@ func (t *listProjectsTool) Execute(ctx context.Context, call output.LLMToolCall)
 			limit = projectsMaxLimit
 		}
 		resp, err := t.svc.deps.ListProjects.Execute(ctx, listprojects.Command{
-			Offset:         0,
-			Limit:          limit,
+			Offset: 0,
+			Limit:  limit,
 		})
 		if err != nil {
 			return "", err

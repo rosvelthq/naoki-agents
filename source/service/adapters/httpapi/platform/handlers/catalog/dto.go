@@ -15,6 +15,9 @@ type AgentDTO struct {
 	Status         string `json:"status"`
 	CreatedAt      string `json:"createdAt"`
 	UpdatedAt      string `json:"updatedAt"`
+	// AvatarSignedURL is a short-lived signed URL to the agent avatar (D-27).
+	// Empty when the agent has no avatar or storage is disabled.
+	AvatarSignedURL string `json:"avatarSignedUrl,omitempty"`
 }
 
 type AgentDetailDTO struct {

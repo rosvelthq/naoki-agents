@@ -6,12 +6,12 @@ import (
 )
 
 type TicketSummary struct {
-	ID              string
-	Name            string
-	Status          string
-	Substatus       string
-	Agentic         *ticket.Agentic
-	Priority        int
+	ID                string
+	Name              string
+	Status            string
+	Substatus         string
+	Agentic           *ticket.Agentic
+	Priority          int
 	Confidence        *int
 	Effort            *ticket.Effort
 	AssignedAgentID   *string

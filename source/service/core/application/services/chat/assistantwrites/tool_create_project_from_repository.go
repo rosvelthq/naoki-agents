@@ -57,7 +57,7 @@ func (t *createProjectFromRepositoryTool) Execute(ctx context.Context, call outp
 		}
 
 		proj, err := t.svc.deps.CreateProject.Execute(ctx, createproject.Command{
-			Name:           a.Name,
+			Name: a.Name,
 		})
 		if err != nil {
 			return "", err

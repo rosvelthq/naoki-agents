@@ -6,6 +6,7 @@ import (
 
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
@@ -29,6 +30,7 @@ type InfraDeps struct {
 	EnvironmentProxy       interface {
 		Wrap(http.Handler) http.Handler
 	}
+	StorageReaper      *storagereaper.Reaper
 	JobQueue           output.JobQueue
 	LLMRegistry        *llmregistry.Registry
 	WebSearch          output.WebSearchProvider

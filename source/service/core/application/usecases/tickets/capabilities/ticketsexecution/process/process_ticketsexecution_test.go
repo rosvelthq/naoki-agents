@@ -91,7 +91,7 @@ func (p *bfEnvironmentsProvider) NewGroup() output.EnvironmentsGroup { return ne
 func (*bfEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
 	return nil, nil
 }
-func (*bfEnvironmentsProvider) Remove(context.Context, string) error         { return nil }
+func (*bfEnvironmentsProvider) Remove(context.Context, string) error { return nil }
 func (*bfEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
 	return output.ExecResult{}, nil
 }

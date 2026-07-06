@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/services/dependencyanalyzer/library"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
+	"naokiagents/service/core/application/services/dependencyanalyzer/library"
 )
 
 func (s *service) AnalyzeDependencies(ctx context.Context, ticketID string) (AnalyzeResult, error) {

@@ -1,4 +1,5 @@
 package persist
+
 import "naokiagents/service/core/application/interfaces"
 
 // Command records one virtual draft write. CanonicalYAML must already be

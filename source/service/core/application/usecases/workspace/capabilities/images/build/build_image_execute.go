@@ -1,4 +1,5 @@
 package build
+
 import (
 	"context"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
+
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	lg := u.log(&cmd).With(domainlog.Field("pipeline_phase", "build_image"))
 	t0 := time.Now()

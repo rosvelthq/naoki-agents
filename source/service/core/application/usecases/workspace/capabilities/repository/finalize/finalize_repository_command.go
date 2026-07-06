@@ -31,4 +31,3 @@ type Command struct {
 	Eval   evaluate.Response
 	Log    output.Logger
 }
-

@@ -18,6 +18,9 @@ type OrganizationDTO struct {
 	Name             string `json:"name"`
 	Namespace        string `json:"namespace"`
 	CreatorAccountID string `json:"creatorAccountId"`
+	// LogoSignedURL is a short-lived signed URL to the org logo (D-27). Empty
+	// when no logo is set or storage is disabled. Only populated on org detail.
+	LogoSignedURL string `json:"logoSignedUrl,omitempty"`
 }
 
 type OrganizationWithWarningDTO struct {
@@ -37,6 +40,9 @@ type MemberDTO struct {
 	RoleID              string `json:"roleId,omitempty"`
 	Status              string `json:"status"`
 	Email               string `json:"email"`
+	// AvatarSignedURL is a short-lived signed URL to the member's account avatar
+	// (D-27). Empty when the member has no avatar or storage is disabled.
+	AvatarSignedURL string `json:"avatarSignedUrl,omitempty"`
 }
 
 type ListMembersResponse struct {

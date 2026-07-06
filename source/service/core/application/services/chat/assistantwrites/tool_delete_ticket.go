@@ -49,7 +49,7 @@ func (t *deleteTicketTool) Execute(ctx context.Context, call output.LLMToolCall)
 			return msg, nil
 		}
 		if _, err := t.svc.deps.DeleteTicket.Execute(ctx, deleteticket.Command{
-			TicketID:       a.TicketID,
+			TicketID: a.TicketID,
 		}); err != nil {
 			return "", err
 		}

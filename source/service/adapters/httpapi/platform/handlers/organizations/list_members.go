@@ -27,7 +27,9 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]MemberDTO, 0, len(resp.Members))
 	for _, m := range resp.Members {
-		items = append(items, toMemberDTO(m))
+		dto := toMemberDTO(m)
+		dto.AvatarSignedURL = resp.AvatarSignedURLs[m.ID]
+		items = append(items, dto)
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, ListMembersResponse{Members: items})

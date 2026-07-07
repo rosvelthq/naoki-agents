@@ -22,9 +22,9 @@ type Service interface {
 }
 
 type service struct {
-	tx         output.TxManager
-	accts      output.AccountRepository
-	orgs       output.OrganizationRepository
+	tx           output.TxManager
+	accts        output.AccountRepository
+	orgs         output.OrganizationRepository
 	orgProvision organizationprovision.Service
 }
 

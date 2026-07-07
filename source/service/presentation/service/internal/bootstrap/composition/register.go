@@ -16,8 +16,8 @@ import (
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
-	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
+	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
@@ -26,12 +26,13 @@ import (
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
+	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketeventappendsvc "naokiagents/service/core/application/services/ticketeventappend"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
@@ -45,8 +46,11 @@ import (
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
 	getagent "naokiagents/service/core/application/usecases/organizations/resources/agents/get"
+	getagentavatar "naokiagents/service/core/application/usecases/organizations/resources/agents/getavatar"
 	linkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
 	listagents "naokiagents/service/core/application/usecases/organizations/resources/agents/list"
+	removeagentavatar "naokiagents/service/core/application/usecases/organizations/resources/agents/removeavatar"
+	setagentavatar "naokiagents/service/core/application/usecases/organizations/resources/agents/setavatar"
 	unlinkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/unlinkskill"
 	updateagent "naokiagents/service/core/application/usecases/organizations/resources/agents/update"
 	createdirective "naokiagents/service/core/application/usecases/organizations/resources/directives/create"
@@ -63,12 +67,18 @@ import (
 	updateorganizationmember "naokiagents/service/core/application/usecases/organizations/resources/members/update"
 	deleteorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/delete"
 	getorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/get"
+	getlogo "naokiagents/service/core/application/usecases/organizations/resources/organizations/getlogo"
+	removelogo "naokiagents/service/core/application/usecases/organizations/resources/organizations/removelogo"
+	setlogo "naokiagents/service/core/application/usecases/organizations/resources/organizations/setlogo"
 	updateorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/update"
 	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
 	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
 	getskill "naokiagents/service/core/application/usecases/organizations/resources/skills/get"
 	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
 	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
+	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
@@ -76,9 +86,6 @@ import (
 	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
 	updateprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/update"
-	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
-	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
-	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
@@ -111,12 +118,12 @@ import (
 	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
-	"naokiagents/service/core/ports/input"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
@@ -164,6 +171,15 @@ type RegisterDeps struct {
 
 	Platform PlatformRepos
 
+	// Object storage (nil ObjectStorage disables the org-scoped image use cases).
+	// The pointer accessors are plain DB reads with no storage dependency, so
+	// they are always supplied and let list/detail reads embed signed URLs (D-27)
+	// only when ObjectStorage is present.
+	ObjectStorage        interfaces.ObjectStorageService
+	BucketRepo           output.BucketRepository
+	OrgLogoPointer       output.OrganizationLogoPointer
+	AccountAvatarPointer output.AccountAvatarPointer
+
 	LLMRegistry *llmregistry.Registry
 	Parser      yamlparser.Parser
 
@@ -181,7 +197,7 @@ type RegisterDeps struct {
 	VCSRegistry output.VCSProviderRegistry
 	WebSearch   output.WebSearchProvider
 
-	EnvironmentsProvider output.EnvironmentsProvider
+	EnvironmentsProvider     output.EnvironmentsProvider
 	EnvironmentDomain        string
 	EnvironmentPublicBaseURL string
 	EnvironmentTTL           time.Duration
@@ -358,13 +374,59 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	if deps.Chat.Enabled {
 		registerChatUseCases(c, deps)
 	}
+	if deps.ObjectStorage != nil {
+		registerStorageUseCases(c, deps)
+	}
 
 	return nil
 }
 
+// registerStorageUseCases registers the org-scoped image use cases (org logo,
+// agent avatar). Account avatars are auth tier and wired as singletons in
+// WireInfra. Only called when object storage is enabled.
+func registerStorageUseCases(c *di.Container, deps RegisterDeps) {
+	// output.AgentAvatarPointer is registered in registerCatalogUseCases (always),
+	// so the agents list can embed signed URLs whether or not storage is enabled.
+	di.Register(c, di.Scoped, func(s *di.Scope) *setlogo.UseCase {
+		return setlogo.NewUseCase(deps.ObjectStorage, deps.BucketRepo, deps.OrgLogoPointer, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getlogo.UseCase {
+		return getlogo.NewUseCase(deps.ObjectStorage, deps.OrgLogoPointer, di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removelogo.UseCase {
+		return removelogo.NewUseCase(deps.ObjectStorage, deps.OrgLogoPointer, di.Resolve[input.CurrentOrganization](s))
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) *setagentavatar.UseCase {
+		return setagentavatar.NewUseCase(deps.ObjectStorage, deps.BucketRepo, di.Resolve[output.OrgAgentRepository](s), di.Resolve[output.AgentAvatarPointer](s), di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getagentavatar.UseCase {
+		return getagentavatar.NewUseCase(deps.ObjectStorage, di.Resolve[output.AgentAvatarPointer](s), di.Resolve[input.CurrentOrganization](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *removeagentavatar.UseCase {
+		return removeagentavatar.NewUseCase(deps.ObjectStorage, di.Resolve[output.AgentAvatarPointer](s), di.Resolve[input.CurrentOrganization](s))
+	})
+}
+
+// imagesOrNoop returns the configured object storage service, or a noop when
+// storage is disabled, so read-path use cases (org detail, member/agent lists)
+// never receive a nil image port (RUC-03). The noop yields no signed URLs,
+// matching "storage off → no image URLs" without scattering nil checks.
+func imagesOrNoop(s interfaces.ObjectStorageService) interfaces.ObjectStorageService {
+	if s == nil {
+		return objectstorage.NoopService{}
+	}
+	return s
+}
+
 func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
 	di.Register(c, di.Scoped, func(s *di.Scope) *getorganization.UseCase {
-		return getorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
+		return getorganization.NewUseCase(
+			deps.Platform.Organization,
+			deps.OrgLogoPointer,
+			imagesOrNoop(deps.ObjectStorage),
+			di.Resolve[input.CurrentOrganization](s),
+		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *updateorganization.UseCase {
 		return updateorganization.NewUseCase(deps.Platform.Organization, di.Resolve[input.CurrentOrganization](s))
@@ -376,6 +438,8 @@ func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
 		return listorganizationmembers.NewUseCase(
 			deps.Platform.Organization,
 			deps.Platform.Account,
+			deps.AccountAvatarPointer,
+			imagesOrNoop(deps.ObjectStorage),
 			di.Resolve[input.CurrentOrganization](s),
 		)
 	})
@@ -426,9 +490,21 @@ func registerOrgInviteUseCases(c *di.Container, deps RegisterDeps) {
 	})
 }
 
-func registerCatalogUseCases(c *di.Container, _ RegisterDeps) {
+func registerCatalogUseCases(c *di.Container, deps RegisterDeps) {
+	// The agent avatar pointer is a plain DB accessor (org_agents.avatar_object_id)
+	// with no storage dependency, so it is registered here (always) rather than in
+	// the storage-gated block: the agents list embeds signed avatar URLs (D-27)
+	// only when ObjectStorage is present, but must resolve the pointer regardless.
+	di.Register(c, di.Scoped, func(s *di.Scope) output.AgentAvatarPointer {
+		return orgagentrepo.NewRepository(deps.PG, di.Resolve[input.CurrentOrganization](s))
+	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *listagents.UseCase {
-		return listagents.NewUseCase(di.Resolve[output.OrgAgentRepository](s))
+		return listagents.NewUseCase(
+			di.Resolve[output.OrgAgentRepository](s),
+			di.Resolve[output.AgentAvatarPointer](s),
+			imagesOrNoop(deps.ObjectStorage),
+			di.Resolve[input.CurrentOrganization](s),
+		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *getagent.UseCase {
 		return getagent.NewUseCase(di.Resolve[output.OrgAgentRepository](s))

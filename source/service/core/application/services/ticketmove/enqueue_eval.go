@@ -86,7 +86,7 @@ func (e *EvalEnqueuer) EnqueueIfWorkable(ctx context.Context, ticketID string) (
 
 	stored, err := e.dispatch.Enqueue(ctx, evalenqueue.JobRequest{
 		JobConfiguration: jobenqueue.JobConfiguration{
-			OrgID:            tracker.OrganizationID,
+			OrgID:          tracker.OrganizationID,
 			CustomPriority: t.Priority,
 		},
 		Tickets:   []string{t.ID},

@@ -22,8 +22,8 @@ type ResolveRuntimeInput struct {
 
 // ResolvedRuntime is the resolver output.
 type ResolvedRuntime struct {
-	EnvValues map[string]string
-	SecretValues map[string]string
+	EnvValues      map[string]string
+	SecretValues   map[string]string
 	UnboundEnvVars []string
 	UnresolvedRefs []string
 }

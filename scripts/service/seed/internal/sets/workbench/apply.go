@@ -257,6 +257,9 @@ func ensureOrganization(ctx context.Context, deps *wiring.Deps, name, adminID st
 	if err != nil {
 		return "", fmt.Errorf("organization %s: %w", name, err)
 	}
+	if err := wiring.EnsureOrganizationBucket(ctx, deps.DB, id); err != nil {
+		return "", err
+	}
 	if _, err := deps.DB.ExecContext(ctx,
 		`INSERT INTO org_members (account_id, organization_id, is_organization_owner, created_at)
 		 VALUES ($1, $2, true, now())

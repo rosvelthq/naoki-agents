@@ -69,8 +69,8 @@ func TestExecute_ProvisionsNewAccount(t *testing.T) {
 		CreateFn: func(_ context.Context, _ domainauth.Account) error { return nil },
 	}
 	orgs := &testutil.MockOrganizationRepository{
-		CreateFn:    func(_ context.Context, _ organization.Organization) (string, error) { return "org-1", nil },
-		AddMemberFn: func(_ context.Context, _, _ string) error { return nil },
+		CreateFn:       func(_ context.Context, _ organization.Organization) (string, error) { return "org-1", nil },
+		AddMemberFn:    func(_ context.Context, _, _ string) error { return nil },
 		UpdateMemberFn: func(_ context.Context, _ organization.Member) error { return nil },
 	}
 	tx := &testutil.MockTx{CommitFn: func() error { return nil }, RollbackFn: func() error { return nil }}

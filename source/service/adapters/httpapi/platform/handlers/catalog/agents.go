@@ -32,7 +32,9 @@ func (h *Handler) ListAgents(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]AgentDTO, len(resp.Agents))
 	for i, a := range resp.Agents {
-		items[i] = toAgentDTO(a)
+		dto := toAgentDTO(a)
+		dto.AvatarSignedURL = resp.AvatarSignedURLs[a.ID]
+		items[i] = dto
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, ListAgentsResponse{Agents: items})

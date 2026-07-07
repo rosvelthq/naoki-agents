@@ -37,8 +37,8 @@ func TestNormalizeDraft_passesValidate(t *testing.T) {
 			Name:    "y",
 			Base:    "alpine:3.20",
 			Workdir: "/app",
-			Build:  naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add --no-cache git"}},
-			Verify: naokifile.Script{{Kind: naokifile.ActionRun, Run: "which git"}},
+			Build:   naokifile.Script{{Kind: naokifile.ActionRun, Run: "apk add --no-cache git"}},
+			Verify:  naokifile.Script{{Kind: naokifile.ActionRun, Run: "which git"}},
 		},
 	}, "myrepo")
 	if err := naokifile.Validate(nf); err != nil {

@@ -1,4 +1,5 @@
 package smoke
+
 import (
 	"context"
 	"errors"

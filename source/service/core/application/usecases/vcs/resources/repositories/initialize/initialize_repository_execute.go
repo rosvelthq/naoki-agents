@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
 	"naokiagents/service/core/application/library/jobenqueue"
+	repoinitenqueue "naokiagents/service/core/application/library/jobenqueue/repositoryinitialization"
 )
 
 const maxRepoDescriptionLen = 350
@@ -69,13 +69,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	stored, err := u.dispatch.Enqueue(ctx, repoinitenqueue.JobRequest{
 		JobConfiguration: jobenqueue.JobConfiguration{OrgID: proj.OrganizationID},
 		InstallationID:   installationID,
-		TemplateID:     cmd.TemplateID,
-		RepositoryName: repositoryName,
-		Description:    clampDescription(cmd.Description),
-		Private:        cmd.Private,
-		ProjectID:      cmd.ProjectID,
-		UserID:         cmd.UserID,
-		Name:           cmd.Name,
+		TemplateID:       cmd.TemplateID,
+		RepositoryName:   repositoryName,
+		Description:      clampDescription(cmd.Description),
+		Private:          cmd.Private,
+		ProjectID:        cmd.ProjectID,
+		UserID:           cmd.UserID,
+		Name:             cmd.Name,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("enqueue: %w", err)

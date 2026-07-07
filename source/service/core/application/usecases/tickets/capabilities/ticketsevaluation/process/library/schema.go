@@ -8,7 +8,7 @@ import (
 const submitEvaluationToolName = "submit_evaluation"
 
 var (
-	effortEnum = []any{"LIGHT", "MODERATE", "HEAVY"}
+	effortEnum  = []any{"LIGHT", "MODERATE", "HEAVY"}
 	verdictEnum = []any{"EXECUTE", "DECOMPOSE", "AMBIGUOUS", "UNWORKABLE"}
 )
 

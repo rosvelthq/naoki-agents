@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 )
+
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if u == nil || u.virtuals == nil {
 		return Response{}, errors.New("persist_virtual_draft: nil repository")

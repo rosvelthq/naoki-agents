@@ -28,6 +28,20 @@ type Deps struct {
 	Auth   *supabaseauth.Client
 }
 
+// EnsureOrganizationBucket mirrors the service bucket repository's
+// EnsureForOrganization behavior for seed-created org rows.
+func EnsureOrganizationBucket(ctx context.Context, db *sql.DB, organizationID string) error {
+	if _, err := db.ExecContext(ctx,
+		`INSERT INTO stg_buckets (scope_kind, organization_id, storage_name)
+		 VALUES ('ORGANIZATION', $1, $2)
+		 ON CONFLICT (organization_id) WHERE scope_kind = 'ORGANIZATION' DO NOTHING`,
+		organizationID, "org_"+organizationID,
+	); err != nil {
+		return fmt.Errorf("ensure organization bucket: %w", err)
+	}
+	return nil
+}
+
 // Close releases the DB handle. The auth client holds no state.
 func (d *Deps) Close() error {
 	if d == nil || d.DB == nil {

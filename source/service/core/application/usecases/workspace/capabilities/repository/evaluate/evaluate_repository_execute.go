@@ -10,7 +10,6 @@ import (
 	domainlog "naokiagents/service/core/domain/log"
 )
 
-
 // ErrParseNaokifile marks a NAOKIFILE parse failure from the evaluate pipeline.
 var ErrParseNaokifile = errors.New("parse naokifile")
 

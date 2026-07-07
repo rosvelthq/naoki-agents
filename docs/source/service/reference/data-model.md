@@ -58,8 +58,28 @@ wsp_image_builds, wsp_naokifiles  (workspace module)
 | Workspace | `wsp_envs`, `wsp_secrets`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles` | Runtime config and NAOKIFILE artifacts. |
 | Orchestrator | `orc_jobs`, `orc_job_logs` | Background job queue. |
 | Chat | `cht_conversations`, `cht_conversation_members`, `cht_messages` | Assistant Chat. |
+| Storage | `stg_buckets`, `stg_objects` | Image object metadata (bytes in Supabase Storage). Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#storage-stg_). |
 
 Legacy unprefixed names (`accounts`, `jobs`, …) appear only in older docs — the live schema uses prefixes above.
+
+## Storage (`stg_`)
+
+Single-file images (account avatar, org logo, agent avatar). `stg_buckets` catalogues physical Supabase Storage buckets; `stg_objects` holds per-object metadata (the bytes live in Storage under `object_key`). Buckets are private; reads are served as short-lived signed URLs.
+
+| Scope | `storage_name` |
+|-------|----------------|
+| `PLATFORM` | `plt_{slug}` (MVP: `plt_public`) |
+| `ORGANIZATION` | `org_{organization_id}` (one per org, provisioned in the create-org tx) |
+
+**Object pointers** (each subject carries one `*_object_id` column referencing `stg_objects`):
+
+| Column | FK target | Notes |
+|--------|-----------|-------|
+| `idn_accounts.avatar_object_id` | `stg_objects(id)` | Loose FK; the identity use case enforces the object lives in `plt_public`. |
+| `org_organizations.logo_object_id` | `stg_objects(organization_id, id)` | Composite FK → same-org isolation. |
+| `org_agents.avatar_object_id` | `stg_objects(organization_id, id)` | Composite FK → same-org isolation. |
+
+These pointer FKs default to `NO ACTION`, so a referenced `stg_objects` row cannot be deleted — the reaper relies on this to skip live objects without a cross-module join.
 
 ## `orc_jobs` / `orc_job_logs`
 

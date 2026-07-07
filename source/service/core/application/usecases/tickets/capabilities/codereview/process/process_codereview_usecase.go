@@ -19,17 +19,17 @@ func (c Config) threshold() int {
 }
 
 type UseCase struct {
-	vcs        output.VCSProviderRegistry
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	ticketMove ticketmove.TicketMoveService
-	loop       agentloopsvc.AgentLoop
-	broadcast  interfaces.BroadcastService
+	vcs            output.VCSProviderRegistry
+	tickets        output.TicketRepository
+	trackers       output.TicketTrackerRepository
+	ticketMove     ticketmove.TicketMoveService
+	loop           agentloopsvc.AgentLoop
+	broadcast      interfaces.BroadcastService
 	workerActivity interfaces.WorkerActivityService
-	llm        output.LLMClient
-	webSearch  output.WebSearchProvider
-	webFetch   output.WebFetchProvider
-	cfg        Config
+	llm            output.LLMClient
+	webSearch      output.WebSearchProvider
+	webFetch       output.WebFetchProvider
+	cfg            Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

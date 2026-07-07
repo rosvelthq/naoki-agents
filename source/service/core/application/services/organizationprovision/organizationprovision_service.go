@@ -33,6 +33,7 @@ type service struct {
 func NewService(
 	membership organizationmembership.Service,
 	agentsForOrg func(orgID string) output.OrgAgentRepository,
+	buckets output.BucketRepository,
 ) Service {
 	s := &service{}
 	s.hooks = []hook{
@@ -41,6 +42,13 @@ func NewService(
 		}},
 		{name: "default_catalog", run: func(ctx context.Context, orgID, ownerAccountID string) error {
 			return s.seedDefaultCatalog(agentsForOrg(orgID))(ctx, orgID, ownerAccountID)
+		}},
+		// storage_bucket: insert the org's stg_buckets row (source of truth) in
+		// the same create-org transaction (D-28). The physical Supabase bucket is
+		// materialized lazily via ObjectStore.EnsureBucket on first upload.
+		{name: "storage_bucket", run: func(ctx context.Context, orgID, _ string) error {
+			_, err := buckets.EnsureForOrganization(ctx, orgID)
+			return err
 		}},
 	}
 	return s

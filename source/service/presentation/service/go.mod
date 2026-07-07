@@ -24,13 +24,16 @@ require (
 	naokiagents/service/adapters/logging/slog v0.0.0
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
 	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
+	naokiagents/service/adapters/objectstore/supabase v0.0.0
 	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/bucketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/objectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
@@ -135,13 +138,16 @@ replace (
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
 	naokiagents/service/adapters/naokifileblobreader/github => ../../adapters/naokifileblobreader/github
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
+	naokiagents/service/adapters/objectstore/supabase => ../../adapters/objectstore/supabase
 	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
+	naokiagents/service/adapters/repositories/bucketrepository/postgresql => ../../adapters/repositories/bucketrepository/postgresql
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql => ../../adapters/repositories/environmentrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
+	naokiagents/service/adapters/repositories/objectrepository/postgresql => ../../adapters/repositories/objectrepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql

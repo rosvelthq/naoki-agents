@@ -1120,7 +1120,9 @@ func (m *MockEnvironmentRepository) List(ctx context.Context, filter output.Envi
 	}
 	return nil, 0, nil
 }
-func (m *MockEnvironmentRepository) Update(context.Context, environment.Environment) error { return nil }
+func (m *MockEnvironmentRepository) Update(context.Context, environment.Environment) error {
+	return nil
+}
 func (m *MockEnvironmentRepository) ReplaceEndpoints(context.Context, string, []environment.Endpoint) error {
 	return nil
 }
@@ -1146,8 +1148,10 @@ type MockRepoImageBuildRepository struct {
 func (m *MockRepoImageBuildRepository) Upsert(context.Context, repoimagebuild.Build) (*repoimagebuild.Build, error) {
 	return nil, nil
 }
-func (m *MockRepoImageBuildRepository) MarkSucceeded(context.Context, string, string) error { return nil }
-func (m *MockRepoImageBuildRepository) MarkFailed(context.Context, string, string) error  { return nil }
+func (m *MockRepoImageBuildRepository) MarkSucceeded(context.Context, string, string) error {
+	return nil
+}
+func (m *MockRepoImageBuildRepository) MarkFailed(context.Context, string, string) error { return nil }
 func (m *MockRepoImageBuildRepository) GetLatest(ctx context.Context, repositoryID string) (*repoimagebuild.Build, error) {
 	if m.GetLatestFn != nil {
 		return m.GetLatestFn(ctx, repositoryID)
@@ -1213,6 +1217,6 @@ func (m *MockEnvironmentsProvider) ContainerReachableAddr(context.Context, strin
 	return "", nil
 }
 func (m *MockEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error { return nil }
-func (m *MockEnvironmentsProvider) Close() error                                   { return nil }
+func (m *MockEnvironmentsProvider) Close() error                                 { return nil }
 
 var _ output.EnvironmentsProvider = (*MockEnvironmentsProvider)(nil)

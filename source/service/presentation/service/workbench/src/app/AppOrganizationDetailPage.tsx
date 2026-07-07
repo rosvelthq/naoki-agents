@@ -5,6 +5,7 @@ import { FormField, WbInput } from "@/components/workbench/FormField";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedPageIntro } from "@/components/workbench/GuidedPageIntro";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { ImageManager } from "@/components/workbench/ImageManager";
 import { KeyValueGrid } from "@/components/workbench/KeyValueGrid";
 import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
@@ -176,6 +177,15 @@ export function AppOrganizationDetailPage() {
           ]}
         />
       </GuidedSection>
+
+      <ImageManager
+        title="Logo"
+        description="Organization logo, served as a short-lived signed URL (D-27)."
+        basePath="/v1/organizations/logo"
+        withOrgHeader
+        organizationId={orgId}
+        shape="square"
+      />
 
       <GuidedSection title="Rename" divided>
         <form className="flex max-w-md flex-col gap-4 sm:flex-row sm:items-end" onSubmit={(e) => void updateOrg(e)}>

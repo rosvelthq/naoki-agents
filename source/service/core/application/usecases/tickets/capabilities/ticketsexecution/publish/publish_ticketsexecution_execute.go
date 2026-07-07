@@ -8,8 +8,8 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	"naokiagents/service/core/application/library/jobenqueue"
+	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
@@ -325,11 +325,11 @@ func (u *UseCase) enqueueCodeReviews(
 		}
 		reqs = append(reqs, codereviewenqueue.JobRequest{
 			JobConfiguration: jobCfg,
-			InstallationID: route.InstallationID,
-			RepoFullName:   pr.RepoKey,
-			PRNumber:       pr.Number,
-			TicketID:       att.TicketID,
-			AttemptID:      att.ID,
+			InstallationID:   route.InstallationID,
+			RepoFullName:     pr.RepoKey,
+			PRNumber:         pr.Number,
+			TicketID:         att.TicketID,
+			AttemptID:        att.ID,
 		})
 	}
 	stored, err := u.dispatch.Enqueue(ctx, reqs...)

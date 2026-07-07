@@ -61,10 +61,10 @@ func (t *updateAgentTool) Execute(ctx context.Context, call output.LLMToolCall) 
 			status = &s
 		}
 		resp, err := t.svc.deps.UpdateAgent.Execute(ctx, updateagent.Command{
-			AgentID:        a.AgentID,
-			Name:           a.Name,
-			Description:    a.Description,
-			Status:         status,
+			AgentID:     a.AgentID,
+			Name:        a.Name,
+			Description: a.Description,
+			Status:      status,
 		})
 		if err != nil {
 			return "", err

@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	pathLikeRE     = regexp.MustCompile(`(?i)(?:^|[\s"'(])([\w./-]+\.(?:go|sql|md|yaml|yml|json|tsx?|jsx?|toml|mod|sum|env|html|css|proto|rs|py|sh))(?:$|[\s"'),:;])`)
+	pathLikeRE      = regexp.MustCompile(`(?i)(?:^|[\s"'(])([\w./-]+\.(?:go|sql|md|yaml|yml|json|tsx?|jsx?|toml|mod|sum|env|html|css|proto|rs|py|sh))(?:$|[\s"'),:;])`)
 	migrationHintRE = regexp.MustCompile(`(?i)(migration|supabase/migrations|schema change)`)
 )
 

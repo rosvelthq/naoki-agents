@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	"naokiagents/service/core/application/library/jobenqueue"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
-	"naokiagents/service/core/application/library/jobenqueue"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/domain/job"
 )
@@ -44,8 +44,8 @@ func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("un
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
-func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
+func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
 
 func TestEnqueue_Execution(t *testing.T) {
 	fq := &fakeQueue{}
@@ -183,5 +183,5 @@ func (errQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unus
 func (errQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (errQueue) Snooze(context.Context, string, string, time.Time) error   { panic("unused") }
-func (errQueue) TouchActivityBatch(context.Context, []string) error          { return nil }
+func (errQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
+func (errQueue) TouchActivityBatch(context.Context, []string) error      { return nil }

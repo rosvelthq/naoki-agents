@@ -14,11 +14,11 @@ var triggers = map[triggerKey]outbound.Template{
 	{Status: domainticket.StatusInReview, Agentic: domainticket.AgenticRejected}:     outbound.TemplateReviewRequested,
 	{Status: domainticket.StatusInReview, Agentic: domainticket.AgenticMergeFailed}:  outbound.TemplateReviewRequested,
 	{Status: domainticket.StatusInReview, Agentic: domainticket.AgenticReviewFailed}: outbound.TemplateReviewRequested,
-	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticAmbiguous}:  outbound.TemplateClarificationNeeded,
-	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticUnworkable}: outbound.TemplateBlockedExternal,
-	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticComplex}:    outbound.TemplateBlockedExternal,
-	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticDependency}: outbound.TemplateBlockedExternal,
-	{Status: domainticket.StatusDone}:                                       outbound.TemplateInvestigationDone,
+	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticAmbiguous}:     outbound.TemplateClarificationNeeded,
+	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticUnworkable}:    outbound.TemplateBlockedExternal,
+	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticComplex}:       outbound.TemplateBlockedExternal,
+	{Status: domainticket.StatusBlocked, Agentic: domainticket.AgenticDependency}:    outbound.TemplateBlockedExternal,
+	{Status: domainticket.StatusDone}:                                                outbound.TemplateInvestigationDone,
 }
 
 // Trigger returns the template for (status, agentic), or ("", false) when outbound does not apply.

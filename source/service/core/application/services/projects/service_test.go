@@ -400,7 +400,7 @@ func TestResolveRuntime_PerJobOverrideAppearsEvenWhenNotDeclared(t *testing.T) {
 func TestResolveRuntime_VaultErrorIsSurfaced(t *testing.T) {
 	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{err: errors.New("boom")})
 	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
+		ProjectID:  "p-1",
 		SecretRefs: map[string]string{"X": "secret://naoki/x"},
 	}
 	_, err := svc.ResolveRuntime(context.Background(), cmd)

@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	envshared "naokiagents/service/core/application/library/environments"
+	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/vcs"

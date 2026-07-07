@@ -91,4 +91,3 @@ func HeadSHA(ctx context.Context, env output.Environment) (string, error) {
 	}
 	return strings.TrimSpace(res.Stdout), nil
 }
-

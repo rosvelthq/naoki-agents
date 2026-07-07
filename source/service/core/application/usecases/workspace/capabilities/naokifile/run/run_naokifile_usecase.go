@@ -3,9 +3,9 @@ package run
 import (
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
-	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/output"
 )
 

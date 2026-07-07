@@ -55,7 +55,7 @@ func (t *createProjectFromTemplateTool) Execute(ctx context.Context, call output
 		}
 
 		proj, err := t.svc.deps.CreateProject.Execute(ctx, createproject.Command{
-			Name:           a.Name,
+			Name: a.Name,
 		})
 		if err != nil {
 			return "", err
@@ -66,12 +66,12 @@ func (t *createProjectFromTemplateTool) Execute(ctx context.Context, call output
 			private = *a.Private
 		}
 		init, err := t.svc.deps.InitializeRepo.Execute(ctx, initializerepo.Command{
-			UserID:         t.accountID,
-			ProjectID:      proj.ID,
-			TemplateID:     a.TemplateID,
-			Name:           a.Name,
-			Description:    a.Description,
-			Private:        private,
+			UserID:      t.accountID,
+			ProjectID:   proj.ID,
+			TemplateID:  a.TemplateID,
+			Name:        a.Name,
+			Description: a.Description,
+			Private:     private,
 		})
 		if err != nil {
 			return fmt.Sprintf("Created project %s (%q) but repository initialization failed: %v", proj.ID, proj.Name, err), nil

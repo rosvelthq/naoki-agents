@@ -15,25 +15,25 @@ import (
 )
 
 type UseCase struct {
-	envProvider    output.EnvironmentsProvider
-	vcs            output.VCSProviderRegistry
-	loop           agentloopsvc.AgentLoop
-	broadcast      interfaces.BroadcastService
-	workerActivity interfaces.WorkerActivityService
-	llm            output.LLMClient
-	webSearch      output.WebSearchProvider
-	webFetch       output.WebFetchProvider
-	tickets        output.TicketRepository
-	trackers       output.TicketTrackerRepository
-	events         output.TicketEventRepository
-	projects       output.ProjectRepository
-	links          output.VCSRepositoryLinkRepository
-	installations  output.VCSInstallationRepository
-	ticketMove           ticketmove.TicketMoveService
-	dependencyAnalyzer   dependencyanalyzer.Service
-	promptResolver       promptresolver.Service
-	shellUC        *shellsteps.UseCase
-	log            output.Logger
+	envProvider        output.EnvironmentsProvider
+	vcs                output.VCSProviderRegistry
+	loop               agentloopsvc.AgentLoop
+	broadcast          interfaces.BroadcastService
+	workerActivity     interfaces.WorkerActivityService
+	llm                output.LLMClient
+	webSearch          output.WebSearchProvider
+	webFetch           output.WebFetchProvider
+	tickets            output.TicketRepository
+	trackers           output.TicketTrackerRepository
+	events             output.TicketEventRepository
+	projects           output.ProjectRepository
+	links              output.VCSRepositoryLinkRepository
+	installations      output.VCSInstallationRepository
+	ticketMove         ticketmove.TicketMoveService
+	dependencyAnalyzer dependencyanalyzer.Service
+	promptResolver     promptresolver.Service
+	shellUC            *shellsteps.UseCase
+	log                output.Logger
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -62,25 +62,25 @@ func NewUseCase(
 		shellUC = shellsteps.NewUseCase()
 	}
 	return &UseCase{
-		envProvider:    envProvider,
-		vcs:            vcs,
-		loop:           loop,
-		broadcast:      broadcast,
-		workerActivity: workerActivity,
-		llm:            llm,
-		webSearch:      webSearch,
-		webFetch:       webFetch,
-		tickets:        tickets,
-		trackers:       trackers,
-		events:         events,
-		projects:       projects,
-		links:          links,
-		installations:  installations,
-		ticketMove:           ticketMove,
-		dependencyAnalyzer:   dependencyAnalyzer,
-		promptResolver:       promptResolver,
-		shellUC:        shellUC,
-		log:            output.Discard,
+		envProvider:        envProvider,
+		vcs:                vcs,
+		loop:               loop,
+		broadcast:          broadcast,
+		workerActivity:     workerActivity,
+		llm:                llm,
+		webSearch:          webSearch,
+		webFetch:           webFetch,
+		tickets:            tickets,
+		trackers:           trackers,
+		events:             events,
+		projects:           projects,
+		links:              links,
+		installations:      installations,
+		ticketMove:         ticketMove,
+		dependencyAnalyzer: dependencyAnalyzer,
+		promptResolver:     promptResolver,
+		shellUC:            shellUC,
+		log:                output.Discard,
 	}
 }
 

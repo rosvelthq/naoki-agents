@@ -158,6 +158,8 @@ export type OrgMemberRow = {
   isOrganizationOwner: boolean;
   roleId?: string;
   status: string;
+  /** Short-lived signed URL to the member's avatar, embedded in the list (D-27). */
+  avatarSignedUrl?: string;
 };
 
 export type ProjectMemberRow = {

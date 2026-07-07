@@ -18,9 +18,9 @@ type Channel struct {
 // Service is the composite OutboundNotifier: resolves audience once, fans out to channels.
 // Best-effort across channels; errors.Join between them.
 type Service struct {
-	channels  []Channel
-	audience  map[outbound.ScopeKind]AudienceResolver
-	audit     map[outbound.ScopeKind]AuditRecorder
+	channels []Channel
+	audience map[outbound.ScopeKind]AudienceResolver
+	audit    map[outbound.ScopeKind]AuditRecorder
 }
 
 var _ output.OutboundNotifier = (*Service)(nil)
@@ -31,9 +31,9 @@ func NewService(
 	audit map[outbound.ScopeKind]AuditRecorder,
 ) *Service {
 	return &Service{
-		channels:  channels,
-		audience:  audience,
-		audit:     audit,
+		channels: channels,
+		audience: audience,
+		audit:    audit,
 	}
 }
 

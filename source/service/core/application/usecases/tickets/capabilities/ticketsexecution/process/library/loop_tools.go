@@ -13,6 +13,7 @@ import (
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
+	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
@@ -25,12 +26,24 @@ import (
 	webhttprequest "naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
+	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
 
+// MCPDeps carries the optional MCP wiring for a loop: a provider, the
+// servers service, and the (org, project) the loop runs for. When
+// Provider or Servers is nil (kill-switch / not configured) no MCP
+// meta-tools are injected.
+type MCPDeps struct {
+	Provider  output.MCPProvider
+	Servers   interfaces.MCPServersService
+	OrgID     string
+	ProjectID string
+}
+
 // ExecutionLoopTools is the tool surface for the ticket execution agent loop.
-func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.Host, webSearch output.WebSearchProvider, webFetch output.WebFetchProvider) []agentloopsvc.Tool {
+func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.Host, webSearch output.WebSearchProvider, webFetch output.WebFetchProvider, mcpDeps MCPDeps) []agentloopsvc.Tool {
 	tools := []agentloopsvc.Tool{
 		fsreadfile.New(workspaceHost),
 		fseditfile.New(workspaceHost),
@@ -56,6 +69,9 @@ func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.
 	}
 	if naokiHost != nil {
 		tools = append(tools, naoki.NaokiTools(naokiHost)...)
+	}
+	if mcpDeps.Provider != nil && mcpDeps.Servers != nil {
+		tools = append(tools, mcp.Tools(mcpDeps.Provider, mcpDeps.Servers, mcpDeps.OrgID, mcpDeps.ProjectID)...)
 	}
 	return tools
 }

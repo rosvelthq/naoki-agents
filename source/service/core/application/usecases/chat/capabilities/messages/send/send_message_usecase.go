@@ -24,10 +24,23 @@ type UseCase struct {
 	assistantWrites  interfaces.AssistantWritesService // optional; nil exposes read-only tools
 	assistantPlan    interfaces.AssistantPlanService   // optional; nil disables planning mode tools
 	webSearch        output.WebSearchProvider          // optional; nil disables web search tool
+	mcpProvider      output.MCPProvider                // optional; paired with mcpServers
+	mcpServers       interfaces.MCPServersService      // optional; nil disables the MCP meta-tools
 	defaultModel     string
 	leaseTimeout     time.Duration
 	maxMessages      int
 	maxHistoryTokens int
+}
+
+// WithMCP enables the MCP meta-tools in the chat. Both the provider and
+// the servers service must be non-nil; otherwise MCP stays off (mirrors
+// the ticket loops' .WithMCP wiring).
+func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPServersService) *UseCase {
+	if provider != nil && servers != nil {
+		u.mcpProvider = provider
+		u.mcpServers = servers
+	}
+	return u
 }
 
 type Options struct {

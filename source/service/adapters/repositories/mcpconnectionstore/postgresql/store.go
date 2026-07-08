@@ -1,0 +1,101 @@
+// Package postgresql is the [output.MCPConnectionStore] adapter backed by
+// wsp_mcp_server_connections. PR 2 uses the discovery-scoped methods;
+// token read/refresh land in PR 3. HasLiveToken is derived by presence
+// and expiry only — ciphertext is never decrypted on these paths.
+package postgresql
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"naokiagents/service/core/ports/input"
+	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/postgresql"
+)
+
+var _ output.MCPConnectionStore = (*Store)(nil)
+
+type Store struct {
+	pg  *postgresql.Client
+	org input.CurrentOrganization
+	// key is the pgp_sym_encrypt symmetric key for OAuth tokens (same
+	// interim mechanism as the project secret vault). Empty disables the
+	// token methods (discovery-only mode).
+	key string
+}
+
+// NewStore builds the store. key is the pgcrypto symmetric key used for
+// OAuth token columns; pass "" to run discovery-only (PR 2 mode) where the
+// token methods return a typed error.
+func NewStore(pg *postgresql.Client, org input.CurrentOrganization, key string) *Store {
+	return &Store{pg: pg, org: org, key: key}
+}
+
+func (s *Store) Get(ctx context.Context, organizationID, serverID string) (*output.MCPConnection, error) {
+	if serverID == "" {
+		return nil, errors.New("server_id is required")
+	}
+	row := s.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT handshake, discovery, client_id,
+		        (access_token IS NOT NULL AND (expires_at IS NULL OR expires_at > now())) AS has_live_token,
+		        expires_at
+		 FROM wsp_mcp_server_connections
+		 WHERE organization_id = $1 AND server_id = $2`,
+		s.org.ID(), serverID,
+	)
+	var (
+		c         output.MCPConnection
+		discovery []byte
+		clientID  sql.NullString
+	)
+	err := row.Scan(&c.Handshake, &discovery, &clientID, &c.HasLiveToken, &c.ExpiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get mcp connection: %w", err)
+	}
+	c.ServerID = serverID
+	c.ClientID = clientID.String
+	if len(discovery) > 0 {
+		c.Discovery = json.RawMessage(discovery)
+	}
+	return &c, nil
+}
+
+func (s *Store) UpsertDiscovery(ctx context.Context, organizationID, serverID string, discovery json.RawMessage) error {
+	if serverID == "" {
+		return errors.New("server_id is required")
+	}
+	_, err := s.pg.Conn(ctx).ExecContext(ctx,
+		`INSERT INTO wsp_mcp_server_connections
+		    (organization_id, server_id, handshake, discovery, created_at, updated_at)
+		 VALUES ($1, $2, 'pending', $3, now(), now())
+		 ON CONFLICT (organization_id, server_id) DO UPDATE SET
+		    discovery  = EXCLUDED.discovery,
+		    updated_at = now()`,
+		s.org.ID(), serverID, []byte(discovery),
+	)
+	if err != nil {
+		return fmt.Errorf("upsert mcp discovery: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) DeleteByServer(ctx context.Context, organizationID, serverID string) error {
+	if serverID == "" {
+		return errors.New("server_id is required")
+	}
+	_, err := s.pg.Conn(ctx).ExecContext(ctx,
+		`DELETE FROM wsp_mcp_server_connections
+		 WHERE organization_id = $1 AND server_id = $2`,
+		s.org.ID(), serverID,
+	)
+	if err != nil {
+		return fmt.Errorf("delete mcp connection: %w", err)
+	}
+	return nil
+}

@@ -1824,6 +1824,193 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/projects/{projectId}/mcp-servers:
+    get:
+      operationId: listProjectMcpServers
+      summary: List a project's configured MCP servers
+      description: Header values are returned as vault refs, never resolved values.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Configured MCP servers (refs and computed status only).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpServersResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/mcp-servers/{name}:
+    put:
+      operationId: upsertProjectMcpServer
+      summary: Register or update an MCP server
+      description: >
+        Literal header values are written to the vault and replaced by refs;
+        the API never echoes resolved values.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertMcpServerRequest"
+      responses:
+        "200":
+          description: Server saved (refs only in response).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpsertMcpServerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteProjectMcpServer
+      summary: Delete an MCP server
+      description: Also purges header secrets this server auto-minted. Idempotent.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      responses:
+        "204":
+          description: Server deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/mcp-servers/{name}/inspect:
+    post:
+      operationId: inspectProjectMcpServer
+      summary: Probe an MCP server live (reachability + tool list)
+      description: >
+        Dials the server and lists its tools. Returns the truth of the
+        moment (reachable, status, tools); persists nothing derived.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      responses:
+        "200":
+          description: Live probe result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InspectMcpServerResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/projects/{projectId}/mcp-servers/{name}/oauth/start:
+    post:
+      operationId: startProjectMcpOAuth
+      summary: Begin the MCP OAuth 2.1 authorization flow
+      description: >
+        Discovers the authorization server, registers a client (DCR), and
+        returns the browser authorization URL plus the authorization-server
+        host (shown for explicit consent). Requires the OAuth state secret to
+        be configured.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      responses:
+        "200":
+          description: Authorization redirect URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartMcpOAuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/projects/{projectId}/mcp-servers/{name}/oauth/complete:
+    post:
+      operationId: completeProjectMcpOAuth
+      summary: Complete the MCP OAuth flow
+      description: >
+        The workbench POSTs the code+state returned by the callback. The
+        bearer account and the signed state must agree; tokens are persisted
+        encrypted.
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/RuntimeName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteMcpOAuthRequest"
+      responses:
+        "200":
+          description: Server connected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompleteMcpOAuthResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/mcp/oauth/callback:
+    get:
+      operationId: mcpOAuthCallback
+      summary: Public MCP OAuth callback (browser redirect bounce)
+      description: >
+        The authorization server redirects the browser here (no Bearer). The
+        request is bounced to the workbench callback page, preserving
+        code+state.
+      tags: [Project Runtime]
+      responses:
+        "302":
+          description: Redirect to the workbench callback page.
+        "501":
+          description: Callback redirect is not configured.
+
   /v1/projects/{projectId}/declared_requirements:
     get:
       operationId: getDeclaredRequirements
@@ -4194,6 +4381,129 @@ components:
         name:
           type: string
         reference:
+          type: string
+
+    McpServer:
+      type: object
+      required: [name, url, description, enabled, headers, status]
+      properties:
+        name:
+          type: string
+          description: Slug identifier the agent uses to address the server.
+        url:
+          type: string
+          format: uri
+        description:
+          type: string
+        enabled:
+          type: boolean
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Header key → vault reference (never a resolved value).
+        status:
+          type: string
+          enum: [static, connected, needs_authorization, needs_attention]
+          description: Computed connection state. PR 1 always returns "static".
+
+    McpServersResponse:
+      type: object
+      required: [servers]
+      properties:
+        servers:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpServer"
+
+    UpsertMcpServerRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Streamable HTTP endpoint (https:// required).
+        description:
+          type: string
+        enabled:
+          type: boolean
+          default: true
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            Header key → value. A "secret://…" value is kept as a ref; any
+            other literal is auto-vaulted and replaced by a ref. OAuth is not
+            an input (system-managed).
+
+    UpsertMcpServerResponse:
+      type: object
+      required: [name, url, enabled, headers]
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        enabled:
+          type: boolean
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+
+    InspectMcpServerResponse:
+      type: object
+      required: [reachable, status, tools]
+      properties:
+        reachable:
+          type: boolean
+        status:
+          type: string
+          enum: [static, connected, needs_authorization, needs_attention]
+        tools:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+              description:
+                type: string
+        error:
+          type: string
+          description: Sanitized failure message when reachable is false.
+
+    StartMcpOAuthResponse:
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url:
+          type: string
+          format: uri
+        authorization_server:
+          type: string
+          description: Authorization-server host, shown for explicit consent.
+
+    CompleteMcpOAuthRequest:
+      type: object
+      required: [code, state]
+      properties:
+        code:
+          type: string
+        state:
+          type: string
+
+    CompleteMcpOAuthResponse:
+      type: object
+      required: [status, server_name]
+      properties:
+        status:
+          type: string
+        server_name:
           type: string
 
     DeclaredEnv:

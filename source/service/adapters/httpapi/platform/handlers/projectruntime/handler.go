@@ -13,9 +13,28 @@ import (
 	"naokiagents/service/core/application/usecases/projects/projecterrs"
 )
 
-type Handler struct{}
+type Handler struct {
+	// mcpOAuthEnabled reports whether the MCP OAuth use cases are wired
+	// (an OAuth state secret is configured). Gates the oauth routes.
+	mcpOAuthEnabled bool
+	// mcpOAuthCallbackRedirectURL is the workbench URL the public MCP OAuth
+	// callback bounces the browser to (preserving code+state). Empty ⇒ the
+	// callback route reports not-configured.
+	mcpOAuthCallbackRedirectURL string
+}
 
 func NewHandler() *Handler { return &Handler{} }
+
+// WithMcpOAuth enables the MCP OAuth routes and sets the workbench redirect
+// target for the public callback.
+func (h *Handler) WithMcpOAuth(callbackRedirectURL string) *Handler {
+	h.mcpOAuthEnabled = true
+	h.mcpOAuthCallbackRedirectURL = callbackRedirectURL
+	return h
+}
+
+// McpOAuthEnabled reports whether the MCP OAuth routes should be registered.
+func (h *Handler) McpOAuthEnabled() bool { return h.mcpOAuthEnabled }
 
 // statusFor maps use-case errors to HTTP status. ErrProjectNotFound
 // always becomes 404; everything else falls back to defaultStatus —

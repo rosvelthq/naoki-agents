@@ -8,6 +8,7 @@ import (
 
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
@@ -229,6 +230,9 @@ func (u *UseCase) runAgent(
 		virtualgiveup.New(),
 	}
 	tools = append(tools, naoki.NaokiEvalTools(naokiHost)...)
+	if u.mcpProvider != nil && u.mcpServers != nil {
+		tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, tracker.OrganizationID, tracker.ProjectID)...)
+	}
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},

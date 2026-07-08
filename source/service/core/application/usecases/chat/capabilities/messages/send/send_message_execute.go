@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	"naokiagents/service/core/application/services/agentloop"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
@@ -63,6 +64,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		u.releaseLease(cmd.ConversationID, leaseID, false)
 		return Response{}, err
 	}
+	prepared.orgID = conv.OrganizationID
 
 	return Response{Events: u.streamAgentRun(ctx, cmd, leaseID, prepared)}, nil
 }
@@ -70,6 +72,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 type preparedRun struct {
 	model   string
 	history agentloop.Conversation
+	orgID   string
 }
 
 func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string) (preparedRun, error) {
@@ -182,7 +185,7 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		}
 		result, err := u.loop.Run(runCtx, agentloop.RunInput{
 			Conversation: prepared.history,
-			Tools:        u.toolset(sendlib.ParseMode(cmd.Mode), cmd.AccountID),
+			Tools:        u.toolset(sendlib.ParseMode(cmd.Mode), cmd.AccountID, prepared.orgID, cmd.ProjectID),
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
@@ -209,7 +212,7 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 // toolset assembles the tool surface for the active mode. Reads are always
 // available; web search, planning, and writes are added per mode when their
 // dependencies are configured.
-func (u *UseCase) toolset(mode sendlib.Mode, accountID string) []agentloop.Tool {
+func (u *UseCase) toolset(mode sendlib.Mode, accountID, orgID, projectID string) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
 	if mode.AllowsWebSearch() && u.webSearch != nil {
 		tools = append(tools, websearch.New(u.webSearch))
@@ -222,6 +225,11 @@ func (u *UseCase) toolset(mode sendlib.Mode, accountID string) []agentloop.Tool 
 		tools = append(tools, u.assistantWrites.Tools(accountID)...)
 	case mode.AllowsPlanning() && u.assistantWrites != nil:
 		tools = append(tools, u.assistantWrites.InteractionTools(accountID)...)
+	}
+	// MCP meta-tools: org scope by default (is_org_scoped servers); a
+	// selected project widens to its visible set. Off unless wired.
+	if u.mcpServers != nil {
+		tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, orgID, projectID)...)
 	}
 	return tools
 }

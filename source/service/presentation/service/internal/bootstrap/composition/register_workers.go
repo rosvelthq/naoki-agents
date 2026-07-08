@@ -254,7 +254,7 @@ func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDe
 			di.Resolve[dependencyanalyzer.Service](s),
 			di.Resolve[promptresolver.Service](s),
 			di.Resolve[*wsshellsteps.UseCase](s),
-		).WithLogger(deps.Logger)
+		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *applyevaluation.UseCase {
 		return applyevaluation.NewUseCase(
@@ -329,7 +329,7 @@ func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDe
 			di.Resolve[ticketmove.TicketMoveService](s),
 			di.Resolve[promptresolver.Service](s),
 			di.Resolve[dependencyanalyzer.Service](s),
-		).WithLogger(deps.Logger)
+		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *applyexecution.UseCase {
 		return applyexecution.NewUseCase(
@@ -368,7 +368,7 @@ func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDe
 			deps.WebFetch,
 			di.Resolve[ticketmove.TicketMoveService](s),
 			processcodereview.Config{Threshold: deps.Jobs.CodeReview.Threshold},
-		)
+		).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *applycodereview.UseCase {
 		return applycodereview.NewUseCase(
@@ -429,4 +429,22 @@ func registerWorkerOutboundUseCases(c *di.Container, deps WorkerRegisterDeps) {
 		}
 		return outboundcheck.NewUseCase(notifierSvc, planners)
 	})
+}
+
+// mcpProviderIfEnabled returns the MCP provider only when the kill-switch
+// is on; nil disables the meta-tools in the loop (see UseCase.WithMCP).
+func mcpProviderIfEnabled(deps WorkerRegisterDeps) output.MCPProvider {
+	if !deps.MCPEnabled {
+		return nil
+	}
+	return deps.MCPProvider
+}
+
+// mcpServersIfEnabled resolves the scoped MCP servers service only when
+// the kill-switch is on; nil skips resolution entirely when disabled.
+func mcpServersIfEnabled(deps WorkerRegisterDeps, s *di.Scope) interfaces.MCPServersService {
+	if !deps.MCPEnabled {
+		return nil
+	}
+	return di.Resolve[interfaces.MCPServersService](s)
 }

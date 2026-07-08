@@ -11,6 +11,7 @@ type Config struct {
 	SMTP         SMTPConfig
 	Secrets      SecretsConfig
 	HostedVCS    HostedVCSConfig
+	MCP          MCPConfig
 }
 
 func Load() (Config, error) {
@@ -41,5 +42,6 @@ func Load() (Config, error) {
 		SMTP:         smtp,
 		Secrets:      loadSecrets(),
 		HostedVCS:    loadHostedVCS(),
+		MCP:          loadMCP(),
 	}, nil
 }

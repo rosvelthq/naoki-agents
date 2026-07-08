@@ -30,6 +30,9 @@ import (
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
+	mcphttp "naokiagents/service/adapters/mcpclient/streamablehttp"
+	mcpoauthhttp "naokiagents/service/adapters/mcpoauth/httpclient"
+	mcpoauthsigner "naokiagents/service/adapters/installstatesigner/hmac"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
@@ -210,6 +213,26 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		}
 	}
 
+	// ── MCP provider (kill-switch EXTERNALS:MCP:ENABLED). Nil when disabled so
+	// the meta-tools are not injected into any loop. ──
+	var mcpProvider output.MCPProvider
+	var mcpOAuthClient output.MCPOAuthClient
+	var mcpOAuthSigner output.MCPOAuthStateSigner
+	if cfg.MCP.Enabled {
+		mcpProvider = mcphttp.New(cfg.MCP.AllowPrivate)
+		// OAuth is opt-in: it needs a signing secret. Without it, static /
+		// header servers still work; OAuth servers stay needs_authorization.
+		if secret := cfg.MCP.OAuthStateSecret; secret != "" {
+			signer, err := mcpoauthsigner.NewMCPOAuth([]byte(secret))
+			if err != nil {
+				return nil, fmt.Errorf("mcp oauth signer: %w", err)
+			}
+			mcpOAuthSigner = signer
+			mcpOAuthClient = mcpoauthhttp.New(cfg.MCP.AllowPrivate)
+		}
+	}
+	d.Infra.MCP = mcpProvider
+
 	app := composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
 		PG:          pg,
@@ -244,6 +267,11 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		SMTPOutboundFrom:               cfg.SMTP.OutboundNotifyFrom,
 		VCSRegistry:                    d.Infra.VCSRegistry,
 		WebSearch:                      d.Infra.WebSearch,
+		MCPProvider:                    mcpProvider,
+		MCPEnabled:                     cfg.MCP.Enabled,
+		MCPOAuthClient:                 mcpOAuthClient,
+		MCPOAuthSigner:                 mcpOAuthSigner,
+		MCPOAuthRedirectURI:            strings.TrimRight(cfg.Application.BaseURL, "/") + "/v1/mcp/oauth/callback",
 		EnvironmentsProvider:           d.Infra.EnvironmentsProvider,
 		EnvironmentDomain:                  cfg.Application.EnvironmentDomain,
 		EnvironmentPublicBaseURL:           cfg.Application.BaseURL,

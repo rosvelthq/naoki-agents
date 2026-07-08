@@ -23,6 +23,10 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	var projectRuntimeHandler *platform.ProjectRuntimeHandler
 	if d.App != nil {
 		projectRuntimeHandler = platform.NewProjectRuntimeHandler()
+		// MCP OAuth routes are enabled only when a signing secret is set.
+		if d.Config.MCP.Enabled && d.Config.MCP.OAuthStateSecret != "" {
+			projectRuntimeHandler.WithMcpOAuth(d.Config.MCP.CallbackRedirectURL)
+		}
 	}
 	ticketsHandler := platform.NewTicketsHandler()
 	var environmentsHandler *platform.EnvironmentsHandler

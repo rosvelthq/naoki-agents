@@ -106,6 +106,8 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			Parser:           s.parser,
 			JobsEnabled:      cfg.Jobs.Enabled,
 			ProjectSecretKey: cfg.Secrets.ProjectKey,
+			MCPProvider:      d.Infra.MCP,
+			MCPEnabled:       cfg.MCP.Enabled,
 		},
 		VCSRegistry:              vcsReg,
 		EnvironmentsProvider:     d.Infra.EnvironmentsProvider,

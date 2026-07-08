@@ -11,6 +11,7 @@ import (
 
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
@@ -35,6 +36,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	var ticketName, ticketDesc string
+	var mcpOrgID, mcpProjectID string
 	if cmd.TicketID != "" {
 		t, err := u.tickets.GetByID(ctx, cmd.TicketID)
 		if err != nil {
@@ -43,14 +45,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if t != nil {
 			ticketName = t.Name
 			ticketDesc = t.Description
+			tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+			if err != nil {
+				return Response{}, fmt.Errorf("get tracker: %w", err)
+			}
+			if tracker == nil {
+				return Response{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
+			}
+			// Org/project bind the MCP servers exposed to the review loop.
+			mcpOrgID, mcpProjectID = tracker.OrganizationID, tracker.ProjectID
 			if u.ticketMove != nil {
-				tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
-				if err != nil {
-					return Response{}, fmt.Errorf("get tracker: %w", err)
-				}
-				if tracker == nil {
-					return Response{}, fmt.Errorf("tracker not found: %s", t.TicketTrackerID)
-				}
 				reviewing := ticket.AgenticReviewing
 				if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 					Status:    ticket.StatusInReview,
@@ -90,19 +94,23 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ticketIDs = []string{cmd.TicketID}
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, ticketIDs, cmd.JobID, string(job.KindCodeReview))
+	tools := []agentloopsvc.Tool{
+		newListPRFilesTool(cache),
+		newReadPRPatchTool(cache),
+		newSubmitReviewTool(state),
+		websearch.New(u.webSearch),
+		webfetch.New(u.webFetch),
+		virtualgiveup.New(),
+	}
+	if u.mcpProvider != nil && u.mcpServers != nil && mcpProjectID != "" {
+		tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, mcpOrgID, mcpProjectID)...)
+	}
 	loopResponse, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: proclib.SystemPrompt},
 			{Role: output.LLMRoleUser, Content: proclib.BuildLoopPrompt(ticketName, ticketDesc, cmd.RepoFullName, cmd.PRNumber)},
 		},
-		Tools: []agentloopsvc.Tool{
-			newListPRFilesTool(cache),
-			newReadPRPatchTool(cache),
-			newSubmitReviewTool(state),
-			websearch.New(u.webSearch),
-			webfetch.New(u.webFetch),
-			virtualgiveup.New(),
-		},
+		Tools:     tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
 	})

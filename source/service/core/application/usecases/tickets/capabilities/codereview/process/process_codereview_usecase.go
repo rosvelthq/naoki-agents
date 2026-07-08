@@ -29,6 +29,8 @@ type UseCase struct {
 	llm            output.LLMClient
 	webSearch      output.WebSearchProvider
 	webFetch       output.WebFetchProvider
+	mcpProvider    output.MCPProvider
+	mcpServers     interfaces.MCPServersService
 	cfg            Config
 }
 
@@ -52,4 +54,12 @@ func NewUseCase(
 		loop: loop, broadcast: broadcast, workerActivity: workerActivity, llm: llm,
 		webSearch: webSearch, webFetch: webFetch, cfg: cfg,
 	}
+}
+
+// WithMCP enables the MCP meta-tools for the code review loop. Both must
+// be non-nil for the tools to be injected (kill-switch: pass nil).
+func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPServersService) *UseCase {
+	u.mcpProvider = provider
+	u.mcpServers = servers
+	return u
 }

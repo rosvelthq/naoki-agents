@@ -8,6 +8,8 @@ import (
 	"naokiagents/service/adapters/permissionenforcer"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
+	mcpconnectionstore "naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql"
+	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
 	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
 	orgskillrepo "naokiagents/service/adapters/repositories/orgskillrepository/postgresql"
@@ -28,6 +30,7 @@ import (
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
+	mcpserverssvc "naokiagents/service/core/application/services/mcp/servers"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
@@ -79,9 +82,17 @@ import (
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	listactivejobs "naokiagents/service/core/application/usecases/projects/capabilities/jobs/listactive"
+	mcpinspect "naokiagents/service/core/application/usecases/projects/capabilities/mcp/inspect"
+	mcpoauthcomplete "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/complete"
+	mcpoauthstart "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/start"
 	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
 	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
 	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
+	mcpdelete "naokiagents/service/core/application/usecases/projects/resources/mcpservers/delete"
+	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
+	mcplist "naokiagents/service/core/application/usecases/projects/resources/mcpservers/list"
+	mcpunlink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/unlink"
+	mcpupsert "naokiagents/service/core/application/usecases/projects/resources/mcpservers/upsert"
 	addprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/add"
 	listprojectmembers "naokiagents/service/core/application/usecases/projects/resources/members/list"
 	removeprojectmember "naokiagents/service/core/application/usecases/projects/resources/members/remove"
@@ -198,6 +209,17 @@ type RegisterDeps struct {
 	VCSRegistry output.VCSProviderRegistry
 	WebSearch   output.WebSearchProvider
 
+	// MCPProvider is nil when the MCP kill-switch is off; MCPEnabled gates
+	// injection of the meta-tools into the ticket agent loops.
+	MCPProvider output.MCPProvider
+	MCPEnabled  bool
+
+	// MCP OAuth (PR 3). Client/Signer are nil when no OAuth state secret is
+	// configured; the CRUD/tool pipeline works without them.
+	MCPOAuthClient      output.MCPOAuthClient
+	MCPOAuthSigner      output.MCPOAuthStateSigner
+	MCPOAuthRedirectURI string
+
 	EnvironmentsProvider     output.EnvironmentsProvider
 	EnvironmentDomain        string
 	EnvironmentPublicBaseURL string
@@ -251,6 +273,26 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectEnvRepository {
 		return projectenvrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.MCPServerRepository {
+		// ProjectSecretKey is the pgcrypto key for the encrypted header
+		// column (org-scoped, same mechanism as the OAuth tokens).
+		return mcpserverrepo.NewRepository(deps.PG, org(s), deps.ProjectSecretKey)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.MCPConnectionStore {
+		// ProjectSecretKey doubles as the pgcrypto key for OAuth tokens
+		// (same interim mechanism as the vault); empty → discovery-only.
+		return mcpconnectionstore.NewStore(deps.PG, org(s), deps.ProjectSecretKey)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.MCPServersService {
+		svc := mcpserverssvc.New(
+			di.Resolve[output.MCPServerRepository](s),
+			di.Resolve[output.MCPConnectionStore](s),
+		)
+		if deps.MCPOAuthClient != nil {
+			svc = svc.WithOAuth(deps.MCPOAuthClient)
+		}
+		return svc
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.ChatRepository {
 		return chatrepo.NewRepository(deps.PG, org(s))
@@ -626,6 +668,61 @@ func registerProjectUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.ProjectEnvRepository](s),
 		)
 	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *mcplist.UseCase {
+		return mcplist.NewUseCase(
+			di.Resolve[output.MCPServerRepository](s),
+			di.Resolve[output.MCPConnectionStore](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *mcpinspect.UseCase {
+		// Provider may be nil when the kill-switch is off; the use case
+		// reports "unreachable" rather than dialing.
+		return mcpinspect.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[interfaces.MCPServersService](s),
+			deps.MCPProvider,
+		)
+	})
+	if deps.MCPOAuthClient != nil && deps.MCPOAuthSigner != nil {
+		di.Register(c, di.Scoped, func(s *di.Scope) *mcpoauthstart.UseCase {
+			return mcpoauthstart.NewUseCase(
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.MCPServerRepository](s),
+				deps.MCPOAuthClient,
+				di.Resolve[output.MCPConnectionStore](s),
+				deps.MCPOAuthSigner,
+				deps.MCPOAuthRedirectURI,
+			)
+		})
+		di.Register(c, di.Scoped, func(s *di.Scope) *mcpoauthcomplete.UseCase {
+			return mcpoauthcomplete.NewUseCase(
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.MCPServerRepository](s),
+				deps.MCPOAuthClient,
+				di.Resolve[output.MCPConnectionStore](s),
+				deps.MCPOAuthSigner,
+				deps.MCPOAuthRedirectURI,
+			)
+		})
+	}
+	di.Register(c, di.Scoped, func(s *di.Scope) *mcpupsert.UseCase {
+		return mcpupsert.NewUseCase(di.Resolve[output.MCPServerRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *mcpdelete.UseCase {
+		return mcpdelete.NewUseCase(di.Resolve[output.MCPServerRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *mcplink.UseCase {
+		return mcplink.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.MCPServerRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *mcpunlink.UseCase {
+		return mcpunlink.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.MCPServerRepository](s),
+		)
+	})
 	if deps.ProjectSecretKey != "" {
 		di.Register(c, di.Scoped, func(s *di.Scope) *secretslist.UseCase {
 			return secretslist.NewUseCase(
@@ -885,6 +982,14 @@ func registerChatUseCases(c *di.Container, deps RegisterDeps) {
 	})
 
 	di.Register(c, di.Scoped, func(s *di.Scope) *sendchatmessage.UseCase {
+		var (
+			mcpProvider output.MCPProvider
+			mcpServers  interfaces.MCPServersService
+		)
+		if deps.MCPEnabled {
+			mcpProvider = deps.MCPProvider
+			mcpServers = di.Resolve[interfaces.MCPServersService](s)
+		}
 		return sendchatmessage.NewUseCase(
 			di.Resolve[output.ChatRepository](s),
 			agentloophatsu.New(agentloophatsu.Config{
@@ -902,6 +1007,6 @@ func registerChatUseCases(c *di.Container, deps RegisterDeps) {
 				MaxMessages:      deps.Chat.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Chat.MaxHistoryTokens,
 			},
-		)
+		).WithMCP(mcpProvider, mcpServers)
 	})
 }

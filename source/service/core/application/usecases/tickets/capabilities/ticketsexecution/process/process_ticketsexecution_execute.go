@@ -121,7 +121,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
 		},
-		Tools:     proclib.ExecutionLoopTools(host, naokiHost, u.webSearch, u.webFetch),
+		Tools: proclib.ExecutionLoopTools(host, naokiHost, u.webSearch, u.webFetch, proclib.MCPDeps{
+			Provider:  u.mcpProvider,
+			Servers:   u.mcpServers,
+			OrgID:     tracker.OrganizationID,
+			ProjectID: tracker.ProjectID,
+		}),
 		LLMClient: u.llm,
 		Events:    &loopEvents,
 	})

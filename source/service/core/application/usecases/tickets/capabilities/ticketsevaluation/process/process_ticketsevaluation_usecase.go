@@ -33,6 +33,8 @@ type UseCase struct {
 	dependencyAnalyzer dependencyanalyzer.Service
 	promptResolver     promptresolver.Service
 	shellUC            *shellsteps.UseCase
+	mcpProvider        output.MCPProvider
+	mcpServers         interfaces.MCPServersService
 	log                output.Logger
 }
 
@@ -88,5 +90,13 @@ func (u *UseCase) WithLogger(l output.Logger) *UseCase {
 	if l != nil {
 		u.log = l
 	}
+	return u
+}
+
+// WithMCP enables the MCP meta-tools for the evaluation loop. Both must
+// be non-nil for the tools to be injected (kill-switch: pass nil).
+func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPServersService) *UseCase {
+	u.mcpProvider = provider
+	u.mcpServers = servers
 	return u
 }

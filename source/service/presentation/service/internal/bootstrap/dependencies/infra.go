@@ -35,6 +35,7 @@ type InfraDeps struct {
 	LLMRegistry        *llmregistry.Registry
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
+	MCP                output.MCPProvider
 	BroadcastPublisher output.BroadcastPublisher
 	GitHubPushInbox    <-chan push.Command
 	DispatchGitHubPush func(context.Context, push.Command) error

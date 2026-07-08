@@ -15,6 +15,7 @@ import { AppOrganizationDetailPage } from "@/app/AppOrganizationDetailPage";
 import { AppOrganizationMembersPage } from "@/app/AppOrganizationMembersPage";
 import { AppOrganizationsPage } from "@/app/AppOrganizationsPage";
 import { AppOrgRolesPage } from "@/app/AppOrgRolesPage";
+import { AppMcpServersPage } from "@/app/AppMcpServersPage";
 import { AppProjectDetailPage } from "@/app/AppProjectDetailPage";
 import { AppProjectMembersPage } from "@/app/AppProjectMembersPage";
 import { AppProjectRolesPage } from "@/app/AppProjectRolesPage";
@@ -27,6 +28,7 @@ import { Layout } from "@/components/Layout";
 import { GitHubInstalledPage } from "@/pages/GitHubInstalledPage";
 import { GitHubOAuthCallbackPage } from "@/pages/GitHubOAuthCallbackPage";
 import { GitHubOAuthPage } from "@/pages/GitHubOAuthPage";
+import { McpOAuthCallbackPage } from "@/pages/McpOAuthCallbackPage";
 import { ApiReferencePage } from "@/pages/ApiReferencePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { PlaygroundPage } from "@/pages/PlaygroundPage";
@@ -45,6 +47,7 @@ export default function App() {
             path="integrations/github/oauth/callback"
             element={<GitHubOAuthCallbackPage />}
           />
+          <Route path="mcp/oauth/callback" element={<McpOAuthCallbackPage />} />
           <Route path="invites" element={<AppAcceptInvitePage />} />
           <Route path="app" element={<AppShell />}>
             <Route index element={<AppHomePage />} />
@@ -63,6 +66,7 @@ export default function App() {
             <Route path="directives" element={<AppDirectivesPage />} />
             <Route path="directives/:directiveId" element={<AppDirectiveDetailPage />} />
             <Route path="projects/:projectId/members" element={<AppProjectMembersPage />} />
+            <Route path="mcp-servers" element={<AppMcpServersPage />} />
             <Route path="projects/:projectId/trackers/:trackerId" element={<AppTrackerTicketsPage />} />
             <Route
               path="projects/:projectId/trackers/:trackerId/tickets/:ticketId"

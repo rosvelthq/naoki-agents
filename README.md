@@ -132,7 +132,7 @@ The agent has access to platform tools and MCP-connected external tools.
 
 **Platform tools**: `read_file`, `write_file`, `edit_file`, `list_directory`, `search_files`, `find_files`, `git_status`, `git_diff`, `git_commit`, `git_log`, `git_checkout`, `git_branch`, `shell_exec`
 
-**MCP tools**: List servers, list server tools, call a tool on a server, connect/disconnect servers.
+**MCP tools**: `mcp_list_servers`, `mcp_list_tools`, `mcp_call_tool` — list a project's configured MCP servers, list a server's tools, and call a tool. Servers are registered per project (HTTP remote transport). OAuth-protected servers are discovered (RFC 9728) and authorized via a "Connect" flow — never configured by hand; static-header auth is also supported.
 
 ## Configuration
 

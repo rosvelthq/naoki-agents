@@ -7,6 +7,7 @@ import {
   Home,
   LayoutDashboard,
   Plug,
+  Server,
   Shield,
   Terminal,
   User,
@@ -28,6 +29,7 @@ const developNav: SidebarNavItem[] = [
 
 const integrationNav: SidebarNavItem[] = [
   { to: "/integrations/github/oauth", label: "GitHub OAuth", icon: Plug },
+  { to: "/app/mcp-servers", label: "MCP servers", icon: Server },
 ];
 
 const guidedIcons: Record<string, typeof Home> = {
@@ -48,7 +50,7 @@ function isDeveloperToolsRoute(pathname: string) {
 }
 
 function isIntegrationsRoute(pathname: string) {
-  return pathname.startsWith("/integrations");
+  return pathname.startsWith("/integrations") || pathname.startsWith("/app/mcp-servers");
 }
 
 export function Layout() {

@@ -39,6 +39,12 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
 	}
 
+	// MCP OAuth callback (public — the authorization server redirects here
+	// without a Bearer token). Bounces to the workbench callback page.
+	if projectRuntimeH != nil {
+		mux.Handle("GET /v1/mcp/oauth/callback", middleware.Recovery()(http.HandlerFunc(projectRuntimeH.RedirectMcpOAuthCallback)))
+	}
+
 	// Invite token flows: Bearer auth, no X-Organization-Id (org from token via middleware).
 	mux.Handle("GET /v1/invites/{token}/preview", middleware.Recovery()(authMw(inviteOrgMw(http.HandlerFunc(orgsH.PreviewInvitation)))))
 	mux.Handle("POST /v1/invites/{token}/accept", middleware.Recovery()(authMw(inviteOrgMw(http.HandlerFunc(orgsH.AcceptInvite)))))
@@ -234,6 +240,29 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "update")(projectRuntimeH.DeleteSecret))
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/declared_requirements",
 			requirePrjPerm("project", "read")(projectRuntimeH.DeclaredRequirements))
+
+		// MCP servers: organization-scoped catalog exposed to agent loops
+		// and the assistant chat. Write grants the agent external
+		// capabilities → dedicated org mcp_server permission (admin-only
+		// write; read for all roles). Project links are project-scoped.
+		orgProtected.HandleFunc("GET /v1/mcp-servers",
+			requirePerm("mcp_server", "read")(projectRuntimeH.ListMcpServers))
+		orgProtected.HandleFunc("PUT /v1/mcp-servers/{name}",
+			requirePerm("mcp_server", "write")(projectRuntimeH.UpsertMcpServer))
+		orgProtected.HandleFunc("DELETE /v1/mcp-servers/{name}",
+			requirePerm("mcp_server", "write")(projectRuntimeH.DeleteMcpServer))
+		orgProtected.HandleFunc("POST /v1/mcp-servers/{name}/inspect",
+			requirePerm("mcp_server", "write")(projectRuntimeH.InspectMcpServer))
+		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/mcp-servers/{name}/link",
+			requirePrjPerm("mcp_server", "write")(projectRuntimeH.LinkMcpServer))
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/mcp-servers/{name}/link",
+			requirePrjPerm("mcp_server", "write")(projectRuntimeH.UnlinkMcpServer))
+		if projectRuntimeH.McpOAuthEnabled() {
+			orgProtected.HandleFunc("POST /v1/mcp-servers/{name}/oauth/start",
+				requirePerm("mcp_server", "write")(projectRuntimeH.StartMcpOAuth))
+			orgProtected.HandleFunc("POST /v1/mcp-servers/{name}/oauth/complete",
+				requirePerm("mcp_server", "write")(projectRuntimeH.CompleteMcpOAuth))
+		}
 	}
 
 	// Ticket trackers
@@ -326,6 +355,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	protected.Handle("/v1/board", orgMw(orgProtected))
 	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
 	protected.Handle("/v1/tickets/", orgMw(orgProtected))
+	if projectRuntimeH != nil {
+		protected.Handle("/v1/mcp-servers/", orgMw(orgProtected))
+		protected.Handle("/v1/mcp-servers", orgMw(orgProtected))
+	}
 	if environmentsH != nil {
 		protected.Handle("/v1/environments/", orgMw(orgProtected))
 		protected.Handle("/v1/environments", orgMw(orgProtected))

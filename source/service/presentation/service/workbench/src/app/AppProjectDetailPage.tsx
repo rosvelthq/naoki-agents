@@ -317,6 +317,7 @@ export function AppProjectDetailPage() {
   }
 
   const membersPath = `/app/projects/${encodeURIComponent(projectId)}/members`;
+  const mcpServersPath = `/app/mcp-servers`;
 
   return (
     <div className="wb-stack">
@@ -331,9 +332,14 @@ export function AppProjectDetailPage() {
         title={project.name}
         description={<code className="text-xs">{project.id}</code>}
         actions={
-          <Link to={membersPath} className="text-sm font-medium text-primary hover:underline">
-            Members →
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link to={mcpServersPath} className="text-sm font-medium text-primary hover:underline">
+              MCP servers →
+            </Link>
+            <Link to={membersPath} className="text-sm font-medium text-primary hover:underline">
+              Members →
+            </Link>
+          </div>
         }
       />
 

@@ -22,6 +22,8 @@ require (
 	naokiagents/service/adapters/llmclient/openai v0.0.0
 	naokiagents/service/adapters/logging/postgres v0.0.0
 	naokiagents/service/adapters/logging/slog v0.0.0
+	naokiagents/service/adapters/mcpclient/streamablehttp v0.0.0
+	naokiagents/service/adapters/mcpoauth/httpclient v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/naokifileblobreader/github v0.0.0
 	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
 	naokiagents/service/adapters/objectstore/supabase v0.0.0
@@ -32,6 +34,8 @@ require (
 	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/objectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
@@ -63,6 +67,15 @@ require (
 )
 
 require (
+	github.com/google/jsonschema-go v0.4.3 // indirect
+	github.com/modelcontextprotocol/go-sdk v1.6.1 // indirect
+	github.com/segmentio/asm v1.1.3 // indirect
+	github.com/segmentio/encoding v0.5.4 // indirect
+	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
+	golang.org/x/oauth2 v0.35.0 // indirect
+)
+
+require (
 	github.com/Azure/go-ansiterm v0.0.0-20250102033503-faa5f7b0171c // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
@@ -75,7 +88,7 @@ require (
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
-	github.com/golang-jwt/jwt/v5 v5.2.2 // indirect
+	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/go-github/v68 v68.0.0 // indirect
 	github.com/google/go-querystring v1.1.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
@@ -135,6 +148,9 @@ replace (
 	naokiagents/service/adapters/llmclient/retry => ../../adapters/llmclient/retry
 	naokiagents/service/adapters/logging/postgres => ../../adapters/logging/postgres
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
+	naokiagents/service/adapters/mcpclient/mock => ../../adapters/mcpclient/mock
+	naokiagents/service/adapters/mcpclient/streamablehttp => ../../adapters/mcpclient/streamablehttp
+	naokiagents/service/adapters/mcpoauth/httpclient => ../../adapters/mcpoauth/httpclient
 	naokiagents/service/adapters/naokifileblobreader/github => ../../adapters/naokifileblobreader/github
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
 	naokiagents/service/adapters/objectstore/supabase => ../../adapters/objectstore/supabase
@@ -145,6 +161,8 @@ replace (
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql => ../../adapters/repositories/environmentrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
+	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql => ../../adapters/repositories/mcpconnectionstore/postgresql
+	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql => ../../adapters/repositories/mcpserverrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/objectrepository/postgresql => ../../adapters/repositories/objectrepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql

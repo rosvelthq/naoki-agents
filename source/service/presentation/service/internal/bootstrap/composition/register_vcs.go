@@ -5,6 +5,8 @@ import (
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	listbranches "naokiagents/service/core/application/usecases/vcs/resources/links/listbranches"
+	updatebranch "naokiagents/service/core/application/usecases/vcs/resources/links/updatebranch"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/domain/vcs"
@@ -62,6 +64,20 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 				di.Resolve[output.ProjectRepository](s),
 				di.Resolve[output.VCSRepositoryLinkRepository](s),
 				deps.VCSInstallation,
+			)
+		})
+		di.Register(c, di.Scoped, func(s *di.Scope) *listbranches.UseCase {
+			return listbranches.NewUseCase(
+				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				deps.VCSRepository,
+				deps.VCSUserIdentity,
+				deps.UserOAuthClient,
+			)
+		})
+		di.Register(c, di.Scoped, func(s *di.Scope) *updatebranch.UseCase {
+			return updatebranch.NewUseCase(
+				di.Resolve[output.ProjectRepository](s),
+				di.Resolve[output.VCSRepositoryLinkRepository](s),
 			)
 		})
 	}

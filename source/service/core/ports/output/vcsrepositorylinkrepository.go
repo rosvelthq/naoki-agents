@@ -41,4 +41,8 @@ type VCSRepositoryLinkRepository interface {
 	// runtime. Returns "" with no error if the repository is not linked
 	// (the orchestrator treats that as "skip — nothing to smoke against").
 	GetProjectIDByRepositoryID(ctx context.Context, repositoryID string) (string, error)
+
+	// UpdateDefaultBranch sets the default_branch on the link identified by id.
+	// Organization scoping is enforced upstream by the use-case layer.
+	UpdateDefaultBranch(ctx context.Context, id, branch string) error
 }

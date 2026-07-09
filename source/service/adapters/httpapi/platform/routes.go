@@ -173,6 +173,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinks))
 		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/repository-links/{linkId}",
 			requirePrjPerm("project", "update")(integrationsH.UnlinkRepository))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links/{linkId}/branches",
+			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinkBranches))
+		orgProtected.HandleFunc("PATCH /v1/projects/{projectId}/repository-links/{linkId}/default-branch",
+			requirePrjPerm("project", "update")(integrationsH.UpdateRepositoryLinkBranch))
 	}
 
 	// Repository initialization (optional — when VCS registry is configured).

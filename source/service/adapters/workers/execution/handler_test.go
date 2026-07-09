@@ -169,6 +169,7 @@ func (stubLinks) ExistsByProjectAndRepository(context.Context, string, string) (
 func (stubLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	panic("unused")
 }
+func (stubLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
 
 type stubImageBuilds struct {
 	byRepo map[string]*repoimagebuild.Build

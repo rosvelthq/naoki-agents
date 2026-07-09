@@ -12,6 +12,7 @@ type Link struct {
 	Provider        string
 	RepoID          int64
 	RepoFullName    string
+	DefaultBranch   string
 	CreatedByUserID string
 	CreatedAt       time.Time
 }

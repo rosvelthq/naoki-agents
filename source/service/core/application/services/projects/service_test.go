@@ -58,6 +58,7 @@ func (f *fakeLinks) ExistsByProjectAndRepository(context.Context, string, string
 func (f *fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	return "", nil
 }
+func (f *fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { return nil }
 
 type fakeFiles struct {
 	byRepo map[string]output.VirtualNaokifile

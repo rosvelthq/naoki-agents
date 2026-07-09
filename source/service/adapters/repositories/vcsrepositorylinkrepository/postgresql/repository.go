@@ -164,6 +164,21 @@ func (r *Repository) GetProjectIDByRepositoryID(ctx context.Context, repositoryI
 	return projectID, nil
 }
 
+func (r *Repository) UpdateDefaultBranch(ctx context.Context, id, branch string) error {
+	if id == "" || branch == "" {
+		return errors.New("id and branch are required")
+	}
+	_, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE vcs_links SET default_branch = $1, updated_at = now()
+		 WHERE id = $2 AND organization_id = $3`,
+		branch, id, r.org.ID(),
+	)
+	if err != nil {
+		return fmt.Errorf("update default branch: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) ExistsByProjectAndRepository(ctx context.Context, projectID, repositoryID string) (bool, error) {
 	var exists bool
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,

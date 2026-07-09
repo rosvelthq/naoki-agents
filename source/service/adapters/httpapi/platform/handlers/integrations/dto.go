@@ -85,10 +85,19 @@ type RepositoryLinkDTO struct {
 	Provider        string `json:"provider"`
 	RepoID          int64  `json:"repo_id"`
 	RepoFullName    string `json:"repo_full_name"`
+	DefaultBranch   string `json:"default_branch"`
 	CreatedByUserID string `json:"created_by_user_id"`
 	CreatedAt       string `json:"created_at"`
 }
 
 type ListRepositoryLinksResponse struct {
 	Links []RepositoryLinkDTO `json:"links"`
+}
+
+type ListRepositoryLinkBranchesResponse struct {
+	Branches []string `json:"branches"`
+}
+
+type UpdateRepositoryLinkBranchRequest struct {
+	Branch string `json:"branch"`
 }

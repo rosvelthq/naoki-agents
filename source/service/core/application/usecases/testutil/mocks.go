@@ -433,6 +433,9 @@ func (m *MockVCSUserOAuthClient) ListUserInstallations(ctx context.Context, acce
 func (m *MockVCSUserOAuthClient) ListInstallationRepositories(ctx context.Context, accessToken, externalInstallationID string) ([]vcs.InstallationRepo, error) {
 	return m.ListInstallationRepositoriesFn(ctx, accessToken, externalInstallationID)
 }
+func (m *MockVCSUserOAuthClient) ListBranches(_ context.Context, _, _, _ string) ([]string, error) {
+	return nil, nil
+}
 
 type MockVCSUserIdentityRepository struct {
 	UpsertFn       func(ctx context.Context, ident vcs.UserIdentity) (string, error)
@@ -489,6 +492,9 @@ func (m *MockVCSRepositoryLinkRepository) GetProjectIDByRepositoryID(ctx context
 		return "", nil
 	}
 	return m.GetProjectIDByRepositoryIDFn(ctx, repositoryID)
+}
+func (m *MockVCSRepositoryLinkRepository) UpdateDefaultBranch(_ context.Context, _, _ string) error {
+	return nil
 }
 
 type MockVCSRepositoryRepository struct {

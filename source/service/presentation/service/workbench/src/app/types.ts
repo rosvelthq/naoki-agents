@@ -219,6 +219,7 @@ export type RepoLinkRow = {
   provider: string;
   repo_id: number;
   repo_full_name: string;
+  default_branch: string;
   created_by_user_id: string;
   created_at: string;
 };

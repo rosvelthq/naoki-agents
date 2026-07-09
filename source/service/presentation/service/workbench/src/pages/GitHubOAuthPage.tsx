@@ -31,6 +31,7 @@ type RepoLinkDTO = {
   provider: string;
   repo_id: number;
   repo_full_name: string;
+  default_branch: string;
   created_by_user_id: string;
   created_at: string;
 };
@@ -70,6 +71,7 @@ export function GitHubOAuthPage() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [projectId, setProjectId] = useState<string>("");
   const [links, setLinks] = useState<RepoLinkDTO[]>([]);
+  const [branchesByLink, setBranchesByLink] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -210,6 +212,56 @@ export function GitHubOAuthPage() {
       }
     },
     [env, projectId],
+  );
+
+  const loadBranches = useCallback(
+    async (link: RepoLinkDTO) => {
+      setBusy(`branches:${link.id}`);
+      setError(null);
+      try {
+        const res = await apiFetch({
+          ...env,
+          method: "GET",
+          path: `/v1/projects/${encodeURIComponent(link.project_id)}/repository-links/${encodeURIComponent(link.id)}/branches`,
+          withOrgHeader: true,
+        });
+        if (!res.ok) {
+          setError(apiErrorMessage(res));
+          return;
+        }
+        const r = res.json as { branches?: string[] } | undefined;
+        setBranchesByLink((prev) => ({ ...prev, [link.id]: r?.branches ?? [] }));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [env],
+  );
+
+  const updateBranch = useCallback(
+    async (link: RepoLinkDTO, branch: string) => {
+      setBusy(`setbranch:${link.id}`);
+      setError(null);
+      setInfo(null);
+      try {
+        const res = await apiFetch({
+          ...env,
+          method: "PATCH",
+          path: `/v1/projects/${encodeURIComponent(link.project_id)}/repository-links/${encodeURIComponent(link.id)}/default-branch`,
+          withOrgHeader: true,
+          body: { branch },
+        });
+        if (!res.ok) {
+          setError(apiErrorMessage(res));
+          return;
+        }
+        setInfo(`Branch updated to "${branch}" for ${link.repo_full_name}`);
+        setLinks((prev) => prev.map((l) => (l.id === link.id ? { ...l, default_branch: branch } : l)));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [env],
   );
 
   const linkRepo = useCallback(
@@ -437,15 +489,49 @@ export function GitHubOAuthPage() {
 
         {links.length > 0 ? (
           <ul className="divide-y divide-border/50 text-sm">
-            {links.map((link) => (
-              <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{link.repo_full_name}</span>
-                  <code className="text-xs text-ink-muted">{link.repo_id}</code>
-                </span>
-                <span className="text-xs text-ink-muted">{link.created_at}</span>
-              </li>
-            ))}
+            {links.map((link) => {
+              const linkBranches = branchesByLink[link.id];
+              const loadingBranches = busy === `branches:${link.id}`;
+              const savingBranch = busy === `setbranch:${link.id}`;
+              return (
+                <li key={link.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{link.repo_full_name}</span>
+                    <code className="text-xs text-ink-muted">{link.repo_id}</code>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    {linkBranches ? (
+                      <label className="flex items-center gap-1">
+                        <span className="text-xs text-ink-muted">Branch:</span>
+                        <WbSelect
+                          className="text-xs"
+                          value={link.default_branch}
+                          disabled={savingBranch}
+                          onChange={(e) => void updateBranch(link, e.target.value)}
+                        >
+                          {linkBranches.map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                        </WbSelect>
+                        {savingBranch ? <span className="text-xs text-ink-muted">Saving…</span> : null}
+                      </label>
+                    ) : (
+                      <span className="flex items-center gap-1">
+                        <code className="text-xs text-ink-muted">{link.default_branch || "main"}</code>
+                        <WbButton
+                          type="button"
+                          disabled={loadingBranches}
+                          onClick={() => void loadBranches(link)}
+                        >
+                          {loadingBranches ? "Loading…" : "Change branch"}
+                        </WbButton>
+                      </span>
+                    )}
+                    <span className="text-xs text-ink-muted">{link.created_at}</span>
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         ) : projectId && busy !== "links" ? (
           <p className="text-sm text-ink-muted">No linked repositories for this project yet.</p>

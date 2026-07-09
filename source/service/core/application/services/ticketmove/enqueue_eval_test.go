@@ -127,6 +127,7 @@ func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) 
 func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	panic("unused")
 }
+func (*fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
 
 type fakeQueue struct {
 	mu        sync.Mutex

@@ -208,6 +208,29 @@ func (c *UserOAuthClient) ListInstallationRepositories(ctx context.Context, acce
 	return out, nil
 }
 
+// ListBranches → GET /repos/{owner}/{repo}/branches.
+func (c *UserOAuthClient) ListBranches(ctx context.Context, accessToken, owner, repo string) ([]string, error) {
+	if owner == "" || repo == "" {
+		return nil, errors.New("owner and repo are required")
+	}
+	u := "https://api.github.com/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/branches?per_page=100"
+	body, err := c.getWithToken(ctx, accessToken, u)
+	if err != nil {
+		return nil, fmt.Errorf("list branches %s/%s: %w", owner, repo, err)
+	}
+	var branches []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &branches); err != nil {
+		return nil, fmt.Errorf("parse branches: %w", err)
+	}
+	out := make([]string, 0, len(branches))
+	for _, b := range branches {
+		out = append(out, b.Name)
+	}
+	return out, nil
+}
+
 type ghUser struct {
 	ID    int64  `json:"id"`
 	Login string `json:"login"`

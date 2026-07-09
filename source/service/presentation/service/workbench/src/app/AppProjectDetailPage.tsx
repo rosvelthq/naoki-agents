@@ -66,6 +66,8 @@ export function AppProjectDetailPage() {
   // Repository creation state.
   const [repoLinks, setRepoLinks] = useState<RepoLinkRow[]>([]);
   const [repoLinksBusy, setRepoLinksBusy] = useState(false);
+  const [branchesByLink, setBranchesByLink] = useState<Record<string, string[]>>({});
+  const [branchBusy, setBranchBusy] = useState<string | null>(null);
   const [installations, setInstallations] = useState<InstallationRow[]>([]);
   const [installationsBusy, setInstallationsBusy] = useState(false);
   const [installationsError, setInstallationsError] = useState<string | null>(null);
@@ -145,6 +147,46 @@ export function AppProjectDetailPage() {
       }
     } catch {
       // Best-effort hydration; live broadcasts still populate the panel.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const loadBranches = useCallback(async (link: RepoLinkRow) => {
+    setBranchBusy(`load:${link.id}`);
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "GET",
+        path: `/v1/projects/${encodeURIComponent(projectId)}/repository-links/${encodeURIComponent(link.id)}/branches`,
+        withOrgHeader: true,
+      });
+      if (res.ok) {
+        const o = res.json as { branches?: string[] } | undefined;
+        setBranchesByLink((prev) => ({ ...prev, [link.id]: o?.branches ?? [] }));
+      }
+    } finally {
+      setBranchBusy(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const updateBranch = useCallback(async (link: RepoLinkRow, branch: string) => {
+    setBranchBusy(`set:${link.id}`);
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "PATCH",
+        path: `/v1/projects/${encodeURIComponent(projectId)}/repository-links/${encodeURIComponent(link.id)}/default-branch`,
+        withOrgHeader: true,
+        body: { branch },
+      });
+      if (res.ok) {
+        setRepoLinks((prev) =>
+          prev.map((l) => (l.id === link.id ? { ...l, default_branch: branch } : l)),
+        );
+      }
+    } finally {
+      setBranchBusy(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
@@ -380,18 +422,52 @@ export function AppProjectDetailPage() {
           <p className="text-sm text-ink-secondary">None linked yet.</p>
         ) : (
           <ul className="wb-list text-sm">
-            {repoLinks.map((link) => (
-              <li key={link.id} className="wb-list-row">
-                <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-medium text-ink">{link.repo_full_name}</span>
-                  <code className="text-xs text-ink-muted">{link.repo_id}</code>
-                  <span className="rounded bg-mint-200/80 px-1.5 py-0.5 text-[10px] font-medium uppercase text-mint-900">
-                    {link.provider}
+            {repoLinks.map((link) => {
+              const branches = branchesByLink[link.id];
+              const loadingBranches = branchBusy === `load:${link.id}`;
+              const savingBranch = branchBusy === `set:${link.id}`;
+              return (
+                <li key={link.id} className="wb-list-row flex-wrap gap-y-2">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="font-medium text-ink">{link.repo_full_name}</span>
+                    <code className="text-xs text-ink-muted">{link.repo_id}</code>
+                    <span className="rounded bg-mint-200/80 px-1.5 py-0.5 text-[10px] font-medium uppercase text-mint-900">
+                      {link.provider}
+                    </span>
                   </span>
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-ink-muted">{link.created_at}</span>
-              </li>
-            ))}
+                  <span className="flex shrink-0 items-center gap-2">
+                    {branches ? (
+                      <label className="flex items-center gap-1">
+                        <span className="text-xs text-ink-muted">Branch:</span>
+                        <WbSelect
+                          className="text-xs"
+                          value={link.default_branch}
+                          disabled={savingBranch}
+                          onChange={(e) => void updateBranch(link, e.target.value)}
+                        >
+                          {branches.map((b) => (
+                            <option key={b} value={b}>{b}</option>
+                          ))}
+                        </WbSelect>
+                        {savingBranch ? <span className="text-xs text-ink-muted">Saving…</span> : null}
+                      </label>
+                    ) : (
+                      <span className="flex items-center gap-1">
+                        <code className="text-xs text-ink-muted">{link.default_branch || "main"}</code>
+                        <WbButton
+                          type="button"
+                          size="sm"
+                          disabled={loadingBranches}
+                          onClick={() => void loadBranches(link)}
+                        >
+                          {loadingBranches ? "…" : "Change branch"}
+                        </WbButton>
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </GuidedSection>

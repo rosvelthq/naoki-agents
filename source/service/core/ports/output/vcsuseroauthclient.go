@@ -36,6 +36,11 @@ type VCSUserOAuthClient interface {
 	// under the given installation. externalInstallationID is the provider-
 	// native installation id (string form of the numeric GitHub id).
 	ListInstallationRepositories(ctx context.Context, accessToken string, externalInstallationID string) ([]vcs.InstallationRepo, error)
+
+	// ListBranches returns the branch names for owner/repo as seen by the
+	// user's OAuth token. owner and repo are the provider-native components
+	// of the repository's full_name (e.g. "acme" and "backend").
+	ListBranches(ctx context.Context, accessToken, owner, repo string) ([]string, error)
 }
 
 // OAuthTokenResult is the outcome of ExchangeCode. ProviderUserID and Login

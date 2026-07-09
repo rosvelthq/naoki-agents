@@ -104,6 +104,7 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 			Provider:        l.Provider,
 			RepoID:          l.RepoID,
 			RepoFullName:    l.RepoFullName,
+			DefaultBranch:   l.DefaultBranch,
 			CreatedByUserID: l.CreatedByUserID,
 			CreatedAt:       l.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		})

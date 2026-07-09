@@ -1,5 +1,7 @@
 # POST /v1/auth/signup
 
+> **Off by default.** Registered when `INTERNAL__AUTH__SIGNUP_ENABLED=true`. See [otp-only-production](./otp-only-production.md).
+
 Creates a Supabase user with email/password and returns session tokens. On first successful auth for that Supabase user id, provisions a Naoki account row and a default **Personal** organization inside a DB transaction.
 
 ## Wire
@@ -7,7 +9,9 @@ Creates a Supabase user with email/password and returns session tokens. On first
 Public route on the root mux (no `authMw`, no `orgMw`, no `Recovery` wrapper):
 
 ```go
-mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
+if authRoutes.SignupEnabled {
+    mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
+}
 ```
 
 `main.go` constructs `authH` via `platform.NewAuthHandler(deps.AuthProvider, deps.Organizations, deps.Register, ...)`. In `bootstrap.go`:

@@ -8,7 +8,9 @@ info:
     Authentication, organizations, projects, integrations, and ticket management API for Naoki Agents.
 
     Most endpoints under `/v1/` require a Bearer token in the `Authorization` header.
-    Exceptions: `POST /v1/auth/signup`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/otp`, `POST /v1/auth/otp/verify`,
+    Exceptions: `POST /v1/auth/refresh`, `POST /v1/auth/otp`, `POST /v1/auth/otp/verify`,
+    and optionally `POST /v1/auth/signup` / `POST /v1/auth/login` when
+    `INTERNAL__AUTH__SIGNUP_ENABLED` / `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` are `true` (default `false`),
     `POST /v1/webhooks/github` (GitHub’s `X-Hub-Signature-256`), and
     `GET /v1/integrations/github/oauth/callback` (browser redirect from GitHub).
 
@@ -36,7 +38,7 @@ tags:
   - name: Health
     description: Service health checks
   - name: Auth
-    description: Authentication (signup, login, token refresh, logout)
+    description: Authentication (OTP login, token refresh, logout)
   - name: Organizations
     description: Organization CRUD and settings
   - name: Organization Members
@@ -177,10 +179,12 @@ paths:
           description: Dispatch failed (DB unreachable, etc.).
 
   # ── Auth ────────────────────────────────────────────────────────────
+  # Optional when INTERNAL__AUTH__SIGNUP_ENABLED=true (default false).
   /v1/auth/signup:
     post:
       operationId: signup
-      summary: Create a new account
+      summary: Create a new account (optional route)
+      description: Registered only when INTERNAL__AUTH__SIGNUP_ENABLED=true. Default production config leaves this route off; use OTP instead.
       tags: [Auth]
       security: []
       requestBody:
@@ -198,11 +202,15 @@ paths:
                 $ref: "#/components/schemas/SessionResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Route not registered (flag off).
 
+  # Optional when INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED=true (default false).
   /v1/auth/login:
     post:
       operationId: login
-      summary: Authenticate with email and password
+      summary: Authenticate with email and password (optional route)
+      description: Registered only when INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED=true. Default production config leaves this route off; use OTP instead.
       tags: [Auth]
       security: []
       requestBody:
@@ -222,6 +230,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Route not registered (flag off).
 
   /v1/auth/refresh:
     post:
@@ -322,7 +332,7 @@ paths:
       summary: List organizations the current account belongs to
       description: >
         Returns every organization linked to the authenticated user via membership.
-        Typically one "Personal" org exists after signup or first-time login provisioning.
+        Typically one "Personal" org exists after first auth (OTP verify or optional password signup/login provisioning).
       tags: [Auth]
       security:
         - bearerAuth: []

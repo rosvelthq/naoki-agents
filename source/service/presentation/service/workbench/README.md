@@ -11,7 +11,7 @@ go run -C scripts/service/workbench .
 
 Open http://localhost:5173. The Vite dev server proxies `/api` → `VITE_PROXY_TARGET` (default `http://127.0.0.1:8080`).
 
-Prefer the Go launcher over bare `npm run dev`: it merges presentation `.env` and local Supabase status into `VITE_SUPABASE_*` for Realtime on tracker pages.
+Prefer the Go launcher over bare `npm run dev`: it merges presentation `.env` and local Supabase status into `VITE_SUPABASE_*` and mirrors `INTERNAL__AUTH__*` into `VITE_AUTH_*` for the Password tab.
 
 ## Layout
 
@@ -82,7 +82,7 @@ npm run preview      # preview production build
 
 ## Seeded users
 
-After `go run -C scripts/service/seed . workbench`, use **Impersonate** in the workspace bar. Password equals email for seeded accounts.
+After `go run -C scripts/service/seed . workbench`, use **Impersonate** in the workspace bar (recommended). The Password tab is off unless `INTERNAL__AUTH__SIGNUP_ENABLED` / `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` are `true` in `.env`; seeded accounts use password = email when those routes are enabled.
 
 ## Further reading
 

@@ -129,7 +129,7 @@ on the transition, not on the current state.
 (You can also `curl` directly):
 
 ```bash
-# Get an access token from /v1/auth/login, then:
+# Get an access token from OTP verify (/v1/auth/otp + /v1/auth/otp/verify) or workbench session, then:
 curl -X POST http://localhost:8080/v1/tickets/<ticketId>/transition \
   -H "Authorization: Bearer $TOKEN" \
   -H "X-Organization-Id: <orgId>" \

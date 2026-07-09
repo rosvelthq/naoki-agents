@@ -8,17 +8,18 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **81** | `flows/{module}/` |
+| HTTP routes | **79** | `flows/{module}/` |
 | Jobs and background workers | **9** | `flows/jobs/` |
-| **Total** | **90** | |
+| **Total** | **88** | |
 
-Extra reference (not in the 82): [request-context.md](auth/request-context.md) (how auth and org headers work on protected routes).
+Extra reference (not counted above): [request-context.md](auth/request-context.md), [otp-only-production.md](auth/otp-only-production.md).
 
 ## Where to start
 
 1. **[health-check.md](runtime/health-check.md)** — public route, no auth, no use case; good template for “how a flow doc reads.”
 2. **[request-context.md](auth/request-context.md)** — Bearer token and `X-Organization-Id` on protected `/v1/*` traffic.
-3. **[transition-ticket-status.md](tickets/transition-ticket-status.md)** → **[run-ticket-evaluation.md](jobs/run-ticket-evaluation.md)** — moving a ticket to TODO and kicking off the agent pipeline.
+3. **[otp-only-production.md](auth/otp-only-production.md)** — OTP default; optional password routes via `INTERNAL__AUTH__*`.
+4. **[transition-ticket-status.md](tickets/transition-ticket-status.md)** → **[run-ticket-evaluation.md](jobs/run-ticket-evaluation.md)** — moving a ticket to TODO and kicking off the agent pipeline.
 
 ### Flagship background pipeline
 
@@ -40,7 +41,7 @@ Short guide to what each folder covers. Tables below link every route and job to
 | Module | Role |
 |--------|------|
 | **runtime** | Liveness probe for orchestrators. |
-| **auth** | Signup, login, refresh, OTP, logout; list orgs for the signed-in user. |
+| **auth** | OTP login, refresh, logout; optional password signup/login via env flags — [otp-only-production](auth/otp-only-production.md). |
 | **organizations** | Organization CRUD, members, invites, org roles. |
 | **roles** | Project role definitions (read-only catalog). |
 | **projects** | Project lifecycle, members, directives, env vars and secrets, declared runtime requirements. |
@@ -53,7 +54,7 @@ Short guide to what each folder covers. Tables below link every route and job to
 
 ---
 
-## HTTP routes — 81
+## HTTP routes — 79
 
 ### runtime — health (1)
 
@@ -61,19 +62,19 @@ Short guide to what each folder covers. Tables below link every route and job to
 |---|--------|------|------|
 | 1 | GET | `/healthz` | [health-check](runtime/health-check.md) |
 
-### auth — identity (7)
+### auth — identity (3 public + 2 protected)
 
-Sign up, sign in (password or OTP), refresh tokens, logout, and list organizations for the current account.
+Sign in via email OTP, refresh tokens, logout, and list organizations. Password signup/login are **off by default** (`INTERNAL__AUTH__*` flags) — see [otp-only-production](auth/otp-only-production.md).
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 2 | POST | `/v1/auth/signup` | [register-account](auth/register-account.md) |
-| 3 | POST | `/v1/auth/login` | [login-account](auth/login-account.md) |
-| 4 | POST | `/v1/auth/refresh` | [refresh-session](auth/refresh-session.md) |
-| 5 | POST | `/v1/auth/otp` | [send-otp](auth/send-otp.md) |
-| 6 | POST | `/v1/auth/otp/verify` | [verify-otp](auth/verify-otp.md) |
-| 7 | POST | `/v1/auth/logout` | [logout-session](auth/logout-session.md) |
-| 8 | GET | `/v1/me/organizations` | [list-my-organizations](auth/list-my-organizations.md) |
+| 2 | POST | `/v1/auth/refresh` | [refresh-session](auth/refresh-session.md) |
+| 3 | POST | `/v1/auth/otp` | [send-otp](auth/send-otp.md) |
+| 4 | POST | `/v1/auth/otp/verify` | [verify-otp](auth/verify-otp.md) |
+| 5 | POST | `/v1/auth/logout` | [logout-session](auth/logout-session.md) *(Bearer)* |
+| 6 | GET | `/v1/me/organizations` | [list-my-organizations](auth/list-my-organizations.md) *(Bearer)* |
+
+Optional (env-gated, not in route count): `POST /v1/auth/signup` ([register-account](auth/register-account.md)), `POST /v1/auth/login` ([login-account](auth/login-account.md)).
 
 ### organizations — Organization and membership (10)
 
@@ -81,22 +82,22 @@ Create and manage the organization, members, invites, and org-level role names.
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 9 | POST | `/v1/organizations` | [create-organization](organizations/create-organization.md) |
-| 10 | GET | `/v1/organizations` | [get-current-organization](organizations/get-current-organization.md) |
-| 11 | PATCH | `/v1/organizations` | [update-organization](organizations/update-organization.md) |
-| 12 | DELETE | `/v1/organizations` | [delete-organization](organizations/delete-organization.md) |
-| 13 | GET | `/v1/organizations/roles` | [list-organization-roles](organizations/list-organization-roles.md) |
-| 14 | GET | `/v1/organizations/members` | [list-organization-members](organizations/list-organization-members.md) |
-| 15 | POST | `/v1/organizations/members/invite` | [invite-organization-member](organizations/invite-organization-member.md) |
-| 16 | PATCH | `/v1/organizations/members/{accountId}` | [update-organization-member](organizations/update-organization-member.md) |
-| 17 | DELETE | `/v1/organizations/members/{accountId}` | [remove-organization-member](organizations/remove-organization-member.md) |
-| 18 | POST | `/v1/invites/{token}/accept` | [accept-organization-invite](organizations/accept-organization-invite.md) |
+| 7 | POST | `/v1/organizations` | [create-organization](organizations/create-organization.md) |
+| 8 | GET | `/v1/organizations` | [get-current-organization](organizations/get-current-organization.md) |
+| 9 | PATCH | `/v1/organizations` | [update-organization](organizations/update-organization.md) |
+| 10 | DELETE | `/v1/organizations` | [delete-organization](organizations/delete-organization.md) |
+| 11 | GET | `/v1/organizations/roles` | [list-organization-roles](organizations/list-organization-roles.md) |
+| 12 | GET | `/v1/organizations/members` | [list-organization-members](organizations/list-organization-members.md) |
+| 13 | POST | `/v1/organizations/members/invite` | [invite-organization-member](organizations/invite-organization-member.md) |
+| 14 | PATCH | `/v1/organizations/members/{accountId}` | [update-organization-member](organizations/update-organization-member.md) |
+| 15 | DELETE | `/v1/organizations/members/{accountId}` | [remove-organization-member](organizations/remove-organization-member.md) |
+| 16 | POST | `/v1/invites/{token}/accept` | [accept-organization-invite](organizations/accept-organization-invite.md) |
 
 ### roles — project RBAC catalog (1)
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 19 | GET | `/v1/projects/roles` | [list-project-roles](roles/list-project-roles.md) |
+| 17 | GET | `/v1/projects/roles` | [list-project-roles](roles/list-project-roles.md) |
 
 ### vcs — GitHub (14)
 
@@ -108,10 +109,10 @@ Browse starter templates and enqueue repository creation from a template.
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 20 | GET | `/v1/templates` | [list-templates](vcs/repositories/list-templates.md) |
-| 21 | GET | `/v1/templates/{packageId}` | [get-template-package](vcs/repositories/get-template-package.md) |
-| 22 | GET | `/v1/templates/{packageId}/versions` | [list-template-versions](vcs/repositories/list-template-versions.md) |
-| 23 | POST | `/v1/projects/{projectId}/repositories/initialize` | [create-repository-from-template](vcs/repositories/create-repository-from-template.md) |
+| 18 | GET | `/v1/templates` | [list-templates](vcs/repositories/list-templates.md) |
+| 19 | GET | `/v1/templates/{packageId}` | [get-template-package](vcs/repositories/get-template-package.md) |
+| 20 | GET | `/v1/templates/{packageId}/versions` | [list-template-versions](vcs/repositories/list-template-versions.md) |
+| 21 | POST | `/v1/projects/{projectId}/repositories/initialize` | [create-repository-from-template](vcs/repositories/create-repository-from-template.md) |
 
 #### integrations — install, OAuth, links (9)
 
@@ -119,21 +120,21 @@ Install the GitHub App, complete user OAuth, list installations and repositories
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 24 | POST | `/v1/integrations/github/install/start` | [start-github-app-install](vcs/integrations/start-github-app-install.md) |
-| 25 | GET | `/v1/integrations/github/install/callback` | [complete-github-app-install](vcs/integrations/complete-github-app-install.md) |
-| 26 | POST | `/v1/integrations/github/oauth/complete` | [complete-github-user-oauth](vcs/integrations/complete-github-user-oauth.md) |
-| 27 | GET | `/v1/integrations/github/oauth/callback` | [redirect-github-oauth-callback](vcs/integrations/redirect-github-oauth-callback.md) |
-| 28 | POST | `/v1/integrations/github/oauth/start` | [start-github-user-oauth](vcs/integrations/start-github-user-oauth.md) |
-| 29 | GET | `/v1/integrations/github/user/installations` | [list-github-user-installations](vcs/integrations/list-github-user-installations.md) |
-| 30 | GET | `/v1/integrations/github/user/installations/{installationId}/repositories` | [list-installation-repositories](vcs/integrations/list-installation-repositories.md) |
-| 31 | POST | `/v1/projects/{projectId}/repository-links` | [link-repository-to-project](vcs/integrations/link-repository-to-project.md) |
-| 32 | GET | `/v1/projects/{projectId}/repository-links` | [list-project-repository-links](vcs/integrations/list-project-repository-links.md) |
+| 22 | POST | `/v1/integrations/github/install/start` | [start-github-app-install](vcs/integrations/start-github-app-install.md) |
+| 23 | GET | `/v1/integrations/github/install/callback` | [complete-github-app-install](vcs/integrations/complete-github-app-install.md) |
+| 24 | POST | `/v1/integrations/github/oauth/complete` | [complete-github-user-oauth](vcs/integrations/complete-github-user-oauth.md) |
+| 25 | GET | `/v1/integrations/github/oauth/callback` | [redirect-github-oauth-callback](vcs/integrations/redirect-github-oauth-callback.md) |
+| 26 | POST | `/v1/integrations/github/oauth/start` | [start-github-user-oauth](vcs/integrations/start-github-user-oauth.md) |
+| 27 | GET | `/v1/integrations/github/user/installations` | [list-github-user-installations](vcs/integrations/list-github-user-installations.md) |
+| 28 | GET | `/v1/integrations/github/user/installations/{installationId}/repositories` | [list-installation-repositories](vcs/integrations/list-installation-repositories.md) |
+| 29 | POST | `/v1/projects/{projectId}/repository-links` | [link-repository-to-project](vcs/integrations/link-repository-to-project.md) |
+| 30 | GET | `/v1/projects/{projectId}/repository-links` | [list-project-repository-links](vcs/integrations/list-project-repository-links.md) |
 
 #### webhooks — GitHub → Naoki (1)
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 33 | POST | `/v1/webhooks/github` | [receive-github-webhook](vcs/webhooks/receive-github-webhook.md) |
+| 31 | POST | `/v1/webhooks/github` | [receive-github-webhook](vcs/webhooks/receive-github-webhook.md) |
 
 ### projects — workspace configuration (18)
 
@@ -141,24 +142,24 @@ Projects, membership, agent directives, non-secret env vars, secret names/values
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 34 | POST | `/v1/projects` | [create-project](projects/create-project.md) |
-| 35 | GET | `/v1/projects` | [list-projects](projects/list-projects.md) |
-| 36 | GET | `/v1/projects/{projectId}` | [get-project](projects/get-project.md) |
-| 37 | DELETE | `/v1/projects/{projectId}` | [delete-project](projects/delete-project.md) |
-| 38 | GET | `/v1/projects/{projectId}/members` | [list-project-members](projects/list-project-members.md) |
-| 39 | POST | `/v1/projects/{projectId}/members` | [add-project-member](projects/add-project-member.md) |
-| 40 | PATCH | `/v1/projects/{projectId}/members/{accountId}` | [update-project-member](projects/update-project-member.md) |
-| 41 | DELETE | `/v1/projects/{projectId}/members/{accountId}` | [remove-project-member](projects/remove-project-member.md) |
-| 42 | POST | `/v1/projects/{projectId}/directives` | [add-project-directives](projects/add-project-directives.md) |
-| 43 | GET | `/v1/projects/{projectId}/directives` | [list-project-directives](projects/list-project-directives.md) |
-| 44 | DELETE | `/v1/projects/{projectId}/directives/{directiveId}` | [remove-project-directive](projects/remove-project-directive.md) |
-| 45 | GET | `/v1/projects/{projectId}/envs` | [list-project-envs](projects/list-project-envs.md) |
-| 46 | PUT | `/v1/projects/{projectId}/envs/{name}` | [upsert-project-env](projects/upsert-project-env.md) |
-| 47 | DELETE | `/v1/projects/{projectId}/envs/{name}` | [delete-project-env](projects/delete-project-env.md) |
-| 48 | GET | `/v1/projects/{projectId}/secrets` | [list-project-secrets](projects/list-project-secrets.md) |
-| 49 | PUT | `/v1/projects/{projectId}/secrets/{name}` | [upsert-project-secret](projects/upsert-project-secret.md) |
-| 50 | DELETE | `/v1/projects/{projectId}/secrets/{name}` | [delete-project-secret](projects/delete-project-secret.md) |
-| 51 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
+| 32 | POST | `/v1/projects` | [create-project](projects/create-project.md) |
+| 33 | GET | `/v1/projects` | [list-projects](projects/list-projects.md) |
+| 34 | GET | `/v1/projects/{projectId}` | [get-project](projects/get-project.md) |
+| 35 | DELETE | `/v1/projects/{projectId}` | [delete-project](projects/delete-project.md) |
+| 36 | GET | `/v1/projects/{projectId}/members` | [list-project-members](projects/list-project-members.md) |
+| 37 | POST | `/v1/projects/{projectId}/members` | [add-project-member](projects/add-project-member.md) |
+| 38 | PATCH | `/v1/projects/{projectId}/members/{accountId}` | [update-project-member](projects/update-project-member.md) |
+| 39 | DELETE | `/v1/projects/{projectId}/members/{accountId}` | [remove-project-member](projects/remove-project-member.md) |
+| 40 | POST | `/v1/projects/{projectId}/directives` | [add-project-directives](projects/add-project-directives.md) |
+| 41 | GET | `/v1/projects/{projectId}/directives` | [list-project-directives](projects/list-project-directives.md) |
+| 42 | DELETE | `/v1/projects/{projectId}/directives/{directiveId}` | [remove-project-directive](projects/remove-project-directive.md) |
+| 43 | GET | `/v1/projects/{projectId}/envs` | [list-project-envs](projects/list-project-envs.md) |
+| 44 | PUT | `/v1/projects/{projectId}/envs/{name}` | [upsert-project-env](projects/upsert-project-env.md) |
+| 45 | DELETE | `/v1/projects/{projectId}/envs/{name}` | [delete-project-env](projects/delete-project-env.md) |
+| 46 | GET | `/v1/projects/{projectId}/secrets` | [list-project-secrets](projects/list-project-secrets.md) |
+| 47 | PUT | `/v1/projects/{projectId}/secrets/{name}` | [upsert-project-secret](projects/upsert-project-secret.md) |
+| 48 | DELETE | `/v1/projects/{projectId}/secrets/{name}` | [delete-project-secret](projects/delete-project-secret.md) |
+| 49 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
 
 ### tickets — work items and discussion (22)
 
@@ -166,41 +167,41 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 52 | GET | `/v1/projects/{projectId}/ticket-trackers` | [list-project-ticket-trackers](tickets/list-project-ticket-trackers.md) |
-| 53 | GET | `/v1/ticket-trackers/{ticketTrackerId}` | [get-ticket-tracker](tickets/get-ticket-tracker.md) |
-| 54 | DELETE | `/v1/ticket-trackers/{ticketTrackerId}` | [delete-ticket-tracker](tickets/delete-ticket-tracker.md) |
-| 55 | POST | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [create-ticket](tickets/create-ticket.md) |
-| 56 | GET | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [list-tickets-by-tracker](tickets/list-tickets-by-tracker.md) |
-| 57 | GET | `/v1/tickets/{ticketId}` | [get-ticket](tickets/get-ticket.md) |
-| 58 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
-| 59 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
-| 60 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
-| 61 | POST | `/v1/tickets/{ticketId}/members` | [assign-ticket-member](tickets/assign-ticket-member.md) |
-| 62 | GET | `/v1/tickets/{ticketId}/members` | [list-ticket-members](tickets/list-ticket-members.md) |
-| 63 | DELETE | `/v1/tickets/{ticketId}/members/{accountId}` | [unassign-ticket-member](tickets/unassign-ticket-member.md) |
-| 64 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
-| 65 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
-| 66 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
-| 67 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
-| 68 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
-| 69 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
-| 70 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
-| 71 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
-| 72 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
-| 73 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
+| 50 | GET | `/v1/projects/{projectId}/ticket-trackers` | [list-project-ticket-trackers](tickets/list-project-ticket-trackers.md) |
+| 51 | GET | `/v1/ticket-trackers/{ticketTrackerId}` | [get-ticket-tracker](tickets/get-ticket-tracker.md) |
+| 52 | DELETE | `/v1/ticket-trackers/{ticketTrackerId}` | [delete-ticket-tracker](tickets/delete-ticket-tracker.md) |
+| 53 | POST | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [create-ticket](tickets/create-ticket.md) |
+| 54 | GET | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [list-tickets-by-tracker](tickets/list-tickets-by-tracker.md) |
+| 55 | GET | `/v1/tickets/{ticketId}` | [get-ticket](tickets/get-ticket.md) |
+| 56 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
+| 57 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
+| 58 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
+| 59 | POST | `/v1/tickets/{ticketId}/members` | [assign-ticket-member](tickets/assign-ticket-member.md) |
+| 60 | GET | `/v1/tickets/{ticketId}/members` | [list-ticket-members](tickets/list-ticket-members.md) |
+| 61 | DELETE | `/v1/tickets/{ticketId}/members/{accountId}` | [unassign-ticket-member](tickets/unassign-ticket-member.md) |
+| 62 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
+| 63 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
+| 64 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
+| 65 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
+| 66 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
+| 67 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
+| 68 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
+| 69 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
+| 70 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
+| 71 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
 
 ### assistant chat — conversations and send (8)
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 74 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 75 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 76 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 77 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 78 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 79 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
-| 80 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
-| 81 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 72 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 73 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 74 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 75 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 76 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 77 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 78 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
+| 79 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
 
 ---
 
@@ -224,15 +225,16 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 
 ## Maintainer checks
 
-Confirm the tree still matches the router (expect **78** HTTP flow files and **9** under `jobs/`):
+Confirm the tree still matches the router:
+
+- **79** routes registered when `INTERNAL__AUTH__SIGNUP_ENABLED` and `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` are `false` (default).
+- **81** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
+- **9** job flow files under `flows/jobs/`.
 
 ```bash
 find docs/source/service/flows -name '*.md' \
   ! -path '*/jobs/*' ! -path '*/_meta/*' ! -name 'request-context.md' \
-  ! -name 'README.md' | wc -l
+  ! -name 'README.md' | wc -l   # expect 81
 
-find docs/source/service/flows/jobs -name '*.md' | wc -l
-
-rg -c 'HandleFunc\("(GET|POST|PATCH|PUT|DELETE)' \
-  source/service/adapters/httpapi/platform/routes.go
+find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 9
 ```

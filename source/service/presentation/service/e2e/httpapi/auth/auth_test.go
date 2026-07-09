@@ -41,6 +41,8 @@ func postJSON(t *testing.T, urlStr, body string) *http.Response {
 }
 
 func TestHTTPAPI_Auth_L1_LoginAfterSignup(t *testing.T) {
+	integration.SkipIfSignupRouteDisabled(t)
+	integration.SkipIfPasswordLoginRouteDisabled(t)
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -73,6 +75,7 @@ func TestHTTPAPI_Auth_L1_LoginAfterSignup(t *testing.T) {
 }
 
 func TestHTTPAPI_Auth_L1_RefreshAfterSignup(t *testing.T) {
+	integration.SkipIfSignupRouteDisabled(t)
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -105,6 +108,7 @@ func TestHTTPAPI_Auth_L1_RefreshAfterSignup(t *testing.T) {
 }
 
 func TestHTTPAPI_Auth_L1_ListMyOrganizationsAfterSignup(t *testing.T) {
+	integration.SkipIfSignupRouteDisabled(t)
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -147,6 +151,7 @@ func TestHTTPAPI_Auth_L1_ListMyOrganizationsAfterSignup(t *testing.T) {
 }
 
 func TestHTTPAPI_Auth_L1_LogoutWithBearer(t *testing.T) {
+	integration.SkipIfSignupRouteDisabled(t)
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -208,6 +213,7 @@ func TestHTTPAPI_Auth_L2_LogoutInvalidAuthorizationFormat(t *testing.T) {
 }
 
 func TestHTTPAPI_Auth_L4_LoginMissingEmailOrPassword(t *testing.T) {
+	integration.SkipIfPasswordLoginRouteDisabled(t)
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()
@@ -223,6 +229,8 @@ func TestHTTPAPI_Auth_L4_LoginMissingEmailOrPassword(t *testing.T) {
 }
 
 func TestHTTPAPI_Auth_L4_LoginWrongPassword(t *testing.T) {
+	integration.SkipIfSignupRouteDisabled(t)
+	integration.SkipIfPasswordLoginRouteDisabled(t)
 	h := integration.Mux(t)
 	srv := httptest.NewServer(h)
 	defer srv.Close()

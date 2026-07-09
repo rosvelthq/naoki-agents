@@ -35,6 +35,12 @@ func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
 	if cfg.Application.Port != ":8080" && !strings.Contains(cfg.Application.Port, "8080") {
 		t.Fatalf("Application.Port = %q", cfg.Application.Port)
 	}
+	if cfg.Auth.SignupEnabled {
+		t.Fatal("Auth.SignupEnabled should default false")
+	}
+	if cfg.Auth.PasswordLoginEnabled {
+		t.Fatal("Auth.PasswordLoginEnabled should default false")
+	}
 }
 
 func TestLoad_ExecutionWorkerCapsClamp(t *testing.T) {

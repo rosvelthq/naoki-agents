@@ -2,6 +2,7 @@ package config
 
 type Config struct {
 	Application  ApplicationConfig
+	Auth         AuthConfig
 	GitHub       GitHubConfig
 	Environments EnvironmentsConfig
 	Jobs         JobsConfig
@@ -33,6 +34,7 @@ func Load() (Config, error) {
 	}
 	return Config{
 		Application:  loadApplication(),
+		Auth:         loadAuth(),
 		GitHub:       gh,
 		Environments: loadEnvironments(),
 		Jobs:         jobs,

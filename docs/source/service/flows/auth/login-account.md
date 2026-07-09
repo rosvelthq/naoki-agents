@@ -1,5 +1,7 @@
 # POST /v1/auth/login
 
+> **Off by default.** Registered when `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED=true`. See [otp-only-production](./otp-only-production.md).
+
 Authenticates email/password via Supabase and returns session tokens. Runs the same account/org provisioning finalize step as [register-account](./register-account.md) when the Supabase user exists in auth but has no Naoki account row yet.
 
 ## Wire
@@ -7,7 +9,9 @@ Authenticates email/password via Supabase and returns session tokens. Runs the s
 Public route on the root mux (no `authMw`, no `orgMw`, no `Recovery` wrapper):
 
 ```go
-mux.HandleFunc("POST /v1/auth/login", authH.Login)
+if authRoutes.PasswordLoginEnabled {
+    mux.HandleFunc("POST /v1/auth/login", authH.Login)
+}
 ```
 
 Wiring matches [register-account](./register-account.md): `signin.NewUseCase(auth, authprovision)` in bootstrap wire, handler field `h.signin`.

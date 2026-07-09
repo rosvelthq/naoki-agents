@@ -23,7 +23,7 @@ const steps = [
   },
   {
     title: "Authenticate",
-    body: "Workspace bar → session. Seeded users: password = email. Pick an org for org-scoped routes.",
+    body: "Workspace bar → session → OTP tab. Seeded users: Impersonate tab. Optional Password tab when INTERNAL__AUTH__* flags are true.",
   },
   {
     title: "Explore",
@@ -32,7 +32,7 @@ const steps = [
 ];
 
 const authTiers = [
-  { scope: "public" as const, text: "Health, signup, login, webhooks — no headers." },
+  { scope: "public" as const, text: "Health, OTP auth, refresh, webhooks — no headers." },
   { scope: "bearer" as const, text: "Me, templates, GitHub install — Bearer only." },
   { scope: "org" as const, text: "Projects, tickets, members — Bearer + X-Organization-Id." },
 ];

@@ -38,7 +38,7 @@ Resolves resource + action (e.g. `projects/create`, `project/read`) against org/
 
 | Tier | Example paths | Headers |
 |------|---------------|---------|
-| Public | `/healthz`, `/v1/auth/signup`, webhooks | — |
+| Public | `/healthz`, `/v1/auth/otp`, `/v1/auth/otp/verify`, `/v1/auth/refresh`, webhooks; optionally `/v1/auth/signup` and `/v1/auth/login` when `INTERNAL__AUTH__*` flags are on | — |
 | Auth only | `/v1/me/organizations`, install start/callback, template list | Bearer |
 | Org scoped | `/v1/projects/...`, `/v1/tickets/...` | Bearer + `X-Organization-Id` |
 

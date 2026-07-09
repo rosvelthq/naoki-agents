@@ -10,8 +10,8 @@ Layout: `identity/capabilities/` only (no `resources/`).
 
 | Package | Purpose |
 |---|---|
-| `identity/capabilities/authentication/signin` | Validate credentials, return session via `AuthProvider` + auth provision. |
-| `identity/capabilities/authentication/signup` | Supabase signup + session; provisions Naoki account on first auth. |
+| `identity/capabilities/authentication/signin` | Validate credentials, return session via `AuthProvider` + auth provision. HTTP route optional (`INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED`). |
+| `identity/capabilities/authentication/signup` | Supabase signup + session; provisions Naoki account on first auth. HTTP route optional (`INTERNAL__AUTH__SIGNUP_ENABLED`). |
 | `identity/capabilities/otp/send` | Issue an OTP via `AuthProvider`. |
 | `identity/capabilities/otp/verify` | Verify OTP, return session (via auth provision when needed). |
 

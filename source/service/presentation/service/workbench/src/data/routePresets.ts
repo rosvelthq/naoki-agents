@@ -15,9 +15,10 @@ export type RoutePreset = {
 
 export const ROUTE_PRESETS: RoutePreset[] = [
   { id: "healthz", label: "Health", method: "GET", path: "/healthz", scope: "public" },
+  // Registered only when INTERNAL__AUTH__SIGNUP_ENABLED=true
   {
     id: "signup",
-    label: "Auth — signup",
+    label: "Auth — signup (optional)",
     method: "POST",
     path: "/v1/auth/signup",
     scope: "public",
@@ -25,7 +26,7 @@ export const ROUTE_PRESETS: RoutePreset[] = [
   },
   {
     id: "login",
-    label: "Auth — login",
+    label: "Auth — login (optional)",
     method: "POST",
     path: "/v1/auth/login",
     scope: "public",

@@ -204,8 +204,7 @@ lookup/list behavior.
 
 - `scripts/service/seed/internal/wiring/wiring.go`: creates shared dependencies
 (database connection, Supabase auth client) passed to seed sets.
-- `scripts/service/seed/internal/supabaseauth/client.go`: Supabase
-signup/login client used by account seeders.
+- `scripts/service/seed/internal/supabaseauth/client.go`: Supabase signup/login client used by account seeders (direct Auth API, not gated by `INTERNAL__AUTH__*` HTTP flags).
 
 ### Blocker lab set
 

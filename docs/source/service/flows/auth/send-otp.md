@@ -1,6 +1,6 @@
 # POST /v1/auth/otp
 
-Sends a one-time email login code via Supabase. This is the first half of the passwordless login flow — the user receives the code and submits it to [verify-otp](./verify-otp.md).
+Sends a one-time email login code via Supabase. Primary login path in production (password signup/login routes are off by default — [otp-only-production](./otp-only-production.md)). The user receives the code and submits it to [verify-otp](./verify-otp.md).
 
 ## Wire
 

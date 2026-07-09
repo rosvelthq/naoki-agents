@@ -100,6 +100,12 @@ func presentationRunEnv(repoRoot, dotenvPath string) (map[string]string, error) 
 	if pubKey := env["EXTERNALS__SUPABASE__PUBLISHABLE_KEY"]; pubKey != "" {
 		env["VITE_SUPABASE_PUBLISHABLE_KEY"] = pubKey
 	}
+	if v := env["INTERNAL__AUTH__SIGNUP_ENABLED"]; v != "" {
+		env["VITE_AUTH_SIGNUP_ENABLED"] = v
+	}
+	if v := env["INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED"]; v != "" {
+		env["VITE_AUTH_PASSWORD_LOGIN_ENABLED"] = v
+	}
 	return env, nil
 }
 

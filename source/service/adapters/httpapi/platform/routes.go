@@ -9,9 +9,15 @@ import (
 	"naokiagents/service/infrastructure/di"
 )
 
+// AuthRoutes controls optional password auth HTTP endpoints (see INTERNAL__AUTH__* env vars).
+type AuthRoutes struct {
+	SignupEnabled        bool
+	PasswordLoginEnabled bool
+}
+
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	orgMw := middleware.Organization(orgs, container)
 	inviteOrgMw := middleware.InviteOrganization(orgs, container)
 	// Public routes
@@ -19,8 +25,12 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	if backlogH != nil {
 		mux.Handle("POST /v1/backlog/generate", middleware.Recovery()(http.HandlerFunc(backlogH.GenerateBacklog)))
 	}
-	mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
-	mux.HandleFunc("POST /v1/auth/login", authH.Login)
+	if authRoutes.SignupEnabled {
+		mux.HandleFunc("POST /v1/auth/signup", authH.Signup)
+	}
+	if authRoutes.PasswordLoginEnabled {
+		mux.HandleFunc("POST /v1/auth/login", authH.Login)
+	}
 	mux.HandleFunc("POST /v1/auth/refresh", authH.Refresh)
 	mux.HandleFunc("POST /v1/auth/otp", authH.SendOTP)
 	mux.HandleFunc("POST /v1/auth/otp/verify", authH.VerifyOTP)

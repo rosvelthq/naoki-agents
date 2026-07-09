@@ -14,6 +14,7 @@ import (
 	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
 
@@ -26,8 +27,8 @@ func TestConfigureHTTPMux_CoreRoutesRegistered(t *testing.T) {
 		method, path string
 	}{
 		{http.MethodGet, "/healthz"},
-		{http.MethodPost, "/v1/auth/login"},
-		{http.MethodPost, "/v1/auth/signup"},
+		{http.MethodPost, "/v1/auth/otp"},
+		{http.MethodPost, "/v1/auth/otp/verify"},
 		{http.MethodPost, "/v1/webhooks/github"},
 		{http.MethodPost, "/v1/integrations/github/install/start"},
 		{http.MethodPost, "/v1/integrations/github/oauth/start"},
@@ -69,6 +70,32 @@ func TestConfigureHTTPMux_WiresWebhooksWhenSecretSet(t *testing.T) {
 	_, pattern := mux.Handler(req)
 	if pattern != "POST /v1/webhooks/github" {
 		t.Fatalf("pattern = %q", pattern)
+	}
+}
+
+func TestConfigureHTTPMux_PasswordAuthRoutesWhenEnabled(t *testing.T) {
+	t.Setenv("INTERNAL__AUTH__SIGNUP_ENABLED", "true")
+	t.Setenv("INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED", "true")
+
+	deps := minimalDepsForMux()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.Config = cfg
+
+	mux := http.NewServeMux()
+	bootstrap.ConfigureHTTPMux(mux, deps)
+
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/auth/signup"},
+		{http.MethodPost, "/v1/auth/login"},
+	} {
+		req := httptest.NewRequest(r.method, r.path, nil)
+		_, pattern := mux.Handler(req)
+		if pattern == "" {
+			t.Errorf("route not registered: %s %s", r.method, r.path)
+		}
 	}
 }
 

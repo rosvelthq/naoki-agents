@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,9 @@ type Session struct {
 // SignupUser registers via POST /v1/auth/signup with retries for transient upstream errors.
 func SignupUser(t *testing.T, baseURL, email, password string) Session {
 	t.Helper()
+	if os.Getenv("INTERNAL__AUTH__SIGNUP_ENABLED") != "true" {
+		t.Skip("signup route disabled; set INTERNAL__AUTH__SIGNUP_ENABLED=true")
+	}
 	signupBody := fmt.Sprintf(`{"email":%q,"password":%q}`, email, password)
 	var body []byte
 	var statusCode int

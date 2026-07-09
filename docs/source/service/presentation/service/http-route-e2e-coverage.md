@@ -9,11 +9,13 @@ Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../
 | ID | Method | Path | L1 (happy path) | Notes / L2–L5 |
 |----|--------|------|-----------------|---------------|
 | 1 | `GET` | `/healthz` | `health/health_test.go` `TestHTTPAPI_Healthz` | — |
-| 2 | `POST` | `/v1/auth/signup` | Implicit: `httpclient.SignupUser` / `integration.SignupNewUser` | No dedicated L1 test |
-| 3 | `POST` | `/v1/auth/login` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_LoginAfterSignup` | L2/L4 in same file |
-| 4 | `POST` | `/v1/auth/refresh` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_RefreshAfterSignup` | L4 invalid/missing token |
-| 5 | `POST` | `/v1/auth/logout` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_LogoutWithBearer` | L2 missing/malformed `Authorization` |
-| 5b | `GET` | `/v1/me/organizations` | `auth/auth_test.go` `TestHTTPAPI_Auth_L1_ListMyOrganizationsAfterSignup` | — |
+| 2 | `POST` | `/v1/auth/signup` | — | Optional route; skipped unless `INTERNAL__AUTH__SIGNUP_ENABLED=true` |
+| 3 | `POST` | `/v1/auth/login` | — | Optional route; skipped unless `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED=true` |
+| 3a | `POST` | `/v1/auth/otp` | — | No dedicated L1 test |
+| 3b | `POST` | `/v1/auth/otp/verify` | — | No dedicated L1 test |
+| 4 | `POST` | `/v1/auth/refresh` | `auth/auth_test.go` `TestHTTPAPI_Auth_L4_Refresh*` (no signup) | L4 invalid/missing token |
+| 5 | `POST` | `/v1/auth/logout` | — | L2 missing/malformed `Authorization` (no signup-dependent L1) |
+| 5b | `GET` | `/v1/me/organizations` | — | Skipped (depended on signup) |
 | 6 | `POST` | `/v1/projects` | `projects/projects_repos_directives_test.go` `TestHTTPAPI_Projects_L1_CreateListGetDelete`; helpers elsewhere | L4 `TestHTTPAPI_Projects_L4_CreateMissingName` |
 | 7 | `GET` | `/v1/projects` | List in L1; `TestHTTPAPI_Projects_L5_ListPagination`; `security/middleware_test.go`; `security/pagination_test.go` | L3 org; L5 pagination |
 | 8 | `GET` | `/v1/projects/{projectId}` | `TestHTTPAPI_Projects_L1_CreateListGetDelete` | L4 `TestHTTPAPI_Projects_L4_GetUnknownProjectID` |
@@ -47,5 +49,5 @@ Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../
 
 ## Gaps / follow-ups
 
-- **Route 2 (signup):** optional explicit `TestHTTPAPI_Auth_L1_Signup` if you want a named L1 in CI output.
+- **Password auth routes:** opt-in via `INTERNAL__AUTH__SIGNUP_ENABLED` / `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` — see [otp-only-production](../../flows/auth/otp-only-production.md).
 - **OpenAPI drift:** if `platform/docs/openapi.yaml` diverges from handlers, update the spec or code and refresh this matrix.

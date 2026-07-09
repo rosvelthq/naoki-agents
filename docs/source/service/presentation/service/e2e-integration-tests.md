@@ -15,7 +15,7 @@ Tests exercise the real stack (HTTP + Postgres + Supabase Auth), not mocks. Code
 | Package / file | Focus |
 |----------------|--------|
 | `health/health_test.go` | `GET /healthz` |
-| `auth/auth_test.go` | `POST /v1/auth/login`, `refresh`, `logout` (L1/L2/L4) |
+| `auth/auth_test.go` | `POST /v1/auth/refresh`, `logout` L2/L4; signup/login tests skip unless `INTERNAL__AUTH__*` enabled |
 | `projects/projects_repos_directives_test.go` | Projects CRUD, repositories, directives L1; projects L4/L5 |
 | `projects/directives_negative_test.go` | Directives list L5 + L4 |
 | `trackers/trackers_test.go` | Ticket trackers; L4/L5 |
@@ -26,7 +26,7 @@ Tests exercise the real stack (HTTP + Postgres + Supabase Auth), not mocks. Code
 | `security/middleware_test.go` | Org (L3), auth on org routes (L2) |
 | `security/pagination_test.go` | L5 on projects + ticket lists |
 
-`POST /v1/auth/signup` is exercised via `SignupUser` / `SignupNewUser` (no dedicated signup test — see [route coverage](http-route-e2e-coverage.md)).
+`POST /v1/auth/signup` and `POST /v1/auth/login` are **off by default**; set `INTERNAL__AUTH__SIGNUP_ENABLED` / `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` to run signup-dependent tests. See [otp-only-production](../../flows/auth/otp-only-production.md).
 
 **Database:** Run `supabase db reset` (or `supabase start`) from the repository root when you need a clean database; the Go test runner does not invoke the Supabase CLI.
 
@@ -85,7 +85,7 @@ WAIT_SUPABASE_AUTH=1 go test -tags=integration -v ./e2e/...
 
 ## CI
 
-- Running integration tests requires **`-tags=integration`**, a reachable **Postgres** instance, and a valid **`EXTERNALS__SUPABASE__PUBLISHABLE_KEY`** (and Supabase Auth at `EXTERNALS__SUPABASE__URL` unless tests avoid signup).
+- Running integration tests requires **`-tags=integration`**, a reachable **Postgres** instance, and a valid **`EXTERNALS__SUPABASE__PUBLISHABLE_KEY`** (and Supabase Auth at `EXTERNALS__SUPABASE__URL`). Most suites skip unless `INTERNAL__AUTH__SIGNUP_ENABLED=true` (or use OTP helpers when added).
 - Prefer a **separate job** or gate with secrets; do not run them in the default `go test ./...` without tags and without services.
 - If the full stack is unavailable in CI, skip that job or use `t.Skip` with a tracked issue — do not silently omit `-tags=integration`.
 

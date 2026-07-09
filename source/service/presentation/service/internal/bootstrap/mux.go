@@ -95,5 +95,8 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		orgStorageHandler = platform.NewOrgStorageHandler()
 	}
 
-	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
+	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{
+		SignupEnabled:        d.Config.Auth.SignupEnabled,
+		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
+	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
 }

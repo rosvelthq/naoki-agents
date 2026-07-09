@@ -24,6 +24,10 @@ import {
 import { useWorkbenchStore } from "@/store/workbenchStore";
 import { cn } from "@/lib/utils";
 
+const passwordSignupEnabled = import.meta.env.VITE_AUTH_SIGNUP_ENABLED === "true";
+const passwordLoginEnabled = import.meta.env.VITE_AUTH_PASSWORD_LOGIN_ENABLED === "true";
+const passwordTabDisabled = !passwordSignupEnabled && !passwordLoginEnabled;
+
 type OrgRow = { id: string; name: string; isAdministrator: boolean };
 
 function SessionChip({ children, dim }: { children: ReactNode; dim?: boolean }) {
@@ -373,7 +377,9 @@ export function WorkbenchHeader() {
 
   const trimmedAuthEmail = authEmail.trim();
   const passwordAuthReady =
-    trimmedAuthEmail.length > 0 && authPassword.length > 0 && trimmedAuthEmail.includes("@");
+    trimmedAuthEmail.length > 0 &&
+    authPassword.length > 0 &&
+    trimmedAuthEmail.includes("@");
 
   const trimmedOtpRequestEmail = otpRequestEmail.trim();
   const otpSendReady = trimmedOtpRequestEmail.length > 0 && trimmedOtpRequestEmail.includes("@");
@@ -709,7 +715,11 @@ export function WorkbenchHeader() {
                   <TabsTrigger value="impersonate" className="min-w-0 text-xs sm:text-sm">
                     Impersonate
                   </TabsTrigger>
-                  <TabsTrigger value="password" className="min-w-0 text-xs sm:text-sm">
+                  <TabsTrigger
+                    value="password"
+                    className="min-w-0 text-xs sm:text-sm"
+                    disabled={passwordTabDisabled}
+                  >
                     Password
                   </TabsTrigger>
                   <TabsTrigger value="otp" className="min-w-0 text-xs sm:text-sm">
@@ -764,6 +774,15 @@ export function WorkbenchHeader() {
                     </TabsContent>
                     <TabsContent value="password" className="mt-0 outline-none" tabIndex={-1}>
                       <p className="text-xs font-medium text-ink-secondary">Sign with password</p>
+                      {passwordTabDisabled ? (
+                        <p className="mt-2 text-xs text-ink-muted">
+                          Password signup and login are disabled. Set{" "}
+                          <code className="text-[11px]">INTERNAL__AUTH__SIGNUP_ENABLED</code> and/or{" "}
+                          <code className="text-[11px]">INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED</code>{" "}
+                          in the API <code className="text-[11px]">.env</code>, then restart the workbench.
+                          Use the OTP tab to sign in.
+                        </p>
+                      ) : null}
                       <div className="mt-3 flex flex-col justify-between flex-1">
                         <div className="space-y-3">
                           <WbInput
@@ -772,6 +791,7 @@ export function WorkbenchHeader() {
                             onChange={(e) => setAuthEmail(e.target.value)}
                             placeholder="email@example.com"
                             required
+                            disabled={passwordTabDisabled}
                           />
                           <WbInput
                             type="password"
@@ -779,6 +799,7 @@ export function WorkbenchHeader() {
                             onChange={(e) => setAuthPassword(e.target.value)}
                             placeholder="Password"
                             required
+                            disabled={passwordTabDisabled}
                           />
                         </div>
                         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -786,7 +807,7 @@ export function WorkbenchHeader() {
                             type="button"
                             size="sm"
                             onClick={() => void signIn()}
-                            disabled={busy !== null || !passwordAuthReady}
+                            disabled={!passwordLoginEnabled || busy !== null || !passwordAuthReady}
                           >
                             {busy === "in" ? "Signing in..." : "Sign in"}
                           </Button>
@@ -795,7 +816,7 @@ export function WorkbenchHeader() {
                             variant="outline"
                             size="sm"
                             onClick={() => void signUp()}
-                            disabled={busy !== null || !passwordAuthReady}
+                            disabled={!passwordSignupEnabled || busy !== null || !passwordAuthReady}
                           >
                             {busy === "up" ? "Signing up..." : "Sign up"}
                           </Button>

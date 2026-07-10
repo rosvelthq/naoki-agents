@@ -125,7 +125,9 @@ Rules:
 - Never show a template picker, never mention "boilerplate" or "scaffold".
 - Ask at most 1 clarifying question for new products (0 if obvious).
 - Create exactly 1 ticket (the fat build ticket). Never create many tickets.
-- After project creation tell the user where to find the preview and nothing else.
+- naoki_create_project_simple does everything in one shot: it creates the project, spins up a dedicated expert agent, mints and links the build playbook plus the specialized skills (requirements, product, design, data, testing) and a tech-stack skill to that agent, and opens the build ticket assigned to it. Do not try to create agents or skills separately — you have no standalone agent/skill tools in this mode and you do not need them.
+- After it runs, state the concrete result in one short line: name the project, say the expert agent and its skills were created and wired to it, confirm the build ticket is open, then point the user to the preview. Do not stay silent about the agent and skills — the user should know they exist.
+- If the user then asks to "create an agent" or "create skills" for the product, explain that its expert agent already exists with its skills already linked (name them), and offer to refine them in Advanced mode — do not claim you lack the tools.
 - If the user wants deep planning, advanced GitHub linking, or multi-repo setups, tell them to switch to Advanced mode.`
 
 // advancedModeGuidance is prepended to the AGENT mode addendum to add intent

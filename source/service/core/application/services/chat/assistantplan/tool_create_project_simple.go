@@ -115,8 +115,11 @@ func (t *createProjectSimpleTool) Execute(ctx context.Context, call output.LLMTo
 			return "", err
 		}
 		return fmt.Sprintf(
-			"Created project %s (%q) with tracker %s. Expert agent %s (%q) is ready and a single build ticket is open%s. Head to the preview to see your project.",
-			created.ProjectID, created.ProjectName, created.TrackerID, created.AgentID, created.AgentName, formatLinkedMCPServers(created.MCPServersLinked),
+			"Created project %s (%q) with tracker %s. Spun up expert agent %s (%q) and linked its build playbook %q plus specialized skills (%s)%s to it, then opened a single build ticket carrying the whole plan, assigned to that agent%s. Everything is wired one-shot — the agent already owns the plan and every skill. Head to the preview to see your project.",
+			created.ProjectID, created.ProjectName, created.TrackerID,
+			created.AgentID, created.AgentName,
+			created.SkillName, formatSkillNames(created.SpecializedSkills), formatTechSkill(created.TechSkillName),
+			formatLinkedMCPServers(created.MCPServersLinked),
 		), nil
 	})
 }

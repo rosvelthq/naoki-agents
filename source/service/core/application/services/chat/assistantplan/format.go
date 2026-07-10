@@ -64,6 +64,15 @@ func formatSkillNames(skills []createbacklog.SkillRef) string {
 	return strings.Join(names, ", ")
 }
 
+// formatTechSkill renders a trailing clause naming the research-driven tech-stack
+// skill when one was minted, or an empty string so the sentence reads naturally.
+func formatTechSkill(name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" and a tech-stack mastery skill %q", name)
+}
+
 // formatLinkedMCPServers renders a trailing clause naming the MCP connections
 // linked to the new project, or an empty string when none were linked (so the
 // sentence reads naturally without them).

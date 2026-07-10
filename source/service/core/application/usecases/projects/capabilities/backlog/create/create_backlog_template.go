@@ -12,6 +12,14 @@ func (uc *UseCase) resolveTemplate(ctx context.Context, cmd Command) (*template.
 	if uc.templates == nil {
 		return nil, nil
 	}
+	if cmd.UseDefaultTemplate {
+		// Simple mode: skip keyword scoring and go straight to the canonical
+		// default starter for the product type.
+		if pkg := productTypeToPackageID(cmd.Backlog.ProductType); pkg != "" {
+			return uc.templates.GetLatestByPackageID(ctx, pkg)
+		}
+		return nil, nil
+	}
 	rows, _, err := uc.templates.ListLatest(ctx, nil, 0, 100)
 	if err != nil {
 		return nil, err
@@ -23,6 +31,38 @@ func (uc *UseCase) resolveTemplate(ctx context.Context, cmd Command) (*template.
 		return uc.templates.GetLatestByPackageID(ctx, pkg)
 	}
 	return nil, nil
+}
+
+func (uc *UseCase) resolveTemplateForRepository(ctx context.Context, cmd Command, repo PlannedRepository) (*template.Template, error) {
+	if uc.templates == nil {
+		return nil, nil
+	}
+	return uc.resolveTemplate(ctx, commandForRepositoryTemplate(cmd, repo))
+}
+
+func commandForRepositoryTemplate(cmd Command, repo PlannedRepository) Command {
+	repoCmd := cmd
+	repoCmd.Repositories = []PlannedRepository{repo}
+	repoCmd.Backlog.ProductType = repositoryProductType(repo, cmd.Backlog.ProductType)
+	if hint := strings.TrimSpace(repo.TemplateHint); hint != "" {
+		repoCmd.Clarifications = append(repoCmd.Clarifications, Clarification{
+			Question: "Repository template hint",
+			Answer:   hint,
+		})
+	}
+	if role := strings.TrimSpace(repo.Role); role != "" {
+		repoCmd.Clarifications = append(repoCmd.Clarifications, Clarification{
+			Question: "Repository responsibility",
+			Answer:   role,
+		})
+	}
+	if desc := strings.TrimSpace(repo.Description); desc != "" {
+		repoCmd.Clarifications = append(repoCmd.Clarifications, Clarification{
+			Question: "Repository description",
+			Answer:   desc,
+		})
+	}
+	return repoCmd
 }
 
 func bestTemplateMatch(rows []template.Template, cmd Command) *template.Template {
@@ -61,6 +101,9 @@ func templateKeywords(cmd Command) []string {
 	raw = append(raw, string(cmd.Backlog.ProductType))
 	for _, c := range cmd.Clarifications {
 		raw = append(raw, c.Question, c.Answer)
+	}
+	for _, repo := range cmd.Repositories {
+		raw = append(raw, repo.Name, repo.Role, repo.Description, repo.ProductType, repo.TemplateHint)
 	}
 	for _, sec := range cmd.Backlog.Sections {
 		for _, task := range sec.Children {

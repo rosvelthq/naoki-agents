@@ -48,6 +48,7 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		Backlog:        bl,
 		Clarifications: toClarificationsDomain(req.Clarifications),
 		DesignStyle:    req.DesignStyle,
+		Repositories:   toPlannedRepositoriesDomain(req.Repositories),
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -55,16 +56,17 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 	}
 
 	httputil.WriteJSON(w, http.StatusCreated, CreateProjectFromBacklogResponse{
-		ProjectID:         resp.ProjectID,
-		ProjectName:       resp.ProjectName,
-		TrackerID:         resp.TrackerID,
-		TicketID:          resp.TicketID,
-		TicketsCreated:    resp.TicketsCreated,
-		AgentID:           resp.AgentID,
-		AgentName:         resp.AgentName,
-		SkillID:           resp.SkillID,
-		SkillName:         resp.SkillName,
-		SpecializedSkills: toSkillRefsDTO(resp.SpecializedSkills),
+		ProjectID:               resp.ProjectID,
+		ProjectName:             resp.ProjectName,
+		TrackerID:               resp.TrackerID,
+		TicketID:                resp.TicketID,
+		TicketsCreated:          resp.TicketsCreated,
+		AgentID:                 resp.AgentID,
+		AgentName:               resp.AgentName,
+		SkillID:                 resp.SkillID,
+		SkillName:               resp.SkillName,
+		SpecializedSkills:       toSkillRefsDTO(resp.SpecializedSkills),
+		RepositoriesInitialized: toRepositoryInitializationRefsDTO(resp.RepositoriesInitialized),
 	})
 }
 
@@ -86,6 +88,39 @@ func toClarificationsDomain(in []ClarificationJSON) []createbacklog.Clarificatio
 	out := make([]createbacklog.Clarification, 0, len(in))
 	for _, c := range in {
 		out = append(out, createbacklog.Clarification{Question: c.Question, Answer: c.Answer})
+	}
+	return out
+}
+
+func toPlannedRepositoriesDomain(in []PlannedRepositoryJSON) []createbacklog.PlannedRepository {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]createbacklog.PlannedRepository, 0, len(in))
+	for _, repo := range in {
+		out = append(out, createbacklog.PlannedRepository{
+			Name:         repo.Name,
+			Role:         repo.Role,
+			Description:  repo.Description,
+			ProductType:  repo.ProductType,
+			TemplateHint: repo.TemplateHint,
+		})
+	}
+	return out
+}
+
+func toRepositoryInitializationRefsDTO(in []createbacklog.RepositoryInitializationRef) []RepositoryInitializationRef {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]RepositoryInitializationRef, 0, len(in))
+	for _, repo := range in {
+		out = append(out, RepositoryInitializationRef{
+			Name:       repo.Name,
+			Role:       repo.Role,
+			TemplateID: repo.TemplateID,
+			JobID:      repo.JobID,
+		})
 	}
 	return out
 }

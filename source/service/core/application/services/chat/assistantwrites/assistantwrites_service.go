@@ -36,6 +36,14 @@ func NewService(deps Deps) interfaces.AssistantWritesService {
 		deps.DeleteDirective == nil || deps.ListDirectives == nil {
 		panic("assistant writes: directive use cases are required")
 	}
+	if deps.CreateSkill == nil || deps.UpdateSkill == nil ||
+		deps.DeleteSkill == nil || deps.ListSkills == nil {
+		panic("assistant writes: skill use cases are required")
+	}
+	if deps.UpsertMCPServer == nil || deps.DeleteMCPServer == nil || deps.ListMCPServers == nil ||
+		deps.LinkMCPServer == nil || deps.UnlinkMCPServer == nil {
+		panic("assistant writes: mcp server use cases are required")
+	}
 	if deps.Log == nil {
 		panic("assistant writes: logger is required")
 	}

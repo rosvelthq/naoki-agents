@@ -24,7 +24,7 @@ type createProjectFromPlanTool struct {
 func (t *createProjectFromPlanTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        createProjectFromPlanName,
-		Description: fmt.Sprintf("Generate a product plan (backlog, user stories, routes) and create a real project from it. In order, this: finds the best-fitting template for the chosen usage surface and creates the repository from it first, creates a project-specific expert agent, mints a build playbook plus specialized requirements/product/design/data/testing skills from the plan and answers and links them to that agent, then opens a single TO_DO ticket carrying the whole plan, assigned to the agent. This persists data. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Do not use a fixed questionnaire. Prefer exactly %d high-signal questions unless the user asks for deeper planning or the idea is materially ambiguous. Keep questions user-friendly: ask where people will use the product, who uses it, workflow, look and feel, integrations, or launch needs before technical implementation. Capture usage surface/device because it drives product_type and the starter template, but use non-technical labels such as browser, phone, desktop, other systems/API, or not sure. Never ask the user to choose a framework, stack, or template. Then ask only the few answers that materially change architecture, business logic, UX/design, data, integrations, testing, or release scope. For UI products include one UX/design decision unless already clear; for API/backend products include one architecture/infrastructure decision. Pass every question and the user's answer back in `clarifications`.", minClarifications, minClarifications),
+		Description: fmt.Sprintf("Generate a product plan (backlog, user stories, routes) and create a real project from it. This persists data. Use this only when the user explicitly asks to create/build the project now, or after the user has approved a presented plan and asks to proceed. Never use this when the user asked to make, define, show, review, or deliver a plan first; in that case use naoki_plan_backlog and stop. In order, this: finds the best-fitting template for each planned repository and creates the repository or repositories first, creates a project-specific expert agent, mints a build playbook plus specialized requirements/product/design/data/testing skills from the plan and answers and links them to that agent, then opens a single TO_DO ticket carrying the whole plan, assigned to the agent. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Do not use a fixed questionnaire. Prefer exactly %d high-signal questions unless the user asks for deeper planning or the idea is materially ambiguous. Keep questions user-friendly: ask where people will use the product, who uses it, workflow, look and feel, integrations, auth, data, or launch acceptance criteria before technical implementation. Capture usage surface/device because it drives product_type and the starter template, but use non-technical labels such as browser, phone, desktop, backend/API, other systems/API, or not sure. Never ask how or where to deploy infrastructure; Naoki cannot provision cloud, VPS, serverless, Kubernetes, or production deploys. For backend/API products, ask one runtime/framework preference only if it changes the template choice: Laravel/PHP, Express/Node, Supabase-first, or other/no preference. Then ask only the few answers that materially change architecture, business logic, UX/design, data, integrations, testing, or release scope. For UI products include one UX/design decision unless already clear; for API/backend products include one backend runtime/framework, data, auth, or integration decision if needed. Pass every question and the user's answer back in `clarifications`.", minClarifications, minClarifications),
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -53,6 +53,12 @@ func (t *createProjectFromPlanTool) Schema() output.ToolSchema {
 					Type:        definition.SchemaString,
 					Description: "Optional visual style key for UI products (e.g. \"minimal\", \"neobrutalism\"). Only set this if the user already told you the style in chat; otherwise leave it empty and let the design-style picker canvas capture it. Empty or unknown falls back to the default style.",
 				},
+				"repositories": repositoriesSchema("Optional repository plan when the user explicitly asks for multiple repositories in one project. Include one item per repository so project creation initializes them. For frontend/backend splits, include both repos with communication responsibilities."),
+				"mcp_server_names": {
+					Type:        definition.SchemaArray,
+					Description: "Names of MCP server connections the user connected for this product (via naoki_configure_mcp_server / naoki_connect_mcp_server). Each is linked to the new project so its expert agent and ticket loop can use it. Omit when none were connected.",
+					Items:       &definition.ToolSchema{Type: definition.SchemaString},
+				},
 			},
 			Required:             []string{"name", "description", "clarifications"},
 			AdditionalProperties: definition.Ptr(false),
@@ -71,6 +77,8 @@ func (t *createProjectFromPlanTool) Execute(ctx context.Context, call output.LLM
 				Question string `json:"question"`
 				Answer   string `json:"answer"`
 			} `json:"clarifications"`
+			Repositories   []repositoryArg `json:"repositories"`
+			MCPServerNames []string        `json:"mcp_server_names"`
 		}
 		if err := decodeArgs(raw, &a); err != nil {
 			return toolFeedback("%v", err)
@@ -106,13 +114,19 @@ func (t *createProjectFromPlanTool) Execute(ctx context.Context, call output.LLM
 			Backlog:        gen.Backlog,
 			Clarifications: clarifications,
 			DesignStyle:    a.DesignStyle,
+			Repositories:   plannedRepositoriesFromInputs(a.Name, a.Description, clarifications, repositoryArgsToDomain(a.Repositories)),
+			MCPServerNames: a.MCPServerNames,
 		})
 		if err != nil {
 			return "", err
 		}
+		repoSummary := "no repository initialization was configured"
+		if len(created.RepositoriesInitialized) > 0 {
+			repoSummary = fmt.Sprintf("queued %d repository initialization(s): %s", len(created.RepositoriesInitialized), formatRepositoryInitializations(created.RepositoriesInitialized))
+		}
 		return fmt.Sprintf(
-			"Created project %s (%q) with tracker %s from the plan. Spun up expert agent %s (%q), minted skill %s (%q), linked specialized skills %s to the agent, and opened a single TO_DO ticket carrying the whole plan, assigned to that agent.",
-			created.ProjectID, created.ProjectName, created.TrackerID, created.AgentID, created.AgentName, created.SkillID, created.SkillName, formatSkillNames(created.SpecializedSkills),
+			"Created project %s (%q) with tracker %s from the plan, %s. Spun up expert agent %s (%q), minted skill %s (%q), linked specialized skills %s to the agent%s, and opened a single TO_DO ticket carrying the whole plan, assigned to that agent.",
+			created.ProjectID, created.ProjectName, created.TrackerID, repoSummary, created.AgentID, created.AgentName, created.SkillID, created.SkillName, formatSkillNames(created.SpecializedSkills), formatLinkedMCPServers(created.MCPServersLinked),
 		), nil
 	})
 }
@@ -128,4 +142,23 @@ func (t *createProjectFromPlanTool) ToHumanString(call output.LLMToolCall) strin
 		return name
 	}
 	return createProjectFromPlanName
+}
+
+func formatRepositoryInitializations(repos []createbacklog.RepositoryInitializationRef) string {
+	if len(repos) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		name := strings.TrimSpace(repo.Name)
+		if name == "" {
+			name = "repository"
+		}
+		if repo.JobID != "" {
+			parts = append(parts, fmt.Sprintf("%s (job %s)", name, repo.JobID))
+			continue
+		}
+		parts = append(parts, name)
+	}
+	return strings.Join(parts, ", ")
 }

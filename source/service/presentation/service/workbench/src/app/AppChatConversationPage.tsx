@@ -139,12 +139,14 @@ export function AppChatConversationPage() {
         return { ok: false, error: apiErrorMessage(res) };
       }
       const row = (res.json ?? {}) as Record<string, unknown>;
+      const repositories = Array.isArray(row.repositories_initialized) ? row.repositories_initialized : [];
       return {
         ok: true,
         projectId: typeof row.project_id === "string" ? row.project_id : "",
         name: typeof row.project_name === "string" ? row.project_name : "",
         tracker: typeof row.tracker_id === "string" ? row.tracker_id : "",
         ticketsCreated: typeof row.tickets_created === "number" ? row.tickets_created : 0,
+        repositoriesCreated: repositories.length,
       };
     },
     [useProxy, apiBaseUrl, bearerToken, organizationId],

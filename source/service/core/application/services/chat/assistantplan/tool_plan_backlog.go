@@ -21,7 +21,7 @@ type planBacklogTool struct {
 func (t *planBacklogTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        planBacklogName,
-		Description: fmt.Sprintf("Generate a product plan from an idea: a backlog of tasks grouped by area, user stories, and app routes/screens. This only produces the plan for review (it opens an editable canvas) -- it does not create anything. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Do not use a fixed questionnaire. Prefer exactly %d high-signal questions unless the user asks for deeper planning or the idea is materially ambiguous. Keep questions user-friendly: ask where people will use the product, who uses it, workflow, look and feel, integrations, or launch needs before technical implementation. Capture usage surface/device because it drives product_type and the starter template, but use non-technical labels such as browser, phone, desktop, other systems/API, or not sure. Never ask the user to choose a framework, stack, or template. Then ask only the few answers that materially change architecture, business logic, UX/design, data, integrations, testing, or release scope. For UI products include one UX/design decision unless already clear; for API/backend products include one architecture/infrastructure decision. Pass every question and the user's answer back in `clarifications` so the plan and generated skills reflect them.", minClarifications, minClarifications),
+		Description: fmt.Sprintf("Generate a product plan from an idea: a backlog of tasks grouped by area, user stories, and app routes/screens. Use this when the user asks to make, define, show, review, or deliver a plan; asks to do research/connection/design first and then plan; or says to plan before building. This only produces the plan for review (it opens an editable canvas) -- it does not create anything. Before calling this you MUST clear up ambiguities by asking the user at least %d key clarifying questions, one at a time, with naoki_ask_user (kind=\"choice\", allow_custom=true so they can pick an option or write their own). Do not use a fixed questionnaire. Prefer exactly %d high-signal questions unless the user asks for deeper planning or the idea is materially ambiguous. Keep questions user-friendly: ask where people will use the product, who uses it, workflow, look and feel, integrations, auth, data, or launch acceptance criteria before technical implementation. Capture usage surface/device because it drives product_type and the starter template, but use non-technical labels such as browser, phone, desktop, backend/API, other systems/API, or not sure. Never ask how or where to deploy infrastructure; Naoki cannot provision cloud, VPS, serverless, Kubernetes, or production deploys. For backend/API products, ask one runtime/framework preference only if it changes the template choice: Laravel/PHP, Express/Node, Supabase-first, or other/no preference. Then ask only the few answers that materially change architecture, business logic, UX/design, data, integrations, testing, or release scope. For UI products include one UX/design decision unless already clear; for API/backend products include one backend runtime/framework, data, auth, or integration decision if needed. Pass every question and the user's answer back in `clarifications` so the plan and generated skills reflect them.", minClarifications, minClarifications),
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -46,6 +46,7 @@ func (t *planBacklogTool) Schema() output.ToolSchema {
 						AdditionalProperties: definition.Ptr(false),
 					},
 				},
+				"repositories": repositoriesSchema("Optional repository plan when the user explicitly asks for multiple repositories in one project. Include one item per repository so the plan canvas shows them and project creation initializes them. For frontend/backend splits, include both repos with communication responsibilities."),
 			},
 			Required:             []string{"name", "description", "clarifications"},
 			AdditionalProperties: definition.Ptr(false),
@@ -62,6 +63,7 @@ func (t *planBacklogTool) Execute(ctx context.Context, call output.LLMToolCall) 
 			Question string `json:"question"`
 			Answer   string `json:"answer"`
 		} `json:"clarifications"`
+		Repositories []repositoryArg `json:"repositories"`
 	}
 	if err := decodeArgs(call.Arguments, &a); err != nil {
 		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%v", err)}, nil
@@ -90,7 +92,8 @@ func (t *planBacklogTool) Execute(ctx context.Context, call output.LLMToolCall) 
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err
 	}
-	card, err := backlogCard(a.Name, a.Description, resp.Backlog, clarifications)
+	repositories := plannedRepositoriesFromInputs(a.Name, a.Description, clarifications, repositoryArgsToDomain(a.Repositories))
+	card, err := backlogCard(a.Name, a.Description, resp.Backlog, clarifications, repositories)
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err
 	}

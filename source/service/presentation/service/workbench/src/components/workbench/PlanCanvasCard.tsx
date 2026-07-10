@@ -4,11 +4,12 @@ import { WbButton } from "@/components/workbench/WbButton";
 import type {
   CreateProjectFromBacklogBody,
   PlanBacklogCard,
+  PlanRepository,
 } from "@/lib/chatCards";
 import { planBacklogRequestBody } from "@/lib/chatCards";
 
 export type CreateProjectResult =
-  | { ok: true; projectId: string; name: string; tracker: string; ticketsCreated: number }
+  | { ok: true; projectId: string; name: string; tracker: string; ticketsCreated: number; repositoriesCreated: number }
   | { ok: false; error: string };
 
 type Props = {
@@ -50,7 +51,10 @@ type Action =
   | { type: "route.remove"; si: number }
   | { type: "routeItem.title"; si: number; ii: number; value: string }
   | { type: "routeItem.add"; si: number }
-  | { type: "routeItem.remove"; si: number; ii: number };
+  | { type: "routeItem.remove"; si: number; ii: number }
+  | { type: "repo.field"; ri: number; field: keyof PlanRepository; value: string }
+  | { type: "repo.add" }
+  | { type: "repo.remove"; ri: number };
 
 function mapAt<T>(arr: T[], index: number, fn: (item: T) => T): T[] {
   return arr.map((item, i) => (i === index ? fn(item) : item));
@@ -168,6 +172,28 @@ function reducer(state: PlanBacklogCard, action: Action): PlanBacklogCard {
         })),
       };
 
+    case "repo.field":
+      return {
+        ...state,
+        repositories: mapAt(state.repositories, action.ri, (repo) => ({ ...repo, [action.field]: action.value })),
+      };
+    case "repo.add":
+      return {
+        ...state,
+        repositories: [
+          ...state.repositories,
+          {
+            name: "New repository",
+            role: "",
+            description: "",
+            productType: "web",
+            templateHint: "",
+          },
+        ],
+      };
+    case "repo.remove":
+      return { ...state, repositories: state.repositories.filter((_, i) => i !== action.ri) };
+
     default:
       return state;
   }
@@ -226,6 +252,10 @@ export function PlanCanvasCard({ card, disabled, onCreateProject, onDismiss }: P
             <dt>Tickets</dt>
             <dd>{created.ticketsCreated}</dd>
           </div>
+          <div>
+            <dt>Repositories</dt>
+            <dd>{created.repositoriesCreated > 0 ? created.repositoriesCreated : plan.repositories.length || 1}</dd>
+          </div>
         </dl>
       </div>
     );
@@ -252,6 +282,85 @@ export function PlanCanvasCard({ card, disabled, onCreateProject, onDismiss }: P
           onChange={(e) => dispatch({ type: "meta", field: "description", value: e.target.value })}
         />
       </header>
+
+      <section className="wb-chat-canvas-block">
+        <div className="wb-chat-canvas-block-head">
+          <h4>Repositories</h4>
+          <WbButton
+            type="button"
+            variant="ghost"
+            disabled={locked}
+            onClick={() => dispatch({ type: "repo.add" })}
+          >
+            + Repository
+          </WbButton>
+        </div>
+        {plan.repositories.length === 0 ? (
+          <p className="wb-chat-canvas-desc">One repository will be created from the best matching template.</p>
+        ) : null}
+        {plan.repositories.map((repo, ri) => (
+          <div key={`${repo.name}-${ri}`} className="wb-chat-canvas-section">
+            <div className="wb-chat-canvas-section-head">
+              <input
+                className="wb-chat-canvas-section-title"
+                value={repo.name}
+                disabled={locked}
+                aria-label="Repository name"
+                onChange={(e) => dispatch({ type: "repo.field", ri, field: "name", value: e.target.value })}
+              />
+              <button
+                type="button"
+                className="wb-chat-canvas-remove"
+                disabled={locked}
+                aria-label="Remove repository"
+                onClick={() => dispatch({ type: "repo.remove", ri })}
+              >
+                ×
+              </button>
+            </div>
+            <div className="wb-chat-canvas-task">
+              <input
+                className="wb-chat-canvas-task-title"
+                value={repo.role}
+                disabled={locked}
+                aria-label="Repository responsibility"
+                placeholder="responsibility"
+                onChange={(e) => dispatch({ type: "repo.field", ri, field: "role", value: e.target.value })}
+              />
+              <select
+                className="wb-chat-canvas-task-priority"
+                value={repo.productType || "web"}
+                disabled={locked}
+                aria-label="Repository product type"
+                onChange={(e) => dispatch({ type: "repo.field", ri, field: "productType", value: e.target.value })}
+              >
+                {["web", "api", "fullstack", "mobile", "desktop"].map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="wb-chat-canvas-task-tech"
+                value={repo.templateHint}
+                disabled={locked}
+                aria-label="Repository template hint"
+                placeholder="template hint"
+                onChange={(e) => dispatch({ type: "repo.field", ri, field: "templateHint", value: e.target.value })}
+              />
+            </div>
+            <textarea
+              className="wb-chat-canvas-desc"
+              value={repo.description}
+              disabled={locked}
+              aria-label="Repository description"
+              placeholder="Describe what belongs in this repository and how it communicates with the others"
+              rows={2}
+              onChange={(e) => dispatch({ type: "repo.field", ri, field: "description", value: e.target.value })}
+            />
+          </div>
+        ))}
+      </section>
 
       <section className="wb-chat-canvas-block">
         <div className="wb-chat-canvas-block-head">

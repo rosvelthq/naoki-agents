@@ -72,31 +72,48 @@ type ClarificationJSON struct {
 	Answer   string `json:"answer"`
 }
 
+type PlannedRepositoryJSON struct {
+	Name         string `json:"name"`
+	Role         string `json:"role"`
+	Description  string `json:"description"`
+	ProductType  string `json:"product_type"`
+	TemplateHint string `json:"template_hint"`
+}
+
 type CreateProjectFromBacklogRequest struct {
-	Name           string              `json:"name"`
-	Description    string              `json:"description"`
-	ProductType    string              `json:"product_type"`
-	Backlog        BacklogJSON         `json:"backlog"`
-	Clarifications []ClarificationJSON `json:"clarifications"`
-	DesignStyle string `json:"design_style"`
+	Name           string                  `json:"name"`
+	Description    string                  `json:"description"`
+	ProductType    string                  `json:"product_type"`
+	Backlog        BacklogJSON             `json:"backlog"`
+	Clarifications []ClarificationJSON     `json:"clarifications"`
+	DesignStyle    string                  `json:"design_style"`
+	Repositories   []PlannedRepositoryJSON `json:"repositories"`
 }
 
 type CreateProjectFromBacklogResponse struct {
-	ProjectID         string     `json:"project_id"`
-	ProjectName       string     `json:"project_name"`
-	TrackerID         string     `json:"tracker_id"`
-	TicketID          string     `json:"ticket_id"`
-	TicketsCreated    int        `json:"tickets_created"`
-	AgentID           string     `json:"agent_id"`
-	AgentName         string     `json:"agent_name"`
-	SkillID           string     `json:"skill_id"`
-	SkillName         string     `json:"skill_name"`
-	SpecializedSkills []SkillRef `json:"specialized_skills,omitempty"`
+	ProjectID               string                        `json:"project_id"`
+	ProjectName             string                        `json:"project_name"`
+	TrackerID               string                        `json:"tracker_id"`
+	TicketID                string                        `json:"ticket_id"`
+	TicketsCreated          int                           `json:"tickets_created"`
+	AgentID                 string                        `json:"agent_id"`
+	AgentName               string                        `json:"agent_name"`
+	SkillID                 string                        `json:"skill_id"`
+	SkillName               string                        `json:"skill_name"`
+	SpecializedSkills       []SkillRef                    `json:"specialized_skills,omitempty"`
+	RepositoriesInitialized []RepositoryInitializationRef `json:"repositories_initialized,omitempty"`
 }
 
 type SkillRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+}
+
+type RepositoryInitializationRef struct {
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+	TemplateID string `json:"template_id"`
+	JobID      string `json:"job_id"`
 }
 
 type DirectiveRefDTO struct {

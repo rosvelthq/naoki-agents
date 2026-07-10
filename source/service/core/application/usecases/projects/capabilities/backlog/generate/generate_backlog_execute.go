@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	generateMaxTokens = 4096
+	generateMaxTokens = 6144
 	maxDescriptionLen = 2000
 )
 
@@ -93,23 +93,94 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("llm complete: %w", err)
 	}
 
-	text := strings.TrimSpace(result.Content)
-	// Strip accidental markdown fences the model may emit.
-	if strings.HasPrefix(text, "```") {
-		text = strings.TrimPrefix(text, "```json")
-		text = strings.TrimPrefix(text, "```")
-		if idx := strings.LastIndex(text, "```"); idx != -1 {
-			text = text[:idx]
-		}
-		text = strings.TrimSpace(text)
-	}
-
 	var raw llmBacklogResponse
-	if err := json.Unmarshal([]byte(text), &raw); err != nil {
-		return Response{}, fmt.Errorf("parse backlog response: %w", err)
+	if err := parseBacklogResponse(result.Content, &raw); err != nil {
+		if !isTruncatedBacklogResponse(err) {
+			return Response{}, fmt.Errorf("parse backlog response: %w", err)
+		}
+		retry, retryErr := uc.llm.Complete(ctx, []output.LLMMessage{
+			{Role: output.LLMRoleSystem, Content: library.BuildCompactRetrySystemPrompt(pt)},
+			{Role: output.LLMRoleUser, Content: userContent},
+		}, output.LLMCompleteOptions{
+			Model:     uc.model,
+			MaxTokens: generateMaxTokens,
+		})
+		if retryErr != nil {
+			return Response{}, fmt.Errorf("retry backlog generation after truncated response: %w", retryErr)
+		}
+		if retryParseErr := parseBacklogResponse(retry.Content, &raw); retryParseErr != nil {
+			return Response{}, fmt.Errorf("parse backlog response after compact retry: %w", retryParseErr)
+		}
 	}
 
 	return Response{Backlog: toDomain(raw, pt)}, nil
+}
+
+func parseBacklogResponse(s string, dest *llmBacklogResponse) error {
+	body, err := extractJSONObject(s)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(body), dest); err != nil {
+		return err
+	}
+	return nil
+}
+
+func extractJSONObject(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", fmt.Errorf("empty response")
+	}
+	if strings.HasPrefix(s, "```") {
+		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+			s = s[nl+1:]
+		}
+		if end := strings.LastIndex(s, "```"); end >= 0 {
+			s = s[:end]
+		}
+		s = strings.TrimSpace(s)
+	}
+	start := strings.IndexByte(s, '{')
+	if start < 0 {
+		return "", fmt.Errorf("no JSON object found")
+	}
+	depth := 0
+	inStr := false
+	esc := false
+	for i := start; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			if esc {
+				esc = false
+				continue
+			}
+			switch c {
+			case '\\':
+				esc = true
+			case '"':
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[start : i+1], nil
+			}
+		}
+	}
+	return "", fmt.Errorf("unterminated JSON object")
+}
+
+func isTruncatedBacklogResponse(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "unexpected end of JSON input") || strings.Contains(msg, "unterminated JSON object")
 }
 
 func toDomain(raw llmBacklogResponse, pt backlog.ProductType) backlog.Backlog {

@@ -14,6 +14,16 @@ import (
 	deletedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/delete"
 	listdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
 	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
+	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
+	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
+	mcpoauthstart "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/start"
+	mcpdelete "naokiagents/service/core/application/usecases/projects/resources/mcpservers/delete"
+	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
+	mcplist "naokiagents/service/core/application/usecases/projects/resources/mcpservers/list"
+	mcpunlink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/unlink"
+	mcpupsert "naokiagents/service/core/application/usecases/projects/resources/mcpservers/upsert"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
@@ -24,6 +34,7 @@ import (
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/ports/output"
@@ -75,6 +86,9 @@ type (
 	githubRepoLinker interface {
 		Execute(ctx context.Context, cmd createlink.Command) (createlink.Response, error)
 	}
+	projectLinksLister interface {
+		Execute(ctx context.Context, cmd listrepolinks.Command) (listrepolinks.Response, error)
+	}
 
 	agentCreator interface {
 		Execute(ctx context.Context, cmd createagent.Command) (createagent.Response, error)
@@ -107,6 +121,38 @@ type (
 	directiveLister interface {
 		Execute(ctx context.Context, cmd listdirectives.Command) (listdirectives.Response, error)
 	}
+
+	skillCreator interface {
+		Execute(ctx context.Context, cmd createskill.Command) (createskill.Response, error)
+	}
+	skillUpdater interface {
+		Execute(ctx context.Context, cmd updateskill.Command) (updateskill.Response, error)
+	}
+	skillDeleter interface {
+		Execute(ctx context.Context, cmd deleteskill.Command) (deleteskill.Response, error)
+	}
+	skillLister interface {
+		Execute(ctx context.Context, cmd listskills.Command) (listskills.Response, error)
+	}
+
+	mcpUpserter interface {
+		Execute(ctx context.Context, cmd mcpupsert.Command) (mcpupsert.Response, error)
+	}
+	mcpDeleter interface {
+		Execute(ctx context.Context, cmd mcpdelete.Command) (mcpdelete.Response, error)
+	}
+	mcpLister interface {
+		Execute(ctx context.Context, cmd mcplist.Command) (mcplist.Response, error)
+	}
+	mcpLinker interface {
+		Execute(ctx context.Context, cmd mcplink.Command) (mcplink.Response, error)
+	}
+	mcpUnlinker interface {
+		Execute(ctx context.Context, cmd mcpunlink.Command) (mcpunlink.Response, error)
+	}
+	mcpOAuthStarter interface {
+		Execute(ctx context.Context, cmd mcpoauthstart.Command) (mcpoauthstart.Response, error)
+	}
 )
 
 // Deps carries the use cases and repositories the write tools delegate to.
@@ -137,6 +183,7 @@ type Deps struct {
 	ListGitHubInstallations githubInstallationsLister
 	ListGitHubRepos         githubReposLister
 	LinkGitHubRepo          githubRepoLinker
+	ListProjectLinks        projectLinksLister // optional: nil when VCS is unconfigured
 
 	// Agents
 	CreateAgent agentCreator
@@ -151,6 +198,21 @@ type Deps struct {
 	UpdateDirective directiveUpdater
 	DeleteDirective directiveDeleter
 	ListDirectives  directiveLister
+
+	CreateSkill skillCreator
+	UpdateSkill skillUpdater
+	DeleteSkill skillDeleter
+	ListSkills  skillLister
+
+	// MCP servers (org-scoped catalog + per-project links)
+	UpsertMCPServer mcpUpserter
+	DeleteMCPServer mcpDeleter
+	ListMCPServers  mcpLister
+	LinkMCPServer   mcpLinker
+	UnlinkMCPServer mcpUnlinker
+	// StartMCPOAuth is optional: nil when MCP OAuth sign-in is not configured
+	// on the deployment. The connect tool then reports it is unavailable.
+	StartMCPOAuth mcpOAuthStarter
 
 	Log output.Logger
 }

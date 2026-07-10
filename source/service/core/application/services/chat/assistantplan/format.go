@@ -64,6 +64,22 @@ func formatSkillNames(skills []createbacklog.SkillRef) string {
 	return strings.Join(names, ", ")
 }
 
+// formatLinkedMCPServers renders a trailing clause naming the MCP connections
+// linked to the new project, or an empty string when none were linked (so the
+// sentence reads naturally without them).
+func formatLinkedMCPServers(names []string) string {
+	linked := make([]string, 0, len(names))
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" {
+			linked = append(linked, name)
+		}
+	}
+	if len(linked) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", linked MCP connection(s) %s to the project", strings.Join(linked, ", "))
+}
+
 // ── Editable-canvas card ─────────────────────────────────────────────────────
 //
 // The plan tool returns this JSON (tagged with card="plan_backlog") instead of
@@ -114,6 +130,14 @@ type cardClarification struct {
 	Answer   string `json:"answer"`
 }
 
+type cardRepository struct {
+	Name         string `json:"name"`
+	Role         string `json:"role,omitempty"`
+	Description  string `json:"description,omitempty"`
+	ProductType  string `json:"product_type,omitempty"`
+	TemplateHint string `json:"template_hint,omitempty"`
+}
+
 type planBacklogCard struct {
 	Card           string              `json:"card"`
 	Name           string              `json:"name"`
@@ -123,6 +147,7 @@ type planBacklogCard struct {
 	Stories        []cardStorySection  `json:"stories"`
 	Routes         []cardRouteSection  `json:"routes"`
 	Clarifications []cardClarification `json:"clarifications,omitempty"`
+	Repositories   []cardRepository    `json:"repositories,omitempty"`
 }
 
 // ── Design-style picker card ─────────────────────────────────────────────────
@@ -138,6 +163,70 @@ type designStyleOptionCard struct {
 type designStyleCard struct {
 	Card    string                  `json:"card"`
 	Options []designStyleOptionCard `json:"options"`
+}
+
+// ── Extended design-style picker card ────────────────────────────────────────
+
+type designStyleSectionOptionCard struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	Default bool   `json:"default,omitempty"`
+}
+
+type designStyleSectionCard struct {
+	ID      string                         `json:"id"`
+	Label   string                         `json:"label"`
+	Options []designStyleSectionOptionCard `json:"options"`
+}
+
+type designStyleExtendedCard struct {
+	Card     string                   `json:"card"`
+	Sections []designStyleSectionCard `json:"sections"`
+}
+
+// designStyleExtendedCardPayload builds the extended style picker with
+// visual_style, color_mood, and density sections.
+func designStyleExtendedCardPayload() (string, error) {
+	card := designStyleExtendedCard{
+		Card: "design_style_extended",
+		Sections: []designStyleSectionCard{
+			{
+				ID:    "visual_style",
+				Label: "Visual style",
+				Options: []designStyleSectionOptionCard{
+					{Key: "minimal", Label: "Minimal", Default: true},
+					{Key: "neobrutalism", Label: "Neobrutalism"},
+					{Key: "glassmorphism", Label: "Glassmorphism"},
+					{Key: "retro", Label: "Retro"},
+					{Key: "corporate", Label: "Corporate"},
+				},
+			},
+			{
+				ID:    "color_mood",
+				Label: "Color mood",
+				Options: []designStyleSectionOptionCard{
+					{Key: "neutral", Label: "Neutral", Default: true},
+					{Key: "vibrant", Label: "Vibrant"},
+					{Key: "dark", Label: "Dark"},
+					{Key: "pastel", Label: "Pastel"},
+				},
+			},
+			{
+				ID:    "density",
+				Label: "Information density",
+				Options: []designStyleSectionOptionCard{
+					{Key: "comfortable", Label: "Comfortable", Default: true},
+					{Key: "compact", Label: "Compact"},
+					{Key: "spacious", Label: "Spacious"},
+				},
+			},
+		},
+	}
+	payload, err := json.Marshal(card)
+	if err != nil {
+		return "", err
+	}
+	return string(payload), nil
 }
 
 // designStyleCardPayload serializes the style catalog as the design_style canvas.
@@ -163,7 +252,7 @@ func designStyleCardPayload() (string, error) {
 }
 
 // backlogCard serializes a generated backlog as the plan_backlog canvas payload.
-func backlogCard(name, description string, b backlog.Backlog, clarifications []createbacklog.Clarification) (string, error) {
+func backlogCard(name, description string, b backlog.Backlog, clarifications []createbacklog.Clarification, repositories []createbacklog.PlannedRepository) (string, error) {
 	card := planBacklogCard{
 		Card:           "plan_backlog",
 		Name:           name,
@@ -173,9 +262,19 @@ func backlogCard(name, description string, b backlog.Backlog, clarifications []c
 		Stories:        make([]cardStorySection, 0, len(b.Stories)),
 		Routes:         make([]cardRouteSection, 0, len(b.Routes)),
 		Clarifications: make([]cardClarification, 0, len(clarifications)),
+		Repositories:   make([]cardRepository, 0, len(repositories)),
 	}
 	for _, c := range clarifications {
 		card.Clarifications = append(card.Clarifications, cardClarification{Question: c.Question, Answer: c.Answer})
+	}
+	for _, repo := range repositories {
+		card.Repositories = append(card.Repositories, cardRepository{
+			Name:         repo.Name,
+			Role:         repo.Role,
+			Description:  repo.Description,
+			ProductType:  repo.ProductType,
+			TemplateHint: repo.TemplateHint,
+		})
 	}
 	for _, sec := range b.Sections {
 		tasks := make([]cardTask, 0, len(sec.Children))

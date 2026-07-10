@@ -7,4 +7,7 @@ import agentloopsvc "naokiagents/service/core/application/services/agentloop"
 // account. Used by the chat "planning" mode.
 type AssistantPlanService interface {
 	Tools(accountID string) []agentloopsvc.Tool
+	// SimpleTools returns the reduced tool set for the Simple (Lovable-style) mode:
+	// extended design-style picker + naoki_create_project_simple.
+	SimpleTools(accountID string) []agentloopsvc.Tool
 }

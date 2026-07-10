@@ -35,6 +35,10 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 		&listGitHubInstallationsTool{b},
 		&listGitHubRepositoriesTool{b},
 		&createProjectFromRepositoryTool{b},
+		// VCS repo links (Advanced mode playground)
+		&listProjectReposTool{b},
+		&linkRepoToProjectTool{b},
+		&addTemplateRepoToProjectTool{b},
 		// Agents
 		&createAgentTool{b},
 		&updateAgentTool{b},
@@ -47,6 +51,21 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 		&updateDirectiveTool{b},
 		&deleteDirectiveTool{b},
 		&listDirectivesTool{b},
+		&createSkillTool{b},
+		&updateSkillTool{b},
+		&deleteSkillTool{b},
+		&listSkillsTool{b},
+		// MCP servers
+		&listMCPServersTool{b},
+		&configureMCPServerTool{b},
+		&deleteMCPServerTool{b},
+		&linkMCPServerTool{b},
+		&unlinkMCPServerTool{b},
+		&connectMCPServerTool{b},
+		// Playground canvases (Advanced mode)
+		&showDesignCanvasTool{b},
+		&showBackendCanvasTool{b},
+		&showWebResearchTool{b},
 	}
 }
 
@@ -57,5 +76,22 @@ func (s *service) InteractionTools(accountID string) []agentloopsvc.Tool {
 	b := toolBinding{svc: s, accountID: accountID}
 	return []agentloopsvc.Tool{
 		&askUserTool{b},
+	}
+}
+
+func (s *service) SimpleTools(accountID string) []agentloopsvc.Tool {
+	if accountID == "" {
+		panic("assistant writes: account id is required")
+	}
+	b := toolBinding{svc: s, accountID: accountID}
+	return []agentloopsvc.Tool{
+		&askUserTool{b},
+		&listProjectsTool{b},
+		// MCP servers — connect and use integrations in Simple mode
+		&listMCPServersTool{b},
+		&configureMCPServerTool{b},
+		&connectMCPServerTool{b},
+		&linkMCPServerTool{b},
+		&unlinkMCPServerTool{b},
 	}
 }

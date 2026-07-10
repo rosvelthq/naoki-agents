@@ -210,10 +210,25 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 }
 
 // toolset assembles the tool surface for the active mode. Reads are always
-// available; web search, planning, and writes are added per mode when their
-// dependencies are configured.
+// available; web search is available in every mode when configured, while
+// planning and writes are added per mode.
 func (u *UseCase) toolset(mode sendlib.Mode, accountID, orgID, projectID string) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
+	if mode.AllowsSimple() {
+		if mode.AllowsWebSearch() && u.webSearch != nil {
+			tools = append(tools, websearch.New(u.webSearch))
+		}
+		if u.assistantPlan != nil {
+			tools = append(tools, u.assistantPlan.SimpleTools(accountID)...)
+		}
+		if u.assistantWrites != nil {
+			tools = append(tools, u.assistantWrites.SimpleTools(accountID)...)
+		}
+		if u.mcpServers != nil {
+			tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, orgID, projectID)...)
+		}
+		return tools
+	}
 	if mode.AllowsWebSearch() && u.webSearch != nil {
 		tools = append(tools, websearch.New(u.webSearch))
 	}

@@ -11,15 +11,23 @@ type Props = {
 
 /**
  * ChatCard renders the rich, tool-driven cards used by the guided
- * project-creation flow: a GitHub connect button, a repository picker, and a
- * created-project preview. The repository picker is interactive and reports the
- * chosen repo back through onAnswer (as the next chat message); the others are
- * informational.
+ * project-creation flow: a GitHub connect button, an MCP connect button, a
+ * repository picker, and a created-project preview. The repository picker is
+ * interactive and reports the chosen repo back through onAnswer (as the next
+ * chat message); the others are informational.
  */
 export function ChatCard({ card, disabled, onAnswer }: Props) {
   switch (card.kind) {
     case "github_connect":
       return <ConnectGitHubCard url={card.url} label={card.label} />;
+    case "mcp_connect":
+      return (
+        <ConnectMCPCard
+          url={card.url}
+          label={card.label}
+          authorizationServer={card.authorizationServer}
+        />
+      );
     case "github_repos":
       return <RepoPickerCard card={card} disabled={disabled} onAnswer={onAnswer} />;
     case "project_preview":
@@ -38,6 +46,32 @@ function ConnectGitHubCard({ url, label }: { url: string; label: string }) {
           <a href={url} target="_blank" rel="noreferrer">
             {label}
           </a>
+        </WbButton>
+      </div>
+      <p className="wb-chat-card-hint">After authorizing, come back and send a message to continue.</p>
+    </div>
+  );
+}
+
+function ConnectMCPCard({
+  url,
+  label,
+  authorizationServer,
+}: {
+  url: string;
+  label: string;
+  authorizationServer: string;
+}) {
+  return (
+    <div className="wb-chat-ask" role="group" aria-label="Connect MCP server">
+      <p className="wb-chat-ask-question">
+        {authorizationServer
+          ? `Sign in at ${authorizationServer} to connect this tool.`
+          : "Sign in to connect this tool."}
+      </p>
+      <div className="wb-chat-ask-actions">
+        <WbButton variant="primary" onClick={() => { window.location.href = url; }}>
+          {label}
         </WbButton>
       </div>
       <p className="wb-chat-card-hint">After authorizing, come back and send a message to continue.</p>

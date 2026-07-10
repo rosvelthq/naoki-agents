@@ -11,9 +11,9 @@ type ChatModeMeta = {
 
 export const CHAT_MODES: ChatModeMeta[] = [
   { value: "agent", label: "Agent", hint: "Read, create, update, delete, plan, and search the web." },
-  { value: "ask", label: "Ask", hint: "Read-only. Answer questions about the workspace; no changes." },
+  { value: "ask", label: "Ask", hint: "Read-only. Answer workspace questions and search the web when asked; no changes." },
   { value: "web", label: "Web", hint: "Read workspace data and search the web; no changes." },
-  { value: "plan", label: "Plan", hint: "Generate a backlog, user stories, and routes from an idea." },
+  { value: "plan", label: "Plan", hint: "Generate a plan from an idea, with web research when asked." },
 ];
 
 export const DEFAULT_CHAT_MODE: ChatMode = "agent";

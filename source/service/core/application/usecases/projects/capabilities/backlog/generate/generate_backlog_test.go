@@ -3,6 +3,7 @@ package generate_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
@@ -96,6 +97,58 @@ func TestExecute_StripMarkdownFences(t *testing.T) {
 	_, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err != nil {
 		t.Fatalf("unexpected error stripping fences: %v", err)
+	}
+}
+
+func TestExecute_ExtractsJSONObjectFromText(t *testing.T) {
+	wrapped := "Here is the JSON:\n" + validBacklogJSON + "\nDone."
+	llm := &mockLLM{
+		CompleteFn: func(_ context.Context, _ []output.LLMMessage, _ output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+			return output.LLMCompleteResult{Content: wrapped}, nil
+		},
+	}
+
+	uc := generate.NewUseCase(llm)
+	_, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
+	if err != nil {
+		t.Fatalf("unexpected error extracting JSON object: %v", err)
+	}
+}
+
+func TestExecute_RetriesTruncatedJSONWithCompactPrompt(t *testing.T) {
+	calls := 0
+	var secondSystemPrompt string
+	llm := &mockLLM{
+		CompleteFn: func(_ context.Context, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+			calls++
+			if opts.MaxTokens != 6144 {
+				t.Fatalf("MaxTokens = %d, want 6144", opts.MaxTokens)
+			}
+			if calls == 1 {
+				return output.LLMCompleteResult{Content: `{"backlog":[`}, nil
+			}
+			for _, msg := range msgs {
+				if msg.Role == output.LLMRoleSystem {
+					secondSystemPrompt = msg.Content
+				}
+			}
+			return output.LLMCompleteResult{Content: validBacklogJSON}, nil
+		},
+	}
+
+	uc := generate.NewUseCase(llm)
+	resp, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
+	if err != nil {
+		t.Fatalf("unexpected error after retry: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
+	}
+	if !strings.Contains(secondSystemPrompt, "Compact retry mode") {
+		t.Fatalf("retry prompt missing compact retry guidance:\n%s", secondSystemPrompt)
+	}
+	if len(resp.Backlog.Sections) != 1 {
+		t.Fatalf("sections = %d, want 1", len(resp.Backlog.Sections))
 	}
 }
 

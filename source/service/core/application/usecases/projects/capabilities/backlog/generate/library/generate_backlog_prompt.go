@@ -60,6 +60,7 @@ The starter template ships a placeholder welcome/landing page (e.g. the default 
 
 ## Backlog rules
 - Size the plan to the product, not to a quota: the number of sections and tasks must follow from how complex the product actually is. A focused, simple product stays lean; only genuinely complex products grow more sections and tasks. Prefer the smallest structure that still fully covers what the user asked for.
+- Keep the JSON compact enough to fit in one response: 3-6 backlog sections, 2-4 tasks per section, 3-5 story groups, 2-3 stories per group, 3-5 route groups, and 2-4 routes per group. Use short titles and short story descriptions.
 - tech: the few technologies the task actually touches, separated by " · "
 - estimate_tickets: positive integer (15-minute units), scaled to the task's real effort — keep tasks small and self-contained; only genuinely large work earns a higher estimate
 - Task titles must describe a concrete, self-contained implementation step — not vague actions like "develop the X system" but specific steps like "Set up X schema and basic CRUD endpoints"
@@ -70,7 +71,7 @@ The starter template ships a placeholder welcome/landing page (e.g. the default 
 ## Clarification-driven depth
 The description may include user answers gathered during a short planning interview. Treat those answers as requirements, not decoration.
 - If the user chose a fast plan, keep the backlog lean and bias toward the shortest executable v1.
-- If the user asked for a technical deep dive, include concrete architecture, infrastructure/deployment, integrations, security/auth, observability, and operational tasks where they materially apply.
+- If the user asked for a technical deep dive, include concrete architecture, runtime/framework decisions, integrations, security/auth, observability, environment configuration, and operational tasks where they materially apply.
 - If the user focused on UX/product, include the primary workflow, information architecture, empty/loading/error states, accessibility, responsive behavior, and design-system tasks needed for the chosen style.
 - If the user focused on business/requirements, include domain rules, roles/permissions, acceptance criteria, non-goals, pricing/entitlements, or success metrics when relevant.
 - If data concerns appear, include entity modeling, ownership, lifecycle, privacy/retention, import/export, analytics, and migration tasks.
@@ -150,4 +151,23 @@ func BuildSystemPrompt(pt backlog.ProductType) string {
 Product type: %s
 Preferred tech stack: %s
 %s`, baseSystemPrompt, pt, hint.stack, hint.routes)
+}
+
+// BuildCompactRetrySystemPrompt is used after a provider returns truncated JSON.
+// It keeps the same schema but applies stricter size constraints so the retry
+// can complete in a single model response.
+func BuildCompactRetrySystemPrompt(pt backlog.ProductType) string {
+	return BuildSystemPrompt(pt) + `
+
+## Compact retry mode
+The previous response was truncated. Return the same JSON schema, but make it compact:
+- 4 backlog sections maximum.
+- 3 tasks per section maximum.
+- 3 story groups maximum.
+- 2 stories per story group maximum.
+- 3 route groups maximum.
+- 3 routes per route group maximum.
+- Keep every title under 90 characters and every story description under 140 characters.
+- Do not include optional nice-to-have work unless it is required by the prompt.
+- Finish the JSON object completely.`
 }

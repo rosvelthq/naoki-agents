@@ -20,6 +20,16 @@ import (
 	deletedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/delete"
 	listdirectives "naokiagents/service/core/application/usecases/organizations/resources/directives/list"
 	updatedirective "naokiagents/service/core/application/usecases/organizations/resources/directives/update"
+	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	deleteskill "naokiagents/service/core/application/usecases/organizations/resources/skills/delete"
+	listskills "naokiagents/service/core/application/usecases/organizations/resources/skills/list"
+	updateskill "naokiagents/service/core/application/usecases/organizations/resources/skills/update"
+	mcpoauthstart "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/start"
+	mcpdelete "naokiagents/service/core/application/usecases/projects/resources/mcpservers/delete"
+	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
+	mcplist "naokiagents/service/core/application/usecases/projects/resources/mcpservers/list"
+	mcpunlink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/unlink"
+	mcpupsert "naokiagents/service/core/application/usecases/projects/resources/mcpservers/upsert"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
@@ -32,6 +42,7 @@ import (
 	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/ports/output"
@@ -150,6 +161,82 @@ func (fakeDirList) Execute(_ context.Context, _ listdirectives.Command) (listdir
 	return listdirectives.Response{}, nil
 }
 
+// ── Skill fakes ─────────────────────────────────────────────────────────────
+
+type fakeSkillCreate struct{ last createskill.Command }
+
+func (f *fakeSkillCreate) Execute(_ context.Context, c createskill.Command) (createskill.Response, error) {
+	f.last = c
+	return createskill.Response{Skill: organization.Skill{ID: "sk-1", Name: c.Name, Description: c.Description, Content: c.Content}}, nil
+}
+
+type fakeSkillUpdate struct{ last updateskill.Command }
+
+func (f *fakeSkillUpdate) Execute(_ context.Context, c updateskill.Command) (updateskill.Response, error) {
+	f.last = c
+	name := "Updated skill"
+	if c.Name != nil {
+		name = *c.Name
+	}
+	return updateskill.Response{Skill: organization.Skill{ID: c.SkillID, Name: name}}, nil
+}
+
+type fakeSkillDelete struct{ last deleteskill.Command }
+
+func (f *fakeSkillDelete) Execute(_ context.Context, c deleteskill.Command) (deleteskill.Response, error) {
+	f.last = c
+	return deleteskill.Response{}, nil
+}
+
+type fakeSkillList struct{ resp listskills.Response }
+
+func (f *fakeSkillList) Execute(_ context.Context, _ listskills.Command) (listskills.Response, error) {
+	return f.resp, nil
+}
+
+// ── MCP server fakes ────────────────────────────────────────────────────────
+
+type fakeMCPUpsert struct{ last mcpupsert.Command }
+
+func (f *fakeMCPUpsert) Execute(_ context.Context, c mcpupsert.Command) (mcpupsert.Response, error) {
+	f.last = c
+	return mcpupsert.Response{Name: c.Name, URL: c.URL, Enabled: c.Enabled, IsOrgScoped: c.IsOrgScoped, IsAllProjects: c.IsAllProjects}, nil
+}
+
+type fakeMCPDelete struct{ last mcpdelete.Command }
+
+func (f *fakeMCPDelete) Execute(_ context.Context, c mcpdelete.Command) (mcpdelete.Response, error) {
+	f.last = c
+	return mcpdelete.Response{}, nil
+}
+
+type fakeMCPList struct{ resp mcplist.Response }
+
+func (f *fakeMCPList) Execute(_ context.Context, _ mcplist.Command) (mcplist.Response, error) {
+	return f.resp, nil
+}
+
+type fakeMCPLink struct{ last mcplink.Command }
+
+func (f *fakeMCPLink) Execute(_ context.Context, c mcplink.Command) (mcplink.Response, error) {
+	f.last = c
+	return mcplink.Response{}, nil
+}
+
+type fakeMCPUnlink struct{ last mcpunlink.Command }
+
+func (f *fakeMCPUnlink) Execute(_ context.Context, c mcpunlink.Command) (mcpunlink.Response, error) {
+	f.last = c
+	return mcpunlink.Response{}, nil
+}
+
+type fakeMCPOAuthStart struct{ last mcpoauthstart.Command }
+
+func (f *fakeMCPOAuthStart) Execute(_ context.Context, c mcpoauthstart.Command) (mcpoauthstart.Response, error) {
+	f.last = c
+	return mcpoauthstart.Response{RedirectURL: "https://auth.example.com/authorize?x=1", AuthorizationServer: "auth.example.com"}, nil
+}
+
 // ── GitHub connection fakes ─────────────────────────────────────────────────
 
 type fakeGitHubOAuth struct{ last startoauth.Command }
@@ -227,6 +314,16 @@ func newDeps() (assistantwrites.Deps, *fakeTicketCreate, *fakeTicketDelete) {
 		UpdateDirective: fakeDirUpdate{},
 		DeleteDirective: fakeDirDelete{},
 		ListDirectives:  fakeDirList{},
+		CreateSkill:     &fakeSkillCreate{},
+		UpdateSkill:     &fakeSkillUpdate{},
+		DeleteSkill:     &fakeSkillDelete{},
+		ListSkills:      &fakeSkillList{},
+		UpsertMCPServer: &fakeMCPUpsert{},
+		DeleteMCPServer: &fakeMCPDelete{},
+		ListMCPServers:  &fakeMCPList{},
+		LinkMCPServer:   &fakeMCPLink{},
+		UnlinkMCPServer: &fakeMCPUnlink{},
+		StartMCPOAuth:   &fakeMCPOAuthStart{},
 		Log:             output.Discard,
 	}, tc, td
 }
@@ -240,9 +337,6 @@ func TestTools_ExposesFullSet(t *testing.T) {
 	deps, _, _ := newDeps()
 	svc := assistantwrites.NewService(deps)
 	tools := svc.Tools("acc-1")
-	if len(tools) != 25 {
-		t.Fatalf("tools = %d, want 25", len(tools))
-	}
 	want := []string{
 		"naoki_ask_user",
 		"naoki_create_ticket", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
@@ -250,9 +344,17 @@ func TestTools_ExposesFullSet(t *testing.T) {
 		"naoki_search_templates", "naoki_create_project_from_template",
 		"naoki_connect_github", "naoki_list_github_installations",
 		"naoki_list_github_repositories", "naoki_create_project_from_repository",
+		"naoki_list_project_repos", "naoki_link_repo_to_project", "naoki_add_template_repo_to_project",
 		"naoki_create_agent", "naoki_update_agent", "naoki_delete_agent", "naoki_list_agents",
 		"naoki_link_agent_skill", "naoki_unlink_agent_skill",
 		"naoki_create_directive", "naoki_update_directive", "naoki_delete_directive", "naoki_list_directives",
+		"naoki_create_skill", "naoki_update_skill", "naoki_delete_skill", "naoki_list_skills",
+		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
+		"naoki_link_mcp_server", "naoki_unlink_mcp_server", "naoki_connect_mcp_server",
+		"naoki_show_design_canvas", "naoki_show_backend_canvas", "naoki_show_web_research",
+	}
+	if len(tools) != len(want) {
+		t.Fatalf("tools = %d, want %d", len(tools), len(want))
 	}
 	got := map[string]bool{}
 	for _, tl := range tools {
@@ -504,5 +606,263 @@ func TestGitHubTools_NotConfigured(t *testing.T) {
 		if !strings.Contains(strings.ToLower(out.Content), "not configured") {
 			t.Errorf("%s content = %q, want a not-configured message", name, out.Content)
 		}
+	}
+}
+
+func TestCreateSkill_CreatesReusableSkill(t *testing.T) {
+	deps, _, _ := newDeps()
+	create := &fakeSkillCreate{}
+	deps.CreateSkill = create
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_create_skill")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":        "Frontend review",
+		"description": "Review UI work",
+		"content":     "Check accessibility, layout, and state handling.",
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if create.last.Name != "Frontend review" || create.last.Content == "" {
+		t.Fatalf("create cmd = %+v, want name/content set", create.last)
+	}
+	if !strings.Contains(out.Content, "sk-1") || !strings.Contains(out.Content, "Frontend review") {
+		t.Errorf("content = %q, want created skill id and name", out.Content)
+	}
+}
+
+func TestListSkills_RendersDescriptions(t *testing.T) {
+	deps, _, _ := newDeps()
+	deps.ListSkills = &fakeSkillList{resp: listskills.Response{Skills: []organization.Skill{{
+		ID:          "sk-1",
+		Name:        "Frontend review",
+		Description: "Review UI work",
+	}}}}
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_list_skills")
+
+	out, err := tool.Execute(context.Background(), call(nil))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(out.Content, "sk-1") || !strings.Contains(out.Content, "Review UI work") {
+		t.Errorf("content = %q, want skill id and description", out.Content)
+	}
+}
+
+func TestDeleteSkill_RequiresConfirmation(t *testing.T) {
+	deps, _, _ := newDeps()
+	del := &fakeSkillDelete{}
+	deps.DeleteSkill = del
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_delete_skill")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{"skill_id": "sk-1"}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if del.last.SkillID != "" {
+		t.Fatalf("delete ran before confirm: %+v", del.last)
+	}
+	if !strings.Contains(strings.ToLower(out.Content), "confirm") {
+		t.Errorf("content = %q, want confirmation prompt", out.Content)
+	}
+
+	if _, err := tool.Execute(context.Background(), call(map[string]any{"skill_id": "sk-1", "confirm": true})); err != nil {
+		t.Fatalf("execute confirm: %v", err)
+	}
+	if del.last.SkillID != "sk-1" {
+		t.Fatalf("delete cmd = %+v, want skill sk-1", del.last)
+	}
+}
+
+func TestConfigureMCPServer_UpsertsWithScope(t *testing.T) {
+	deps, _, _ := newDeps()
+	up := &fakeMCPUpsert{}
+	deps.UpsertMCPServer = up
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_configure_mcp_server")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":            "company-wiki",
+		"url":             "https://wiki.example.com/mcp",
+		"is_all_projects": true,
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if up.last.Name != "company-wiki" || up.last.URL != "https://wiki.example.com/mcp" {
+		t.Fatalf("upsert cmd = %+v, want name/url set", up.last)
+	}
+	if !up.last.Enabled {
+		t.Errorf("enabled default = false, want true")
+	}
+	if !up.last.IsAllProjects || !up.last.IsOrgScoped {
+		t.Errorf("scope = all_projects:%v org:%v, want both true", up.last.IsAllProjects, up.last.IsOrgScoped)
+	}
+	if !strings.Contains(out.Content, "company-wiki") {
+		t.Errorf("content = %q, want the saved name", out.Content)
+	}
+}
+
+func TestConfigureMCPServer_DefaultsToAssistantAndAllProjects(t *testing.T) {
+	deps, _, _ := newDeps()
+	up := &fakeMCPUpsert{}
+	deps.UpsertMCPServer = up
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_configure_mcp_server")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name": "notion-vcs",
+		"url":  "https://notion.example.com/mcp",
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !up.last.Enabled || !up.last.IsOrgScoped || !up.last.IsAllProjects {
+		t.Fatalf("defaults = enabled:%v org:%v all_projects:%v, want all true", up.last.Enabled, up.last.IsOrgScoped, up.last.IsAllProjects)
+	}
+	if !strings.Contains(out.Content, "rosvelt_assistant=true") || !strings.Contains(out.Content, "all_projects=true") {
+		t.Fatalf("content = %q, want visible scope confirmation", out.Content)
+	}
+}
+
+func TestConfigureMCPServer_CanRestrictToLinkedProjects(t *testing.T) {
+	deps, _, _ := newDeps()
+	up := &fakeMCPUpsert{}
+	deps.UpsertMCPServer = up
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_configure_mcp_server")
+
+	_, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":            "private-source",
+		"url":             "https://private.example.com/mcp",
+		"is_org_scoped":   false,
+		"is_all_projects": false,
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if up.last.IsOrgScoped || up.last.IsAllProjects {
+		t.Fatalf("scope = org:%v all_projects:%v, want both false when explicitly restricted", up.last.IsOrgScoped, up.last.IsAllProjects)
+	}
+}
+
+func TestConfigureMCPServer_RequiresNameAndURL(t *testing.T) {
+	deps, _, _ := newDeps()
+	up := &fakeMCPUpsert{}
+	deps.UpsertMCPServer = up
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_configure_mcp_server")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{"name": "x"}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if up.last.Name != "" {
+		t.Fatalf("upsert should not run without url; got %+v", up.last)
+	}
+	if !strings.Contains(out.Content, "required") {
+		t.Errorf("content = %q, want a required-args message", out.Content)
+	}
+}
+
+func TestDeleteMCPServer_RequiresConfirmation(t *testing.T) {
+	deps, _, _ := newDeps()
+	del := &fakeMCPDelete{}
+	deps.DeleteMCPServer = del
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_delete_mcp_server")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{"name": "company-wiki"}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if del.last.Name != "" {
+		t.Fatalf("delete ran before confirm: %+v", del.last)
+	}
+	if !strings.Contains(strings.ToLower(out.Content), "confirm") {
+		t.Errorf("content = %q, want confirmation prompt", out.Content)
+	}
+
+	if _, err := tool.Execute(context.Background(), call(map[string]any{"name": "company-wiki", "confirm": true})); err != nil {
+		t.Fatalf("execute confirm: %v", err)
+	}
+	if del.last.Name != "company-wiki" {
+		t.Fatalf("delete cmd = %+v, want name company-wiki", del.last)
+	}
+}
+
+func TestLinkMCPServer_LinksToProject(t *testing.T) {
+	deps, _, _ := newDeps()
+	link := &fakeMCPLink{}
+	deps.LinkMCPServer = link
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_link_mcp_server")
+
+	if _, err := tool.Execute(context.Background(), call(map[string]any{"name": "company-wiki", "project_id": "pr-1"})); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if link.last.Name != "company-wiki" || link.last.ProjectID != "pr-1" {
+		t.Fatalf("link cmd = %+v, want name/project set", link.last)
+	}
+}
+
+func TestConnectMCPServer_EndsTurnWithCard(t *testing.T) {
+	deps, _, _ := newDeps()
+	start := &fakeMCPOAuthStart{}
+	deps.StartMCPOAuth = start
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_connect_mcp_server")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{"name": "company-wiki"}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if start.last.Name != "company-wiki" {
+		t.Fatalf("start cmd = %+v, want name company-wiki", start.last)
+	}
+	if !out.Abort || out.StopReason != agentloopsvc.StopDone {
+		t.Fatalf("connect should abort with DONE; got abort=%v stop=%q", out.Abort, out.StopReason)
+	}
+	if !strings.Contains(out.Content, "mcp_connect") || !strings.Contains(out.Content, "auth.example.com") {
+		t.Errorf("content = %q, want mcp_connect card with authorize url", out.Content)
+	}
+}
+
+func TestConnectMCPServer_NotConfigured(t *testing.T) {
+	deps, _, _ := newDeps()
+	deps.StartMCPOAuth = nil
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_connect_mcp_server")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{"name": "company-wiki"}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(out.Content), "not configured") {
+		t.Errorf("content = %q, want a not-configured message", out.Content)
+	}
+}
+
+func TestListMCPServers_RendersScope(t *testing.T) {
+	deps, _, _ := newDeps()
+	deps.ListMCPServers = &fakeMCPList{resp: mcplist.Response{Servers: []mcplist.ServerItem{{
+		Name:          "company-wiki",
+		URL:           "https://wiki.example.com/mcp",
+		Enabled:       true,
+		IsAllProjects: true,
+		Status:        "connected",
+	}}}}
+	svc := assistantwrites.NewService(deps)
+	tool := find(t, svc, "naoki_list_mcp_servers")
+
+	out, err := tool.Execute(context.Background(), call(nil))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(out.Content, "company-wiki") || !strings.Contains(out.Content, "all projects") {
+		t.Errorf("content = %q, want name and scope", out.Content)
 	}
 }

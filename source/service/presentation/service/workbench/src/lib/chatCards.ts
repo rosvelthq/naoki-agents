@@ -32,6 +32,13 @@ export type PlanStorySection = { id: string; title: string; children: PlanStory[
 export type PlanRoute = { id: string; title: string };
 export type PlanRouteSection = { id: string; title: string; children: PlanRoute[] };
 export type PlanClarification = { question: string; answer: string };
+export type PlanRepository = {
+  name: string;
+  role: string;
+  description: string;
+  productType: string;
+  templateHint: string;
+};
 
 export type PlanBacklogCard = {
   kind: "plan_backlog";
@@ -42,10 +49,12 @@ export type PlanBacklogCard = {
   stories: PlanStorySection[];
   routes: PlanRouteSection[];
   clarifications: PlanClarification[];
+  repositories: PlanRepository[];
 };
 
 export type ChatCard =
   | { kind: "github_connect"; url: string; label: string }
+  | { kind: "mcp_connect"; url: string; label: string; authorizationServer: string }
   | { kind: "github_repos"; installationId: string; repos: RepoOption[] }
   | {
       kind: "project_preview";
@@ -172,6 +181,31 @@ function parsePlanClarifications(v: unknown): PlanClarification[] {
   return out;
 }
 
+function parsePlanRepositories(v: unknown): PlanRepository[] {
+  if (!Array.isArray(v)) {
+    return [];
+  }
+  const out: PlanRepository[] = [];
+  for (const item of v) {
+    const o = record(item);
+    if (!o) {
+      continue;
+    }
+    const name = str(o.name);
+    if (name === "") {
+      continue;
+    }
+    out.push({
+      name,
+      role: str(o.role),
+      description: str(o.description),
+      productType: str(o.product_type),
+      templateHint: str(o.template_hint),
+    });
+  }
+  return out;
+}
+
 function parseRepos(v: unknown): RepoOption[] {
   if (!Array.isArray(v)) {
     return [];
@@ -200,6 +234,18 @@ function toCard(payload: Record<string, unknown>): ChatCard | null {
         return null;
       }
       return { kind: "github_connect", url, label: str(payload.label) || "Connect GitHub" };
+    }
+    case "mcp_connect": {
+      const url = str(payload.url);
+      if (url === "") {
+        return null;
+      }
+      return {
+        kind: "mcp_connect",
+        url,
+        label: str(payload.label) || "Connect",
+        authorizationServer: str(payload.authorization_server),
+      };
     }
     case "github_repos": {
       const repos = parseRepos(payload.repos);
@@ -238,6 +284,7 @@ function toCard(payload: Record<string, unknown>): ChatCard | null {
         stories,
         routes,
         clarifications: parsePlanClarifications(payload.clarifications),
+        repositories: parsePlanRepositories(payload.repositories),
       };
     }
     default:
@@ -301,6 +348,13 @@ export type CreateProjectFromBacklogBody = {
     }>;
   };
   clarifications: Array<{ question: string; answer: string }>;
+  repositories: Array<{
+    name: string;
+    role: string;
+    description: string;
+    product_type: string;
+    template_hint: string;
+  }>;
 };
 
 /**
@@ -344,6 +398,13 @@ export function planBacklogRequestBody(card: PlanBacklogCard): CreateProjectFrom
     clarifications: card.clarifications.map((c) => ({
       question: c.question,
       answer: c.answer,
+    })),
+    repositories: card.repositories.map((repo) => ({
+      name: repo.name,
+      role: repo.role,
+      description: repo.description,
+      product_type: repo.productType,
+      template_hint: repo.templateHint,
     })),
   };
 }

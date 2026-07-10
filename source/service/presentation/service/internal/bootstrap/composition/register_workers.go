@@ -20,6 +20,7 @@ import (
 	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
+	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
@@ -114,6 +115,7 @@ func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 			di.Resolve[*createagent.UseCase](s),
 			di.Resolve[*createskill.UseCase](s),
 			di.Resolve[*linkagentskill.UseCase](s),
+			di.Resolve[*mcplink.UseCase](s),
 			di.Resolve[output.TicketTrackerRepository](s),
 			deps.Platform.Template,
 			di.Resolve[*initializerepo.UseCase](s),

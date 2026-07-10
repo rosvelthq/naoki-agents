@@ -133,6 +133,7 @@ import (
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/ports/input"
@@ -953,7 +954,19 @@ func registerChatUseCases(c *di.Container, deps RegisterDeps) {
 			UpdateDirective: di.Resolve[*updatedirective.UseCase](s),
 			DeleteDirective: di.Resolve[*deletedirective.UseCase](s),
 			ListDirectives:  di.Resolve[*listorgdirectives.UseCase](s),
+			CreateSkill:     di.Resolve[*createskill.UseCase](s),
+			UpdateSkill:     di.Resolve[*updateskill.UseCase](s),
+			DeleteSkill:     di.Resolve[*deleteskill.UseCase](s),
+			ListSkills:      di.Resolve[*listskills.UseCase](s),
+			UpsertMCPServer: di.Resolve[*mcpupsert.UseCase](s),
+			DeleteMCPServer: di.Resolve[*mcpdelete.UseCase](s),
+			ListMCPServers:  di.Resolve[*mcplist.UseCase](s),
+			LinkMCPServer:   di.Resolve[*mcplink.UseCase](s),
+			UnlinkMCPServer: di.Resolve[*mcpunlink.UseCase](s),
 			Log:             deps.Logger,
+		}
+		if uc, ok := di.TryResolve[*mcpoauthstart.UseCase](s); ok {
+			wd.StartMCPOAuth = uc
 		}
 		if uc, ok := di.TryResolve[*initializerepo.UseCase](s); ok {
 			wd.InitializeRepo = uc
@@ -969,6 +982,9 @@ func registerChatUseCases(c *di.Container, deps RegisterDeps) {
 		}
 		if uc, ok := di.TryResolve[*createlink.UseCase](s); ok {
 			wd.LinkGitHubRepo = uc
+		}
+		if uc, ok := di.TryResolve[*listrepolinks.UseCase](s); ok {
+			wd.ListProjectLinks = uc
 		}
 		return assistantwrites.NewService(wd)
 	})

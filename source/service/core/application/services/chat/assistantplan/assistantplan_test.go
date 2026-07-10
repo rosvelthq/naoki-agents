@@ -38,20 +38,25 @@ func (f *fakeGenerate) Execute(_ context.Context, c generatebacklog.Command) (ge
 type fakeCreate struct {
 	called             bool
 	lastClarifications []createbacklog.Clarification
+	lastRepositories   []createbacklog.PlannedRepository
+	lastMCPServerNames []string
 }
 
 func (f *fakeCreate) Execute(_ context.Context, c createbacklog.Command) (createbacklog.Response, error) {
 	f.called = true
 	f.lastClarifications = c.Clarifications
+	f.lastRepositories = c.Repositories
+	f.lastMCPServerNames = c.MCPServerNames
 	return createbacklog.Response{
-		ProjectID:      "pj-1",
-		ProjectName:    "Demo",
-		TrackerID:      "tr-1",
-		TicketsCreated: 1,
-		AgentID:        "ag-1",
-		AgentName:      "Demo — Lead Engineer",
-		SkillID:        "sk-1",
-		SkillName:      "Demo — Build Playbook",
+		ProjectID:        "pj-1",
+		ProjectName:      "Demo",
+		TrackerID:        "tr-1",
+		TicketsCreated:   1,
+		AgentID:          "ag-1",
+		AgentName:        "Demo — Lead Engineer",
+		SkillID:          "sk-1",
+		SkillName:        "Demo — Build Playbook",
+		MCPServersLinked: c.MCPServerNames,
 	}, nil
 }
 
@@ -62,6 +67,7 @@ func call(args map[string]any) output.LLMToolCall {
 
 func newSvc() (interface {
 	Tools(string) []agentloopsvc.Tool
+	SimpleTools(string) []agentloopsvc.Tool
 }, *fakeGenerate, *fakeCreate) {
 	g := &fakeGenerate{}
 	c := &fakeCreate{}
@@ -88,6 +94,32 @@ func TestTools_PlanSet(t *testing.T) {
 	find(t, tools, "naoki_choose_design_style")
 	find(t, tools, "naoki_plan_backlog")
 	find(t, tools, "naoki_create_project_from_plan")
+}
+
+func TestToolDescriptions_SeparatePlanFirstFromCreateNow(t *testing.T) {
+	svc, _, _ := newSvc()
+	tools := svc.Tools("acc-1")
+
+	planDesc := find(t, tools, "naoki_plan_backlog").Schema().Description
+	for _, want := range []string{
+		"Use this when the user asks to make, define, show, review, or deliver a plan",
+		"it does not create anything",
+	} {
+		if !strings.Contains(planDesc, want) {
+			t.Fatalf("plan tool description missing %q\n--- description ---\n%s", want, planDesc)
+		}
+	}
+
+	createDesc := find(t, tools, "naoki_create_project_from_plan").Schema().Description
+	for _, want := range []string{
+		"Use this only when the user explicitly asks to create/build the project now",
+		"after the user has approved a presented plan and asks to proceed",
+		"Never use this when the user asked to make, define, show, review, or deliver a plan first",
+	} {
+		if !strings.Contains(createDesc, want) {
+			t.Fatalf("create tool description missing %q\n--- description ---\n%s", want, createDesc)
+		}
+	}
 }
 
 func TestChooseDesignStyle_ReturnsPickerCanvasCard(t *testing.T) {
@@ -172,6 +204,40 @@ func TestPlanBacklog_ReturnsEditableCanvasCard(t *testing.T) {
 	}
 	if c.called {
 		t.Error("plan_backlog must not create a project")
+	}
+}
+
+func TestPlanBacklog_IncludesRequestedRepositoryPlan(t *testing.T) {
+	svc, _, _ := newSvc()
+	tool := find(t, svc.Tools("acc-1"), "naoki_plan_backlog")
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":         "Support Platform",
+		"description":  "Create a support ticket platform with two independent repositories: one for the customer and agent interface, and one for server logic, storage, authentication, and integrations.",
+		"product_type": "fullstack",
+		"clarifications": []map[string]any{
+			{"question": "Who is the primary user?", "answer": "Customers, agents, and admins."},
+			{"question": "Which surface?", "answer": "Web interface plus backend API."},
+			{"question": "Must-have for v1?", "answer": "Ticket lifecycle and metrics."},
+		},
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	var card struct {
+		Repositories []struct {
+			Name        string `json:"name"`
+			Role        string `json:"role"`
+			ProductType string `json:"product_type"`
+		} `json:"repositories"`
+	}
+	if err := json.Unmarshal([]byte(out.Content), &card); err != nil {
+		t.Fatalf("plan output is not JSON: %v\n%s", err, out.Content)
+	}
+	if len(card.Repositories) != 2 {
+		t.Fatalf("repositories = %+v, want frontend and backend repos", card.Repositories)
+	}
+	if card.Repositories[0].ProductType != "web" || card.Repositories[1].ProductType != "api" {
+		t.Fatalf("repository product types = %+v, want web/api", card.Repositories)
 	}
 }
 
@@ -285,5 +351,75 @@ func TestCreateProjectFromPlan_ClarificationsReachCreate(t *testing.T) {
 	}
 	if c.lastClarifications[0].Answer != "Small business owners." {
 		t.Errorf("clarification answer not threaded into create: %+v", c.lastClarifications[0])
+	}
+}
+
+func TestCreateProjectFromPlan_ThreadsRepositoryPlan(t *testing.T) {
+	svc, _, c := newSvc()
+	tool := find(t, svc.Tools("acc-1"), "naoki_create_project_from_plan")
+	_, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":        "Support Platform",
+		"description": "Two repos: web UI and backend API.",
+		"clarifications": []map[string]any{
+			{"question": "Who is the primary user?", "answer": "Customers, agents, and admins."},
+			{"question": "Which surface?", "answer": "Web plus backend."},
+			{"question": "Must-have for v1?", "answer": "Tickets and metrics."},
+		},
+		"repositories": []map[string]any{
+			{"name": "Support Web", "role": "customer and agent interface", "description": "Web UI", "product_type": "web", "template_hint": "next react frontend"},
+			{"name": "Support API", "role": "server logic and auth", "description": "Backend API", "product_type": "api", "template_hint": "express api supabase"},
+		},
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(c.lastRepositories) != 2 {
+		t.Fatalf("repositories = %+v, want 2", c.lastRepositories)
+	}
+	if c.lastRepositories[0].Name != "Support Web" || c.lastRepositories[1].ProductType != "api" {
+		t.Fatalf("repository plan not threaded: %+v", c.lastRepositories)
+	}
+}
+
+func TestCreateProjectFromPlan_LinksConnectedMCPServers(t *testing.T) {
+	svc, _, c := newSvc()
+	tool := find(t, svc.Tools("acc-1"), "naoki_create_project_from_plan")
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":             "App",
+		"description":      "An app",
+		"mcp_server_names": []string{"company-wiki", "billing-api"},
+		"clarifications": []map[string]any{
+			{"question": "Who is the primary user?", "answer": "Small business owners."},
+			{"question": "Which platforms?", "answer": "Web first."},
+			{"question": "Must-have for v1?", "answer": "Invoicing."},
+		},
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if got := c.lastMCPServerNames; len(got) != 2 || got[0] != "company-wiki" || got[1] != "billing-api" {
+		t.Fatalf("mcp server names not threaded into create: %+v", got)
+	}
+	if !strings.Contains(out.Content, "company-wiki") || !strings.Contains(out.Content, "billing-api") {
+		t.Errorf("result should report linked MCP connections\n--- got ---\n%s", out.Content)
+	}
+}
+
+func TestCreateProjectSimple_LinksConnectedMCPServers(t *testing.T) {
+	svc, _, c := newSvc()
+	tool := find(t, svc.SimpleTools("acc-1"), "naoki_create_project_simple")
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":             "App",
+		"description":      "An app",
+		"mcp_server_names": []string{"company-wiki"},
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if got := c.lastMCPServerNames; len(got) != 1 || got[0] != "company-wiki" {
+		t.Fatalf("mcp server names not threaded into simple create: %+v", got)
+	}
+	if !strings.Contains(out.Content, "company-wiki") {
+		t.Errorf("result should report linked MCP connection\n--- got ---\n%s", out.Content)
 	}
 }

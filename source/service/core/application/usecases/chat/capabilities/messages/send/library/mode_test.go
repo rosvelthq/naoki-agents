@@ -13,6 +13,7 @@ func TestParseMode(t *testing.T) {
 		"ASK":     sendlib.ModeAsk,
 		" web ":   sendlib.ModeWeb,
 		"plan":    sendlib.ModePlan,
+		"simple":  sendlib.ModeSimple,
 		"unknown": sendlib.ModeAgent,
 	}
 	for in, want := range cases {
@@ -31,11 +32,10 @@ func TestModeCapabilities(t *testing.T) {
 			t.Errorf("%q must not allow writes", m)
 		}
 	}
-	if sendlib.ModeAsk.AllowsWebSearch() {
-		t.Error("ask must not allow web search")
-	}
-	if !sendlib.ModeWeb.AllowsWebSearch() || !sendlib.ModeAgent.AllowsWebSearch() {
-		t.Error("web and agent should allow web search")
+	for _, m := range []sendlib.Mode{sendlib.ModeAgent, sendlib.ModeAsk, sendlib.ModeWeb, sendlib.ModePlan, sendlib.ModeSimple} {
+		if !m.AllowsWebSearch() {
+			t.Errorf("%q should allow web search", m)
+		}
 	}
 	if !sendlib.ModePlan.AllowsPlanning() || !sendlib.ModeAgent.AllowsPlanning() {
 		t.Error("plan and agent should allow planning")

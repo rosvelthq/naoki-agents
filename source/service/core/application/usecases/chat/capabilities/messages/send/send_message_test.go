@@ -7,10 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	"naokiagents/service/core/domain/chat"
+	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -71,6 +73,15 @@ func (f *fakeLoop) Run(_ context.Context, _ agentloopsvc.RunInput) (agentloopsvc
 	return f.result, f.err
 }
 
+type recordingLoop struct {
+	tools []agentloopsvc.Tool
+}
+
+func (r *recordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	r.tools = in.Tools
+	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+}
+
 type deltaLoop struct {
 	err error
 }
@@ -120,6 +131,12 @@ func (f *fakeLLMPreflight) PreflightModel(_ string) error { return f.err }
 type stubAssistantReads struct{}
 
 func (stubAssistantReads) Tools() []agentloopsvc.Tool { return nil }
+
+type stubWebSearch struct{}
+
+func (stubWebSearch) Search(context.Context, output.WebSearchInput) ([]domainweb.SearchResult, error) {
+	return nil, nil
+}
 
 func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMClient) *sendmessage.UseCase {
 	if llm == nil {
@@ -321,6 +338,43 @@ func TestSend_PreflightErrors_ReturnNoEvents(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSend_AllModesExposeWebSearchWhenConfigured(t *testing.T) {
+	for _, mode := range []string{"agent", "ask", "web", "plan", "simple"} {
+		t.Run(mode, func(t *testing.T) {
+			repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+			loop := &recordingLoop{}
+			uc := sendmessage.NewUseCase(repo, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, stubWebSearch{}, sendmessage.Options{
+				DefaultModel: "deepseek/deepseek-v4-flash",
+				LeaseTimeout: 10 * time.Minute,
+				MaxMessages:  50,
+			})
+
+			cmd := baseCmd()
+			cmd.Mode = mode
+			resp, err := uc.Execute(context.Background(), cmd)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			_ = drainEvents(resp)
+
+			for _, tool := range loop.tools {
+				if tool.Schema().Name == websearch.Name {
+					return
+				}
+			}
+			t.Fatalf("mode %q did not expose %s; tools=%v", mode, websearch.Name, toolNames(loop.tools))
+		})
+	}
+}
+
+func toolNames(tools []agentloopsvc.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		names = append(names, tool.Schema().Name)
+	}
+	return names
 }
 
 func TestSend_AppendFailure_ReturnsError_ReleasesLease(t *testing.T) {

@@ -70,6 +70,36 @@ func TestTemplateKeywords_DropsStopwordsAndShortTokens(t *testing.T) {
 	}
 }
 
+func TestCommandForRepositoryTemplate_UsesRepositorySignals(t *testing.T) {
+	rows := []template.Template{
+		{ID: "tmpl-next", PackageID: "nextjs-starter", Name: "Next.js Starter",
+			Stacks: template.Stacks{"project": {"next": "15", "react": "19"}}},
+		{ID: "tmpl-express", PackageID: "express-api", Name: "Express API",
+			Stacks: template.Stacks{"project": {"express": "5", "node": "22"}}},
+	}
+	cmd := Command{Backlog: backlog.Backlog{ProductType: backlog.ProductTypeFullstack}}
+
+	frontend := commandForRepositoryTemplate(cmd, PlannedRepository{
+		Name:         "Support Web",
+		Role:         "customer and agent interface",
+		ProductType:  "web",
+		TemplateHint: "next react frontend",
+	})
+	backend := commandForRepositoryTemplate(cmd, PlannedRepository{
+		Name:         "Support API",
+		Role:         "server logic",
+		ProductType:  "api",
+		TemplateHint: "express node api",
+	})
+
+	if best := bestTemplateMatch(rows, frontend); best == nil || best.ID != "tmpl-next" {
+		t.Fatalf("frontend best = %+v, want tmpl-next", best)
+	}
+	if best := bestTemplateMatch(rows, backend); best == nil || best.ID != "tmpl-express" {
+		t.Fatalf("backend best = %+v, want tmpl-express", best)
+	}
+}
+
 func contains(xs []string, s string) bool {
 	for _, x := range xs {
 		if x == s {

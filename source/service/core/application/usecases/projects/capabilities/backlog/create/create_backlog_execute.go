@@ -8,6 +8,7 @@ import (
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	linkskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
 	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
@@ -39,29 +40,19 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	tracker := trackerList[0]
 
-	if uc.initializeRepo != nil {
-		tmpl, err := uc.resolveTemplate(ctx, cmd)
-		if err != nil {
-			return Response{}, fmt.Errorf("resolve template: %w", err)
-		}
-		if tmpl == nil {
-			return Response{}, fmt.Errorf("no template found for the chosen stack")
-		}
-		if _, err := uc.initializeRepo.Execute(ctx, initializerepo.Command{
-			UserID:      cmd.AccountID,
-			ProjectID:   projectResp.ID,
-			TemplateID:  tmpl.ID,
-			Name:        cmd.Name,
-			Description: cmd.Description,
-			Private:     true,
-		}); err != nil {
-			return Response{}, fmt.Errorf("initialize repository from template %s: %w", tmpl.ID, err)
-		}
+	// Link any MCP connections the user connected for this product so the new
+	// project's expert agent and ticket loop can use them right away. Best-effort:
+	// a failed link (e.g. an unknown name) must not abort an otherwise-good build.
+	mcpLinked := uc.linkMCPServers(ctx, cmd.MCPServerNames, projectResp.ID)
+
+	repositoryRefs, err := uc.initializePlannedRepositories(ctx, cmd, projectResp.ID)
+	if err != nil {
+		return Response{}, err
 	}
 
 	agentResp, err := uc.createAgent.Execute(ctx, createagent.Command{
 		Name:        buildExpertAgentName(cmd.Name),
-		Description: buildExpertAgentProfile(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Description: buildExpertAgentProfile(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications, cmd.Repositories),
 		Status:      domorganization.AgentStatusActive,
 	})
 	if err != nil {
@@ -72,7 +63,7 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	skillResp, err := uc.createSkill.Execute(ctx, createskill.Command{
 		Name:        buildSkillName(cmd.Name),
 		Description: fmt.Sprintf("Build playbook for %s: conventions, design/infra decisions, and the product plan.", cmd.Name),
-		Content:     buildSkillContent(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Content:     buildSkillContent(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications, cmd.Repositories),
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("create build-playbook skill: %w", err)
@@ -115,7 +106,7 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		AccountID:       cmd.AccountID,
 		TrackerID:       tracker.ID,
 		Name:            fmt.Sprintf("Build %s", cmd.Name),
-		Description:     buildFatTicketDescription(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications),
+		Description:     buildFatTicketDescription(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications, cmd.Repositories),
 		Priority:        &priority,
 		AssignedAgentID: &expertAgentID,
 		Status:          &todoStatus,
@@ -125,19 +116,81 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	return Response{
-		ProjectID:         projectResp.ID,
-		ProjectName:       projectResp.Name,
-		TrackerID:         tracker.ID,
-		TicketID:          ticketResp.ID,
-		TicketsCreated:    1,
-		AgentID:           agentResp.Agent.ID,
-		AgentName:         agentResp.Agent.Name,
-		SkillID:           skillResp.Skill.ID,
-		SkillName:         skillResp.Skill.Name,
-		TechSkillID:       techSkillID,
-		TechSkillName:     techSkillName,
-		SpecializedSkills: specializedSkills,
+		ProjectID:               projectResp.ID,
+		ProjectName:             projectResp.Name,
+		TrackerID:               tracker.ID,
+		TicketID:                ticketResp.ID,
+		TicketsCreated:          1,
+		AgentID:                 agentResp.Agent.ID,
+		AgentName:               agentResp.Agent.Name,
+		SkillID:                 skillResp.Skill.ID,
+		SkillName:               skillResp.Skill.Name,
+		TechSkillID:             techSkillID,
+		TechSkillName:           techSkillName,
+		SpecializedSkills:       specializedSkills,
+		RepositoriesInitialized: repositoryRefs,
+		MCPServersLinked:        mcpLinked,
 	}, nil
+}
+
+// linkMCPServers grants the created project access to each named MCP connection
+// (explicit N:N link, independent of is_all_projects). It is best-effort: unknown
+// names or transient failures are skipped so project creation still succeeds.
+// Returns the names that were linked successfully.
+func (uc *UseCase) linkMCPServers(ctx context.Context, names []string, projectID string) []string {
+	if uc.linkMCP == nil || len(names) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(names))
+	linked := make([]string, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if _, err := uc.linkMCP.Execute(ctx, mcplink.Command{Name: name, ProjectID: projectID}); err != nil {
+			continue
+		}
+		linked = append(linked, name)
+	}
+	return linked
+}
+
+func (uc *UseCase) initializePlannedRepositories(ctx context.Context, cmd Command, projectID string) ([]RepositoryInitializationRef, error) {
+	if uc.initializeRepo == nil {
+		return nil, nil
+	}
+
+	repositories := normalizePlannedRepositories(cmd.Name, cmd.Description, cmd.Backlog.ProductType, cmd.Repositories)
+	refs := make([]RepositoryInitializationRef, 0, len(repositories))
+	for _, repo := range repositories {
+		tmpl, err := uc.resolveTemplateForRepository(ctx, cmd, repo)
+		if err != nil {
+			return nil, fmt.Errorf("resolve template for repository %q: %w", repo.Name, err)
+		}
+		if tmpl == nil {
+			return nil, fmt.Errorf("no template found for repository %q", repo.Name)
+		}
+		resp, err := uc.initializeRepo.Execute(ctx, initializerepo.Command{
+			UserID:      cmd.AccountID,
+			ProjectID:   projectID,
+			TemplateID:  tmpl.ID,
+			Name:        repo.Name,
+			Description: firstNonEmpty(repo.Description, cmd.Description),
+			Private:     true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("initialize repository %q from template %s: %w", repo.Name, tmpl.ID, err)
+		}
+		refs = append(refs, RepositoryInitializationRef{
+			Name:       repo.Name,
+			Role:       repo.Role,
+			TemplateID: tmpl.ID,
+			JobID:      resp.JobID,
+		})
+	}
+	return refs, nil
 }
 
 func buildSkillName(appName string) string {
@@ -148,7 +201,7 @@ func buildSkillName(appName string) string {
 	return fmt.Sprintf("%s — Build Playbook", appName)
 }
 
-func buildSkillContent(appName, appDescription string, b backlog.Backlog, clarifications []Clarification) string {
+func buildSkillContent(appName, appDescription string, b backlog.Backlog, clarifications []Clarification, repositories []PlannedRepository) string {
 	var sb strings.Builder
 
 	sb.WriteString(fmt.Sprintf("# Build playbook — %s\n\n", appName))
@@ -177,6 +230,12 @@ func buildSkillContent(appName, appDescription string, b backlog.Backlog, clarif
 		sb.WriteString("\n")
 	}
 
+	if repoPlan := renderRepositoryPlan(repositories); repoPlan != "" {
+		sb.WriteString("\n")
+		sb.WriteString(repoPlan)
+		sb.WriteString("\n")
+	}
+
 	if plan := renderFullPlan(b); plan != "" {
 		sb.WriteString("\n## Product plan\n\n")
 		sb.WriteString(plan)
@@ -193,7 +252,7 @@ func buildExpertAgentName(appName string) string {
 	return fmt.Sprintf("%s — Lead Engineer", appName)
 }
 
-func buildExpertAgentProfile(appName, appDescription string, b backlog.Backlog, clarifications []Clarification) string {
+func buildExpertAgentProfile(appName, appDescription string, b backlog.Backlog, clarifications []Clarification, repositories []PlannedRepository) string {
 	var sb strings.Builder
 
 	sb.WriteString(fmt.Sprintf("You are the lead engineer for **%s**", appName))
@@ -217,6 +276,12 @@ func buildExpertAgentProfile(appName, appDescription string, b backlog.Backlog, 
 		sb.WriteString("\n")
 	}
 
+	if repoPlan := renderRepositoryPlan(repositories); repoPlan != "" {
+		sb.WriteString("\n")
+		sb.WriteString(repoPlan)
+		sb.WriteString("\n")
+	}
+
 	if plan := renderFullPlan(b); plan != "" {
 		sb.WriteString("\n## Product plan you own\n\n")
 		sb.WriteString(plan)
@@ -225,7 +290,7 @@ func buildExpertAgentProfile(appName, appDescription string, b backlog.Backlog, 
 	return strings.TrimSpace(sb.String())
 }
 
-func buildFatTicketDescription(appName, appDescription string, b backlog.Backlog, clarifications []Clarification) string {
+func buildFatTicketDescription(appName, appDescription string, b backlog.Backlog, clarifications []Clarification, repositories []PlannedRepository) string {
 	var sb strings.Builder
 
 	if appName != "" {
@@ -236,10 +301,21 @@ func buildFatTicketDescription(appName, appDescription string, b backlog.Backlog
 		sb.WriteString(".\n\n")
 	}
 
-	sb.WriteString("Build the complete product described below. This is one cohesive no complex build ticket for the whole plan, in a single repository — ")
+	repositories = normalizePlannedRepositories(appName, appDescription, b.ProductType, repositories)
+	if len(repositories) > 1 {
+		sb.WriteString("Build the complete product described below. This is one cohesive complex build ticket for the whole plan across the repositories listed below — ")
+	} else {
+		sb.WriteString("Build the complete product described below. This is one cohesive complex build ticket for the whole plan in the repository listed below — ")
+	}
 	sb.WriteString("implement every section, satisfy every user story, and ship every screen/route until the product is fully working.\n")
 	sb.WriteString("The sections below are an ordered build checklist for one execution, not independently shippable workstreams. ")
 	sb.WriteString("Execute them end to end as a single job — do not split this into separate tickets.\n")
+
+	if repoPlan := renderRepositoryPlan(repositories); repoPlan != "" {
+		sb.WriteString("\n")
+		sb.WriteString(repoPlan)
+		sb.WriteString("\n")
+	}
 
 	if decisions := renderClarifications(clarifications); decisions != "" {
 		sb.WriteString("\n### Decisions confirmed with the user\n")
@@ -252,6 +328,42 @@ func buildFatTicketDescription(appName, appDescription string, b backlog.Backlog
 		sb.WriteString(plan)
 	}
 
+	return strings.TrimSpace(sb.String())
+}
+
+func renderRepositoryPlan(repositories []PlannedRepository) string {
+	if len(repositories) == 0 {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("### Repository plan\n")
+	for _, repo := range repositories {
+		name := strings.TrimSpace(repo.Name)
+		if name == "" {
+			name = "repository"
+		}
+		sb.WriteString(fmt.Sprintf("- **%s**", name))
+		if role := strings.TrimSpace(repo.Role); role != "" {
+			sb.WriteString(fmt.Sprintf(" — %s", role))
+		}
+		details := make([]string, 0, 3)
+		if pt := strings.TrimSpace(repo.ProductType); pt != "" {
+			details = append(details, "product_type="+pt)
+		}
+		if hint := strings.TrimSpace(repo.TemplateHint); hint != "" {
+			details = append(details, "template_hint="+hint)
+		}
+		if len(details) > 0 {
+			sb.WriteString(fmt.Sprintf(" (%s)", strings.Join(details, "; ")))
+		}
+		if desc := strings.TrimSpace(repo.Description); desc != "" {
+			sb.WriteString(fmt.Sprintf(": %s", desc))
+		}
+		if len(repositories) > 1 {
+			sb.WriteString(" [distinct naoki file port]")
+		}
+		sb.WriteString("\n")
+	}
 	return strings.TrimSpace(sb.String())
 }
 

@@ -7,6 +7,7 @@ import (
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	linkskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
 	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
+	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
@@ -21,6 +22,7 @@ type UseCase struct {
 	createAgent    *createagent.UseCase
 	createSkill    *createskill.UseCase
 	linkSkill      *linkskill.UseCase
+	linkMCP        *mcplink.UseCase // nil when MCP servers are not configured
 	trackers       output.TicketTrackerRepository
 	templates      output.TemplateRepository
 	initializeRepo *initializerepo.UseCase // nil when hosted VCS is not configured
@@ -32,6 +34,7 @@ func NewUseCase(
 	createAgent *createagent.UseCase,
 	createSkill *createskill.UseCase,
 	linkSkill *linkskill.UseCase,
+	linkMCP *mcplink.UseCase,
 	trackers output.TicketTrackerRepository,
 	templates output.TemplateRepository,
 	initializeRepo *initializerepo.UseCase,
@@ -42,6 +45,7 @@ func NewUseCase(
 		createAgent:    createAgent,
 		createSkill:    createSkill,
 		linkSkill:      linkSkill,
+		linkMCP:        linkMCP,
 		trackers:       trackers,
 		templates:      templates,
 		initializeRepo: initializeRepo,

@@ -91,7 +91,7 @@ func TestBuildLayoutRules_APIHasNoLayoutRules(t *testing.T) {
 func TestBuildSkillContent_EmbedsLayoutRules(t *testing.T) {
 	got := buildSkillContent("Trail", "A hiking app", backlog.Backlog{
 		ProductType: backlog.ProductTypeMobile,
-	}, nil)
+	}, nil, nil)
 
 	if !strings.Contains(got, "## Layout & UI conventions (always apply)") {
 		t.Errorf("build playbook should embed layout conventions\n--- got ---\n%s", got)

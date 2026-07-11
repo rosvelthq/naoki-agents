@@ -80,6 +80,9 @@ function KanbanCardBody({ ticket }: { ticket: TicketSummaryRow }) {
     <>
       <div className="wb-kanban-card-top">
         <span className="wb-kanban-card-ref">{ticketShortRef(ticket.id)}</span>
+        {ticket.kind === "INTERACTIVE" ? (
+          <span className="wb-kanban-chip wb-kanban-chip-accent">SESSION</span>
+        ) : null}
       </div>
       <p className="wb-kanban-card-title">{ticket.name}</p>
       <div className="wb-kanban-card-meta">
@@ -127,7 +130,7 @@ export function TicketKanbanBoard({
       return new Set<string>();
     }
     const from = canonicalTicketStatus(draggingTicket.status);
-    return new Set(allowedTransitionTargets(from));
+    return new Set(allowedTransitionTargets(from, draggingTicket.kind));
   }, [draggingTicket]);
 
   const extraColumns = useMemo(() => {
@@ -165,7 +168,7 @@ export function TicketKanbanBoard({
       }
       const from = canonicalTicketStatus(session.ticket.status);
       const to = canonicalTicketStatus(targetColumn);
-      if (canTransitionTicket(from, to)) {
+      if (canTransitionTicket(from, to, session.ticket.kind)) {
         void onTransition(session.ticket.id, to);
       }
     },
@@ -247,9 +250,11 @@ export function TicketKanbanBoard({
       if (suppressClickRef.current) {
         return;
       }
-      navigate(`${ticketBasePath}/tickets/${encodeURIComponent(ticketId)}`);
+      const row = tickets.find((t) => t.id === ticketId);
+      const segment = row?.kind === "INTERACTIVE" ? "sessions" : "tickets";
+      navigate(`${ticketBasePath}/${segment}/${encodeURIComponent(ticketId)}`);
     },
-    [navigate, ticketBasePath],
+    [navigate, ticketBasePath, tickets],
   );
 
   const isDragging = draggingId !== null;

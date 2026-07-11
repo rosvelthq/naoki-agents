@@ -1087,6 +1087,111 @@ body {
   font-weight: 600;
 }
 
+.wb-session-thread {
+  width: 100%;
+}
+
+.wb-session-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  color: var(--color-ink-secondary);
+  background: color-mix(in srgb, var(--color-surface-secondary) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+}
+
+.wb-session-turn-done {
+  max-width: min(42rem, 92%);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--color-ink-secondary);
+  background: color-mix(in srgb, var(--color-surface-secondary) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 65%, transparent);
+}
+
+.wb-session-preview-hint {
+  margin: 0;
+}
+
+.wb-session-tool-group {
+  max-width: min(42rem, 92%);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px dashed color-mix(in srgb, var(--color-border) 85%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 88%, var(--color-panel));
+}
+
+.wb-session-tool-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.wb-session-tool-list-solo {
+  max-width: min(42rem, 92%);
+}
+
+.wb-session-tool-trigger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.25rem 0.375rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wb-session-tool-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-border) 80%, transparent);
+  background: color-mix(in srgb, var(--color-panel) 70%, transparent);
+}
+
+.wb-session-tool-trigger:disabled {
+  cursor: default;
+}
+
+.wb-session-tool-chevron {
+  margin-left: auto;
+  font-size: 0.6875rem;
+  color: var(--color-ink-muted);
+}
+
+.wb-session-tool-detail {
+  margin: 0.25rem 0 0.25rem 0.5rem;
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.6875rem;
+  color: var(--color-ink-secondary);
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--color-panel) 80%, transparent);
+}
+
+.wb-session-tool-hint {
+  margin: 0.125rem 0 0 0.75rem;
+  max-width: min(42rem, 92%);
+  font-size: 0.6875rem;
+  color: var(--color-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wb-chat-tool-kind {
   margin-right: 0.375rem;
   padding: 0.0625rem 0.375rem;

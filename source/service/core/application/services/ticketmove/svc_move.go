@@ -23,6 +23,9 @@ func (s *ticketMoveService) Move(ctx context.Context, ticketID string, m ticket.
 	if t == nil {
 		return nil, fmt.Errorf("%w: %s", ErrTicketNotFound, ticketID)
 	}
+	if t.IsInteractive() {
+		return nil, fmt.Errorf("%w: interactive sessions must use the session transition API", ticket.ErrPipelineNotAllowed)
+	}
 
 	tracker, err := s.trackers.GetByID(ctx, t.TicketTrackerID)
 	if err != nil {

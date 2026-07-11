@@ -12,6 +12,7 @@ type Response struct {
 	ID                string
 	Name              string
 	Description       string
+	Kind              string
 	Status            string
 	Substatus         string
 	Agentic           *ticket.Agentic

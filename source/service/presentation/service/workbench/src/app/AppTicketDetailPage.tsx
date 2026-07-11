@@ -326,7 +326,10 @@ export function AppTicketDetailPage() {
       useProxy,
       apiBaseUrl,
       method: "POST",
-      path: `/v1/tickets/${encodeURIComponent(ticketId)}/transition`,
+      path:
+        ticket.kind === "INTERACTIVE"
+          ? `/v1/sessions/${encodeURIComponent(ticketId)}/transition`
+          : `/v1/tickets/${encodeURIComponent(ticketId)}/transition`,
       bearerToken,
       organizationId,
       withOrgHeader: true,
@@ -686,7 +689,7 @@ export function AppTicketDetailPage() {
               onChange={(e) => setTransitionStatus(e.target.value)}
               aria-label="Target status"
             >
-              {statusSelectOptions(canonicalTicketStatus(ticket.status)).map((s) => (
+              {statusSelectOptions(canonicalTicketStatus(ticket.status), ticket.kind).map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>

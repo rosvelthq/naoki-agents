@@ -15,6 +15,7 @@ export type TrackerRow = {
 export type TicketSummaryRow = {
   id: string;
   name: string;
+  kind?: string;
   status: string;
   subStatus: string;
   agentic?: string | null;
@@ -27,6 +28,7 @@ export type TicketDetail = {
   id: string;
   name: string;
   description: string;
+  kind?: string;
   status: string;
   subStatus: string;
   agentic?: string | null;

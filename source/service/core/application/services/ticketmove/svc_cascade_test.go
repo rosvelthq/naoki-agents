@@ -94,6 +94,9 @@ func (r *cascadeTestRepo) ListByTracker(context.Context, string, int, int) ([]ti
 func (r *cascadeTestRepo) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused in cascade tests")
 }
+func (r *cascadeTestRepo) ListByProjectAndKind(context.Context, string, ticket.Kind, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused in cascade tests")
+}
 func (r *cascadeTestRepo) AddLabel(context.Context, string, string) error {
 	panic("unused in cascade tests")
 }

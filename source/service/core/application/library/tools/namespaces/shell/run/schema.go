@@ -14,8 +14,11 @@ const (
 
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
-		Name:        Name,
-		Description: "Run a shell command inside a workspace. Default timeout 60s, hard cap 300s.",
+		Name: Name,
+		Description: "Run a short foreground shell command inside a workspace (build, mkdir, tests). " +
+			"Default timeout 60s, hard cap 300s. " +
+			"Do NOT use for long-lived processes (npm run dev, next dev, vite, servers, watchers) — " +
+			"those must use shell_process_start / shell_process_list / shell_process_logs / shell_process_stop.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

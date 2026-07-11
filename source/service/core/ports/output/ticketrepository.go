@@ -14,6 +14,7 @@ type TicketRepository interface {
 	Delete(ctx context.Context, id string) error
 	ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
 	ListByProjectAndStatuses(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error)
+	ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error)
 
 	// Labels
 	AddLabel(ctx context.Context, ticketID, label string) error

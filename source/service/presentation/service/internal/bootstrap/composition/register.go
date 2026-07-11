@@ -7,6 +7,7 @@ import (
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
+	sessionstaterepo "naokiagents/service/adapters/repositories/sessionstaterepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
 	mcpconnectionstore "naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
@@ -36,8 +37,14 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	sessionagent "naokiagents/service/core/application/services/sessionagent"
 	ticketeventappendsvc "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
+	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
+	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
+	createsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/create"
+	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
+	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
 	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
 	createconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/create"
 	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
@@ -174,6 +181,19 @@ type ChatConfig struct {
 	MaxHistoryTokens   int
 }
 
+// SessionsConfig holds interactive session feature settings.
+type SessionsConfig struct {
+	Enabled                    bool
+	MaxIterations              int
+	MaxMinutesTimeout          int
+	MaxMinutesLease            int
+	DefaultModel               string
+	MaxHistoryMessages         int
+	MaxHistoryTokens           int
+	EnvTTLHours                int
+	WorklogSnapshotEveryNTurns int
+}
+
 // RegisterDeps holds bootstrap dependencies needed to register the org-scoped graph.
 type RegisterDeps struct {
 	PG          *postgresql.Client
@@ -201,7 +221,8 @@ type RegisterDeps struct {
 	ProjectSecretKey   string
 	ProjectSecretKeyID string
 
-	Chat ChatConfig
+	Chat     ChatConfig
+	Sessions SessionsConfig
 
 	InviteEmailDispatch            bool
 	OrganizationInvitationCallback string
@@ -297,6 +318,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.ChatRepository {
 		return chatrepo.NewRepository(deps.PG, org(s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.SessionStateRepository {
+		return sessionstaterepo.NewRepository(deps.PG, org(s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.InviteTokenRepository {
 		return inviterepo.NewRepository(deps.PG, org(s))
@@ -401,7 +425,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		)
 	})
 
-	if deps.Chat.Enabled {
+	if deps.Chat.Enabled || deps.Sessions.Enabled {
 		di.Register(c, di.Scoped, func(s *di.Scope) interfaces.AssistantReadsService {
 			return assistantreads.NewService(
 				di.Resolve[output.TicketRepository](s),
@@ -420,6 +444,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	registerEnvironmentUseCases(c, deps, org)
 	if deps.Chat.Enabled {
 		registerChatUseCases(c, deps)
+	}
+	if deps.Sessions.Enabled {
+		registerSessionUseCases(c, deps)
 	}
 	if deps.ObjectStorage != nil {
 		registerStorageUseCases(c, deps)
@@ -938,6 +965,7 @@ func registerChatUseCases(c *di.Container, deps RegisterDeps) {
 			UpdateTicket:    di.Resolve[*updateticket.UseCase](s),
 			DeleteTicket:    di.Resolve[*deleteticket.UseCase](s),
 			TicketMove:      di.Resolve[ticketmove.TicketMoveService](s),
+			Tickets:         di.Resolve[output.TicketRepository](s),
 			Trackers:        di.Resolve[output.TicketTrackerRepository](s),
 			CreateProject:   di.Resolve[*createproject.UseCase](s),
 			UpdateProject:   di.Resolve[*updateproject.UseCase](s),
@@ -1026,3 +1054,129 @@ func registerChatUseCases(c *di.Container, deps RegisterDeps) {
 		).WithMCP(mcpProvider, mcpServers)
 	})
 }
+
+func registerSessionUseCases(c *di.Container, deps RegisterDeps) {
+	// When chat is off, still need writes for naoki_ask_user on sessions.
+	if !deps.Chat.Enabled {
+		di.Register(c, di.Scoped, func(s *di.Scope) interfaces.AssistantWritesService {
+			wd := assistantwrites.Deps{
+				CreateTicket: di.Resolve[*createticket.UseCase](s),
+				UpdateTicket: di.Resolve[*updateticket.UseCase](s),
+				DeleteTicket: di.Resolve[*deleteticket.UseCase](s),
+				TicketMove:   di.Resolve[ticketmove.TicketMoveService](s),
+				Tickets:      di.Resolve[output.TicketRepository](s),
+				Trackers:     di.Resolve[output.TicketTrackerRepository](s),
+				Log:          deps.Logger,
+			}
+			return assistantwrites.NewService(wd)
+		})
+	}
+
+	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.SessionAgentService {
+		var lifecycle interfaces.EnvironmentLifecycleService
+		var envs output.EnvironmentRepository
+		if uc, ok := di.TryResolve[interfaces.EnvironmentLifecycleService](s); ok {
+			lifecycle = uc
+		}
+		if repo, ok := di.TryResolve[output.EnvironmentRepository](s); ok {
+			envs = repo
+		}
+		var writes interfaces.AssistantWritesService
+		if w, ok := di.TryResolve[interfaces.AssistantWritesService](s); ok {
+			writes = w
+		}
+		return sessionagent.NewService(sessionagent.Deps{
+			Writes:        writes,
+			Lifecycle:     lifecycle,
+			Tickets:       di.Resolve[output.TicketRepository](s),
+			Trackers:      di.Resolve[output.TicketTrackerRepository](s),
+			Links:         di.Resolve[output.VCSRepositoryLinkRepository](s),
+			Installations: deps.Platform.VCSInstallation,
+			VCS:           deps.VCSRegistry,
+			Envs:          envs,
+			Provider:      deps.EnvironmentsProvider,
+			LLM:           deps.LLMRegistry.StrictRoutingClient(),
+			Loop: agentloophatsu.New(agentloophatsu.Config{
+				MaxIterations: deps.Sessions.MaxIterations,
+				MaxWallClock:  time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
+			}, deps.Logger),
+			EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+			BootWait:          time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
+			EnvironmentDomain: deps.EnvironmentDomain,
+			PublicBaseURL:     deps.EnvironmentPublicBaseURL,
+		})
+	})
+
+	di.Register(c, di.Scoped, func(s *di.Scope) *createsession.UseCase {
+		return createsession.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.SessionStateRepository](s),
+			deps.Broadcast,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *getsession.UseCase {
+		return getsession.NewUseCase(
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.SessionStateRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *listsessions.UseCase {
+		return listsessions.NewUseCase(
+			di.Resolve[output.ProjectRepository](s),
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.SessionStateRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *transitionsession.UseCase {
+		var lifecycle interfaces.EnvironmentLifecycleService
+		var envs output.EnvironmentRepository
+		if uc, ok := di.TryResolve[interfaces.EnvironmentLifecycleService](s); ok {
+			lifecycle = uc
+		}
+		if repo, ok := di.TryResolve[output.EnvironmentRepository](s); ok {
+			envs = repo
+		}
+		return transitionsession.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.SessionStateRepository](s),
+			envs,
+			lifecycle,
+			deps.Broadcast,
+			time.Duration(deps.Sessions.MaxMinutesLease)*time.Minute,
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *sendsessionmessage.UseCase {
+		var envs output.EnvironmentRepository
+		if repo, ok := di.TryResolve[output.EnvironmentRepository](s); ok {
+			envs = repo
+		}
+		return sendsessionmessage.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.SessionStateRepository](s),
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			envs,
+			di.Resolve[interfaces.SessionAgentService](s),
+			deps.LLMRegistry.StrictRoutingClient(),
+			sendsessionmessage.Options{
+				DefaultModel:               deps.Sessions.DefaultModel,
+				LeaseTimeout:               time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				MaxMessages:                deps.Sessions.MaxHistoryMessages,
+				MaxHistoryTokens:           deps.Sessions.MaxHistoryTokens,
+				WorklogSnapshotEveryNTurns: deps.Sessions.WorklogSnapshotEveryNTurns,
+				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+				EnvironmentDomain:          deps.EnvironmentDomain,
+				PublicBaseURL:              deps.EnvironmentPublicBaseURL,
+			},
+		)
+	})
+}
+

@@ -57,10 +57,28 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 	}
 	var failed int
 	for _, n := range nets {
-		if len(n.Containers) > 0 {
+		// NetworkList often omits Containers; inspect before attempting remove.
+		inspected, err := r.cli.NetworkInspect(ctx, n.ID, network.InspectOptions{})
+		if err != nil {
+			if dockererr.IsNotFound(err) {
+				continue
+			}
+			failed++
+			slog.Warn("orphan job network inspect failed",
+				"network_id", n.ID, "network_name", n.Name, "err", err)
+			continue
+		}
+		if len(inspected.Containers) > 0 {
 			continue
 		}
 		if err := r.cli.NetworkRemove(ctx, n.ID); err != nil {
+			if dockererr.IsNotFound(err) {
+				continue
+			}
+			// Still attached (race) — not an orphan; skip without failing the sweep.
+			if strings.Contains(err.Error(), "has active endpoints") {
+				continue
+			}
 			failed++
 			slog.Warn("orphan job network remove failed",
 				"network_id", n.ID, "network_name", n.Name, "err", err)

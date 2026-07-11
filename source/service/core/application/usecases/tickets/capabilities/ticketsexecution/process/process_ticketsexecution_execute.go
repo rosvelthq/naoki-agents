@@ -10,6 +10,7 @@ import (
 
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/ensurepr"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
@@ -152,6 +153,9 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 	}
 	if tk == nil {
 		return nil, nil, fmt.Errorf("ticket not found: %s", ticketID)
+	}
+	if tk.IsInteractive() {
+		return &proclib.Resolved{Ticket: tk}, proclib.GateInteractivePipeline(ticketID), nil
 	}
 	r := &proclib.Resolved{Ticket: tk}
 
@@ -334,11 +338,15 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 	}
 	results := make([]result, len(resolved.Workspaces))
 	var wg sync.WaitGroup
+	purpose := ticket.Purpose("")
+	if resolved.Ticket != nil {
+		purpose = resolved.Ticket.Purpose
+	}
 	for i, env := range resolved.Workspaces {
 		wg.Add(1)
 		go func(idx int, ws proclib.WorkspaceEnv) {
 			defer wg.Done()
-			sess, err := u.bootOne(ctx, jobID, group, ws, branchName)
+			sess, err := u.bootOne(ctx, jobID, group, ws, branchName, purpose)
 			results[idx] = result{sess: sess, err: err}
 		}(i, env)
 	}
@@ -361,7 +369,7 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 	return sessions, group, nil
 }
 
-func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.EnvironmentsGroup, env proclib.WorkspaceEnv, branchName string) (*proclib.Session, error) {
+func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.EnvironmentsGroup, env proclib.WorkspaceEnv, branchName string, purpose ticket.Purpose) (*proclib.Session, error) {
 	repoKey := env.Owner + "/" + env.Name
 
 	cloneURL, err := env.Provider.InstallationCloneURL(ctx, env.Owner, env.Name)
@@ -385,6 +393,14 @@ func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.Enviro
 
 	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, env.Branch, cloneURL, branchName, ""); err != nil {
 		return nil, err
+	}
+	if purpose != ticket.PurposeInvestigation {
+		if err := execlib.MaterializeRemoteBranch(ctx, wsEnv, repoKey, branchName, ""); err != nil {
+			return nil, err
+		}
+		if err := u.ensureExecutionPR(ctx, env, branchName); err != nil {
+			return nil, err
+		}
 	}
 
 	baseSHA, err := proclib.HeadSHA(ctx, wsEnv)
@@ -417,6 +433,28 @@ func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.Enviro
 		BranchName:  branchName,
 		BaseSHA:     baseSHA,
 	}, nil
+}
+
+func (u *UseCase) ensureExecutionPR(ctx context.Context, env proclib.WorkspaceEnv, branchName string) error {
+	if env.Provider == nil {
+		return fmt.Errorf("%s/%s: ensure PR: vcs provider missing", env.Owner, env.Name)
+	}
+	base := strings.TrimSpace(env.Branch)
+	if base == "" {
+		base = "main"
+	}
+	_, err := ensurepr.Ensure(ctx, env.Provider, ensurepr.Input{
+		Owner:      env.Owner,
+		Repo:       env.Name,
+		HeadBranch: branchName,
+		BaseBranch: base,
+		Title:      fmt.Sprintf("[naoki] %s", branchName),
+		Body:       "Naoki execution branch for this ticket. Work in progress — the platform updates this PR as work lands.",
+	})
+	if err != nil {
+		return fmt.Errorf("%s/%s: ensure PR: %w", env.Owner, env.Name, err)
+	}
+	return nil
 }
 
 type capturedOutcomes struct {

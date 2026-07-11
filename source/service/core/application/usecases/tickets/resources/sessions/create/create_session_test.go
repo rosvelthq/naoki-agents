@@ -1,0 +1,173 @@
+package create_test
+
+import (
+	"context"
+	"testing"
+
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/usecases/testutil"
+	createsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/create"
+	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/domain/tickettracker"
+)
+
+func TestExecute_HappyPath(t *testing.T) {
+	projects := &testutil.MockProjectRepository{
+		GetByIDFn: func(_ context.Context, id string) (*project.Project, error) {
+			return &project.Project{ID: id}, nil
+		},
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		ListByProjectFn: func(_ context.Context, _ string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+			return []tickettracker.TicketTracker{{ID: "tracker-1"}}, 1, nil
+		},
+	}
+
+	var created ticket.Ticket
+	tickets := &testutil.MockTicketRepository{
+		CreateFn: func(_ context.Context, tk ticket.Ticket) (string, error) {
+			created = tk
+			return "session-1", nil
+		},
+		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
+			switch th.Type {
+			case ticket.ThreadChat:
+				return "chat-thread-1", nil
+			case ticket.ThreadWorklog:
+				return "worklog-thread-1", nil
+			default:
+				t.Fatalf("unexpected thread type %q", th.Type)
+				return "", nil
+			}
+		},
+	}
+
+	var ensuredTicket, ensuredChat, ensuredWorklog string
+	sessionState := &testutil.MockSessionStateRepository{
+		EnsureFn: func(_ context.Context, ticketID, chatID, worklogID string) error {
+			ensuredTicket, ensuredChat, ensuredWorklog = ticketID, chatID, worklogID
+			return nil
+		},
+	}
+
+	uc := createsession.NewUseCase(
+		projects, trackers, tickets,
+		&testutil.MockTicketMemberRepository{},
+		sessionState,
+		broadcastutil.NoopBroadcast,
+	)
+
+	resp, err := uc.Execute(context.Background(), createsession.Command{
+		AccountID: "acct-1",
+		ProjectID: "proj-1",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.ID != "session-1" {
+		t.Errorf("ID = %q, want session-1", resp.ID)
+	}
+	if resp.Status != "IN_PROGRESS" {
+		t.Errorf("Status = %q, want IN_PROGRESS", resp.Status)
+	}
+	if created.Kind != ticket.KindInteractive {
+		t.Errorf("Kind = %q, want INTERACTIVE", created.Kind)
+	}
+	if ensuredTicket != "session-1" || ensuredChat != "chat-thread-1" || ensuredWorklog != "worklog-thread-1" {
+		t.Errorf("Ensure(%q, %q, %q), want (session-1, chat-thread-1, worklog-thread-1)", ensuredTicket, ensuredChat, ensuredWorklog)
+	}
+}
+
+func TestExecute_RejectsMissingAccountID(t *testing.T) {
+	uc := createsession.NewUseCase(
+		&testutil.MockProjectRepository{},
+		&testutil.MockTicketTrackerRepository{},
+		&testutil.MockTicketRepository{},
+		&testutil.MockTicketMemberRepository{},
+		&testutil.MockSessionStateRepository{},
+		broadcastutil.NoopBroadcast,
+	)
+	_, err := uc.Execute(context.Background(), createsession.Command{ProjectID: "proj-1"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestExecute_RejectsProjectWithoutTracker(t *testing.T) {
+	projects := &testutil.MockProjectRepository{
+		GetByIDFn: func(_ context.Context, id string) (*project.Project, error) {
+			return &project.Project{ID: id}, nil
+		},
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		ListByProjectFn: func(_ context.Context, _ string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+			return nil, 0, nil
+		},
+	}
+	uc := createsession.NewUseCase(
+		projects, trackers,
+		&testutil.MockTicketRepository{},
+		&testutil.MockTicketMemberRepository{},
+		&testutil.MockSessionStateRepository{},
+		broadcastutil.NoopBroadcast,
+	)
+	_, err := uc.Execute(context.Background(), createsession.Command{
+		AccountID: "acct-1",
+		ProjectID: "proj-1",
+	})
+	if err == nil {
+		t.Fatal("expected error when project has no tracker")
+	}
+}
+
+func TestNewUseCase_PanicsOnNilRequired(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	_ = createsession.NewUseCase(nil, &testutil.MockTicketTrackerRepository{}, &testutil.MockTicketRepository{}, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, broadcastutil.NoopBroadcast)
+}
+
+func TestExecute_AllowsProjectWithoutLinkedRepositories(t *testing.T) {
+	projects := &testutil.MockProjectRepository{
+		GetByIDFn: func(_ context.Context, id string) (*project.Project, error) {
+			return &project.Project{ID: id}, nil
+		},
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		ListByProjectFn: func(_ context.Context, _ string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+			return []tickettracker.TicketTracker{{ID: "tracker-1"}}, 1, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		CreateFn: func(_ context.Context, _ ticket.Ticket) (string, error) {
+			return "session-2", nil
+		},
+		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
+			if th.Type == ticket.ThreadChat {
+				return "chat-2", nil
+			}
+			return "worklog-2", nil
+		},
+	}
+
+	uc := createsession.NewUseCase(
+		projects, trackers, tickets,
+		&testutil.MockTicketMemberRepository{},
+		&testutil.MockSessionStateRepository{},
+		broadcastutil.NoopBroadcast,
+	)
+
+	resp, err := uc.Execute(context.Background(), createsession.Command{
+		AccountID: "acct-1",
+		ProjectID: "proj-no-repos",
+	})
+	if err != nil {
+		t.Fatalf("create must not require linked repositories: %v", err)
+	}
+	if resp.ID != "session-2" {
+		t.Errorf("ID = %q, want session-2", resp.ID)
+	}
+}

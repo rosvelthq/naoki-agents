@@ -14,13 +14,17 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	if m.AccountID != nil {
 		account = *m.AccountID
 	}
+	var createdAtArg any
+	if !m.CreatedAt.IsZero() {
+		createdAtArg = m.CreatedAt.UTC()
+	}
 	var id string
 	var createdAt time.Time
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO tkt_messages (organization_id, ticket_thread_id, account_id, author, message, created_at)
-		 VALUES ($1, $2, $3, $4, $5, now())
+		 VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()))
 		 RETURNING id, created_at`,
-		r.org.ID(), m.ThreadID, account, string(m.Author), m.Message,
+		r.org.ID(), m.ThreadID, account, string(m.Author), m.Message, createdAtArg,
 	).Scan(&id, &createdAt)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("insert message: %w", err)

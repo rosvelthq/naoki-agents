@@ -34,6 +34,9 @@ func TestTeardown_RemovesContainersAndMarksStopped(t *testing.T) {
 	if len(broadcast.envelopes) != 1 {
 		t.Fatalf("broadcasts = %d", len(broadcast.envelopes))
 	}
+	if len(provider.execs) == 0 {
+		t.Fatal("expected emergency persist ExecContainer before remove")
+	}
 }
 
 func TestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {

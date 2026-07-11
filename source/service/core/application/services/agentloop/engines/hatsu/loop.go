@@ -70,11 +70,10 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			ReasoningContent: resp.ReasoningContent,
 			ToolCalls:        resp.ToolCalls,
 		}
+		// Keep the assistant turn in memory first, run tools, then persist the
+		// whole round (assistant + every tool result). Persisting tool_calls
+		// before results leaves provider-invalid history if the turn dies mid-batch.
 		s.messages = append(s.messages, msg)
-		if err := s.emitAppend(ctx, msg); err != nil {
-			return s.result(agentloop.StopPersistenceError), err
-		}
-		s.emitTurn(ctx, &resp, nil)
 		if resp.Content != "" {
 			s.lastContent = resp.Content
 		}
@@ -85,15 +84,24 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 				s.latestUpdatePlanCallID = results[i].callID
 			}
 		}
+		toolMsgs := make([]output.LLMMessage, 0, len(results))
 		for _, r := range results {
-			msg := output.LLMMessage{
+			toolMsgs = append(toolMsgs, output.LLMMessage{
 				Role:    toolResultRole(r.callID),
 				Content: r.content,
-			}
-			s.messages = append(s.messages, msg)
-			if err := s.emitAppend(ctx, msg); err != nil {
+			})
+		}
+		s.messages = append(s.messages, toolMsgs...)
+
+		if err := s.emitAppend(ctx, msg); err != nil {
+			return s.result(agentloop.StopPersistenceError), err
+		}
+		s.emitTurn(ctx, &resp, nil)
+		for i, toolMsg := range toolMsgs {
+			if err := s.emitAppend(ctx, toolMsg); err != nil {
 				return s.result(agentloop.StopPersistenceError), err
 			}
+			r := results[i]
 			s.emitToolResult(ctx, r.call, r.output, r.err)
 			if r.abort {
 				if r.content != "" {

@@ -8,6 +8,7 @@ import (
 type TicketSummary struct {
 	ID                string
 	Name              string
+	Kind              string
 	Status            string
 	Substatus         string
 	Agentic           *ticket.Agentic

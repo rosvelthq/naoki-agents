@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
 import { DataTable } from "@/components/workbench/DataTable";
@@ -63,6 +63,7 @@ function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
       items.push({
         id: t.id,
         name: t.name,
+        kind: typeof t.kind === "string" ? t.kind : undefined,
         status,
         subStatus: typeof t.subStatus === "string" ? t.subStatus : status,
         agentic:
@@ -87,6 +88,7 @@ function asTicketChunk(json: unknown): Chunk<TicketSummaryRow> | null {
 
 export function AppTrackerTicketsPage() {
   const { projectId = "", trackerId = "" } = useParams();
+  const navigate = useNavigate();
   const { useProxy, apiBaseUrl, bearerToken, organizationId, signedIn, orgReady } = useWorkbenchSession();
 
   const [ticketName, setTicketName] = useState("");
@@ -144,7 +146,7 @@ export function AppTrackerTicketsPage() {
       }
       const from = canonicalTicketStatus(ticket.status);
       const to = canonicalTicketStatus(targetStatus);
-      if (!canTransitionTicket(from, to)) {
+      if (!canTransitionTicket(from, to, ticket.kind)) {
         setBoardMsg(`Cannot move from ${from} to ${to}.`);
         return;
       }
@@ -162,7 +164,10 @@ export function AppTrackerTicketsPage() {
         useProxy,
         apiBaseUrl,
         method: "POST",
-        path: `/v1/tickets/${encodeURIComponent(ticketId)}/transition`,
+        path:
+          ticket.kind === "INTERACTIVE"
+            ? `/v1/sessions/${encodeURIComponent(ticketId)}/transition`
+            : `/v1/tickets/${encodeURIComponent(ticketId)}/transition`,
         bearerToken,
         organizationId,
         withOrgHeader: true,
@@ -229,6 +234,39 @@ export function AppTrackerTicketsPage() {
       cancelled = true;
     };
   }, [projectId, trackerId, useProxy, apiBaseUrl, bearerToken, organizationId, canLoad]);
+
+  async function createSession() {
+    if (!canLoad) {
+      setCreateMsg("Sign in and set organization id first.");
+      return;
+    }
+    setCreateBusy(true);
+    setCreateMsg(null);
+    const res = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "POST",
+      path: `/v1/projects/${encodeURIComponent(projectId)}/sessions`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+      body: {},
+    });
+    setCreateBusy(false);
+    if (!res.ok) {
+      setCreateMsg(apiErrorMessage(res));
+      return;
+    }
+    const body = res.json && typeof res.json === "object" ? (res.json as Record<string, unknown>) : {};
+    const newId = typeof body.id === "string" ? body.id : "";
+    setCreateMsg(`Created session${newId ? ` (id: ${newId})` : ""}.`);
+    await refresh();
+    if (newId) {
+      navigate(
+        `/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(trackerId)}/sessions/${encodeURIComponent(newId)}`,
+      );
+    }
+  }
 
   async function createTicket(e: React.FormEvent) {
     e.preventDefault();
@@ -322,6 +360,9 @@ export function AppTrackerTicketsPage() {
             </button>
           </div>
           <RefreshButton loading={loading} disabled={!canLoad} onClick={() => void refresh()} />
+          <WbButton type="button" disabled={createBusy || !canLoad} variant="primary" onClick={() => void createSession()}>
+            {createBusy ? "Creating…" : "New session"}
+          </WbButton>
         </div>
       </div>
 
@@ -382,7 +423,7 @@ export function AppTrackerTicketsPage() {
                       <td className="text-ink-secondary">{row.priority}</td>
                       <td className="text-right">
                         <Link
-                          to={`${base}/tickets/${encodeURIComponent(row.id)}`}
+                          to={`${base}/${row.kind === "INTERACTIVE" ? "sessions" : "tickets"}/${encodeURIComponent(row.id)}`}
                           className="text-sm font-medium text-primary hover:underline"
                         >
                           Open →

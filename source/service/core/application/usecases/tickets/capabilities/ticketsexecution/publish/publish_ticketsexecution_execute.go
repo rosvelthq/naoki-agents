@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/ensurepr"
 	"naokiagents/service/core/application/library/jobenqueue"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
@@ -58,10 +59,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return resp, nil
 		}
 
-		if !u.codeReviewEnabled {
-			// Automated review disabled: leave the PR(s) open and move the
-			// ticket to IN_REVIEW for a manual accept.
-			if len(opened) > 0 {
+		if !u.codeReviewEnabled || t.IsInteractive() {
+			// Automated review disabled (or interactive session): leave the PR(s)
+			// open and move the ticket to IN_REVIEW for a manual accept.
+			if len(opened) > 0 && !t.IsInteractive() {
 				if err := u.markInReviewManual(ctx, t, att.TicketID); err != nil {
 					return Response{}, err
 				}
@@ -262,24 +263,22 @@ func (u *UseCase) openOrUpdatePR(
 		return u.updatePRBody(ctx, provider, owner, name, route.RepoKey, *o.PRNumber, body)
 	}
 
-	existing, err := findOpenPRByHeadBranch(ctx, provider, owner, name, o.BranchName)
-	if err != nil {
-		return 0, "", &output.ProviderError{Err: fmt.Errorf("list open PRs for %s: %w", o.BranchName, err)}
-	}
-	if existing != nil {
-		return u.updatePRBody(ctx, provider, owner, name, route.RepoKey, existing.Number, body)
-	}
-
-	pr, err := provider.CreatePR(ctx, owner, name, vcs.CreatePRInput{
-		Title:      title,
-		Body:       body,
+	res, err := ensurepr.Ensure(ctx, provider, ensurepr.Input{
+		Owner:      owner,
+		Repo:       name,
 		HeadBranch: o.BranchName,
 		BaseBranch: route.BaseBranch,
+		Title:      title,
+		Body:       body,
 	})
 	if err != nil {
 		return 0, "", &output.ProviderError{Err: err}
 	}
-	return pr.Number, pr.HTMLURL, nil
+	if !res.Created {
+		// ensurepr reuses without rewriting body; publish owns the final PR body.
+		return u.updatePRBody(ctx, provider, owner, name, route.RepoKey, res.Number, body)
+	}
+	return res.Number, res.URL, nil
 }
 
 func (u *UseCase) updatePRBody(
@@ -295,25 +294,6 @@ func (u *UseCase) updatePRBody(
 		return 0, "", &output.ProviderError{Err: fmt.Errorf("update PR #%d: %w", num, err)}
 	}
 	return num, fmt.Sprintf("https://github.com/%s/pull/%d", repoKey, num), nil
-}
-
-func findOpenPRByHeadBranch(
-	ctx context.Context,
-	provider output.VCSProvider,
-	owner, name, headBranch string,
-) (*vcs.PullRequest, error) {
-	prs, err := provider.ListOpenPullRequests(ctx, owner, name, output.ListOpenPROpts{
-		HeadBranchPrefix: headBranch,
-	})
-	if err != nil {
-		return nil, err
-	}
-	for i := range prs {
-		if prs[i].HeadBranch == headBranch {
-			return &prs[i], nil
-		}
-	}
-	return nil, nil
 }
 
 func (u *UseCase) enqueueCodeReviews(

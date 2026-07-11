@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
@@ -26,13 +25,23 @@ func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call outp
 	}
 	names := host.WorkspaceNames()
 	if env.Workspace == "" {
-		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%s: missing required `workspace` argument; available: %s",
-			toolName, strings.Join(names, ", "))}, nil
+		b, _ := json.Marshal(map[string]any{
+			"ok":        false,
+			"error":     fmt.Sprintf("%s: missing required workspace argument", toolName),
+			"available": names,
+			"hint":      "Call naoki_enable_workspace first, then pass workspace from its result.",
+		})
+		return agentloopsvc.ToolOutput{Content: string(b)}, nil
 	}
 	environment, ok := host.ResolveWorkspace(env.Workspace)
 	if !ok {
-		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%s: unknown workspace %q; available: %s",
-			toolName, env.Workspace, strings.Join(names, ", "))}, nil
+		b, _ := json.Marshal(map[string]any{
+			"ok":        false,
+			"error":     fmt.Sprintf("%s: unknown workspace %q", toolName, env.Workspace),
+			"available": names,
+			"hint":      "Call naoki_enable_workspace first, then use a workspace name from its result.",
+		})
+		return agentloopsvc.ToolOutput{Content: string(b)}, nil
 	}
 	res, err := run(ctx, environment, args)
 	if err != nil {

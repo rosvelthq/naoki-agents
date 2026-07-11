@@ -41,6 +41,22 @@ const TOOL_META: Record<string, ChatToolMeta> = {
   naoki_create_directive: { label: "Create directive", kind: "write" },
   naoki_update_directive: { label: "Update directive", kind: "write" },
 
+  naoki_ask_user: { label: "Ask you", kind: "write" },
+  naoki_enable_workspace: { label: "Enable workspace", kind: "write" },
+  naoki_refresh_session_summary: { label: "Update session title", kind: "write" },
+  write_file: { label: "Write file", kind: "write" },
+  read_file: { label: "Read file", kind: "read" },
+  edit_file: { label: "Edit file", kind: "write" },
+  apply_patch: { label: "Apply patch", kind: "write" },
+  list_dir: { label: "List directory", kind: "read" },
+  find_files: { label: "Find files", kind: "read" },
+  grep: { label: "Search in files", kind: "read" },
+  shell_run: { label: "Run shell", kind: "write" },
+  git_status: { label: "Git status", kind: "read" },
+  git_diff: { label: "Git diff", kind: "read" },
+  git_log: { label: "Git log", kind: "read" },
+  git_commit: { label: "Git commit", kind: "write" },
+
   // Destructive
   naoki_delete_ticket: { label: "Delete ticket", kind: "destructive" },
   naoki_delete_project: { label: "Delete project", kind: "destructive" },

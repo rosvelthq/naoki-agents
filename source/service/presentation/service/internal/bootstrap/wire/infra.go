@@ -1,21 +1,26 @@
 package wire
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"naokiagents/service/adapters/authprovider/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
-	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
-	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/adapters/emailsender/smtp"
+	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
+	mcpoauthsigner "naokiagents/service/adapters/installstatesigner/hmac"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
+	mcphttp "naokiagents/service/adapters/mcpclient/streamablehttp"
+	mcpoauthhttp "naokiagents/service/adapters/mcpoauth/httpclient"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	objectstoresupabase "naokiagents/service/adapters/objectstore/supabase"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
+	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	objectrepo "naokiagents/service/adapters/repositories/objectrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
@@ -24,21 +29,19 @@ import (
 	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
-	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
+	sessionstaterepo "naokiagents/service/adapters/repositories/sessionstaterepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
-	mcphttp "naokiagents/service/adapters/mcpclient/streamablehttp"
-	mcpoauthhttp "naokiagents/service/adapters/mcpoauth/httpclient"
-	mcpoauthsigner "naokiagents/service/adapters/installstatesigner/hmac"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
+	envshared "naokiagents/service/core/application/library/environments"
 	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
@@ -82,6 +85,15 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
 	d.DB = db
+
+	if cfg.Sessions.Enabled {
+		leaseTimeout := time.Duration(cfg.Sessions.MaxMinutesLease) * time.Minute
+		if n, err := sessionstaterepo.ClearExpiredSendLeases(context.Background(), db, leaseTimeout); err != nil {
+			fmt.Fprintf(os.Stderr, "clear expired session send leases on boot: %v\n", err)
+		} else if n > 0 {
+			fmt.Printf("cleared %d expired interactive-session send lease(s) on boot\n", n)
+		}
+	}
 
 	logger := logging.BuildLogger(cfg, db)
 	if d.Infra.LLMRegistry == nil {
@@ -273,9 +285,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		MCPOAuthSigner:                 mcpOAuthSigner,
 		MCPOAuthRedirectURI:            strings.TrimRight(cfg.Application.BaseURL, "/") + "/v1/mcp/oauth/callback",
 		EnvironmentsProvider:           d.Infra.EnvironmentsProvider,
-		EnvironmentDomain:                  cfg.Application.EnvironmentDomain,
-		EnvironmentPublicBaseURL:           cfg.Application.BaseURL,
-		EnvironmentTTL:                     cfg.Application.EnvironmentTTL,
+		EnvironmentDomain:              cfg.Application.EnvironmentDomain,
+		EnvironmentPublicBaseURL:       cfg.Application.BaseURL,
+		EnvironmentTTL:                 cfg.Application.EnvironmentTTL,
 		Chat: composition.ChatConfig{
 			Enabled:            cfg.Chat.Enabled,
 			MaxIterations:      cfg.Chat.MaxIterations,
@@ -284,6 +296,17 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			DefaultModel:       cfg.Chat.DefaultModel,
 			MaxHistoryMessages: cfg.Chat.MaxHistoryMessages,
 			MaxHistoryTokens:   cfg.Chat.MaxHistoryTokens,
+		},
+		Sessions: composition.SessionsConfig{
+			Enabled:                    cfg.Sessions.Enabled,
+			MaxIterations:              cfg.Sessions.MaxIterations,
+			MaxMinutesTimeout:          cfg.Sessions.MaxMinutesTimeout,
+			MaxMinutesLease:            cfg.Sessions.MaxMinutesLease,
+			DefaultModel:               cfg.Sessions.DefaultModel,
+			MaxHistoryMessages:         cfg.Sessions.MaxHistoryMessages,
+			MaxHistoryTokens:           cfg.Sessions.MaxHistoryTokens,
+			EnvTTLHours:                cfg.Sessions.EnvTTLHours,
+			WorklogSnapshotEveryNTurns: cfg.Sessions.WorklogSnapshotEveryNTurns,
 		},
 	}); err != nil {
 		return nil, err

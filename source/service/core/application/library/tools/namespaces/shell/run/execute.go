@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -58,12 +58,46 @@ func RunCommand(ctx context.Context, env output.Environment, raw json.RawMessage
 	if lastErr != nil {
 		return core.Result{}, fmt.Errorf("%s: %w", Name, lastErr)
 	}
-	out, _ := json.Marshal(struct {
+	ok := !CommandLooksFailed(res.ExitCode, res.Stdout, res.Stderr)
+	payload := struct {
+		OK     bool   `json:"ok"`
 		Exit   int    `json:"exit"`
 		Stdout string `json:"stdout"`
 		Stderr string `json:"stderr"`
-	}{Exit: res.ExitCode, Stdout: res.Stdout, Stderr: res.Stderr})
+		Note   string `json:"note,omitempty"`
+	}{
+		OK:     ok,
+		Exit:   res.ExitCode,
+		Stdout: res.Stdout,
+		Stderr: res.Stderr,
+	}
+	if !ok {
+		payload.Note = "command failed — do not claim success; inspect exit/stderr"
+	}
+	out, _ := json.Marshal(payload)
 	return core.Result{Content: string(out)}, nil
+}
+
+// CommandLooksFailed reports process failure from exit code or common bind/start errors
+// even when a wrapper script exits 0 after printing a banner.
+func CommandLooksFailed(exit int, stdout, stderr string) bool {
+	if exit != 0 {
+		return true
+	}
+	combined := strings.ToLower(stdout + "\n" + stderr)
+	for _, marker := range []string{
+		"eaddrinuse",
+		"address already in use",
+		"failed to start server",
+		"error: listen",
+		"bind: address already in use",
+		"port is already allocated",
+	} {
+		if strings.Contains(combined, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 type shellCandidate struct {

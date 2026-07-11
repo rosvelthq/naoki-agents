@@ -1,0 +1,95 @@
+package list_test
+
+import (
+	"context"
+	"testing"
+
+	"naokiagents/service/core/application/usecases/testutil"
+	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
+	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/ticket"
+)
+
+func TestExecute_RejectsMissingProjectID(t *testing.T) {
+	uc := listsessions.NewUseCase(
+		&testutil.MockProjectRepository{},
+		&testutil.MockTicketRepository{},
+		&testutil.MockTicketMemberRepository{},
+		&testutil.MockSessionStateRepository{},
+	)
+	_, err := uc.Execute(context.Background(), listsessions.Command{AccountID: "acct-1"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestNewUseCase_PanicsOnNilRequired(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	_ = listsessions.NewUseCase(nil, &testutil.MockTicketRepository{}, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{})
+}
+
+func TestExecute_ListInteractiveSessions(t *testing.T) {
+	projects := &testutil.MockProjectRepository{
+		GetByIDFn: func(_ context.Context, id string) (*project.Project, error) {
+			return &project.Project{ID: id}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		ListByProjectAndKindFn: func(_ context.Context, _ string, kind ticket.Kind, _, _ int) ([]ticket.Ticket, int, error) {
+			if kind != ticket.KindInteractive {
+				t.Fatalf("kind = %q, want INTERACTIVE", kind)
+			}
+			return []ticket.Ticket{
+				{
+					ID:        "session-1",
+					Kind:      ticket.KindInteractive,
+					Name:      "Mine",
+					Status:    ticket.StatusInProgress,
+					Substatus: "IN_PROGRESS",
+				},
+				{
+					ID:        "session-2",
+					Kind:      ticket.KindInteractive,
+					Name:      "Other",
+					Status:    ticket.StatusInProgress,
+					Substatus: "IN_PROGRESS",
+				},
+			}, 2, nil
+		},
+	}
+	members := &testutil.MockTicketMemberRepository{
+		ListAccountIDsByTicketIDFn: func(_ context.Context, ticketID string) ([]string, error) {
+			if ticketID == "session-1" {
+				return []string{"acct-1"}, nil
+			}
+			return []string{"other"}, nil
+		},
+	}
+	sessionState := &testutil.MockSessionStateRepository{
+		GetByTicketIDFn: func(_ context.Context, _ string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{TurnCount: 3}, nil
+		},
+	}
+
+	uc := listsessions.NewUseCase(projects, tickets, members, sessionState)
+	resp, err := uc.Execute(context.Background(), listsessions.Command{
+		AccountID: "acct-1",
+		ProjectID: "proj-1",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Total != 1 || len(resp.Items) != 1 {
+		t.Fatalf("items = %d total = %d, want 1/1", len(resp.Items), resp.Total)
+	}
+	if resp.Items[0].ID != "session-1" {
+		t.Errorf("ID = %q, want session-1", resp.Items[0].ID)
+	}
+	if resp.Items[0].TurnCount != 3 {
+		t.Errorf("TurnCount = %d, want 3", resp.Items[0].TurnCount)
+	}
+}

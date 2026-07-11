@@ -34,6 +34,10 @@ func (r *listTicketsRepo) ListByProjectAndStatuses(_ context.Context, projectID 
 	return out, nil
 }
 
+func (r *listTicketsRepo) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	return nil, 0, nil
+}
+
 type listProjectsRepo struct {
 	summaries []project.Summary
 }

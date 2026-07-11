@@ -262,6 +262,7 @@ type MockTicketRepository struct {
 	DeleteFn                   func(ctx context.Context, id string) error
 	ListByTrackerFn            func(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
 	ListByProjectAndStatusesFn func(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error)
+	ListByProjectAndKindFn     func(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error)
 	AddLabelFn                 func(ctx context.Context, ticketID, label string) error
 	RemoveLabelFn              func(ctx context.Context, ticketID, label string) error
 	ListLabelsFn               func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error)
@@ -300,6 +301,12 @@ func (m *MockTicketRepository) ListByProjectAndStatuses(ctx context.Context, pro
 		return nil, nil
 	}
 	return m.ListByProjectAndStatusesFn(ctx, projectID, statuses)
+}
+func (m *MockTicketRepository) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	if m.ListByProjectAndKindFn == nil {
+		return nil, 0, nil
+	}
+	return m.ListByProjectAndKindFn(ctx, projectID, kind, offset, limit)
 }
 func (m *MockTicketRepository) AddLabel(ctx context.Context, ticketID, label string) error {
 	return m.AddLabelFn(ctx, ticketID, label)
@@ -358,6 +365,63 @@ func (m *MockTicketRepository) CreateMessage(ctx context.Context, msg ticket.Mes
 func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	return m.ListMessagesFn(ctx, threadID, offset, limit)
 }
+
+type MockSessionStateRepository struct {
+	EnsureFn             func(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error
+	GetByTicketIDFn      func(ctx context.Context, ticketID string) (*ticket.SessionState, error)
+	AcquireSendLeaseFn   func(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
+	ReleaseSendLeaseFn   func(ctx context.Context, ticketID, leaseID string) error
+	IncrementTurnCountFn func(ctx context.Context, ticketID string) error
+	SetThreadIDsFn       func(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error
+}
+
+func (m *MockSessionStateRepository) Ensure(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error {
+	if m.EnsureFn == nil {
+		return nil
+	}
+	return m.EnsureFn(ctx, ticketID, chatThreadID, worklogThreadID)
+}
+
+func (m *MockSessionStateRepository) GetByTicketID(ctx context.Context, ticketID string) (*ticket.SessionState, error) {
+	if m.GetByTicketIDFn == nil {
+		return nil, nil
+	}
+	return m.GetByTicketIDFn(ctx, ticketID)
+}
+
+func (m *MockSessionStateRepository) AcquireSendLease(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error) {
+	if m.AcquireSendLeaseFn == nil {
+		return ticket.SessionLeaseAcquired, nil
+	}
+	return m.AcquireSendLeaseFn(ctx, ticketID, accountID, leaseID, timeout)
+}
+
+func (m *MockSessionStateRepository) TouchSendLease(ctx context.Context, ticketID, leaseID string) error {
+	return nil
+}
+
+func (m *MockSessionStateRepository) ReleaseSendLease(ctx context.Context, ticketID, leaseID string) error {
+	if m.ReleaseSendLeaseFn == nil {
+		return nil
+	}
+	return m.ReleaseSendLeaseFn(ctx, ticketID, leaseID)
+}
+
+func (m *MockSessionStateRepository) IncrementTurnCount(ctx context.Context, ticketID string) error {
+	if m.IncrementTurnCountFn == nil {
+		return nil
+	}
+	return m.IncrementTurnCountFn(ctx, ticketID)
+}
+
+func (m *MockSessionStateRepository) SetThreadIDs(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error {
+	if m.SetThreadIDsFn == nil {
+		return nil
+	}
+	return m.SetThreadIDsFn(ctx, ticketID, chatThreadID, worklogThreadID)
+}
+
+var _ output.SessionStateRepository = (*MockSessionStateRepository)(nil)
 
 type MockVCSInstallationRepository struct {
 	UpsertFn               func(ctx context.Context, inst vcs.Installation) (string, error)
@@ -1104,6 +1168,7 @@ var _ output.JobQueue = (*MockJobQueue)(nil)
 
 type MockEnvironmentRepository struct {
 	GetByIDFn                      func(ctx context.Context, id string) (*environment.Environment, error)
+	GetActiveByTicketIDFn          func(ctx context.Context, ticketID string) (*environment.Environment, error)
 	ListFn                         func(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error)
 	ListEndpointsByEnvironmentIDFn func(ctx context.Context, environmentID string) ([]environment.Endpoint, error)
 }
@@ -1117,7 +1182,10 @@ func (m *MockEnvironmentRepository) GetByID(ctx context.Context, id string) (*en
 	}
 	return nil, nil
 }
-func (m *MockEnvironmentRepository) GetActiveByTicketID(context.Context, string) (*environment.Environment, error) {
+func (m *MockEnvironmentRepository) GetActiveByTicketID(ctx context.Context, ticketID string) (*environment.Environment, error) {
+	if m.GetActiveByTicketIDFn != nil {
+		return m.GetActiveByTicketIDFn(ctx, ticketID)
+	}
 	return nil, nil
 }
 func (m *MockEnvironmentRepository) List(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error) {

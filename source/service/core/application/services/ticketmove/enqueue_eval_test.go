@@ -35,6 +35,9 @@ func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.T
 func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
+func (*fakeTickets) ListByProjectAndKind(context.Context, string, ticket.Kind, int, int) ([]ticket.Ticket, int, error) {
+	panic("unused")
+}
 func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
@@ -288,6 +291,18 @@ func TestEvalEnqueuer_EnqueueIfWorkable_TicketNotFound(t *testing.T) {
 	_, err := enq.EnqueueIfWorkable(context.Background(), "missing")
 	if err == nil {
 		t.Fatal("expected error on missing ticket")
+	}
+}
+
+func TestEvalEnqueuer_EnqueueIfWorkable_InteractiveNeverEnqueues(t *testing.T) {
+	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	ft.t.Kind = ticket.KindInteractive
+	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Enqueued || len(fq.enqueues) != 0 {
+		t.Fatalf("interactive ticket must not enqueue, got resp=%+v enqueues=%d", resp, len(fq.enqueues))
 	}
 }
 

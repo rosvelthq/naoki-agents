@@ -161,6 +161,31 @@ func TestExecute_UpdateFails(t *testing.T) {
 	}
 }
 
+func TestExecute_AssignAgentInteractiveRejected(t *testing.T) {
+	agentID := "00000000-0000-4000-8000-00000000000a"
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			return &ticket.Ticket{
+				ID: id, TicketTrackerID: "tracker-1", Kind: ticket.KindInteractive, Priority: 1,
+			}, nil
+		},
+	}
+
+	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr(), nil)
+	_, err := uc.Execute(context.Background(), updateticket.Command{
+		TicketID:        "ticket-1",
+		AssignedAgentID: &agentID,
+	})
+	if !errors.Is(err, ticket.ErrPipelineNotAllowed) {
+		t.Fatalf("expected ErrPipelineNotAllowed, got %v", err)
+	}
+}
+
 func TestExecute_AssignAgent(t *testing.T) {
 	agentID := "00000000-0000-4000-8000-00000000000a"
 	assignmentCalled := false

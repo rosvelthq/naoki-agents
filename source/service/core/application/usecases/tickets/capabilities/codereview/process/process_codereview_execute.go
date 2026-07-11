@@ -43,6 +43,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("get ticket %s: %w", cmd.TicketID, err)
 		}
 		if t != nil {
+			if t.IsInteractive() {
+				return Response{}, fmt.Errorf("%w: ticket %s", ticket.ErrPipelineNotAllowed, cmd.TicketID)
+			}
 			ticketName = t.Name
 			ticketDesc = t.Description
 			tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)

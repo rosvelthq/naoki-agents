@@ -1,0 +1,72 @@
+package sessions
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/core/domain/ticket"
+)
+
+type createSessionRequest struct {
+	// Reserved for future fields; create resolves tracker server-side.
+}
+
+type sendMessageRequest struct {
+	Content string `json:"content"`
+	Model   string `json:"model,omitempty"`
+}
+
+type transitionRequest struct {
+	Status string `json:"status"`
+}
+
+type SessionDTO struct {
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Description     string    `json:"description"`
+	Status          string    `json:"status"`
+	Substatus       string    `json:"subStatus"`
+	Kind            string    `json:"kind"`
+	ChatThreadID    string    `json:"chatThreadId,omitempty"`
+	WorklogThreadID string    `json:"worklogThreadId,omitempty"`
+	TurnCount       int       `json:"turnCount,omitempty"`
+	SendInProgress  bool      `json:"sendInProgress,omitempty"`
+	CreatedAt       time.Time `json:"createdAt,omitempty"`
+	UpdatedAt       time.Time `json:"updatedAt,omitempty"`
+}
+
+type MessageDTO struct {
+	ID        string    `json:"id"`
+	Author    string    `json:"author"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func writeSessionError(w http.ResponseWriter, err error) {
+	var invalidTransition ticket.InvalidTransitionError
+	switch {
+	case errors.Is(err, ticket.ErrInvalidSession), errors.Is(err, ticket.ErrNotInteractive):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.As(err, &invalidTransition):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ticket.ErrNotFound):
+		httputil.WriteError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, ticket.ErrNotMember):
+		httputil.WriteError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, ticket.ErrBusy):
+		httputil.WriteError(w, http.StatusConflict, err.Error())
+	default:
+		httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
+	}
+}
+
+func accountIDOrError(w http.ResponseWriter, h *Handler, r *http.Request) (string, bool) {
+	accountID, ok := h.accountID(r)
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "auth required")
+		return "", false
+	}
+	return accountID, true
+}

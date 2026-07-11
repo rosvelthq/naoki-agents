@@ -166,6 +166,7 @@ func (u *UseCase) buildTicket(ctx context.Context, projectID, projectName string
 	return BoardTicket{
 		ID:                t.ID,
 		Name:              t.Name,
+		Kind:              string(t.Kind),
 		Status:            string(t.Status),
 		Substatus:         t.Substatus,
 		Agentic:           t.Agentic,

@@ -59,6 +59,9 @@ func (e *EvalEnqueuer) EnqueueIfWorkable(ctx context.Context, ticketID string) (
 	if t == nil {
 		return EvalEnqueueResult{}, fmt.Errorf("ticket not found: %s", ticketID)
 	}
+	if t.IsInteractive() {
+		return EvalEnqueueResult{Enqueued: false}, nil
+	}
 
 	workable, err := e.isWorkable(ctx, t)
 	if err != nil {

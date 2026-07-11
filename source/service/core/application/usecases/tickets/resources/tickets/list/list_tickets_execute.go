@@ -28,6 +28,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		out[i] = TicketSummary{
 			ID:                t.ID,
 			Name:              t.Name,
+			Kind:              string(t.Kind),
 			Status:            string(t.Status),
 			Substatus:         t.Substatus,
 			Agentic:           t.Agentic,

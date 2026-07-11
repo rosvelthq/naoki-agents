@@ -66,6 +66,9 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		changed = true
 	}
 	if cmd.AssignedAgentID != nil {
+		if t.IsInteractive() {
+			return Response{}, fmt.Errorf("%w: agent assignment is not allowed on interactive sessions", ticket.ErrPipelineNotAllowed)
+		}
 		next := *cmd.AssignedAgentID
 		switch {
 		case next == "" && t.AssignedAgentID != nil:

@@ -103,6 +103,7 @@ type TicketDTO struct {
 	OrganizationID    string     `json:"organizationId"`
 	Name              string     `json:"name"`
 	Description       string     `json:"description"`
+	Kind              string     `json:"kind,omitempty"`
 	Status            string     `json:"status"`
 	Substatus         string     `json:"subStatus"`
 	Agentic           *string    `json:"agentic,omitempty"`
@@ -120,6 +121,7 @@ type TicketSummaryDTO struct {
 	ID                string   `json:"id"`
 	OrganizationID    string   `json:"organizationId"`
 	Name              string   `json:"name"`
+	Kind              string   `json:"kind,omitempty"`
 	Status            string   `json:"status"`
 	Substatus         string   `json:"subStatus"`
 	Agentic           *string  `json:"agentic,omitempty"`
@@ -142,6 +144,7 @@ type BoardTicketDTO struct {
 	ID                string             `json:"id"`
 	OrganizationID    string             `json:"organizationId"`
 	Name              string             `json:"name"`
+	Kind              string             `json:"kind,omitempty"`
 	Status            string             `json:"status"`
 	Substatus         string             `json:"subStatus"`
 	Agentic           *string            `json:"agentic,omitempty"`

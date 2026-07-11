@@ -164,6 +164,7 @@ type Deps struct {
 	UpdateTicket ticketUpdater
 	DeleteTicket ticketDeleter
 	TicketMove   ticketmove.TicketMoveService
+	Tickets      output.TicketRepository
 	Trackers     output.TicketTrackerRepository
 
 	// Projects

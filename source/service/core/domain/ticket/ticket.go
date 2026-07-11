@@ -25,7 +25,10 @@ type Ticket struct {
 	ID              string
 	OrganizationID  string
 	TicketTrackerID string
-	Status          Status
+	// Kind discriminates STANDARD pipeline tickets from INTERACTIVE sessions.
+	// Defaults to KindStandard when unset.
+	Kind   Kind
+	Status Status
 	// Substatus is either equal to Status.String() (builtin) or a label
 	// registered in org_sub_statuses for the ticket's organization.
 	Substatus string
@@ -71,6 +74,7 @@ func NewTicket(ticketTrackerID, name, description string) (*Ticket, error) {
 	now := time.Now()
 	return &Ticket{
 		TicketTrackerID: ticketTrackerID,
+		Kind:            KindStandard,
 		Name:            name,
 		Description:     description,
 		Status:          StatusBacklog,

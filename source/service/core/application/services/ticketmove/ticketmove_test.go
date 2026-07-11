@@ -348,6 +348,59 @@ func (g stubInProgressGuard) BeforeMoveToInProgress(context.Context, string) err
 	return g.err
 }
 
+func TestMove_InteractiveForbiddenTargets(t *testing.T) {
+	cases := []struct {
+		name string
+		from ticket.Status
+		to   ticket.Status
+	}{
+		{"reject todo", ticket.StatusInProgress, ticket.StatusToDo},
+		{"reject delivered", ticket.StatusInProgress, ticket.StatusDelivered},
+		{"reject done via ticket move", ticket.StatusInProgress, ticket.StatusDone},
+		{"reject cancelled via ticket move", ticket.StatusInProgress, ticket.StatusCancelled},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			current := &ticket.Ticket{
+				ID:              "t-1",
+				TicketTrackerID: "tracker-1",
+				Kind:            ticket.KindInteractive,
+				Status:          tc.from,
+				Substatus:       string(tc.from),
+			}
+			trackers := &testutil.MockTicketTrackerRepository{
+				GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+					return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
+				},
+			}
+			tickets := &testutil.MockTicketRepository{
+				GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+					cp := *current
+					return &cp, nil
+				},
+				UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+					current = &tk
+					return nil
+				},
+				ListRelationsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Relation, int, error) {
+					return nil, 0, nil
+				},
+			}
+			sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, nil, broadcastutil.NoopBroadcast)
+			_, err := moveStatus(sm, "org-1", "t-1", tc.to)
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if !errors.Is(err, ticket.ErrPipelineNotAllowed) {
+				t.Fatalf("expected ErrPipelineNotAllowed, got %v", err)
+			}
+			if current.Status != tc.from {
+				t.Fatalf("status mutated to %q", current.Status)
+			}
+		})
+	}
+}
+
 func TestMove_InProgressBlockedByDependencyGuard(t *testing.T) {
 	current := &ticket.Ticket{
 		ID:              "t-1",
@@ -421,5 +474,75 @@ func TestMove_InProgressBotSkipsDependencyGuard(t *testing.T) {
 	}
 	if current.Status != ticket.StatusInProgress {
 		t.Fatalf("status = %s, want IN_PROGRESS", current.Status)
+	}
+}
+
+type recordingJobQueue struct {
+	kinds []job.Kind
+}
+
+func (q *recordingJobQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
+	q.kinds = append(q.kinds, j.Kind)
+	j.ID = "job-1"
+	return j, nil
+}
+func (q *recordingJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
+	panic("unused")
+}
+func (q *recordingJobQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
+}
+func (q *recordingJobQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
+func (q *recordingJobQueue) Cancel(context.Context, string) error                  { panic("unused") }
+func (q *recordingJobQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+	panic("unused")
+}
+func (q *recordingJobQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+	panic("unused")
+}
+func (q *recordingJobQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (q *recordingJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
+	return map[string]*job.Job{}, nil
+}
+func (q *recordingJobQueue) Snooze(context.Context, string, string, time.Time) error {
+	panic("unused")
+}
+func (q *recordingJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }
+
+func TestMove_InteractiveCancelledEnqueuesTeardown(t *testing.T) {
+	current := &ticket.Ticket{
+		ID:              "t-1",
+		TicketTrackerID: "tracker-1",
+		Kind:            ticket.KindInteractive,
+		Status:          ticket.StatusInProgress,
+		Substatus:       string(ticket.StatusInProgress),
+	}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", OrganizationID: "org-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+			cp := *current
+			return &cp, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			current = &tk
+			return nil
+		},
+		ListRelationsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Relation, int, error) {
+			return nil, 0, nil
+		},
+	}
+	fq := &recordingJobQueue{}
+	dispatch := jobdispatch.New(fq)
+	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, dispatch, broadcastutil.NoopBroadcast)
+	_, err := moveStatus(sm, "org-1", "t-1", ticket.StatusCancelled)
+	if !errors.Is(err, ticket.ErrPipelineNotAllowed) {
+		t.Fatalf("got %v, want ErrPipelineNotAllowed", err)
+	}
+	if len(fq.kinds) != 0 {
+		t.Fatalf("kinds = %v, want none (session API owns interactive teardown)", fq.kinds)
 	}
 }

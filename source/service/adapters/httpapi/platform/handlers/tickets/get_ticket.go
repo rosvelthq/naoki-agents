@@ -40,6 +40,7 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 		ID:              resp.ID,
 		Name:            resp.Name,
 		Description:     resp.Description,
+		Kind:            resp.Kind,
 		Status:          resp.Status,
 		Substatus:       resp.Substatus,
 		Agentic:         AgenticString(resp.Agentic),

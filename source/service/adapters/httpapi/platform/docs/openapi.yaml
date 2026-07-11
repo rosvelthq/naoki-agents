@@ -77,6 +77,8 @@ tags:
     description: Messages within a thread
   - name: Assistant Chat
     description: Read-only assistant chat over organization ticket context
+  - name: Interactive Sessions
+    description: Interactive workspace sessions (chat-as-ticket); gated by INTERNAL__SESSIONS__ENABLED
   - name: Integrations
     description: Provider integration flows (GitHub App install, etc.)
   - name: Webhooks
@@ -3229,6 +3231,214 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  # ── Interactive Sessions ───────────────────────────────────────────
+  /v1/projects/{projectId}/sessions:
+    post:
+      operationId: createInteractiveSession
+      summary: Create an interactive workspace session
+      description: |
+        Creates a `kind=INTERACTIVE` ticket on the project's default tracker,
+        assigns the caller as ticket member, and initializes chat/worklog threads.
+        Requires `INTERNAL__SESSIONS__ENABLED` and project permission `session:create`.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "201":
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InteractiveSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: listInteractiveSessions
+      summary: List interactive sessions for a project
+      description: |
+        Returns sessions where the caller is a `tkt_ticket_members` member.
+        Requires project permission `session:use`.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Sessions visible to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListInteractiveSessionsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/sessions/{ticketId}:
+    get:
+      operationId: getInteractiveSession
+      summary: Get an interactive session
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Session details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InteractiveSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/sessions/{ticketId}/messages:
+    get:
+      operationId: listInteractiveSessionMessages
+      summary: List chat messages for an interactive session
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 200
+      responses:
+        "200":
+          description: Chat thread messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListInteractiveSessionMessagesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: sendInteractiveSessionMessage
+      summary: Send a message and stream the agent turn (SSE)
+      description: |
+        Acquires a send lease, runs the session agent loop, and streams SSE events
+        (`text_delta`, `tool_call_*`, `environment_*`, `done`, `error`).
+        Concurrent sends return **409 Conflict**.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - name: Accept
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: [text/event-stream]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendInteractiveSessionMessageRequest"
+      responses:
+        "200":
+          description: Server-Sent Events stream of the agent turn.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Invalid body or missing `Accept: text/event-stream`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Session busy (lease held by another send).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/sessions/{ticketId}/transition:
+    post:
+      operationId: transitionInteractiveSession
+      summary: Transition an interactive session status
+      description: |
+        Uses the session transition subgraph (no `TO_DO` / `DELIVERED`).
+        Terminal `DONE` / `CANCELLED` tears down any active environment.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransitionInteractiveSessionRequest"
+      responses:
+        "200":
+          description: Updated session status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InteractiveSessionTransition"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ── Assistant Chat ─────────────────────────────────────────────────
   /v1/chat/conversations:
     post:
@@ -5336,6 +5546,10 @@ components:
           type: string
         description:
           type: string
+        kind:
+          type: string
+          enum: [STANDARD, INTERACTIVE]
+          description: STANDARD pipeline ticket or INTERACTIVE session.
         status:
           type: string
           enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
@@ -5559,6 +5773,115 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    # ── Interactive Sessions ──────────────────────────────────────
+    InteractiveSession:
+      type: object
+      required: [id, name, status, kind]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        subStatus:
+          type: string
+        kind:
+          type: string
+          enum: [INTERACTIVE]
+        chatThreadId:
+          type: string
+          format: uuid
+        worklogThreadId:
+          type: string
+          format: uuid
+        turnCount:
+          type: integer
+          minimum: 0
+        sendInProgress:
+          type: boolean
+          description: True when a send lease is held (agent turn running, including after SSE disconnect).
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ListInteractiveSessionsResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InteractiveSession"
+        total:
+          type: integer
+          minimum: 0
+
+    InteractiveSessionMessage:
+      type: object
+      required: [id, author, message, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        author:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ListInteractiveSessionMessagesResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InteractiveSessionMessage"
+        total:
+          type: integer
+          minimum: 0
+
+    SendInteractiveSessionMessageRequest:
+      type: object
+      required: [content]
+      additionalProperties: false
+      properties:
+        content:
+          type: string
+          minLength: 1
+        model:
+          type: string
+
+    TransitionInteractiveSessionRequest:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          description: Target status in the session subgraph (IN_PROGRESS, IN_REVIEW, DONE, CANCELLED).
+
+    InteractiveSessionTransition:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        subStatus:
+          type: string
 
     # ── Assistant Chat ────────────────────────────────────────────
     ChatConversation:

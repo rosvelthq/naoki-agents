@@ -72,6 +72,9 @@ export default defineConfig(({ mode }) => {
           target: proxyTarget,
           changeOrigin: true,
           secure: false,
+          // Session SSE can block for environment boot; do not cut the stream.
+          timeout: 0,
+          proxyTimeout: 0,
           rewrite: (p) => {
             const stripped = p.replace(/^\/api/, "");
             return stripped === "" ? "/" : stripped;

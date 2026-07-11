@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 )
@@ -22,11 +23,12 @@ type SessionCapture struct {
 	Route             PublishRoute
 	FinalMessage      string
 	TryPush           bool
-	UncommittedSample string // set when agent finished with dirty tree (for caller logging)
-	PushErr           error  // set when git push failed after a successful attempt
+	UncommittedSample string // set when persist left a dirty tree (for caller logging)
+	PushErr           error  // set when git persist/push failed after a successful attempt
 }
 
-// CaptureSession diffs the workspace, applies investigation warnings, and optionally pushes.
+// CaptureSession diffs the workspace and force-persists successful execution work.
+// Investigation / non-success attempts skip persist.
 func CaptureSession(
 	ctx context.Context,
 	purpose ticket.Purpose,
@@ -62,23 +64,36 @@ func CaptureSession(
 		return out
 	}
 
-	if dirty, sample := WorkspaceDirtySample(ctx, s.Environment); dirty {
-		out.UncommittedSample = sample
-		warning := fmt.Sprintf("WARNING [%s]: agent called done with uncommitted changes; these will not ship.\n%s",
-			s.Env.ShortName, sample)
-		out.FinalMessage = AppendNote(msg, warning)
-	}
-
-	if !wo.HasDelta() {
+	// Ephemeral env: never leave dirty/unpushed work behind. Force push so a
+	// non-fast-forward reject cannot strand the only copy of the work.
+	pres, perr := gitpersist.Persist(ctx, s.Environment, gitpersist.Options{
+		Message: "chore: persist execution workspace before capture",
+		Force:   true,
+	})
+	if perr != nil {
+		out.PushErr = perr
+		if dirty, sample := WorkspaceDirtySample(ctx, s.Environment); dirty {
+			out.UncommittedSample = sample
+		}
+		out.FinalMessage = AppendNote(out.FinalMessage, fmt.Sprintf(
+			"persist failed for %s: %v", s.Env.ShortName, perr,
+		))
+		out.Outcome.HeadSHA = out.Outcome.BaseSHA
 		return out
 	}
 
-	out.TryPush = true
-	if perr := PushBranch(ctx, s.Environment, s.BranchName); perr != nil {
-		out.PushErr = perr
-		note := fmt.Sprintf("push failed for %s: %v", s.Env.ShortName, perr)
-		out.FinalMessage = AppendNote(out.FinalMessage, note)
-		out.Outcome.HeadSHA = out.Outcome.BaseSHA
+	if pres.Branch != "" {
+		out.Outcome.BranchName = pres.Branch
+	}
+	diff, headSHA = CaptureDiff(ctx, s.Environment, s.BaseSHA)
+	out.Outcome.Diff = diff
+	if headSHA != "" {
+		out.Outcome.HeadSHA = headSHA
+	} else if pres.HeadSHA != "" {
+		out.Outcome.HeadSHA = pres.HeadSHA
+	}
+	if pres.Committed || pres.Pushed {
+		out.TryPush = true
 	}
 	return out
 }

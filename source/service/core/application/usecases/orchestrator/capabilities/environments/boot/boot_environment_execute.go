@@ -9,6 +9,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/ensurepr"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -334,6 +335,12 @@ func (u *UseCase) bootOneService(
 	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, ws.Branch, cloneURL, branchName, wsPath); err != nil {
 		return "", nil, err
 	}
+	if err := execlib.MaterializeRemoteBranch(ctx, wsEnv, repoKey, branchName, wsPath); err != nil {
+		return "", nil, err
+	}
+	if err := u.ensureExecutionPR(ctx, environmentID, ws, branchName); err != nil {
+		return "", nil, err
+	}
 
 	if setup, ok := ws.Naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, cancel := context.WithTimeout(ctx, ws.Naoki.MergedWorkflowsEnvironment().ResolvedTimeout())
@@ -377,4 +384,34 @@ func (u *UseCase) bootOneService(
 		})
 	}
 	return wsEnv.Name(), ports, nil
+}
+
+func (u *UseCase) ensureExecutionPR(ctx context.Context, environmentID string, ws proclib.WorkspaceEnv, branchName string) error {
+	if ws.Provider == nil {
+		return fmt.Errorf("ensure PR: vcs provider missing for %s/%s", ws.Owner, ws.Name)
+	}
+	base := strings.TrimSpace(ws.Branch)
+	if base == "" {
+		base = "main"
+	}
+	title := fmt.Sprintf("[naoki] %s", branchName)
+	if row, err := u.environments.GetByID(ctx, environmentID); err == nil && row != nil {
+		if tk, err := u.tickets.GetByID(ctx, row.TicketID); err == nil && tk != nil {
+			if name := strings.TrimSpace(tk.Name); name != "" {
+				title = fmt.Sprintf("[naoki] %s", name)
+			}
+		}
+	}
+	_, err := ensurepr.Ensure(ctx, ws.Provider, ensurepr.Input{
+		Owner:      ws.Owner,
+		Repo:       ws.Name,
+		HeadBranch: branchName,
+		BaseBranch: base,
+		Title:      title,
+		Body:       "Naoki execution branch for this ticket. Work in progress — the platform updates this PR as work lands.",
+	})
+	if err != nil {
+		return fmt.Errorf("ensure PR for %s/%s: %w", ws.Owner, ws.Name, err)
+	}
+	return nil
 }

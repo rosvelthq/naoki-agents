@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/httpapi/platform"
-	resolveforrepo "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/library/pushdispatch"
+	resolveforrepo "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/presentation/service/internal/bootstrap"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 )
@@ -57,9 +57,12 @@ func main() {
 	}
 
 	serverCfg := platform.ServerConfig{
-		Addr:         cfg.Application.Port,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 90 * time.Second,
+		Addr:        cfg.Application.Port,
+		ReadTimeout: 15 * time.Second,
+		// Interactive session SSE can run for MaxMinutesTimeout (default 10m).
+		// A non-zero WriteTimeout bounds the entire response and kills long turns
+		// (~90s historically), leaving send leases held and the UI stuck on Working.
+		WriteTimeout: 0,
 	}
 	srv := platform.NewServer(serverCfg, handler)
 

@@ -59,7 +59,7 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, ticketmove.ErrTicketNotFound):
 			httputil.WriteError(w, http.StatusNotFound, "ticket not found")
-		case errors.Is(err, ticketmove.ErrInvalidMove):
+		case errors.Is(err, ticketmove.ErrInvalidMove), errors.Is(err, domainticket.ErrPipelineNotAllowed):
 			httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, output.ErrInfrastructure):
 			httputil.WriteError(w, http.StatusInternalServerError, "internal server error")

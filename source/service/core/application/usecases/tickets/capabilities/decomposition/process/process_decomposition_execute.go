@@ -37,6 +37,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if parent == nil {
 		return Response{}, fmt.Errorf("parent ticket not found: %s", cmd.TicketID)
 	}
+	if parent.IsInteractive() {
+		return Response{}, fmt.Errorf("%w: ticket %s", ticket.ErrPipelineNotAllowed, parent.ID)
+	}
 
 	evalContext, err := u.evaluationContext(ctx, cmd.TicketID, cmd.EvaluationRef)
 	if err != nil {

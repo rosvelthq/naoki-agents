@@ -44,14 +44,15 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	items := make([]TicketSummaryDTO, len(resp.Items))
 	for i, t := range resp.Items {
 		items[i] = TicketSummaryDTO{
-			ID:              t.ID,
-			OrganizationID:  org.ID(),
-			Name:            t.Name,
-			Status:          t.Status,
-			Substatus:       t.Substatus,
-			Agentic:         AgenticString(t.Agentic),
-			Priority:        t.Priority,
-			Confidence:      t.Confidence,
+			ID:                t.ID,
+			OrganizationID:    org.ID(),
+			Name:              t.Name,
+			Kind:              t.Kind,
+			Status:            t.Status,
+			Substatus:         t.Substatus,
+			Agentic:           AgenticString(t.Agentic),
+			Priority:          t.Priority,
+			Confidence:        t.Confidence,
 			Effort:            EffortString(t.Effort),
 			AssignedAgentID:   t.AssignedAgentID,
 			AssignedMemberIDs: t.AssignedMemberIDs,

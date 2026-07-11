@@ -8,7 +8,7 @@ import (
 )
 
 func ticketFromScannable(
-	id, organizationID, trackerID, status, substatus, name, description string,
+	id, organizationID, trackerID, kind, status, substatus, name, description string,
 	priority int,
 	confidence sql.NullInt64,
 	effort sql.NullString,
@@ -19,10 +19,15 @@ func ticketFromScannable(
 	agentic sql.NullString,
 	createdAt, updatedAt time.Time,
 ) *ticket.Ticket {
+	k := ticket.KindStandard
+	if kind != "" {
+		k = ticket.Kind(kind)
+	}
 	tk := &ticket.Ticket{
 		ID:              id,
 		OrganizationID:  organizationID,
 		TicketTrackerID: trackerID,
+		Kind:            k,
 		Status:          ticket.Status(status),
 		Substatus:       substatus,
 		Name:            name,

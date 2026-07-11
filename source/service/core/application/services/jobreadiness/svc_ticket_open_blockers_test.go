@@ -30,6 +30,10 @@ func (*blockerTickets) ListByTracker(context.Context, string, int, int) ([]ticke
 func (*blockerTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
+func (*blockerTickets) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	return nil, 0, nil
+}
+
 func (*blockerTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (*blockerTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*blockerTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {

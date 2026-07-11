@@ -1,0 +1,46 @@
+package interfaces
+
+import (
+	"context"
+
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
+)
+
+// SessionAgentService runs one interactive session agent turn.
+type SessionAgentService interface {
+	RunTurn(ctx context.Context, req SessionAgentTurnRequest) (SessionAgentTurnResult, error)
+}
+
+// SessionAgentTurnRequest scopes one session agent loop run.
+type SessionAgentTurnRequest struct {
+	AccountID string
+	Ticket    *ticket.Ticket
+	ProjectID string
+	OrgID     string
+	Model     string
+	History   []output.LLMMessage
+	LLM       output.LLMClient
+	Events    SessionAgentTurnEvents
+}
+
+// SessionAgentTurnEvents are optional callbacks for SSE / persistence.
+type SessionAgentTurnEvents struct {
+	OnConversationAppend     func(ctx context.Context, msg output.LLMMessage) error
+	OnContentDelta           func(ctx context.Context, delta string)
+	OnToolCallStarted        func(ctx context.Context, callID, name string, args []byte)
+	OnToolCallFinished       func(ctx context.Context, callID, status, preview string)
+	OnEnvironmentBooting     func(ctx context.Context, environmentID, ticketID, message string)
+	OnEnvironmentReady       func(ctx context.Context, environmentID string, endpoints []map[string]any)
+	OnEnvironmentFailed      func(ctx context.Context, code, message string)
+	OnSessionSummaryUpdated  func(ctx context.Context, name, description string)
+	OnKeepalive              func(ctx context.Context)
+}
+
+// SessionAgentTurnResult is the terminal outcome of a session agent turn.
+type SessionAgentTurnResult struct {
+	StopReason   string
+	FinalMessage string
+	TokensUsed   int
+	CostUSD      float64
+}

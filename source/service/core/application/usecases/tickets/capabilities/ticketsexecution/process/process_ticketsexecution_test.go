@@ -12,12 +12,14 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	resolveenv "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -112,18 +114,21 @@ func (*bfProvider) DeleteBranch(_ context.Context, _, _, _ string) error        
 func (*bfProvider) GetLatestCommit(_ context.Context, _, _, _ string) (*vcs.Commit, error) {
 	panic("unused")
 }
-func (*bfProvider) CreatePR(_ context.Context, _, _ string, _ vcs.CreatePRInput) (*vcs.PullRequest, error) {
-	panic("unused")
+func (*bfProvider) CreatePR(_ context.Context, _, _ string, in vcs.CreatePRInput) (*vcs.PullRequest, error) {
+	return &vcs.PullRequest{
+		Number: 1, HTMLURL: "https://github.com/acme/app/pull/1",
+		HeadBranch: in.HeadBranch, BaseBranch: in.BaseBranch, Title: in.Title, State: vcs.PRStateOpen,
+	}, nil
 }
 func (*bfProvider) UpdatePR(_ context.Context, _, _ string, _ int, _ vcs.UpdatePRInput) error {
-	panic("unused")
+	return nil
 }
 func (*bfProvider) MergePR(_ context.Context, _, _ string, _ int, _ vcs.MergeMethod) error {
 	panic("unused")
 }
 func (*bfProvider) ClosePR(_ context.Context, _, _ string, _ int) error { panic("unused") }
 func (*bfProvider) ListOpenPullRequests(_ context.Context, _, _ string, _ output.ListOpenPROpts) ([]vcs.PullRequest, error) {
-	panic("unused")
+	return nil, nil
 }
 func (*bfProvider) ListPRFiles(_ context.Context, _, _ string, _ int) ([]vcs.PRFile, error) {
 	panic("unused")
@@ -368,6 +373,42 @@ func (m mockDependencyAnalyzer) PreflightCheck(_ context.Context, _, _ string) (
 }
 func (m mockDependencyAnalyzer) PostPublishCheck(context.Context, string, string, []string) (*dependencyanalyzer.DetectedBlocker, error) {
 	return nil, nil
+}
+
+func TestPreflight_InteractiveTicketReturnsGate(t *testing.T) {
+	u := &UseCase{
+		tickets: &testutil.MockTicketRepository{
+			GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+				return &ticket.Ticket{
+					ID:              id,
+					TicketTrackerID: "tracker-1",
+					Kind:            ticket.KindInteractive,
+					Status:          ticket.StatusInProgress,
+				}, nil
+			},
+		},
+		trackers: &testutil.MockTicketTrackerRepository{
+			GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+				return &tickettracker.TicketTracker{ID: "tracker-1", ProjectID: "proj-1", OrganizationID: "org-1"}, nil
+			},
+		},
+		links: &testutil.MockVCSRepositoryLinkRepository{
+			ListByProjectWithRepoFn: func(_ context.Context, _ string) ([]vcs.RepositoryLinkWithRepo, error) {
+				return []vcs.RepositoryLinkWithRepo{{Link: vcs.RepositoryLink{ID: "link-1"}}}, nil
+			},
+		},
+		broadcast: broadcastutil.NoopBroadcast,
+	}
+	_, gate, err := u.preflight(context.Background(), "job-1", "t-1")
+	if err != nil {
+		t.Fatalf("preflight: %v", err)
+	}
+	if gate == nil {
+		t.Fatal("expected gate for interactive ticket")
+	}
+	if gate.Reason != ticketexecution.StoppedReasonSetupFailed {
+		t.Fatalf("reason = %q, want SETUP_FAILED", gate.Reason)
+	}
 }
 
 func TestCheckDependencyPreflight_ReturnsGateWhenBlocked(t *testing.T) {

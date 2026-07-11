@@ -220,9 +220,9 @@ func TestOnConversationAppend_PersistsBeforeSSEVisibleEvents(t *testing.T) {
 	}
 
 	wantPrefix := []string{
+		"visible:tool_call",
 		"append:assistant",
 		"visible:turn",
-		"visible:tool_call",
 		"append:" + string(toolResultRole("c1")),
 		"visible:tool_result",
 	}

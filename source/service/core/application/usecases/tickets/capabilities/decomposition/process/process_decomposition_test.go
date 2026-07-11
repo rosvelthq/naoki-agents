@@ -57,6 +57,10 @@ func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.T
 func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
+func (*fakeTickets) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	return nil, 0, nil
+}
+
 func (*fakeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
@@ -210,6 +214,24 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if !strings.Contains(llm.gotMessages[1].Content, "split auth, session, and UI surfaces") {
 		t.Errorf("user prompt missing evaluation context: %q", llm.gotMessages[1].Content)
+	}
+}
+
+func TestExecute_RejectsInteractive(t *testing.T) {
+	tk := &fakeTickets{ticket: &ticket.Ticket{
+		ID:   "tkt-1",
+		Kind: ticket.KindInteractive,
+		Name: "session",
+	}}
+	uc := process.NewUseCase(&fakeLLM{}, broadcastutil.NoopBroadcast, tk, nil, nil, &fakeEvents{}, nil, process.Config{})
+	_, err := uc.Execute(context.Background(), process.Command{
+		JobID: "job-1", TicketID: "tkt-1", EvaluationRef: "eval-1",
+	})
+	if err == nil {
+		t.Fatal("expected error for interactive ticket")
+	}
+	if !errors.Is(err, ticket.ErrPipelineNotAllowed) {
+		t.Fatalf("got %v, want ErrPipelineNotAllowed", err)
 	}
 }
 

@@ -3,6 +3,7 @@ package environmentlifecycle
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	domainenvironment "naokiagents/service/core/domain/environment"
@@ -71,6 +72,7 @@ type fakeEnvironmentsProvider struct {
 	listed    []output.ListedEnvironment
 	removed   []string
 	removeErr error
+	execs     []string
 }
 
 func (f *fakeEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
@@ -83,6 +85,15 @@ func (f *fakeEnvironmentsProvider) Remove(_ context.Context, id string) error {
 	}
 	f.removed = append(f.removed, id)
 	return nil
+}
+
+func (f *fakeEnvironmentsProvider) ExecContainer(_ context.Context, containerID string, command []string, _ string) (output.ExecResult, error) {
+	f.execs = append(f.execs, containerID+":"+strings.Join(command, " "))
+	// Not a git repo → Persist no-ops so teardown tests stay focused on remove order.
+	if len(command) >= 4 && command[0] == "git" && command[3] == "--is-inside-work-tree" {
+		return output.ExecResult{ExitCode: 128, Stderr: "not a git repository"}, nil
+	}
+	return output.ExecResult{ExitCode: 0}, nil
 }
 
 type fakeJobDispatch struct {

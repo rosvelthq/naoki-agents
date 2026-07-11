@@ -24,6 +24,7 @@ import { AppTemplatesPage } from "@/app/AppTemplatesPage";
 import { AppShell } from "@/app/AppShell";
 import { AppTicketDetailPage } from "@/app/AppTicketDetailPage";
 import { AppTrackerTicketsPage } from "@/app/AppTrackerTicketsPage";
+import { AppSessionPage } from "@/app/AppSessionPage";
 import { Layout } from "@/components/Layout";
 import { GitHubInstalledPage } from "@/pages/GitHubInstalledPage";
 import { GitHubOAuthCallbackPage } from "@/pages/GitHubOAuthCallbackPage";
@@ -68,6 +69,10 @@ export default function App() {
             <Route path="projects/:projectId/members" element={<AppProjectMembersPage />} />
             <Route path="mcp-servers" element={<AppMcpServersPage />} />
             <Route path="projects/:projectId/trackers/:trackerId" element={<AppTrackerTicketsPage />} />
+            <Route
+              path="projects/:projectId/trackers/:trackerId/sessions/:ticketId"
+              element={<AppSessionPage />}
+            />
             <Route
               path="projects/:projectId/trackers/:trackerId/tickets/:ticketId"
               element={<AppTicketDetailPage />}

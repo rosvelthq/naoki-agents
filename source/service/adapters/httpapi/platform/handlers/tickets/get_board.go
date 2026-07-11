@@ -58,6 +58,7 @@ func boardDTO(orgID string, resp getboard.Response) BoardDTO {
 			ID:                t.ID,
 			OrganizationID:    orgID,
 			Name:              t.Name,
+			Kind:              t.Kind,
 			Status:            t.Status,
 			Substatus:         t.Substatus,
 			Agentic:           AgenticString(t.Agentic),

@@ -129,6 +129,10 @@ func (*fakeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.T
 func (*fakeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
+func (*fakeTickets) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	return nil, 0, nil
+}
+
 func (*fakeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
 	panic("unused")
@@ -492,6 +496,10 @@ func (*depthTickets) ListByTracker(context.Context, string, int, int) ([]ticket.
 func (*depthTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
+func (*depthTickets) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	return nil, 0, nil
+}
+
 func (*depthTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*depthTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {
 	panic("unused")

@@ -7,6 +7,10 @@ import (
 
 var ErrNotFound = errors.New("ticket not found")
 
+// ErrPipelineNotAllowed indicates a standard pipeline operation was attempted
+// on an interactive session ticket.
+var ErrPipelineNotAllowed = errors.New("interactive session tickets cannot use the standard ticket pipeline")
+
 // ErrAssigneeNotProjectMember indicates an account cannot be assigned to a
 // ticket because it is not a member of the ticket's project.
 var ErrAssigneeNotProjectMember = errors.New("account is not a member of the ticket's project")

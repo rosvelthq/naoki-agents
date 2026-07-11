@@ -5,13 +5,20 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/library/execbranch"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/ports/output"
 )
 
+const (
+	branchAuthorName  = "naoki[bot]"
+	branchAuthorEmail = "naoki-bot@example.com"
+	seedCommitMessage = "chore: open naoki execution branch"
+)
+
 // BranchName is the deterministic execution feature branch for one ticket.
 func BranchName(ticketID string) string {
-	return fmt.Sprintf("naoki/exec/%s/1", ticketID)
+	return execbranch.Name(ticketID)
 }
 
 // BootstrapWorkspace clones cloneURL into the workspace mount. When branchName
@@ -60,6 +67,35 @@ func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, de
 	return nil
 }
 
+// MaterializeRemoteBranch force-pushes branchName to origin so a PR can open.
+// When the remote branch is missing, seeds an empty commit so head ≠ base
+// (GitHub rejects PRs with identical tips).
+func MaterializeRemoteBranch(ctx context.Context, env output.Environment, repoKey, branchName, workspaceDir string) error {
+	ws := strings.TrimSpace(workspaceDir)
+	if ws == "" {
+		ws = agentlooptools.WorkspacePath
+	}
+	onRemote, err := originHasBranch(ctx, env, ws, branchName)
+	if err != nil {
+		return fmt.Errorf("%s: probe origin/%s: %w", repoKey, branchName, err)
+	}
+	if !onRemote {
+		if err := emptyCommit(ctx, env, ws, seedCommitMessage); err != nil {
+			return fmt.Errorf("%s: seed commit: %w", repoKey, err)
+		}
+	}
+	push := []string{"git", "-C", ws, "push", "--force", "--set-upstream", "origin", "HEAD:" + branchName}
+	res, err := env.Exec(ctx, push, ws)
+	if err != nil {
+		return fmt.Errorf("%s: push %s: %w", repoKey, branchName, err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("%s: push %s exit %d: %s",
+			repoKey, branchName, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
+}
+
 func remoteBranchExists(ctx context.Context, env output.Environment, cloneURL, branchName string) (bool, error) {
 	lsRes, err := env.Exec(ctx,
 		[]string{"git", "ls-remote", "--heads", cloneURL, branchName},
@@ -71,4 +107,33 @@ func remoteBranchExists(ctx context.Context, env output.Environment, cloneURL, b
 		return false, fmt.Errorf("ls-remote exit %d: %s", lsRes.ExitCode, strings.TrimSpace(lsRes.Stderr))
 	}
 	return strings.TrimSpace(lsRes.Stdout) != "", nil
+}
+
+func originHasBranch(ctx context.Context, env output.Environment, ws, branchName string) (bool, error) {
+	res, err := env.Exec(ctx,
+		[]string{"git", "-C", ws, "ls-remote", "--heads", "origin", branchName},
+		ws)
+	if err != nil {
+		return false, err
+	}
+	if res.ExitCode != 0 {
+		return false, fmt.Errorf("ls-remote origin exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return strings.TrimSpace(res.Stdout) != "", nil
+}
+
+func emptyCommit(ctx context.Context, env output.Environment, ws, message string) error {
+	res, err := env.Exec(ctx, []string{
+		"git", "-C", ws,
+		"-c", "user.name=" + branchAuthorName,
+		"-c", "user.email=" + branchAuthorEmail,
+		"commit", "--allow-empty", "-m", message,
+	}, ws)
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("commit exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
 }

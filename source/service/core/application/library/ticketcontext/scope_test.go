@@ -27,6 +27,10 @@ func (*scopeTickets) ListByTracker(context.Context, string, int, int) ([]ticket.
 func (*scopeTickets) ListByProjectAndStatuses(context.Context, string, []ticket.Status) ([]ticket.Ticket, error) {
 	panic("unused")
 }
+func (*scopeTickets) ListByProjectAndKind(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error) {
+	return nil, 0, nil
+}
+
 func (*scopeTickets) AddLabel(context.Context, string, string) error    { panic("unused") }
 func (*scopeTickets) RemoveLabel(context.Context, string, string) error { panic("unused") }
 func (*scopeTickets) ListLabels(context.Context, string, int, int) ([]ticket.Label, int, error) {

@@ -47,6 +47,7 @@ require (
 	naokiagents/service/adapters/repositories/projectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectsecretvault/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql v0.0.0
@@ -174,6 +175,7 @@ replace (
 	naokiagents/service/adapters/repositories/projectrepository/postgresql => ../../adapters/repositories/projectrepository/postgresql
 	naokiagents/service/adapters/repositories/projectsecretvault/postgresql => ../../adapters/repositories/projectsecretvault/postgresql
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql => ../../adapters/repositories/repoimagebuildrepository/postgresql
+	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql => ../../adapters/repositories/sessionstaterepository/postgresql
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql => ../../adapters/repositories/ticketeventrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../adapters/repositories/ticketrepository/postgresql
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql => ../../adapters/repositories/tickettrackerrepository/postgresql

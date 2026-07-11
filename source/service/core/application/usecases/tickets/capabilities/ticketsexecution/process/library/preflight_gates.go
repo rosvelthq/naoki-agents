@@ -61,3 +61,11 @@ func GateBlockedDependency(blockerTicketID, reason string) *GateFailure {
 		Note:   note,
 	}
 }
+
+// GateInteractivePipeline returns a gate when a pipeline job targets an interactive session ticket.
+func GateInteractivePipeline(ticketID string) *GateFailure {
+	return &GateFailure{
+		Reason: ticketexecution.StoppedReasonSetupFailed,
+		Note:   fmt.Sprintf("interactive session ticket %s cannot run pipeline execution", ticketID),
+	}
+}

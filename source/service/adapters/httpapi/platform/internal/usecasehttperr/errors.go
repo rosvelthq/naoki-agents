@@ -73,6 +73,7 @@ func writeValidationError(w http.ResponseWriter, err error) bool {
 		errors.Is(err, orgcommand.ErrInvalidDirectiveKind),
 		errors.Is(err, domorganization.ErrAgentNotActive),
 		errors.Is(err, domticket.ErrAssigneeNotProjectMember),
+		errors.Is(err, domticket.ErrPipelineNotAllowed),
 		errors.Is(err, domorganization.ErrMustAssignRoleWhenRemovingOwner),
 		errors.Is(err, domorganization.ErrCannotRemoveLastOwner),
 		errors.Is(err, invitecommand.ErrInviteIDRequired):

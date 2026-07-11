@@ -51,6 +51,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if parent == nil {
 		return resp, fmt.Errorf("parent ticket not found: %s", cmd.ParentID)
 	}
+	if parent.IsInteractive() {
+		return resp, fmt.Errorf("%w: ticket %s", ticket.ErrPipelineNotAllowed, parent.ID)
+	}
 
 	depth, err := u.depthOf(ctx, parent.ID)
 	if err != nil {

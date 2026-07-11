@@ -1,6 +1,7 @@
 package library
 
 import (
+	"naokiagents/service/core/application/interfaces"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
 	fseditfile "naokiagents/service/core/application/library/tools/namespaces/fs/editfile"
@@ -16,6 +17,10 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
+	shellprocesslist "naokiagents/service/core/application/library/tools/namespaces/shell/processlist"
+	shellprocesslogs "naokiagents/service/core/application/library/tools/namespaces/shell/processlogs"
+	shellprocessstart "naokiagents/service/core/application/library/tools/namespaces/shell/processstart"
+	shellprocessstop "naokiagents/service/core/application/library/tools/namespaces/shell/processstop"
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
 	virtualaskclarification "naokiagents/service/core/application/library/tools/namespaces/virtual/askclarification"
 	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
@@ -26,7 +31,6 @@ import (
 	webhttprequest "naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
-	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
@@ -53,6 +57,10 @@ func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.
 		fsfindfiles.New(workspaceHost),
 		fsgrep.New(workspaceHost),
 		shellrun.New(workspaceHost),
+		shellprocessstart.New(workspaceHost),
+		shellprocesslist.New(workspaceHost),
+		shellprocesslogs.New(workspaceHost),
+		shellprocessstop.New(workspaceHost),
 		gitstatus.New(workspaceHost),
 		gitdiff.New(workspaceHost),
 		gitlog.New(workspaceHost),

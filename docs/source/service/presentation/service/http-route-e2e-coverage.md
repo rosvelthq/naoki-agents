@@ -46,8 +46,16 @@ Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../
 | 32 | `GET` | `/v1/tickets/{ticketId}/threads` | `threads_messages_test.go` | — |
 | 33 | `POST` | `/v1/threads/{threadId}/messages` | `threads_messages_test.go` | L4 |
 | 34 | `GET` | `/v1/threads/{threadId}/messages` | `threads_messages_test.go` | — |
+| 35 | `POST` | `/v1/projects/{projectId}/sessions` | `sessions/sessions_test.go` `TestHTTPAPI_Sessions_L1_CreateListGetMessagesTransition` | Requires `INTERNAL__SESSIONS__ENABLED` |
+| 36 | `GET` | `/v1/projects/{projectId}/sessions` | Same | — |
+| 37 | `GET` | `/v1/sessions/{ticketId}` | Same | — |
+| 38 | `GET` | `/v1/sessions/{ticketId}/messages` | Same (empty list on create) | — |
+| 39 | `POST` | `/v1/sessions/{ticketId}/messages` | — | L4 missing `Accept: text/event-stream` in same test; no L1 SSE stream yet |
+| 40 | `POST` | `/v1/sessions/{ticketId}/transition` | Same (`CANCELLED`) | — |
+
 
 ## Gaps / follow-ups
 
 - **Password auth routes:** opt-in via `INTERNAL__AUTH__SIGNUP_ENABLED` / `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` — see [otp-only-production](../../flows/auth/otp-only-production.md).
+- **Interactive session send (SSE):** L1 happy-path stream not covered yet (agent/LLM/environment).
 - **OpenAPI drift:** if `platform/docs/openapi.yaml` diverges from handlers, update the spec or code and refresh this matrix.

@@ -43,6 +43,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if primary == nil {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketIDs[0])
 	}
+	if primary.IsInteractive() {
+		return Response{}, fmt.Errorf("%w: ticket %s", ticket.ErrPipelineNotAllowed, primary.ID)
+	}
 
 	tracker, err := u.trackers.GetByID(ctx, primary.TicketTrackerID)
 	if err != nil {

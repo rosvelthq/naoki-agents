@@ -1,0 +1,218 @@
+package library
+
+import (
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/ports/output"
+)
+
+func ResolveModel(requested, defaultModel string) (string, error) {
+	model := strings.TrimSpace(requested)
+	if model == "" {
+		model = strings.TrimSpace(defaultModel)
+	}
+	if model == "" {
+		return "", fmt.Errorf("model is required")
+	}
+	return model, nil
+}
+
+func estimateTokens(msg output.LLMMessage) int {
+	n := (len(msg.Content) + len(msg.ReasoningContent)) / 4
+	for _, call := range msg.ToolCalls {
+		n += (len(call.ID) + len(call.Name) + len(call.Arguments)) / 4
+	}
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
+func toolResultCallID(role output.LLMMessageRole) (string, bool) {
+	const prefix = "tool:"
+	s := string(role)
+	if !strings.HasPrefix(s, prefix) || len(s) <= len(prefix) {
+		return "", false
+	}
+	return s[len(prefix):], true
+}
+
+// RepairToolHistory ensures every assistant tool_calls message is followed by a
+// tool result for each call id (DeepSeek/OpenAI require this). Missing results
+// get a synthetic failure payload so a later turn can continue after an interrupted run.
+func RepairToolHistory(msgs []output.LLMMessage) []output.LLMMessage {
+	if len(msgs) == 0 {
+		return msgs
+	}
+	out := make([]output.LLMMessage, 0, len(msgs)+4)
+	for i := 0; i < len(msgs); {
+		m := msgs[i]
+		if _, ok := toolResultCallID(m.Role); ok {
+			// Orphan tool result (no open assistant tool_calls) — drop.
+			i++
+			continue
+		}
+		if m.Role == output.LLMRoleAssistant && len(m.ToolCalls) > 0 {
+			out = append(out, m)
+			i++
+			needed := make(map[string]struct{}, len(m.ToolCalls))
+			order := make([]string, 0, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				id := strings.TrimSpace(tc.ID)
+				if id == "" {
+					continue
+				}
+				if _, dup := needed[id]; dup {
+					continue
+				}
+				needed[id] = struct{}{}
+				order = append(order, id)
+			}
+			for i < len(msgs) {
+				id, ok := toolResultCallID(msgs[i].Role)
+				if !ok {
+					break
+				}
+				if _, want := needed[id]; want {
+					out = append(out, msgs[i])
+					delete(needed, id)
+				}
+				i++
+			}
+			for _, id := range order {
+				if _, missing := needed[id]; !missing {
+					continue
+				}
+				out = append(out, output.LLMMessage{
+					Role:    output.LLMMessageRole("tool:" + id),
+					Content: `{"ok":false,"error":"missing tool result in session history (interrupted turn)"}`,
+				})
+			}
+			continue
+		}
+		out = append(out, m)
+		i++
+	}
+	return out
+}
+
+// TruncateByTokens drops the oldest tool-aware groups until the estimate fits.
+// It never splits an assistant tool_calls message from its tool results.
+func TruncateByTokens(msgs []output.LLMMessage, maxTokens int) []output.LLMMessage {
+	if maxTokens <= 0 || len(msgs) == 0 {
+		return msgs
+	}
+	groups := groupToolAware(msgs)
+	total := 0
+	start := len(groups)
+	for i := len(groups) - 1; i >= 0; i-- {
+		gTokens := 0
+		for _, m := range groups[i] {
+			gTokens += estimateTokens(m)
+		}
+		if total+gTokens > maxTokens && start < len(groups) {
+			break
+		}
+		total += gTokens
+		start = i
+	}
+	if start >= len(groups) {
+		// Everything exceeded budget — keep the newest group only.
+		start = len(groups) - 1
+	}
+	var out []output.LLMMessage
+	for _, g := range groups[start:] {
+		out = append(out, g...)
+	}
+	return out
+}
+
+func groupToolAware(msgs []output.LLMMessage) [][]output.LLMMessage {
+	var groups [][]output.LLMMessage
+	for i := 0; i < len(msgs); {
+		m := msgs[i]
+		if m.Role == output.LLMRoleAssistant && len(m.ToolCalls) > 0 {
+			g := []output.LLMMessage{m}
+			i++
+			needed := make(map[string]struct{}, len(m.ToolCalls))
+			for _, tc := range m.ToolCalls {
+				if id := strings.TrimSpace(tc.ID); id != "" {
+					needed[id] = struct{}{}
+				}
+			}
+			for i < len(msgs) && len(needed) > 0 {
+				id, ok := toolResultCallID(msgs[i].Role)
+				if !ok {
+					break
+				}
+				g = append(g, msgs[i])
+				delete(needed, id)
+				i++
+			}
+			// Trailing unmatched tool rows stay with this group only if contiguous; else next loop drops orphans via Repair.
+			groups = append(groups, g)
+			continue
+		}
+		if _, ok := toolResultCallID(m.Role); ok {
+			// Orphan — own group so truncate can drop it.
+			groups = append(groups, []output.LLMMessage{m})
+			i++
+			continue
+		}
+		groups = append(groups, []output.LLMMessage{m})
+		i++
+	}
+	return groups
+}
+
+const SystemPrompt = `You are Naoki in a chat-as-ticket thread. This conversation IS the work unit — not a helpdesk about other tickets.
+
+Do not search, list, create, or manage other tickets/projects. Do not run org planning flows.
+Work inside the linked repository/stack described in the context block below. Inspect the repo (list_dir/read_file) before inventing a tech stack.
+When you need a code workspace, call naoki_enable_workspace — that call BLOCKS until the environment is RUNNING. While it runs, do not pretend to edit files; after it returns, use write_file / read_file / edit_file / shell_run / git_* with the workspace name from the tool result (never invent tool names like create_file).
+Prefer small, reversible changes. Confirm truly destructive actions (delete repo, wipe history) with naoki_ask_user — not routine commit/push.
+Keep the session title/description current with naoki_refresh_session_summary when the topic becomes clear.
+Keep responses concise and status-aware (say what you are waiting on).
+
+## Ephemeral environment — persist by default
+- The workspace lives in an ephemeral Naoki environment. If it stops, unpushed work is gone.
+- Unless the user explicitly says to keep changes local-only, treat commit + push as mandatory — do not wait to be asked.
+- Do not declare the app "ready" without a real PR URL from the platform (opened when the execution branch is materialized). Never hand the user a GitHub /pull/new/… create link and ask them to open the PR.
+- Prefer git_commit for intentional commits; the platform also auto-persists (commit + force-push) after turns and before environment teardown, and ensures the pull request exists (same model as TICKETS_EXECUTION publish). Force push is intentional: a non-fast-forward reject must not strand the only copy of the work.
+- Never force-push main/master yourself; use the session/exec branch (or let auto-persist move protected-branch work onto naoki/emergency-persist/*).
+- Opening/merging PRs is platform responsibility — do not run gh pr create; cite the PR URL the platform already opened.
+
+## Environment reality (do not hallucinate)
+- Code and servers run inside a Naoki environment (container), not on the user's laptop.
+- NEVER tell the user to open http://localhost, http://127.0.0.1, or any host-only URL. Their browser cannot reach the container that way.
+- Browser preview uses a protected environment URL (shape: {hostPort}--{environmentId}.environments.…). Prefer directing the user to open preview from the ticket Environments panel / workbench Open (session cookie). If you cite a URL, use only preview_url values from naoki_enable_workspace or the Environment context below — never invent ports or hosts.
+- Bind app servers to the published container_port from endpoint context (often 8080). Do not assume Next/Vite defaults like 3000 unless that port is listed as published.
+- After every shell_run, read the JSON fields ok/exit/stderr. If ok is false, exit != 0, or stderr shows bind failures (EADDRINUSE, "Failed to start server"), treat it as failure — do not claim success or that a server is serving.
+- Long-lived processes (dev servers, watchers): NEVER use shell_run. Use shell_process_start, then shell_process_list / shell_process_logs. If list shows the port already listening, reuse that process and the environment preview — do not kill:3000 / restart loops.
+- If naoki_enable_workspace returns JSON with "ok": false (or do_not_retry), stop retrying it in this turn. Tell the user the real last_error (port conflict, boot failure, etc.) and wait for them — do not spam enable_workspace.
+- File tools that return unknown workspace / ok:false mean the environment is not ready — call naoki_enable_workspace once, do not invent paths.
+- When the user asks where to see the app, answer with the environment preview (or "open Environments on this ticket"), never localhost.`
+
+// BuildSystemPrompt appends linked-repo and optional environment context.
+func BuildSystemPrompt(repoLines []string, environmentBlock string) string {
+	var b strings.Builder
+	b.WriteString(SystemPrompt)
+	b.WriteString("\n\n## Project context\n")
+	if len(repoLines) == 0 {
+		b.WriteString("No linked repositories. You can still plan in chat; enabling a workspace will fail until a repo is linked.\n")
+	} else {
+		b.WriteString("Linked repositories (prefer this stack; workspace name is usually the repo short name):\n")
+		for _, line := range repoLines {
+			b.WriteString("- ")
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	if block := strings.TrimSpace(environmentBlock); block != "" {
+		b.WriteString("\n## Environment (live)\n")
+		b.WriteString(block)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}

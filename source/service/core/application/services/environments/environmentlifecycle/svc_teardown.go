@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/gitpersist"
 	domainenvironment "naokiagents/service/core/domain/environment"
+	"naokiagents/service/core/ports/output"
 )
 
 // Teardown removes an environment's containers, drops its endpoints, and marks the
 // row STOPPED. Unknown environments report STOPPED without error (idempotent).
+//
+// Before removing containers it best-effort commits and force-pushes dirty or
+// unpushed workspace changes so ephemeral environments do not drop work.
 func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentID string) (interfaces.EnvironmentTeardownResult, error) {
 	if environmentID == "" {
 		return interfaces.EnvironmentTeardownResult{}, errors.New("teardown_environment: id is required")
@@ -31,6 +37,7 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 	if err != nil {
 		return interfaces.EnvironmentTeardownResult{}, fmt.Errorf("list containers: %w", err)
 	}
+	s.emergencyPersist(ctx, p.ID, rows)
 	var removeErr error
 	for _, row := range rows {
 		if err := s.envProvider.Remove(ctx, row.ID); err != nil {
@@ -51,4 +58,32 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 		EnvironmentID: p.ID,
 		Status:        string(p.Status),
 	}, nil
+}
+
+func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, environmentID string, rows []output.ListedEnvironment) {
+	for _, row := range rows {
+		res, err := gitpersist.PersistContainer(ctx, s.envProvider, row.ID, gitpersist.Options{
+			Message: gitpersist.DefaultEmergencyMessage,
+			Force:   true,
+		})
+		if err != nil {
+			slog.Warn("environment teardown: emergency git persist failed",
+				"environment_id", environmentID,
+				"container_id", row.ID,
+				"err", err,
+				"push_stderr", res.PushStderr,
+			)
+			continue
+		}
+		if res.Committed || res.Pushed {
+			slog.Info("environment teardown: emergency git persist ok",
+				"environment_id", environmentID,
+				"container_id", row.ID,
+				"branch", res.Branch,
+				"committed", res.Committed,
+				"pushed", res.Pushed,
+				"head", res.HeadSHA,
+			)
+		}
+	}
 }

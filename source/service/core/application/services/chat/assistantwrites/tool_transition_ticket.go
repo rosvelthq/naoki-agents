@@ -68,6 +68,18 @@ func (t *transitionTicketTool) Execute(ctx context.Context, call output.LLMToolC
 			return toolFeedback("%s: `ticket_id` and `status` are required", transitionTicketName)
 		}
 		next := ticket.Status(strings.ToUpper(strings.TrimSpace(a.Status)))
+		if t.svc.deps.Tickets != nil {
+			tk, err := t.svc.deps.Tickets.GetByID(ctx, a.TicketID)
+			if err != nil {
+				return "", fmt.Errorf("get ticket: %w", err)
+			}
+			if tk != nil && tk.IsInteractive() {
+				return fmt.Sprintf(
+					"Ticket %s is an interactive session — status changes must use the session transition API (POST /v1/sessions/{id}/transition), not naoki_transition_ticket.",
+					a.TicketID,
+				), nil
+			}
+		}
 		reason := strings.TrimSpace(a.Reason)
 		if reason == "" {
 			reason = "assistant transition"
@@ -82,7 +94,7 @@ func (t *transitionTicketTool) Execute(ctx context.Context, call output.LLMToolC
 			switch {
 			case errors.Is(err, ticketmove.ErrTicketNotFound):
 				return fmt.Sprintf("Ticket %s was not found in this organization.", a.TicketID), nil
-			case errors.Is(err, ticketmove.ErrInvalidMove):
+			case errors.Is(err, ticketmove.ErrInvalidMove), errors.Is(err, ticket.ErrPipelineNotAllowed):
 				return fmt.Sprintf("Cannot move ticket %s to %s: %v", a.TicketID, next, err), nil
 			default:
 				return "", err

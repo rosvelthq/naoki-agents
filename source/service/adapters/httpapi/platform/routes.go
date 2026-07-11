@@ -17,7 +17,7 @@ type AuthRoutes struct {
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	orgMw := middleware.Organization(orgs, container)
 	inviteOrgMw := middleware.InviteOrganization(orgs, container)
 	// Public routes
@@ -352,6 +352,21 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("chat", "use")(chatH.SendMessage))
 	}
 
+	if sessionsH != nil {
+		orgProtected.HandleFunc("POST /v1/projects/{projectId}/sessions",
+			requirePrjPerm("session", "create")(sessionsH.CreateSession))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/sessions",
+			requirePrjPerm("session", "use")(sessionsH.ListSessions))
+		orgProtected.HandleFunc("GET /v1/sessions/{ticketId}",
+			requirePerm("session", "use")(sessionsH.GetSession))
+		orgProtected.HandleFunc("GET /v1/sessions/{ticketId}/messages",
+			requirePerm("session", "use")(sessionsH.ListMessages))
+		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/messages",
+			requirePerm("session", "use")(sessionsH.SendMessage))
+		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/transition",
+			requirePerm("session", "use")(sessionsH.Transition))
+	}
+
 	protected.Handle("/v1/projects/", orgMw(orgProtected))
 	protected.Handle("/v1/projects", orgMw(orgProtected))
 	protected.Handle("/v1/organizations/", orgMw(orgProtected))
@@ -381,6 +396,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	if chatH != nil {
 		protected.Handle("/v1/chat/", orgMw(orgProtected))
 		protected.Handle("/v1/chat", orgMw(orgProtected))
+	}
+	if sessionsH != nil {
+		protected.Handle("/v1/sessions/", orgMw(orgProtected))
+		protected.Handle("/v1/sessions", orgMw(orgProtected))
 	}
 	// Org-scoped integration routes. The auth-only install/oauth callback
 	// routes above use more specific method+path patterns, which Go 1.22's

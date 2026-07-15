@@ -8,6 +8,7 @@ import {
   type VariableEntry,
   type VariableFormState,
 } from "@/components/workbench/VariablesEditor";
+import { planVariableWrites } from "@/components/workbench/variables/plan";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import type { RepoLinkRow } from "@/app/types";
 
@@ -106,41 +107,30 @@ export function ProjectVariablesSection({
       throw new Error(msg);
     }
     const name = form.name.trim();
-    const keep = new Set(form.valueTargets);
-    const existingTargets = new Set(
-      rows.filter((r) => r.name === name).map((r) => r.value_target),
-    );
-    if (!form.value) {
-      const added = form.valueTargets.filter((t) => !existingTargets.has(t));
-      if (added.length > 0) {
-        const msg = "value is required when adding new environments";
-        setError(msg);
-        throw new Error(msg);
-      }
+    const plan = planVariableWrites(form, rows);
+    if (plan.error) {
+      setError(plan.error);
+      throw new Error(plan.error);
     }
     setBusy(true);
     setError(null);
     try {
-      if (form.value) {
-        for (const valueTarget of form.valueTargets) {
-          const res = await apiFetch({
-            ...env,
-            method: "PUT",
-            path: `/v1/projects/${encodeURIComponent(projectId)}/repositories/${encodeURIComponent(repoKey)}/variables/${encodeURIComponent(name)}`,
-            withOrgHeader: true,
-            body: {
-              value: form.value,
-              sensitive: form.sensitive,
-              value_target: valueTarget,
-            },
-          });
-          if (!res.ok) throw new Error(apiErrorMessage(res));
-        }
+      for (const valueTarget of plan.puts) {
+        const res = await apiFetch({
+          ...env,
+          method: "PUT",
+          path: `/v1/projects/${encodeURIComponent(projectId)}/repositories/${encodeURIComponent(repoKey)}/variables/${encodeURIComponent(name)}`,
+          withOrgHeader: true,
+          body: {
+            value: form.value,
+            sensitive: form.sensitive,
+            value_target: valueTarget,
+          },
+        });
+        if (!res.ok) throw new Error(apiErrorMessage(res));
       }
-      // Drop targets unchecked in the edit dialog (upsert alone cannot remove them).
-      for (const row of rows) {
-        if (row.name !== name || keep.has(row.value_target)) continue;
-        const qs = new URLSearchParams({ value_target: row.value_target });
+      for (const valueTarget of plan.deletes) {
+        const qs = new URLSearchParams({ value_target: valueTarget });
         const res = await apiFetch({
           ...env,
           method: "DELETE",

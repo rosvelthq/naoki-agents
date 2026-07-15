@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.8",
@@ -37,6 +39,7 @@
     "shadcn": "4.5.0",
     "tailwindcss": "4.2.2",
     "typescript": "5.8.3",
-    "vite": "6.4.2"
+    "vite": "6.4.2",
+    "vitest": "^3.2.7"
   }
 }

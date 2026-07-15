@@ -12,10 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import {
   VALUE_TARGETS,
-  groupVariableEntries,
+  buildVariableRows,
   type VariableEntry,
   type VariableFormState,
-  type VariableGroup,
+  type VariableRow,
   type VariableRepoOption,
   type ValueTarget,
 } from "@/components/workbench/variables/types";
@@ -46,26 +46,14 @@ function emptyForm(repositoryId?: string): VariableFormState {
     value: "",
     valueTargets: ["development"],
     sensitive: false,
+    // Add is purely additive — it manages (and may delete) nothing pre-existing.
+    managedTargets: [],
   };
 }
 
-function groupTargets(g: VariableGroup): ValueTarget[] {
-  return VALUE_TARGETS.filter((t) => Boolean(g.byTarget[t]));
-}
-
-function valueSummary(g: VariableGroup, filter: TargetFilter): string {
-  if (filter !== "all") {
-    const e = g.byTarget[filter];
-    if (!e) return "••••••••••";
-    if (e.sensitive) return "••••••••••";
-    return e.value || "—";
-  }
-  const entries = groupTargets(g).map((t) => g.byTarget[t]!);
-  if (entries.length === 0) return "••••••••••";
-  if (entries.some((e) => e.sensitive)) return "••••••••••";
-  const values = new Set(entries.map((e) => e.value || ""));
-  if (values.size === 1) return entries[0].value || "—";
-  return "Multiple values";
+function valueSummary(row: VariableRow): string {
+  if (row.sensitive) return "••••••••••";
+  return row.value || "—";
 }
 
 function environmentsLabel(targets: ValueTarget[]): string {
@@ -100,11 +88,10 @@ export function VariablesEditor({
   const [editingName, setEditingName] = useState<string | null>(null);
   const [form, setForm] = useState<VariableFormState>(() => emptyForm(defaultRepo));
 
-  const groups = useMemo(() => {
-    let list = groupVariableEntries(rows);
-    if (filter !== "all") list = list.filter((g) => Boolean(g.byTarget[filter]));
+  const displayRows = useMemo(() => {
+    let list = buildVariableRows(rows, filter);
     const q = query.trim().toLowerCase();
-    if (q) list = list.filter((g) => g.name.toLowerCase().includes(q));
+    if (q) list = list.filter((r) => r.name.toLowerCase().includes(q));
     return list;
   }, [rows, filter, query]);
 
@@ -114,37 +101,19 @@ export function VariablesEditor({
     setDialogOpen(true);
   }
 
-  function openEdit(g: VariableGroup) {
-    const allTargets = groupTargets(g);
-    // When filtered to one env, only edit that row — do not rewrite other targets.
-    const targets =
-      filter !== "all" && g.byTarget[filter] ? ([filter] as ValueTarget[]) : allTargets;
-    const primary =
-      (filter !== "all" && g.byTarget[filter]) ||
-      g.byTarget.development ||
-      g.byTarget.preview ||
-      g.byTarget.production ||
-      Object.values(g.byTarget)[0];
-
-    let value = primary && !primary.sensitive ? primary.value || "" : "";
-    if (filter === "all" && targets.length > 1) {
-      const entries = targets.map((t) => g.byTarget[t]!);
-      const plain = new Set(
-        entries.filter((e) => !e.sensitive).map((e) => e.value || ""),
-      );
-      // Differing or sensitive values → blank so Save does not collapse them.
-      if (entries.some((e) => e.sensitive) || plain.size > 1) {
-        value = "";
-      }
-    }
-
-    setEditingName(g.name);
+  function openEdit(row: VariableRow) {
+    // A row is a single value cluster — its value is well defined (or masked
+    // when sensitive), so it prefills cleanly and edits only its own targets.
+    setEditingName(row.name);
     setForm({
-      repositoryId: g.repository_id || defaultRepo,
-      name: g.name,
-      value,
-      valueTargets: targets.length > 0 ? targets : ["development"],
-      sensitive: primary?.sensitive ?? false,
+      repositoryId: row.repository_id || defaultRepo,
+      name: row.name,
+      value: row.sensitive ? "" : row.value,
+      valueTargets: row.targets.length > 0 ? row.targets : ["development"],
+      sensitive: row.sensitive,
+      // Only this cluster's targets may be removed on save; the same name's
+      // other clusters/targets are left untouched.
+      managedTargets: row.targets,
     });
     setDialogOpen(true);
   }
@@ -166,16 +135,10 @@ export function VariablesEditor({
     }
   }
 
-  async function handleDeleteGroup(g: VariableGroup) {
-    const entries =
-      filter === "all"
-        ? groupTargets(g).map((t) => g.byTarget[t]!)
-        : g.byTarget[filter]
-          ? [g.byTarget[filter]!]
-          : [];
-    if (entries.length === 0) return;
+  async function handleDeleteRow(row: VariableRow) {
+    if (row.entries.length === 0) return;
     try {
-      await onDeleteEntries(entries);
+      await onDeleteEntries(row.entries);
     } catch {
       // Parent surfaces error.
     }
@@ -244,7 +207,7 @@ export function VariablesEditor({
         </div>
       ) : null}
 
-      {groups.length === 0 ? (
+      {displayRows.length === 0 ? (
         <div className="rounded-lg border border-border px-4 py-10 text-center text-sm text-ink-secondary">
           {emptyLabel}
         </div>
@@ -257,54 +220,51 @@ export function VariablesEditor({
               <col className="w-[20%]" />
             </colgroup>
             <tbody>
-              {groups.map((g, i) => {
-                const targets = groupTargets(g);
-                return (
-                  <tr
-                    key={g.key}
-                    className={i === 0 ? undefined : "border-t border-border"}
-                  >
-                    <td className="px-4 py-3 align-middle">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30 text-[11px] text-ink-muted">
-                          {"<>"}
-                        </div>
-                        <div className="min-w-0">
-                          {showRepo ? (
-                            <p className="truncate font-mono text-[10px] text-ink-muted">
-                              {g.repository_label || g.repository_id}
-                            </p>
-                          ) : null}
-                          <p className="truncate font-medium text-ink">{g.name}</p>
-                          <p className="truncate text-xs text-ink-muted">
-                            {environmentsLabel(targets)}
+              {displayRows.map((row, i) => (
+                <tr
+                  key={row.key}
+                  className={i === 0 ? undefined : "border-t border-border"}
+                >
+                  <td className="px-4 py-3 align-middle">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30 text-[11px] text-ink-muted">
+                        {"<>"}
+                      </div>
+                      <div className="min-w-0">
+                        {showRepo ? (
+                          <p className="truncate font-mono text-[10px] text-ink-muted">
+                            {row.repository_label || row.repository_id}
                           </p>
-                        </div>
+                        ) : null}
+                        <p className="truncate font-medium text-ink">{row.name}</p>
+                        <p className="truncate text-xs text-ink-muted">
+                          {environmentsLabel(row.targets)}
+                        </p>
                       </div>
-                    </td>
-                    <td className="px-4 py-3 align-middle">
-                      <code className="block truncate font-mono text-xs text-ink-secondary">
-                        {valueSummary(g, filter)}
-                      </code>
-                    </td>
-                    <td className="px-4 py-3 align-middle">
-                      <div className="flex items-center justify-end gap-1">
-                        <WbButton type="button" size="sm" disabled={busy} onClick={() => openEdit(g)}>
-                          Edit
-                        </WbButton>
-                        <WbButton
-                          type="button"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => void handleDeleteGroup(g)}
-                        >
-                          Delete
-                        </WbButton>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 align-middle">
+                    <code className="block truncate font-mono text-xs text-ink-secondary">
+                      {valueSummary(row)}
+                    </code>
+                  </td>
+                  <td className="px-4 py-3 align-middle">
+                    <div className="flex items-center justify-end gap-1">
+                      <WbButton type="button" size="sm" disabled={busy} onClick={() => openEdit(row)}>
+                        Edit
+                      </WbButton>
+                      <WbButton
+                        type="button"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void handleDeleteRow(row)}
+                      >
+                        Delete
+                      </WbButton>
+                    </div>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

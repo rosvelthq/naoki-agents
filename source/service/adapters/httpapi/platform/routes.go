@@ -235,23 +235,14 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("directives", "delete")(catalogH.DeleteDirective))
 	}
 
-	// Project runtime configuration: per-project envs and secrets that
-	// back NAOKIFILE WORKFLOWS.ENVIRONMENT resolution. Secret values are
-	// never returned by the API; the vault Resolve path is server-side
-	// only.
+	// Project runtime configuration: per-repository variables (replaces envs/secrets).
 	if projectRuntimeH != nil {
-		orgProtected.HandleFunc("GET /v1/projects/{projectId}/envs",
-			requirePrjPerm("project", "read")(projectRuntimeH.ListEnvs))
-		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/envs/{name}",
-			requirePrjPerm("project", "update")(projectRuntimeH.UpsertEnv))
-		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/envs/{name}",
-			requirePrjPerm("project", "update")(projectRuntimeH.DeleteEnv))
-		orgProtected.HandleFunc("GET /v1/projects/{projectId}/secrets",
-			requirePrjPerm("project", "read")(projectRuntimeH.ListSecrets))
-		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/secrets/{name}",
-			requirePrjPerm("project", "update")(projectRuntimeH.UpsertSecret))
-		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/secrets/{name}",
-			requirePrjPerm("project", "update")(projectRuntimeH.DeleteSecret))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repositories/{repositoryId}/variables",
+			requirePrjPerm("project", "read")(projectRuntimeH.ListVariables))
+		orgProtected.HandleFunc("PUT /v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}",
+			requirePrjPerm("project", "update")(projectRuntimeH.UpsertVariable))
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}",
+			requirePrjPerm("project", "update")(projectRuntimeH.DeleteVariable))
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/declared_requirements",
 			requirePrjPerm("project", "read")(projectRuntimeH.DeclaredRequirements))
 
@@ -320,6 +311,11 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 
 	// Events (append-only activity log)
 	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/events", ticketsH.ListEvents)
+
+	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/variable-overlays", ticketsH.ListVariableOverlays)
+	orgProtected.HandleFunc("PUT /v1/tickets/{ticketId}/variable-overlays/{repositoryId}/{name}", ticketsH.UpsertVariableOverlay)
+	orgProtected.HandleFunc("DELETE /v1/tickets/{ticketId}/variable-overlays/{repositoryId}/{name}", ticketsH.DeleteVariableOverlay)
+	orgProtected.HandleFunc("PATCH /v1/tickets/{ticketId}/runtime-vars", ticketsH.PatchRuntimeVars)
 
 	if environmentsH != nil {
 		orgProtected.HandleFunc("POST /v1/environments", environmentsH.CreateEnvironment)

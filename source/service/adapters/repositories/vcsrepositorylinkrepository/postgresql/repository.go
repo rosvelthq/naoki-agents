@@ -105,6 +105,9 @@ func (r *Repository) ListByProjectWithRepo(ctx context.Context, projectID string
 		); err != nil {
 			return nil, fmt.Errorf("scan repository link with repo: %w", err)
 		}
+		// DefaultBranch lives on the link; hydrate the repo convenience field
+		// for consumers that only hold Repository (e.g. AggregateDeclared → .env.example).
+		row.Repository.DefaultBranch = row.Link.DefaultBranch
 		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {

@@ -10,7 +10,8 @@ import (
 	"errors"
 	"net/http"
 
-	"naokiagents/service/core/application/usecases/projects/projecterrs"
+	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/variable"
 )
 
 type Handler struct {
@@ -41,7 +42,7 @@ func (h *Handler) McpOAuthEnabled() bool { return h.mcpOAuthEnabled }
 // callers pass 500 for read paths and 400 for write paths where input
 // validation is the more likely cause.
 func statusFor(err error, defaultStatus int) int {
-	if errors.Is(err, projecterrs.ErrProjectNotFound) {
+	if errors.Is(err, project.ErrNotFound) || errors.Is(err, variable.ErrRepositoryNotLinked) {
 		return http.StatusNotFound
 	}
 	return defaultStatus

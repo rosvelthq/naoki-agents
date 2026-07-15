@@ -38,9 +38,10 @@ func TestGetByID_ScopedToCurrentOrganization(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "ticket_tracker_id", "kind", "status", "substatus", "name", "description", "priority",
 			"confidence", "effort", "creator_account_id", "agent_id", "due_date", "purpose", "agentic",
+			"active_value_target", "active_run_mode",
 			"created_at", "updated_at",
 		}).AddRow(ticketID, orgA, "tt-1", "STANDARD", "BACKLOG", "BACKLOG", "osaka task", "desc", 1,
-			nil, nil, nil, nil, nil, nil, nil, now, now))
+			nil, nil, nil, nil, nil, nil, nil, "development", "run", now, now))
 
 	gotA, err := repoA.GetByID(context.Background(), ticketID)
 	if err != nil {

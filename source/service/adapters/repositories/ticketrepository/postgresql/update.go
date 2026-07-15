@@ -40,6 +40,15 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		substatus = string(t.Status)
 	}
 
+	activeValueTarget := t.ActiveValueTarget
+	if activeValueTarget == "" {
+		activeValueTarget = "development"
+	}
+	activeRunMode := t.ActiveRunMode
+	if activeRunMode == "" {
+		activeRunMode = "run"
+	}
+
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE tkt_tickets SET
 			status = $1,
@@ -53,8 +62,10 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 			creator_account_id = $9,
 			due_date = $10,
 			purpose = $11,
-			updated_at = $12
-		 WHERE organization_id = $13 AND id = $14`,
+			active_value_target = $12,
+			active_run_mode = $13,
+			updated_at = $14
+		 WHERE organization_id = $15 AND id = $16`,
 		string(t.Status),
 		substatus,
 		agentic,
@@ -66,6 +77,8 @@ func (r *Repository) Update(ctx context.Context, t ticket.Ticket) error {
 		creator,
 		due,
 		purpose,
+		activeValueTarget,
+		activeRunMode,
 		t.UpdatedAt,
 		r.org.ID(),
 		t.ID,

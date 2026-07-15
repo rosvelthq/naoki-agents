@@ -22,6 +22,8 @@ type Response struct {
 	AssignedAgentID   *string
 	AssignedMemberIDs []string
 	DueDate           *time.Time
+	ActiveValueTarget string
+	ActiveRunMode     string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }

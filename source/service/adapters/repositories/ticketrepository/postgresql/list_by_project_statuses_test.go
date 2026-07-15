@@ -16,6 +16,7 @@ func ticketColumns() []string {
 		"id", "organization_id", "ticket_tracker_id", "kind", "status", "substatus", "name", "description", "priority",
 		"confidence", "effort",
 		"creator_account_id", "agent_id", "due_date", "purpose", "agentic",
+		"active_value_target", "active_run_mode",
 		"created_at", "updated_at",
 	}
 }
@@ -25,6 +26,7 @@ func ticketRow(id, orgID, trackerID, status string, createdAt time.Time) []drive
 		id, orgID, trackerID, "STANDARD", status, "", "name-" + id, "desc", 0,
 		nil, nil,
 		nil, nil, nil, "IMPLEMENTATION", nil,
+		"development", "run",
 		createdAt, createdAt,
 	}
 }

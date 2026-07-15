@@ -46,6 +46,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ProjectID:       l.ProjectID,
 			InstallationID:  repo.InstallationID,
 			Provider:        string(provider),
+			RepositoryID:    repo.ID,
 			RepoID:          repo.RepositoryRID,
 			RepoFullName:    repo.FullName,
 			DefaultBranch:   l.DefaultBranch,

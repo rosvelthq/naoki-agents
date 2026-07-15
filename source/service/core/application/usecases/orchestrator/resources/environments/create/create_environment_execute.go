@@ -10,6 +10,7 @@ import (
 	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
+	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 )
 
@@ -49,9 +50,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 // resolveWorkspaces mirrors boot.UseCase.resolveWorkspaces — keep both in sync.
-// A shared home is blocked until the legacy services/projects and services/workspace
-// contracts move to interfaces.*; see
-// docs/source/service/flows/orchestrator/environment-workspace-resolution.md.
 func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]proclib.WorkspaceEnv, string, string, error) {
 	tk, err := u.tickets.GetByID(ctx, ticketID)
 	if err != nil {
@@ -76,14 +74,14 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 		return nil, "", "", errors.New("project has no linked repositories")
 	}
 
-	envOverrides, err := u.listProjectEnvs(ctx, tracker.ProjectID)
-	if err != nil {
-		return nil, "", "", err
+	valueTarget := variable.ValueTarget(tk.ActiveValueTarget)
+	if valueTarget == "" {
+		valueTarget = variable.ValueTargetDevelopment
 	}
 
 	workspaces := make([]proclib.WorkspaceEnv, 0, len(links))
 	for _, row := range links {
-		ws, gate, err := u.resolveOne(ctx, tracker.ProjectID, row.Link, row.Repository, envOverrides)
+		ws, gate, err := u.resolveOne(ctx, tracker.ProjectID, row.Link, row.Repository, ticketID, valueTarget)
 		if err != nil {
 			return nil, "", "", err
 		}
@@ -95,7 +93,7 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 	return workspaces, tracker.ProjectID, tracker.OrganizationID, nil
 }
 
-func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, envOverrides map[string]string) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
 	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
 		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
@@ -138,8 +136,9 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	ws.Naoki = parsed.Naokifile
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
-		ProjectID: projectID, ImageEnv: ws.Naoki.MergedImageEnvironment(),
-		WorkflowsEnv: ws.Naoki.MergedWorkflowsEnvironment(), PerJobOverrides: envOverrides,
+		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
+		ImageEnv: ws.Naoki.MergedImageEnvironment(),
+		WorkflowsEnv: ws.Naoki.MergedWorkflowsEnvironment(),
 	})
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)
@@ -149,12 +148,4 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	}
 	ws.Env = envRes
 	return ws, nil, nil
-}
-
-func (u *UseCase) listProjectEnvs(ctx context.Context, projectID string) (map[string]string, error) {
-	envs, err := u.projectEnvs.ListByProject(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	return proclib.ProjectEnvOverrides(envs), nil
 }

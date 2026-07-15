@@ -21,6 +21,7 @@ func (r *Repository) ListByProjectAndStatuses(ctx context.Context, projectID str
 		`SELECT t.id, t.organization_id, t.ticket_tracker_id, t.kind, t.status, t.substatus, t.name, t.description, t.priority,
 			t.confidence, t.effort,
 			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
+			t.active_value_target, t.active_run_mode,
 			t.created_at, t.updated_at
 		 FROM tkt_tickets t
 		 JOIN tkt_trackers tr ON t.organization_id = tr.organization_id AND t.ticket_tracker_id = tr.id
@@ -46,17 +47,19 @@ func (r *Repository) ListByProjectAndStatuses(ctx context.Context, projectID str
 			due                                                                          sql.NullTime
 			purpose                                                                      sql.NullString
 			agentic                                                                      sql.NullString
+			activeValueTarget, activeRunMode                                             string
 			createdAt, updatedAt                                                         time.Time
 		)
 		if err := rows.Scan(
 			&rowID, &organizationID, &trackerID, &kind, &status, &substatus, &name, &description, &priority,
 			&confidence, &effort,
 			&creator, &assignedAgent, &due, &purpose, &agentic,
+			&activeValueTarget, &activeRunMode,
 			&createdAt, &updatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan ticket: %w", err)
 		}
-		t := ticketFromScannable(rowID, organizationID, trackerID, kind, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, createdAt, updatedAt)
+		t := ticketFromScannable(rowID, organizationID, trackerID, kind, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, activeValueTarget, activeRunMode, createdAt, updatedAt)
 		items = append(items, *t)
 	}
 	return items, rows.Err()
@@ -68,6 +71,7 @@ func (r *Repository) ListByProjectAndKind(ctx context.Context, projectID string,
 		`SELECT t.id, t.organization_id, t.ticket_tracker_id, t.kind, t.status, t.substatus, t.name, t.description, t.priority,
 			t.confidence, t.effort,
 			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
+			t.active_value_target, t.active_run_mode,
 			t.created_at, t.updated_at,
 			count(*) OVER() AS total
 		 FROM tkt_tickets t
@@ -96,17 +100,19 @@ func (r *Repository) ListByProjectAndKind(ctx context.Context, projectID string,
 			due                                                                       sql.NullTime
 			purpose                                                                   sql.NullString
 			agentic                                                                   sql.NullString
+			activeValueTarget, activeRunMode                                          string
 			createdAt, updatedAt                                                      time.Time
 		)
 		if err := rows.Scan(
 			&rowID, &organizationID, &trackerID, &k, &status, &substatus, &name, &description, &priority,
 			&confidence, &effort,
 			&creator, &assignedAgent, &due, &purpose, &agentic,
+			&activeValueTarget, &activeRunMode,
 			&createdAt, &updatedAt, &total,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan ticket: %w", err)
 		}
-		t := ticketFromScannable(rowID, organizationID, trackerID, k, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, createdAt, updatedAt)
+		t := ticketFromScannable(rowID, organizationID, trackerID, k, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, activeValueTarget, activeRunMode, createdAt, updatedAt)
 		items = append(items, *t)
 	}
 	return items, total, rows.Err()

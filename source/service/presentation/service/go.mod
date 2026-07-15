@@ -42,15 +42,15 @@ require (
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/projectenvrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectrepository/postgresql v0.0.0
-	naokiagents/service/adapters/repositories/projectsecretvault/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/projectvariables/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/ticketvariableoverlays/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql v0.0.0
@@ -170,15 +170,15 @@ replace (
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql => ../../adapters/repositories/prjrolerepository/postgresql
-	naokiagents/service/adapters/repositories/projectenvrepository/postgresql => ../../adapters/repositories/projectenvrepository/postgresql
 	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql => ../../adapters/repositories/projectmemberrepository/postgresql
 	naokiagents/service/adapters/repositories/projectrepository/postgresql => ../../adapters/repositories/projectrepository/postgresql
-	naokiagents/service/adapters/repositories/projectsecretvault/postgresql => ../../adapters/repositories/projectsecretvault/postgresql
+	naokiagents/service/adapters/repositories/projectvariables/postgresql => ../../adapters/repositories/projectvariables/postgresql
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql => ../../adapters/repositories/repoimagebuildrepository/postgresql
 	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql => ../../adapters/repositories/sessionstaterepository/postgresql
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql => ../../adapters/repositories/ticketeventrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../adapters/repositories/ticketrepository/postgresql
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql => ../../adapters/repositories/tickettrackerrepository/postgresql
+	naokiagents/service/adapters/repositories/ticketvariableoverlays/postgresql => ../../adapters/repositories/ticketvariableoverlays/postgresql
 	naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql => ../../adapters/repositories/vcsinstallationrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql => ../../adapters/repositories/vcsrepositorylinkrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql => ../../adapters/repositories/vcsrepositoryrepository/postgresql

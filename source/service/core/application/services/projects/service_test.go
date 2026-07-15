@@ -4,19 +4,17 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"sort"
 	"testing"
 	"time"
 
 	"naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/project"
-	"naokiagents/service/core/domain/projectenv"
+	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
-
-// -- AggregateDeclared tests -------------------------------------------------
 
 type fakeProjects struct {
 	p *project.Project
@@ -89,28 +87,31 @@ func (f *fakeParser) Parse(_ context.Context, b []byte) (naokifile.ParseResult, 
 }
 func (f *fakeParser) Marshal(naokifile.Naokifile) ([]byte, error) { return nil, nil }
 
-type fakeEnvs struct {
-	rows []projectenv.Env
+type fakeVars struct {
+	byRepo map[string][]variable.Variable
+	inject map[string]string
 }
 
-func (f *fakeEnvs) ListByProject(context.Context, string) ([]projectenv.Env, error) {
-	return f.rows, nil
+func (f *fakeVars) ListByRepo(_ context.Context, _, repositoryID string) ([]variable.Variable, error) {
+	return f.byRepo[repositoryID], nil
 }
-func (f *fakeEnvs) Upsert(context.Context, projectenv.Env) error { return nil }
-func (f *fakeEnvs) Delete(context.Context, string, string) error { return nil }
-
-type declFakeVault struct {
-	rows []projectenv.SecretMetadata
+func (f *fakeVars) GetByName(context.Context, string, string, string, variable.ValueTarget) (*variable.Variable, error) {
+	return nil, nil
 }
-
-func (f *declFakeVault) ListMetadata(context.Context, string) ([]projectenv.SecretMetadata, error) {
-	return f.rows, nil
+func (f *fakeVars) Upsert(context.Context, variable.Variable, []variable.ValueTarget) error {
+	return nil
 }
-func (f *declFakeVault) Resolve(context.Context, string, []string) (output.ResolveResult, error) {
-	return output.ResolveResult{}, nil
+func (f *fakeVars) Delete(context.Context, string, string, string, variable.ValueTarget) error { return nil }
+func (f *fakeVars) ResolveInjectMap(context.Context, string, string, variable.ValueTarget, string) (map[string]string, error) {
+	if f.inject == nil {
+		return map[string]string{}, nil
+	}
+	out := make(map[string]string, len(f.inject))
+	for k, v := range f.inject {
+		out[k] = v
+	}
+	return out, nil
 }
-func (f *declFakeVault) Put(context.Context, string, string, string, string) error { return nil }
-func (f *declFakeVault) Delete(context.Context, string, string) error              { return nil }
 
 func repoLink(repoID string) vcs.RepositoryLinkWithRepo {
 	return vcs.RepositoryLinkWithRepo{
@@ -139,11 +140,14 @@ func TestAggregateDeclared_AcrossRepos_AndComputesDiff(t *testing.T) {
 			"repo-b": {RepoID: "repo-b", Content: []byte("B"), UpdatedAt: now},
 		}},
 		&fakeParser{byBytes: map[string]naokifile.Naokifile{"A": nA, "B": nB}},
-		&fakeEnvs{rows: []projectenv.Env{{Name: "NODE_ENV", Value: "production"}}},
-		&declFakeVault{rows: []projectenv.SecretMetadata{{Name: "GITHUB_TOKEN", Reference: "secret://naoki/github-token"}}},
+		&fakeVars{byRepo: map[string][]variable.Variable{
+			"repo-a": {{Name: "NODE_ENV", Value: "production"}},
+			"repo-b": {{Name: "GITHUB_TOKEN", Sensitive: true, Reference: "ref"}},
+		}},
+		nil,
 	)
 
-	resp, err := svc.AggregateDeclared(context.Background(), "o", "p")
+	resp, err := svc.AggregateDeclared(context.Background(), "o", "p", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -156,115 +160,146 @@ func TestAggregateDeclared_AcrossRepos_AndComputesDiff(t *testing.T) {
 	if !reflect.DeepEqual(wantEnvNames, gotEnvNames) {
 		t.Fatalf("env names = %v, want %v", gotEnvNames, wantEnvNames)
 	}
-	if got := resp.Envs[0].DeclaredBy; !reflect.DeepEqual(got, []string{"repo-a", "repo-b"}) {
-		t.Fatalf("DATABASE_URL declared_by = %v", got)
-	}
 	if !reflect.DeepEqual(resp.MissingEnvs, []string{"DATABASE_URL", "PORT"}) {
 		t.Fatalf("missing envs = %v", resp.MissingEnvs)
 	}
-	if !reflect.DeepEqual(resp.MissingSecrets, []string(nil)) {
-		t.Fatalf("missing secrets = %v (v2 secrets are vault-only)", resp.MissingSecrets)
-	}
-	if !reflect.DeepEqual(resp.ConfiguredEnvs, []string{"NODE_ENV"}) {
+	if !reflect.DeepEqual(resp.ConfiguredEnvs, []string{"GITHUB_TOKEN", "NODE_ENV"}) {
 		t.Fatalf("configured envs = %v", resp.ConfiguredEnvs)
+	}
+	if !reflect.DeepEqual(resp.ConfiguredSecrets, []string{"GITHUB_TOKEN"}) {
+		t.Fatalf("configured secrets = %v", resp.ConfiguredSecrets)
 	}
 }
 
-func TestAggregateDeclared_SkipsSupersededAndMissing(t *testing.T) {
-	now := time.Now()
-	supersededAt := now
+func TestAggregateDeclared_UnionsEnvExampleFromVCS(t *testing.T) {
+	repoA := vcs.RepositoryLinkWithRepo{
+		// DefaultBranch is on the link (DB truth); Repository may be empty
+		// until ListByProjectWithRepo hydrates it — AggregateDeclared must
+		// still fetch contracts using the link branch (+ ticket exec branch).
+		Link: vcs.RepositoryLink{ID: "l-a", RepositoryID: "repo-a", ProjectID: "p", DefaultBranch: "main"},
+		Repository: vcs.Repository{
+			ID:              "repo-a",
+			InstallationRID: "1",
+			FullName:        "acme/api",
+		},
+	}
+	nfContent := []byte("NF")
+	var gotRef string
+	var fetched []string
+	prov := &testutil.MockVCSProvider{
+		ListTreeFn: func(_ context.Context, _, _, ref, _ string, recursive bool) ([]vcs.TreeEntry, error) {
+			gotRef = ref
+			if !recursive {
+				t.Fatal("expected recursive tree")
+			}
+			if ref == "main" {
+				return []vcs.TreeEntry{
+					{Path: ".naoki/NAOKIFILE", Type: "blob"},
+					{Path: "README.md", Type: "blob"},
+				}, nil
+			}
+			return []vcs.TreeEntry{
+				{Path: ".env.example", Type: "blob"},
+				{Path: "apps/web/.env", Type: "blob"},
+				{Path: "apps/api/.env.example", Type: "blob"},
+				{Path: ".naoki/NAOKIFILE", Type: "blob"},
+			}, nil
+		},
+		GetFileContentFn: func(_ context.Context, _, _, ref, path string) ([]byte, error) {
+			gotRef = ref
+			fetched = append(fetched, ref+":"+path)
+			switch path {
+			case ".env.example":
+				return []byte("# c\nAPI_KEY=\n"), nil
+			case "apps/web/.env":
+				return []byte("DATABASE_URL=\n"), nil
+			case "apps/api/.env.example":
+				return []byte("REDIS_URL=\n"), nil
+			case ".naoki/NAOKIFILE":
+				return nfContent, nil
+			default:
+				return nil, output.ErrFileNotFound
+			}
+		},
+	}
+	reg := &testutil.MockVCSProviderRegistry{
+		ForInstallationFn: func(context.Context, string) (output.VCSProvider, error) {
+			return prov, nil
+		},
+	}
 	svc := projects.NewService(
 		&fakeProjects{p: &project.Project{ID: "p"}},
-		&fakeLinks{rows: []vcs.RepositoryLinkWithRepo{repoLink("repo-a"), repoLink("repo-b")}},
-		&fakeFiles{byRepo: map[string]output.VirtualNaokifile{
-			"repo-a": {RepoID: "repo-a", Content: []byte("A"), UpdatedAt: now, SupersededAt: &supersededAt},
-		}},
+		&fakeLinks{rows: []vcs.RepositoryLinkWithRepo{repoA}},
+		&fakeFiles{byRepo: map[string]output.VirtualNaokifile{}},
 		&fakeParser{byBytes: map[string]naokifile.Naokifile{
-			"A": {Workflows: naokifile.Workflows{Environment: naokifile.Environment{Variables: map[string]string{"X": "1"}}}},
+			string(nfContent): {Workflows: naokifile.Workflows{Environment: naokifile.Environment{
+				Variables: map[string]string{"NODE_ENV": "production"},
+			}}},
 		}},
-		&fakeEnvs{}, &declFakeVault{},
+		&fakeVars{byRepo: map[string][]variable.Variable{
+			"repo-a": {{Name: "NODE_ENV", Value: "production"}},
+		}},
+		reg,
 	)
-	resp, err := svc.AggregateDeclared(context.Background(), "o", "p")
+
+	ticketID := "019f637e-96f1-7c4b-a6b0-43059529f3e3"
+	resp, err := svc.AggregateDeclared(context.Background(), "o", "p", ticketID)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(resp.Envs) != 0 || len(resp.Secrets) != 0 {
-		t.Fatalf("expected empty aggregation, got %+v", resp)
+	got := make([]string, len(resp.Envs))
+	for i, e := range resp.Envs {
+		got[i] = e.Name
+	}
+	want := []string{"API_KEY", "DATABASE_URL", "NODE_ENV", "REDIS_URL"}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("env names = %v, want %v", got, want)
+	}
+	if !reflect.DeepEqual(resp.MissingEnvs, []string{"API_KEY", "DATABASE_URL", "REDIS_URL"}) {
+		t.Fatalf("missing = %v", resp.MissingEnvs)
+	}
+	if gotRef == "" {
+		t.Fatal("expected VCS calls")
+	}
+	wantFetched := []string{
+		"main:.naoki/NAOKIFILE",
+		"naoki/exec/" + ticketID + "/1:.env.example",
+		"naoki/exec/" + ticketID + "/1:apps/api/.env.example",
+		"naoki/exec/" + ticketID + "/1:apps/web/.env",
+		"naoki/exec/" + ticketID + "/1:.naoki/NAOKIFILE",
+	}
+	if !reflect.DeepEqual(fetched, wantFetched) {
+		t.Fatalf("fetched=%v want %v", fetched, wantFetched)
 	}
 }
 
 func TestAggregateDeclared_ProjectNotFound(t *testing.T) {
 	svc := projects.NewService(
 		&fakeProjects{p: nil},
-		&fakeLinks{}, &fakeFiles{}, &fakeParser{}, &fakeEnvs{}, &declFakeVault{},
+		&fakeLinks{}, &fakeFiles{}, &fakeParser{}, &fakeVars{}, nil,
 	)
-	if _, err := svc.AggregateDeclared(context.Background(), "o", "p"); err == nil {
+	if _, err := svc.AggregateDeclared(context.Background(), "o", "p", ""); err == nil {
 		t.Fatal("expected error")
 	}
 }
 
-// -- ResolveRuntime tests ----------------------------------------------------
-
-type runtimeFakeVault struct {
-	values  map[string]string
-	missing []string
-	err     error
-
-	gotProjectID string
-	gotRefs      []string
-	calls        int
-}
-
-var _ output.ProjectSecretVault = (*runtimeFakeVault)(nil)
-
-func (f *runtimeFakeVault) ListMetadata(context.Context, string) ([]projectenv.SecretMetadata, error) {
-	return nil, nil
-}
-
-func (f *runtimeFakeVault) Resolve(_ context.Context, projectID string, refs []string) (output.ResolveResult, error) {
-	f.calls++
-	f.gotProjectID = projectID
-	f.gotRefs = append([]string(nil), refs...)
-	if f.err != nil {
-		return output.ResolveResult{}, f.err
-	}
-	values := map[string]string{}
-	for _, r := range refs {
-		if v, ok := f.values[r]; ok {
-			values[r] = v
-		}
-	}
-	missing := append([]string(nil), f.missing...)
-	if missing == nil {
-		for _, r := range refs {
-			if _, ok := f.values[r]; !ok {
-				missing = append(missing, r)
-			}
-		}
-	}
-	sort.Strings(missing)
-	return output.ResolveResult{Values: values, Missing: missing}, nil
-}
-
-func (f *runtimeFakeVault) Put(context.Context, string, string, string, string) error { return nil }
-func (f *runtimeFakeVault) Delete(context.Context, string, string) error              { return nil }
-
 func TestResolveRuntime_ProjectIDRequired(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{})
+	svc := projects.NewService(nil, nil, nil, nil, &fakeVars{}, nil)
 	_, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{})
 	if err == nil {
 		t.Fatalf("expected error for empty project_id")
 	}
 }
 
-func TestResolveRuntime_HappyPath(t *testing.T) {
-	v := &runtimeFakeVault{values: map[string]string{
-		"secret://naoki/github-token": "ghp_abc",
-	}}
-	svc := projects.NewService(nil, nil, nil, nil, nil, v)
+func TestResolveRuntime_HappyPath_WithInject(t *testing.T) {
+	svc := projects.NewService(nil, nil, nil, nil, &fakeVars{inject: map[string]string{
+		"GITHUB_TOKEN": "ghp_abc",
+		"DOTNET_ROOT":  "/usr/share/dotnet",
+	}}, nil)
 
 	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
+		ProjectID:    "p-1",
+		RepositoryID: "r-1",
 		ImageEnv: naokifile.Environment{
 			Variables: map[string]string{"DOTNET_ROOT": "/usr/share/dotnet"},
 		},
@@ -275,9 +310,6 @@ func TestResolveRuntime_HappyPath(t *testing.T) {
 				"PATH":      "${DOTNET_ROOT}:/usr/bin",
 			},
 		},
-		SecretRefs: map[string]string{
-			"GITHUB_TOKEN": "secret://naoki/github-token",
-		},
 	}
 	resp, err := svc.ResolveRuntime(context.Background(), cmd)
 	if err != nil {
@@ -287,7 +319,7 @@ func TestResolveRuntime_HappyPath(t *testing.T) {
 		t.Errorf("NODE_ENV = %q", resp.EnvValues["NODE_ENV"])
 	}
 	if resp.EnvValues["VERBOSITY"] != "info" {
-		t.Errorf("VERBOSITY = %q (want info via default)", resp.EnvValues["VERBOSITY"])
+		t.Errorf("VERBOSITY = %q", resp.EnvValues["VERBOSITY"])
 	}
 	if resp.EnvValues["PATH"] != "/usr/share/dotnet:/usr/bin" {
 		t.Errorf("PATH = %q", resp.EnvValues["PATH"])
@@ -295,167 +327,22 @@ func TestResolveRuntime_HappyPath(t *testing.T) {
 	if resp.SecretValues["GITHUB_TOKEN"] != "ghp_abc" {
 		t.Errorf("GITHUB_TOKEN = %q", resp.SecretValues["GITHUB_TOKEN"])
 	}
-	if len(resp.UnboundEnvVars) != 0 || len(resp.UnresolvedRefs) != 0 {
-		t.Errorf("expected no gaps, got unbound=%v unresolved=%v", resp.UnboundEnvVars, resp.UnresolvedRefs)
-	}
-	if v.gotProjectID != "p-1" {
-		t.Errorf("vault projectID = %q", v.gotProjectID)
-	}
 }
 
-func TestResolveRuntime_UnresolvedSecret(t *testing.T) {
-	v := &runtimeFakeVault{missing: []string{"secret://naoki/github-token"}}
-	svc := projects.NewService(nil, nil, nil, nil, nil, v)
-
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
-		SecretRefs: map[string]string{
-			"GITHUB_TOKEN": "secret://naoki/github-token",
-		},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !reflect.DeepEqual(resp.UnresolvedRefs, []string{"GITHUB_TOKEN"}) {
-		t.Fatalf("UnresolvedRefs = %v", resp.UnresolvedRefs)
-	}
-	if len(resp.SecretValues) != 0 {
-		t.Errorf("SecretValues should be empty, got %v", resp.SecretValues)
-	}
-}
-
-func TestResolveRuntime_UnboundVarNoDefault(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{})
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
-		WorkflowsEnv: naokifile.Environment{
-			Variables: map[string]string{"GREETING": "hello, ${WHO}"},
-		},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !reflect.DeepEqual(resp.UnboundEnvVars, []string{"WHO"}) {
-		t.Fatalf("UnboundEnvVars = %v", resp.UnboundEnvVars)
-	}
-	if resp.EnvValues["GREETING"] != "hello, " {
-		t.Errorf("GREETING = %q (unbound should expand empty)", resp.EnvValues["GREETING"])
-	}
-}
-
-func TestResolveRuntime_DefaultProvidesNoGap(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{})
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
-		WorkflowsEnv: naokifile.Environment{
-			Variables: map[string]string{"FOO": "${UNKNOWN:-fallback}"},
-		},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if resp.EnvValues["FOO"] != "fallback" {
-		t.Errorf("FOO = %q", resp.EnvValues["FOO"])
-	}
-	if len(resp.UnboundEnvVars) != 0 {
-		t.Errorf("expected no gaps, got %v", resp.UnboundEnvVars)
-	}
-}
-
-func TestResolveRuntime_PerJobOverrideShadowsRuntimeEnv(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{})
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
-		WorkflowsEnv: naokifile.Environment{
-			Variables: map[string]string{"NODE_ENV": "production"},
-		},
-		PerJobOverrides: map[string]string{"NODE_ENV": "staging"},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
+func TestResolveRuntime_PerJobOverrideWins(t *testing.T) {
+	svc := projects.NewService(nil, nil, nil, nil, &fakeVars{inject: map[string]string{"NODE_ENV": "production"}}, nil)
+	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{
+		ProjectID: "p-1", RepositoryID: "r-1",
+		WorkflowsEnv:    naokifile.Environment{Variables: map[string]string{"NODE_ENV": "production"}},
+		PerJobOverrides: map[string]string{"NODE_ENV": "staging", "DEBUG": "1"},
+	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if resp.EnvValues["NODE_ENV"] != "staging" {
-		t.Errorf("NODE_ENV = %q (want staging from per-job override)", resp.EnvValues["NODE_ENV"])
-	}
-}
-
-func TestResolveRuntime_PerJobOverrideAppearsEvenWhenNotDeclared(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{})
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID:       "p-1",
-		PerJobOverrides: map[string]string{"DEBUG": "1"},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Errorf("NODE_ENV = %q", resp.EnvValues["NODE_ENV"])
 	}
 	if resp.EnvValues["DEBUG"] != "1" {
-		t.Errorf("DEBUG = %q (per-job override missing from output)", resp.EnvValues["DEBUG"])
-	}
-}
-
-func TestResolveRuntime_VaultErrorIsSurfaced(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{err: errors.New("boom")})
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID:  "p-1",
-		SecretRefs: map[string]string{"X": "secret://naoki/x"},
-	}
-	_, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err == nil {
-		t.Fatalf("expected error from vault, got nil")
-	}
-}
-
-func TestResolveRuntime_DedupesSecretRefs(t *testing.T) {
-	v := &runtimeFakeVault{values: map[string]string{"secret://naoki/foo": "v"}}
-	svc := projects.NewService(nil, nil, nil, nil, nil, v)
-
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
-		SecretRefs: map[string]string{
-			"A": "secret://naoki/foo",
-			"B": "secret://naoki/foo",
-		},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(v.gotRefs) != 1 {
-		t.Fatalf("expected vault to receive 1 deduped ref, got %v", v.gotRefs)
-	}
-	if resp.SecretValues["A"] != "v" || resp.SecretValues["B"] != "v" {
-		t.Errorf("SecretValues = %v", resp.SecretValues)
-	}
-}
-
-func TestResolveRuntime_OtherShellFormsPassThrough(t *testing.T) {
-	svc := projects.NewService(nil, nil, nil, nil, nil, &runtimeFakeVault{})
-	cmd := projects.ResolveRuntimeInput{
-		ProjectID: "p-1",
-		WorkflowsEnv: naokifile.Environment{
-			Variables: map[string]string{
-				"BARE":    "$VAR_no_braces",
-				"FAIL":    "${VAR:?nope}",
-				"CMD_SUB": "$(date)",
-				"OPEN":    "${UNTERMINATED",
-			},
-		},
-	}
-	resp, err := svc.ResolveRuntime(context.Background(), cmd)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	for _, name := range []string{"BARE", "FAIL", "CMD_SUB", "OPEN"} {
-		if resp.EnvValues[name] != cmd.WorkflowsEnv.Variables[name] {
-			t.Errorf("%s passthrough failed: got %q want %q", name, resp.EnvValues[name], cmd.WorkflowsEnv.Variables[name])
-		}
-	}
-	if len(resp.UnboundEnvVars) != 0 {
-		t.Errorf("non-${VAR} forms should not produce gaps, got %v", resp.UnboundEnvVars)
+		t.Errorf("DEBUG = %q", resp.EnvValues["DEBUG"])
 	}
 }

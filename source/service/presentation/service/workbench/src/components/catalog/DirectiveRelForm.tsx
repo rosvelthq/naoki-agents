@@ -32,8 +32,10 @@ function parseRepoLinks(json: unknown): RepoLinkRow[] {
       project_id: typeof r.project_id === "string" ? r.project_id : "",
       installation_id: typeof r.installation_id === "string" ? r.installation_id : "",
       provider: typeof r.provider === "string" ? r.provider : "",
+      repository_id: typeof r.repository_id === "string" ? r.repository_id : "",
       repo_id: typeof r.repo_id === "number" ? r.repo_id : 0,
       repo_full_name: typeof r.repo_full_name === "string" ? r.repo_full_name : "",
+      default_branch: typeof r.default_branch === "string" ? r.default_branch : "",
       created_by_user_id: typeof r.created_by_user_id === "string" ? r.created_by_user_id : "",
       created_at: typeof r.created_at === "string" ? r.created_at : "",
     });

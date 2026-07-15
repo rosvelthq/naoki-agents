@@ -19,7 +19,7 @@ func (h *Handler) DeclaredRequirements(w http.ResponseWriter, r *http.Request) {
 
 	svc := di.Resolve[declared.Service](scope)
 	org := di.Resolve[input.CurrentOrganization](scope)
-	resp, err := svc.AggregateDeclared(r.Context(), org.ID(), r.PathValue("projectId"))
+	resp, err := svc.AggregateDeclared(r.Context(), org.ID(), r.PathValue("projectId"), r.URL.Query().Get("ticket_id"))
 	if err != nil {
 		httputil.WriteError(w, statusFor(err, http.StatusInternalServerError), err.Error())
 		return
@@ -30,24 +30,10 @@ func (h *Handler) DeclaredRequirements(w http.ResponseWriter, r *http.Request) {
 		envs[i] = DeclaredEnvDTO{Name: e.Name, Default: e.Default, DeclaredBy: e.DeclaredBy}
 	}
 
-	secrets := make([]DeclaredSecretDTO, len(resp.Secrets))
-	for i, s := range resp.Secrets {
-		secrets[i] = DeclaredSecretDTO{Name: s.Name, Reference: s.Reference, DeclaredBy: s.DeclaredBy}
-	}
-
 	httputil.WriteJSON(w, http.StatusOK, DeclaredRequirementsResponse{
 		Envs:              envs,
-		Secrets:           secrets,
-		ConfiguredEnvs:    nullToEmpty(resp.ConfiguredEnvs),
-		ConfiguredSecrets: nullToEmpty(resp.ConfiguredSecrets),
-		MissingEnvs:       nullToEmpty(resp.MissingEnvs),
-		MissingSecrets:    nullToEmpty(resp.MissingSecrets),
+		ConfiguredEnvs:    resp.ConfiguredEnvs,
+		ConfiguredSecrets: resp.ConfiguredSecrets,
+		MissingEnvs:       resp.MissingEnvs,
 	})
-}
-
-func nullToEmpty(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }

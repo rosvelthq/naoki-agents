@@ -1,20 +1,29 @@
 package projects
 
-import "naokiagents/service/core/domain/naokifile"
+import (
+	"naokiagents/service/core/domain/naokifile"
+	"naokiagents/service/core/domain/variable"
+)
 
 // ResolveRuntimeInput is the resolver input.
 type ResolveRuntimeInput struct {
 	ProjectID string
+
+	// RepositoryID scopes configured variables. Empty skips store inject
+	// (interpolation still runs on WorkflowsEnv / overrides).
+	RepositoryID string
+
+	// ValueTarget selects which bindings apply. Empty → development.
+	ValueTarget variable.ValueTarget
+
+	// TicketID, when set, applies ticket overlays on resolve.
+	TicketID string
 
 	// ImageEnv is the merged $root + IMAGE ENVIRONMENT (interpolation scope).
 	ImageEnv naokifile.Environment
 
 	// WorkflowsEnv is the merged $root + WORKFLOWS ENVIRONMENT.
 	WorkflowsEnv naokifile.Environment
-
-	// SecretRefs maps secret name → vault reference. Sourced from the project
-	// runtime store, not from NAOKIFILE (v2 removed inline secret declarations).
-	SecretRefs map[string]string
 
 	// PerJobOverrides is the topmost interpolation scope per the spec.
 	PerJobOverrides map[string]string

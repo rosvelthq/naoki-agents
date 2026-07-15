@@ -25,7 +25,6 @@ type UseCase struct {
 	imageBuilds   output.RepoImageBuildRepository
 	naokifileRes  resolvenaokifile.Service
 	naokifilePars output.NaokifileParser
-	projectEnvs   output.ProjectEnvRepository
 	envResolver   declaredreqs.Service
 	lifecycle     interfaces.EnvironmentLifecycleService
 }
@@ -40,7 +39,6 @@ func NewUseCase(
 	imageBuilds output.RepoImageBuildRepository,
 	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
-	projectEnvs output.ProjectEnvRepository,
 	envResolver declaredreqs.Service,
 	lifecycle interfaces.EnvironmentLifecycleService,
 ) *UseCase {
@@ -71,9 +69,6 @@ func NewUseCase(
 	if naokifilePars == nil {
 		panic("create_environment: naokifile parser is required")
 	}
-	if projectEnvs == nil {
-		panic("create_environment: project env repository is required")
-	}
 	if envResolver == nil {
 		panic("create_environment: runtime env resolver is required")
 	}
@@ -84,7 +79,7 @@ func NewUseCase(
 		cfg: cfg, tickets: tickets,
 		trackers: trackers, links: links, installations: installations, vcs: vcs,
 		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
-		projectEnvs: projectEnvs, envResolver: envResolver, lifecycle: lifecycle,
+		envResolver: envResolver, lifecycle: lifecycle,
 	}
 }
 

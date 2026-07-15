@@ -55,9 +55,15 @@ type Ticket struct {
 	// Purpose classifies whether the ticket expects a concrete artifact
 	// (IMPLEMENTATION, the default) or is exploratory (INVESTIGATION).
 	// Defaults to PurposeImplementation when the column is NULL.
-	Purpose   Purpose
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Purpose Purpose
+	// ActiveValueTarget is the Vercel-like value bucket for variable resolve
+	// (development|preview|production). Default "development".
+	ActiveValueTarget string
+	// ActiveRunMode selects NAOKIFILE scripts at boot (run|build_start).
+	// Default "run".
+	ActiveRunMode string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // NewTicket creates a ticket with validated required fields and sensible defaults.
@@ -73,15 +79,17 @@ func NewTicket(ticketTrackerID, name, description string) (*Ticket, error) {
 	}
 	now := time.Now()
 	return &Ticket{
-		TicketTrackerID: ticketTrackerID,
-		Kind:            KindStandard,
-		Name:            name,
-		Description:     description,
-		Status:          StatusBacklog,
-		Substatus:       string(StatusBacklog),
-		Priority:        1,
-		CreatedAt:       now,
-		UpdatedAt:       now,
+		TicketTrackerID:   ticketTrackerID,
+		Kind:              KindStandard,
+		Name:              name,
+		Description:       description,
+		Status:            StatusBacklog,
+		Substatus:         string(StatusBacklog),
+		Priority:          1,
+		ActiveValueTarget: "development",
+		ActiveRunMode:     "run",
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}, nil
 }
 

@@ -32,7 +32,7 @@ import (
 		`package projects
 import (
 	"log"
-	_ "naokiagents/service/core/application/usecases/projects/projecterrs"
+	_ "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 )
 var _ = log.Printf`)
 	write(t, root, "source/service/core/domain/utilities/array/array.go", `package array`)

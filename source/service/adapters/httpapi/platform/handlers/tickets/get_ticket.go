@@ -50,6 +50,8 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 		AssignedAgentID:   resp.AssignedAgentID,
 		AssignedMemberIDs: nonNilIDs(resp.AssignedMemberIDs),
 		DueDate:           resp.DueDate,
+		ActiveValueTarget: resp.ActiveValueTarget,
+		ActiveRunMode:     resp.ActiveRunMode,
 		CreatedAt:         resp.CreatedAt,
 		UpdatedAt:         resp.UpdatedAt,
 	})

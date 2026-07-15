@@ -22,7 +22,6 @@ func TestExecute_RequiresEnvironmentID(t *testing.T) {
 		&testutil.MockVCSProviderRegistry{},
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
-		&testutil.MockProjectEnvRepository{},
 		stubProjects{}, &testutil.MockEnvironmentsProvider{}, stubShellSteps{}, nil,
 	)
 
@@ -38,7 +37,7 @@ func TestNewUseCase_PanicsWithoutRequiredDeps(t *testing.T) {
 			t.Fatal("expected panic for nil environment repository")
 		}
 	}()
-	bootenvironment.NewUseCase(bootenvironment.Config{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	bootenvironment.NewUseCase(bootenvironment.Config{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }
 
 type stubWorkspace struct{}
@@ -49,7 +48,7 @@ func (stubWorkspace) Resolve(context.Context, string) (*resolverepofile.Resolved
 
 type stubProjects struct{}
 
-func (stubProjects) AggregateDeclared(context.Context, string, string) (*declaredreqs.DeclaredView, error) {
+func (stubProjects) AggregateDeclared(context.Context, string, string, string) (*declaredreqs.DeclaredView, error) {
 	return nil, nil
 }
 

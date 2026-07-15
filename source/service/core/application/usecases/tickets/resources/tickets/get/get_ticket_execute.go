@@ -41,6 +41,8 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		AssignedAgentID:   t.AssignedAgentID,
 		AssignedMemberIDs: memberIDs,
 		DueDate:           t.DueDate,
+		ActiveValueTarget: t.ActiveValueTarget,
+		ActiveRunMode:     t.ActiveRunMode,
 		CreatedAt:         t.CreatedAt,
 		UpdatedAt:         t.UpdatedAt,
 	}, nil

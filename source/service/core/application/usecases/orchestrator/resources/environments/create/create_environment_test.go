@@ -22,7 +22,6 @@ func TestExecute_RequiresTicketID(t *testing.T) {
 		&testutil.MockVCSProviderRegistry{},
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
-		&testutil.MockProjectEnvRepository{},
 		stubProjects{}, stubLifecycle{},
 	)
 	_, err := uc.Execute(context.Background(), createenvironment.Command{})
@@ -46,7 +45,6 @@ func TestNewUseCase_PanicsWithoutLifecycle(t *testing.T) {
 		&testutil.MockVCSProviderRegistry{},
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
-		&testutil.MockProjectEnvRepository{},
 		stubProjects{}, nil,
 	)
 }
@@ -59,7 +57,7 @@ func (stubWorkspace) Resolve(context.Context, string) (*resolverepofile.Resolved
 
 type stubProjects struct{}
 
-func (stubProjects) AggregateDeclared(context.Context, string, string) (*declaredreqs.DeclaredView, error) {
+func (stubProjects) AggregateDeclared(context.Context, string, string, string) (*declaredreqs.DeclaredView, error) {
 	return nil, nil
 }
 

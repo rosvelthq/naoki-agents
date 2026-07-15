@@ -28,7 +28,6 @@ type UseCase struct {
 	naokifileRes   resolvenaokifile.Service
 	naokifilePars  output.NaokifileParser
 	envResolver    resolveenv.Service
-	projectEnvs    output.ProjectEnvRepository
 	loop           agentloopsvc.AgentLoop
 	broadcast      interfaces.BroadcastService
 	workerActivity interfaces.WorkerActivityService
@@ -59,7 +58,6 @@ func NewUseCase(
 	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
 	envResolver resolveenv.Service,
-	projectEnvs output.ProjectEnvRepository,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
 	workerActivity interfaces.WorkerActivityService,
@@ -87,7 +85,6 @@ func NewUseCase(
 		naokifileRes:   naokifileRes,
 		naokifilePars:  naokifilePars,
 		envResolver:    envResolver,
-		projectEnvs:    projectEnvs,
 		loop:           loop,
 		broadcast:      broadcast,
 		workerActivity: workerActivity,

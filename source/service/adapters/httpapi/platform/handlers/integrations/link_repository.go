@@ -102,6 +102,7 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 			ProjectID:       l.ProjectID,
 			InstallationID:  l.InstallationID,
 			Provider:        l.Provider,
+			RepositoryID:    l.RepositoryID,
 			RepoID:          l.RepoID,
 			RepoFullName:    l.RepoFullName,
 			DefaultBranch:   l.DefaultBranch,

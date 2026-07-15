@@ -29,6 +29,7 @@ import (
 	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	"naokiagents/service/core/domain/repoimagebuild"
+	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -37,7 +38,6 @@ type Orchestrator struct {
 	repos      output.VCSRepositoryRepository
 	links      output.VCSRepositoryLinkRepository
 	registry   output.VCSProviderRegistry
-	envs       output.ProjectEnvRepository
 	resolveEnv resolveenv.Service
 	builds     output.RepoImageBuildRepository
 	smoke      *smoke.UseCase
@@ -50,7 +50,6 @@ func New(
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	registry output.VCSProviderRegistry,
-	envs output.ProjectEnvRepository,
 	resolveEnv resolveenv.Service,
 	builds output.RepoImageBuildRepository,
 	smoke *smoke.UseCase,
@@ -65,7 +64,7 @@ func New(
 	}
 	return &Orchestrator{
 		repos: repos, links: links, registry: registry,
-		envs: envs, resolveEnv: resolveEnv,
+		resolveEnv: resolveEnv,
 		builds: builds, smoke: smoke, logger: logger, now: now,
 	}
 }
@@ -91,20 +90,12 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 		return nil, o.recordSkip(ctx, build.ID, repoimagebuild.SkipReasonAwaitingConfiguration)
 	}
 
-	envs, err := o.envs.ListByProject(ctx, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("smokeorch: list project envs: %w", err)
-	}
-	overrides := make(map[string]string, len(envs))
-	for _, e := range envs {
-		overrides[e.Name] = e.Value
-	}
-
 	resolved, err := o.resolveEnv.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
-		ProjectID:       projectID,
-		ImageEnv:        in.Naokifile.MergedImageEnvironment(),
-		WorkflowsEnv:    in.Naokifile.MergedWorkflowsEnvironment(),
-		PerJobOverrides: overrides,
+		ProjectID:    projectID,
+		RepositoryID: in.RepositoryID,
+		ValueTarget:  variable.ValueTargetDevelopment,
+		ImageEnv:     in.Naokifile.MergedImageEnvironment(),
+		WorkflowsEnv: in.Naokifile.MergedWorkflowsEnvironment(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("smokeorch: resolve runtime: %w", err)

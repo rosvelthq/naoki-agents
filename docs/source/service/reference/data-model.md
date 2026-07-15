@@ -37,7 +37,8 @@ idn_accounts ──┬── org_members ── org_organizations
                │                      │       ├── tkt_trackers ── tkt_tickets ─┬── tkt_labels, tkt_relations
                │                      │       │                              ├── tkt_threads ── tkt_messages
                │                      │       │                              └── tkt_events, evaluations
-               │                      │       ├── wsp_directives, wsp_envs, wsp_secrets
+               │                      │       ├── wsp_directives, wsp_variables (+ bindings, ticket overlays);
+               │                      │       │     wsp_envs, wsp_secrets (legacy until variables cutover)
                │                      │       └── vcs_links ── vcs_repositories
                │                      │
                └── vcs_identities     vcs_installations
@@ -55,7 +56,7 @@ wsp_image_builds, wsp_naokifiles  (workspace module)
 | Projects | `prj_projects`, `prj_members`, `prj_roles`, … | Projects under an org. |
 | Tickets | `tkt_agents`, `tkt_trackers`, `tkt_tickets`, `tkt_*` children | Ticket aggregate, threads, evaluations. |
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
-| Workspace | `wsp_envs`, `wsp_secrets`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections` | Runtime config and NAOKIFILE artifacts; MCP server config (user intent) + connection/OAuth state (system-owned). |
+| Workspace | `wsp_variables`, `wsp_variable_target_bindings`, `wsp_ticket_variable_overlays`, `wsp_envs`/`wsp_secrets` (legacy), `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections` | Runtime variables (per linked repo + value target), NAOKIFILE artifacts; MCP config/OAuth. |
 | Orchestrator | `orc_jobs`, `orc_job_logs` | Background job queue. |
 | Chat | `cht_conversations`, `cht_conversation_members`, `cht_messages` | Assistant Chat. |
 | Storage | `stg_buckets`, `stg_objects` | Image object metadata (bytes in Supabase Storage). Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#storage-stg_). |

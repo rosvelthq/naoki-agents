@@ -83,6 +83,7 @@ type RepositoryLinkDTO struct {
 	ProjectID       string `json:"project_id"`
 	InstallationID  string `json:"installation_id"`
 	Provider        string `json:"provider"`
+	RepositoryID    string `json:"repository_id"`
 	RepoID          int64  `json:"repo_id"`
 	RepoFullName    string `json:"repo_full_name"`
 	DefaultBranch   string `json:"default_branch"`

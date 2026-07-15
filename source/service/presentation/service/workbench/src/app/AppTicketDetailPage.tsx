@@ -20,6 +20,7 @@ import type { ProjectMemberRow, TicketDetail } from "@/app/types";
 import { TicketDiscussionSection } from "@/app/TicketDiscussionSection";
 import { TicketEventsSection } from "@/app/TicketEventsSection";
 import { TicketEnvironmentsSection } from "@/app/TicketEnvironmentsSection";
+import { TicketRuntimeVarsSection } from "@/app/TicketRuntimeVarsSection";
 import { TicketJobBroadcastPanel } from "@/app/TicketJobBroadcastPanel";
 import { TicketRelationsSection } from "@/app/TicketRelationsSection";
 import { WbSelect, WbTextarea } from "@/components/workbench/FormField";
@@ -918,6 +919,17 @@ export function AppTicketDetailPage() {
 
       <TicketEnvironmentsSection
         ticketId={ticketId}
+        useProxy={useProxy}
+        apiBaseUrl={apiBaseUrl}
+        bearerToken={bearerToken}
+        organizationId={organizationId}
+      />
+
+      <TicketRuntimeVarsSection
+        ticketId={ticketId}
+        projectId={projectId}
+        initialValueTarget={ticket.activeValueTarget}
+        initialRunMode={ticket.activeRunMode}
         useProxy={useProxy}
         apiBaseUrl={apiBaseUrl}
         bearerToken={bearerToken}

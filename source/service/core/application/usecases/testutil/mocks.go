@@ -14,7 +14,7 @@ import (
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
-	"naokiagents/service/core/domain/projectenv"
+	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/template"
 	"naokiagents/service/core/domain/ticket"
@@ -1241,20 +1241,80 @@ func (m *MockRepoImageBuildRepository) UpdateSmoke(context.Context, string, repo
 
 var _ output.RepoImageBuildRepository = (*MockRepoImageBuildRepository)(nil)
 
-type MockProjectEnvRepository struct {
-	ListByProjectFn func(ctx context.Context, projectID string) ([]projectenv.Env, error)
+type MockVariableRepository struct {
+	ListByRepoFn       func(ctx context.Context, projectID, repositoryID string) ([]variable.Variable, error)
+	GetByNameFn        func(ctx context.Context, projectID, repositoryID, name string, target variable.ValueTarget) (*variable.Variable, error)
+	UpsertFn           func(ctx context.Context, v variable.Variable, targets []variable.ValueTarget) error
+	DeleteFn           func(ctx context.Context, projectID, repositoryID, name string, target variable.ValueTarget) error
+	ResolveInjectMapFn func(ctx context.Context, projectID, repositoryID string, target variable.ValueTarget, ticketID string) (map[string]string, error)
 }
 
-func (m *MockProjectEnvRepository) ListByProject(ctx context.Context, projectID string) ([]projectenv.Env, error) {
-	if m.ListByProjectFn != nil {
-		return m.ListByProjectFn(ctx, projectID)
+func (m *MockVariableRepository) ListByRepo(ctx context.Context, projectID, repositoryID string) ([]variable.Variable, error) {
+	if m.ListByRepoFn != nil {
+		return m.ListByRepoFn(ctx, projectID, repositoryID)
 	}
 	return nil, nil
 }
-func (m *MockProjectEnvRepository) Upsert(context.Context, projectenv.Env) error { return nil }
-func (m *MockProjectEnvRepository) Delete(context.Context, string, string) error { return nil }
+func (m *MockVariableRepository) GetByName(ctx context.Context, projectID, repositoryID, name string, target variable.ValueTarget) (*variable.Variable, error) {
+	if m.GetByNameFn != nil {
+		return m.GetByNameFn(ctx, projectID, repositoryID, name, target)
+	}
+	return nil, nil
+}
+func (m *MockVariableRepository) Upsert(ctx context.Context, v variable.Variable, targets []variable.ValueTarget) error {
+	if m.UpsertFn != nil {
+		return m.UpsertFn(ctx, v, targets)
+	}
+	return nil
+}
+func (m *MockVariableRepository) Delete(ctx context.Context, projectID, repositoryID, name string, target variable.ValueTarget) error {
+	if m.DeleteFn != nil {
+		return m.DeleteFn(ctx, projectID, repositoryID, name, target)
+	}
+	return nil
+}
+func (m *MockVariableRepository) ResolveInjectMap(ctx context.Context, projectID, repositoryID string, target variable.ValueTarget, ticketID string) (map[string]string, error) {
+	if m.ResolveInjectMapFn != nil {
+		return m.ResolveInjectMapFn(ctx, projectID, repositoryID, target, ticketID)
+	}
+	return map[string]string{}, nil
+}
 
-var _ output.ProjectEnvRepository = (*MockProjectEnvRepository)(nil)
+var _ output.VariableRepository = (*MockVariableRepository)(nil)
+
+type MockTicketVariableOverlayRepository struct {
+	ListByTicketFn   func(ctx context.Context, ticketID string) ([]variable.Overlay, error)
+	UpsertFn         func(ctx context.Context, o variable.Overlay) error
+	DeleteFn         func(ctx context.Context, ticketID, repositoryID, name string, target variable.ValueTarget) error
+	DeleteByTicketFn func(ctx context.Context, ticketID string) error
+}
+
+func (m *MockTicketVariableOverlayRepository) ListByTicket(ctx context.Context, ticketID string) ([]variable.Overlay, error) {
+	if m.ListByTicketFn != nil {
+		return m.ListByTicketFn(ctx, ticketID)
+	}
+	return nil, nil
+}
+func (m *MockTicketVariableOverlayRepository) Upsert(ctx context.Context, o variable.Overlay) error {
+	if m.UpsertFn != nil {
+		return m.UpsertFn(ctx, o)
+	}
+	return nil
+}
+func (m *MockTicketVariableOverlayRepository) Delete(ctx context.Context, ticketID, repositoryID, name string, target variable.ValueTarget) error {
+	if m.DeleteFn != nil {
+		return m.DeleteFn(ctx, ticketID, repositoryID, name, target)
+	}
+	return nil
+}
+func (m *MockTicketVariableOverlayRepository) DeleteByTicket(ctx context.Context, ticketID string) error {
+	if m.DeleteByTicketFn != nil {
+		return m.DeleteByTicketFn(ctx, ticketID)
+	}
+	return nil
+}
+
+var _ output.TicketVariableOverlayRepository = (*MockTicketVariableOverlayRepository)(nil)
 
 type MockNaokifileParser struct {
 	ParseFn func(ctx context.Context, text []byte) (naokifile.ParseResult, error)

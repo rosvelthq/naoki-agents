@@ -40,6 +40,13 @@ const SetupScriptName = "SETUP"
 // RunScriptName is the canonical name of the required run script.
 const RunScriptName = "RUN"
 
+// BuildScriptName is optional; used with START when run_mode=build_start (Q10µ).
+const BuildScriptName = "BUILD"
+
+// StartScriptName is the long-running script for run_mode=build_start.
+// Soft fallback to RUN when missing (warn at boot).
+const StartScriptName = "START"
+
 // ParseResult bundles the struct view and the canonical byte view returned
 // by a NaokifileParser.
 type ParseResult struct {

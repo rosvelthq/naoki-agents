@@ -27,6 +27,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -177,14 +178,15 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 		return r, nil, errors.New("project has no linked repositories")
 	}
 
-	envOverrides, err := u.listProjectEnvs(ctx, r.ProjectID)
-	if err != nil {
-		return r, nil, fmt.Errorf("project envs: %w", err)
+	envOverrides := map[string]string{}
+	valueTarget := variable.ValueTarget(tk.ActiveValueTarget)
+	if valueTarget == "" {
+		valueTarget = variable.ValueTargetDevelopment
 	}
 
 	r.Workspaces = make([]proclib.WorkspaceEnv, 0, len(repoLinks))
 	for _, row := range repoLinks {
-		ws, gate, err := u.resolveWorkspace(ctx, r.ProjectID, row.Link, row.Repository, envOverrides)
+		ws, gate, err := u.resolveWorkspace(ctx, r.ProjectID, row.Link, row.Repository, tk.ID, valueTarget, envOverrides)
 		if err != nil {
 			return r, nil, err
 		}
@@ -213,7 +215,7 @@ func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID 
 	return proclib.GateBlockedDependency(blocker.BlockerTicketID, blocker.Reason)
 }
 
-func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, envOverrides map[string]string) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
 	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
 		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
@@ -261,6 +263,9 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID:       projectID,
+		RepositoryID:    repo.ID,
+		ValueTarget:     valueTarget,
+		TicketID:        ticketID,
 		ImageEnv:        ws.Naoki.MergedImageEnvironment(),
 		WorkflowsEnv:    ws.Naoki.MergedWorkflowsEnvironment(),
 		PerJobOverrides: envOverrides,
@@ -273,14 +278,6 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 	}
 	ws.Env = envRes
 	return ws, nil, nil
-}
-
-func (u *UseCase) listProjectEnvs(ctx context.Context, projectID string) (map[string]string, error) {
-	envs, err := u.projectEnvs.ListByProject(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	return proclib.ProjectEnvOverrides(envs), nil
 }
 
 func (u *UseCase) openAttempt(ctx context.Context, resolved *proclib.Resolved, jobID string) (ticketexecution.Attempt, error) {

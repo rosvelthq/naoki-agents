@@ -66,7 +66,6 @@ func registerEnvironmentUseCases(c *di.Container, deps RegisterDeps, org func(*d
 			deps.Platform.RepoImageBuild,
 			di.Resolve[resolverepofile.Service](s),
 			deps.Parser,
-			di.Resolve[output.ProjectEnvRepository](s),
 			di.Resolve[declaredreqs.Service](s),
 			di.Resolve[interfaces.EnvironmentLifecycleService](s),
 		)
@@ -86,7 +85,6 @@ func registerEnvironmentUseCases(c *di.Container, deps RegisterDeps, org func(*d
 			deps.Platform.RepoImageBuild,
 			di.Resolve[resolverepofile.Service](s),
 			deps.Parser,
-			di.Resolve[output.ProjectEnvRepository](s),
 			di.Resolve[declaredreqs.Service](s),
 			deps.EnvironmentsProvider,
 			di.Resolve[interfaces.WorkspaceShellStepsService](s),

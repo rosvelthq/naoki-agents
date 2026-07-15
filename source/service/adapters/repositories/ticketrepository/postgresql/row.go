@@ -17,25 +17,34 @@ func ticketFromScannable(
 	due sql.NullTime,
 	purpose sql.NullString,
 	agentic sql.NullString,
+	activeValueTarget, activeRunMode string,
 	createdAt, updatedAt time.Time,
 ) *ticket.Ticket {
 	k := ticket.KindStandard
 	if kind != "" {
 		k = ticket.Kind(kind)
 	}
+	if activeValueTarget == "" {
+		activeValueTarget = "development"
+	}
+	if activeRunMode == "" {
+		activeRunMode = "run"
+	}
 	tk := &ticket.Ticket{
-		ID:              id,
-		OrganizationID:  organizationID,
-		TicketTrackerID: trackerID,
-		Kind:            k,
-		Status:          ticket.Status(status),
-		Substatus:       substatus,
-		Name:            name,
-		Description:     description,
-		Priority:        priority,
-		Purpose:         ticket.PurposeImplementation,
-		CreatedAt:       createdAt,
-		UpdatedAt:       updatedAt,
+		ID:                id,
+		OrganizationID:    organizationID,
+		TicketTrackerID:   trackerID,
+		Kind:              k,
+		Status:            ticket.Status(status),
+		Substatus:         substatus,
+		Name:              name,
+		Description:       description,
+		Priority:          priority,
+		Purpose:           ticket.PurposeImplementation,
+		ActiveValueTarget: activeValueTarget,
+		ActiveRunMode:     activeRunMode,
+		CreatedAt:         createdAt,
+		UpdatedAt:         updatedAt,
 	}
 	if agentic.Valid && agentic.String != "" {
 		ag := ticket.Agentic(agentic.String)

@@ -42,6 +42,10 @@ export type TicketDetail = {
   assignedAgentId?: string | null;
   /** Account IDs of people (project members) assigned to the ticket. */
   assignedMemberIds?: string[];
+  /** Boot/resolve value bucket (development|preview|production). */
+  activeValueTarget?: string;
+  /** Boot run mode (run|build_start). */
+  activeRunMode?: string;
 };
 
 /** Ticket thread (e.g. DISCUSSION, WORKLOG). */
@@ -219,6 +223,8 @@ export type RepoLinkRow = {
   project_id: string;
   installation_id: string;
   provider: string;
+  /** Naoki UUID of vcs_repositories — path key for /repositories/{id}/variables. */
+  repository_id: string;
   repo_id: number;
   repo_full_name: string;
   default_branch: string;

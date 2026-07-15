@@ -12,6 +12,17 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 )
 
+func passthroughTxMgr() *testutil.MockTxManager {
+	return &testutil.MockTxManager{
+		BeginFn: func(ctx context.Context) (context.Context, *testutil.MockTx, error) {
+			return ctx, &testutil.MockTx{
+				CommitFn:   func() error { return nil },
+				RollbackFn: func() error { return nil },
+			}, nil
+		},
+	}
+}
+
 func TestExecute_HappyPath(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
@@ -35,7 +46,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
+	uc := deleteticket.NewUseCase(trackers, tickets, &testutil.MockTicketVariableOverlayRepository{}, passthroughTxMgr(), broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
 		TicketID: "ticket-1",
 	})
@@ -56,7 +67,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 		},
 	}
 
-	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
+	uc := deleteticket.NewUseCase(trackers, tickets, &testutil.MockTicketVariableOverlayRepository{}, passthroughTxMgr(), broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
 		TicketID: "nonexistent",
 	})
@@ -66,6 +77,7 @@ func TestExecute_TicketNotFound(t *testing.T) {
 }
 
 func TestExecute_DeleteFails(t *testing.T) {
+	overlaysDeleted := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
@@ -84,12 +96,24 @@ func TestExecute_DeleteFails(t *testing.T) {
 			return errors.New("delete failed")
 		},
 	}
+	overlays := &testutil.MockTicketVariableOverlayRepository{
+		DeleteByTicketFn: func(_ context.Context, id string) error {
+			if id != "ticket-1" {
+				t.Errorf("DeleteByTicket ID = %q, want %q", id, "ticket-1")
+			}
+			overlaysDeleted = true
+			return nil
+		},
+	}
 
-	uc := deleteticket.NewUseCase(trackers, tickets, broadcastutil.NoopBroadcast)
+	uc := deleteticket.NewUseCase(trackers, tickets, overlays, passthroughTxMgr(), broadcastutil.NoopBroadcast)
 	_, err := uc.Execute(context.Background(), deleteticket.Command{
 		TicketID: "ticket-1",
 	})
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+	if !overlaysDeleted {
+		t.Fatal("expected overlay cleanup attempt before ticket delete failure")
 	}
 }

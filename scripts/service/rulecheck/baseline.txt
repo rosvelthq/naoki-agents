@@ -92,7 +92,6 @@ service-imports-usecase	source/service/core/application/services/chat/assistantw
 service-imports-usecase	source/service/core/application/services/chat/assistantwrites/tool_update_skill.go	naokiagents/service/core/application/usecases/organizations/resources/skills/update
 service-imports-usecase	source/service/core/application/services/chat/assistantwrites/tool_update_ticket.go	naokiagents/service/core/application/usecases/tickets/resources/tickets/update
 service-imports-usecase	source/service/core/application/services/dependencyanalyzer/svc_context.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library
-service-imports-usecase	source/service/core/application/services/projects/service.go	naokiagents/service/core/application/usecases/projects/projecterrs
 service-imports-usecase	source/service/core/application/services/promptresolver/service.go	naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library
 service-imports-usecase	source/service/core/application/services/promptresolver/service.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library
 service-imports-usecase	source/service/core/application/services/promptresolver/service.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library
@@ -176,12 +175,6 @@ usecase-imports-usecase	source/service/core/application/usecases/projects/capabi
 usecase-imports-usecase	source/service/core/application/usecases/projects/capabilities/backlog/create/create_backlog_usecase.go	naokiagents/service/core/application/usecases/projects/resources/projects/create
 usecase-imports-usecase	source/service/core/application/usecases/projects/capabilities/backlog/create/create_backlog_usecase.go	naokiagents/service/core/application/usecases/tickets/resources/tickets/create
 usecase-imports-usecase	source/service/core/application/usecases/projects/capabilities/backlog/create/create_backlog_usecase.go	naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize
-usecase-imports-usecase	source/service/core/application/usecases/projects/resources/envs/delete/delete_env_execute.go	naokiagents/service/core/application/usecases/projects/projecterrs
-usecase-imports-usecase	source/service/core/application/usecases/projects/resources/envs/list/list_envs_execute.go	naokiagents/service/core/application/usecases/projects/projecterrs
-usecase-imports-usecase	source/service/core/application/usecases/projects/resources/envs/upsert/upsert_env_execute.go	naokiagents/service/core/application/usecases/projects/projecterrs
-usecase-imports-usecase	source/service/core/application/usecases/projects/resources/secrets/delete/delete_secret_execute.go	naokiagents/service/core/application/usecases/projects/projecterrs
-usecase-imports-usecase	source/service/core/application/usecases/projects/resources/secrets/list/list_secrets_execute.go	naokiagents/service/core/application/usecases/projects/projecterrs
-usecase-imports-usecase	source/service/core/application/usecases/projects/resources/secrets/upsert/upsert_secret_execute.go	naokiagents/service/core/application/usecases/projects/projecterrs
 usecase-imports-usecase	source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/process_ticketsevaluation_execute.go	naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps
 usecase-imports-usecase	source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/process_ticketsevaluation_usecase.go	naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps
 usecase-imports-usecase	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_execute.go	naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps

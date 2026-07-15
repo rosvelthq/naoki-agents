@@ -14,10 +14,10 @@ Without modules, every use case package is a peer of every other — the directo
 |--------|-------------|--------------|
 | **Identity** | `idn_` | Accounts, sessions, OTP, JWT verification — "who am I", not organization scoping. **`idn_accounts.rid`** = RemoteId → Supabase Auth (`auth.users.id`). |
 | **Organizations** | `org_` | Organization CRUD, membership, role matrix |
-| **Projects** | `prj_` | Projects, directives, envs, secrets, runtime env resolution, declared-requirements aggregation |
+| **Projects** | `prj_` | Projects, directives, variables (HTTP under `resources/variables`; tables `wsp_*`), runtime resolve / declared-requirements; legacy envs/secrets until cutover |
 | **Tickets** | `tkt_` | Trackers, tickets (append-only except tickets table itself), labels, relations, threads, messages, agents, evaluations — plus the full pipeline: evaluation, execution, decomposition, code review |
 | **VCS** | `vcs_` | Installations, OAuth identities, repositories, repo→project links, agent workspace steps (prepare/commit/push/cleanup), webhook handlers |
-| **Workspace** | `wsp_` | NAOKIFILE resolution + drafts, image builds + smoke, container bootstrap + shell steps, propose (LLM drafter) |
+| **Workspace** | `wsp_` | Variables store (`wsp_variables` + bindings + ticket overlays), NAOKIFILE resolution + drafts, image builds + smoke, container bootstrap + shell steps, propose (LLM drafter) |
 | **Orchestrator** | `orc_` | Job queue — `orc_jobs` + `orc_job_logs` |
 | **Chat** | `cht_` | Organization-level assistant conversations, members, persisted messages, and send leases |
 
@@ -72,8 +72,8 @@ core/application/
 │   ├── identity/        capabilities/authentication/{signin,signup}, otp/{send,verify}
 │   │                    + services/authprovision (first-login provisioning)
 │   ├── organizations/   resources/organizations/*, resources/members/*, resources/invites/*, resources/roles/list; capabilities/invites/accept
-│   ├── projects/        resources/projects/*, resources/members/*, resources/envs/*,
-│   │                    resources/secrets/*; capabilities/backlog/*; directives/* (legacy);
+│   ├── projects/        resources/projects/*, resources/members/*, resources/variables/* (replacing
+│   │                    envs/secrets), capabilities/backlog/*; directives/* (legacy);
 │   │                    projecterrs
 │   ├── tickets/         resources/*; capabilities/ticketsevaluation/*, ticketsexecution/*,
 │   │                    decomposition/*, codereview/*

@@ -23,8 +23,20 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketID)
 	}
 
-	if err := h.tickets.Delete(ctx, cmd.TicketID); err != nil {
+	txCtx, tx, err := h.txMgr.Begin(ctx)
+	if err != nil {
+		return Response{}, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := h.overlays.DeleteByTicket(txCtx, cmd.TicketID); err != nil {
+		return Response{}, fmt.Errorf("delete ticket variable overlays: %w", err)
+	}
+	if err := h.tickets.Delete(txCtx, cmd.TicketID); err != nil {
 		return Response{}, fmt.Errorf("delete ticket: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Response{}, fmt.Errorf("commit tx: %w", err)
 	}
 
 	_ = h.broadcast.Publish(ctx, deletebroadcast.TicketDeleted{

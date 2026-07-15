@@ -4,21 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"path"
 	"sort"
 
-	"naokiagents/service/core/application/usecases/projects/projecterrs"
+	"naokiagents/service/core/application/library/declare"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/domain/naokifile"
+	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/variable"
+	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
 
 // Service is the projects module contract.
 type Service interface {
-	// AggregateDeclared returns the declared-vs-configured env/secret view
-	// across every repo linked to the project.
-	AggregateDeclared(ctx context.Context, orgID, projectID string) (*DeclaredView, error)
+	// AggregateDeclared returns the declared-vs-configured env view
+	// across every repo linked to the project. When ticketID is non-empty,
+	// contract files are also read from that ticket's exec branch and unioned.
+	AggregateDeclared(ctx context.Context, orgID, projectID, ticketID string) (*DeclaredView, error)
 
-	// ResolveRuntime materializes WORKFLOWS.ENVIRONMENT.VARIABLES and project
-	// vault secrets into concrete env/secret values for one job execution.
+	// ResolveRuntime materializes WORKFLOWS.ENVIRONMENT.VARIABLES and
+	// configured project variables into concrete values for one execution.
 	ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*ResolvedRuntime, error)
 }
 
@@ -27,32 +34,35 @@ type service struct {
 	links    output.VCSRepositoryLinkRepository
 	files    output.NaokifileRepository
 	parser   output.NaokifileParser
-	envs     output.ProjectEnvRepository
-	vault    output.ProjectSecretVault // nil-safe for ResolveRuntime; AggregateDeclared requires it
+	vars     output.VariableRepository
+	vcs      output.VCSProviderRegistry
 }
 
 var _ Service = (*service)(nil)
 
-// vault may be nil — in that
-// case ResolveRuntime treats every declared secret as unresolved.
+type declaredEnvAgg struct {
+	def     string
+	repoIDs map[string]struct{}
+}
+
 func NewService(
 	projects output.ProjectRepository,
 	links output.VCSRepositoryLinkRepository,
 	files output.NaokifileRepository,
 	parser output.NaokifileParser,
-	envs output.ProjectEnvRepository,
-	vault output.ProjectSecretVault,
+	vars output.VariableRepository,
+	vcs output.VCSProviderRegistry,
 ) Service {
-	return &service{projects: projects, links: links, files: files, parser: parser, envs: envs, vault: vault}
+	return &service{projects: projects, links: links, files: files, parser: parser, vars: vars, vcs: vcs}
 }
 
-func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID string) (*DeclaredView, error) {
+func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID, ticketID string) (*DeclaredView, error) {
 	p, err := s.projects.GetByID(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
 	if p == nil {
-		return nil, fmt.Errorf("%w: %s", projecterrs.ErrProjectNotFound, projectID)
+		return nil, fmt.Errorf("%w: %s", project.ErrNotFound, projectID)
 	}
 
 	links, err := s.links.ListByProjectWithRepo(ctx, p.ID)
@@ -60,87 +70,204 @@ func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID string
 		return nil, fmt.Errorf("list repo links: %w", err)
 	}
 
-	type envAgg struct {
-		def     string
-		repoIDs map[string]struct{}
-	}
-	envByName := map[string]*envAgg{}
+	envByName := map[string]*declaredEnvAgg{}
 
 	for _, l := range links {
 		repoID := l.Repository.ID
-		vf, err := s.files.GetByRepoID(ctx, repoID)
+		keys, defs, err := s.declaredFromNaokifile(ctx, repoID)
 		if err != nil {
-			if errors.Is(err, output.ErrNaokifileNotFound) {
-				continue
+			return nil, err
+		}
+		if len(keys) > 0 {
+			mergeDeclared(envByName, repoID, keys, defs)
+		}
+		repo := l.Repository
+		if repo.DefaultBranch == "" {
+			repo.DefaultBranch = l.Link.DefaultBranch
+		}
+		refs := []string{repo.DefaultBranch}
+		if ticketID != "" {
+			if b := execbranch.Name(ticketID); b != "" && b != repo.DefaultBranch {
+				refs = append(refs, b)
 			}
-			return nil, fmt.Errorf("load virtual naokifile %s: %w", repoID, err)
 		}
-		if vf.SupersededAt != nil {
-			continue
-		}
-		parsed, err := s.parser.Parse(ctx, vf.Content)
-		if err != nil {
-			continue
-		}
-		for name, def := range parsed.Naokifile.Workflows.Environment.Variables {
-			a, ok := envByName[name]
-			if !ok {
-				a = &envAgg{def: def, repoIDs: map[string]struct{}{}}
-				envByName[name] = a
+		for _, ref := range refs {
+			if keys, defs := s.declaredFromRepoTree(ctx, repo, ref); len(keys) > 0 {
+				mergeDeclared(envByName, repoID, keys, defs)
 			}
-			a.repoIDs[repoID] = struct{}{}
 		}
 	}
 
-	configuredEnvRows, err := s.envs.ListByProject(ctx, p.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list project envs: %w", err)
+	configuredByRepo := map[string]map[string]struct{}{}
+	configuredEnvs := map[string]struct{}{}
+	configuredSecrets := map[string]struct{}{}
+	for _, l := range links {
+		repoID := l.Repository.ID
+		rows, err := s.vars.ListByRepo(ctx, p.ID, repoID)
+		if err != nil {
+			return nil, fmt.Errorf("list variables for repo %s: %w", repoID, err)
+		}
+		byName := map[string]struct{}{}
+		for _, v := range rows {
+			byName[v.Name] = struct{}{}
+			configuredEnvs[v.Name] = struct{}{}
+			if v.Sensitive {
+				configuredSecrets[v.Name] = struct{}{}
+			}
+		}
+		configuredByRepo[repoID] = byName
 	}
-	configuredEnvs := make(map[string]struct{}, len(configuredEnvRows))
-	configuredEnvNames := make([]string, 0, len(configuredEnvRows))
-	for _, e := range configuredEnvRows {
-		configuredEnvs[e.Name] = struct{}{}
-		configuredEnvNames = append(configuredEnvNames, e.Name)
-	}
-	sort.Strings(configuredEnvNames)
-
-	configuredSecretRows, err := s.vault.ListMetadata(ctx, p.ID)
-	if err != nil {
-		return nil, fmt.Errorf("list project secrets: %w", err)
-	}
-	configuredSecrets := make(map[string]struct{}, len(configuredSecretRows))
-	configuredSecretNames := make([]string, 0, len(configuredSecretRows))
-	for _, sc := range configuredSecretRows {
-		configuredSecrets[sc.Name] = struct{}{}
-		configuredSecretNames = append(configuredSecretNames, sc.Name)
-	}
-	sort.Strings(configuredSecretNames)
 
 	envs := make([]EnvRequirement, 0, len(envByName))
-	var missingEnvs []string
+	missingSet := map[string]struct{}{}
 	for _, name := range sortedKeys(envByName) {
 		a := envByName[name]
 		envs = append(envs, EnvRequirement{
 			Name:       name,
 			Default:    a.def,
-			DeclaredBy: sortedSet(a.repoIDs),
+			DeclaredBy: sortedKeys(a.repoIDs),
 		})
-		if _, ok := configuredEnvs[name]; !ok {
-			missingEnvs = append(missingEnvs, name)
+		for repoID := range a.repoIDs {
+			if _, ok := configuredByRepo[repoID][name]; !ok {
+				missingSet[name] = struct{}{}
+				break
+			}
 		}
 	}
 
-	var secrets []SecretRequirement
-	var missingSecrets []string
-
 	return &DeclaredView{
 		Envs:              envs,
-		Secrets:           secrets,
-		ConfiguredEnvs:    configuredEnvNames,
-		ConfiguredSecrets: configuredSecretNames,
-		MissingEnvs:       missingEnvs,
-		MissingSecrets:    missingSecrets,
+		ConfiguredEnvs:    sortedKeys(configuredEnvs),
+		ConfiguredSecrets: sortedKeys(configuredSecrets),
+		MissingEnvs:       sortedKeys(missingSet),
 	}, nil
+}
+
+func mergeDeclared(
+	envByName map[string]*declaredEnvAgg,
+	repoID string,
+	keys []declare.Key,
+	defs map[string]string,
+) {
+	for _, k := range keys {
+		a, ok := envByName[k.Name]
+		if !ok {
+			a = &declaredEnvAgg{repoIDs: map[string]struct{}{}}
+			if defs != nil {
+				a.def = defs[k.Name]
+			}
+			envByName[k.Name] = a
+		} else if a.def == "" && defs != nil {
+			a.def = defs[k.Name]
+		}
+		a.repoIDs[repoID] = struct{}{}
+	}
+}
+
+func (s *service) declaredFromNaokifile(ctx context.Context, repoID string) ([]declare.Key, map[string]string, error) {
+	vf, err := s.files.GetByRepoID(ctx, repoID)
+	if err != nil {
+		if errors.Is(err, output.ErrNaokifileNotFound) {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("load virtual naokifile %s: %w", repoID, err)
+	}
+	if vf.SupersededAt != nil {
+		return nil, nil, nil
+	}
+	parsed, err := s.parser.Parse(ctx, vf.Content)
+	if err != nil {
+		return nil, nil, nil
+	}
+	keys, defs := keysFromNaokifileVars(parsed.Naokifile.Workflows.Environment.Variables, ".")
+	return keys, defs, nil
+}
+
+func keysFromNaokifileVars(vars map[string]string, appPath string) ([]declare.Key, map[string]string) {
+	if len(vars) == 0 {
+		return nil, nil
+	}
+	if appPath == "" {
+		appPath = "."
+	}
+	keys := make([]declare.Key, 0, len(vars))
+	defs := make(map[string]string, len(vars))
+	for name, def := range vars {
+		defs[name] = def
+		keys = append(keys, declare.Key{
+			Name:    name,
+			AppPath: appPath,
+			Source:  "naokifile",
+			Tier:    1,
+		})
+	}
+	return keys, defs
+}
+
+// declaredFromRepoTree walks one git ref and unions keys from dotenv-family
+// contracts and NAOKIFILE WORKFLOWS.ENVIRONMENT.VARIABLES wherever they live.
+func (s *service) declaredFromRepoTree(ctx context.Context, repo vcs.Repository, ref string) ([]declare.Key, map[string]string) {
+	if s.vcs == nil || ref == "" {
+		return nil, nil
+	}
+	instID := repo.InstallationRID
+	if instID == "" || repo.FullName == "" {
+		return nil, nil
+	}
+	provider, err := s.vcs.ForInstallation(ctx, instID)
+	if err != nil {
+		return nil, nil
+	}
+	owner, name, err := execbranch.SplitFullName(repo.FullName)
+	if err != nil {
+		return nil, nil
+	}
+	tree, err := provider.ListTree(ctx, owner, name, ref, "", true)
+	if err != nil {
+		// Best-effort: missing branch / VCS errors must not fail the checklist.
+		return nil, nil
+	}
+	paths := make([]string, 0, len(tree))
+	for _, e := range tree {
+		if e.Type != "" && e.Type != "blob" {
+			continue
+		}
+		paths = append(paths, e.Path)
+	}
+
+	var out []declare.Key
+	defs := map[string]string{}
+	for _, c := range declare.DiscoverDotenvContracts(paths) {
+		body, err := provider.GetFileContent(ctx, owner, name, ref, c.Path)
+		if err != nil {
+			continue
+		}
+		out = append(out, declare.ParseDotenvContractBody(c, string(body))...)
+	}
+	if s.parser != nil {
+		for _, p := range declare.DiscoverNaokifilePaths(paths) {
+			body, err := provider.GetFileContent(ctx, owner, name, ref, p)
+			if err != nil {
+				continue
+			}
+			parsed, err := s.parser.Parse(ctx, body)
+			if err != nil {
+				continue
+			}
+			appPath := path.Dir(p)
+			if appPath == "" || appPath == "." {
+				appPath = "."
+			}
+			keys, fileDefs := keysFromNaokifileVars(parsed.Naokifile.Workflows.Environment.Variables, appPath)
+			out = append(out, keys...)
+			for k, v := range fileDefs {
+				if defs[k] == "" {
+					defs[k] = v
+				}
+			}
+		}
+	}
+	return out, defs
 }
 
 func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*ResolvedRuntime, error) {
@@ -148,52 +275,26 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 		return nil, fmt.Errorf("resolve_runtime_env: project_id is required")
 	}
 
-	secretRefs := in.SecretRefs
-	if secretRefs == nil && s.vault != nil {
-		rows, err := s.vault.ListMetadata(ctx, in.ProjectID)
+	inject := map[string]string{}
+	if in.RepositoryID != "" && s.vars != nil {
+		target := in.ValueTarget
+		if target == "" {
+			target = variable.ValueTargetDevelopment
+		}
+		m, err := s.vars.ResolveInjectMap(ctx, in.ProjectID, in.RepositoryID, target, in.TicketID)
 		if err != nil {
-			return nil, fmt.Errorf("resolve_runtime_env: list secrets: %w", err)
+			return nil, fmt.Errorf("resolve_runtime_env: inject map: %w", err)
 		}
-		secretRefs = make(map[string]string, len(rows))
-		for _, row := range rows {
-			secretRefs[row.Name] = row.Reference
-		}
+		inject = m
 	}
 
-	refs := uniqueSortedValues(secretRefs)
-	var (
-		resolved map[string]string
-		missing  []string
-	)
-	if len(refs) > 0 {
-		if s.vault == nil {
-			missing = refs
-		} else {
-			res, err := s.vault.Resolve(ctx, in.ProjectID, refs)
-			if err != nil {
-				return nil, fmt.Errorf("resolve_runtime_env: vault: %w", err)
-			}
-			resolved = res.Values
-			missing = res.Missing
-		}
+	overrides := map[string]string{}
+	for k, v := range inject {
+		overrides[k] = v
 	}
-
-	secretValues := make(map[string]string, len(secretRefs))
-	missingSet := make(map[string]struct{}, len(missing))
-	for _, ref := range missing {
-		missingSet[ref] = struct{}{}
+	for k, v := range in.PerJobOverrides {
+		overrides[k] = v
 	}
-	var unresolvedNames []string
-	for name, ref := range secretRefs {
-		if _, gone := missingSet[ref]; gone {
-			unresolvedNames = append(unresolvedNames, name)
-			continue
-		}
-		if v, ok := resolved[ref]; ok {
-			secretValues[name] = v
-		}
-	}
-	sort.Strings(unresolvedNames)
 
 	envValues := make(map[string]string, len(in.WorkflowsEnv.Variables))
 	var unbound []string
@@ -202,12 +303,11 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 	for _, name := range sortedKeys(in.WorkflowsEnv.Variables) {
 		raw := in.WorkflowsEnv.Variables[name]
 		val, gaps := naokifile.Interpolate(raw, []map[string]string{
-			in.PerJobOverrides,
+			overrides,
 			in.WorkflowsEnv.Variables,
 			imageVars,
-			secretValues,
 		})
-		if v, ok := in.PerJobOverrides[name]; ok {
+		if v, ok := overrides[name]; ok {
 			val = v
 			gaps = nil
 		}
@@ -219,7 +319,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 			}
 		}
 	}
-	for k, v := range in.PerJobOverrides {
+	for k, v := range overrides {
 		if _, declared := envValues[k]; !declared {
 			envValues[k] = v
 		}
@@ -228,41 +328,16 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 
 	return &ResolvedRuntime{
 		EnvValues:      envValues,
-		SecretValues:   secretValues,
+		SecretValues:   maps.Clone(inject),
 		UnboundEnvVars: unbound,
-		UnresolvedRefs: unresolvedNames,
+		UnresolvedRefs: nil,
 	}, nil
 }
-
-// helpers shared by both methods
 
 func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func sortedSet(m map[string]struct{}) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func uniqueSortedValues(m map[string]string) []string {
-	seen := make(map[string]struct{}, len(m))
-	out := make([]string, 0, len(m))
-	for _, v := range m {
-		if _, dup := seen[v]; dup {
-			continue
-		}
-		seen[v] = struct{}{}
-		out = append(out, v)
 	}
 	sort.Strings(out)
 	return out

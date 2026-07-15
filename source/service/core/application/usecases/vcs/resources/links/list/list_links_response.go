@@ -10,6 +10,8 @@ type Link struct {
 	ProjectID       string
 	InstallationID  string
 	Provider        string
+	// RepositoryID is the Naoki UUID of vcs_repositories (variables API key).
+	RepositoryID    string
 	RepoID          int64
 	RepoFullName    string
 	DefaultBranch   string

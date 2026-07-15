@@ -1686,23 +1686,30 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /v1/projects/{projectId}/envs:
+
+  /v1/projects/{projectId}/repositories/{repositoryId}/variables:
     get:
-      operationId: listProjectEnvs
-      summary: List runtime environment variables for a project
+      operationId: listProjectVariables
+      summary: List configured variables for a linked repository
       tags: [Project Runtime]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
         - $ref: "#/components/parameters/ProjectId"
+        - name: repositoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
-          description: Configured env vars (values included).
+          description: Configured variables (sensitive values omitted).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EnvsResponse"
+                $ref: "#/components/schemas/VariablesResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1710,318 +1717,230 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /v1/projects/{projectId}/envs/{name}:
+  /v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}:
     put:
-      operationId: upsertProjectEnv
-      summary: Create or update a runtime env var
+      operationId: upsertProjectVariable
+      summary: Create or update a repository variable
       tags: [Project Runtime]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
         - $ref: "#/components/parameters/ProjectId"
+        - name: repositoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
         - $ref: "#/components/parameters/RuntimeName"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpsertEnvRequest"
+              $ref: "#/components/schemas/UpsertVariableRequest"
       responses:
         "200":
-          description: Env var saved.
+          description: Upserted variable (sensitive value omitted).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/EnvVar"
+                $ref: "#/components/schemas/Variable"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Sensitive flag is one-way; delete and re-add to clear it.
     delete:
-      operationId: deleteProjectEnv
-      summary: Delete a runtime env var
+      operationId: deleteProjectVariable
+      summary: Delete a repository variable for one value_target
       tags: [Project Runtime]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
         - $ref: "#/components/parameters/ProjectId"
+        - name: repositoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
         - $ref: "#/components/parameters/RuntimeName"
+        - name: value_target
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [development, preview, production]
       responses:
         "204":
-          description: Env var deleted.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{projectId}/secrets:
-    get:
-      operationId: listProjectSecrets
-      summary: List runtime secret metadata for a project
-      description: Secret **values** are never returned; only name, reference, and timestamps.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-      responses:
-        "200":
-          description: Configured secrets (metadata only).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SecretsResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{projectId}/secrets/{name}:
-    put:
-      operationId: upsertProjectSecret
-      summary: Create or update a runtime secret
-      description: The plaintext `value` is written to the vault and never returned.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/RuntimeName"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UpsertSecretRequest"
-      responses:
-        "200":
-          description: Secret saved (metadata only in response).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/UpsertSecretResponse"
+          description: Deleted (idempotent).
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
-    delete:
-      operationId: deleteProjectSecret
-      summary: Delete a runtime secret
-      tags: [Project Runtime]
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/tickets/{ticketId}/variable-overlays:
+    get:
+      operationId: listTicketVariableOverlays
+      summary: List ticket variable overlays
+      tags: [Tickets]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Overlays for the ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [overlays]
+                properties:
+                  overlays:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VariableOverlay"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/tickets/{ticketId}/variable-overlays/{repositoryId}/{name}:
+    put:
+      operationId: upsertTicketVariableOverlay
+      summary: Create or update a ticket variable overlay
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - name: repositoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
         - $ref: "#/components/parameters/RuntimeName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value, value_target]
+              properties:
+                value:
+                  type: string
+                sensitive:
+                  type: boolean
+                value_target:
+                  type: string
+                  enum: [development, preview, production]
+      responses:
+        "200":
+          description: Upserted overlay.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VariableOverlay"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Sensitive flag is one-way; delete and re-add to clear it.
+    delete:
+      operationId: deleteTicketVariableOverlay
+      summary: Delete a ticket variable overlay
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - name: repositoryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/RuntimeName"
+        - name: value_target
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [development, preview, production]
       responses:
         "204":
-          description: Secret deleted.
+          description: Deleted (idempotent).
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /v1/projects/{projectId}/mcp-servers:
-    get:
-      operationId: listProjectMcpServers
-      summary: List a project's configured MCP servers
-      description: Header values are returned as vault refs, never resolved values.
-      tags: [Project Runtime]
+  /v1/tickets/{ticketId}/runtime-vars:
+    patch:
+      operationId: patchTicketRuntimeVars
+      summary: Set ticket active value_target and/or run_mode
+      tags: [Tickets]
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-      responses:
-        "200":
-          description: Configured MCP servers (refs and computed status only).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/McpServersResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{projectId}/mcp-servers/{name}:
-    put:
-      operationId: upsertProjectMcpServer
-      summary: Register or update an MCP server
-      description: >
-        Literal header values are written to the vault and replaced by refs;
-        the API never echoes resolved values.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/RuntimeName"
+        - $ref: "#/components/parameters/TicketId"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpsertMcpServerRequest"
+              type: object
+              properties:
+                value_target:
+                  type: string
+                  enum: [development, preview, production]
+                run_mode:
+                  type: string
+                  enum: [run, build_start]
       responses:
         "200":
-          description: Server saved (refs only in response).
+          description: Updated runtime prefs.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UpsertMcpServerResponse"
+                type: object
+                properties:
+                  ticket_id:
+                    type: string
+                  value_target:
+                    type: string
+                  run_mode:
+                    type: string
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-    delete:
-      operationId: deleteProjectMcpServer
-      summary: Delete an MCP server
-      description: Also purges header secrets this server auto-minted. Idempotent.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/RuntimeName"
-      responses:
-        "204":
-          description: Server deleted.
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{projectId}/mcp-servers/{name}/inspect:
-    post:
-      operationId: inspectProjectMcpServer
-      summary: Probe an MCP server live (reachability + tool list)
-      description: >
-        Dials the server and lists its tools. Returns the truth of the
-        moment (reachable, status, tools); persists nothing derived.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/RuntimeName"
-      responses:
-        "200":
-          description: Live probe result.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/InspectMcpServerResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-
-  /v1/projects/{projectId}/mcp-servers/{name}/oauth/start:
-    post:
-      operationId: startProjectMcpOAuth
-      summary: Begin the MCP OAuth 2.1 authorization flow
-      description: >
-        Discovers the authorization server, registers a client (DCR), and
-        returns the browser authorization URL plus the authorization-server
-        host (shown for explicit consent). Requires the OAuth state secret to
-        be configured.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/RuntimeName"
-      responses:
-        "200":
-          description: Authorization redirect URL.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StartMcpOAuthResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /v1/projects/{projectId}/mcp-servers/{name}/oauth/complete:
-    post:
-      operationId: completeProjectMcpOAuth
-      summary: Complete the MCP OAuth flow
-      description: >
-        The workbench POSTs the code+state returned by the callback. The
-        bearer account and the signed state must agree; tokens are persisted
-        encrypted.
-      tags: [Project Runtime]
-      security:
-        - bearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/XOrganizationId"
-        - $ref: "#/components/parameters/ProjectId"
-        - $ref: "#/components/parameters/RuntimeName"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CompleteMcpOAuthRequest"
-      responses:
-        "200":
-          description: Server connected.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CompleteMcpOAuthResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /v1/mcp/oauth/callback:
-    get:
-      operationId: mcpOAuthCallback
-      summary: Public MCP OAuth callback (browser redirect bounce)
-      description: >
-        The authorization server redirects the browser here (no Bearer). The
-        request is bounced to the workbench callback page, preserving
-        code+state.
-      tags: [Project Runtime]
-      responses:
-        "302":
-          description: Redirect to the workbench callback page.
-        "501":
-          description: Callback redirect is not configured.
 
   /v1/projects/{projectId}/declared_requirements:
     get:
@@ -2033,6 +1952,15 @@ paths:
       parameters:
         - $ref: "#/components/parameters/XOrganizationId"
         - $ref: "#/components/parameters/ProjectId"
+        - name: ticket_id
+          in: query
+          required: false
+          description: |
+            When set, also unions declare sources from the ticket exec branch
+            `naoki/exec/{ticket_id}/1` (in addition to each link's default branch).
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Declared and configured env/secret requirements.
@@ -4540,6 +4468,63 @@ components:
         value:
           type: string
 
+
+    Variable:
+      type: object
+      required: [name, sensitive, value_target]
+      properties:
+        name:
+          type: string
+        value:
+          type: string
+          description: Omitted when sensitive is true
+        sensitive:
+          type: boolean
+        reference:
+          type: string
+        value_target:
+          type: string
+          enum: [development, preview, production]
+          description: Target for this row (independent value per target).
+    VariablesResponse:
+      type: object
+      required: [variables]
+      properties:
+        variables:
+          type: array
+          items:
+            $ref: "#/components/schemas/Variable"
+    UpsertVariableRequest:
+      type: object
+      required: [value, value_target]
+      properties:
+        value:
+          type: string
+        sensitive:
+          type: boolean
+        value_target:
+          type: string
+          description: |
+            Single target slot to write (same contract as ticket variable overlays).
+          enum: [development, preview, production]
+    VariableOverlay:
+      type: object
+      required: [repository_id, name, value_target, sensitive]
+      properties:
+        repository_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        value_target:
+          type: string
+        value:
+          type: string
+        sensitive:
+          type: boolean
+        reference:
+          type: string
+
     EnvsResponse:
       type: object
       required: [envs]
@@ -4739,31 +4724,14 @@ components:
           items:
             type: string
 
-    DeclaredSecret:
-      type: object
-      required: [name, reference, declared_by]
-      properties:
-        name:
-          type: string
-        reference:
-          type: string
-        declared_by:
-          type: array
-          items:
-            type: string
-
     DeclaredRequirementsResponse:
       type: object
-      required: [envs, secrets, configured_envs, configured_secrets, missing_envs, missing_secrets]
+      required: [envs, configured_envs, configured_secrets, missing_envs]
       properties:
         envs:
           type: array
           items:
             $ref: "#/components/schemas/DeclaredEnv"
-        secrets:
-          type: array
-          items:
-            $ref: "#/components/schemas/DeclaredSecret"
         configured_envs:
           type: array
           items:
@@ -4772,11 +4740,8 @@ components:
           type: array
           items:
             type: string
+          description: Subset of configured_envs that are sensitive=true.
         missing_envs:
-          type: array
-          items:
-            type: string
-        missing_secrets:
           type: array
           items:
             type: string
@@ -5292,7 +5257,7 @@ components:
 
     RepositoryLink:
       type: object
-      required: [id, project_id, installation_id, provider, repo_id, repo_full_name, created_by_user_id, created_at]
+      required: [id, project_id, installation_id, provider, repository_id, repo_id, repo_full_name, created_by_user_id, created_at]
       description: |
         An organization-scoped binding between a VCS repository (under a global
         installation) and a Naoki project. See plan-07 for the authorisation
@@ -5310,6 +5275,10 @@ components:
         provider:
           type: string
           enum: [GITHUB, GITLAB, BITBUCKET]
+        repository_id:
+          type: string
+          format: uuid
+          description: Naoki UUID of vcs_repositories — path key for /repositories/{id}/variables.
         repo_id:
           type: integer
           format: int64
@@ -5601,6 +5570,14 @@ components:
             type: string
             format: uuid
           description: Account IDs of people (project members) assigned to this ticket.
+        activeValueTarget:
+          type: string
+          enum: [development, preview, production]
+          description: Active variable value_target for boot/resolve (default development).
+        activeRunMode:
+          type: string
+          enum: [run, build_start]
+          description: Active environment run_mode for boot (default run).
 
     CreateTicketRequest:
       type: object

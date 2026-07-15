@@ -14,10 +14,10 @@ import (
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
 	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
 	orgskillrepo "naokiagents/service/adapters/repositories/orgskillrepository/postgresql"
-	projectenvrepo "naokiagents/service/adapters/repositories/projectenvrepository/postgresql"
+	projectvarsrepo "naokiagents/service/adapters/repositories/projectvariables/postgresql"
+	ticketoverlaysrepo "naokiagents/service/adapters/repositories/ticketvariableoverlays/postgresql"
 	projectmemberrepo "naokiagents/service/adapters/repositories/projectmemberrepository/postgresql"
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
-	projectsecretvault "naokiagents/service/adapters/repositories/projectsecretvault/postgresql"
 	ticketagentrepo "naokiagents/service/adapters/repositories/ticketagentrepository/postgresql"
 	tkteventrepo "naokiagents/service/adapters/repositories/ticketeventrepository/postgresql"
 	ticketmemberrepo "naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql"
@@ -92,9 +92,9 @@ import (
 	mcpinspect "naokiagents/service/core/application/usecases/projects/capabilities/mcp/inspect"
 	mcpoauthcomplete "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/complete"
 	mcpoauthstart "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/start"
-	envsdelete "naokiagents/service/core/application/usecases/projects/resources/envs/delete"
-	envslist "naokiagents/service/core/application/usecases/projects/resources/envs/list"
-	envsupsert "naokiagents/service/core/application/usecases/projects/resources/envs/upsert"
+	varsdelete "naokiagents/service/core/application/usecases/projects/resources/variables/delete"
+	varslist "naokiagents/service/core/application/usecases/projects/resources/variables/list"
+	varsupsert "naokiagents/service/core/application/usecases/projects/resources/variables/upsert"
 	mcpdelete "naokiagents/service/core/application/usecases/projects/resources/mcpservers/delete"
 	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
 	mcplist "naokiagents/service/core/application/usecases/projects/resources/mcpservers/list"
@@ -110,10 +110,12 @@ import (
 	listprojects "naokiagents/service/core/application/usecases/projects/resources/projects/list"
 	updateproject "naokiagents/service/core/application/usecases/projects/resources/projects/update"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
-	secretsdelete "naokiagents/service/core/application/usecases/projects/resources/secrets/delete"
-	secretslist "naokiagents/service/core/application/usecases/projects/resources/secrets/list"
-	secretsupsert "naokiagents/service/core/application/usecases/projects/resources/secrets/upsert"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
+	setrunmode "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setrunmode"
+	setvaluetarget "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setvaluetarget"
+	overlaysdelete "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/delete"
+	overlayslist "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/list"
+	overlaysupsert "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/upsert"
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
@@ -293,8 +295,19 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketEventRepository {
 		return tkteventrepo.NewRepository(deps.PG, org(s))
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectEnvRepository {
-		return projectenvrepo.NewRepository(deps.PG, org(s))
+	di.Register(c, di.Scoped, func(s *di.Scope) output.VariableRepository {
+		v, err := projectvarsrepo.New(deps.PG, org(s), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
+		if err != nil {
+			panic(fmt.Sprintf("init project variables: %v", err))
+		}
+		return v
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) output.TicketVariableOverlayRepository {
+		o, err := ticketoverlaysrepo.New(deps.PG, org(s), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
+		if err != nil {
+			panic(fmt.Sprintf("init ticket variable overlays: %v", err))
+		}
+		return o
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.MCPServerRepository {
 		// ProjectSecretKey is the pgcrypto key for the encrypted header
@@ -329,18 +342,6 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return linkrepo.NewRepository(deps.PG, org(s))
 	})
 
-	if deps.ProjectSecretKey != "" {
-		if err := projectsecretvault.ValidateKeyConfig(deps.ProjectSecretKey, deps.ProjectSecretKeyID); err != nil {
-			return fmt.Errorf("project secret vault config: %w", err)
-		}
-		di.Register(c, di.Scoped, func(s *di.Scope) output.ProjectSecretVault {
-			v, err := projectsecretvault.New(deps.PG, org(s), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
-			if err != nil {
-				panic(fmt.Sprintf("init project secret vault: %v", err)) // unreachable: config validated at boot
-			}
-			return v
-		})
-	}
 
 	di.Register(c, di.Scoped, func(s *di.Scope) output.PermissionEnforcer {
 		return permissionenforcer.New(
@@ -411,17 +412,13 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 
 	di.Register(c, di.Scoped, func(s *di.Scope) declaredreqs.Service {
-		var vault output.ProjectSecretVault
-		if deps.ProjectSecretKey != "" {
-			vault = di.Resolve[output.ProjectSecretVault](s)
-		}
 		return declaredreqs.NewService(
 			di.Resolve[output.ProjectRepository](s),
 			di.Resolve[output.VCSRepositoryLinkRepository](s),
 			deps.Platform.Naokifile,
 			deps.Parser,
-			di.Resolve[output.ProjectEnvRepository](s),
-			vault,
+			di.Resolve[output.VariableRepository](s),
+			deps.VCSRegistry,
 		)
 	})
 
@@ -678,22 +675,25 @@ func registerProjectUseCases(c *di.Container, deps RegisterDeps) {
 	di.Register(c, di.Scoped, func(s *di.Scope) *listactivejobs.UseCase {
 		return listactivejobs.NewUseCase(deps.Platform.JobQueue)
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *envslist.UseCase {
-		return envslist.NewUseCase(
+	di.Register(c, di.Scoped, func(s *di.Scope) *varslist.UseCase {
+		return varslist.NewUseCase(
 			di.Resolve[output.ProjectRepository](s),
-			di.Resolve[output.ProjectEnvRepository](s),
+			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.Resolve[output.VariableRepository](s),
 		)
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *envsupsert.UseCase {
-		return envsupsert.NewUseCase(
+	di.Register(c, di.Scoped, func(s *di.Scope) *varsupsert.UseCase {
+		return varsupsert.NewUseCase(
 			di.Resolve[output.ProjectRepository](s),
-			di.Resolve[output.ProjectEnvRepository](s),
+			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.Resolve[output.VariableRepository](s),
 		)
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *envsdelete.UseCase {
-		return envsdelete.NewUseCase(
+	di.Register(c, di.Scoped, func(s *di.Scope) *varsdelete.UseCase {
+		return varsdelete.NewUseCase(
 			di.Resolve[output.ProjectRepository](s),
-			di.Resolve[output.ProjectEnvRepository](s),
+			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.Resolve[output.VariableRepository](s),
 		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *mcplist.UseCase {
@@ -751,26 +751,6 @@ func registerProjectUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.MCPServerRepository](s),
 		)
 	})
-	if deps.ProjectSecretKey != "" {
-		di.Register(c, di.Scoped, func(s *di.Scope) *secretslist.UseCase {
-			return secretslist.NewUseCase(
-				di.Resolve[output.ProjectRepository](s),
-				di.Resolve[output.ProjectSecretVault](s),
-			)
-		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *secretsupsert.UseCase {
-			return secretsupsert.NewUseCase(
-				di.Resolve[output.ProjectRepository](s),
-				di.Resolve[output.ProjectSecretVault](s),
-			)
-		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *secretsdelete.UseCase {
-			return secretsdelete.NewUseCase(
-				di.Resolve[output.ProjectRepository](s),
-				di.Resolve[output.ProjectSecretVault](s),
-			)
-		})
-	}
 }
 
 func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
@@ -823,6 +803,8 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 		return deleteticket.NewUseCase(
 			di.Resolve[output.TicketTrackerRepository](s),
 			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketVariableOverlayRepository](s),
+			deps.TxMgr,
 			deps.Broadcast,
 		)
 	})
@@ -875,6 +857,32 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.TicketTrackerRepository](s),
 			di.Resolve[output.TicketRepository](s),
 		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *overlayslist.UseCase {
+		return overlayslist.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketVariableOverlayRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *overlaysupsert.UseCase {
+		return overlaysupsert.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketTrackerRepository](s),
+			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.Resolve[output.TicketVariableOverlayRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *overlaysdelete.UseCase {
+		return overlaysdelete.NewUseCase(
+			di.Resolve[output.TicketRepository](s),
+			di.Resolve[output.TicketVariableOverlayRepository](s),
+		)
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *setvaluetarget.UseCase {
+		return setvaluetarget.NewUseCase(di.Resolve[output.TicketRepository](s))
+	})
+	di.Register(c, di.Scoped, func(s *di.Scope) *setrunmode.UseCase {
+		return setrunmode.NewUseCase(di.Resolve[output.TicketRepository](s))
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *listevents.UseCase {
 		return listevents.NewUseCase(

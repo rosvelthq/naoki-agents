@@ -113,6 +113,8 @@ type TicketDTO struct {
 	AssignedAgentID   *string    `json:"assignedAgentId,omitempty"`
 	AssignedMemberIDs []string   `json:"assignedMemberIds"`
 	DueDate           *time.Time `json:"dueDate,omitempty"`
+	ActiveValueTarget string     `json:"activeValueTarget"`
+	ActiveRunMode     string     `json:"activeRunMode"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
 }

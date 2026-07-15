@@ -1,15 +1,22 @@
 // Command service-test runs Go unit tests for every module under source/service.
 // Presentation/service uses go list + e2e path exclusion (same behavior as legacy CI shell).
+//
+// Modules run in parallel (default: GOMAXPROCS). Override with SERVICE_TEST_JOBS.
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 const presentationRel = "source/service/presentation/service"
@@ -43,7 +50,14 @@ func runAll(root string) error {
 	}
 	sort.Strings(mods)
 
-	failures := 0
+	jobs := testJobs()
+	fmt.Printf("service-test: %d module(s), jobs=%d\n", len(mods), jobs)
+
+	var failures atomic.Int32
+	sem := make(chan struct{}, jobs)
+	var wg sync.WaitGroup
+	var printMu sync.Mutex
+
 	for _, gomod := range mods {
 		moddir := filepath.Dir(gomod)
 		rel, err := filepath.Rel(root, moddir)
@@ -51,24 +65,56 @@ func runAll(root string) error {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		fmt.Printf("==> %s\n", rel)
 
-		var runErr error
-		if rel == presentationRel {
-			runErr = testPresentation(moddir)
-		} else {
-			runErr = goTest(moddir, "./...")
-		}
-		if runErr != nil {
-			failures++
-		}
-		fmt.Println()
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			var buf bytes.Buffer
+			fmt.Fprintf(&buf, "==> %s\n", rel)
+			var runErr error
+			if rel == presentationRel {
+				runErr = testPresentation(moddir, &buf)
+			} else {
+				runErr = goTest(moddir, &buf, "./...")
+			}
+			if runErr != nil {
+				failures.Add(1)
+				fmt.Fprintf(&buf, "FAIL: %s: %v\n", rel, runErr)
+			}
+
+			out := buf.Bytes()
+			printMu.Lock()
+			os.Stdout.Write(out)
+			if len(out) == 0 || out[len(out)-1] != '\n' {
+				fmt.Fprintln(os.Stdout)
+			}
+			printMu.Unlock()
+		}()
 	}
+	wg.Wait()
 
-	if failures != 0 {
-		return fmt.Errorf("FAILED: %d module(s) had test failures", failures)
+	if n := int(failures.Load()); n != 0 {
+		return fmt.Errorf("FAILED: %d module(s) had test failures", n)
 	}
 	return nil
+}
+
+func testJobs() int {
+	if v := strings.TrimSpace(os.Getenv("SERVICE_TEST_JOBS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			fmt.Fprintf(os.Stderr, "service-test: SERVICE_TEST_JOBS must be a positive integer, got %q\n", v)
+			os.Exit(1)
+		}
+		return n
+	}
+	if n := runtime.GOMAXPROCS(0); n > 1 {
+		return n
+	}
+	return 1
 }
 
 func findGoMods(root string) ([]string, error) {
@@ -92,7 +138,7 @@ func findGoMods(root string) ([]string, error) {
 	return out, err
 }
 
-func testPresentation(moddir string) error {
+func testPresentation(moddir string, out *bytes.Buffer) error {
 	pkgs, err := goListPackages(moddir)
 	if err != nil {
 		return err
@@ -105,9 +151,9 @@ func testPresentation(moddir string) error {
 		filtered = append(filtered, line)
 	}
 	if len(filtered) == 0 {
-		return goTest(moddir, ".")
+		return goTest(moddir, out, ".")
 	}
-	return goTest(moddir, filtered...)
+	return goTest(moddir, out, filtered...)
 }
 
 func goListPackages(moddir string) ([]string, error) {
@@ -131,11 +177,11 @@ func excludeE2EPackage(importPath string) bool {
 	return strings.Contains(importPath, "/e2e/") || strings.HasSuffix(importPath, "/e2e")
 }
 
-func goTest(dir string, pkgs ...string) error {
+func goTest(dir string, out *bytes.Buffer, pkgs ...string) error {
 	args := append([]string{"test", "-count=1"}, pkgs...)
 	cmd := exec.Command("go", args...)
 	cmd.Dir = dir
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	cmd.Stdout = out
+	cmd.Stderr = out
 	return cmd.Run()
 }

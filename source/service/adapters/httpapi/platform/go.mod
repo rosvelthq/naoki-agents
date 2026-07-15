@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/httpapi/platform
 
-go 1.23
+go 1.23.3
 
 require (
 	github.com/google/go-github/v68 v68.0.0
@@ -12,6 +12,7 @@ require (
 )
 
 require (
+	github.com/MY-RV/goxdi v0.1.0 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-querystring v1.1.0 // indirect
 )

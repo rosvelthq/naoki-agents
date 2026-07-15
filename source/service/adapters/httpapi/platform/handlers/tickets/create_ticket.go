@@ -25,7 +25,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createticket.UseCase](scope)
+	uc := di.MustGet[*createticket.UseCase](scope)
 	trackerID := r.PathValue("ticketTrackerId")
 
 	var req CreateTicketRequest

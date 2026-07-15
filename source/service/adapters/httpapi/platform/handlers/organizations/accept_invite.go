@@ -24,7 +24,7 @@ func (h *Handler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*acceptinvite.UseCase](scope)
+	uc := di.MustGet[*acceptinvite.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), acceptinvite.Command{
 		Token:        r.PathValue("token"),

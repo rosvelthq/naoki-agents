@@ -18,7 +18,7 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*sendmessage.UseCase](scope)
+	uc := di.MustGet[*sendmessage.UseCase](scope)
 
 	accountID, ok := accountIDOrError(w, h, r)
 	if !ok {

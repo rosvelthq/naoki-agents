@@ -25,7 +25,7 @@ func (h *Handler) GetTracker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*gettracker.UseCase](scope)
+	uc := di.MustGet[*gettracker.UseCase](scope)
 	trackerID := r.PathValue("ticketTrackerId")
 
 	resp, err := uc.Execute(r.Context(), gettracker.Command{

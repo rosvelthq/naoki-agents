@@ -16,7 +16,7 @@ func (h *Handler) AddMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*addprojectmember.UseCase](scope)
+	uc := di.MustGet[*addprojectmember.UseCase](scope)
 	projectID := r.PathValue("projectId")
 
 	var req AddMemberRequest

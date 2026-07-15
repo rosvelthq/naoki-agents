@@ -7,18 +7,19 @@ import (
 
 	codereviewworker "naokiagents/service/adapters/workers/codereview"
 	decompositionworker "naokiagents/service/adapters/workers/decomposition"
+	environmentbootworker "naokiagents/service/adapters/workers/environmentboot"
+	environmentteardownworker "naokiagents/service/adapters/workers/environmentteardown"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
-	environmentbootworker "naokiagents/service/adapters/workers/environmentboot"
-	environmentteardownworker "naokiagents/service/adapters/workers/environmentteardown"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	"naokiagents/service/core/application/interfaces"
-	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
-	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
+	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	listenvironments "naokiagents/service/core/application/usecases/orchestrator/resources/environments/list"
+	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
@@ -33,7 +34,6 @@ import (
 	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
 	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
 	"naokiagents/service/core/domain/job"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
@@ -46,7 +46,7 @@ func orgScope(app *composition.App, orgID string) (*di.Scope, error) {
 		return nil, fmt.Errorf("worker: job organization_id is required")
 	}
 	s := app.NewScope()
-	di.Resolve[input.ScopeContext](s).SetOrganizationID(orgID)
+	di.MustGet[input.ScopeContext](s).SetOrganizationID(orgID)
 	return s, nil
 }
 
@@ -63,9 +63,9 @@ func (w *scopedEvaluationWorker) Kind() job.Kind { return job.KindEvaluation }
 
 func (w *scopedEvaluationWorker) evaluationHandler(scope *di.Scope) *evaluationworker.Handler {
 	return evaluationworker.New(
-		di.Resolve[*processevaluation.UseCase](scope),
-		di.Resolve[*applyevaluation.UseCase](scope),
-		di.Resolve[interfaces.JobReadinessService](scope),
+		di.MustGet[*processevaluation.UseCase](scope),
+		di.MustGet[*applyevaluation.UseCase](scope),
+		di.MustGet[interfaces.JobReadinessService](scope),
 	).WithLogger(w.log)
 }
 
@@ -93,8 +93,8 @@ func (w *scopedDecompositionWorker) Kind() job.Kind { return job.KindDecompositi
 
 func (w *scopedDecompositionWorker) decompositionHandler(scope *di.Scope) *decompositionworker.Handler {
 	return decompositionworker.New(
-		di.Resolve[*processdecomposition.UseCase](scope),
-		di.Resolve[*applydecomposition.UseCase](scope),
+		di.MustGet[*processdecomposition.UseCase](scope),
+		di.MustGet[*applydecomposition.UseCase](scope),
 	)
 }
 
@@ -123,10 +123,10 @@ func (w *scopedExecutionWorker) Kind() job.Kind { return job.KindExecution }
 
 func (w *scopedExecutionWorker) executionHandler(scope *di.Scope) *executionworker.Handler {
 	return executionworker.New(
-		di.Resolve[*processexecution.UseCase](scope),
-		di.Resolve[*applyexecution.UseCase](scope),
-		di.Resolve[*publishexecution.UseCase](scope),
-		di.Resolve[interfaces.JobReadinessService](scope),
+		di.MustGet[*processexecution.UseCase](scope),
+		di.MustGet[*applyexecution.UseCase](scope),
+		di.MustGet[*publishexecution.UseCase](scope),
+		di.MustGet[interfaces.JobReadinessService](scope),
 	).WithLogger(w.log)
 }
 
@@ -155,10 +155,10 @@ func (w *scopedCodeReviewWorker) Kind() job.Kind { return job.KindCodeReview }
 
 func (w *scopedCodeReviewWorker) codeReviewHandler(scope *di.Scope) *codereviewworker.Handler {
 	return codereviewworker.New(
-		di.Resolve[*processcodereview.UseCase](scope),
-		di.Resolve[*applycodereview.UseCase](scope),
-		di.Resolve[*publishcodereview.UseCase](scope),
-		di.Resolve[*finalizecodereview.UseCase](scope),
+		di.MustGet[*processcodereview.UseCase](scope),
+		di.MustGet[*applycodereview.UseCase](scope),
+		di.MustGet[*publishcodereview.UseCase](scope),
+		di.MustGet[*finalizecodereview.UseCase](scope),
 	).WithLogger(w.log)
 }
 
@@ -186,7 +186,7 @@ type scopedRepoInitWorker struct {
 func (w *scopedRepoInitWorker) Kind() job.Kind { return job.KindRepositoryInitialization }
 
 func (w *scopedRepoInitWorker) repoInitHandler(scope *di.Scope) *repoinitworker.Handler {
-	return repoinitworker.New(di.Resolve[*repoinitprocess.UseCase](scope), w.broadcast)
+	return repoinitworker.New(di.MustGet[*repoinitprocess.UseCase](scope), w.broadcast)
 }
 
 func (w *scopedRepoInitWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
@@ -212,7 +212,7 @@ type scopedNaokifileEvalWorker struct {
 func (w *scopedNaokifileEvalWorker) Kind() job.Kind { return job.KindNaokifileEvaluation }
 
 func (w *scopedNaokifileEvalWorker) naokifileEvalHandler(scope *di.Scope) *naokifileevalworker.Handler {
-	return naokifileevalworker.New(di.Resolve[*naokifileeval.UseCase](scope))
+	return naokifileevalworker.New(di.MustGet[*naokifileeval.UseCase](scope))
 }
 
 func (w *scopedNaokifileEvalWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
@@ -238,7 +238,7 @@ type scopedOutboundCheckWorker struct {
 func (w *scopedOutboundCheckWorker) Kind() job.Kind { return job.KindOutboundCheck }
 
 func (w *scopedOutboundCheckWorker) outboundCheckHandler(scope *di.Scope) *outboundcheckworker.Handler {
-	return outboundcheckworker.New(di.Resolve[*outboundcheck.UseCase](scope))
+	return outboundcheckworker.New(di.MustGet[*outboundcheck.UseCase](scope))
 }
 
 func (w *scopedOutboundCheckWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
@@ -265,8 +265,8 @@ func (w *scopedEnvironmentTeardownWorker) Kind() job.Kind { return job.KindEnvir
 
 func (w *scopedEnvironmentTeardownWorker) environmentTeardownHandler(scope *di.Scope) *environmentteardownworker.Handler {
 	return environmentteardownworker.New(
-		di.Resolve[*listenvironments.UseCase](scope),
-		di.Resolve[*destroyenvironment.UseCase](scope),
+		di.MustGet[*listenvironments.UseCase](scope),
+		di.MustGet[*destroyenvironment.UseCase](scope),
 	)
 }
 
@@ -293,7 +293,7 @@ type scopedEnvironmentBootWorker struct {
 func (w *scopedEnvironmentBootWorker) Kind() job.Kind { return job.KindEnvironmentBoot }
 
 func (w *scopedEnvironmentBootWorker) environmentBootHandler(scope *di.Scope) *environmentbootworker.Handler {
-	return environmentbootworker.New(di.Resolve[*bootenvironment.UseCase](scope))
+	return environmentbootworker.New(di.MustGet[*bootenvironment.UseCase](scope))
 }
 
 func (w *scopedEnvironmentBootWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {

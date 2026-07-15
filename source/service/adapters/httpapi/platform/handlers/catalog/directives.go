@@ -21,7 +21,7 @@ func (h *Handler) ListDirectives(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listdirectives.UseCase](scope)
+	uc := di.MustGet[*listdirectives.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), listdirectives.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "list directives")
@@ -43,7 +43,7 @@ func (h *Handler) GetDirective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*getdirective.UseCase](scope)
+	uc := di.MustGet[*getdirective.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getdirective.Command{
 		DirectiveID: r.PathValue("directiveId"),
 	})
@@ -62,7 +62,7 @@ func (h *Handler) CreateDirective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createdirective.UseCase](scope)
+	uc := di.MustGet[*createdirective.UseCase](scope)
 
 	var req CreateDirectiveRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -92,7 +92,7 @@ func (h *Handler) UpdateDirective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updatedirective.UseCase](scope)
+	uc := di.MustGet[*updatedirective.UseCase](scope)
 
 	var req UpdateDirectiveRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -131,7 +131,7 @@ func (h *Handler) DeleteDirective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deletedirective.UseCase](scope)
+	uc := di.MustGet[*deletedirective.UseCase](scope)
 	_, err = uc.Execute(r.Context(), deletedirective.Command{
 		DirectiveID: r.PathValue("directiveId"),
 	})

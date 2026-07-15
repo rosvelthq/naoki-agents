@@ -25,7 +25,7 @@ func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createthread.UseCase](scope)
+	uc := di.MustGet[*createthread.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req CreateThreadRequest

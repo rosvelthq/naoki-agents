@@ -17,7 +17,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*createsession.UseCase](scope)
+	uc := di.MustGet[*createsession.UseCase](scope)
 	accountID, ok := accountIDOrError(w, h, r)
 	if !ok {
 		return

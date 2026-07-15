@@ -22,9 +22,9 @@ func (h *Handler) ListMcpServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcplist.UseCase](scope)
+	uc := di.MustGet[*mcplist.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), mcplist.Command{
-		OrganizationID: di.Resolve[input.CurrentOrganization](scope).ID(),
+		OrganizationID: di.MustGet[input.CurrentOrganization](scope).ID(),
 	})
 	if err != nil {
 		httputil.WriteError(w, statusFor(err, http.StatusInternalServerError), err.Error())
@@ -71,7 +71,7 @@ func (h *Handler) UpsertMcpServer(w http.ResponseWriter, r *http.Request) {
 		enabled = *req.Enabled
 	}
 
-	uc := di.Resolve[*mcpupsert.UseCase](scope)
+	uc := di.MustGet[*mcpupsert.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), mcpupsert.Command{
 		Name:          r.PathValue("name"),
 		URL:           req.URL,
@@ -102,7 +102,7 @@ func (h *Handler) DeleteMcpServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcpdelete.UseCase](scope)
+	uc := di.MustGet[*mcpdelete.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), mcpdelete.Command{
 		Name: r.PathValue("name"),
 	}); err != nil {
@@ -120,7 +120,7 @@ func (h *Handler) LinkMcpServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcplink.UseCase](scope)
+	uc := di.MustGet[*mcplink.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), mcplink.Command{
 		ProjectID: r.PathValue("projectId"),
 		Name:      r.PathValue("name"),
@@ -139,7 +139,7 @@ func (h *Handler) UnlinkMcpServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcpunlink.UseCase](scope)
+	uc := di.MustGet[*mcpunlink.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), mcpunlink.Command{
 		ProjectID: r.PathValue("projectId"),
 		Name:      r.PathValue("name"),
@@ -158,9 +158,9 @@ func (h *Handler) InspectMcpServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcpinspect.UseCase](scope)
+	uc := di.MustGet[*mcpinspect.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), mcpinspect.Command{
-		OrganizationID: di.Resolve[input.CurrentOrganization](scope).ID(),
+		OrganizationID: di.MustGet[input.CurrentOrganization](scope).ID(),
 		Name:           r.PathValue("name"),
 	})
 	if err != nil {

@@ -22,7 +22,7 @@ func (h *Handler) ListUserInstallations(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	uc := di.Resolve[*list.UseCase](scope)
+	uc := di.MustGet[*list.UseCase](scope)
 
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
@@ -67,7 +67,7 @@ func (h *Handler) ListInstallationRepositories(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	uc := di.Resolve[*listforinstallation.UseCase](scope)
+	uc := di.MustGet[*listforinstallation.UseCase](scope)
 
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {

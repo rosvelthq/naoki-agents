@@ -16,7 +16,7 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createproject.UseCase](scope)
+	uc := di.MustGet[*createproject.UseCase](scope)
 
 	var req CreateProjectRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {

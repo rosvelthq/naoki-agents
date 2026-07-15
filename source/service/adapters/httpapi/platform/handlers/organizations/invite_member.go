@@ -17,7 +17,7 @@ func (h *Handler) InviteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createinvite.UseCase](scope)
+	uc := di.MustGet[*createinvite.UseCase](scope)
 
 	var req InviteMemberRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {

@@ -14,21 +14,22 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 
+	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
 	pkgworkers "naokiagents/service/adapters/workers"
 	emailsender "naokiagents/service/adapters/workers/emailsender"
-	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	environmentreaper "naokiagents/service/adapters/workers/environmentreaper"
+	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
-	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
+	envshared "naokiagents/service/core/application/library/environments"
 	workeractivitysvc "naokiagents/service/core/application/services/jobs/workeractivity"
+	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
-func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, workerCtx context.Context) {
+func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, workerCtx context.Context) error {
 	r := d.Repos
 	vcsReg := d.Infra.VCSRegistry
 	logger := s.logger
@@ -57,8 +58,8 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	d.UseCases.GenerateBacklog = generatebacklog.NewUseCase(llmReg.Client(backlogProvider))
 	// Expose the global backlog generator to the scoped graph so the chat
 	// planning tools (assistantplan) can resolve it per request.
-	di.Register(d.App.Container(), di.Singleton, func(*di.Scope) *generatebacklog.UseCase {
-		return d.UseCases.GenerateBacklog
+	composition.AddSingleton(d.App, func(di.Resolver) (*generatebacklog.UseCase, error) {
+		return d.UseCases.GenerateBacklog, nil
 	})
 
 	var imageSmoker output.ImageSmoker
@@ -124,6 +125,27 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		OCIRegistry:              cfg.Environments.OCI.Registry,
 		ImageBuildImpl:           cfg.Environments.OCI.ImageBuildImpl,
 	})
+
+	d.App.Build()
+
+	if d.Infra.EnvironmentsProvider != nil && d.Infra.EnvironmentProxy == nil {
+		proxy, err := environmenthandlers.NewProxy(
+			environmenthandlers.ProxyConfig{
+				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
+				SecureCookies:         cfg.Application.EnvironmentSecureCookies,
+				AllowedSessionOrigins: envshared.SessionCORSOriginsFromBaseURL(cfg.Application.BaseURL, sessionCORSExtraOrigins()...),
+			},
+			d.App.Container(),
+			d.Infra.EnvironmentRoutingReader,
+			d.Infra.EnvironmentsProvider,
+			d.Infra.AuthProvider,
+			cfg.Secrets.EnvironmentSessionSecret,
+		)
+		if err != nil {
+			return fmt.Errorf("environment proxy: %w", err)
+		}
+		d.Infra.EnvironmentProxy = proxy
+	}
 
 	pool.Register(&scopedOutboundCheckWorker{app: d.App}, 1)
 	if d.Infra.EnvironmentsProvider != nil {
@@ -207,13 +229,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			},
 			func(ctx context.Context, orgID, environmentID string) error {
 				scope := d.App.Container().NewScope()
-				di.Resolve[input.ScopeContext](scope).SetOrganizationID(orgID)
-				di.Seed(scope, currentorganization.New(orgID))
-				_, err := di.Resolve[*destroyenvironment.UseCase](scope).Execute(ctx, destroyenvironment.Command{EnvironmentID: environmentID})
+				defer scope.Close()
+				di.MustGet[input.ScopeContext](scope).SetOrganizationID(orgID)
+				_, err := di.MustGet[*destroyenvironment.UseCase](scope).Execute(ctx, destroyenvironment.Command{EnvironmentID: environmentID})
 				return err
 			},
 			environmentreaper.Config{},
 			logger,
 		)
 	}
+	return nil
 }

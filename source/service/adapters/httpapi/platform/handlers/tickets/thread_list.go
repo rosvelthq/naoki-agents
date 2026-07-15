@@ -26,8 +26,8 @@ func (h *Handler) ListThreads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listthreads.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listthreads.UseCase](scope)
 	id := r.PathValue("ticketId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

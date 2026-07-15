@@ -60,7 +60,7 @@ func (h *Handler) Initialize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	initializeUC := di.Resolve[*initializerepo.UseCase](scope)
+	initializeUC := di.MustGet[*initializerepo.UseCase](scope)
 
 	var req InitializeRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -86,7 +86,7 @@ func (h *Handler) Initialize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := acct.ID
-	org := di.Resolve[input.CurrentOrganization](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
 	projectID := r.PathValue("projectId")
 
 	if maxLen := maxRepoNameLength(req.InstallationID, org.ID()); len(req.Name) > maxLen {

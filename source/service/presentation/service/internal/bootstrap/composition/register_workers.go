@@ -80,9 +80,7 @@ type WorkerRegisterDeps struct {
 
 // RegisterWorkerUseCases registers org-scoped services and use cases consumed by background workers.
 func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
-	c := app.Container()
-
-	registerWorkerOutboundUseCases(c, deps)
+	registerWorkerOutboundUseCases(app, deps)
 
 	if !deps.JobsEnabled || deps.VCSRegistry == nil || deps.EnvironmentsProvider == nil {
 		return
@@ -92,83 +90,83 @@ func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 		deps.BlobReader = ghblobreader.NewReader(deps.VCSRegistry)
 	}
 
-	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.JobReadinessService {
+	AddScoped(app, func(r di.Resolver) (interfaces.JobReadinessService, error) {
 		return jobreadiness.New(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.Platform.RepoImageBuild,
-		)
+		), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) resolverepofile.Service {
-		return resolverepofile.NewService(deps.Platform.VCSRepository, deps.BlobReader, deps.Platform.Naokifile)
+	AddScoped(app, func(r di.Resolver) (resolverepofile.Service, error) {
+		return resolverepofile.NewService(deps.Platform.VCSRepository, deps.BlobReader, deps.Platform.Naokifile), nil
 	})
 
-	registerWorkerWorkspaceUseCases(c, deps)
-	registerWorkerTicketPipelineUseCases(c, deps)
+	registerWorkerWorkspaceUseCases(app, deps)
+	registerWorkerTicketPipelineUseCases(app, deps)
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *createbacklog.UseCase {
+	AddScoped(app, func(r di.Resolver) (*createbacklog.UseCase, error) {
 		return createbacklog.NewUseCase(
-			di.Resolve[*createproject.UseCase](s),
-			di.Resolve[*createticket.UseCase](s),
-			di.Resolve[*createagent.UseCase](s),
-			di.Resolve[*createskill.UseCase](s),
-			di.Resolve[*linkagentskill.UseCase](s),
-			di.Resolve[*mcplink.UseCase](s),
-			di.Resolve[output.TicketTrackerRepository](s),
+			di.MustGet[*createproject.UseCase](r),
+			di.MustGet[*createticket.UseCase](r),
+			di.MustGet[*createagent.UseCase](r),
+			di.MustGet[*createskill.UseCase](r),
+			di.MustGet[*linkagentskill.UseCase](r),
+			di.MustGet[*mcplink.UseCase](r),
+			di.MustGet[output.TicketTrackerRepository](r),
 			deps.Platform.Template,
-			di.Resolve[*initializerepo.UseCase](s),
-		)
+			di.MustGet[*initializerepo.UseCase](r),
+		), nil
 	})
 }
 
-func registerWorkerWorkspaceUseCases(c *di.Container, deps WorkerRegisterDeps) {
-	di.Register(c, di.Scoped, func(s *di.Scope) *buildimage.UseCase {
-		return buildimage.NewUseCase(deps.ImageBuilder, deps.Logger)
+func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
+	AddScoped(app, func(r di.Resolver) (*buildimage.UseCase, error) {
+		return buildimage.NewUseCase(deps.ImageBuilder, deps.Logger), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *evaluaterepouc.UseCase {
+	AddScoped(app, func(r di.Resolver) (*evaluaterepouc.UseCase, error) {
 		return evaluaterepouc.NewUseCase(
-			di.Resolve[resolverepofile.Service](s),
+			di.MustGet[resolverepofile.Service](r),
 			deps.Parser,
-			di.Resolve[*buildimage.UseCase](s),
+			di.MustGet[*buildimage.UseCase](r),
 			deps.Logger,
-		)
+		), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *finalizerepoeval.UseCase {
+	AddScoped(app, func(r di.Resolver) (*finalizerepoeval.UseCase, error) {
 		var smokeOrch finalizerepoeval.SmokeRunner
 		if deps.ImageSmoker != nil {
 			smokeImageUC := smokerepoimage.NewUseCase(deps.ImageSmoker, deps.Platform.RepoImageBuild, nil)
 			smokeOrch = smokeorch.New(
 				deps.Platform.VCSRepository,
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.VCSRegistry,
-				di.Resolve[declaredreqs.Service](s),
+				di.MustGet[declaredreqs.Service](r),
 				deps.Platform.RepoImageBuild,
 				smokeImageUC,
 				deps.Logger,
 				nil,
 			)
 		}
-		return finalizerepoeval.NewUseCase(deps.Platform.RepoImageBuild, smokeOrch)
+		return finalizerepoeval.NewUseCase(deps.Platform.RepoImageBuild, smokeOrch), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *persistvirtual.UseCase {
-		return persistvirtual.New(deps.Platform.Naokifile)
+	AddScoped(app, func(r di.Resolver) (*persistvirtual.UseCase, error) {
+		return persistvirtual.New(deps.Platform.Naokifile), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *commitvolatile.UseCase {
+	AddScoped(app, func(r di.Resolver) (*commitvolatile.UseCase, error) {
 		return commitvolatile.NewUseCase(
 			deps.Parser,
-			di.Resolve[*persistvirtual.UseCase](s),
-			di.Resolve[*evaluaterepouc.UseCase](s),
-			di.Resolve[*finalizerepoeval.UseCase](s),
-		)
+			di.MustGet[*persistvirtual.UseCase](r),
+			di.MustGet[*evaluaterepouc.UseCase](r),
+			di.MustGet[*finalizerepoeval.UseCase](r),
+		), nil
 	})
 
 	naokiModel := deps.Jobs.ModelFor(job.KindNaokifileEvaluation)
-	di.Register(c, di.Scoped, func(s *di.Scope) *naokifileagentuc.UseCase {
+	AddScoped(app, func(r di.Resolver) (*naokifileagentuc.UseCase, error) {
 		loop := agentloophatsu.New(agentloophatsu.Config{Model: naokiModel}, deps.Logger)
 		return naokifileagentuc.NewUseCase(
 			deps.EnvironmentsProvider,
@@ -180,35 +178,35 @@ func registerWorkerWorkspaceUseCases(c *di.Container, deps WorkerRegisterDeps) {
 			deps.Parser,
 			deps.WebSearch,
 			deps.WebFetch,
-			di.Resolve[*commitvolatile.UseCase](s),
+			di.MustGet[*commitvolatile.UseCase](r),
 			naokifileagentuc.Config{MaxSetFailures: naokifileagentuc.DefaultMaxSetFailures},
-		)
+		), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *naokifileeval.UseCase {
+	AddScoped(app, func(r di.Resolver) (*naokifileeval.UseCase, error) {
 		return naokifileeval.NewUseCase(
-			di.Resolve[*evaluaterepouc.UseCase](s),
-			di.Resolve[*finalizerepoeval.UseCase](s),
-			di.Resolve[*naokifileagentuc.UseCase](s),
+			di.MustGet[*evaluaterepouc.UseCase](r),
+			di.MustGet[*finalizerepoeval.UseCase](r),
+			di.MustGet[*naokifileagentuc.UseCase](r),
 			deps.Logger,
-		)
+		), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *wsbootstrap.UseCase {
-		return wsbootstrap.NewUseCase(deps.EnvironmentsProvider)
+	AddScoped(app, func(r di.Resolver) (*wsbootstrap.UseCase, error) {
+		return wsbootstrap.NewUseCase(deps.EnvironmentsProvider), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *wsshellsteps.UseCase {
-		return wsshellsteps.NewUseCase()
+	AddScoped(app, func(r di.Resolver) (*wsshellsteps.UseCase, error) {
+		return wsshellsteps.NewUseCase(), nil
 	})
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *repoinitprocess.UseCase {
+	AddScoped(app, func(r di.Resolver) (*repoinitprocess.UseCase, error) {
 		var evalEnq *ticketmove.EvalEnqueuer
 		if deps.JobsEnabled {
 			evalEnq = ticketmove.NewEvalEnqueuer(
-				di.Resolve[output.TicketRepository](s),
-				di.Resolve[output.TicketAgentRepository](s),
-				di.Resolve[output.TicketTrackerRepository](s),
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				di.MustGet[output.TicketRepository](r),
+				di.MustGet[output.TicketAgentRepository](r),
+				di.MustGet[output.TicketTrackerRepository](r),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.JobDispatch,
 			)
 		}
@@ -217,24 +215,24 @@ func registerWorkerWorkspaceUseCases(c *di.Container, deps WorkerRegisterDeps) {
 			deps.Platform.VCSInstallation,
 			deps.VCSRegistry,
 			deps.Parser,
-			di.Resolve[*buildimage.UseCase](s),
-			di.Resolve[*wsbootstrap.UseCase](s),
-			di.Resolve[*wsshellsteps.UseCase](s),
+			di.MustGet[*buildimage.UseCase](r),
+			di.MustGet[*wsbootstrap.UseCase](r),
+			di.MustGet[*wsshellsteps.UseCase](r),
 			deps.Platform.VCSRepository,
-			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.TxMgr,
 			deps.JobDispatch,
 			deps.Logger,
 			evalEnq,
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-		)
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+		), nil
 	})
 }
 
-func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDeps) {
+func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 	evalModel := deps.Jobs.ModelFor(job.KindEvaluation)
-	di.Register(c, di.Scoped, func(s *di.Scope) *processevaluation.UseCase {
+	AddScoped(app, func(r di.Resolver) (*processevaluation.UseCase, error) {
 		loop := agentloophatsu.New(agentloophatsu.Config{Model: evalModel}, deps.Logger)
 		return processevaluation.NewUseCase(
 			deps.EnvironmentsProvider,
@@ -245,58 +243,58 @@ func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDe
 			deps.LLMRegistry.ClientForModel(evalModel),
 			deps.WebSearch,
 			deps.WebFetch,
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.TicketEventRepository](s),
-			di.Resolve[output.ProjectRepository](s),
-			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.TicketEventRepository](r),
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.Platform.VCSInstallation,
-			di.Resolve[ticketmove.TicketMoveService](s),
-			di.Resolve[dependencyanalyzer.Service](s),
-			di.Resolve[promptresolver.Service](s),
-			di.Resolve[*wsshellsteps.UseCase](s),
-		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, s))
+			di.MustGet[ticketmove.TicketMoveService](r),
+			di.MustGet[dependencyanalyzer.Service](r),
+			di.MustGet[promptresolver.Service](r),
+			di.MustGet[*wsshellsteps.UseCase](r),
+		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *applyevaluation.UseCase {
+	AddScoped(app, func(r di.Resolver) (*applyevaluation.UseCase, error) {
 		return applyevaluation.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[interfaces.TicketEventAppendService](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[interfaces.TicketEventAppendService](r),
 			deps.JobDispatch,
 			deps.Broadcast,
-			di.Resolve[ticketmove.TicketMoveService](s),
+			di.MustGet[ticketmove.TicketMoveService](r),
 			applyevaluation.Config{},
-		)
+		), nil
 	})
 
 	decompModel := deps.Jobs.ModelFor(job.KindDecomposition)
-	di.Register(c, di.Scoped, func(s *di.Scope) *processdecomposition.UseCase {
+	AddScoped(app, func(r di.Resolver) (*processdecomposition.UseCase, error) {
 		return processdecomposition.NewUseCase(
 			deps.LLMRegistry.ClientForModel(decompModel),
 			deps.Broadcast,
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.VCSRepositoryLinkRepository](s),
-			di.Resolve[output.TicketEventRepository](s),
-			di.Resolve[promptresolver.Service](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			di.MustGet[output.TicketEventRepository](r),
+			di.MustGet[promptresolver.Service](r),
 			processdecomposition.Config{Model: decompModel},
-		)
+		), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *applydecomposition.UseCase {
+	AddScoped(app, func(r di.Resolver) (*applydecomposition.UseCase, error) {
 		return applydecomposition.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.TicketAgentRepository](s),
-			di.Resolve[interfaces.TicketEventAppendService](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.TicketAgentRepository](r),
+			di.MustGet[interfaces.TicketEventAppendService](r),
 			deps.JobDispatch,
 			deps.Broadcast,
-			di.Resolve[ticketmove.TicketMoveService](s),
+			di.MustGet[ticketmove.TicketMoveService](r),
 			applydecomposition.Config{},
-		)
+		), nil
 	})
 
 	execModel := deps.Jobs.ModelFor(job.KindExecution)
-	di.Register(c, di.Scoped, func(s *di.Scope) *processexecution.UseCase {
+	AddScoped(app, func(r di.Resolver) (*processexecution.UseCase, error) {
 		loop := agentloophatsu.New(agentloophatsu.Config{
 			Model:                    execModel,
 			MaxTokens:                deps.Jobs.Execution.MaxTokens,
@@ -309,98 +307,98 @@ func registerWorkerTicketPipelineUseCases(c *di.Container, deps WorkerRegisterDe
 		return processexecution.NewUseCase(
 			deps.EnvironmentsProvider,
 			deps.VCSRegistry,
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.VCSRepositoryLinkRepository](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.Platform.VCSInstallation,
 			deps.Platform.RepoImageBuild,
-			di.Resolve[output.TicketEventRepository](s),
-			di.Resolve[output.ProjectRepository](s),
-			di.Resolve[resolverepofile.Service](s),
+			di.MustGet[output.TicketEventRepository](r),
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[resolverepofile.Service](r),
 			deps.Parser,
-			di.Resolve[declaredreqs.Service](s),
+			di.MustGet[declaredreqs.Service](r),
 			loop,
 			deps.Broadcast,
 			deps.WorkerActivity,
 			deps.LLMRegistry.ClientForModel(execModel),
 			deps.WebSearch,
 			deps.WebFetch,
-			di.Resolve[*wsshellsteps.UseCase](s),
-			di.Resolve[ticketmove.TicketMoveService](s),
-			di.Resolve[promptresolver.Service](s),
-			di.Resolve[dependencyanalyzer.Service](s),
-		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, s))
+			di.MustGet[*wsshellsteps.UseCase](r),
+			di.MustGet[ticketmove.TicketMoveService](r),
+			di.MustGet[promptresolver.Service](r),
+			di.MustGet[dependencyanalyzer.Service](r),
+		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *applyexecution.UseCase {
+	AddScoped(app, func(r di.Resolver) (*applyexecution.UseCase, error) {
 		return applyexecution.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.TicketEventRepository](s),
-			di.Resolve[interfaces.TicketEventAppendService](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.TicketEventRepository](r),
+			di.MustGet[interfaces.TicketEventAppendService](r),
 			deps.Broadcast,
-			di.Resolve[ticketmove.TicketMoveService](s),
-		)
+			di.MustGet[ticketmove.TicketMoveService](r),
+		), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *publishexecution.UseCase {
+	AddScoped(app, func(r di.Resolver) (*publishexecution.UseCase, error) {
 		return publishexecution.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
 			deps.VCSRegistry,
 			deps.JobDispatch,
 			deps.Broadcast,
-			di.Resolve[ticketmove.TicketMoveService](s),
-			di.Resolve[dependencyanalyzer.Service](s),
-		).WithCodeReviewEnabled(deps.Jobs.CodeReview.Enabled)
+			di.MustGet[ticketmove.TicketMoveService](r),
+			di.MustGet[dependencyanalyzer.Service](r),
+		).WithCodeReviewEnabled(deps.Jobs.CodeReview.Enabled), nil
 	})
 
 	crModel := deps.Jobs.ModelFor(job.KindCodeReview)
-	di.Register(c, di.Scoped, func(s *di.Scope) *processcodereview.UseCase {
+	AddScoped(app, func(r di.Resolver) (*processcodereview.UseCase, error) {
 		loop := agentloophatsu.New(agentloophatsu.Config{Model: crModel}, deps.Logger)
 		return processcodereview.NewUseCase(
 			deps.VCSRegistry,
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
 			loop,
 			deps.Broadcast,
 			deps.WorkerActivity,
 			deps.LLMRegistry.ClientForModel(crModel),
 			deps.WebSearch,
 			deps.WebFetch,
-			di.Resolve[ticketmove.TicketMoveService](s),
+			di.MustGet[ticketmove.TicketMoveService](r),
 			processcodereview.Config{Threshold: deps.Jobs.CodeReview.Threshold},
-		).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, s))
+		).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *applycodereview.UseCase {
+	AddScoped(app, func(r di.Resolver) (*applycodereview.UseCase, error) {
 		return applycodereview.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[interfaces.TicketEventAppendService](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[interfaces.TicketEventAppendService](r),
 			deps.Broadcast,
-			di.Resolve[ticketmove.TicketMoveService](s),
-		)
+			di.MustGet[ticketmove.TicketMoveService](r),
+		), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *publishcodereview.UseCase {
+	AddScoped(app, func(r di.Resolver) (*publishcodereview.UseCase, error) {
 		return publishcodereview.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
+			di.MustGet[output.TicketRepository](r),
 			deps.VCSRegistry,
 			deps.Broadcast,
 			deps.Jobs.CodeReview.AutoMerge,
-		)
+		), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *finalizecodereview.UseCase {
+	AddScoped(app, func(r di.Resolver) (*finalizecodereview.UseCase, error) {
 		return finalizecodereview.NewUseCase(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[ticketmove.TicketMoveService](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[ticketmove.TicketMoveService](r),
 			deps.Jobs.CodeReview.AutoMerge,
-		).WithLogger(deps.Logger)
+		).WithLogger(deps.Logger), nil
 	})
 }
 
-func registerWorkerOutboundUseCases(c *di.Container, deps WorkerRegisterDeps) {
-	di.Register(c, di.Scoped, func(s *di.Scope) *outboundcheck.UseCase {
+func registerWorkerOutboundUseCases(app *App, deps WorkerRegisterDeps) {
+	AddScoped(app, func(r di.Resolver) (*outboundcheck.UseCase, error) {
 		channels := []notifiersvc.Channel{
-			{Label: "ticket", Impl: outboundticket.New(di.Resolve[output.TicketRepository](s))},
+			{Label: "ticket", Impl: outboundticket.New(di.MustGet[output.TicketRepository](r))},
 		}
 		if deps.EmailSender != nil {
 			channels = append(channels, notifiersvc.Channel{
@@ -409,10 +407,10 @@ func registerWorkerOutboundUseCases(c *di.Container, deps WorkerRegisterDeps) {
 			})
 		}
 		ticketAudience := ticketnotifier.NewAudienceResolver(
-			di.Resolve[output.TicketRepository](s),
-			di.Resolve[output.TicketTrackerRepository](s),
-			di.Resolve[output.ProjectMemberRepository](s),
-			di.Resolve[output.PermissionEnforcer](s),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.ProjectMemberRepository](r),
+			di.MustGet[output.PermissionEnforcer](r),
 			deps.Platform.Account,
 			ticketnotifier.AudienceConfig{FallbackEmail: deps.SMTPOutboundNotifyTo},
 		)
@@ -421,13 +419,13 @@ func registerWorkerOutboundUseCases(c *di.Container, deps WorkerRegisterDeps) {
 				outbound.ScopeTicket: ticketAudience,
 			},
 			map[outbound.ScopeKind]notifiersvc.AuditRecorder{
-				outbound.ScopeTicket: ticketnotifier.NewAuditRecorder(di.Resolve[interfaces.TicketEventAppendService](s)),
+				outbound.ScopeTicket: ticketnotifier.NewAuditRecorder(di.MustGet[interfaces.TicketEventAppendService](r)),
 			},
 		)
 		planners := map[outbound.ScopeKind]output.OutboundScopePlanner{
-			outbound.ScopeTicket: ticketnotifier.NewPlanner(di.Resolve[output.TicketRepository](s), deps.ApplicationBaseURL),
+			outbound.ScopeTicket: ticketnotifier.NewPlanner(di.MustGet[output.TicketRepository](r), deps.ApplicationBaseURL),
 		}
-		return outboundcheck.NewUseCase(notifierSvc, planners)
+		return outboundcheck.NewUseCase(notifierSvc, planners), nil
 	})
 }
 
@@ -442,9 +440,9 @@ func mcpProviderIfEnabled(deps WorkerRegisterDeps) output.MCPProvider {
 
 // mcpServersIfEnabled resolves the scoped MCP servers service only when
 // the kill-switch is on; nil skips resolution entirely when disabled.
-func mcpServersIfEnabled(deps WorkerRegisterDeps, s *di.Scope) interfaces.MCPServersService {
+func mcpServersIfEnabled(deps WorkerRegisterDeps, r di.Resolver) interfaces.MCPServersService {
 	if !deps.MCPEnabled {
 		return nil
 	}
-	return di.Resolve[interfaces.MCPServersService](s)
+	return di.MustGet[interfaces.MCPServersService](r)
 }

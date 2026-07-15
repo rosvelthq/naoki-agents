@@ -26,8 +26,8 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listmessages.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listmessages.UseCase](scope)
 	id := r.PathValue("threadId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

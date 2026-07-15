@@ -15,10 +15,11 @@ type smokeConsumer struct{ dep *smokeDep }
 func TestSmokeResolve_HealthyGraph(t *testing.T) {
 	t.Parallel()
 	app := composition.NewApp()
-	c := app.Container()
-	di.Register(c, di.Scoped, func(_ *di.Scope) *smokeDep { return &smokeDep{ok: true} })
-	di.Register(c, di.Scoped, func(s *di.Scope) *smokeConsumer {
-		return &smokeConsumer{dep: di.Resolve[*smokeDep](s)}
+	composition.AddScoped(app, func(di.Resolver) (*smokeDep, error) {
+		return &smokeDep{ok: true}, nil
+	})
+	composition.AddScoped(app, func(r di.Resolver) (*smokeConsumer, error) {
+		return &smokeConsumer{dep: di.MustGet[*smokeDep](r)}, nil
 	})
 
 	if err := composition.SmokeResolve(app); err != nil {
@@ -29,16 +30,15 @@ func TestSmokeResolve_HealthyGraph(t *testing.T) {
 func TestSmokeResolve_MissingRegistrationFailsWithType(t *testing.T) {
 	t.Parallel()
 	app := composition.NewApp()
-	c := app.Container()
-	di.Register(c, di.Scoped, func(s *di.Scope) *smokeConsumer {
-		return &smokeConsumer{dep: di.Resolve[*smokeDep](s)} // *smokeDep never registered
+	composition.AddScoped(app, func(r di.Resolver) (*smokeConsumer, error) {
+		return &smokeConsumer{dep: di.MustGet[*smokeDep](r)}, nil
 	})
 
 	err := composition.SmokeResolve(app)
 	if err == nil {
 		t.Fatal("expected error for unresolvable dependency")
 	}
-	if !strings.Contains(err.Error(), "smokeConsumer") {
+	if !strings.Contains(err.Error(), "smokeConsumer") && !strings.Contains(err.Error(), "smokeDep") {
 		t.Fatalf("error should name the failing type, got: %v", err)
 	}
 }
@@ -46,8 +46,7 @@ func TestSmokeResolve_MissingRegistrationFailsWithType(t *testing.T) {
 func TestSmokeResolve_BuilderPanicBecomesError(t *testing.T) {
 	t.Parallel()
 	app := composition.NewApp()
-	c := app.Container()
-	di.Register(c, di.Scoped, func(_ *di.Scope) *smokeDep {
+	composition.AddScoped(app, func(di.Resolver) (*smokeDep, error) {
 		panic("bad wiring")
 	})
 

@@ -17,8 +17,9 @@ import (
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// Organization validates X-Organization-Id and sets the request scope once.
-func Organization(orgs output.OrganizationRepository, container *di.Container) func(http.Handler) http.Handler {
+// Organization validates X-Organization-Id and binds it onto the request scope
+// created by [Scope]. Does not own scope lifetime.
+func Organization(orgs output.OrganizationRepository) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			orgID := r.Header.Get("X-Organization-Id")
@@ -58,21 +59,21 @@ func Organization(orgs output.OrganizationRepository, container *di.Container) f
 				return
 			}
 
-			s := container.NewScope()
-			di.Resolve[input.ScopeContext](s).SetOrganizationID(orgID)
-			ctx, err := requestscope.Set(r.Context(), s)
+			s, err := requestscope.Get(r.Context())
 			if err != nil {
-				httputil.WriteError(w, http.StatusInternalServerError, "failed to bind organization context")
+				httputil.WriteError(w, http.StatusInternalServerError, "missing request scope")
 				return
 			}
-			ctx = currentorganization.WithContextOrganizationID(ctx, orgID)
+			di.MustGet[input.ScopeContext](s).SetOrganizationID(orgID)
+			ctx := currentorganization.WithContextOrganizationID(r.Context(), orgID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
 
-// InviteOrganization resolves the organization from an invite token and sets the request scope once.
-func InviteOrganization(orgs output.OrganizationRepository, container *di.Container) func(http.Handler) http.Handler {
+// InviteOrganization resolves the organization from an invite token and binds it
+// onto the request scope created by [Scope]. Does not own scope lifetime.
+func InviteOrganization(orgs output.OrganizationRepository) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := r.PathValue("token")
@@ -86,14 +87,13 @@ func InviteOrganization(orgs output.OrganizationRepository, container *di.Contai
 				return
 			}
 
-			s := container.NewScope()
-			di.Resolve[input.ScopeContext](s).SetOrganizationID(orgID)
-			ctx, err := requestscope.Set(r.Context(), s)
+			s, err := requestscope.Get(r.Context())
 			if err != nil {
-				httputil.WriteError(w, http.StatusInternalServerError, "failed to bind organization context")
+				httputil.WriteError(w, http.StatusInternalServerError, "missing request scope")
 				return
 			}
-			ctx = currentorganization.WithContextOrganizationID(ctx, orgID)
+			di.MustGet[input.ScopeContext](s).SetOrganizationID(orgID)
+			ctx := currentorganization.WithContextOrganizationID(r.Context(), orgID)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

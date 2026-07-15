@@ -16,7 +16,7 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateproject.UseCase](scope)
+	uc := di.MustGet[*updateproject.UseCase](scope)
 
 	var req UpdateProjectRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {

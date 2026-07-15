@@ -17,7 +17,7 @@ func (h *Handler) GetOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*getorganization.UseCase](scope)
+	uc := di.MustGet[*getorganization.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getorganization.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "get organization")

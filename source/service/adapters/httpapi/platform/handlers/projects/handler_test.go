@@ -40,21 +40,21 @@ func withScope(req *http.Request, orgID string, projs *testutil.MockProjectRepos
 		},
 	}
 	f := testorgscope.New()
-	c := f.Container()
-	di.Register[*createproject.UseCase](c, di.Scoped, func(_ *di.Scope) *createproject.UseCase {
-		return createproject.NewUseCase(projs, trackers)
+	c := f.Builder()
+	di.AddScoped(c, func(_ di.Resolver) (*createproject.UseCase, error) {
+		return createproject.NewUseCase(projs, trackers), nil
 	})
-	di.Register[*listprojects.UseCase](c, di.Scoped, func(_ *di.Scope) *listprojects.UseCase {
-		return listprojects.NewUseCase(projs)
+	di.AddScoped(c, func(_ di.Resolver) (*listprojects.UseCase, error) {
+		return listprojects.NewUseCase(projs), nil
 	})
-	di.Register[*getproject.UseCase](c, di.Scoped, func(_ *di.Scope) *getproject.UseCase {
-		return getproject.NewUseCase(projs)
+	di.AddScoped(c, func(_ di.Resolver) (*getproject.UseCase, error) {
+		return getproject.NewUseCase(projs), nil
 	})
-	di.Register[*updateproject.UseCase](c, di.Scoped, func(_ *di.Scope) *updateproject.UseCase {
-		return updateproject.NewUseCase(projs)
+	di.AddScoped(c, func(_ di.Resolver) (*updateproject.UseCase, error) {
+		return updateproject.NewUseCase(projs), nil
 	})
-	di.Register[*deleteproject.UseCase](c, di.Scoped, func(_ *di.Scope) *deleteproject.UseCase {
-		return deleteproject.NewUseCase(projs)
+	di.AddScoped(c, func(_ di.Resolver) (*deleteproject.UseCase, error) {
+		return deleteproject.NewUseCase(projs), nil
 	})
 	ctx := f.BindOrg(req.Context(), orgID)
 	return req.WithContext(ctx)

@@ -18,8 +18,10 @@ type AuthRoutes struct {
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
 func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
-	orgMw := middleware.Organization(orgs, container)
-	inviteOrgMw := middleware.InviteOrganization(orgs, container)
+	scopeMw := middleware.Scope(container)
+	orgMw := middleware.Organization(orgs)
+	inviteOrgMw := middleware.InviteOrganization(orgs)
+	withOrg := func(h http.Handler) http.Handler { return scopeMw(orgMw(h)) }
 	// Public routes
 	mux.HandleFunc("GET /healthz", handleHealth)
 	if backlogH != nil {
@@ -36,7 +38,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	mux.HandleFunc("POST /v1/auth/otp/verify", authH.VerifyOTP)
 
 	if environmentsH != nil {
-		mux.Handle("POST /v1/environments/{environmentId}/open", middleware.Recovery()(http.HandlerFunc(environmentsH.OpenEnvironment)))
+		mux.Handle("POST /v1/environments/{environmentId}/open", middleware.Recovery()(scopeMw(http.HandlerFunc(environmentsH.OpenEnvironment))))
 	}
 	// Webhook routes (public — providers authenticate via signature)
 	if webhooksH != nil {
@@ -56,8 +58,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	}
 
 	// Invite token flows: Bearer auth, no X-Organization-Id (org from token via middleware).
-	mux.Handle("GET /v1/invites/{token}/preview", middleware.Recovery()(authMw(inviteOrgMw(http.HandlerFunc(orgsH.PreviewInvitation)))))
-	mux.Handle("POST /v1/invites/{token}/accept", middleware.Recovery()(authMw(inviteOrgMw(http.HandlerFunc(orgsH.AcceptInvite)))))
+	mux.Handle("GET /v1/invites/{token}/preview", middleware.Recovery()(authMw(scopeMw(inviteOrgMw(http.HandlerFunc(orgsH.PreviewInvitation))))))
+	mux.Handle("POST /v1/invites/{token}/accept", middleware.Recovery()(authMw(scopeMw(inviteOrgMw(http.HandlerFunc(orgsH.AcceptInvite))))))
 
 	// Protected routes
 	protected := http.NewServeMux()
@@ -363,47 +365,47 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("session", "use")(sessionsH.Transition))
 	}
 
-	protected.Handle("/v1/projects/", orgMw(orgProtected))
-	protected.Handle("/v1/projects", orgMw(orgProtected))
-	protected.Handle("/v1/organizations/", orgMw(orgProtected))
-	protected.Handle("/v1/organizations", orgMw(orgProtected))
+	protected.Handle("/v1/projects/", withOrg(orgProtected))
+	protected.Handle("/v1/projects", withOrg(orgProtected))
+	protected.Handle("/v1/organizations/", withOrg(orgProtected))
+	protected.Handle("/v1/organizations", withOrg(orgProtected))
 	if catalogH != nil || orgStorageH != nil {
-		protected.Handle("/v1/agents/", orgMw(orgProtected))
-		protected.Handle("/v1/agents", orgMw(orgProtected))
+		protected.Handle("/v1/agents/", withOrg(orgProtected))
+		protected.Handle("/v1/agents", withOrg(orgProtected))
 	}
 	if catalogH != nil {
-		protected.Handle("/v1/skills/", orgMw(orgProtected))
-		protected.Handle("/v1/skills", orgMw(orgProtected))
-		protected.Handle("/v1/directives/", orgMw(orgProtected))
-		protected.Handle("/v1/directives", orgMw(orgProtected))
+		protected.Handle("/v1/skills/", withOrg(orgProtected))
+		protected.Handle("/v1/skills", withOrg(orgProtected))
+		protected.Handle("/v1/directives/", withOrg(orgProtected))
+		protected.Handle("/v1/directives", withOrg(orgProtected))
 	}
-	protected.Handle("/v1/board", orgMw(orgProtected))
-	protected.Handle("/v1/ticket-trackers/", orgMw(orgProtected))
-	protected.Handle("/v1/tickets/", orgMw(orgProtected))
+	protected.Handle("/v1/board", withOrg(orgProtected))
+	protected.Handle("/v1/ticket-trackers/", withOrg(orgProtected))
+	protected.Handle("/v1/tickets/", withOrg(orgProtected))
 	if projectRuntimeH != nil {
-		protected.Handle("/v1/mcp-servers/", orgMw(orgProtected))
-		protected.Handle("/v1/mcp-servers", orgMw(orgProtected))
+		protected.Handle("/v1/mcp-servers/", withOrg(orgProtected))
+		protected.Handle("/v1/mcp-servers", withOrg(orgProtected))
 	}
 	if environmentsH != nil {
-		protected.Handle("/v1/environments/", orgMw(orgProtected))
-		protected.Handle("/v1/environments", orgMw(orgProtected))
+		protected.Handle("/v1/environments/", withOrg(orgProtected))
+		protected.Handle("/v1/environments", withOrg(orgProtected))
 	}
-	protected.Handle("/v1/threads/", orgMw(orgProtected))
+	protected.Handle("/v1/threads/", withOrg(orgProtected))
 	if chatH != nil {
-		protected.Handle("/v1/chat/", orgMw(orgProtected))
-		protected.Handle("/v1/chat", orgMw(orgProtected))
+		protected.Handle("/v1/chat/", withOrg(orgProtected))
+		protected.Handle("/v1/chat", withOrg(orgProtected))
 	}
 	if sessionsH != nil {
-		protected.Handle("/v1/sessions/", orgMw(orgProtected))
-		protected.Handle("/v1/sessions", orgMw(orgProtected))
+		protected.Handle("/v1/sessions/", withOrg(orgProtected))
+		protected.Handle("/v1/sessions", withOrg(orgProtected))
 	}
 	// Org-scoped integration routes. The auth-only install/oauth callback
 	// routes above use more specific method+path patterns, which Go 1.22's
 	// ServeMux precedes over this prefix handler — that keeps the install
 	// flow from being gated by X-Organization-Id.
 	if integrationsH != nil && integrationsH.UserOAuthEnabled() {
-		protected.Handle("/v1/integrations/github/user/", orgMw(orgProtected))
-		protected.Handle("POST /v1/integrations/github/oauth/start", orgMw(orgProtected))
+		protected.Handle("/v1/integrations/github/user/", withOrg(orgProtected))
+		protected.Handle("POST /v1/integrations/github/oauth/start", withOrg(orgProtected))
 	}
 
 	// Template routes sit under /v1/templates/ — authMw already wraps them

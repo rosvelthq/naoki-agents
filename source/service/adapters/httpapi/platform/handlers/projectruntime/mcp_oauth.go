@@ -30,10 +30,10 @@ func (h *Handler) StartMcpOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcpstart.UseCase](scope)
+	uc := di.MustGet[*mcpstart.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), mcpstart.Command{
 		AccountID:      acct.ID,
-		OrganizationID: di.Resolve[input.CurrentOrganization](scope).ID(),
+		OrganizationID: di.MustGet[input.CurrentOrganization](scope).ID(),
 		Name:           r.PathValue("name"),
 	})
 	if err != nil {
@@ -71,7 +71,7 @@ func (h *Handler) CompleteMcpOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*mcpcomplete.UseCase](scope)
+	uc := di.MustGet[*mcpcomplete.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), mcpcomplete.Command{
 		AuthenticatedAccountID: acct.ID,
 		Code:                   req.Code,

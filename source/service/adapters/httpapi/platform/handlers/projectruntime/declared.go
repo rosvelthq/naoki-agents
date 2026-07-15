@@ -17,8 +17,8 @@ func (h *Handler) DeclaredRequirements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	svc := di.Resolve[declared.Service](scope)
-	org := di.Resolve[input.CurrentOrganization](scope)
+	svc := di.MustGet[declared.Service](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
 	resp, err := svc.AggregateDeclared(r.Context(), org.ID(), r.PathValue("projectId"), r.URL.Query().Get("ticket_id"))
 	if err != nil {
 		httputil.WriteError(w, statusFor(err, http.StatusInternalServerError), err.Error())

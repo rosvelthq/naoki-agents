@@ -21,7 +21,7 @@ func (h *Handler) ListRepositoryLinkBranches(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	uc := di.Resolve[*listbranches.UseCase](scope)
+	uc := di.MustGet[*listbranches.UseCase](scope)
 
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
@@ -65,7 +65,7 @@ func (h *Handler) UpdateRepositoryLinkBranch(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	uc := di.Resolve[*updatebranch.UseCase](scope)
+	uc := di.MustGet[*updatebranch.UseCase](scope)
 
 	projectID := r.PathValue("projectId")
 	linkID := r.PathValue("linkId")

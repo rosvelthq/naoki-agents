@@ -30,66 +30,64 @@ type VCSOrgRegisterDeps struct {
 
 // RegisterVCSOrgUseCases registers organization-scoped VCS repository link and initialize use cases.
 func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
-	c := app.Container()
-
 	if deps.UserOAuthClient != nil {
-		di.Register(c, di.Scoped, func(_ *di.Scope) *listinstallations.UseCase {
-			return listinstallations.NewUseCase(deps.VCSUserIdentity, deps.UserOAuthClient)
+		AddScoped(app, func(_ di.Resolver) (*listinstallations.UseCase, error) {
+			return listinstallations.NewUseCase(deps.VCSUserIdentity, deps.UserOAuthClient), nil
 		})
-		di.Register(c, di.Scoped, func(_ *di.Scope) *listforinstallation.UseCase {
-			return listforinstallation.NewUseCase(deps.VCSUserIdentity, deps.UserOAuthClient)
+		AddScoped(app, func(_ di.Resolver) (*listforinstallation.UseCase, error) {
+			return listforinstallation.NewUseCase(deps.VCSUserIdentity, deps.UserOAuthClient), nil
 		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *createlink.UseCase {
+		AddScoped(app, func(r di.Resolver) (*createlink.UseCase, error) {
 			return createlink.NewUseCase(
 				deps.VCSUserIdentity,
 				deps.UserOAuthClient,
 				deps.VCSInstallation,
-				di.Resolve[output.ProjectRepository](s),
+				di.MustGet[output.ProjectRepository](r),
 				deps.VCSRepository,
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.TxMgr,
 				deps.JobDispatch,
 				deps.Broadcast,
-			)
+			), nil
 		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *deletelink.UseCase {
+		AddScoped(app, func(r di.Resolver) (*deletelink.UseCase, error) {
 			return deletelink.NewUseCase(
-				di.Resolve[output.ProjectRepository](s),
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				di.MustGet[output.ProjectRepository](r),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.Broadcast,
-			)
+			), nil
 		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *listrepolinks.UseCase {
+		AddScoped(app, func(r di.Resolver) (*listrepolinks.UseCase, error) {
 			return listrepolinks.NewUseCase(
-				di.Resolve[output.ProjectRepository](s),
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				di.MustGet[output.ProjectRepository](r),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.VCSInstallation,
-			)
+			), nil
 		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *listbranches.UseCase {
+		AddScoped(app, func(r di.Resolver) (*listbranches.UseCase, error) {
 			return listbranches.NewUseCase(
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.VCSRepository,
 				deps.VCSUserIdentity,
 				deps.UserOAuthClient,
-			)
+			), nil
 		})
-		di.Register(c, di.Scoped, func(s *di.Scope) *updatebranch.UseCase {
+		AddScoped(app, func(r di.Resolver) (*updatebranch.UseCase, error) {
 			return updatebranch.NewUseCase(
-				di.Resolve[output.ProjectRepository](s),
-				di.Resolve[output.VCSRepositoryLinkRepository](s),
-			)
+				di.MustGet[output.ProjectRepository](r),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
+			), nil
 		})
 	}
 
-	di.Register(c, di.Scoped, func(s *di.Scope) *initializerepo.UseCase {
+	AddScoped(app, func(r di.Resolver) (*initializerepo.UseCase, error) {
 		return initializerepo.NewUseCase(
-			di.Resolve[output.ProjectRepository](s),
+			di.MustGet[output.ProjectRepository](r),
 			deps.VCSInstallation,
 			deps.Template,
 			deps.JobDispatch,
 			deps.HostedVCSProvider,
 			deps.HostedVCSInstallation,
-		)
+		), nil
 	})
 }

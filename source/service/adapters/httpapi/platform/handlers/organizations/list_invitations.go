@@ -18,7 +18,7 @@ func (h *Handler) ListInvitations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listinvites.UseCase](scope)
+	uc := di.MustGet[*listinvites.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), listinvites.Command{})
 	if err != nil {

@@ -25,7 +25,7 @@ func (h *Handler) RemoveLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*removelabel.UseCase](scope)
+	uc := di.MustGet[*removelabel.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req RemoveLabelRequest

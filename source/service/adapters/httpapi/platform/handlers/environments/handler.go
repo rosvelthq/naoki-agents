@@ -12,11 +12,12 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	envshared "naokiagents/service/core/application/library/environments"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	rebootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/reboot"
 	createenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/create"
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	getenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/get"
 	listenvironments "naokiagents/service/core/application/usecases/orchestrator/resources/environments/list"
-	rebootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/reboot"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
@@ -68,7 +69,7 @@ func (h *Handler) CreateEnvironment(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*createenvironment.UseCase](scope)
+	uc := di.MustGet[*createenvironment.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), createenvironment.Command{TicketID: body.TicketID, CreatedBy: h.accountID(r)})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -103,7 +104,7 @@ func (h *Handler) ListEnvironments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	offset, limit := httputil.PaginationFromRequest(r)
-	uc := di.Resolve[*listenvironments.UseCase](scope)
+	uc := di.MustGet[*listenvironments.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), listenvironments.Command{
 		TicketID: ticketID, ProjectID: projectID, Offset: offset, Limit: limit,
 	})
@@ -135,7 +136,7 @@ func (h *Handler) GetEnvironment(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*getenvironment.UseCase](scope)
+	uc := di.MustGet[*getenvironment.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getenvironment.Command{EnvironmentID: id})
 	if err != nil {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
@@ -161,7 +162,7 @@ func (h *Handler) RebootEnvironment(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*rebootenvironment.UseCase](scope)
+	uc := di.MustGet[*rebootenvironment.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), rebootenvironment.Command{
 		EnvironmentID: id, Mode: rebootenvironment.Mode(body.Mode), CreatedBy: h.accountID(r),
 	})
@@ -187,7 +188,7 @@ func (h *Handler) DestroyEnvironment(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*destroyenvironment.UseCase](scope)
+	uc := di.MustGet[*destroyenvironment.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), destroyenvironment.Command{EnvironmentID: id})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -217,14 +218,15 @@ func (h *Handler) OpenEnvironment(w http.ResponseWriter, r *http.Request) {
 
 	// RBAC before any operational state: callers without environment:read must
 	// not be able to distinguish "exists but not running" from "not found".
-	scope := h.container.NewScope()
-	di.Resolve[input.ScopeContext](scope).SetOrganizationID(row.organizationID)
-	ctx, err := requestscope.Set(r.Context(), scope)
+	// Scope lifetime is owned by middleware.Scope; we only bind the org.
+	scope, err := requestscope.Get(r.Context())
 	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, "internal error")
+		httputil.WriteError(w, http.StatusInternalServerError, "missing request scope")
 		return
 	}
-	ctx = authctx.WithAccount(ctx, acct)
+	di.MustGet[input.ScopeContext](scope).SetOrganizationID(row.organizationID)
+	ctx := authctx.WithAccount(r.Context(), acct)
+	ctx = currentorganization.WithContextOrganizationID(ctx, row.organizationID)
 	r = r.WithContext(ctx)
 	if h.forbid(w, r, row.projectID, "environment", "read") {
 		return

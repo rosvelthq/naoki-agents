@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
 )
@@ -20,7 +21,7 @@ func postOpen(t *testing.T, h *Handler) *httptest.ResponseRecorder {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("environmentId", testEnvironmentID)
 	rec := httptest.NewRecorder()
-	h.OpenEnvironment(rec, req)
+	middleware.Scope(h.container)(http.HandlerFunc(h.OpenEnvironment)).ServeHTTP(rec, req)
 	return rec
 }
 

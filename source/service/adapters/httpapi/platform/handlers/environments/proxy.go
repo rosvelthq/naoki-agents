@@ -7,8 +7,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	envshared "naokiagents/service/core/application/library/environments"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/input"
@@ -18,9 +18,9 @@ import (
 
 // ProxyConfig tunes host parsing for environment subdomain routing.
 type ProxyConfig struct {
-	EnvironmentDomain      string
-	SecureCookies          bool // CHIPS: Secure + SameSite=None + Partitioned (HTTPS iframe)
-	AllowedSessionOrigins  []string
+	EnvironmentDomain     string
+	SecureCookies         bool // CHIPS: Secure + SameSite=None + Partitioned (HTTPS iframe)
+	AllowedSessionOrigins []string
 }
 
 // Proxy routes {port}--{environmentId}.environments.<domain> to containers on the environment network.
@@ -62,6 +62,17 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+
+		// Own DI scope lifetime for environment-host traffic (not on orgMw).
+		s := p.container.NewScope()
+		defer func() { _ = s.Close() }()
+		ctx, err := requestscope.Set(r.Context(), s)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		r = r.WithContext(ctx)
+
 		if isWebSocketUpgrade(r) {
 			clearProxyDeadlines(w)
 		}
@@ -119,7 +130,7 @@ func (p *Proxy) setEnvironmentHostAccessCookie(w http.ResponseWriter, token stri
 
 func (p *Proxy) mintEnvironmentSessionCookie(w http.ResponseWriter, accountID, environmentID string) error {
 	tok, err := p.sessionTokens.Mint(envshared.SessionTokenClaims{
-		AccountID: accountID,
+		AccountID:     accountID,
 		EnvironmentID: environmentID,
 	})
 	if err != nil {
@@ -271,18 +282,18 @@ func stripEnvironmentFrameHeaders(res *http.Response) error {
 // enforceEnvironmentRead scopes the request to the environment's organization and
 // requires environment:read on its project. Failures are written as 404 so callers
 // cannot distinguish "no permission" from "not found".
+// Scope lifetime is owned by [Proxy.Wrap]; this only binds the organization.
 func (p *Proxy) enforceEnvironmentRead(w http.ResponseWriter, r *http.Request, accountID string, row *environment.Environment) (*http.Request, bool) {
-	s := p.container.NewScope()
-	di.Resolve[input.ScopeContext](s).SetOrganizationID(row.OrganizationID)
-	ctx, err := requestscope.Set(r.Context(), s)
+	s, err := requestscope.Get(r.Context())
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return r, false
 	}
-	ctx = currentorganization.WithContextOrganizationID(ctx, row.OrganizationID)
+	di.MustGet[input.ScopeContext](s).SetOrganizationID(row.OrganizationID)
+	ctx := currentorganization.WithContextOrganizationID(r.Context(), row.OrganizationID)
 	r = r.WithContext(ctx)
 
-	enf := di.Resolve[output.PermissionEnforcer](s)
+	enf := di.MustGet[output.PermissionEnforcer](s)
 	if err := enf.CanInProject(r.Context(), accountID, row.ProjectID, "environment", "read"); err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return r, false

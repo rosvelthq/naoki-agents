@@ -16,7 +16,7 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*removeprojectmember.UseCase](scope)
+	uc := di.MustGet[*removeprojectmember.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	accountID := r.PathValue("accountId")
 

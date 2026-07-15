@@ -25,7 +25,7 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createmessage.UseCase](scope)
+	uc := di.MustGet[*createmessage.UseCase](scope)
 	id := r.PathValue("threadId")
 
 	var req CreateMessageRequest

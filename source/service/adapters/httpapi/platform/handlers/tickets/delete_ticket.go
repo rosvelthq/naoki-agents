@@ -25,7 +25,7 @@ func (h *Handler) DeleteTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deleteticket.UseCase](scope)
+	uc := di.MustGet[*deleteticket.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	if _, err := uc.Execute(r.Context(), deleteticket.Command{

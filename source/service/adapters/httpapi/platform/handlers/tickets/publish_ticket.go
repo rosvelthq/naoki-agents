@@ -29,7 +29,7 @@ func (h *Handler) PublishTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*publishticket.UseCase](scope)
+	uc := di.MustGet[*publishticket.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), publishticket.Command{TicketID: id})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "publish ticket")

@@ -2,31 +2,35 @@ package composition
 
 import (
 	"fmt"
-	"reflect"
 
 	"naokiagents/service/infrastructure/di"
 )
 
-// SmokeResolve builds every registered type once in a throwaway scope so a
-// wiring mistake (missing registration, builder panic) fails at boot instead
-// of on the first request that hits the broken path. Call it after all
-// registration stages have run.
+// SmokeResolve builds every registration tracked via AddScoped/AddSingleton once
+// in a throwaway scope so a wiring mistake fails at boot instead of on the first
+// request that hits the broken path. Calls Build if the app is not yet built.
 func SmokeResolve(app *App) error {
+	if app.container == nil {
+		app.Build()
+	}
 	scope := app.NewScope()
-	for _, t := range app.Container().Types() {
-		if err := smokeResolveOne(scope, t); err != nil {
+	defer scope.Close()
+	for i, resolve := range app.smoke {
+		if err := smokeOne(scope, i, resolve); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func smokeResolveOne(scope *di.Scope, t reflect.Type) (err error) {
+func smokeOne(scope *di.Scope, i int, resolve func(di.Resolver) error) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("di smoke resolve %v: %v", t, r)
+			err = fmt.Errorf("di smoke resolve #%d: %v", i, r)
 		}
 	}()
-	di.ResolveType(scope, t)
+	if err := resolve(scope); err != nil {
+		return fmt.Errorf("di smoke resolve #%d: %w", i, err)
+	}
 	return nil
 }

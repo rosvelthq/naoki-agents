@@ -17,7 +17,7 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listorganizationmembers.UseCase](scope)
+	uc := di.MustGet[*listorganizationmembers.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), listorganizationmembers.Command{})
 	if err != nil {

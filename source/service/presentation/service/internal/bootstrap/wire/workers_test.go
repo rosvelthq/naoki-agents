@@ -18,7 +18,9 @@ func TestWireWorkers_MinimalConfigDoesNotPanic(t *testing.T) {
 	}
 	s := &state{}
 
-	WireWorkers(deps.Config, deps, s, context.Background())
+	if err := WireWorkers(deps.Config, deps, s, context.Background()); err != nil {
+		t.Fatal(err)
+	}
 
 	if deps.Infra.WorkerPool == nil {
 		t.Fatal("expected worker pool")

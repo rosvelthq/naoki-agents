@@ -50,7 +50,7 @@ func (h *Handler) PutLogo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uc := di.Resolve[*setlogo.UseCase](scope)
+	uc := di.MustGet[*setlogo.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), setlogo.Command{
 		ActorAccountID: acct.ID,
 		ContentType:    r.Header.Get("Content-Type"),
@@ -69,7 +69,7 @@ func (h *Handler) GetLogo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uc := di.Resolve[*getlogo.UseCase](scope)
+	uc := di.MustGet[*getlogo.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getlogo.Command{})
 	if err != nil {
 		writeStorageError(w, err, "get organization logo")
@@ -89,7 +89,7 @@ func (h *Handler) DeleteLogo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uc := di.Resolve[*removelogo.UseCase](scope)
+	uc := di.MustGet[*removelogo.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), removelogo.Command{}); err != nil {
 		writeStorageError(w, err, "remove organization logo")
 		return
@@ -109,7 +109,7 @@ func (h *Handler) PutAgentAvatar(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uc := di.Resolve[*setagentavatar.UseCase](scope)
+	uc := di.MustGet[*setagentavatar.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), setagentavatar.Command{
 		ActorAccountID: acct.ID,
 		AgentID:        r.PathValue("agentId"),
@@ -129,7 +129,7 @@ func (h *Handler) GetAgentAvatar(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uc := di.Resolve[*getagentavatar.UseCase](scope)
+	uc := di.MustGet[*getagentavatar.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getagentavatar.Command{AgentID: r.PathValue("agentId")})
 	if err != nil {
 		writeStorageError(w, err, "get agent avatar")
@@ -149,7 +149,7 @@ func (h *Handler) DeleteAgentAvatar(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uc := di.Resolve[*removeagentavatar.UseCase](scope)
+	uc := di.MustGet[*removeagentavatar.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), removeagentavatar.Command{AgentID: r.PathValue("agentId")}); err != nil {
 		writeStorageError(w, err, "remove agent avatar")
 		return

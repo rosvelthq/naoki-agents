@@ -94,8 +94,8 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		// (not in the OAuth block) because the scoped container (d.App) is only
 		// guaranteed wired alongside the hosted VCS registry.
 		if d.UseCases.StartVCSOAuth != nil {
-			di.Register(d.App.Container(), di.Singleton, func(*di.Scope) *startoauth.UseCase {
-				return d.UseCases.StartVCSOAuth
+			composition.AddSingleton(d.App, func(di.Resolver) (*startoauth.UseCase, error) {
+				return d.UseCases.StartVCSOAuth, nil
 			})
 		}
 		hostedProv, _ := vcs.ParseProviderKind(cfg.HostedVCS.Provider)

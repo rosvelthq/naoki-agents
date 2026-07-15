@@ -17,7 +17,7 @@ func (h *Handler) DeleteOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deleteorganization.UseCase](scope)
+	uc := di.MustGet[*deleteorganization.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), deleteorganization.Command{})
 	if err != nil {

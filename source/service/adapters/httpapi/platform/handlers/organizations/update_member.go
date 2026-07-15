@@ -17,7 +17,7 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateorganizationmember.UseCase](scope)
+	uc := di.MustGet[*updateorganizationmember.UseCase](scope)
 	accountID := r.PathValue("accountId")
 
 	var req UpdateMemberRequest

@@ -23,7 +23,7 @@ func (h *Handler) ListAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listagents.UseCase](scope)
+	uc := di.MustGet[*listagents.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), listagents.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "list agents")
@@ -47,7 +47,7 @@ func (h *Handler) GetAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*getagent.UseCase](scope)
+	uc := di.MustGet[*getagent.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getagent.Command{
 		AgentID: r.PathValue("agentId"),
 	})
@@ -69,7 +69,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createagent.UseCase](scope)
+	uc := di.MustGet[*createagent.UseCase](scope)
 
 	var req CreateAgentRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -97,7 +97,7 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateagent.UseCase](scope)
+	uc := di.MustGet[*updateagent.UseCase](scope)
 
 	var req UpdateAgentRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -131,7 +131,7 @@ func (h *Handler) DeleteAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deleteagent.UseCase](scope)
+	uc := di.MustGet[*deleteagent.UseCase](scope)
 	_, err = uc.Execute(r.Context(), deleteagent.Command{
 		AgentID: r.PathValue("agentId"),
 	})
@@ -150,7 +150,7 @@ func (h *Handler) LinkAgentSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*linkagentskill.UseCase](scope)
+	uc := di.MustGet[*linkagentskill.UseCase](scope)
 	_, err = uc.Execute(r.Context(), linkagentskill.Command{
 		AgentID: r.PathValue("agentId"),
 		SkillID: r.PathValue("skillId"),
@@ -170,7 +170,7 @@ func (h *Handler) UnlinkAgentSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*unlinkagentskill.UseCase](scope)
+	uc := di.MustGet[*unlinkagentskill.UseCase](scope)
 	_, err = uc.Execute(r.Context(), unlinkagentskill.Command{
 		AgentID: r.PathValue("agentId"),
 		SkillID: r.PathValue("skillId"),

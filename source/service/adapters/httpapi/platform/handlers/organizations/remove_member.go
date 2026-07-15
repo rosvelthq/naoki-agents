@@ -16,7 +16,7 @@ func (h *Handler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*removeorganizationmember.UseCase](scope)
+	uc := di.MustGet[*removeorganizationmember.UseCase](scope)
 	accountID := r.PathValue("accountId")
 
 	_, err = uc.Execute(r.Context(), removeorganizationmember.Command{

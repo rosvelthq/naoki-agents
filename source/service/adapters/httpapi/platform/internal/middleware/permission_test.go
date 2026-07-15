@@ -41,8 +41,8 @@ func (f *fakePermissionEnforcer) IsOwner(context.Context, string, string) (bool,
 func orgRequest(method, path string, enforcer output.PermissionEnforcer) *http.Request {
 	f := testorgscope.New()
 	if enforcer != nil {
-		di.Register[output.PermissionEnforcer](f.Container(), di.Scoped, func(_ *di.Scope) output.PermissionEnforcer {
-			return enforcer
+		di.AddScoped(f.Builder(), func(_ di.Resolver) (output.PermissionEnforcer, error) {
+			return enforcer, nil
 		})
 	}
 	req := httptest.NewRequest(method, path, nil)

@@ -11,7 +11,6 @@ import (
 	"naokiagents/service/adapters/authprovider/supabase"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
-	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	mcpoauthsigner "naokiagents/service/adapters/installstatesigner/hmac"
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	mcphttp "naokiagents/service/adapters/mcpclient/streamablehttp"
@@ -41,7 +40,6 @@ import (
 	websearch "naokiagents/service/adapters/websearch/tavily"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
-	envshared "naokiagents/service/core/application/library/environments"
 	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
@@ -313,24 +311,8 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 	d.App = app
 
-	if d.Infra.EnvironmentsProvider != nil {
-		proxy, err := environmenthandlers.NewProxy(
-			environmenthandlers.ProxyConfig{
-				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
-				SecureCookies:         cfg.Application.EnvironmentSecureCookies,
-				AllowedSessionOrigins: envshared.SessionCORSOriginsFromBaseURL(cfg.Application.BaseURL, sessionCORSExtraOrigins()...),
-			},
-			app.Container(),
-			d.Infra.EnvironmentRoutingReader,
-			d.Infra.EnvironmentsProvider,
-			auth,
-			cfg.Secrets.EnvironmentSessionSecret,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("environment proxy: %w", err)
-		}
-		d.Infra.EnvironmentProxy = proxy
-	}
+	// EnvironmentProxy needs the built container — deferred to WireWorkers after all
+	// AddScoped/AddSingleton registrations complete.
 
 	// ── Identity ─────────────────────────────────────────────────
 	d.Services.OrganizationMembership = organizationmembership.NewService(r.Organization)

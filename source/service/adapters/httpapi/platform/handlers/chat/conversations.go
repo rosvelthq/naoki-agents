@@ -27,7 +27,7 @@ func (h *Handler) CreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createconversation.UseCase](scope)
+	uc := di.MustGet[*createconversation.UseCase](scope)
 
 	var req createConversationRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -64,8 +64,8 @@ func (h *Handler) ListConversations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listconversations.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listconversations.UseCase](scope)
 	archived, _ := strconv.ParseBool(r.URL.Query().Get("archived"))
 	resp, err := uc.Execute(r.Context(), listconversations.Command{
 		AccountID: accountID,
@@ -103,7 +103,7 @@ func (h *Handler) GetConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*getconversation.UseCase](scope)
+	uc := di.MustGet[*getconversation.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getconversation.Command{
 		AccountID:      accountID,
 		ConversationID: r.PathValue("id"),
@@ -144,7 +144,7 @@ func (h *Handler) UpdateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateconversation.UseCase](scope)
+	uc := di.MustGet[*updateconversation.UseCase](scope)
 	_, err = uc.Execute(r.Context(), updateconversation.Command{
 		AccountID:      accountID,
 		ConversationID: r.PathValue("id"),
@@ -174,7 +174,7 @@ func (h *Handler) archiveConversationByID(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	uc := di.Resolve[*archiveconversation.UseCase](scope)
+	uc := di.MustGet[*archiveconversation.UseCase](scope)
 	_, err = uc.Execute(r.Context(), archiveconversation.Command{
 		AccountID:      accountID,
 		ConversationID: r.PathValue("id"),

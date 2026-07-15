@@ -60,7 +60,7 @@ func (h *Handler) ListVariableOverlays(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*overlayslist.UseCase](scope)
+	uc := di.MustGet[*overlayslist.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), overlayslist.Command{TicketID: ticketID})
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, err.Error())
@@ -100,7 +100,7 @@ func (h *Handler) UpsertVariableOverlay(w http.ResponseWriter, r *http.Request) 
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	uc := di.Resolve[*overlaysupsert.UseCase](scope)
+	uc := di.MustGet[*overlaysupsert.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), overlaysupsert.Command{
 		TicketID:     ticketID,
 		RepositoryID: r.PathValue("repositoryId"),
@@ -152,7 +152,7 @@ func (h *Handler) DeleteVariableOverlay(w http.ResponseWriter, r *http.Request) 
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	uc := di.Resolve[*overlaysdelete.UseCase](scope)
+	uc := di.MustGet[*overlaysdelete.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), overlaysdelete.Command{
 		TicketID:     ticketID,
 		RepositoryID: r.PathValue("repositoryId"),
@@ -191,7 +191,7 @@ func (h *Handler) PatchRuntimeVars(w http.ResponseWriter, r *http.Request) {
 	}
 	out := RuntimeVarsResponse{TicketID: ticketID}
 	if req.ValueTarget != nil {
-		uc := di.Resolve[*setvaluetarget.UseCase](scope)
+		uc := di.MustGet[*setvaluetarget.UseCase](scope)
 		resp, err := uc.Execute(r.Context(), setvaluetarget.Command{
 			TicketID: ticketID, ValueTarget: *req.ValueTarget,
 		})
@@ -202,7 +202,7 @@ func (h *Handler) PatchRuntimeVars(w http.ResponseWriter, r *http.Request) {
 		out.ValueTarget = resp.ValueTarget
 	}
 	if req.RunMode != nil {
-		uc := di.Resolve[*setrunmode.UseCase](scope)
+		uc := di.MustGet[*setrunmode.UseCase](scope)
 		resp, err := uc.Execute(r.Context(), setrunmode.Command{
 			TicketID: ticketID, RunMode: *req.RunMode,
 		})

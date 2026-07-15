@@ -26,7 +26,7 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listmembers.UseCase](scope)
+	uc := di.MustGet[*listmembers.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), listmembers.Command{
 		TicketID: r.PathValue("ticketId"),

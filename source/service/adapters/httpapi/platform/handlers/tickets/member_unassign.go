@@ -26,7 +26,7 @@ func (h *Handler) UnassignMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*unassignmember.UseCase](scope)
+	uc := di.MustGet[*unassignmember.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), unassignmember.Command{
 		TicketID:  r.PathValue("ticketId"),

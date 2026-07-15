@@ -26,7 +26,7 @@ func (h *Handler) AssignMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*assignmember.UseCase](scope)
+	uc := di.MustGet[*assignmember.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req AssignMemberRequest

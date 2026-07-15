@@ -17,8 +17,8 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	getUC := di.Resolve[*getsession.UseCase](scope)
-	tickets := di.Resolve[output.TicketRepository](scope)
+	getUC := di.MustGet[*getsession.UseCase](scope)
+	tickets := di.MustGet[output.TicketRepository](scope)
 	accountID, ok := accountIDOrError(w, h, r)
 	if !ok {
 		return

@@ -16,7 +16,7 @@ func (h *Handler) ListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listprojectmembers.UseCase](scope)
+	uc := di.MustGet[*listprojectmembers.UseCase](scope)
 	projectID := r.PathValue("projectId")
 
 	resp, err := uc.Execute(r.Context(), listprojectmembers.Command{ProjectID: projectID})

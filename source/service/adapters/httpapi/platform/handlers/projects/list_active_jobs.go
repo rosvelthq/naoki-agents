@@ -20,7 +20,7 @@ func (h *Handler) ListActiveJobs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	projectID := r.PathValue("projectId")
-	resp, err := di.Resolve[*listactivejobs.UseCase](scope).Execute(r.Context(), listactivejobs.Command{
+	resp, err := di.MustGet[*listactivejobs.UseCase](scope).Execute(r.Context(), listactivejobs.Command{
 		ProjectID: projectID,
 	})
 	if err != nil {

@@ -25,7 +25,7 @@ func (h *Handler) ListLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listlabels.UseCase](scope)
+	uc := di.MustGet[*listlabels.UseCase](scope)
 	id := r.PathValue("ticketId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

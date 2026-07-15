@@ -130,7 +130,7 @@ func modulesToTidy(root string, stagedOnly bool) ([]string, error) {
 
 	out := make([]string, 0, len(selected))
 	for dir := range selected {
-		out = append(out, dir)
+		out = append(out, filepath.Join(dir, "go.mod"))
 	}
 	return out, nil
 }

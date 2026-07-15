@@ -23,7 +23,7 @@ func (h *Handler) LinkRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*create.UseCase](scope)
+	uc := di.MustGet[*create.UseCase](scope)
 
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
@@ -76,7 +76,7 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*list.UseCase](scope)
+	uc := di.MustGet[*list.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	if projectID == "" {
 		httputil.WriteError(w, http.StatusBadRequest, "project id is required")

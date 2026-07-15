@@ -16,7 +16,7 @@ func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deleteproject.UseCase](scope)
+	uc := di.MustGet[*deleteproject.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	_, err = uc.Execute(r.Context(), deleteproject.Command{
 		ProjectID: projectID,

@@ -57,10 +57,14 @@ func (f fakeRouting) ListEndpoints(context.Context, string) ([]environment.Endpo
 }
 
 func newRBACTestContainer(enforceErr error) *di.Container {
-	c := di.New()
-	di.Register(c, di.Scoped, func(*di.Scope) input.ScopeContext { return &fakeScopeCtx{} })
-	di.Register(c, di.Scoped, func(*di.Scope) output.PermissionEnforcer { return fakeEnforcer{err: enforceErr} })
-	return c
+	b := di.NewBuilder()
+	_ = di.AddScoped(b, func(di.Resolver) (input.ScopeContext, error) {
+		return &fakeScopeCtx{}, nil
+	})
+	_ = di.AddScoped(b, func(di.Resolver) (output.PermissionEnforcer, error) {
+		return fakeEnforcer{err: enforceErr}, nil
+	})
+	return b.Build()
 }
 
 func newSessionTestProxy(t *testing.T, enforceErr error, row *environment.Environment) http.Handler {

@@ -21,7 +21,7 @@ func (h *Handler) ListSkills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*listskills.UseCase](scope)
+	uc := di.MustGet[*listskills.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), listskills.Command{})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "list skills")
@@ -43,7 +43,7 @@ func (h *Handler) GetSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*getskill.UseCase](scope)
+	uc := di.MustGet[*getskill.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), getskill.Command{
 		SkillID: r.PathValue("skillId"),
 	})
@@ -62,7 +62,7 @@ func (h *Handler) CreateSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*createskill.UseCase](scope)
+	uc := di.MustGet[*createskill.UseCase](scope)
 
 	var req CreateSkillRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -90,7 +90,7 @@ func (h *Handler) UpdateSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateskill.UseCase](scope)
+	uc := di.MustGet[*updateskill.UseCase](scope)
 
 	var req UpdateSkillRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
@@ -119,7 +119,7 @@ func (h *Handler) DeleteSkill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deleteskill.UseCase](scope)
+	uc := di.MustGet[*deleteskill.UseCase](scope)
 	_, err = uc.Execute(r.Context(), deleteskill.Command{
 		SkillID: r.PathValue("skillId"),
 	})

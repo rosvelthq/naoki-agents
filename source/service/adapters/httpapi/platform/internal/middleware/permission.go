@@ -30,9 +30,9 @@ func RequirePermission(resource, action string) func(http.HandlerFunc) http.Hand
 				return
 			}
 
-			enforcer := di.Resolve[output.PermissionEnforcer](scope)
+			enforcer := di.MustGet[output.PermissionEnforcer](scope)
 
-			if err := enforcer.Can(r.Context(), acct.ID, di.Resolve[input.CurrentOrganization](scope).ID(), resource, action); err != nil {
+			if err := enforcer.Can(r.Context(), acct.ID, di.MustGet[input.CurrentOrganization](scope).ID(), resource, action); err != nil {
 				if errors.Is(err, output.ErrForbidden) {
 					httputil.WriteError(w, http.StatusForbidden, "forbidden")
 				} else {
@@ -69,7 +69,7 @@ func RequireProjectPermission(resource, action string) func(http.HandlerFunc) ht
 				return
 			}
 
-			enforcer := di.Resolve[output.PermissionEnforcer](scope)
+			enforcer := di.MustGet[output.PermissionEnforcer](scope)
 
 			if err := enforcer.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
 				if errors.Is(err, output.ErrProjectNotFound) {

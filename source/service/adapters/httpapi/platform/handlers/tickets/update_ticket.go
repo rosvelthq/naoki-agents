@@ -26,7 +26,7 @@ func (h *Handler) UpdateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateticket.UseCase](scope)
+	uc := di.MustGet[*updateticket.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req UpdateTicketRequest

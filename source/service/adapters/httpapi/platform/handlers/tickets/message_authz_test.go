@@ -59,17 +59,17 @@ func (f *fakeTrackerRepo) GetByID(context.Context, string) (*tickettracker.Ticke
 
 func messageRequest(method, body string, enforcer output.PermissionEnforcer, thread *ticket.Thread) *http.Request {
 	f := testorgscope.New()
-	di.Register[output.PermissionEnforcer](f.Container(), di.Scoped, func(*di.Scope) output.PermissionEnforcer {
-		return enforcer
+	di.AddScoped(f.Builder(), func(di.Resolver) (output.PermissionEnforcer, error) {
+		return enforcer, nil
 	})
-	di.Register[output.TicketRepository](f.Container(), di.Scoped, func(*di.Scope) output.TicketRepository {
+	di.AddScoped(f.Builder(), func(di.Resolver) (output.TicketRepository, error) {
 		return &fakeTicketRepo{
 			thread: thread,
 			ticket: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tr-1"},
-		}
+		}, nil
 	})
-	di.Register[output.TicketTrackerRepository](f.Container(), di.Scoped, func(*di.Scope) output.TicketTrackerRepository {
-		return &fakeTrackerRepo{tracker: &tickettracker.TicketTracker{ID: "tr-1", ProjectID: "prj-1"}}
+	di.AddScoped(f.Builder(), func(di.Resolver) (output.TicketTrackerRepository, error) {
+		return &fakeTrackerRepo{tracker: &tickettracker.TicketTracker{ID: "tr-1", ProjectID: "prj-1"}}, nil
 	})
 
 	req := httptest.NewRequest(method, "/v1/threads/th-1/messages", strings.NewReader(body))

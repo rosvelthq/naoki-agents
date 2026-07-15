@@ -17,8 +17,8 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listprojects.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listprojects.UseCase](scope)
 	offset, limit := httputil.PaginationFromRequest(r)
 
 	resp, err := uc.Execute(r.Context(), listprojects.Command{

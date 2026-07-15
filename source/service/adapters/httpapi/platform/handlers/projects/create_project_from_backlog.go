@@ -18,7 +18,7 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	uc := di.Resolve[*createbacklog.UseCase](scope)
+	uc := di.MustGet[*createbacklog.UseCase](scope)
 
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {

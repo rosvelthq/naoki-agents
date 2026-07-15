@@ -17,7 +17,7 @@ func (h *Handler) UpdateOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateorganization.UseCase](scope)
+	uc := di.MustGet[*updateorganization.UseCase](scope)
 
 	var req UpdateOrganizationRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {

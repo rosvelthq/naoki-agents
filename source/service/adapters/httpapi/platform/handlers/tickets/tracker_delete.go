@@ -25,7 +25,7 @@ func (h *Handler) DeleteTracker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*deletetracker.UseCase](scope)
+	uc := di.MustGet[*deletetracker.UseCase](scope)
 	trackerID := r.PathValue("ticketTrackerId")
 
 	if _, err := uc.Execute(r.Context(), deletetracker.Command{

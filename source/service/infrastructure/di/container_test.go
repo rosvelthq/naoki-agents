@@ -1,6 +1,8 @@
 package di_test
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -11,103 +13,116 @@ type counter struct {
 	n int
 }
 
-func TestResolve_Singleton_CachedAcrossScopes(t *testing.T) {
+func TestMustGet_Singleton_CachedAcrossScopes(t *testing.T) {
 	t.Parallel()
-	c := di.New()
-	di.Register[*counter](c, di.Singleton, func(_ *di.Scope) *counter {
-		return &counter{n: 1}
-	})
+	b := di.NewBuilder()
+	if err := di.AddSingleton(b, func(di.Resolver) (*counter, error) {
+		return &counter{n: 1}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := b.Build()
+	defer c.Close()
 
 	s1 := c.NewScope()
+	defer s1.Close()
 	s2 := c.NewScope()
-	a := di.Resolve[*counter](s1)
-	b := di.Resolve[*counter](s2)
-	if a != b {
+	defer s2.Close()
+	a := di.MustGet[*counter](s1)
+	bInst := di.MustGet[*counter](s2)
+	if a != bInst {
 		t.Fatal("singleton: expected same instance across scopes")
 	}
 }
 
-func TestResolve_Scoped_IsolatedPerScope(t *testing.T) {
+func TestMustGet_Scoped_IsolatedPerScope(t *testing.T) {
 	t.Parallel()
-	c := di.New()
-	di.Register[*counter](c, di.Scoped, func(_ *di.Scope) *counter {
-		return &counter{n: 1}
+	b := di.NewBuilder()
+	_ = di.AddScoped(b, func(di.Resolver) (*counter, error) {
+		return &counter{n: 1}, nil
 	})
+	c := b.Build()
+	defer c.Close()
 
 	s1 := c.NewScope()
+	defer s1.Close()
 	s2 := c.NewScope()
-	a := di.Resolve[*counter](s1)
-	b := di.Resolve[*counter](s2)
-	if a == b {
+	defer s2.Close()
+	a := di.MustGet[*counter](s1)
+	bInst := di.MustGet[*counter](s2)
+	if a == bInst {
 		t.Fatal("scoped: expected different instances per scope")
 	}
 	a.n = 2
-	if b.n != 1 {
-		t.Fatalf("scoped: mutation leaked, b.n = %d", b.n)
+	if bInst.n != 1 {
+		t.Fatalf("scoped: mutation leaked, b.n = %d", bInst.n)
 	}
 }
 
-func TestSeed_PrePopulatesScoped(t *testing.T) {
+func TestMustGet_Scoped_CachedWithinScope(t *testing.T) {
 	t.Parallel()
-	c := di.New()
-	di.Register[string](c, di.Scoped, func(_ *di.Scope) string {
-		return "built"
-	})
-
-	s := c.NewScope()
-	di.Seed[string](s, "seeded")
-	if got := di.Resolve[string](s); got != "seeded" {
-		t.Fatalf("Resolve() = %q, want seeded", got)
-	}
-}
-
-func TestResolve_Scoped_CachedWithinScope(t *testing.T) {
-	t.Parallel()
-	c := di.New()
+	b := di.NewBuilder()
 	var builds int
-	di.Register[*counter](c, di.Scoped, func(_ *di.Scope) *counter {
+	_ = di.AddScoped(b, func(di.Resolver) (*counter, error) {
 		builds++
-		return &counter{}
+		return &counter{}, nil
 	})
+	c := b.Build()
+	defer c.Close()
 
 	s := c.NewScope()
-	_ = di.Resolve[*counter](s)
-	_ = di.Resolve[*counter](s)
+	defer s.Close()
+	_ = di.MustGet[*counter](s)
+	_ = di.MustGet[*counter](s)
 	if builds != 1 {
 		t.Fatalf("scoped cache: builds = %d, want 1", builds)
 	}
 }
 
-func TestResolve_UnregisteredPanics(t *testing.T) {
+func TestMustGet_UnregisteredPanics(t *testing.T) {
 	t.Parallel()
-	c := di.New()
+	c := di.NewBuilder().Build()
+	defer c.Close()
 	s := c.NewScope()
+	defer s.Close()
 	defer func() {
 		if recover() == nil {
 			t.Fatal("expected panic for unregistered type")
 		}
 	}()
-	_ = di.Resolve[int](s)
+	_ = di.MustGet[int](s)
 }
 
-func TestRegister_DuplicatePanics(t *testing.T) {
+func TestGet_UnregisteredError(t *testing.T) {
 	t.Parallel()
-	c := di.New()
-	di.Register[int](c, di.Singleton, func(_ *di.Scope) int { return 1 })
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic for duplicate registration")
-		}
-	}()
-	di.Register[int](c, di.Singleton, func(_ *di.Scope) int { return 2 })
+	c := di.NewBuilder().Build()
+	defer c.Close()
+	s := c.NewScope()
+	defer s.Close()
+	_, err := di.Get[int](s)
+	if !errors.Is(err, di.ErrNotRegistered) {
+		t.Fatalf("Get() error = %v, want ErrNotRegistered", err)
+	}
 }
 
-func TestResolve_Singleton_Concurrent(t *testing.T) {
+func TestAdd_Duplicate(t *testing.T) {
 	t.Parallel()
-	c := di.New()
-	di.Register[*counter](c, di.Singleton, func(_ *di.Scope) *counter {
-		return &counter{}
+	b := di.NewBuilder()
+	_ = di.AddSingleton(b, func(di.Resolver) (int, error) { return 1, nil })
+	err := di.AddSingleton(b, func(di.Resolver) (int, error) { return 2, nil })
+	if !errors.Is(err, di.ErrAlreadyRegistered) {
+		t.Fatalf("AddSingleton duplicate = %v, want ErrAlreadyRegistered", err)
+	}
+}
+
+func TestMustGet_Singleton_Concurrent(t *testing.T) {
+	t.Parallel()
+	b := di.NewBuilder()
+	_ = di.AddSingleton(b, func(di.Resolver) (*counter, error) {
+		return &counter{}, nil
 	})
+	c := b.Build()
+	defer c.Close()
 
 	var wg sync.WaitGroup
 	instances := make([]*counter, 10)
@@ -116,7 +131,8 @@ func TestResolve_Singleton_Concurrent(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			s := c.NewScope()
-			instances[idx] = di.Resolve[*counter](s)
+			defer s.Close()
+			instances[idx] = di.MustGet[*counter](s)
 		}(i)
 	}
 	wg.Wait()
@@ -128,44 +144,15 @@ func TestResolve_Singleton_Concurrent(t *testing.T) {
 	}
 }
 
-func TestTypes_ListsRegisteredSorted(t *testing.T) {
+func TestWithScope_RoundTrip(t *testing.T) {
 	t.Parallel()
-	c := di.New()
-	di.Register[*counter](c, di.Scoped, func(_ *di.Scope) *counter { return &counter{} })
-	di.Register[int](c, di.Singleton, func(_ *di.Scope) int { return 1 })
-
-	types := c.Types()
-	if len(types) != 2 {
-		t.Fatalf("expected 2 registered types, got %d", len(types))
-	}
-	for i := 1; i < len(types); i++ {
-		if types[i-1].String() > types[i].String() {
-			t.Fatalf("types not sorted: %v before %v", types[i-1], types[i])
-		}
-	}
-}
-
-func TestResolveType_MatchesGenericResolve(t *testing.T) {
-	t.Parallel()
-	c := di.New()
-	di.Register[*counter](c, di.Scoped, func(_ *di.Scope) *counter { return &counter{n: 7} })
-
+	c := di.NewBuilder().Build()
+	defer c.Close()
 	s := c.NewScope()
-	types := c.Types()
-	got := di.ResolveType(s, types[0])
-	if got.(*counter) != di.Resolve[*counter](s) {
-		t.Fatal("ResolveType and Resolve returned different scoped instances")
+	defer s.Close()
+	ctx := di.WithScope(context.Background(), s)
+	got, ok := di.ScopeFromContext(ctx)
+	if !ok || got != s {
+		t.Fatal("ScopeFromContext round-trip failed")
 	}
-}
-
-func TestResolveType_UnregisteredPanics(t *testing.T) {
-	t.Parallel()
-	c := di.New()
-	s := c.NewScope()
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic for unregistered type")
-		}
-	}()
-	_ = di.Resolve[string](s)
 }

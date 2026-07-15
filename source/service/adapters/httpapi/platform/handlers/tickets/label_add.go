@@ -25,7 +25,7 @@ func (h *Handler) AddLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*addlabel.UseCase](scope)
+	uc := di.MustGet[*addlabel.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req AddLabelRequest

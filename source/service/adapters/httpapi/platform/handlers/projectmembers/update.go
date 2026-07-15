@@ -16,7 +16,7 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*updateprojectmember.UseCase](scope)
+	uc := di.MustGet[*updateprojectmember.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	accountID := r.PathValue("accountId")
 

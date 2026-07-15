@@ -25,7 +25,7 @@ func (h *Handler) AddRelation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*addrelation.UseCase](scope)
+	uc := di.MustGet[*addrelation.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	var req AddRelationRequest

@@ -25,7 +25,10 @@ func Bootstrap(cfg config.Config, workerCtx context.Context) (*dependencies.Depe
 		deps.Close()
 		return nil, err
 	}
-	wire.WireWorkers(cfg, deps, state, workerCtx)
+	if err := wire.WireWorkers(cfg, deps, state, workerCtx); err != nil {
+		deps.Close()
+		return nil, err
+	}
 
 	if err := composition.SmokeResolve(deps.App); err != nil {
 		deps.Close()

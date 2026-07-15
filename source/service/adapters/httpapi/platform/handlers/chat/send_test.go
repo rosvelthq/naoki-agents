@@ -34,8 +34,8 @@ func authRequest(method, path string, body []byte, headers map[string]string, uc
 	req.SetPathValue("id", "conv-1")
 	acct := &auth.Account{ID: "acct-1"}
 	f := testorgscope.New()
-	di.Register[*sendmessage.UseCase](f.Container(), di.Scoped, func(_ *di.Scope) *sendmessage.UseCase {
-		return uc
+	di.AddScoped(f.Builder(), func(_ di.Resolver) (*sendmessage.UseCase, error) {
+		return uc, nil
 	})
 	ctx := authctx.WithAccount(req.Context(), acct)
 	ctx = f.BindOrg(ctx, "org-1")

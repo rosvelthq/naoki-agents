@@ -27,8 +27,8 @@ func (h *Handler) ListEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listevents.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listevents.UseCase](scope)
 	id := r.PathValue("ticketId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

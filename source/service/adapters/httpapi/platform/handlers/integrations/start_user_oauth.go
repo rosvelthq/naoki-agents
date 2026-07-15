@@ -35,7 +35,7 @@ func (h *Handler) StartGitHubUserOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
 
 	var req StartGitHubUserOAuthRequest
 	if err := httputil.DecodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {

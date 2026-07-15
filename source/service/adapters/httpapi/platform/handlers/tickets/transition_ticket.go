@@ -30,8 +30,8 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	ticketMove := di.Resolve[ticketmove.TicketMoveService](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	ticketMove := di.MustGet[ticketmove.TicketMoveService](scope)
 	id := r.PathValue("ticketId")
 
 	var req TransitionRequest

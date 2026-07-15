@@ -25,7 +25,7 @@ func (h *Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*getticket.UseCase](scope)
+	uc := di.MustGet[*getticket.UseCase](scope)
 	id := r.PathValue("ticketId")
 
 	resp, err := uc.Execute(r.Context(), getticket.Command{

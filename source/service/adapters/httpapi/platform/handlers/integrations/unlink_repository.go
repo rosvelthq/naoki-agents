@@ -17,7 +17,7 @@ func (h *Handler) UnlinkRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*uncreate.UseCase](scope)
+	uc := di.MustGet[*uncreate.UseCase](scope)
 	projectID := r.PathValue("projectId")
 	linkID := r.PathValue("linkId")
 	if projectID == "" || linkID == "" {

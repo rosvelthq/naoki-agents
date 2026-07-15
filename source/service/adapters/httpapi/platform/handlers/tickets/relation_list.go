@@ -26,8 +26,8 @@ func (h *Handler) ListRelations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listrelations.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listrelations.UseCase](scope)
 	id := r.PathValue("ticketId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

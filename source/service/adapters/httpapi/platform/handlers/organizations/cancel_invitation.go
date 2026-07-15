@@ -16,7 +16,7 @@ func (h *Handler) CancelInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*cancelinvite.UseCase](scope)
+	uc := di.MustGet[*cancelinvite.UseCase](scope)
 	inviteID := r.PathValue("inviteId")
 
 	_, err = uc.Execute(r.Context(), cancelinvite.Command{

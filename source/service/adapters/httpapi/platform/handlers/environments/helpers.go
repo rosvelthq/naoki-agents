@@ -18,7 +18,7 @@ func (h *Handler) projectIDByTicket(r *http.Request, ticketID string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("missing org scope")
 	}
-	tickets := di.Resolve[output.TicketRepository](scope)
+	tickets := di.MustGet[output.TicketRepository](scope)
 	t, err := tickets.GetByID(r.Context(), ticketID)
 	if err != nil {
 		return "", fmt.Errorf("get ticket: %w", err)
@@ -26,7 +26,7 @@ func (h *Handler) projectIDByTicket(r *http.Request, ticketID string) (string, e
 	if t == nil {
 		return "", fmt.Errorf("ticket not found: %s", ticketID)
 	}
-	trackers := di.Resolve[output.TicketTrackerRepository](scope)
+	trackers := di.MustGet[output.TicketTrackerRepository](scope)
 	tr, err := trackers.GetByID(r.Context(), t.TicketTrackerID)
 	if err != nil {
 		return "", err
@@ -42,7 +42,7 @@ func (h *Handler) environmentProject(r *http.Request, environmentID string) (any
 	if err != nil {
 		return nil, "", err
 	}
-	environments := di.Resolve[output.EnvironmentRepository](scope)
+	environments := di.MustGet[output.EnvironmentRepository](scope)
 	p, err := environments.GetByID(r.Context(), environmentID)
 	if err != nil {
 		return nil, "", err
@@ -64,7 +64,7 @@ func (h *Handler) forbid(w http.ResponseWriter, r *http.Request, projectID, reso
 		requestscope.WriteMissingScope(w)
 		return true
 	}
-	enf := di.Resolve[output.PermissionEnforcer](scope)
+	enf := di.MustGet[output.PermissionEnforcer](scope)
 	if err := enf.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
 		if errors.Is(err, output.ErrForbidden) {
 			httputil.WriteError(w, http.StatusNotFound, "environment not found")

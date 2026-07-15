@@ -19,7 +19,7 @@ func (h *Handler) ListVariables(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*varslist.UseCase](scope)
+	uc := di.MustGet[*varslist.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), varslist.Command{
 		ProjectID:    r.PathValue("projectId"),
 		RepositoryID: r.PathValue("repositoryId"),
@@ -44,7 +44,7 @@ func (h *Handler) UpsertVariable(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*varsupsert.UseCase](scope)
+	uc := di.MustGet[*varsupsert.UseCase](scope)
 	var req UpsertVariableRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
@@ -87,7 +87,7 @@ func (h *Handler) DeleteVariable(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	uc := di.Resolve[*varsdelete.UseCase](scope)
+	uc := di.MustGet[*varsdelete.UseCase](scope)
 	if _, err := uc.Execute(r.Context(), varsdelete.Command{
 		ProjectID:    r.PathValue("projectId"),
 		RepositoryID: r.PathValue("repositoryId"),

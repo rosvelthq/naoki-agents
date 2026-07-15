@@ -17,8 +17,8 @@ func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*getproject.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*getproject.UseCase](scope)
 	projectID := r.PathValue("projectId")
 
 	resp, err := uc.Execute(r.Context(), getproject.Command{

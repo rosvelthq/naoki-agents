@@ -25,7 +25,7 @@ func (h *Handler) PreviewInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*previewinvite.UseCase](scope)
+	uc := di.MustGet[*previewinvite.UseCase](scope)
 
 	resp, err := uc.Execute(r.Context(), previewinvite.Command{
 		Token:        r.PathValue("token"),

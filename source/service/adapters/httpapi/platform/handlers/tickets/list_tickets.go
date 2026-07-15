@@ -26,8 +26,8 @@ func (h *Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	org := di.Resolve[input.CurrentOrganization](scope)
-	uc := di.Resolve[*listtickets.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
+	uc := di.MustGet[*listtickets.UseCase](scope)
 	trackerID := r.PathValue("ticketTrackerId")
 	offset, limit := httputil.PaginationFromRequest(r)
 

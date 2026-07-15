@@ -15,7 +15,7 @@ func (h *Handler) Transition(w http.ResponseWriter, r *http.Request) {
 		requestscope.WriteMissingScope(w)
 		return
 	}
-	uc := di.Resolve[*transitionsession.UseCase](scope)
+	uc := di.MustGet[*transitionsession.UseCase](scope)
 	accountID, ok := accountIDOrError(w, h, r)
 	if !ok {
 		return

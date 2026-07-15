@@ -27,7 +27,7 @@ func (h *Handler) projectIDByTracker(r *http.Request, trackerID string) (string,
 	if err != nil {
 		return "", fmt.Errorf("missing org scope")
 	}
-	trackers := di.Resolve[output.TicketTrackerRepository](scope)
+	trackers := di.MustGet[output.TicketTrackerRepository](scope)
 	t, err := trackers.GetByID(r.Context(), trackerID)
 	if err != nil {
 		return "", fmt.Errorf("get tracker: %w", err)
@@ -43,7 +43,7 @@ func (h *Handler) projectIDByTicket(r *http.Request, ticketID string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("missing org scope")
 	}
-	tickets := di.Resolve[output.TicketRepository](scope)
+	tickets := di.MustGet[output.TicketRepository](scope)
 	t, err := tickets.GetByID(r.Context(), ticketID)
 	if err != nil {
 		return "", fmt.Errorf("get ticket: %w", err)
@@ -59,7 +59,7 @@ func (h *Handler) projectIDByThread(r *http.Request, threadID string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("missing org scope")
 	}
-	tickets := di.Resolve[output.TicketRepository](scope)
+	tickets := di.MustGet[output.TicketRepository](scope)
 	th, err := tickets.GetThreadByID(r.Context(), threadID)
 	if err != nil {
 		return "", fmt.Errorf("get thread: %w", err)
@@ -81,7 +81,7 @@ func (h *Handler) forbid(w http.ResponseWriter, r *http.Request, projectID, reso
 		requestscope.WriteMissingScope(w)
 		return true
 	}
-	enf := di.Resolve[output.PermissionEnforcer](scope)
+	enf := di.MustGet[output.PermissionEnforcer](scope)
 	if err := enf.CanInProject(r.Context(), acct.ID, projectID, resource, action); err != nil {
 		if errors.Is(err, output.ErrForbidden) {
 			httputil.WriteError(w, http.StatusForbidden, "forbidden")

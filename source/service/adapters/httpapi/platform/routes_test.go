@@ -277,24 +277,24 @@ func newTestApp(t *testing.T) *testorgscope.Factory {
 	t.Helper()
 	app := testorgscope.New()
 	oauth := newTestOAuthMocks()
-	c := app.Container()
-	di.Register(c, di.Scoped, func(_ *di.Scope) *listinstallations.UseCase {
-		return listinstallations.NewUseCase(oauth.idents, oauth.userClient)
+	c := app.Builder()
+	di.AddScoped(c, func(_ di.Resolver) (*listinstallations.UseCase, error) {
+		return listinstallations.NewUseCase(oauth.idents, oauth.userClient), nil
 	})
-	di.Register(c, di.Scoped, func(_ *di.Scope) *listforinstallation.UseCase {
-		return listforinstallation.NewUseCase(oauth.idents, oauth.userClient)
+	di.AddScoped(c, func(_ di.Resolver) (*listforinstallation.UseCase, error) {
+		return listforinstallation.NewUseCase(oauth.idents, oauth.userClient), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *createlink.UseCase {
+	di.AddScoped(c, func(r di.Resolver) (*createlink.UseCase, error) {
 		return createlink.NewUseCase(
 			oauth.idents, oauth.userClient, oauth.insts, oauth.projs, oauth.repos, oauth.links,
 			newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast,
-		)
+		), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *deletelink.UseCase {
-		return deletelink.NewUseCase(oauth.projs, oauth.links, broadcastutil.NoopBroadcast)
+	di.AddScoped(c, func(r di.Resolver) (*deletelink.UseCase, error) {
+		return deletelink.NewUseCase(oauth.projs, oauth.links, broadcastutil.NoopBroadcast), nil
 	})
-	di.Register(c, di.Scoped, func(s *di.Scope) *listrepolinks.UseCase {
-		return listrepolinks.NewUseCase(oauth.projs, oauth.links, oauth.insts)
+	di.AddScoped(c, func(r di.Resolver) (*listrepolinks.UseCase, error) {
+		return listrepolinks.NewUseCase(oauth.projs, oauth.links, oauth.insts), nil
 	})
 	return app
 }

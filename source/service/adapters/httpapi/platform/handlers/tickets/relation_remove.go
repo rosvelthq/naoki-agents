@@ -25,7 +25,7 @@ func (h *Handler) RemoveRelation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uc := di.Resolve[*removerelation.UseCase](scope)
+	uc := di.MustGet[*removerelation.UseCase](scope)
 	relationID := r.PathValue("relationId")
 
 	if _, err := uc.Execute(r.Context(), removerelation.Command{

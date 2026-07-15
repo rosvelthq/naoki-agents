@@ -33,7 +33,7 @@ func withAuth(req *http.Request) *http.Request {
 
 func withOrgScope(req *http.Request) *http.Request {
 	factory := testorgscope.New()
-	di.Register[*initializerepo.UseCase](factory.Container(), di.Scoped, func(s *di.Scope) *initializerepo.UseCase {
+	di.AddScoped(factory.Builder(), func(r di.Resolver) (*initializerepo.UseCase, error) {
 		return initializerepo.NewUseCase(
 			&testutil.MockProjectRepository{
 				GetByIDFn: func(_ context.Context, _ string) (*project.Project, error) {
@@ -45,7 +45,7 @@ func withOrgScope(req *http.Request) *http.Request {
 			noopJobDispatch{},
 			vcs.ProviderGitHub,
 			"",
-		)
+		), nil
 	})
 	return req.WithContext(factory.BindOrg(req.Context(), "org-1"))
 }

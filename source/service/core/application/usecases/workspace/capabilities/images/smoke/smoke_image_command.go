@@ -59,8 +59,8 @@ type Command struct {
 	// passes it through to the smoker port without inspection.
 	RepoTar io.Reader
 
-	// ResolvedEnv / ResolvedSecrets come from the resolve_runtime_env
-	// usecase. Both are caller-provided to keep this usecase pure.
+	// ResolvedEnv / ResolvedSecrets come from projects runtime resolve
+	// (plaintext vs sensitive inject maps). Both are caller-provided.
 	ResolvedEnv     map[string]string
 	ResolvedSecrets map[string]string
 }

@@ -1,8 +1,7 @@
-// Package variable is the unified configure store for project runtime
-// injection (formerly wsp_envs + wsp_secrets).
+// Package variable is the unified configure store for project runtime injection.
 //
 // Configure unit: (organization, project, repository) × name × value_target,
-// with independent values per target (Vercel-aligned) and optional ticket overlays.
+// with independent values per target and optional ticket overlays.
 package variable
 
 import (

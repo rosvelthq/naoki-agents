@@ -37,14 +37,15 @@ idn_accounts ──┬── org_members ── org_organizations
                │                      │       ├── tkt_trackers ── tkt_tickets ─┬── tkt_labels, tkt_relations
                │                      │       │                              ├── tkt_threads ── tkt_messages
                │                      │       │                              └── tkt_events, evaluations
-               │                      │       ├── wsp_directives, wsp_variables (+ bindings, ticket overlays);
-               │                      │       │     wsp_envs, wsp_secrets (legacy until variables cutover)
+               │                      │       ├── wsp_directives, wsp_variables,
+               │                      │       │     wsp_ticket_variable_overlays
                │                      │       └── vcs_links ── vcs_repositories
                │                      │
                └── vcs_identities     vcs_installations
 
 orc_jobs ── orc_job_logs
-wsp_image_builds, wsp_naokifiles  (workspace module)
+orc_environments ── orc_environment_endpoints
+wsp_image_builds, wsp_naokifiles, wsp_mcp_*  (workspace module)
 ```
 
 ## Core tables (by module)
@@ -54,10 +55,10 @@ wsp_image_builds, wsp_naokifiles  (workspace module)
 | Identity | `idn_accounts` | Human users; `rid` = RemoteId → Supabase Auth. |
 | Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens` | Organization isolation and RBAC. |
 | Projects | `prj_projects`, `prj_members`, `prj_roles`, … | Projects under an org. |
-| Tickets | `tkt_agents`, `tkt_trackers`, `tkt_tickets`, `tkt_*` children | Ticket aggregate, threads, evaluations. |
+| Tickets | `tkt_trackers`, `tkt_tickets` (`kind`, active runtime prefs), `tkt_ticket_members`, `tkt_session_state`, `tkt_*` children | Ticket aggregate, interactive sessions, threads, evaluations. |
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
-| Workspace | `wsp_variables`, `wsp_variable_target_bindings`, `wsp_ticket_variable_overlays`, `wsp_envs`/`wsp_secrets` (legacy), `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections` | Runtime variables (per linked repo + value target), NAOKIFILE artifacts; MCP config/OAuth. |
-| Orchestrator | `orc_jobs`, `orc_job_logs` | Background job queue. |
+| Workspace | `wsp_variables`, `wsp_ticket_variable_overlays`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections`, `wsp_mcp_server_projects` | Per-repo variables (`value_target` + `sensitive` store shape), ticket overlays; NAOKIFILE artifacts; org MCP catalog. |
+| Orchestrator | `orc_jobs`, `orc_job_logs`, `orc_environments`, `orc_environment_endpoints` | Background job queue; ticket-scoped web environments. |
 | Chat | `cht_conversations`, `cht_conversation_members`, `cht_messages` | Assistant Chat. |
 | Storage | `stg_buckets`, `stg_objects` | Image object metadata (bytes in Supabase Storage). Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#storage-stg_). |
 
@@ -106,8 +107,10 @@ One file per domain module plus separate seeds:
 
 ```text
 supabase/migrations/
+  20260509055600_install_polyfills_and_utils.sql
   20260509055632_create_identity_tables.sql
   20260509055646_create_organizations_tables.sql
+  20260509055650_create_storage_tables.sql
   20260509055713_create_projects_tables.sql
   20260509055725_create_vcs_tables.sql
   20260509055730_create_tickets_tables.sql

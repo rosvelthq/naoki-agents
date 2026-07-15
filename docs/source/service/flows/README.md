@@ -8,9 +8,9 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **79** | `flows/{module}/` |
+| HTTP routes | **80** | `flows/{module}/` |
 | Jobs and background workers | **9** | `flows/jobs/` |
-| **Total** | **88** | |
+| **Total** | **89** | |
 
 Extra reference (not counted above): [request-context.md](auth/request-context.md), [otp-only-production.md](auth/otp-only-production.md).
 
@@ -44,9 +44,9 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **auth** | OTP login, refresh, logout; optional password signup/login via env flags — [otp-only-production](auth/otp-only-production.md). |
 | **organizations** | Organization CRUD, members, invites, org roles. |
 | **roles** | Project role definitions (read-only catalog). |
-| **projects** | Project lifecycle, members, directives, env vars and secrets, declared runtime requirements. |
+| **projects** | Project lifecycle, members, directives, per-repository variables, declared runtime requirements. |
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
-| **tickets** | Trackers, tickets, status transitions, labels, relations, discussion threads. |
+| **tickets** | Trackers, tickets, status transitions, members, labels, relations, discussion threads, variable overlays, runtime prefs. |
 | **assistant chat** | Read-only assistant chat with persisted conversation history and SSE send flow. |
 | **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, push queue, container reaper. |
 
@@ -54,7 +54,7 @@ Short guide to what each folder covers. Tables below link every route and job to
 
 ---
 
-## HTTP routes — 79
+## HTTP routes — 80
 
 ### runtime — health (1)
 
@@ -136,9 +136,9 @@ Install the GitHub App, complete user OAuth, list installations and repositories
 |---|--------|------|------|
 | 31 | POST | `/v1/webhooks/github` | [receive-github-webhook](vcs/webhooks/receive-github-webhook.md) |
 
-### projects — workspace configuration (18)
+### projects — workspace configuration (15)
 
-Projects, membership, agent directives, non-secret env vars, secret names/values, and declared runtime requirements for eval/execution images.
+Projects, membership, agent directives, per-repository variables, and declared runtime requirements for eval/execution images.
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
@@ -153,55 +153,56 @@ Projects, membership, agent directives, non-secret env vars, secret names/values
 | 40 | POST | `/v1/projects/{projectId}/directives` | [add-project-directives](projects/add-project-directives.md) |
 | 41 | GET | `/v1/projects/{projectId}/directives` | [list-project-directives](projects/list-project-directives.md) |
 | 42 | DELETE | `/v1/projects/{projectId}/directives/{directiveId}` | [remove-project-directive](projects/remove-project-directive.md) |
-| 43 | GET | `/v1/projects/{projectId}/envs` | [list-project-envs](projects/list-project-envs.md) |
-| 44 | PUT | `/v1/projects/{projectId}/envs/{name}` | [upsert-project-env](projects/upsert-project-env.md) |
-| 45 | DELETE | `/v1/projects/{projectId}/envs/{name}` | [delete-project-env](projects/delete-project-env.md) |
-| 46 | GET | `/v1/projects/{projectId}/secrets` | [list-project-secrets](projects/list-project-secrets.md) |
-| 47 | PUT | `/v1/projects/{projectId}/secrets/{name}` | [upsert-project-secret](projects/upsert-project-secret.md) |
-| 48 | DELETE | `/v1/projects/{projectId}/secrets/{name}` | [delete-project-secret](projects/delete-project-secret.md) |
-| 49 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
+| 43 | GET | `/v1/projects/{projectId}/repositories/{repositoryId}/variables` | [list-project-variables](projects/list-project-variables.md) |
+| 44 | PUT | `/v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}` | [upsert-project-variable](projects/upsert-project-variable.md) |
+| 45 | DELETE | `/v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}` | [delete-project-variable](projects/delete-project-variable.md) |
+| 46 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
 
-### tickets — work items and discussion (22)
+### tickets — work items and discussion (26)
 
-Trackers, tickets, workflow transitions (including enqueueing evaluation), member (people) assignees, labels, relations, and threads.
+Trackers, tickets, workflow transitions (including enqueueing evaluation), member (people) assignees, labels, relations, threads, variable overlays, and runtime prefs.
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 50 | GET | `/v1/projects/{projectId}/ticket-trackers` | [list-project-ticket-trackers](tickets/list-project-ticket-trackers.md) |
-| 51 | GET | `/v1/ticket-trackers/{ticketTrackerId}` | [get-ticket-tracker](tickets/get-ticket-tracker.md) |
-| 52 | DELETE | `/v1/ticket-trackers/{ticketTrackerId}` | [delete-ticket-tracker](tickets/delete-ticket-tracker.md) |
-| 53 | POST | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [create-ticket](tickets/create-ticket.md) |
-| 54 | GET | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [list-tickets-by-tracker](tickets/list-tickets-by-tracker.md) |
-| 55 | GET | `/v1/tickets/{ticketId}` | [get-ticket](tickets/get-ticket.md) |
-| 56 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
-| 57 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
-| 58 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
-| 59 | POST | `/v1/tickets/{ticketId}/members` | [assign-ticket-member](tickets/assign-ticket-member.md) |
-| 60 | GET | `/v1/tickets/{ticketId}/members` | [list-ticket-members](tickets/list-ticket-members.md) |
-| 61 | DELETE | `/v1/tickets/{ticketId}/members/{accountId}` | [unassign-ticket-member](tickets/unassign-ticket-member.md) |
-| 62 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
-| 63 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
-| 64 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
-| 65 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
-| 66 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
-| 67 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
-| 68 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
-| 69 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
-| 70 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
-| 71 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
+| 47 | GET | `/v1/projects/{projectId}/ticket-trackers` | [list-project-ticket-trackers](tickets/list-project-ticket-trackers.md) |
+| 48 | GET | `/v1/ticket-trackers/{ticketTrackerId}` | [get-ticket-tracker](tickets/get-ticket-tracker.md) |
+| 49 | DELETE | `/v1/ticket-trackers/{ticketTrackerId}` | [delete-ticket-tracker](tickets/delete-ticket-tracker.md) |
+| 50 | POST | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [create-ticket](tickets/create-ticket.md) |
+| 51 | GET | `/v1/ticket-trackers/{ticketTrackerId}/tickets` | [list-tickets-by-tracker](tickets/list-tickets-by-tracker.md) |
+| 52 | GET | `/v1/tickets/{ticketId}` | [get-ticket](tickets/get-ticket.md) |
+| 53 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
+| 54 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
+| 55 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
+| 56 | POST | `/v1/tickets/{ticketId}/members` | [assign-ticket-member](tickets/assign-ticket-member.md) |
+| 57 | GET | `/v1/tickets/{ticketId}/members` | [list-ticket-members](tickets/list-ticket-members.md) |
+| 58 | DELETE | `/v1/tickets/{ticketId}/members/{accountId}` | [unassign-ticket-member](tickets/unassign-ticket-member.md) |
+| 59 | POST | `/v1/tickets/{ticketId}/labels` | [add-ticket-label](tickets/add-ticket-label.md) |
+| 60 | GET | `/v1/tickets/{ticketId}/labels` | [list-ticket-labels](tickets/list-ticket-labels.md) |
+| 61 | DELETE | `/v1/tickets/{ticketId}/labels` | [remove-ticket-label](tickets/remove-ticket-label.md) |
+| 62 | POST | `/v1/tickets/{ticketId}/relations` | [add-ticket-relation](tickets/add-ticket-relation.md) |
+| 63 | GET | `/v1/tickets/{ticketId}/relations` | [list-ticket-relations](tickets/list-ticket-relations.md) |
+| 64 | DELETE | `/v1/tickets/{ticketId}/relations/{relationId}` | [remove-ticket-relation](tickets/remove-ticket-relation.md) |
+| 65 | POST | `/v1/tickets/{ticketId}/threads` | [create-ticket-thread](tickets/create-ticket-thread.md) |
+| 66 | GET | `/v1/tickets/{ticketId}/threads` | [list-ticket-threads](tickets/list-ticket-threads.md) |
+| 67 | POST | `/v1/threads/{threadId}/messages` | [create-thread-message](tickets/create-thread-message.md) |
+| 68 | GET | `/v1/threads/{threadId}/messages` | [list-thread-messages](tickets/list-thread-messages.md) |
+| 69 | GET | `/v1/tickets/{ticketId}/variable-overlays` | [list-ticket-variable-overlays](tickets/list-ticket-variable-overlays.md) |
+| 70 | PUT | `/v1/tickets/{ticketId}/variable-overlays/{repositoryId}/{name}` | [upsert-ticket-variable-overlay](tickets/upsert-ticket-variable-overlay.md) |
+| 71 | DELETE | `/v1/tickets/{ticketId}/variable-overlays/{repositoryId}/{name}` | [delete-ticket-variable-overlay](tickets/delete-ticket-variable-overlay.md) |
+| 72 | PATCH | `/v1/tickets/{ticketId}/runtime-vars` | [patch-ticket-runtime-vars](tickets/patch-ticket-runtime-vars.md) |
 
 ### assistant chat — conversations and send (8)
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
-| 72 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 73 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 74 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 75 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 76 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 77 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
-| 78 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
-| 79 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 73 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 74 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
+| 75 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 76 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 77 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
+| 78 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| 79 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
+| 80 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
 
 ---
 
@@ -227,14 +228,14 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 
 Confirm the tree still matches the router:
 
-- **79** routes registered when `INTERNAL__AUTH__SIGNUP_ENABLED` and `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` are `false` (default).
-- **81** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
+- **80** catalogued HTTP routes in this README (OTP-only default; password auth flows are extra docs).
+- **85** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
 - **9** job flow files under `flows/jobs/`.
 
 ```bash
 find docs/source/service/flows -name '*.md' \
   ! -path '*/jobs/*' ! -path '*/_meta/*' ! -name 'request-context.md' \
-  ! -name 'README.md' | wc -l   # expect 81
+  ! -name 'README.md' | wc -l   # expect 85
 
 find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 9
 ```

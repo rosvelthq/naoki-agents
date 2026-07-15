@@ -95,6 +95,18 @@ CREATE TABLE tkt_tickets (
     "updated_at"
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
+    "kind"
+        TEXT NOT NULL
+        DEFAULT 'STANDARD'
+        CHECK ("kind" IN ('STANDARD', 'INTERACTIVE')),
+    "active_value_target"
+        TEXT NOT NULL
+        DEFAULT 'development'
+        CHECK ("active_value_target" IN ('development', 'preview', 'production')),
+    "active_run_mode"
+        TEXT NOT NULL
+        DEFAULT 'run'
+        CHECK ("active_run_mode" IN ('run', 'build_start')),
 
     PRIMARY KEY ("organization_id", "id"),
     FOREIGN KEY ("organization_id", "ticket_tracker_id")
@@ -157,6 +169,9 @@ ON tkt_tickets ("organization_id", "ticket_tracker_id", "status");
 CREATE INDEX idx_tkt_tickets_creator
 ON tkt_tickets ("creator_account_id")
 WHERE "creator_account_id" IS NOT NULL;
+
+CREATE INDEX idx_tkt_tickets_org_kind_status
+ON tkt_tickets ("organization_id", "kind", "status");
 
 ALTER TABLE tkt_tickets ENABLE ROW LEVEL SECURITY;
 
@@ -375,3 +390,99 @@ ON tkt_events ("job_id")
 WHERE "job_id" IS NOT NULL;
 
 ALTER TABLE tkt_events ENABLE ROW LEVEL SECURITY;
+
+/**
+ * tkt_ticket_members
+ *
+ * People (organization/project members) assigned to a ticket. Unlike
+ * tkt_ticket_agents (one agent per ticket, drives automated execution),
+ * a ticket may have N member assignees and they never trigger jobs.
+ */
+CREATE TABLE tkt_ticket_members (
+    "organization_id"
+        UUID NOT NULL
+        REFERENCES org_organizations (id)
+        ON DELETE CASCADE,
+    "id"
+        UUID NOT NULL
+        DEFAULT uuidv7(),
+    "ticket_id"
+        UUID NOT NULL,
+    "account_id"
+        UUID NOT NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE CASCADE,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+
+    PRIMARY KEY ("organization_id", "id"),
+    FOREIGN KEY ("organization_id", "ticket_id")
+        REFERENCES tkt_tickets ("organization_id", "id")
+        ON DELETE CASCADE,
+    UNIQUE ("organization_id", "ticket_id", "account_id")
+);
+
+CREATE INDEX tkt_ticket_members_organization_id_idx
+ON tkt_ticket_members ("organization_id");
+
+CREATE INDEX tkt_ticket_members_ticket_id_idx
+ON tkt_ticket_members ("organization_id", "ticket_id");
+
+CREATE INDEX tkt_ticket_members_account_id_idx
+ON tkt_ticket_members ("account_id");
+
+ALTER TABLE tkt_ticket_members ENABLE ROW LEVEL SECURITY;
+
+/**
+ * tkt_session_state
+ *
+ * 1:1 lease + turn counter for INTERACTIVE tickets (chat as ticket).
+ */
+CREATE TABLE tkt_session_state (
+    "organization_id"
+        UUID NOT NULL,
+    "ticket_id"
+        UUID NOT NULL,
+    "current_send_id"
+        UUID NULL,
+    "current_send_account_id"
+        UUID NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE SET NULL,
+    "current_send_started_at"
+        TIMESTAMPTZ NULL,
+    "turn_count"
+        INTEGER NOT NULL
+        DEFAULT 0
+        CHECK ("turn_count" >= 0),
+    "chat_thread_id"
+        UUID NULL,
+    "worklog_thread_id"
+        UUID NULL,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+    "updated_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+
+    PRIMARY KEY ("organization_id", "ticket_id"),
+    FOREIGN KEY ("organization_id", "ticket_id")
+        REFERENCES tkt_tickets ("organization_id", "id")
+        ON DELETE CASCADE,
+    CONSTRAINT tkt_session_state_lease_all_or_none CHECK (
+        (
+            "current_send_id" IS NULL
+            AND "current_send_account_id" IS NULL
+            AND "current_send_started_at" IS NULL
+        )
+        OR (
+            "current_send_id" IS NOT NULL
+            AND "current_send_account_id" IS NOT NULL
+            AND "current_send_started_at" IS NOT NULL
+        )
+    )
+);
+
+ALTER TABLE tkt_session_state ENABLE ROW LEVEL SECURITY;

@@ -4606,7 +4606,7 @@ components:
           type: object
           additionalProperties:
             type: string
-          description: Header key → vault reference (never a resolved value).
+          description: Header keys present on the server (values always empty in list/get). Cleartext is in headers_cipher until ResolveHeaders.
         status:
           type: string
           enum: [static, connected, needs_authorization, needs_attention]
@@ -4639,9 +4639,9 @@ components:
           additionalProperties:
             type: string
           description: >
-            Header key → value. A "secret://…" value is kept as a ref; any
-            other literal is auto-vaulted and replaced by a ref. OAuth is not
-            an input (system-managed).
+            Header key → value on write. Values are encrypted into
+            headers_cipher (pgcrypto); list/get responses mask values to "".
+            OAuth is not an input (system-managed).
 
     UpsertMcpServerResponse:
       type: object

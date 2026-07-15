@@ -352,7 +352,7 @@ func wrapInfra(op string, err error) error {
 	return fmt.Errorf("imagesmoker/runtime: %s: %w", op, err)
 }
 
-// mergeEnv layers ResolvedSecrets over ResolvedEnv. Secrets win on
+// mergeEnv layers ResolvedSecrets over ResolvedEnv. Sensitive values win on
 // conflict — matches the resolver's last-wins ordering.
 func mergeEnv(envs, secrets map[string]string) map[string]string {
 	if len(envs) == 0 && len(secrets) == 0 {

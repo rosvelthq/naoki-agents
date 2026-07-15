@@ -19,7 +19,9 @@ CREATE TABLE idn_accounts (
         DEFAULT now(),
     "updated_at"
         TIMESTAMPTZ NOT NULL
-        DEFAULT now()
+        DEFAULT now(),
+    "avatar_object_id" -- deferred FK → create_storage_tables
+        UUID
 );
 
 ALTER TABLE idn_accounts ENABLE ROW LEVEL SECURITY;

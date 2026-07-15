@@ -316,7 +316,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) output.MCPConnectionStore {
 		// ProjectSecretKey doubles as the pgcrypto key for OAuth tokens
-		// (same interim mechanism as the vault); empty → discovery-only.
+		// (same key as sensitive variables / MCP headers); empty → discovery-only.
 		return mcpconnectionstore.NewStore(deps.PG, org(s), deps.ProjectSecretKey)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) interfaces.MCPServersService {

@@ -20,11 +20,11 @@ type Response struct {
 // can surface back to the LLM. The prompt template renders a kind-
 // specific block so the model can correct course.
 //
-// Resolution gaps (unbound WORKFLOWS.ENVIRONMENT.VARIABLES or vault secrets
-// that fail to resolve) are deliberately NOT in this enum — during evaluation the project
-// has no envs/secrets configured, so those declarations are detected
-// and surfaced to the user via UI rather than being treated as LLM
-// errors. See plan step 19 §A.
+// Resolution gaps (unbound WORKFLOWS.ENVIRONMENT.VARIABLES or sensitive
+// values that fail to decrypt) are deliberately NOT in this enum — during
+// evaluation the project may have no variables configured yet, so those
+// declarations are detected and surfaced to the user via UI rather than
+// being treated as LLM errors. See plan step 19 §A.
 type FeedbackKind string
 
 const (

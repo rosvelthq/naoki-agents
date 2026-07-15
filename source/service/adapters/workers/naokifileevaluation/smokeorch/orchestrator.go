@@ -4,8 +4,8 @@
 //
 // Responsibilities (per IP-184/16, parity-aligned with EXEC preflight):
 //   - Look up the project that owns the repo (via repo links).
-//   - Materialize WORKFLOWS.ENVIRONMENT.VARIABLES and vault secrets from
-//     project_envs + the secret vault. Unresolved values trip a terminal
+//   - Materialize WORKFLOWS.ENVIRONMENT.VARIABLES from wsp_variables
+//     (ResolveInjectMap). Unresolved values trip a terminal
 //     awaiting-configuration gate (same policy as EXEC): smoke does not run.
 //   - Stream the repo snapshot at the same base branch EXEC clones
 //     from (link.DefaultBranch), directly

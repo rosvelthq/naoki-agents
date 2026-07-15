@@ -37,7 +37,7 @@ type VCSRepositoryLinkRepository interface {
 
 	// GetProjectIDByRepositoryID returns the project id for the link
 	// pointing at this repository. The smoke orchestrator uses it to
-	// resolve which project's envs/secrets to materialize for a repo's
+	// resolve which project's wsp_variables to materialize for a repo's
 	// runtime. Returns "" with no error if the repository is not linked
 	// (the orchestrator treats that as "skip — nothing to smoke against").
 	GetProjectIDByRepositoryID(ctx context.Context, repositoryID string) (string, error)

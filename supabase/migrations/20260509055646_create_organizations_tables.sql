@@ -80,7 +80,9 @@ CREATE TABLE org_organizations (
         DEFAULT now(),
     "updated_at"
         TIMESTAMPTZ NOT NULL
-        DEFAULT now()
+        DEFAULT now(),
+    "logo_object_id" -- deferred FK → create_storage_tables
+        UUID
 );
 
 ALTER TABLE org_organizations ENABLE ROW LEVEL SECURITY;
@@ -216,6 +218,8 @@ CREATE TABLE org_agents (
     "updated_at"
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
+    "avatar_object_id" -- deferred FK → create_storage_tables
+        UUID,
 
     PRIMARY KEY ("organization_id", "id"),
     UNIQUE ("organization_id", "name")

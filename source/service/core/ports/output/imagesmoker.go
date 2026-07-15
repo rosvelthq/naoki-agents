@@ -15,7 +15,7 @@ import (
 //
 // Smoke is a separate phase from IMAGE.VERIFY: VERIFY runs repo-less
 // (image-internal sanity), smoke runs with the cloned workspace and
-// resolved WORKFLOWS.ENVIRONMENT variables and vault secrets. The adapter
+// resolved WORKFLOWS.ENVIRONMENT variables (including sensitive rows). The adapter
 // (Docker / ECS); the production target is ECS, but tests use a
 // fake.
 //
@@ -26,8 +26,8 @@ type ImageSmoker interface {
 
 // SmokeInput bundles everything the smoker needs to launch a single
 // project-level smoke run. The caller (smoke_repo_image usecase) is
-// responsible for resolving WORKFLOWS.ENVIRONMENT.VARIABLES and vault
-// secrets via the project resolver before calling.
+// responsible for resolving WORKFLOWS.ENVIRONMENT.VARIABLES (including
+// sensitive rows) via the projects runtime resolver before calling.
 type SmokeInput struct {
 	// Digest is the manifest digest label (e.g. "sha256:abc…") for logs
 	// and persistence. Prefer [SmokeInput.ImageRef] for the runtime pull.
@@ -55,7 +55,8 @@ type SmokeInput struct {
 	// ResolvedEnv is WORKFLOWS ENVIRONMENT VARIABLES with interpolation applied.
 	ResolvedEnv map[string]string
 
-	// ResolvedSecrets maps secret name → cleartext value from the vault.
+	// ResolvedSecrets maps sensitive variable name → cleartext (from
+	// wsp_variables / overlays decrypt). Layered over ResolvedEnv at smoke.
 	ResolvedSecrets map[string]string
 
 	// Setup is WORKFLOWS.SCRIPTS.SETUP.

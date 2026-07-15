@@ -30,7 +30,11 @@ INSERT INTO org_permissions (resource, action, description) VALUES
 ('directives', 'create', 'Create organization directives'),
 ('directives', 'update', 'Update organization directives'),
 ('directives', 'delete', 'Delete organization directives'),
-('chat', 'use', 'Use Assistant Chat');
+('chat', 'use', 'Use Assistant Chat'),
+('session', 'create', 'Start interactive workspace sessions'),
+('session', 'use', 'Use interactive workspace sessions'),
+('mcp_server', 'read', 'List MCP servers and inspect metadata'),
+('mcp_server', 'write', 'Register, update, delete MCP servers and run inspect/OAuth');
 
 /**
  * org_role_permissions
@@ -56,6 +60,8 @@ INNER JOIN org_permissions AS perm
             AND perm.action = 'read'
         )
         OR (perm.resource = 'chat' AND perm.action = 'use')
+        OR (perm.resource = 'session' AND perm.action IN ('create', 'use'))
+        OR (perm.resource = 'mcp_server' AND perm.action = 'read')
     )
 WHERE member.name = 'member';
 
@@ -79,7 +85,14 @@ INSERT INTO prj_permissions (resource, action, description) VALUES
 ('tickets', 'create', 'Create tickets'),
 ('tickets', 'update', 'Edit ticket fields'),
 ('tickets', 'delete', 'Delete tickets'),
-('tickets', 'transition', 'Change ticket state');
+('tickets', 'transition', 'Change ticket state'),
+('session', 'create', 'Start interactive workspace sessions'),
+('session', 'use', 'Use interactive workspace sessions'),
+('environment', 'create', 'Create and reboot environments'),
+('environment', 'read', 'View and access environments'),
+('environment', 'delete', 'Destroy environments'),
+('mcp_server', 'read', 'List MCP servers and inspect metadata'),
+('mcp_server', 'write', 'Register, update, delete MCP servers and run inspect/OAuth');
 
 /**
  * prj_role_permissions
@@ -105,6 +118,9 @@ INNER JOIN prj_permissions AS perm
         )
         OR (perm.resource = 'project' AND perm.action = 'read')
         OR (perm.resource = 'tickets' AND perm.action = 'read')
+        OR (perm.resource = 'session' AND perm.action IN ('create', 'use'))
+        OR (perm.resource = 'environment' AND perm.action IN ('create', 'read'))
+        OR (perm.resource = 'mcp_server' AND perm.action = 'read')
 WHERE member.name = 'member';
 
 INSERT INTO prj_role_permissions (role_id, permission_id)
@@ -114,5 +130,6 @@ SELECT
 FROM prj_roles AS viewer
 INNER JOIN
     prj_permissions AS perm
-    ON perm.resource IN ('project', 'tickets') AND perm.action = 'read'
+    ON perm.resource IN ('project', 'tickets', 'environment', 'mcp_server')
+    AND perm.action = 'read'
 WHERE viewer.name = 'viewer';

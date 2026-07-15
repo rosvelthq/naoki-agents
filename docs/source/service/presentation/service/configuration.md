@@ -141,12 +141,12 @@ Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.
 | `INTERNAL__CHAT__MAX_ITERATIONS` | `200` | Agent-loop iterations cap. |
 | `INTERNAL__CHAT__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per message. |
 
-## Project secrets
+## Project encryption (`wsp_variables` sensitive + MCP headers)
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `INTERNAL__SECRETS__PROJECT__KEY` | empty | Symmetric key for project secrets vault. |
-| `INTERNAL__SECRETS__PROJECT__KEY_ID` | `v1` | Ciphertext key version. |
+| `INTERNAL__SECRETS__PROJECT__KEY` | empty | Symmetric pgcrypto key for sensitive `wsp_variables` / ticket overlays and MCP `headers_cipher` (and OAuth token columns). Empty → plaintext-only variables; sensitive upsert/resolve and header secrets fail. |
+| `INTERNAL__SECRETS__PROJECT__KEY_ID` | `v1` | Ciphertext key version stored on sensitive variable rows. |
 
 ## OCI / image build
 

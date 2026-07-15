@@ -7,10 +7,9 @@ import (
 )
 
 // MCPServerRepository persists organization-scoped MCP server
-// configuration (user intent) and the explicit project links. It mirrors
-// the envs/secrets repositories: it accepts and returns domain types,
-// never DTOs, and holds no cleartext — header values are always
-// "secret://…" refs resolved elsewhere.
+// configuration (user intent) and the explicit project links. It accepts
+// and returns domain types, never DTOs. List/get expose masked header keys
+// only; cleartext lives in headers_cipher until ResolveHeaders.
 //
 // The repository instance is bound to one organization; methods take no
 // organizationID. Server names are unique per organization, so a name

@@ -1,8 +1,8 @@
 // Package postgresql is the [output.MCPServerRepository] adapter backed
 // by the wsp_mcp_servers catalog and the wsp_mcp_server_projects link
-// table. Header values are stored as "secret://…" refs (never cleartext);
-// OAuth/token state lives in a separate table behind
-// [output.MCPConnectionStore].
+// table. List/read returns masked header keys; cleartext lives in
+// headers_cipher (pgcrypto). OAuth/token state lives in a separate table
+// behind [output.MCPConnectionStore].
 package postgresql
 
 import (

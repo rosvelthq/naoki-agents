@@ -22,7 +22,8 @@ type Store struct {
 	pg  *postgresql.Client
 	org input.CurrentOrganization
 	// key is the pgp_sym_encrypt symmetric key for OAuth tokens (same
-	// interim mechanism as the project secret vault). Empty disables the
+	// INTERNAL__SECRETS__PROJECT__KEY used for sensitive wsp_variables /
+	// MCP headers_cipher). Empty disables the
 	// token methods (discovery-only mode).
 	key string
 }

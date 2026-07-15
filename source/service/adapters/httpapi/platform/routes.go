@@ -235,7 +235,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("directives", "delete")(catalogH.DeleteDirective))
 	}
 
-	// Project runtime configuration: per-repository variables (replaces envs/secrets).
+	// Project runtime configuration: per-repository variables.
 	if projectRuntimeH != nil {
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repositories/{repositoryId}/variables",
 			requirePrjPerm("project", "read")(projectRuntimeH.ListVariables))

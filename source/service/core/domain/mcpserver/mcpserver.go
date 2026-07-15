@@ -5,9 +5,9 @@
 // Two concerns live here, with pure owners:
 //
 //   - [MCPServer] is 100% user intent: name, URL, description, enabled
-//     flag, and static headers. Header values are always vault refs
-//     ("secret://…"); the upsert use case auto-vaults literals so the
-//     aggregate never holds cleartext.
+//     flag, and static headers. On write the repository masks keys in
+//     `headers` and stores values in `headers_cipher` (pgcrypto); list
+//     responses never echo cleartext.
 //
 //   - Status is NOT a field. It is a pure view computed from config plus
 //     connection facts ([ComputeStatus]); nothing derived is persisted
@@ -55,15 +55,14 @@ type MCPServer struct {
 	// IsAllProjects exposes the server to every project (wildcard),
 	// independent of explicit project links.
 	IsAllProjects bool
-	// Headers are static request headers. Persisted values are always
-	// "secret://…" refs (the upsert use case vaults literals). Header
-	// keys are case-insensitive per HTTP; kept verbatim here.
+	// Headers are static request headers. Persisted cleartext is in
+	// headers_cipher; list/read DTOs expose keys only (empty values).
+	// Header keys are case-insensitive per HTTP; kept verbatim here.
 	Headers map[string]string
 }
 
 // New validates and normalizes user input into an MCPServer aggregate.
-// It performs no I/O. Header values are taken as-is (ref vs literal is
-// resolved by the use case, not the domain).
+// It performs no I/O. Header cleartext vs cipher is a repository concern.
 func New(orgID, name, rawURL, description string, enabled, isOrgScoped, isAllProjects bool, headers map[string]string) (MCPServer, error) {
 	name = strings.TrimSpace(name)
 	if !nameRE.MatchString(name) {

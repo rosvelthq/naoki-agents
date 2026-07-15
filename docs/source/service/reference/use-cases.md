@@ -49,13 +49,13 @@ Layout: `projects/resources/` (CRUD + sub-entities) + `projects/capabilities/` (
 | `projects/resources/projects/get` | Fetch one project. |
 | `projects/resources/projects/delete` | Delete a project (cascades through repository). |
 
-### projects/resources/{members,envs,secrets,roles}/
+### projects/resources/{members,variables,roles,mcpservers}/
 
 | Package | Purpose |
 |---|---|
 | `projects/resources/members/{add,list,update,remove}` | Project membership. |
-| `projects/resources/envs/{delete,list,upsert}` | Per-project environment variables backing NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES`. |
-| `projects/resources/secrets/{delete,list,upsert}` | Per-project secret references resolved via the vault. |
+| `projects/resources/variables/{delete,list,upsert}` | Per-linked-repository variables (`wsp_variables`; plaintext or sensitive/pgcrypto). |
+| `projects/resources/mcpservers/{delete,list,upsert,link,unlink}` | Org MCP catalog + project links. |
 | `projects/resources/roles/list` | Project role catalog. |
 
 ### projects/capabilities/backlog/
@@ -219,7 +219,7 @@ Three-step pipeline orchestrated by the `codereview` worker (`CODE_REVIEW`).
 | Service | Purpose |
 |---|---|
 | `services/authprovision` | First-login Naoki account + Personal org provisioning after Supabase session (`FinalizeSession`). Used by signin, signup, verify OTP. |
-| `services/projects` | Runtime env resolution (vault secrets + per-job overrides → env map) and declared-requirements aggregation (diff NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES` against configured project envs). |
+| `services/projects` | Runtime inject map (`wsp_variables` + overlays → env map) and declared-requirements aggregation (diff NAOKIFILE `WORKFLOWS.ENVIRONMENT.VARIABLES` against configured repo variables). |
 | `services/ticketmove` | Org-scoped ticket moves (status, substatus, agentic, cascades, evaluation enqueue, outbound check, broadcast). `EvalEnqueuer` gates workable evaluation jobs. |
 | `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence). |
 | `services/jobdispatch` | `JobDispatchService.Enqueue` — persists `library/jobenqueue/<kind>/JobRequest` rows via `output.JobQueue`. |

@@ -104,6 +104,28 @@ CREATE INDEX stg_objects_bucket_idx
 ALTER TABLE stg_objects ENABLE ROW LEVEL SECURITY;
 
 /**
+ * Object pointers (deferred FKs)
+ *
+ * Estas columnas se declaran en create_identity_tables / create_organizations_tables
+ * (su hogar natural), pero las FK viven aquí: apuntan a stg_objects, que se crea
+ * en esta migración (más tardía en el orden de carga).
+ */
+ALTER TABLE idn_accounts
+    ADD CONSTRAINT idn_accounts_avatar_object_fk
+        FOREIGN KEY ("avatar_object_id")
+        REFERENCES stg_objects (id);
+
+ALTER TABLE org_organizations
+    ADD CONSTRAINT org_organizations_logo_object_fk
+        FOREIGN KEY ("id", "logo_object_id")
+        REFERENCES stg_objects ("organization_id", "id");
+
+ALTER TABLE org_agents
+    ADD CONSTRAINT org_agents_avatar_object_fk
+        FOREIGN KEY ("organization_id", "avatar_object_id")
+        REFERENCES stg_objects ("organization_id", "id");
+
+/**
  * Seed del bucket platform MVP (plt_public), idempotente.
  * Bucket privado (public = false): el servido es vía URL firmada (D-27).
  */

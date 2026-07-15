@@ -1,58 +1,19 @@
-# GET /v1/projects/{projectId}/mcp-servers
+# GET /v1/mcp-servers
 
-Lists a project's configured MCP servers with metadata, header **refs** (never resolved values), and a computed `status`. In PR 1 the status is always `static` (no connection store yet). Servers are set via [upsert-mcp-server.md](./upsert-mcp-server.md) and removed via [delete-mcp-server.md](./delete-mcp-server.md).
+Lists the organization MCP catalog (`wsp_mcp_servers`) with metadata, masked header keys, scope flags, linked `project_ids`, and computed `status`. Upsert: [upsert-mcp-server.md](./upsert-mcp-server.md); delete: [delete-mcp-server.md](./delete-mcp-server.md).
 
 ## Route availability
 
-`projectRuntimeH` block in `routes.go`, registered when `projectRuntimeH != nil`. The list use case has no vault dependency and is wired unconditionally.
+`projectRuntimeH` block with `requirePerm("mcp_server", "read")`.
 
 ## HTTP chain
 
-`middleware.Recovery()` → `authMw` → `orgMw` → `requirePrjPerm("mcp_server", "read")`.
+`Recovery` → `authMw` → `orgMw` → `requirePerm("mcp_server", "read")`.
 
-## Request
+## Handler / use case
 
-| Part | Detail |
-|------|--------|
-| Path | `projectId` |
-| Headers | `Authorization`, `X-Organization-Id` |
-
-## Handler (`projectruntime.Handler.ListMcpServers`)
-
-`handlers/projectruntime/mcpservers.go`:
-
-1. `uc.Execute(ctx, mcplist.Command{ ProjectID })`
-2. `statusFor(err, 500)`
-3. Map to `McpServerDTO` (`name, url, description, enabled, headers, status`)
-4. **200** `{ "servers": [...] }`
-
-## Use case (`mcplist.UseCase.Execute`)
-
-`usecases/projects/resources/mcpservers/list/list_mcpservers_execute.go`:
-
-1. `projects.GetByID` — nil → `ErrProjectNotFound` → **404**
-2. `repo.ListByProject(ctx, p.ID)` → `output.MCPServerRepository`
-3. `mcpserver.ComputeStatus(s, nil)` → `static` (PR 1); sort by name
-
-## Adapters
-
-- `output.MCPServerRepository.ListByProject` — `mcpserverrepository/postgresql`
-
-## Effects
-
-Read-only query against `wsp_mcp_servers`.
+`handlers/projectruntime/mcpservers.go` → `ListMcpServers` → `mcpservers/list` (`ListAll` + status from connection facts).
 
 ## Response
 
-- **200** servers array (refs + computed status; no resolved values)
-- **404** project not found
-- **500** repo errors
-- **401** / **403** middleware
-
-## Code index
-
-| Layer | Path |
-|-------|------|
-| Handler | `handlers/projectruntime/mcpservers.go` |
-| Use case | `usecases/projects/resources/mcpservers/list/list_mcpservers_usecase.go` |
-| Repo | `adapters/repositories/mcpserverrepository/postgresql/repository.go` |
+**200** `{ "servers": [{ name, url, description, enabled, is_org_scoped, is_all_projects, headers, project_ids, status }] }` — header values empty.

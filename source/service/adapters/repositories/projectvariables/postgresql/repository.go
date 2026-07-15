@@ -16,8 +16,7 @@ import (
 
 var _ output.VariableRepository = (*Repository)(nil)
 
-// Repository encrypts sensitive values via pgcrypto (same seam as the
-// former projectsecretvault adapter).
+// Repository encrypts sensitive values via pgcrypto when a key is configured.
 type Repository struct {
 	pg    *postgresql.Client
 	org   input.CurrentOrganization

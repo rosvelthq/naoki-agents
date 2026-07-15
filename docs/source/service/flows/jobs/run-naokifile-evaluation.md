@@ -65,7 +65,7 @@ flowchart TD
 - Optional `SmokeOrchestrator.SmokeAfterBuild` (workflow SETUP/CHECK via `imagesmokerruntime`).
 - **Terminal success** when evaluate + smoke pass.
 - **Repairable** failures (`ErrNotFound`, parse/build strings) → fall through to agent loop.
-- **`ErrAwaitingConfiguration`** (unresolved WORKFLOWS.ENVIRONMENT variables or vault secrets) → terminal **Failed** (no retry).
+- **`ErrAwaitingConfiguration`** (unresolved WORKFLOWS.ENVIRONMENT variables / missing sensitive decrypt) → terminal **Failed** (no retry).
 - **`ErrRuntimeUnavailable` / `ErrInfrastructure`** → return `error` → pool **Fail** / retry.
 
 ### 2. Hatsu agent loop — `naokifileagent.UseCase`

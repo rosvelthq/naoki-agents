@@ -70,10 +70,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		imageSmoker = imagesmokerruntime.New(d.Infra.EnvironmentsProvider, os.TempDir(), netMode)
 		if cfg.Secrets.ProjectKey == "" {
 			fmt.Fprintln(os.Stderr,
-				"WARNING: smoke orchestrator wired without a project secret vault "+
-					"(INTERNAL__SECRETS__PROJECT__KEY unset) — jobs that need vault secrets "+
-					"will be recorded as awaiting_configuration and skipped; "+
-					"declarations without secrets smoke normally.")
+				"WARNING: smoke orchestrator wired without INTERNAL__SECRETS__PROJECT__KEY — "+
+					"jobs that need sensitive variables cannot decrypt and will be recorded as "+
+					"awaiting_configuration and skipped; plaintext-only declarations smoke normally.")
 		}
 		if cfg.Environments.ProviderMode == "docker" && cfg.Environments.OCI.Registry == "" && !usingLocalRegistry(cfg.Environments.OCI.ImageBuildImpl) {
 			fmt.Fprintln(os.Stderr,

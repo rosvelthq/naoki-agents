@@ -69,6 +69,9 @@ func (ticketRepoStub) ListThreads(context.Context, string, int, int) ([]ticket.T
 func (ticketRepoStub) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	return "", time.Time{}, nil
 }
+func (ticketRepoStub) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (ticketRepoStub) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	return nil, 0, nil
 }

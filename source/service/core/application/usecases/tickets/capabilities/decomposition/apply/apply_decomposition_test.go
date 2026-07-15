@@ -157,6 +157,9 @@ func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thr
 func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
+func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
@@ -527,6 +530,9 @@ func (*depthTickets) ListThreads(context.Context, string, int, int) ([]ticket.Th
 }
 func (*depthTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
+}
+func (*depthTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
 }
 func (*depthTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")

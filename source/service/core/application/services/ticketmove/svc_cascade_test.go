@@ -130,6 +130,9 @@ func (r *cascadeTestRepo) ListThreads(context.Context, string, int, int) ([]tick
 func (r *cascadeTestRepo) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused in cascade tests")
 }
+func (r *cascadeTestRepo) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (r *cascadeTestRepo) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused in cascade tests")
 }

@@ -57,12 +57,21 @@ function isTicketMessage(x: unknown): x is TicketMessage {
     return false;
   }
   const o = x as Record<string, unknown>;
-  return (
-    typeof o.id === "string" &&
-    typeof o.author === "string" &&
-    typeof o.message === "string" &&
-    typeof o.createdAt === "string"
-  );
+  if (
+    typeof o.id !== "string" ||
+    typeof o.author !== "string" ||
+    typeof o.message !== "string" ||
+    typeof o.createdAt !== "string"
+  ) {
+    return false;
+  }
+  if (o.parentMessageId !== undefined && typeof o.parentMessageId !== "string") {
+    return false;
+  }
+  if (o.agentId !== undefined && typeof o.agentId !== "string") {
+    return false;
+  }
+  return true;
 }
 
 function isMessageChunk(json: unknown): json is Chunk<TicketMessage> {
@@ -103,6 +112,92 @@ async function copyText(label: string, text: string): Promise<void> {
   }
 }
 
+/** Top-level first (API order), each with its one-level replies nested. */
+function groupMessages(messages: TicketMessage[]): {
+  top: TicketMessage;
+  replies: TicketMessage[];
+}[] {
+  const byParent = new Map<string, TicketMessage[]>();
+  for (const m of messages) {
+    const parentId = m.parentMessageId?.trim();
+    if (!parentId) {
+      continue;
+    }
+    const list = byParent.get(parentId) ?? [];
+    list.push(m);
+    byParent.set(parentId, list);
+  }
+  const tops = messages.filter((m) => !m.parentMessageId?.trim());
+  const topIds = new Set(tops.map((m) => m.id));
+  const orphanReplies = messages.filter((m) => {
+    const parentId = m.parentMessageId?.trim();
+    return Boolean(parentId) && !topIds.has(parentId!);
+  });
+  return [
+    ...tops.map((top) => ({ top, replies: byParent.get(top.id) ?? [] })),
+    ...orphanReplies.map((top) => ({ top, replies: [] as TicketMessage[] })),
+  ];
+}
+
+function MessageRow({
+  message,
+  depth,
+  canReply,
+  onReply,
+}: {
+  message: TicketMessage;
+  depth: number;
+  canReply: boolean;
+  onReply?: () => void;
+}) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <span className="text-sm font-medium text-ink-secondary">
+          {message.author}
+          {message.agentId ? (
+            <span className="ml-2 font-mono text-[10px] font-normal text-ink-subtle">
+              agent={message.agentId}
+            </span>
+          ) : null}
+          {depth > 0 || message.parentMessageId ? (
+            <span className="ml-2 text-[10px] font-normal uppercase tracking-wide text-ink-muted">
+              reply
+            </span>
+          ) : null}
+        </span>
+        <time className="text-xs text-ink-muted" dateTime={message.createdAt}>
+          {formatWhen(message.createdAt)}
+        </time>
+      </div>
+      <div
+        className="ticket-md-preview mt-1 break-words text-sm"
+        dangerouslySetInnerHTML={{
+          __html: markdownToSafeHtml(message.message),
+        }}
+      />
+      <div className="mt-1 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="text-[10px] font-medium text-primary hover:underline"
+          onClick={() => void copyText("message id", message.id)}
+        >
+          Copy message id
+        </button>
+        {canReply && onReply ? (
+          <button
+            type="button"
+            className="text-[10px] font-medium text-primary hover:underline"
+            onClick={onReply}
+          >
+            Reply
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function TicketDiscussionSection({
   ticketId,
   useProxy,
@@ -114,6 +209,7 @@ export function TicketDiscussionSection({
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [composer, setComposer] = useState("");
+  const [replyToId, setReplyToId] = useState<string | null>(null);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [messagesError, setMessagesError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -240,6 +336,7 @@ export function TicketDiscussionSection({
 
   useEffect(() => {
     void loadMessagesForThread(selectedThreadId);
+    setReplyToId(null);
   }, [selectedThreadId, loadMessagesForThread]);
 
   async function createThread() {
@@ -283,9 +380,14 @@ export function TicketDiscussionSection({
     if (!authed || !text || !threadId) {
       return;
     }
+    const parentMessageId = replyToId?.trim() || undefined;
     setPostBusy(true);
     setMessagesError(null);
     setActionMsg(null);
+    const body: { message: string; parentMessageId?: string } = { message: text };
+    if (parentMessageId) {
+      body.parentMessageId = parentMessageId;
+    }
     const mRes = await apiFetch({
       useProxy,
       apiBaseUrl,
@@ -294,7 +396,7 @@ export function TicketDiscussionSection({
       bearerToken,
       organizationId,
       withOrgHeader: true,
-      body: { message: text },
+      body,
     });
     setPostBusy(false);
     if (!mRes.ok) {
@@ -302,7 +404,8 @@ export function TicketDiscussionSection({
       return;
     }
     setComposer("");
-    setActionMsg("Message posted.");
+    setReplyToId(null);
+    setActionMsg(parentMessageId ? "Reply posted." : "Message posted.");
     await loadMessagesForThread(threadId);
   }
 
@@ -316,12 +419,14 @@ export function TicketDiscussionSection({
 
   const encTicket = encodeURIComponent(ticketId);
   const encThread = selectedThreadId ? encodeURIComponent(selectedThreadId) : "{threadId}";
+  const replyParent = replyToId ? messages.find((m) => m.id === replyToId) : undefined;
+  const grouped = groupMessages(messages);
 
   return (
     <>
       <GuidedSection
         title="Discussion"
-        description="Threads hold messages. Select a thread to read or post."
+        description="Threads hold messages. Select a thread to read, post, or reply one level deep."
         actions={
           <RefreshButton loading={threadsLoading} onClick={() => void loadThreads()} label="Reload threads" />
         }
@@ -414,27 +519,23 @@ export function TicketDiscussionSection({
           ) : null}
           {messages.length > 0 ? (
             <ul className="mt-3 divide-y divide-border/40">
-              {messages.map((m) => (
-                <li key={m.id} className="py-3 first:pt-0">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                    <span className="text-sm font-medium text-ink-secondary">{m.author}</span>
-                    <time className="text-xs text-ink-muted" dateTime={m.createdAt}>
-                      {formatWhen(m.createdAt)}
-                    </time>
-                  </div>
-                  <div
-                    className="ticket-md-preview mt-1 break-words text-sm"
-                    dangerouslySetInnerHTML={{
-                      __html: markdownToSafeHtml(m.message),
-                    }}
+              {grouped.map(({ top, replies }) => (
+                <li key={top.id} className="py-3 first:pt-0">
+                  <MessageRow
+                    message={top}
+                    depth={0}
+                    canReply={!top.parentMessageId?.trim()}
+                    onReply={() => setReplyToId(top.id)}
                   />
-                  <button
-                    type="button"
-                    className="mt-1 text-[10px] font-medium text-primary hover:underline"
-                    onClick={() => void copyText("message id", m.id)}
-                  >
-                    Copy message id
-                  </button>
+                  {replies.length > 0 ? (
+                    <ul className="mt-2 space-y-2 border-l border-border/50 pl-3">
+                      {replies.map((r) => (
+                        <li key={r.id}>
+                          <MessageRow message={r} depth={1} canReply={false} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -443,8 +544,28 @@ export function TicketDiscussionSection({
 
         <div className="border-t border-border/35 pt-6">
           <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
-            New message
+            {replyToId ? "Reply" : "New message"}
           </label>
+          {replyToId ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+              <span>
+                Replying to{" "}
+                <code className="font-mono text-[11px] text-ink-subtle">
+                  {replyParent?.id ?? replyToId}
+                </code>
+                {replyParent ? (
+                  <span className="text-ink-subtle"> ({replyParent.author})</span>
+                ) : null}
+              </span>
+              <button
+                type="button"
+                className="font-medium text-primary hover:underline"
+                onClick={() => setReplyToId(null)}
+              >
+                Cancel reply
+              </button>
+            </div>
+          ) : null}
           <WbTextarea
             id="ticket-thread-composer"
             className="mt-2 min-h-[6rem] resize-y"
@@ -452,7 +573,9 @@ export function TicketDiscussionSection({
             onChange={(e) => setComposer(e.target.value)}
             placeholder={
               selectedThreadId
-                ? "Markdown (stored in JSON field `message`)…"
+                ? replyToId
+                  ? "Markdown reply (one level only)…"
+                  : "Markdown (stored in JSON field `message`)…"
                 : "Select a thread above before posting…"
             }
             spellCheck
@@ -465,7 +588,7 @@ export function TicketDiscussionSection({
               onClick={() => void postMessage()}
               variant="primary"
             >
-              {postBusy ? "Posting…" : "Post message"}
+              {postBusy ? "Posting…" : replyToId ? "Post reply" : "Post message"}
             </WbButton>
           </div>
         </div>

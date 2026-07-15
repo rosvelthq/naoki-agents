@@ -278,6 +278,7 @@ type MockTicketRepository struct {
 	GetThreadByIDFn            func(ctx context.Context, id string) (*ticket.Thread, error)
 	ListThreadsFn              func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
 	CreateMessageFn            func(ctx context.Context, m ticket.Message) (string, time.Time, error)
+	GetMessageByIDFn           func(ctx context.Context, id string) (*ticket.Message, error)
 	ListMessagesFn             func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
 }
 
@@ -361,6 +362,12 @@ func (m *MockTicketRepository) ListThreads(ctx context.Context, ticketID string,
 }
 func (m *MockTicketRepository) CreateMessage(ctx context.Context, msg ticket.Message) (string, time.Time, error) {
 	return m.CreateMessageFn(ctx, msg)
+}
+func (m *MockTicketRepository) GetMessageByID(ctx context.Context, id string) (*ticket.Message, error) {
+	if m.GetMessageByIDFn == nil {
+		return nil, nil
+	}
+	return m.GetMessageByIDFn(ctx, id)
 }
 func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	return m.ListMessagesFn(ctx, threadID, offset, limit)

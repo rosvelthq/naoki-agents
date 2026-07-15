@@ -7,6 +7,16 @@ import (
 
 var ErrNotFound = errors.New("ticket not found")
 
+// ErrParentMessageNotFound indicates a reply referenced a missing parent message.
+var ErrParentMessageNotFound = errors.New("parent message not found")
+
+// ErrNestedReply indicates a reply targeted a message that is itself a reply
+// (only one level of nesting is allowed).
+var ErrNestedReply = errors.New("replies cannot have replies")
+
+// ErrParentThreadMismatch indicates a reply's parent belongs to a different thread.
+var ErrParentThreadMismatch = errors.New("parent message belongs to a different thread")
+
 // ErrPipelineNotAllowed indicates a standard pipeline operation was attempted
 // on an interactive session ticket.
 var ErrPipelineNotAllowed = errors.New("interactive session tickets cannot use the standard ticket pipeline")

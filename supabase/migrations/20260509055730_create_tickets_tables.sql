@@ -321,9 +321,13 @@ CREATE TABLE tkt_messages (
         DEFAULT uuidv7(),
     "ticket_thread_id"
         UUID NOT NULL,
+    "parent_message_id"
+        UUID NULL,
     "account_id"
         UUID NULL
         REFERENCES idn_accounts (id),
+    "agent_id"
+        UUID NULL,
     "author"
         TEXT NOT NULL
         CHECK ("author" IN ('USER', 'AGENT', 'SYSTEM')),
@@ -336,7 +340,13 @@ CREATE TABLE tkt_messages (
     PRIMARY KEY ("organization_id", "id"),
     FOREIGN KEY ("organization_id", "ticket_thread_id")
         REFERENCES tkt_threads ("organization_id", "id")
-        ON DELETE CASCADE
+        ON DELETE CASCADE,
+    FOREIGN KEY ("organization_id", "parent_message_id")
+        REFERENCES tkt_messages ("organization_id", "id")
+        ON DELETE CASCADE,
+    FOREIGN KEY ("organization_id", "agent_id")
+        REFERENCES org_agents ("organization_id", "id")
+        ON DELETE SET NULL
 );
 
 CREATE INDEX idx_tkt_messages_thread
@@ -345,6 +355,58 @@ ON tkt_messages ("organization_id", "ticket_thread_id");
 CREATE INDEX idx_tkt_messages_account
 ON tkt_messages ("account_id")
 WHERE "account_id" IS NOT NULL;
+
+CREATE INDEX tkt_messages_parent_idx
+ON tkt_messages ("organization_id", "parent_message_id");
+
+CREATE INDEX tkt_messages_agent_idx
+ON tkt_messages ("organization_id", "agent_id")
+WHERE "agent_id" IS NOT NULL;
+
+-- Parent invariants for every writer (HTTP create also returns typed 422):
+--   1. max depth = 1 (parent must be top-level)
+--   2. parent must live in the same thread
+CREATE OR REPLACE FUNCTION tkt_messages_validate_parent()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  parent_thread_id UUID;
+  parent_parent_id UUID;
+BEGIN
+  IF NEW.parent_message_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT parent.ticket_thread_id, parent.parent_message_id
+    INTO parent_thread_id, parent_parent_id
+  FROM tkt_messages AS parent
+  WHERE parent.organization_id = NEW.organization_id
+    AND parent.id = NEW.parent_message_id;
+
+  IF NOT FOUND THEN
+    -- Missing parent: defer to FK.
+    RETURN NEW;
+  END IF;
+
+  IF parent_parent_id IS NOT NULL THEN
+    RAISE EXCEPTION 'replies cannot have replies'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  IF parent_thread_id IS DISTINCT FROM NEW.ticket_thread_id THEN
+    RAISE EXCEPTION 'parent message belongs to a different thread'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER tkt_messages_validate_parent
+  BEFORE INSERT OR UPDATE OF parent_message_id, ticket_thread_id ON tkt_messages
+  FOR EACH ROW
+  EXECUTE FUNCTION tkt_messages_validate_parent();
 
 ALTER TABLE tkt_messages ENABLE ROW LEVEL SECURITY;
 

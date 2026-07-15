@@ -6,10 +6,12 @@ import (
 )
 
 type MessageItem struct {
-	ID        string
-	Author    string
-	Message   string
-	CreatedAt time.Time
+	ID              string
+	ParentMessageID *string
+	AgentID         *string
+	Author          string
+	Message         string
+	CreatedAt       time.Time
 }
 
 type Response struct {

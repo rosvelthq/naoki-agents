@@ -41,5 +41,6 @@ type TicketRepository interface {
 
 	// Messages
 	CreateMessage(ctx context.Context, m ticket.Message) (id string, createdAt time.Time, err error)
+	GetMessageByID(ctx context.Context, id string) (*ticket.Message, error)
 	ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
 }

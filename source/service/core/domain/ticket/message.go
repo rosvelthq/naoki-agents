@@ -11,11 +11,13 @@ const (
 )
 
 type Message struct {
-	ID             string
-	OrganizationID string
-	ThreadID       string
-	AccountID *string
-	Author    Author
-	Message   string
-	CreatedAt time.Time
+	ID              string
+	OrganizationID  string
+	ThreadID        string
+	ParentMessageID *string // nil = top-level; max depth 1 (app + DB tkt_messages_validate_parent)
+	AccountID       *string
+	AgentID         *string // set when Author=AGENT
+	Author          Author
+	Message         string
+	CreatedAt       time.Time
 }

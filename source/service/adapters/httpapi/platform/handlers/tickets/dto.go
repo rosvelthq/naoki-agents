@@ -87,7 +87,8 @@ type CreateThreadRequest struct {
 }
 
 type CreateMessageRequest struct {
-	Message string `json:"message"`
+	Message         string  `json:"message"`
+	ParentMessageID *string `json:"parentMessageId,omitempty"`
 }
 
 type TrackerDTO struct {
@@ -198,11 +199,13 @@ type ThreadDTO struct {
 }
 
 type MessageDTO struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organizationId"`
-	Author         string    `json:"author"`
-	Message        string    `json:"message"`
-	CreatedAt      time.Time `json:"createdAt"`
+	ID              string    `json:"id"`
+	OrganizationID  string    `json:"organizationId"`
+	ParentMessageID *string   `json:"parentMessageId,omitempty"`
+	AgentID         *string   `json:"agentId,omitempty"`
+	Author          string    `json:"author"`
+	Message         string    `json:"message"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 type TicketEventDTO struct {

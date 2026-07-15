@@ -68,6 +68,9 @@ func (*openBlockerTickets) ListThreads(context.Context, string, int, int) ([]tic
 func (*openBlockerTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
+func (*openBlockerTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (*openBlockerTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }

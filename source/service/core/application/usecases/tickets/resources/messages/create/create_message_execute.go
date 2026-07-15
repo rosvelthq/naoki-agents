@@ -19,11 +19,30 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("thread not found: %s", cmd.ThreadID)
 	}
 
+	parentID := normalizeOptionalID(cmd.ParentMessageID)
+	if parentID != nil {
+		parent, err := h.tickets.GetMessageByID(ctx, *parentID)
+		if err != nil {
+			return Response{}, fmt.Errorf("get parent message: %w", err)
+		}
+		if parent == nil {
+			return Response{}, ticket.ErrParentMessageNotFound
+		}
+		// Max depth 1: parent must be top-level (also DB trigger tkt_messages_validate_parent).
+		if parent.ParentMessageID != nil && *parent.ParentMessageID != "" {
+			return Response{}, ticket.ErrNestedReply
+		}
+		if parent.ThreadID != cmd.ThreadID {
+			return Response{}, ticket.ErrParentThreadMismatch
+		}
+	}
+
 	msg := ticket.Message{
-		ThreadID:  cmd.ThreadID,
-		AccountID: &cmd.AccountID,
-		Author:    ticket.AuthorUser,
-		Message:   cmd.Message,
+		ThreadID:        cmd.ThreadID,
+		ParentMessageID: parentID,
+		AccountID:       &cmd.AccountID,
+		Author:          ticket.AuthorUser,
+		Message:         cmd.Message,
 	}
 	id, createdAt, err := h.tickets.CreateMessage(ctx, msg)
 	if err != nil {
@@ -44,4 +63,11 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	})
 
 	return Response{ID: id}, nil
+}
+
+func normalizeOptionalID(id *string) *string {
+	if id == nil || *id == "" {
+		return nil
+	}
+	return id
 }

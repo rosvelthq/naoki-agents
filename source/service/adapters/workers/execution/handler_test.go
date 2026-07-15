@@ -122,6 +122,9 @@ func (stubTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thre
 func (stubTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
+func (stubTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (stubTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }

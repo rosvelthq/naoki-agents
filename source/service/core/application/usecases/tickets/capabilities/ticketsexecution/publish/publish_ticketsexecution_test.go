@@ -80,6 +80,9 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 	f.messages[m.ThreadID] = append(f.messages[m.ThreadID], m)
 	return m.ID, time.Time{}, nil
 }
+func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 
 // Unused TicketRepository methods.
 func (*fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { panic("unused") }

@@ -60,6 +60,10 @@ export type TicketMessage = {
   author: string;
   message: string;
   createdAt: string;
+  /** Present when this message is a one-level reply. */
+  parentMessageId?: string;
+  /** Set when author is AGENT — which org_agent wrote the message. */
+  agentId?: string;
 };
 
 /** Ticket relation edge (from → to with a type). */

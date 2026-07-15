@@ -22,8 +22,10 @@ type threadDTO struct {
 }
 
 type messageDTO struct {
-	ID      string `json:"id"`
-	Message string `json:"message"`
+	ID              string  `json:"id"`
+	Message         string  `json:"message"`
+	ParentMessageID *string `json:"parentMessageId"`
+	AgentID         *string `json:"agentId"`
 }
 
 func TestHTTPAPI_ThreadsMessages_L1_CreateThreadListPostMessageList(t *testing.T) {
@@ -75,6 +77,29 @@ func TestHTTPAPI_ThreadsMessages_L1_CreateThreadListPostMessageList(t *testing.T
 	if resMsg.StatusCode != http.StatusCreated {
 		t.Fatalf("POST message status = %d, body = %s", resMsg.StatusCode, bodyMsg)
 	}
+	parentID := httpclient.DecodeJSON[struct {
+		ID string `json:"id"`
+	}](t, bodyMsg).ID
+	if parentID == "" {
+		t.Fatal("parent message id missing")
+	}
+
+	replyText := "reply from e2e"
+	resReply := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/threads/"+threadID+"/messages", strings.NewReader(fmt.Sprintf(`{"message":%q,"parentMessageId":%q}`, replyText, parentID)), sess.AccessToken, orgID)
+	bodyReply := httpclient.ReadBody(t, resReply)
+	if resReply.StatusCode != http.StatusCreated {
+		t.Fatalf("POST reply status = %d, body = %s", resReply.StatusCode, bodyReply)
+	}
+
+	resNested := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/threads/"+threadID+"/messages", strings.NewReader(fmt.Sprintf(
+		`{"message":"nested","parentMessageId":%q}`,
+		httpclient.DecodeJSON[struct {
+			ID string `json:"id"`
+		}](t, bodyReply).ID,
+	)), sess.AccessToken, orgID)
+	if resNested.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("nested reply status = %d, want 422, body = %s", resNested.StatusCode, httpclient.ReadBody(t, resNested))
+	}
 
 	resListMsg := httpclient.JSONRequest(t, http.MethodGet, srv.URL+"/v1/threads/"+threadID+"/messages", nil, sess.AccessToken, orgID)
 	bodyListMsg := httpclient.ReadBody(t, resListMsg)
@@ -87,18 +112,30 @@ func TestHTTPAPI_ThreadsMessages_L1_CreateThreadListPostMessageList(t *testing.T
 		Total  int          `json:"total"`
 		Items  []messageDTO `json:"items"`
 	}](t, bodyListMsg)
-	if msgChunk.Total < 1 {
-		t.Fatalf("messages total = %d", msgChunk.Total)
+	if msgChunk.Total < 2 {
+		t.Fatalf("messages total = %d, want >= 2", msgChunk.Total)
 	}
 	msgFound := false
+	replyFound := false
 	for _, it := range msgChunk.Items {
 		if it.Message == msgText {
 			msgFound = true
-			break
+			if it.ParentMessageID != nil {
+				t.Fatalf("top-level message has parentMessageId: %+v", it)
+			}
+		}
+		if it.Message == replyText {
+			replyFound = true
+			if it.ParentMessageID == nil || *it.ParentMessageID != parentID {
+				t.Fatalf("reply parentMessageId = %v, want %q", it.ParentMessageID, parentID)
+			}
 		}
 	}
 	if !msgFound {
 		t.Fatalf("list messages missing text: %+v", msgChunk)
+	}
+	if !replyFound {
+		t.Fatalf("list messages missing reply: %+v", msgChunk)
 	}
 }
 

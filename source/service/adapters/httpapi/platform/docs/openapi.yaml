@@ -3136,6 +3136,18 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Thread or parent message not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Nested reply (parent is already a reply) or parent belongs to another thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     get:
       operationId: listMessages
       summary: List messages in a thread
@@ -5736,6 +5748,10 @@ components:
       properties:
         message:
           type: string
+        parentMessageId:
+          type: string
+          format: uuid
+          description: Optional parent message id for a one-level reply in the same thread.
 
     Message:
       type: object
@@ -5743,6 +5759,14 @@ components:
       properties:
         id:
           type: string
+        parentMessageId:
+          type: string
+          format: uuid
+          description: Present when this message is a reply to another message in the same thread.
+        agentId:
+          type: string
+          format: uuid
+          description: Set when author is AGENT — which org_agent wrote the message.
         author:
           $ref: "#/components/schemas/MessageAuthor"
         message:

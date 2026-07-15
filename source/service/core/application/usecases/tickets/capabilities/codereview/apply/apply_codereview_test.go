@@ -102,6 +102,9 @@ func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thr
 func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
 	panic("unused")
 }
+func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }

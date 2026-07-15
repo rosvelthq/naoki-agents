@@ -231,6 +231,9 @@ func (f *fakeTickets) CreateMessage(_ context.Context, msg ticket.Message) (stri
 	f.messages = append(f.messages, msg)
 	return "msg-1", time.Now(), nil
 }
+func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
+	return nil, nil
+}
 func (f *fakeTickets) ListMessages(_ context.Context, _ string, _, _ int) ([]ticket.Message, int, error) {
 	return f.messages, len(f.messages), nil
 }

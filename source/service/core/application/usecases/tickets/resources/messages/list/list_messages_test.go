@@ -20,7 +20,10 @@ func TestExecute_HappyPath(t *testing.T) {
 			}
 			return []ticket.Message{
 				{ID: "msg-1", ThreadID: "thread-1", Author: ticket.AuthorUser, Message: "Hello", CreatedAt: now},
-				{ID: "msg-2", ThreadID: "thread-1", Author: ticket.AuthorSystem, Message: "Hi", CreatedAt: now},
+				{
+					ID: "msg-2", ThreadID: "thread-1", Author: ticket.AuthorAgent, Message: "Hi", CreatedAt: now,
+					ParentMessageID: ptr("msg-1"), AgentID: ptr("agent-1"),
+				},
 			}, 2, nil
 		},
 	}
@@ -42,7 +45,15 @@ func TestExecute_HappyPath(t *testing.T) {
 	if resp.Items[0].Message != "Hello" {
 		t.Errorf("Items[0].Message = %q, want %q", resp.Items[0].Message, "Hello")
 	}
+	if resp.Items[1].ParentMessageID == nil || *resp.Items[1].ParentMessageID != "msg-1" {
+		t.Errorf("Items[1].ParentMessageID = %v, want msg-1", resp.Items[1].ParentMessageID)
+	}
+	if resp.Items[1].AgentID == nil || *resp.Items[1].AgentID != "agent-1" {
+		t.Errorf("Items[1].AgentID = %v, want agent-1", resp.Items[1].AgentID)
+	}
 }
+
+func ptr(s string) *string { return &s }
 
 func TestExecute_RepoError(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{

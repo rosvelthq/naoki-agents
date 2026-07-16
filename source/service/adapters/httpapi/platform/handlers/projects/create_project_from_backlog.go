@@ -60,6 +60,8 @@ func (h *Handler) CreateProjectFromBacklog(w http.ResponseWriter, r *http.Reques
 		ProjectName:             resp.ProjectName,
 		TrackerID:               resp.TrackerID,
 		TicketID:                resp.TicketID,
+		TicketKind:              resp.TicketKind,
+		ChatThreadID:            resp.ChatThreadID,
 		TicketsCreated:          resp.TicketsCreated,
 		AgentID:                 resp.AgentID,
 		AgentName:               resp.AgentName,

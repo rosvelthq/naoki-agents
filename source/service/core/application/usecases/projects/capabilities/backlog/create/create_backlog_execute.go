@@ -101,7 +101,10 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	priority := priorityToInt(backlog.PriorityHigh)
-	todoStatus := string(ticket.StatusToDo)
+	// The single build ticket is created as an INTERACTIVE workspace session so the
+	// user lands in a live, iterable preview (chat-as-ticket) instead of a static
+	// TO_DO ticket. It opens IN_PROGRESS with chat/worklog threads and session state.
+	interactiveKind := string(ticket.KindInteractive)
 	ticketResp, err := uc.createTicket.Execute(ctx, createticket.Command{
 		AccountID:       cmd.AccountID,
 		TrackerID:       tracker.ID,
@@ -109,10 +112,10 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Description:     buildFatTicketDescription(cmd.Name, cmd.Description, cmd.Backlog, cmd.Clarifications, cmd.Repositories),
 		Priority:        &priority,
 		AssignedAgentID: &expertAgentID,
-		Status:          &todoStatus,
+		Kind:            &interactiveKind,
 	})
 	if err != nil {
-		return Response{}, fmt.Errorf("create build ticket: %w", err)
+		return Response{}, fmt.Errorf("create build session: %w", err)
 	}
 
 	return Response{
@@ -120,6 +123,8 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ProjectName:             projectResp.Name,
 		TrackerID:               tracker.ID,
 		TicketID:                ticketResp.ID,
+		TicketKind:              ticketResp.Kind,
+		ChatThreadID:            ticketResp.ChatThreadID,
 		TicketsCreated:          1,
 		AgentID:                 agentResp.Agent.ID,
 		AgentName:               agentResp.Agent.Name,

@@ -9,7 +9,12 @@ type Response struct {
 	ProjectName             string
 	TrackerID               string
 	TicketID                string
-	TicketsCreated          int
+	// TicketKind is the build ticket's kind, "INTERACTIVE" for the session preview.
+	TicketKind string
+	// ChatThreadID is the interactive session's chat thread, used to route the user
+	// into the live session after creation.
+	ChatThreadID   string
+	TicketsCreated int
 	AgentID                 string
 	AgentName               string
 	SkillID                 string

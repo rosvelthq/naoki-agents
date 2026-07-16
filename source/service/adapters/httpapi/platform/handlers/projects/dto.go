@@ -95,6 +95,8 @@ type CreateProjectFromBacklogResponse struct {
 	ProjectName             string                        `json:"project_name"`
 	TrackerID               string                        `json:"tracker_id"`
 	TicketID                string                        `json:"ticket_id"`
+	TicketKind              string                        `json:"ticket_kind,omitempty"`
+	ChatThreadID            string                        `json:"chat_thread_id,omitempty"`
 	TicketsCreated          int                           `json:"tickets_created"`
 	AgentID                 string                        `json:"agent_id"`
 	AgentName               string                        `json:"agent_name"`

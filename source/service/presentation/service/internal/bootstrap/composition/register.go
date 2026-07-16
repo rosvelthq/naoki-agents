@@ -772,6 +772,8 @@ func registerTicketUseCases(c *di.Container, deps RegisterDeps) {
 			di.Resolve[output.TicketRepository](s),
 			di.Resolve[output.TicketAgentRepository](s),
 			deps.Broadcast,
+			di.Resolve[output.TicketMemberRepository](s),
+			di.Resolve[output.SessionStateRepository](s),
 		)
 	})
 	di.Register(c, di.Scoped, func(s *di.Scope) *getticket.UseCase {

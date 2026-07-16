@@ -25,6 +25,27 @@ func runVirtual(ctx context.Context, call output.LLMToolCall, fn func(context.Co
 	return agentloopsvc.ToolOutput{Content: naokihost.TruncateOutput(content)}, nil
 }
 
+// sessionRedirectOutput builds a tool result that carries a `session_redirect`
+// card. The workbench parses this card off the tool_call_finished frame and
+// navigates the user straight into the newly created interactive session
+// (chat-as-ticket). Abort ends the turn so the redirect happens immediately.
+// summary is a short human line kept for the transcript/logs.
+func sessionRedirectOutput(projectID, trackerID, ticketID, name, summary string) agentloopsvc.ToolOutput {
+	payload, _ := json.Marshal(map[string]string{
+		"card":       "session_redirect",
+		"project_id": projectID,
+		"tracker_id": trackerID,
+		"ticket_id":  ticketID,
+		"name":       name,
+		"summary":    summary,
+	})
+	return agentloopsvc.ToolOutput{
+		Content:    string(payload),
+		Abort:      true,
+		StopReason: agentloopsvc.StopDone,
+	}
+}
+
 func decodeArgs(raw json.RawMessage, dest any) error {
 	if len(raw) == 0 {
 		raw = json.RawMessage(`{}`)

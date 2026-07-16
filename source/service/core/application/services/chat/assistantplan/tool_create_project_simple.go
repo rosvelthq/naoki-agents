@@ -25,7 +25,7 @@ func (t *createProjectSimpleTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: createProjectSimpleName,
 		Description: fmt.Sprintf(
-			"Simple mode only. Generate a product plan and immediately create a project from it with zero infrastructure decisions — the stack is always Supabase + Next.js (web) or Supabase + Expo (mobile); the AI picks the default template silently. Before calling this, show the design style picker with naoki_choose_design_style_extended, then ask at most %d clarifying question if the idea is genuinely ambiguous (skip entirely when the intent is clear). Creates 1 fat build ticket. Never call this in Advanced / Agent mode.",
+			"Simple mode only. Generate a product plan and immediately create a project from it with zero infrastructure decisions — the stack is always Supabase + Next.js (web) or Supabase + Expo (mobile); the AI picks the default template silently. Show the design style picker with naoki_choose_design_style_extended ONLY when the visual style is not already deducible from the request; if the user described a look (colors/minimal/etc.), skip the picker and pass the closest design_style directly. Then ask at most %d clarifying question if the idea is genuinely ambiguous (skip entirely when the intent is clear). Opens the build as one live interactive session (chat-as-ticket) and the UI redirects the user into it. Never call this in Advanced / Agent mode.",
 			minClarificationsSimple,
 		),
 		Parameters: definition.ToolSchema{
@@ -68,60 +68,63 @@ func (t *createProjectSimpleTool) Schema() output.ToolSchema {
 }
 
 func (t *createProjectSimpleTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	return runVirtual(ctx, call, func(ctx context.Context, raw json.RawMessage) (string, error) {
-		var a struct {
-			Name           string `json:"name"`
-			Description    string `json:"description"`
-			ProductType    string `json:"product_type"`
-			DesignStyle    string `json:"design_style"`
-			Clarifications []struct {
-				Question string `json:"question"`
-				Answer   string `json:"answer"`
-			} `json:"clarifications"`
-			MCPServerNames []string `json:"mcp_server_names"`
+	raw := call.Arguments
+	if len(raw) == 0 {
+		raw = json.RawMessage(`{}`)
+	}
+	var a struct {
+		Name           string `json:"name"`
+		Description    string `json:"description"`
+		ProductType    string `json:"product_type"`
+		DesignStyle    string `json:"design_style"`
+		Clarifications []struct {
+			Question string `json:"question"`
+			Answer   string `json:"answer"`
+		} `json:"clarifications"`
+		MCPServerNames []string `json:"mcp_server_names"`
+	}
+	if err := decodeArgs(raw, &a); err != nil {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%v", err)}, nil
+	}
+	if a.Name == "" || a.Description == "" {
+		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("%s: `name` and `description` are required", createProjectSimpleName)}, nil
+	}
+	clarifications := make([]createbacklog.Clarification, 0, len(a.Clarifications))
+	for _, c := range a.Clarifications {
+		if strings.TrimSpace(c.Question) == "" || strings.TrimSpace(c.Answer) == "" {
+			continue
 		}
-		if err := decodeArgs(raw, &a); err != nil {
-			return toolFeedback("%v", err)
-		}
-		if a.Name == "" || a.Description == "" {
-			return toolFeedback("%s: `name` and `description` are required", createProjectSimpleName)
-		}
-		clarifications := make([]createbacklog.Clarification, 0, len(a.Clarifications))
-		for _, c := range a.Clarifications {
-			if strings.TrimSpace(c.Question) == "" || strings.TrimSpace(c.Answer) == "" {
-				continue
-			}
-			clarifications = append(clarifications, createbacklog.Clarification{Question: c.Question, Answer: c.Answer})
-		}
-		gen, err := t.svc.generate.Execute(ctx, generatebacklog.Command{
-			Name:        a.Name,
-			Description: augmentDescription(a.Description, clarifications),
-			ProductType: parseProductType(a.ProductType),
-		})
-		if err != nil {
-			return "", err
-		}
-		created, err := t.svc.create.Execute(ctx, createbacklog.Command{
-			AccountID:          t.accountID,
-			Name:               a.Name,
-			Description:        a.Description,
-			Backlog:            gen.Backlog,
-			Clarifications:     clarifications,
-			DesignStyle:        a.DesignStyle,
-			UseDefaultTemplate: true,
-			MCPServerNames:     a.MCPServerNames,
-		})
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf(
-			"Created project %s (%q) with tracker %s. Spun up expert agent %s (%q) and linked its build playbook %q plus specialized skills (%s)%s to it, then opened a single build ticket carrying the whole plan, assigned to that agent%s. Everything is wired one-shot — the agent already owns the plan and every skill. Head to the preview to see your project.",
-			created.ProjectID, created.ProjectName, created.TrackerID,
-			created.AgentID, created.AgentName,
-			created.SkillName, formatSkillNames(created.SpecializedSkills), formatTechSkill(created.TechSkillName),
-			formatLinkedMCPServers(created.MCPServersLinked),
-		), nil
+		clarifications = append(clarifications, createbacklog.Clarification{Question: c.Question, Answer: c.Answer})
+	}
+	gen, err := t.svc.generate.Execute(ctx, generatebacklog.Command{
+		Name:        a.Name,
+		Description: augmentDescription(a.Description, clarifications),
+		ProductType: parseProductType(a.ProductType),
 	})
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
+	created, err := t.svc.create.Execute(ctx, createbacklog.Command{
+		AccountID:          t.accountID,
+		Name:               a.Name,
+		Description:        a.Description,
+		Backlog:            gen.Backlog,
+		Clarifications:     clarifications,
+		DesignStyle:        a.DesignStyle,
+		UseDefaultTemplate: true,
+		MCPServerNames:     a.MCPServerNames,
+	})
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
+	summary := fmt.Sprintf(
+		"Created project %s (%q) with tracker %s. Spun up expert agent %s (%q) and linked its build playbook %q plus specialized skills (%s)%s to it, then opened a live interactive session carrying the whole plan, assigned to that agent%s. Redirecting the user into the session to iterate live.",
+		created.ProjectID, created.ProjectName, created.TrackerID,
+		created.AgentID, created.AgentName,
+		created.SkillName, formatSkillNames(created.SpecializedSkills), formatTechSkill(created.TechSkillName),
+		formatLinkedMCPServers(created.MCPServersLinked),
+	)
+	return sessionRedirectOutput(created.ProjectID, created.TrackerID, created.TicketID, created.ProjectName, summary), nil
 }
 
 func (t *createProjectSimpleTool) ToHumanString(call output.LLMToolCall) string {

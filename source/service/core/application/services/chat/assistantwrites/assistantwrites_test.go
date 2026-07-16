@@ -352,6 +352,7 @@ func TestTools_ExposesFullSet(t *testing.T) {
 		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
 		"naoki_link_mcp_server", "naoki_unlink_mcp_server", "naoki_connect_mcp_server",
 		"naoki_show_design_canvas", "naoki_show_backend_canvas", "naoki_show_web_research",
+		"naoki_setup_integration",
 	}
 	if len(tools) != len(want) {
 		t.Fatalf("tools = %d, want %d", len(tools), len(want))

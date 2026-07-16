@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
 import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
@@ -9,6 +9,8 @@ import {
   PlanCanvasCard,
   type CreateProjectResult,
 } from "@/components/workbench/PlanCanvasCard";
+import { IntegrationSetupCard } from "@/components/workbench/IntegrationSetupCard";
+import { SessionRedirectCard } from "@/components/workbench/SessionRedirectCard";
 import { FormField, WbInput, WbTextarea } from "@/components/workbench/FormField";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
@@ -37,6 +39,19 @@ import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 export function AppChatConversationPage() {
   const { conversationId: rawId } = useParams();
   const conversationId = rawId?.trim() ?? "";
+  const navigate = useNavigate();
+
+  const openSession = useCallback(
+    (projectId: string, trackerId: string, ticketId: string) => {
+      if (!projectId || !trackerId || !ticketId) {
+        return;
+      }
+      navigate(
+        `/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(trackerId)}/sessions/${encodeURIComponent(ticketId)}`,
+      );
+    },
+    [navigate],
+  );
 
   const { useProxy, apiBaseUrl, bearerToken, organizationId, signedIn, orgReady } =
     useWorkbenchSession();
@@ -145,6 +160,8 @@ export function AppChatConversationPage() {
         projectId: typeof row.project_id === "string" ? row.project_id : "",
         name: typeof row.project_name === "string" ? row.project_name : "",
         tracker: typeof row.tracker_id === "string" ? row.tracker_id : "",
+        ticketId: typeof row.ticket_id === "string" ? row.ticket_id : "",
+        ticketKind: typeof row.ticket_kind === "string" ? row.ticket_kind : "",
         ticketsCreated: typeof row.tickets_created === "number" ? row.tickets_created : 0,
         repositoriesCreated: repositories.length,
       };
@@ -332,6 +349,16 @@ export function AppChatConversationPage() {
                 card={pendingCard}
                 disabled={!canLoad || streaming}
                 onCreateProject={createProjectFromPlan}
+                onOpenSession={openSession}
+                onDismiss={() => setPendingCard(null)}
+              />
+            ) : pendingCard.kind === "session_redirect" ? (
+              <SessionRedirectCard card={pendingCard} onOpen={openSession} />
+            ) : pendingCard.kind === "integration_setup" ? (
+              <IntegrationSetupCard
+                card={pendingCard}
+                env={{ useProxy, apiBaseUrl, bearerToken, organizationId }}
+                disabled={!canLoad || streaming}
                 onDismiss={() => setPendingCard(null)}
               />
             ) : (

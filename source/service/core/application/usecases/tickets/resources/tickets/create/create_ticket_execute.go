@@ -28,9 +28,22 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.AssignedAgentID != nil {
 		t.AssignedAgentID = cmd.AssignedAgentID
 	}
-	if cmd.Status != nil {
+
+	interactive := cmd.Kind != nil && ticket.Kind(*cmd.Kind) == ticket.KindInteractive
+	if interactive {
+		// Interactive session tickets always open IN_PROGRESS regardless of any
+		// requested status, and carry no pipeline agentic loop.
+		t.Kind = ticket.KindInteractive
+		t.Status = ticket.StatusInProgress
+		t.Substatus = string(ticket.StatusInProgress)
+		t.Agentic = nil
+	} else if cmd.Status != nil {
 		t.Status = ticket.Status(*cmd.Status)
 		t.Substatus = string(t.Status)
+	}
+
+	if interactive && (h.ticketMembers == nil || h.sessionState == nil) {
+		return Response{}, fmt.Errorf("create interactive ticket: session dependencies not wired")
 	}
 
 	id, err := h.tickets.Create(ctx, *t)
@@ -44,20 +57,41 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
+	var chatThreadID, worklogThreadID string
+	if interactive {
+		if err := h.ticketMembers.Add(ctx, id, cmd.AccountID); err != nil {
+			return Response{}, fmt.Errorf("add session member: %w", err)
+		}
+		chatThreadID, err = h.tickets.CreateThread(ctx, ticket.Thread{TicketID: id, Type: ticket.ThreadChat})
+		if err != nil {
+			return Response{}, fmt.Errorf("create chat thread: %w", err)
+		}
+		worklogThreadID, err = h.tickets.CreateThread(ctx, ticket.Thread{TicketID: id, Type: ticket.ThreadWorklog})
+		if err != nil {
+			return Response{}, fmt.Errorf("create worklog thread: %w", err)
+		}
+		if err := h.sessionState.Ensure(ctx, id, chatThreadID, worklogThreadID); err != nil {
+			return Response{}, fmt.Errorf("ensure session state: %w", err)
+		}
+	}
+
 	_ = h.broadcast.Publish(ctx, createbroadcast.TicketCreated{
 		Tracker:  tracker.ID,
 		TicketID: id,
 	})
 
 	return Response{
-		ID:          id,
-		Name:        t.Name,
-		Description: t.Description,
-		Status:      string(t.Status),
-		Substatus:   t.Substatus,
-		Agentic:     t.Agentic,
-		Priority:    t.Priority,
-		Confidence:  t.Confidence,
-		Effort:      t.Effort,
+		ID:              id,
+		Name:            t.Name,
+		Description:     t.Description,
+		Status:          string(t.Status),
+		Substatus:       t.Substatus,
+		Agentic:         t.Agentic,
+		Priority:        t.Priority,
+		Confidence:      t.Confidence,
+		Effort:          t.Effort,
+		Kind:            string(t.Kind),
+		ChatThreadID:    chatThreadID,
+		WorklogThreadID: worklogThreadID,
 	}, nil
 }

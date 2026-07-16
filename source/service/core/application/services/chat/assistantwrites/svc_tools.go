@@ -66,6 +66,8 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 		&showDesignCanvasTool{b},
 		&showBackendCanvasTool{b},
 		&showWebResearchTool{b},
+		// Integrations (env/secret setup driven by web research)
+		&setupIntegrationTool{b},
 	}
 }
 
@@ -93,5 +95,7 @@ func (s *service) SimpleTools(accountID string) []agentloopsvc.Tool {
 		&connectMCPServerTool{b},
 		&linkMCPServerTool{b},
 		&unlinkMCPServerTool{b},
+		// Integrations (env/secret setup driven by web research)
+		&setupIntegrationTool{b},
 	}
 }

@@ -9,13 +9,24 @@ import type {
 import { planBacklogRequestBody } from "@/lib/chatCards";
 
 export type CreateProjectResult =
-  | { ok: true; projectId: string; name: string; tracker: string; ticketsCreated: number; repositoriesCreated: number }
+  | {
+      ok: true;
+      projectId: string;
+      name: string;
+      tracker: string;
+      ticketId: string;
+      ticketKind: string;
+      ticketsCreated: number;
+      repositoriesCreated: number;
+    }
   | { ok: false; error: string };
 
 type Props = {
   card: PlanBacklogCard;
   disabled?: boolean;
   onCreateProject: (body: CreateProjectFromBacklogBody) => Promise<CreateProjectResult>;
+  /** Open the interactive session created from the plan. */
+  onOpenSession?: (projectId: string, trackerId: string, ticketId: string) => void;
   /** Discard the plan canvas and return to normal conversation. */
   onDismiss: () => void;
 };
@@ -206,7 +217,7 @@ function reducer(state: PlanBacklogCard, action: Action): PlanBacklogCard {
  * user can tweak the backlog, user stories, and routes inline and then create a
  * real project from the edited plan via POST /v1/projects/from-backlog.
  */
-export function PlanCanvasCard({ card, disabled, onCreateProject, onDismiss }: Props) {
+export function PlanCanvasCard({ card, disabled, onCreateProject, onOpenSession, onDismiss }: Props) {
   const [plan, dispatch] = useReducer(reducer, card);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -224,6 +235,10 @@ export function PlanCanvasCard({ card, disabled, onCreateProject, onDismiss }: P
     setCreating(false);
     if (result.ok) {
       setCreated(result);
+      // A plan yields a live interactive session — drop the user straight into it.
+      if (result.ticketId && onOpenSession) {
+        onOpenSession(result.projectId, result.tracker, result.ticketId);
+      }
     } else {
       setError(result.error);
     }
@@ -231,32 +246,32 @@ export function PlanCanvasCard({ card, disabled, onCreateProject, onDismiss }: P
 
   if (created) {
     return (
-      <div className="wb-chat-canvas wb-chat-canvas-done" role="group" aria-label="Project created">
-        <p className="wb-chat-canvas-done-title">Project created from plan</p>
+      <div className="wb-chat-canvas wb-chat-canvas-done" role="group" aria-label="Session created">
+        <p className="wb-chat-canvas-done-title">{created.name || plan.name} is ready</p>
+        <p className="wb-chat-canvas-desc">
+          Your project and its live session are set up. Open the session to iterate on it.
+        </p>
         <dl className="wb-chat-card-meta">
-          <div>
-            <dt>Name</dt>
-            <dd>{created.name || plan.name}</dd>
-          </div>
           <div>
             <dt>Project id</dt>
             <dd>{created.projectId}</dd>
-          </div>
-          {created.tracker ? (
-            <div>
-              <dt>Tracker</dt>
-              <dd>{created.tracker}</dd>
-            </div>
-          ) : null}
-          <div>
-            <dt>Tickets</dt>
-            <dd>{created.ticketsCreated}</dd>
           </div>
           <div>
             <dt>Repositories</dt>
             <dd>{created.repositoriesCreated > 0 ? created.repositoriesCreated : plan.repositories.length || 1}</dd>
           </div>
         </dl>
+        {created.ticketId && onOpenSession ? (
+          <div className="wb-chat-canvas-actions">
+            <WbButton
+              type="button"
+              variant="primary"
+              onClick={() => onOpenSession(created.projectId, created.tracker, created.ticketId)}
+            >
+              Open session
+            </WbButton>
+          </div>
+        ) : null}
       </div>
     );
   }

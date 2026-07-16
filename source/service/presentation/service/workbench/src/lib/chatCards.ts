@@ -52,6 +52,27 @@ export type PlanBacklogCard = {
   repositories: PlanRepository[];
 };
 
+// Redirect card: the assistant created a one-shot interactive session and the UI
+// should navigate the user straight into it.
+export type SessionRedirectCard = {
+  kind: "session_redirect";
+  projectId: string;
+  trackerId: string;
+  ticketId: string;
+  name: string;
+};
+
+// Integration setup card: the assistant researched a third-party integration and
+// proposes the environment variables it needs, so the user can save them to the
+// project (or, when in a task context, only to that task for testing).
+export type IntegrationVariable = { name: string; description: string; required: boolean };
+export type IntegrationSetupCard = {
+  kind: "integration_setup";
+  name: string;
+  docsUrl: string;
+  variables: IntegrationVariable[];
+};
+
 export type ChatCard =
   | { kind: "github_connect"; url: string; label: string }
   | { kind: "mcp_connect"; url: string; label: string; authorizationServer: string }
@@ -63,6 +84,8 @@ export type ChatCard =
       tracker: string;
       repoFullName: string;
     }
+  | SessionRedirectCard
+  | IntegrationSetupCard
   | PlanBacklogCard;
 
 function record(v: unknown): Record<string, unknown> | null {
@@ -226,6 +249,29 @@ function parseRepos(v: unknown): RepoOption[] {
   return out;
 }
 
+function parseIntegrationVariables(v: unknown): IntegrationVariable[] {
+  if (!Array.isArray(v)) {
+    return [];
+  }
+  const out: IntegrationVariable[] = [];
+  for (const item of v) {
+    const o = record(item);
+    if (!o) {
+      continue;
+    }
+    const name = str(o.name);
+    if (name === "") {
+      continue;
+    }
+    out.push({
+      name,
+      description: str(o.description),
+      required: o.required !== false,
+    });
+  }
+  return out;
+}
+
 function toCard(payload: Record<string, unknown>): ChatCard | null {
   switch (payload.card) {
     case "github_connect": {
@@ -267,6 +313,23 @@ function toCard(payload: Record<string, unknown>): ChatCard | null {
         tracker: str(payload.tracker),
         repoFullName: str(payload.repo_full_name),
       };
+    }
+    case "session_redirect": {
+      const projectId = str(payload.project_id);
+      const trackerId = str(payload.tracker_id);
+      const ticketId = str(payload.ticket_id);
+      if (projectId === "" || trackerId === "" || ticketId === "") {
+        return null;
+      }
+      return { kind: "session_redirect", projectId, trackerId, ticketId, name: str(payload.name) };
+    }
+    case "integration_setup": {
+      const name = str(payload.name);
+      const variables = parseIntegrationVariables(payload.variables);
+      if (name === "" || variables.length === 0) {
+        return null;
+      }
+      return { kind: "integration_setup", name, docsUrl: str(payload.docs_url), variables };
     }
     case "plan_backlog": {
       const sections = parsePlanSections(payload.sections);

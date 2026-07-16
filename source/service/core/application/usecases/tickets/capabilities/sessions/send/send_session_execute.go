@@ -128,7 +128,7 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, tk 
 	history := u.healToolHistory(ctx, *state.ChatThreadID, rows)
 	history = sendlib.TruncateByTokens(history, u.maxHistoryTokens)
 	history = sendlib.RepairToolHistory(history)
-	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: u.systemPrompt(ctx, projectID, tk.ID)}}, history...)
+	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: u.systemPrompt(ctx, projectID, tk)}}, history...)
 
 	worklogID := ""
 	if state.WorklogThreadID != nil {
@@ -147,7 +147,8 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, tk 
 	}, nil
 }
 
-func (u *UseCase) systemPrompt(ctx context.Context, projectID, ticketID string) string {
+func (u *UseCase) systemPrompt(ctx context.Context, projectID string, tk *ticket.Ticket) string {
+	ticketID := tk.ID
 	var lines []string
 	if projectID != "" && u.links != nil {
 		rows, err := u.links.ListByProjectWithRepo(ctx, projectID)
@@ -166,7 +167,38 @@ func (u *UseCase) systemPrompt(ctx context.Context, projectID, ticketID string) 
 			}
 		}
 	}
-	return sendlib.BuildSystemPrompt(lines, u.environmentPromptBlock(ctx, ticketID))
+	prompt := sendlib.BuildSystemPrompt(lines, u.environmentPromptBlock(ctx, ticketID))
+	if brief := ticketBriefBlock(tk); brief != "" {
+		prompt += brief
+	}
+	return prompt
+}
+
+// ticketBriefBlock renders the session ticket's title and description as a task
+// brief so the agent starts every session already aware of what it is building.
+// Sessions created from a product plan carry the whole plan in the description,
+// which makes this the agent's primary context on the first turn.
+func ticketBriefBlock(tk *ticket.Ticket) string {
+	if tk == nil {
+		return ""
+	}
+	name := strings.TrimSpace(tk.Name)
+	desc := strings.TrimSpace(tk.Description)
+	if name == "" && desc == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## Task brief\n")
+	if name != "" {
+		b.WriteString(name)
+		b.WriteByte('\n')
+	}
+	if desc != "" {
+		b.WriteString("\n")
+		b.WriteString(desc)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func (u *UseCase) environmentPromptBlock(ctx context.Context, ticketID string) string {

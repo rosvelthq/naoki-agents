@@ -42,6 +42,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ParentMessageID: parentID,
 		AccountID:       &cmd.AccountID,
 		Author:          ticket.AuthorUser,
+		Kind:            ticket.MessageKindProse,
 		Message:         cmd.Message,
 	}
 	id, createdAt, err := h.tickets.CreateMessage(ctx, msg)

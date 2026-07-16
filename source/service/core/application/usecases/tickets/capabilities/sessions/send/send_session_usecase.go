@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -25,21 +26,13 @@ type Options struct {
 }
 
 type UseCase struct {
-	tickets           output.TicketRepository
-	ticketMembers     output.TicketMemberRepository
-	sessionState      output.SessionStateRepository
-	trackers          output.TicketTrackerRepository
-	links             output.VCSRepositoryLinkRepository
-	environments      output.EnvironmentRepository
-	sessionAgent      interfaces.SessionAgentService
-	llm               LLMClient
-	defaultModel      string
-	leaseTimeout      time.Duration
-	maxMessages       int
-	maxHistoryTokens  int
-	snapshotEvery     int
-	environmentDomain string
-	publicBaseURL     string
+	tickets      output.TicketRepository
+	sessionState output.SessionStateRepository
+	llm          LLMClient
+	defaultModel string
+	leaseTimeout time.Duration
+	maxMessages  int
+	runtime      sessionlib.Runtime
 }
 
 func NewUseCase(
@@ -66,21 +59,27 @@ func NewUseCase(
 		opts.WorklogSnapshotEveryNTurns = 3
 	}
 	return &UseCase{
-		tickets:           tickets,
-		ticketMembers:     ticketMembers,
-		sessionState:      sessionState,
-		trackers:          trackers,
-		links:             links,
-		environments:      environments,
-		sessionAgent:      sessionAgent,
-		llm:               llm,
-		defaultModel:      opts.DefaultModel,
-		leaseTimeout:      opts.LeaseTimeout,
-		maxMessages:       opts.MaxMessages,
-		maxHistoryTokens:  opts.MaxHistoryTokens,
-		snapshotEvery:     opts.WorklogSnapshotEveryNTurns,
-		environmentDomain: opts.EnvironmentDomain,
-		publicBaseURL:     opts.PublicBaseURL,
+		tickets:      tickets,
+		sessionState: sessionState,
+		llm:          llm,
+		defaultModel: opts.DefaultModel,
+		leaseTimeout: opts.LeaseTimeout,
+		maxMessages:  opts.MaxMessages,
+		runtime: sessionlib.Runtime{
+			Tickets:           tickets,
+			TicketMembers:     ticketMembers,
+			SessionState:      sessionState,
+			Trackers:          trackers,
+			Links:             links,
+			Environments:      environments,
+			SessionAgent:      sessionAgent,
+			LLM:               llm,
+			MaxMessages:       opts.MaxMessages,
+			MaxHistoryTokens:  opts.MaxHistoryTokens,
+			SnapshotEvery:     opts.WorklogSnapshotEveryNTurns,
+			EnvironmentDomain: opts.EnvironmentDomain,
+			PublicBaseURL:     opts.PublicBaseURL,
+		},
 	}
 }
 

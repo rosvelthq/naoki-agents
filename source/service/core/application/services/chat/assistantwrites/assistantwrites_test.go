@@ -435,8 +435,8 @@ func TestAskUser_EndsTurnCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !out.Abort || out.StopReason != agentloopsvc.StopDone {
-		t.Fatalf("ask_user should abort with DONE; got abort=%v stop=%q", out.Abort, out.StopReason)
+	if !out.Abort || out.StopReason != agentloopsvc.StopAwaitingUser {
+		t.Fatalf("ask_user should abort with AWAITING_USER; got abort=%v stop=%q", out.Abort, out.StopReason)
 	}
 	if !strings.Contains(out.Content, "Delete ticket tk-1?") {
 		t.Errorf("content = %q, want the question", out.Content)

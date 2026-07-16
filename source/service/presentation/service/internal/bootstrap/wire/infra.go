@@ -30,6 +30,7 @@ import (
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	sessionstaterepo "naokiagents/service/adapters/repositories/sessionstaterepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
+	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
@@ -90,6 +91,14 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			fmt.Fprintf(os.Stderr, "clear expired session send leases on boot: %v\n", err)
 		} else if n > 0 {
 			fmt.Printf("cleared %d expired interactive-session send lease(s) on boot\n", n)
+		}
+	}
+	if cfg.Agentic.Enabled {
+		leaseTimeout := time.Duration(cfg.Agentic.MaxMinutesTimeout) * time.Minute
+		if n, err := ticketrepo.ClearExpiredAgenticSendLeases(context.Background(), db, leaseTimeout); err != nil {
+			fmt.Fprintf(os.Stderr, "clear expired agentic send leases on boot: %v\n", err)
+		} else if n > 0 {
+			fmt.Printf("cleared %d expired agentic send lease(s) on boot\n", n)
 		}
 	}
 
@@ -305,6 +314,14 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			MaxHistoryTokens:           cfg.Sessions.MaxHistoryTokens,
 			EnvTTLHours:                cfg.Sessions.EnvTTLHours,
 			WorklogSnapshotEveryNTurns: cfg.Sessions.WorklogSnapshotEveryNTurns,
+		},
+		Agentic: composition.AgenticConfig{
+			Enabled:            cfg.Agentic.Enabled,
+			MaxIterations:      cfg.Agentic.MaxIterations,
+			MaxMinutesTimeout:  cfg.Agentic.MaxMinutesTimeout,
+			DefaultModel:       cfg.Agentic.DefaultModel,
+			MaxHistoryMessages: cfg.Agentic.MaxHistoryMessages,
+			MaxHistoryTokens:   cfg.Agentic.MaxHistoryTokens,
 		},
 	}); err != nil {
 		return nil, err

@@ -110,6 +110,9 @@ func TestExecute_BusyLease(t *testing.T) {
 		GetByIDFn: func(ctx context.Context, id string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{ID: id, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress}, nil
 		},
+		ListMessagesFn: func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
+			return nil, 0, nil
+		},
 	}
 	members := &testutil.MockTicketMemberRepository{
 		ListAccountIDsByTicketIDFn: func(ctx context.Context, ticketID string) ([]string, error) {
@@ -128,5 +131,44 @@ func TestExecute_BusyLease(t *testing.T) {
 	_, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
 	if !errors.Is(err, ticket.ErrBusy) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestExecute_RejectsWhenAwaitingAskUser(t *testing.T) {
+	t.Parallel()
+	chatID := "thread-chat"
+	callID := "ask-1"
+	toolName := "naoki_ask_user"
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(ctx context.Context, id string) (*ticket.Ticket, error) {
+			return &ticket.Ticket{ID: id, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress}, nil
+		},
+		ListMessagesFn: func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
+			return []ticket.Message{{
+				ID:     "m1",
+				Kind:   ticket.MessageKindAssistant,
+				Author: ticket.AuthorAgent,
+				ToolCalls: []ticket.MessageToolCall{{
+					ToolCallID: callID,
+					Name:       toolName,
+					Arguments:  `{"question":"Ship it?","kind":"confirm"}`,
+				}},
+			}}, 1, nil
+		},
+	}
+	members := &testutil.MockTicketMemberRepository{
+		ListAccountIDsByTicketIDFn: func(ctx context.Context, ticketID string) ([]string, error) {
+			return []string{"a"}, nil
+		},
+	}
+	state := &testutil.MockSessionStateRepository{
+		GetByTicketIDFn: func(ctx context.Context, ticketID string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{TicketID: ticketID, ChatThreadID: &chatID}, nil
+		},
+	}
+	uc := newSendUC(tickets, members, state)
+	_, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
+	if !errors.Is(err, ticket.ErrSessionAwaitingUser) {
+		t.Fatalf("got %v, want ErrSessionAwaitingUser", err)
 	}
 }

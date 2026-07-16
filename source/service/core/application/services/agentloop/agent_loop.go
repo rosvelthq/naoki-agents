@@ -87,6 +87,7 @@ type StopReason string
 
 const (
 	StopDone             StopReason = "DONE"
+	StopAwaitingUser     StopReason = "AWAITING_USER"
 	StopGaveUp           StopReason = "GAVE_UP"
 	StopBudgetTokens     StopReason = "BUDGET_TOKENS"
 	StopBudgetIterations StopReason = "BUDGET_ITERATIONS"

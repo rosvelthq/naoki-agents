@@ -6,7 +6,9 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/core/application/library/askuser"
 	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
+	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 )
@@ -47,12 +49,41 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]MessageDTO, 0, len(rows))
 	for _, m := range rows {
-		items = append(items, MessageDTO{
-			ID:        m.ID,
-			Author:    string(m.Author),
-			Message:   m.Message,
-			CreatedAt: m.CreatedAt,
-		})
+		kind := string(m.Kind)
+		if kind == "" {
+			kind = string(ticket.MessageKindProse)
+		}
+		dto := MessageDTO{
+			ID:         m.ID,
+			Author:     string(m.Author),
+			Message:    m.Message,
+			Kind:       kind,
+			ToolCallID: m.ToolCallID,
+			ToolName:   m.ToolName,
+			CreatedAt:  m.CreatedAt,
+		}
+		for _, tc := range m.ToolCalls {
+			preview := tc.HumanPreview
+			if preview == "" {
+				preview = tc.Name
+			}
+			call := MessageToolCallDTO{
+				ID:           tc.ToolCallID,
+				Name:         tc.Name,
+				HumanPreview: preview,
+				Position:     tc.Position,
+			}
+			if inter := askuser.ParseInteraction(tc.Name, tc.Arguments); inter != nil {
+				call.Interaction = &MessageInteractionDTO{
+					Kind:        inter.Kind,
+					Question:    inter.Question,
+					Options:     inter.Options,
+					AllowCustom: inter.AllowCustom,
+				}
+			}
+			dto.ToolCalls = append(dto.ToolCalls, call)
+		}
+		items = append(items, dto)
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }

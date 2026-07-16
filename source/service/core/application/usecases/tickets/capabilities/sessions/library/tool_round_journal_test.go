@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send/library"
+	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/ports/output"
 )
 

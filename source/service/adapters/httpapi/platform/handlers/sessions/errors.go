@@ -38,10 +38,29 @@ type SessionDTO struct {
 }
 
 type MessageDTO struct {
-	ID        string    `json:"id"`
-	Author    string    `json:"author"`
-	Message   string    `json:"message"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID         string                 `json:"id"`
+	Author     string                 `json:"author"`
+	Message    string                 `json:"message"`
+	Kind       string                 `json:"kind,omitempty"`
+	ToolCallID *string                `json:"toolCallId,omitempty"`
+	ToolName   *string                `json:"toolName,omitempty"`
+	ToolCalls  []MessageToolCallDTO   `json:"toolCalls,omitempty"`
+	CreatedAt  time.Time              `json:"createdAt"`
+}
+
+type MessageToolCallDTO struct {
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
+	HumanPreview string                 `json:"humanPreview,omitempty"`
+	Position     int                    `json:"position"`
+	Interaction  *MessageInteractionDTO `json:"interaction,omitempty"`
+}
+
+type MessageInteractionDTO struct {
+	Kind        string   `json:"kind"`
+	Question    string   `json:"question"`
+	Options     []string `json:"options,omitempty"`
+	AllowCustom bool     `json:"allowCustom"`
 }
 
 func writeSessionError(w http.ResponseWriter, err error) {
@@ -55,7 +74,9 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, ticket.ErrNotMember):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, ticket.ErrBusy):
+	case errors.Is(err, ticket.ErrBusy),
+		errors.Is(err, ticket.ErrSessionAwaitingUser),
+		errors.Is(err, ticket.ErrNoPendingAskUser):
 		httputil.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		httputil.WriteError(w, http.StatusInternalServerError, "internal server error")

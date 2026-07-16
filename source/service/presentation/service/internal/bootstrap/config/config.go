@@ -8,6 +8,7 @@ type Config struct {
 	Jobs         JobsConfig
 	Chat         ChatConfig
 	Sessions     SessionsConfig
+	Agentic      AgenticConfig
 	Web          WebConfig
 	Logging      LoggingConfig
 	SMTP         SMTPConfig
@@ -33,6 +34,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	agentic, err := loadAgentic()
+	if err != nil {
+		return Config{}, err
+	}
 	smtp, err := loadSMTP()
 	if err != nil {
 		return Config{}, err
@@ -45,6 +50,7 @@ func Load() (Config, error) {
 		Jobs:         jobs,
 		Chat:         chat,
 		Sessions:     sessions,
+		Agentic:      agentic,
 		Web:          loadWeb(),
 		Logging:      loadLogging(),
 		SMTP:         smtp,

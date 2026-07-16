@@ -2,7 +2,7 @@ package send
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send/library"
+	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 )
 
 type Response struct {

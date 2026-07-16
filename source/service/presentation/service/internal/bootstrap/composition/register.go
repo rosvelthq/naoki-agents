@@ -1,6 +1,7 @@
 package composition
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -25,6 +26,8 @@ import (
 	ticketoverlaysrepo "naokiagents/service/adapters/repositories/ticketvariableoverlays/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/agenticprompt"
+	agenticagent "naokiagents/service/core/application/services/agenticagent"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
@@ -105,10 +108,13 @@ import (
 	varsdelete "naokiagents/service/core/application/usecases/projects/resources/variables/delete"
 	varslist "naokiagents/service/core/application/usecases/projects/resources/variables/list"
 	varsupsert "naokiagents/service/core/application/usecases/projects/resources/variables/upsert"
+	answeragenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/answer"
+	sendagenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/send"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	setrunmode "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setrunmode"
 	setvaluetarget "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setvaluetarget"
+	answersessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/answer"
 	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
@@ -146,6 +152,7 @@ import (
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/ports/input"
+	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
@@ -196,6 +203,16 @@ type SessionsConfig struct {
 	WorklogSnapshotEveryNTurns int
 }
 
+// AgenticConfig holds agentic chat (mention-triggered turns) feature settings.
+type AgenticConfig struct {
+	Enabled            bool
+	MaxIterations      int
+	MaxMinutesTimeout  int
+	DefaultModel       string
+	MaxHistoryMessages int
+	MaxHistoryTokens   int
+}
+
 // RegisterDeps holds bootstrap dependencies needed to register the org-scoped graph.
 type RegisterDeps struct {
 	PG          *postgresql.Client
@@ -225,6 +242,7 @@ type RegisterDeps struct {
 
 	Chat     ChatConfig
 	Sessions SessionsConfig
+	Agentic  AgenticConfig
 
 	InviteEmailDispatch            bool
 	OrganizationInvitationCallback string
@@ -288,6 +306,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return trackerrepo.NewRepository(deps.PG, org(r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.TicketRepository, error) {
+		return ticketrepo.NewRepository(deps.PG, org(r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (output.AgenticThreadLeaseRepository, error) {
 		return ticketrepo.NewRepository(deps.PG, org(r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.TicketEventRepository, error) {
@@ -416,7 +437,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		), nil
 	})
 
-	if deps.Chat.Enabled || deps.Sessions.Enabled {
+	if deps.Chat.Enabled || deps.Sessions.Enabled || deps.Agentic.Enabled {
 		AddScoped(app, func(r di.Resolver) (interfaces.AssistantReadsService, error) {
 			return assistantreads.NewService(
 				di.MustGet[output.TicketRepository](r),
@@ -438,6 +459,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	}
 	if deps.Sessions.Enabled {
 		registerSessionUseCases(app, deps)
+	}
+	if deps.Agentic.Enabled {
+		registerAgenticUseCases(app, deps)
 	}
 	if deps.ObjectStorage != nil {
 		registerStorageUseCases(app, deps)
@@ -1177,6 +1201,132 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 				EnvironmentDomain:          deps.EnvironmentDomain,
 				PublicBaseURL:              deps.EnvironmentPublicBaseURL,
+			},
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
+		var envs output.EnvironmentRepository
+		if repo, err := di.Get[output.EnvironmentRepository](r); err == nil {
+			envs = repo
+		}
+		return answersessionmessage.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			envs,
+			di.MustGet[interfaces.SessionAgentService](r),
+			deps.LLMRegistry.StrictRoutingClient(),
+			answersessionmessage.Options{
+				DefaultModel:               deps.Sessions.DefaultModel,
+				LeaseTimeout:               time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				MaxMessages:                deps.Sessions.MaxHistoryMessages,
+				MaxHistoryTokens:           deps.Sessions.MaxHistoryTokens,
+				WorklogSnapshotEveryNTurns: deps.Sessions.WorklogSnapshotEveryNTurns,
+				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+				EnvironmentDomain:          deps.EnvironmentDomain,
+				PublicBaseURL:              deps.EnvironmentPublicBaseURL,
+			},
+		), nil
+	})
+}
+
+func registerAgenticUseCases(app *App, deps RegisterDeps) {
+	// Chat and sessions each register AssistantWritesService when enabled;
+	// register it here only when agentic is the sole consumer (ask_user +
+	// ticket tools need the ticket-scoped deps only).
+	if !deps.Chat.Enabled && !deps.Sessions.Enabled {
+		AddScoped(app, func(r di.Resolver) (interfaces.AssistantWritesService, error) {
+			wd := assistantwrites.Deps{
+				CreateTicket: di.MustGet[*createticket.UseCase](r),
+				UpdateTicket: di.MustGet[*updateticket.UseCase](r),
+				DeleteTicket: di.MustGet[*deleteticket.UseCase](r),
+				TicketMove:   di.MustGet[ticketmove.TicketMoveService](r),
+				Tickets:      di.MustGet[output.TicketRepository](r),
+				Trackers:     di.MustGet[output.TicketTrackerRepository](r),
+				Log:          deps.Logger,
+			}
+			return assistantwrites.NewService(wd), nil
+		})
+	}
+
+	AddScoped(app, func(r di.Resolver) (interfaces.AgenticAgentService, error) {
+		var dispatch interfaces.JobDispatchService
+		if deps.JobsEnabled {
+			dispatch = deps.JobDispatch
+		}
+		return agenticagent.NewService(agenticagent.Deps{
+			Reads:    di.MustGet[interfaces.AssistantReadsService](r),
+			Writes:   di.MustGet[interfaces.AssistantWritesService](r),
+			Tickets:  di.MustGet[output.TicketRepository](r),
+			Trackers: di.MustGet[output.TicketTrackerRepository](r),
+			Dispatch: dispatch,
+			LLM:      deps.LLMRegistry.StrictRoutingClient(),
+			Loop: agentloophatsu.New(agentloophatsu.Config{
+				MaxIterations: deps.Agentic.MaxIterations,
+				MaxWallClock:  time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
+			}, deps.Logger),
+		}), nil
+	})
+
+	AddScoped(app, func(r di.Resolver) (*sendagenticmessage.UseCase, error) {
+		prompts := di.MustGet[promptresolver.Service](r)
+		resolveSystem := func(ctx context.Context, agentID, projectID string, repoLinkIDs []string, tk *ticket.Ticket) (string, error) {
+			return prompts.ResolveSystem(ctx, promptresolver.Input{
+				AgentID:     agentID,
+				ProjectID:   projectID,
+				RepoLinkIDs: repoLinkIDs,
+				JobKind:     agenticprompt.JobKind,
+				Ticket:      tk,
+			})
+		}
+		return sendagenticmessage.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			di.MustGet[output.OrgAgentRepository](r),
+			resolveSystem,
+			di.MustGet[interfaces.AgenticAgentService](r),
+			di.MustGet[output.AgenticThreadLeaseRepository](r),
+			deps.Broadcast,
+			deps.LLMRegistry.StrictRoutingClient(),
+			deps.Logger,
+			sendagenticmessage.Options{
+				DefaultModel:     deps.Agentic.DefaultModel,
+				MaxMessages:      deps.Agentic.MaxHistoryMessages,
+				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
+				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
+			},
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*answeragenticmessage.UseCase, error) {
+		prompts := di.MustGet[promptresolver.Service](r)
+		resolveSystem := func(ctx context.Context, agentID, projectID string, repoLinkIDs []string, tk *ticket.Ticket) (string, error) {
+			return prompts.ResolveSystem(ctx, promptresolver.Input{
+				AgentID:     agentID,
+				ProjectID:   projectID,
+				RepoLinkIDs: repoLinkIDs,
+				JobKind:     agenticprompt.JobKind,
+				Ticket:      tk,
+			})
+		}
+		return answeragenticmessage.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			di.MustGet[output.OrgAgentRepository](r),
+			resolveSystem,
+			di.MustGet[interfaces.AgenticAgentService](r),
+			di.MustGet[output.AgenticThreadLeaseRepository](r),
+			deps.Broadcast,
+			deps.LLMRegistry.StrictRoutingClient(),
+			deps.Logger,
+			answeragenticmessage.Options{
+				DefaultModel:     deps.Agentic.DefaultModel,
+				MaxMessages:      deps.Agentic.MaxHistoryMessages,
+				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
+				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
 			},
 		), nil
 	})

@@ -1,0 +1,86 @@
+package answer
+
+import (
+	"time"
+
+	"naokiagents/service/core/application/interfaces"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/ports/output"
+)
+
+// LLMClient is the session answer LLM contract (routing + preflight).
+type LLMClient interface {
+	output.LLMClient
+	PreflightModel(model string) error
+}
+
+type Options struct {
+	DefaultModel               string
+	LeaseTimeout               time.Duration
+	MaxMessages                int
+	MaxHistoryTokens           int
+	WorklogSnapshotEveryNTurns int
+	EnvTTL                     time.Duration
+	EnvironmentDomain          string
+	PublicBaseURL              string
+}
+
+type UseCase struct {
+	tickets      output.TicketRepository
+	sessionState output.SessionStateRepository
+	llm          LLMClient
+	defaultModel string
+	leaseTimeout time.Duration
+	maxMessages  int
+	runtime      sessionlib.Runtime
+}
+
+func NewUseCase(
+	tickets output.TicketRepository,
+	ticketMembers output.TicketMemberRepository,
+	sessionState output.SessionStateRepository,
+	trackers output.TicketTrackerRepository,
+	links output.VCSRepositoryLinkRepository,
+	environments output.EnvironmentRepository,
+	sessionAgent interfaces.SessionAgentService,
+	llm LLMClient,
+	opts Options,
+) *UseCase {
+	if tickets == nil || ticketMembers == nil || sessionState == nil || sessionAgent == nil || llm == nil {
+		panic("answer session: required dependency is nil")
+	}
+	if opts.LeaseTimeout <= 0 {
+		opts.LeaseTimeout = 10 * time.Minute
+	}
+	if opts.MaxMessages <= 0 {
+		opts.MaxMessages = 200
+	}
+	if opts.WorklogSnapshotEveryNTurns <= 0 {
+		opts.WorklogSnapshotEveryNTurns = 3
+	}
+	return &UseCase{
+		tickets:      tickets,
+		sessionState: sessionState,
+		llm:          llm,
+		defaultModel: opts.DefaultModel,
+		leaseTimeout: opts.LeaseTimeout,
+		maxMessages:  opts.MaxMessages,
+		runtime: sessionlib.Runtime{
+			Tickets:           tickets,
+			TicketMembers:     ticketMembers,
+			SessionState:      sessionState,
+			Trackers:          trackers,
+			Links:             links,
+			Environments:      environments,
+			SessionAgent:      sessionAgent,
+			LLM:               llm,
+			MaxMessages:       opts.MaxMessages,
+			MaxHistoryTokens:  opts.MaxHistoryTokens,
+			SnapshotEvery:     opts.WorklogSnapshotEveryNTurns,
+			EnvironmentDomain: opts.EnvironmentDomain,
+			PublicBaseURL:     opts.PublicBaseURL,
+		},
+	}
+}
+
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

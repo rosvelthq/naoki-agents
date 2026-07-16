@@ -6,6 +6,12 @@ export type SessionToolCall = {
   arguments?: string;
   status?: string;
   preview?: string;
+  interaction?: {
+    kind: "confirm" | "choice";
+    question: string;
+    options?: string[];
+    allowCustom: boolean;
+  };
 };
 
 export type SessionThreadItem =
@@ -27,6 +33,20 @@ export type SessionThreadItem =
       createdAt: string;
     };
 
+type ApiToolCall = {
+  id?: string;
+  name?: string;
+  humanPreview?: string;
+  position?: number;
+  interaction?: {
+    kind?: string;
+    question?: string;
+    options?: unknown;
+    allowCustom?: boolean;
+  };
+};
+
+/** TODO: remove — JSON message envelopes are gone. */
 type Envelope = {
   v?: number;
   kind?: string;
@@ -45,6 +65,7 @@ function record(v: unknown): Record<string, unknown> | null {
   return v as Record<string, unknown>;
 }
 
+/** TODO: remove with Envelope type — JSON message envelopes are gone. */
 function parseEnvelope(raw: string): Envelope | null {
   const trimmed = raw.trim();
   if (!trimmed.startsWith("{")) {
@@ -75,9 +96,84 @@ function parseToolCalls(raw: unknown): SessionToolCall[] {
       id: row.id,
       name: row.name,
       arguments: typeof row.arguments === "string" ? row.arguments : undefined,
+      preview: typeof row.humanPreview === "string" ? row.humanPreview : undefined,
     });
   }
   return out;
+}
+
+function apiToolCalls(raw: unknown): SessionToolCall[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: SessionToolCall[] = [];
+  for (const item of raw) {
+    const row = item as ApiToolCall;
+    if (!row || typeof row.id !== "string" || typeof row.name !== "string") {
+      continue;
+    }
+    const call: SessionToolCall = {
+      id: row.id,
+      name: row.name,
+      preview: typeof row.humanPreview === "string" ? row.humanPreview : row.name,
+    };
+    const inter = row.interaction;
+    if (inter && typeof inter.question === "string" && inter.question.trim()) {
+      call.interaction = {
+        kind: inter.kind === "choice" ? "choice" : "confirm",
+        question: inter.question.trim(),
+        options: Array.isArray(inter.options)
+          ? inter.options.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+          : [],
+        allowCustom: typeof inter.allowCustom === "boolean" ? inter.allowCustom : true,
+      };
+    }
+    out.push(call);
+  }
+  return out;
+}
+
+/** Pending ask_user after reload (last unanswered interaction in thread order). */
+export function findPendingAskFromSessionItems(
+  items: SessionThreadItem[],
+): {
+  kind: "confirm" | "choice";
+  question: string;
+  options: string[];
+  allowCustom: boolean;
+  toolCallId?: string;
+} | null {
+  let pending: {
+    kind: "confirm" | "choice";
+    question: string;
+    options: string[];
+    allowCustom: boolean;
+    toolCallId?: string;
+  } | null = null;
+
+  for (const item of items) {
+    if (item.type !== "assistant_tools") {
+      continue;
+    }
+    for (const tc of item.toolCalls) {
+      const inter = tc.interaction;
+      if (!inter?.question) {
+        continue;
+      }
+      // Coalesce marks answered tools with ok/error; unanswered stay without status.
+      if (tc.status === "ok" || tc.status === "error") {
+        continue;
+      }
+      pending = {
+        kind: inter.kind,
+        question: inter.question,
+        options: inter.options ?? [],
+        allowCustom: inter.allowCustom,
+        toolCallId: tc.id,
+      };
+    }
+  }
+  return pending;
 }
 
 export function authorToRole(author: string): ChatMessageRole | "system" {
@@ -91,12 +187,77 @@ export function authorToRole(author: string): ChatMessageRole | "system" {
   }
 }
 
-/** Map API session messages into UI thread items (prose vs tools). */
-export function parseSessionThreadItems(
-  rows: Array<{ id: string; author: string; message: string; createdAt: string }>,
-): SessionThreadItem[] {
+type SessionMessageRow = {
+  id: string;
+  author: string;
+  message: string;
+  createdAt: string;
+  kind?: string;
+  toolCallId?: string;
+  toolName?: string;
+  toolCalls?: unknown;
+};
+
+/** Map API session messages into UI thread items (typed columns preferred; legacy JSON fallback). */
+export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThreadItem[] {
   const items: SessionThreadItem[] = [];
   for (const row of rows) {
+    const kind = row.kind?.trim();
+    if (kind === "tool_result") {
+      items.push({
+        type: "tool_result",
+        id: row.id,
+        toolCallId: row.toolCallId?.trim() || row.id,
+        toolName: row.toolName?.trim() || "tool",
+        content: row.message,
+        createdAt: row.createdAt,
+      });
+      continue;
+    }
+    if (kind === "assistant") {
+      const toolCalls = apiToolCalls(row.toolCalls);
+      const text = row.message ?? "";
+      if (text.trim()) {
+        items.push({
+          type: "prose",
+          id: `${row.id}-prose`,
+          role: "assistant",
+          text,
+          createdAt: row.createdAt,
+        });
+      }
+      if (toolCalls.length > 0) {
+        items.push({
+          type: "assistant_tools",
+          id: row.id,
+          text: "",
+          toolCalls,
+          createdAt: row.createdAt,
+        });
+      } else if (!text.trim()) {
+        items.push({
+          type: "prose",
+          id: row.id,
+          role: "assistant",
+          text: "",
+          createdAt: row.createdAt,
+        });
+      }
+      continue;
+    }
+    if (kind === "prose") {
+      const role = authorToRole(row.author);
+      items.push({
+        type: "prose",
+        id: row.id,
+        role: role === "user" ? "user" : role === "system" ? "system" : "assistant",
+        text: row.message,
+        createdAt: row.createdAt,
+      });
+      continue;
+    }
+
+    // TODO: remove JSON envelope parse — no prod rows; dead after typed kind columns.
     const env = parseEnvelope(row.message);
     if (!env) {
       if (row.message.startsWith("tool_calls:")) {
@@ -169,7 +330,6 @@ export function parseSessionThreadItems(
       continue;
     }
 
-    // prose
     const role = authorToRole(row.author);
     items.push({
       type: "prose",
@@ -216,7 +376,7 @@ function coalesceToolResultsIntoGroups(items: SessionThreadItem[]): SessionThrea
         toolCalls: item.toolCalls.map((tc) => {
           const result = resultsByCallID.get(tc.id);
           if (!result) {
-            return { ...tc, status: tc.status || "ok" };
+            return { ...tc, status: undefined };
           }
           const name =
             result.toolName && result.toolName !== "tool" ? result.toolName : tc.name;

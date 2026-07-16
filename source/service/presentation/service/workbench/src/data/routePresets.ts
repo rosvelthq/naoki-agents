@@ -390,6 +390,15 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     defaultBody: '{\n  "message": "Hello"\n}',
   },
   {
+    id: "agentic-send",
+    label: "Agentic — mention turn (async 202)",
+    method: "POST",
+    path: "/v1/threads/{threadId}/agentic",
+    scope: "org",
+    defaultBody:
+      '{\n  "message": "@frontend-agent what is the status of this ticket?"\n}',
+  },
+  {
     id: "messages-list",
     label: "Messages — list",
     method: "GET",

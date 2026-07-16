@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/application/library/ensurepr"
 	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/gitpersist"
+	"naokiagents/service/core/application/library/messageappend"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
@@ -110,8 +111,19 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	}
 
 	events := &agentloopsvc.RunEvents{
-		OnConversationAppend: req.Events.OnConversationAppend,
-		OnContentDelta:       req.Events.OnContentDelta,
+		OnContentDelta: req.Events.OnContentDelta,
+	}
+	toolIndex := make(map[string]messageappend.ToolPreviewer, len(tools))
+	for _, t := range tools {
+		toolIndex[t.Schema().Name] = t
+	}
+	metaBuilder := messageappend.New(toolIndex)
+	if req.Events.OnConversationAppend != nil {
+		inner := req.Events.OnConversationAppend
+		events.OnConversationAppend = func(c context.Context, msg output.LLMMessage) error {
+			metaBuilder.Observe(msg)
+			return inner(c, msg, metaBuilder.Meta(""))
+		}
 	}
 	if req.Events.OnToolCallStarted != nil {
 		onStarted := req.Events.OnToolCallStarted
@@ -122,7 +134,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	if req.Events.OnToolCallFinished != nil {
 		onFinished := req.Events.OnToolCallFinished
 		events.OnToolResult = func(c context.Context, ev agentloopsvc.ToolResultEvent) {
-			onFinished(c, ev.Call.ID, toolCallStatus(ev.Output.Content, ev.Err), ev.Output.Content)
+			onFinished(c, ev.Call.ID, toolCallStatus(ev.Output.Content, ev.Err), ev.Output.ToHumanString())
 		}
 	}
 

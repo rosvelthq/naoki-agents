@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send/library"
+	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 )
 
 func beginSSE(w http.ResponseWriter) (http.Flusher, error) {

@@ -141,6 +141,19 @@ Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.
 | `INTERNAL__CHAT__MAX_ITERATIONS` | `200` | Agent-loop iterations cap. |
 | `INTERNAL__CHAT__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per message. |
 
+## Agentic Chat
+
+`POST /v1/threads/{threadId}/agentic` when `INTERNAL__AGENTIC__ENABLED=true`. Mentions an ACTIVE org agent on a **STANDARD** ticket thread; the turn runs async and replies via realtime broadcast. Also requires org permission `agentic:use` and project `tickets:update`.
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `INTERNAL__AGENTIC__ENABLED` | `false` | Feature flag. |
+| `INTERNAL__AGENTIC__DEFAULT_MODEL` | empty | Provider-prefixed id when the request omits `model`. |
+| `INTERNAL__AGENTIC__MAX_HISTORY_TOKENS` | `64000` | Token budget for thread history fed to the loop. |
+| `INTERNAL__AGENTIC__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded from the thread. |
+| `INTERNAL__AGENTIC__MAX_ITERATIONS` | `100` | Agent-loop iterations cap. |
+| `INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per turn. |
+
 ## Project encryption (`wsp_variables` sensitive + MCP headers)
 
 | Variable | Default | Notes |

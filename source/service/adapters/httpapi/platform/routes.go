@@ -17,7 +17,7 @@ type AuthRoutes struct {
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	inviteOrgMw := middleware.InviteOrganization(orgs)
@@ -331,6 +331,14 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)
 
+	// Agentic chat: posting a mention starts an agent turn (async).
+	if agenticH != nil {
+		orgProtected.HandleFunc("POST /v1/threads/{threadId}/agentic",
+			requirePerm("agentic", "use")(agenticH.Send))
+		orgProtected.HandleFunc("POST /v1/threads/{threadId}/agentic/answer",
+			requirePerm("agentic", "use")(agenticH.Answer))
+	}
+
 	if chatH != nil {
 		orgProtected.HandleFunc("POST /v1/chat/conversations",
 			requirePerm("chat", "use")(chatH.CreateConversation))
@@ -361,6 +369,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("session", "use")(sessionsH.ListMessages))
 		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/messages",
 			requirePerm("session", "use")(sessionsH.SendMessage))
+		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/answer",
+			requirePerm("session", "use")(sessionsH.AnswerAsk))
 		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/transition",
 			requirePerm("session", "use")(sessionsH.Transition))
 	}

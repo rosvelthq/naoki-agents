@@ -9,6 +9,7 @@ export type AskUserQuestion = {
   question: string;
   options: string[];
   allowCustom: boolean;
+  toolCallId?: string;
 };
 
 function record(v: unknown): Record<string, unknown> | null {
@@ -37,7 +38,7 @@ export function parseAskUserFrame(frame: ChatSseFrame): AskUserQuestion | null {
   if (!o || o.name !== ASK_USER_TOOL) {
     return null;
   }
-  const args = record(o.args);
+  const args = parseArgs(o.args);
   const question = args && typeof args.question === "string" ? args.question.trim() : "";
   if (!question) {
     return null;
@@ -47,5 +48,22 @@ export function parseAskUserFrame(frame: ChatSseFrame): AskUserQuestion | null {
   // allow_custom defaults to true for choices.
   const allowCustom =
     args && typeof args.allow_custom === "boolean" ? args.allow_custom : true;
-  return { kind, question, options, allowCustom };
+  const toolCallId =
+    typeof o.call_id === "string" && o.call_id.trim() ? o.call_id.trim() : undefined;
+  return { kind, question, options, allowCustom, toolCallId };
+}
+
+function parseArgs(v: unknown): Record<string, unknown> | null {
+  const asObj = record(v);
+  if (asObj) {
+    return asObj;
+  }
+  if (typeof v === "string" && v.trim()) {
+    try {
+      return record(JSON.parse(v));
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }

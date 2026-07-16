@@ -197,7 +197,7 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		if !active {
 			return
 		}
-		cleanStop = result.StopReason == agentloop.StopDone
+		cleanStop = result.StopReason == agentloop.StopDone || result.StopReason == agentloop.StopAwaitingUser
 		_ = emit(sendlib.StreamEvent{
 			Kind: sendlib.EventDone,
 			Done: sendlib.DonePayload{

@@ -88,6 +88,10 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	if d.Config.Sessions.Enabled {
 		sessionsHandler = platform.NewSessionsHandler()
 	}
+	var agenticHandler *platform.AgenticHandler
+	if d.Config.Agentic.Enabled {
+		agenticHandler = platform.NewAgenticHandler()
+	}
 
 	// Storage handlers are wired only when image storage is enabled.
 	var avatarsHandler *platform.AvatarsHandler
@@ -102,5 +106,5 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{
 		SignupEnabled:        d.Config.Auth.SignupEnabled,
 		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
-	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
+	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
 }

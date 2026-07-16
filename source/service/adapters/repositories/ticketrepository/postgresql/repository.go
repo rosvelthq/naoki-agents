@@ -6,7 +6,8 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 )
 
-var _ output.TicketRepository = (*Repository)(nil)
+var _ output.TicketRepository             = (*Repository)(nil)
+var _ output.AgenticThreadLeaseRepository = (*Repository)(nil)
 
 type Repository struct {
 	pg  *postgresql.Client

@@ -6,8 +6,8 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	sendsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
-	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send/library"
 	"naokiagents/service/infrastructure/di"
 )
 

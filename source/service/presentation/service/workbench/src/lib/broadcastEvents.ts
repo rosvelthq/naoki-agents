@@ -143,6 +143,9 @@ export type MessageUpsertBroadcastData = {
   message_author: string;
   message_content: string;
   message_created_at: string;
+  parent_message_id?: string;
+  agent_id?: string;
+  significance?: string;
 };
 
 export type TicketEventAppendedBroadcastData = {

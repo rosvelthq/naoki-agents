@@ -1,0 +1,132 @@
+package answer
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/application/library/askuser"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/domain/ticket"
+)
+
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
+	content := strings.TrimSpace(cmd.Content)
+	if content == "" {
+		return Response{}, fmt.Errorf("%w: answer content required", ticket.ErrInvalidSession)
+	}
+	model, err := sessionlib.ResolveModel(cmd.Model, u.defaultModel)
+	if err != nil {
+		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
+	}
+	if err := u.llm.PreflightModel(model); err != nil {
+		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
+	}
+
+	tk, state, err := u.runtime.LoadInteractiveSession(ctx, cmd.AccountID, cmd.TicketID)
+	if err != nil {
+		return Response{}, err
+	}
+
+	rows, _, err := u.tickets.ListMessages(ctx, *state.ChatThreadID, 0, u.maxMessages)
+	if err != nil {
+		return Response{}, fmt.Errorf("list messages: %w", err)
+	}
+	pending, ok := askuser.FindPendingAskUser(rows)
+	if !ok {
+		return Response{}, ticket.ErrNoPendingAskUser
+	}
+	wantID := strings.TrimSpace(cmd.ToolCallID)
+	if wantID != "" && wantID != pending.ToolCallID {
+		return Response{}, fmt.Errorf("%w: toolCallId does not match pending ask", ticket.ErrNoPendingAskUser)
+	}
+
+	leaseID := cmd.LeaseID
+	if leaseID == "" {
+		leaseID, err = sessionlib.NewLeaseID()
+		if err != nil {
+			return Response{}, err
+		}
+	}
+	acquired, err := u.sessionState.AcquireSendLease(ctx, cmd.TicketID, cmd.AccountID, leaseID, u.leaseTimeout)
+	if err != nil {
+		return Response{}, err
+	}
+	switch acquired {
+	case ticket.SessionLeaseAcquired:
+	case ticket.SessionLeaseBusy:
+		return Response{}, ticket.ErrBusy
+	case ticket.SessionLeaseNotFound:
+		return Response{}, fmt.Errorf("%w: session state not found", ticket.ErrInvalidSession)
+	default:
+		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidSession)
+	}
+
+	toolName := askuser.ToolName
+	callID := pending.ToolCallID
+	llm := content
+	resultMsg := ticket.Message{
+		ThreadID:     *state.ChatThreadID,
+		Author:       ticket.AuthorSystem,
+		Kind:         ticket.MessageKindToolResult,
+		Message:      content,
+		LLMContent:   &llm,
+		ToolCallID:   &callID,
+		ToolName:     &toolName,
+		Significance: ticket.SignificanceTurn,
+	}
+	if _, _, err := u.tickets.CreateMessage(ctx, resultMsg); err != nil {
+		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
+		return Response{}, fmt.Errorf("create tool result: %w", err)
+	}
+	// Older unanswered asks (USER noise between HITL pauses) must not stay
+	// unpaired — close them so history repair and FindPendingAskUser stay clean.
+	if err := u.closeLeftoverPendingAsks(ctx, *state.ChatThreadID); err != nil {
+		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
+		return Response{}, err
+	}
+
+	prepared, err := u.runtime.PrepareHistory(ctx, model, tk, state)
+	if err != nil {
+		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
+		return Response{}, err
+	}
+
+	return Response{Events: u.runtime.StreamAgentRun(ctx, sessionlib.TurnInput{
+		AccountID: cmd.AccountID,
+		TicketID:  cmd.TicketID,
+		Model:     model,
+		LeaseID:   leaseID,
+	}, leaseID, prepared)}, nil
+}
+
+func (u *UseCase) closeLeftoverPendingAsks(ctx context.Context, threadID string) error {
+	const max = 8
+	for range max {
+		rows, _, err := u.tickets.ListMessages(ctx, threadID, 0, u.maxMessages)
+		if err != nil {
+			return fmt.Errorf("list messages: %w", err)
+		}
+		leftover, ok := askuser.FindPendingAskUser(rows)
+		if !ok {
+			return nil
+		}
+		toolName := askuser.ToolName
+		callID := leftover.ToolCallID
+		body := `{"ok":false,"error":"ask_user superseded by a later turn"}`
+		msg := ticket.Message{
+			ThreadID:     threadID,
+			Author:       ticket.AuthorSystem,
+			Kind:         ticket.MessageKindToolResult,
+			Message:      "superseded",
+			LLMContent:   &body,
+			ToolCallID:   &callID,
+			ToolName:     &toolName,
+			Significance: ticket.SignificanceTurn,
+		}
+		if _, _, err := u.tickets.CreateMessage(ctx, msg); err != nil {
+			return fmt.Errorf("close leftover ask_user: %w", err)
+		}
+	}
+	return fmt.Errorf("too many leftover pending ask_user calls")
+}

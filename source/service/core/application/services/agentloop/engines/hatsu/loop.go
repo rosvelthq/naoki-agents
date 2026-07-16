@@ -33,7 +33,7 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 		if err != nil {
 			s.emitTurn(ctx, nil, err)
 			s.logger.Log(domainlog.NewError("agentloop: llm call failed",
-				domainlog.Fields("iteration", s.iterations, "tokens", s.totalTokens, "err", err)))
+				domainlog.Fields("iteration", s.iterations, "tokens", s.totalTokens, "err", err.Error())))
 			s.lastContent = fmt.Sprintf("llm call failed at iteration %d: %v", s.iterations, err)
 			if errors.Is(err, output.ErrLLMRefusal) {
 				return s.result(agentloop.StopProviderError), nil
@@ -70,9 +70,9 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			ReasoningContent: resp.ReasoningContent,
 			ToolCalls:        resp.ToolCalls,
 		}
-		// Keep the assistant turn in memory first, run tools, then persist the
-		// whole round (assistant + every tool result). Persisting tool_calls
-		// before results leaves provider-invalid history if the turn dies mid-batch.
+		// Assistant is held in memory first; tools run next. Persistence is
+		// assistant then each tool result. StopAwaitingUser skips writing a
+		// tool_result so the user answer can fill that slot later (HITL).
 		s.messages = append(s.messages, msg)
 		if resp.Content != "" {
 			s.lastContent = resp.Content
@@ -84,24 +84,30 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 				s.latestUpdatePlanCallID = results[i].callID
 			}
 		}
-		toolMsgs := make([]output.LLMMessage, 0, len(results))
-		for _, r := range results {
-			toolMsgs = append(toolMsgs, output.LLMMessage{
-				Role:    toolResultRole(r.callID),
-				Content: r.content,
-			})
-		}
-		s.messages = append(s.messages, toolMsgs...)
 
 		if err := s.emitAppend(ctx, msg); err != nil {
 			return s.result(agentloop.StopPersistenceError), err
 		}
 		s.emitTurn(ctx, &resp, nil)
-		for i, toolMsg := range toolMsgs {
+
+		for _, r := range results {
+			if r.stop == agentloop.StopAwaitingUser {
+				// HITL: keep assistant tool_calls in history; do not persist a
+				// tool_result — the user's answer becomes that result later.
+				s.emitToolResult(ctx, r.call, r.output, r.err)
+				if r.content != "" {
+					s.lastContent = r.content
+				}
+				return s.result(agentloop.StopAwaitingUser), nil
+			}
+			toolMsg := output.LLMMessage{
+				Role:    toolResultRole(r.callID),
+				Content: r.content,
+			}
+			s.messages = append(s.messages, toolMsg)
 			if err := s.emitAppend(ctx, toolMsg); err != nil {
 				return s.result(agentloop.StopPersistenceError), err
 			}
-			r := results[i]
 			s.emitToolResult(ctx, r.call, r.output, r.err)
 			if r.abort {
 				if r.content != "" {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send/library"
+	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 )
 
 func TestSystemPrompt_ChatAsTicketNotAssistantPM(t *testing.T) {

@@ -1,0 +1,127 @@
+package send
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/askuser"
+	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
+)
+
+func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
+	content := strings.TrimSpace(cmd.Content)
+	if content == "" {
+		return Response{}, fmt.Errorf("%w: content required", ticket.ErrInvalidAgenticSend)
+	}
+	model, err := sessionlib.ResolveModel(cmd.Model, u.defaultModel)
+	if err != nil {
+		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidAgenticSend, err)
+	}
+	if err := u.llm.PreflightModel(model); err != nil {
+		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidAgenticSend, err)
+	}
+	th, err := u.tickets.GetThreadByID(ctx, cmd.ThreadID)
+	if err != nil {
+		return Response{}, fmt.Errorf("get thread: %w", err)
+	}
+	if th == nil {
+		return Response{}, fmt.Errorf("%w: thread not found", ticket.ErrInvalidAgenticSend)
+	}
+	tk, err := u.tickets.GetByID(ctx, th.TicketID)
+	if err != nil {
+		return Response{}, fmt.Errorf("get ticket: %w", err)
+	}
+	if tk == nil {
+		return Response{}, fmt.Errorf("%w: ticket not found", ticket.ErrInvalidAgenticSend)
+	}
+	if tk.IsInteractive() {
+		return Response{}, ticket.ErrAgenticNotStandard
+	}
+	agents, err := u.orgAgents.ListByOrganization(ctx)
+	if err != nil {
+		return Response{}, fmt.Errorf("list agents: %w", err)
+	}
+	agent, err := agenticlib.ResolveMentionedAgent(content, agents)
+	if err != nil {
+		return Response{}, err
+	}
+	rows, _, err := u.tickets.ListMessages(ctx, cmd.ThreadID, 0, u.maxMessages)
+	if err != nil {
+		return Response{}, fmt.Errorf("list messages: %w", err)
+	}
+	if _, pending := askuser.FindPendingAskUser(rows); pending {
+		return Response{}, ticket.ErrAgenticAwaitingUser
+	}
+	parentID, err := u.resolveParent(ctx, cmd)
+	if err != nil {
+		return Response{}, err
+	}
+	prepared, err := u.runtime.PrepareTurn(ctx, tk, agent, cmd.ThreadID)
+	if err != nil {
+		return Response{}, err
+	}
+	leaseID, err := agenticlib.NewLeaseID()
+	if err != nil {
+		return Response{}, err
+	}
+	acquired, err := u.leases.AcquireAgenticSendLease(ctx, cmd.ThreadID, cmd.AccountID, leaseID, u.leaseTimeout)
+	if err != nil {
+		return Response{}, fmt.Errorf("acquire agentic lease: %w", err)
+	}
+	switch acquired {
+	case ticket.AgenticLeaseAcquired:
+	case ticket.AgenticLeaseBusy:
+		return Response{}, ticket.ErrAgenticBusy
+	case ticket.AgenticLeaseNotFound:
+		return Response{}, fmt.Errorf("%w: thread not found", ticket.ErrInvalidAgenticSend)
+	default:
+		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidAgenticSend)
+	}
+	accountID := cmd.AccountID
+	userMsg := ticket.Message{ThreadID: cmd.ThreadID, ParentMessageID: parentID, AccountID: &accountID,
+		Author: ticket.AuthorUser, Kind: ticket.MessageKindProse, Message: content, Significance: ticket.SignificanceTurn}
+	userMsgID, userCreatedAt, err := u.tickets.CreateMessage(ctx, userMsg)
+	if err != nil {
+		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
+		return Response{}, fmt.Errorf("create message: %w", err)
+	}
+	userMsg.ID, userMsg.CreatedAt = userMsgID, userCreatedAt
+	u.runtime.Publish(ctx, th.TicketID, userMsg)
+	prepared.History = append(prepared.History, output.LLMMessage{Role: output.LLMRoleUser, Content: content})
+	replyParent := userMsgID
+	if parentID != nil {
+		replyParent = *parentID
+	}
+	go u.runtime.RunTurn(context.WithoutCancel(ctx), agenticlib.RunTurnInput{
+		AccountID: cmd.AccountID, ThreadID: cmd.ThreadID, Model: model, Ticket: tk, Agent: agent,
+		Prepared: prepared, ReplyParent: replyParent, LeaseID: leaseID,
+	})
+	return Response{UserMessageID: userMsgID, AgentID: agent.ID, AgentName: agent.Name}, nil
+}
+
+func (u *UseCase) resolveParent(ctx context.Context, cmd Command) (*string, error) {
+	if cmd.ParentMessageID == nil || *cmd.ParentMessageID == "" {
+		return nil, nil
+	}
+	parent, err := u.tickets.GetMessageByID(ctx, *cmd.ParentMessageID)
+	if err != nil {
+		return nil, fmt.Errorf("get parent message: %w", err)
+	}
+	if parent == nil {
+		return nil, ticket.ErrParentMessageNotFound
+	}
+	if parent.ParentMessageID != nil && *parent.ParentMessageID != "" {
+		return nil, ticket.ErrNestedReply
+	}
+	if parent.ThreadID != cmd.ThreadID {
+		return nil, ticket.ErrParentThreadMismatch
+	}
+	return cmd.ParentMessageID, nil
+}
+
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

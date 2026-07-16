@@ -39,17 +39,34 @@ func toolResultCallID(role output.LLMMessageRole) (string, bool) {
 }
 
 // RepairToolHistory ensures every assistant tool_calls message is followed by a
-// tool result for each call id (DeepSeek/OpenAI require this). Missing results
-// get a synthetic failure payload so a later turn can continue after an interrupted run.
+// tool result for each call id (DeepSeek/OpenAI require this).
+//
+// Results that appear later in the thread (e.g. HITL ask_user answered after
+// intervening USER prose) are pulled forward next to their tool_calls.
+// Still-missing results get a synthetic failure payload.
 func RepairToolHistory(msgs []output.LLMMessage) []output.LLMMessage {
 	if len(msgs) == 0 {
 		return msgs
 	}
+
+	// First occurrence of each tool result — may sit after intervening prose.
+	resultAt := make(map[string]int, len(msgs))
+	for i, m := range msgs {
+		id, ok := toolResultCallID(m.Role)
+		if !ok {
+			continue
+		}
+		if _, seen := resultAt[id]; !seen {
+			resultAt[id] = i
+		}
+	}
+	usedResult := make(map[int]struct{}, len(resultAt))
+
 	out := make([]output.LLMMessage, 0, len(msgs)+4)
 	for i := 0; i < len(msgs); {
 		m := msgs[i]
 		if _, ok := toolResultCallID(m.Role); ok {
-			// Orphan tool result (no open assistant tool_calls) — drop.
+			// Consumed when attached to an assistant round, or dropped as orphan.
 			i++
 			continue
 		}
@@ -69,6 +86,7 @@ func RepairToolHistory(msgs []output.LLMMessage) []output.LLMMessage {
 				needed[id] = struct{}{}
 				order = append(order, id)
 			}
+			// Prefer contiguous tool results immediately after the assistant row.
 			for i < len(msgs) {
 				id, ok := toolResultCallID(msgs[i].Role)
 				if !ok {
@@ -77,8 +95,25 @@ func RepairToolHistory(msgs []output.LLMMessage) []output.LLMMessage {
 				if _, want := needed[id]; want {
 					out = append(out, msgs[i])
 					delete(needed, id)
+					usedResult[i] = struct{}{}
 				}
 				i++
+			}
+			// Reclaim non-contiguous results (HITL answers after USER noise).
+			for _, id := range order {
+				if _, missing := needed[id]; !missing {
+					continue
+				}
+				j, ok := resultAt[id]
+				if !ok {
+					continue
+				}
+				if _, used := usedResult[j]; used {
+					continue
+				}
+				out = append(out, msgs[j])
+				delete(needed, id)
+				usedResult[j] = struct{}{}
 			}
 			for _, id := range order {
 				if _, missing := needed[id]; !missing {

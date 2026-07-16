@@ -33,6 +33,7 @@ INSERT INTO org_permissions (resource, action, description) VALUES
 ('chat', 'use', 'Use Assistant Chat'),
 ('session', 'create', 'Start interactive workspace sessions'),
 ('session', 'use', 'Use interactive workspace sessions'),
+('agentic', 'use', 'Mention agents in ticket threads to run agentic turns'),
 ('mcp_server', 'read', 'List MCP servers and inspect metadata'),
 ('mcp_server', 'write', 'Register, update, delete MCP servers and run inspect/OAuth');
 
@@ -61,6 +62,7 @@ INNER JOIN org_permissions AS perm
         )
         OR (perm.resource = 'chat' AND perm.action = 'use')
         OR (perm.resource = 'session' AND perm.action IN ('create', 'use'))
+        OR (perm.resource = 'agentic' AND perm.action = 'use')
         OR (perm.resource = 'mcp_server' AND perm.action = 'read')
     )
 WHERE member.name = 'member';

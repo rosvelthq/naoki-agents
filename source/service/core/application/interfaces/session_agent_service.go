@@ -24,9 +24,17 @@ type SessionAgentTurnRequest struct {
 	Events    SessionAgentTurnEvents
 }
 
+// MessageAppendMeta carries encode enrichment from the agent tool registry
+// into the persist path (tool_name, ToHuman previews).
+type MessageAppendMeta struct {
+	ResultHuman     string
+	NameByCallID    map[string]string
+	PreviewByCallID map[string]string
+}
+
 // SessionAgentTurnEvents are optional callbacks for SSE / persistence.
 type SessionAgentTurnEvents struct {
-	OnConversationAppend     func(ctx context.Context, msg output.LLMMessage) error
+	OnConversationAppend     func(ctx context.Context, msg output.LLMMessage, meta MessageAppendMeta) error
 	OnContentDelta           func(ctx context.Context, delta string)
 	OnToolCallStarted        func(ctx context.Context, callID, name string, args []byte)
 	OnToolCallFinished       func(ctx context.Context, callID, status, preview string)

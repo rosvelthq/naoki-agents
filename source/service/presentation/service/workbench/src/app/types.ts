@@ -58,12 +58,34 @@ export type TicketThread = {
 export type TicketMessage = {
   id: string;
   author: string;
+  /** Human-facing body (never a JSON envelope). */
   message: string;
   createdAt: string;
   /** Present when this message is a one-level reply. */
   parentMessageId?: string;
   /** Set when author is AGENT — which org_agent wrote the message. */
   agentId?: string;
+  /** Typed row shape after message normalize. */
+  kind?: "prose" | "assistant" | "tool_result";
+  toolCallId?: string;
+  toolName?: string;
+  toolCalls?: Array<{
+    id: string;
+    name: string;
+    humanPreview?: string;
+    position: number;
+    interaction?: {
+      kind: "confirm" | "choice";
+      question: string;
+      options?: string[];
+      allowCustom: boolean;
+    };
+  }>;
+  /**
+   * Agentic attention marker. TURN = show by default; LOOP = intermediate
+   * tool/work steps, collapsed in the discussion UI.
+   */
+  significance?: "TURN" | "LOOP";
 };
 
 /** Ticket relation edge (from → to with a type). */

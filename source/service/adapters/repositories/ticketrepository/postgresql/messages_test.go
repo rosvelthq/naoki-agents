@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 
 	repo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
@@ -25,8 +26,9 @@ func TestCreateMessage_PersistsParentAndAgent(t *testing.T) {
 	agentID := "agent-1"
 	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
 
+	// No tool_calls → single insert on Conn (no BeginTx).
 	mock.ExpectQuery(`INSERT INTO tkt_messages`).
-		WithArgs(testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hello from agent", nil).
+		WithArgs(testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hello from agent", "assistant", nil, nil, nil, "LOOP", nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-1", now))
 
 	id, createdAt, err := r.CreateMessage(context.Background(), ticket.Message{
@@ -34,7 +36,9 @@ func TestCreateMessage_PersistsParentAndAgent(t *testing.T) {
 		ParentMessageID: &parentID,
 		AgentID:         &agentID,
 		Author:          ticket.AuthorAgent,
+		Kind:            ticket.MessageKindAssistant,
 		Message:         "hello from agent",
+		Significance:    ticket.SignificanceLoop,
 	})
 	if err != nil {
 		t.Fatalf("CreateMessage: %v", err)
@@ -44,6 +48,49 @@ func TestCreateMessage_PersistsParentAndAgent(t *testing.T) {
 	}
 	if !createdAt.Equal(now) {
 		t.Fatalf("createdAt = %v", createdAt)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet: %v", err)
+	}
+}
+
+func TestCreateMessage_WithToolCalls_UsesLocalTx(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO tkt_messages`).
+		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-2", now))
+	mock.ExpectExec(`INSERT INTO tkt_message_tool_calls`).
+		WithArgs(testOrgID, "msg-2", "c1", "naoki_get_ticket", `{"ticket_id":"t"}`, "naoki_get_ticket", 0).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	id, _, err := r.CreateMessage(context.Background(), ticket.Message{
+		ThreadID: "th-1",
+		Author:   ticket.AuthorAgent,
+		Kind:     ticket.MessageKindAssistant,
+		Message:  "",
+		ToolCalls: []ticket.MessageToolCall{{
+			ToolCallID:   "c1",
+			Name:         "naoki_get_ticket",
+			Arguments:    `{"ticket_id":"t"}`,
+			HumanPreview: "naoki_get_ticket",
+			Position:     0,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreateMessage: %v", err)
+	}
+	if id != "msg-2" {
+		t.Fatalf("id = %q", id)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unmet: %v", err)
@@ -66,8 +113,13 @@ func TestListMessages_ReadsParentAndAgent(t *testing.T) {
 		WithArgs(testOrgID, "th-1", 0, 20).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "ticket_thread_id", "parent_message_id", "account_id", "agent_id",
-			"author", "message", "created_at", "total",
-		}).AddRow("msg-1", testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hi", now, 1))
+			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "total",
+		}).AddRow("msg-1", testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hi", "assistant", nil, nil, nil, "LOOP", now, 1))
+	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position`).
+		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position",
+		}))
 
 	items, total, err := r.ListMessages(context.Background(), "th-1", 0, 20)
 	if err != nil {
@@ -102,8 +154,13 @@ func TestGetMessageByID_Found(t *testing.T) {
 		WithArgs(testOrgID, "msg-1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "ticket_thread_id", "parent_message_id", "account_id", "agent_id",
-			"author", "message", "created_at",
-		}).AddRow("msg-1", testOrgID, "th-1", nil, "acc-1", nil, "USER", "hi", now))
+			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at",
+		}).AddRow("msg-1", testOrgID, "th-1", nil, "acc-1", nil, "USER", "hi", "prose", nil, nil, nil, "TURN", now))
+	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position`).
+		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position",
+		}))
 
 	got, err := r.GetMessageByID(context.Background(), "msg-1")
 	if err != nil {

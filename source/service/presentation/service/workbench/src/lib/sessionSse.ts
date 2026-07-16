@@ -13,6 +13,19 @@ export type SendSessionMessageInput = {
   onFrame: (frame: ChatSseFrame) => void;
 };
 
+export type AnswerSessionAskInput = {
+  useProxy: boolean;
+  apiBaseUrl: string;
+  ticketId: string;
+  bearerToken: string;
+  organizationId: string;
+  answer: string;
+  toolCallId?: string;
+  model?: string;
+  signal?: AbortSignal;
+  onFrame: (frame: ChatSseFrame) => void;
+};
+
 export type SendSessionMessageResult =
   | { ok: true }
   | { ok: false; status: number; message: string };
@@ -78,7 +91,51 @@ async function consumeSseStream(
 }
 
 export async function sendSessionMessage(input: SendSessionMessageInput): Promise<SendSessionMessageResult> {
-  const url = requestUrl(input.useProxy, input.apiBaseUrl, `/v1/sessions/${encodeURIComponent(input.ticketId)}/messages`);
+  return postSessionSse({
+    useProxy: input.useProxy,
+    apiBaseUrl: input.apiBaseUrl,
+    path: `/v1/sessions/${encodeURIComponent(input.ticketId)}/messages`,
+    bearerToken: input.bearerToken,
+    organizationId: input.organizationId,
+    body: { content: input.content, model: input.model },
+    signal: input.signal,
+    onFrame: input.onFrame,
+  });
+}
+
+export async function answerSessionAsk(input: AnswerSessionAskInput): Promise<SendSessionMessageResult> {
+  const body: { answer: string; toolCallId?: string; model?: string } = {
+    answer: input.answer,
+  };
+  if (input.toolCallId) {
+    body.toolCallId = input.toolCallId;
+  }
+  if (input.model) {
+    body.model = input.model;
+  }
+  return postSessionSse({
+    useProxy: input.useProxy,
+    apiBaseUrl: input.apiBaseUrl,
+    path: `/v1/sessions/${encodeURIComponent(input.ticketId)}/answer`,
+    bearerToken: input.bearerToken,
+    organizationId: input.organizationId,
+    body,
+    signal: input.signal,
+    onFrame: input.onFrame,
+  });
+}
+
+async function postSessionSse(input: {
+  useProxy: boolean;
+  apiBaseUrl: string;
+  path: string;
+  bearerToken: string;
+  organizationId: string;
+  body: unknown;
+  signal?: AbortSignal;
+  onFrame: (frame: ChatSseFrame) => void;
+}): Promise<SendSessionMessageResult> {
+  const url = requestUrl(input.useProxy, input.apiBaseUrl, input.path);
   const headers: Record<string, string> = {
     Accept: "text/event-stream",
     "Content-Type": "application/json",
@@ -88,7 +145,7 @@ export async function sendSessionMessage(input: SendSessionMessageInput): Promis
   const res = await fetch(url, {
     method: "POST",
     headers,
-    body: JSON.stringify({ content: input.content, model: input.model }),
+    body: JSON.stringify(input.body),
     signal: input.signal,
   });
   if (!res.ok) {

@@ -295,6 +295,15 @@ CREATE TABLE tkt_threads (
             'SYSTEM',
             'CHAT'
         )),
+    -- Agentic chat: at most one in-flight mention turn per thread.
+    "agentic_send_id"
+        UUID NULL,
+    "agentic_send_account_id"
+        UUID NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE SET NULL,
+    "agentic_send_started_at"
+        TIMESTAMPTZ NULL,
     "created_at"
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
@@ -302,7 +311,19 @@ CREATE TABLE tkt_threads (
     PRIMARY KEY ("organization_id", "id"),
     FOREIGN KEY ("organization_id", "ticket_id")
         REFERENCES tkt_tickets ("organization_id", "id")
-        ON DELETE CASCADE
+        ON DELETE CASCADE,
+    CONSTRAINT tkt_threads_agentic_lease_all_or_none CHECK (
+        (
+            "agentic_send_id" IS NULL
+            AND "agentic_send_account_id" IS NULL
+            AND "agentic_send_started_at" IS NULL
+        )
+        OR (
+            "agentic_send_id" IS NOT NULL
+            AND "agentic_send_account_id" IS NOT NULL
+            AND "agentic_send_started_at" IS NOT NULL
+        )
+    )
 );
 
 CREATE INDEX idx_tkt_threads_ticket
@@ -333,6 +354,24 @@ CREATE TABLE tkt_messages (
         CHECK ("author" IN ('USER', 'AGENT', 'SYSTEM')),
     "message"
         TEXT NOT NULL,
+    -- prose | assistant | tool_result (human-facing body in "message";
+    -- llm_content holds full tool/LLM payload for session rehydrate).
+    "kind"
+        TEXT NOT NULL
+        DEFAULT 'prose'
+        CHECK ("kind" IN ('prose', 'assistant', 'tool_result')),
+    "llm_content"
+        TEXT NULL,
+    "tool_call_id"
+        TEXT NULL,
+    "tool_name"
+        TEXT NULL,
+    -- TURN = attention returns to the user (user message, final agent reply,
+    -- ask_user); LOOP = intermediate agent-loop work, collapsed by default.
+    "significance"
+        TEXT NOT NULL
+        DEFAULT 'TURN'
+        CHECK ("significance" IN ('TURN', 'LOOP')),
     "created_at"
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
@@ -346,8 +385,54 @@ CREATE TABLE tkt_messages (
         ON DELETE CASCADE,
     FOREIGN KEY ("organization_id", "agent_id")
         REFERENCES org_agents ("organization_id", "id")
-        ON DELETE SET NULL
+        ON DELETE SET NULL,
+    CONSTRAINT tkt_messages_tool_result_fields CHECK (
+        (
+            "kind" = 'tool_result'
+            AND "tool_call_id" IS NOT NULL
+            AND btrim("tool_call_id") <> ''
+        )
+        OR (
+            "kind" <> 'tool_result'
+            AND "tool_call_id" IS NULL
+            AND "tool_name" IS NULL
+        )
+    )
 );
+
+/**
+ * tkt_message_tool_calls — assistant tool invocations (LLM args + human preview).
+ */
+CREATE TABLE tkt_message_tool_calls (
+    "organization_id"
+        UUID NOT NULL,
+    "message_id"
+        UUID NOT NULL,
+    "tool_call_id"
+        TEXT NOT NULL,
+    "name"
+        TEXT NOT NULL,
+    "arguments"
+        TEXT NOT NULL
+        DEFAULT '',
+    "human_preview"
+        TEXT NOT NULL
+        DEFAULT '',
+    "position"
+        INTEGER NOT NULL
+        DEFAULT 0
+        CHECK ("position" >= 0),
+
+    PRIMARY KEY ("organization_id", "message_id", "tool_call_id"),
+    FOREIGN KEY ("organization_id", "message_id")
+        REFERENCES tkt_messages ("organization_id", "id")
+        ON DELETE CASCADE
+);
+
+CREATE INDEX tkt_message_tool_calls_message_idx
+ON tkt_message_tool_calls ("organization_id", "message_id", "position");
+
+ALTER TABLE tkt_message_tool_calls ENABLE ROW LEVEL SECURITY;
 
 CREATE INDEX idx_tkt_messages_thread
 ON tkt_messages ("organization_id", "ticket_thread_id");

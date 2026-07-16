@@ -1,0 +1,81 @@
+package send
+
+import (
+	"time"
+
+	"naokiagents/service/core/application/interfaces"
+	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
+	"naokiagents/service/core/ports/output"
+)
+
+// LLMClient is the agentic send LLM contract (routing + preflight).
+type LLMClient interface {
+	output.LLMClient
+	PreflightModel(model string) error
+}
+
+type Options struct {
+	DefaultModel     string
+	MaxMessages      int
+	MaxHistoryTokens int
+	LeaseTimeout     time.Duration
+}
+
+type UseCase struct {
+	tickets          output.TicketRepository
+	orgAgents        output.OrgAgentRepository
+	leases           output.AgenticThreadLeaseRepository
+	llm              LLMClient
+	defaultModel     string
+	maxMessages      int
+	leaseTimeout     time.Duration
+	runtime          agenticlib.Runtime
+}
+
+func NewUseCase(
+	tickets output.TicketRepository,
+	trackers output.TicketTrackerRepository,
+	links output.VCSRepositoryLinkRepository,
+	orgAgents output.OrgAgentRepository,
+	resolveSystem agenticlib.ResolveSystemFunc,
+	agent interfaces.AgenticAgentService,
+	leases output.AgenticThreadLeaseRepository,
+	broadcast interfaces.BroadcastService,
+	llm LLMClient,
+	logger output.Logger,
+	opts Options,
+) *UseCase {
+	if tickets == nil || trackers == nil || orgAgents == nil || resolveSystem == nil || agent == nil || leases == nil || llm == nil {
+		panic("send agentic: required dependency is nil")
+	}
+	if opts.MaxMessages <= 0 {
+		opts.MaxMessages = 200
+	}
+	if opts.LeaseTimeout <= 0 {
+		opts.LeaseTimeout = 10 * time.Minute
+	}
+	return &UseCase{
+		tickets:      tickets,
+		orgAgents:    orgAgents,
+		leases:       leases,
+		llm:          llm,
+		defaultModel: opts.DefaultModel,
+		maxMessages:  opts.MaxMessages,
+		leaseTimeout: opts.LeaseTimeout,
+		runtime: agenticlib.Runtime{
+			Tickets:          tickets,
+			Trackers:         trackers,
+			Links:            links,
+			ResolveSystem:    resolveSystem,
+			Agent:            agent,
+			Leases:           leases,
+			Broadcast:        broadcast,
+			LLM:              llm,
+			Logger:           logger,
+			MaxMessages:      opts.MaxMessages,
+			MaxHistoryTokens: opts.MaxHistoryTokens,
+		},
+	}
+}
+
+var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

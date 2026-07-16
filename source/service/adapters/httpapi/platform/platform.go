@@ -3,6 +3,7 @@ package platform
 import (
 	"net/http"
 
+	agenticpkg "naokiagents/service/adapters/httpapi/platform/handlers/agentic"
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	backlogpkg "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
 	catalogpkg "naokiagents/service/adapters/httpapi/platform/handlers/catalog"
@@ -56,6 +57,7 @@ type RepositoriesHandler = repositoriespkg.Handler
 type CatalogHandler = catalogpkg.Handler
 type ChatHandler = chatpkg.Handler
 type SessionsHandler = sessionspkg.Handler
+type AgenticHandler = agenticpkg.Handler
 
 func NewChatHandler() *ChatHandler {
 	return chatpkg.NewHandler()
@@ -63,6 +65,10 @@ func NewChatHandler() *ChatHandler {
 
 func NewSessionsHandler() *SessionsHandler {
 	return sessionspkg.NewHandler()
+}
+
+func NewAgenticHandler() *AgenticHandler {
+	return agenticpkg.NewHandler()
 }
 
 func NewProjectRuntimeHandler() *ProjectRuntimeHandler {

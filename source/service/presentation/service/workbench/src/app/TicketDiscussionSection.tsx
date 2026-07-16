@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { GuidedSection } from "@/components/workbench/GuidedSection";
+import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
 import { WbInput, WbSelect, WbTextarea } from "@/components/workbench/FormField";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { WbButton } from "@/components/workbench/WbButton";
 import type { Chunk, TicketMessage, TicketThread } from "@/app/types";
+import { agentNameById } from "@/lib/agents";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import {
   BROADCAST_KIND_MESSAGE_UPSERT,
   type MessageUpsertBroadcastData,
 } from "@/lib/broadcastEvents";
+import type { AskUserQuestion } from "@/lib/chatAsk";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
+import { useOrgAgents } from "@/lib/useOrgAgents";
 import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 
 /** Mirrors `source/service/core/domain/ticket/thread.go` — send these exact strings to the API. */
@@ -24,6 +28,11 @@ export const TICKET_THREAD_TYPES = [
 
 const THREADS_LIMIT = 50;
 const MESSAGES_LIMIT = 200;
+
+/** Mentions like `@frontend-agent` (slug after @). */
+const AGENT_MENTION_RE = /@[A-Za-z0-9][\w-]*/;
+
+type SendMode = "auto" | "plain" | "agentic";
 
 type Props = {
   ticketId: string;
@@ -71,6 +80,21 @@ function isTicketMessage(x: unknown): x is TicketMessage {
   if (o.agentId !== undefined && typeof o.agentId !== "string") {
     return false;
   }
+  if (
+    o.significance !== undefined &&
+    o.significance !== "TURN" &&
+    o.significance !== "LOOP"
+  ) {
+    return false;
+  }
+  if (
+    o.kind !== undefined &&
+    o.kind !== "prose" &&
+    o.kind !== "assistant" &&
+    o.kind !== "tool_result"
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -93,6 +117,20 @@ function isIdResponse(json: unknown): json is { id: string } {
   return typeof id === "string" && id.trim() !== "";
 }
 
+function isAgenticSendResponse(
+  json: unknown,
+): json is { userMessageId: string; agentId: string; agentName: string } {
+  if (!json || typeof json !== "object") {
+    return false;
+  }
+  const o = json as Record<string, unknown>;
+  return (
+    typeof o.userMessageId === "string" &&
+    typeof o.agentId === "string" &&
+    typeof o.agentName === "string"
+  );
+}
+
 function formatWhen(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) {
@@ -110,6 +148,69 @@ async function copyText(label: string, text: string): Promise<void> {
   } catch {
     window.prompt(`Copy ${label}`, text);
   }
+}
+
+function messageSignificance(m: TicketMessage): "TURN" | "LOOP" {
+  return m.significance === "LOOP" ? "LOOP" : "TURN";
+}
+
+type PendingAsk = AskUserQuestion & {
+  askMessageId: string;
+  toolCallId: string;
+  /** Subthread root (original mention) — depth≤1 replies hang here. */
+  parentMessageId: string;
+  agentId?: string;
+};
+
+/** Last unanswered naoki_ask_user: assistant tool call with no tool_result yet. */
+function findPendingAskUser(messages: TicketMessage[]): PendingAsk | null {
+  const answered = new Set<string>();
+  for (const m of messages) {
+    if (m.kind === "tool_result" && m.toolCallId?.trim()) {
+      answered.add(m.toolCallId.trim());
+    }
+  }
+  let pending: PendingAsk | null = null;
+  for (const m of messages) {
+    if (m.kind !== "assistant" || !m.toolCalls?.length) {
+      continue;
+    }
+    for (const tc of m.toolCalls) {
+      if (!tc.interaction?.question) {
+        continue;
+      }
+      const callId = tc.id?.trim();
+      if (!callId || answered.has(callId)) {
+        continue;
+      }
+      const parentId = m.parentMessageId?.trim();
+      if (!parentId) {
+        continue;
+      }
+      pending = {
+        kind: tc.interaction.kind === "choice" ? "choice" : "confirm",
+        question: tc.interaction.question,
+        options: tc.interaction.options ?? [],
+        allowCustom: tc.interaction.allowCustom,
+        askMessageId: m.id,
+        toolCallId: callId,
+        parentMessageId: parentId,
+        agentId: m.agentId,
+      };
+    }
+  }
+  return pending;
+}
+
+/** Map tool_call_id → human answer for ask_user results in this subthread. */
+function askAnswersByCallId(messages: TicketMessage[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of messages) {
+    if (m.kind === "tool_result" && m.toolName === "naoki_ask_user" && m.toolCallId?.trim()) {
+      out.set(m.toolCallId.trim(), m.message);
+    }
+  }
+  return out;
 }
 
 /** Top-level first (API order), each with its one-level replies nested. */
@@ -139,25 +240,89 @@ function groupMessages(messages: TicketMessage[]): {
   ];
 }
 
+type ReplyBlock =
+  | { kind: "msg"; message: TicketMessage }
+  | { kind: "loops"; messages: TicketMessage[] };
+
+/** Collapse consecutive LOOP replies; keep TURN replies expanded.
+ * ask_user tool_results are omitted here — rendered on the assistant ask card. */
+function collapseLoopReplies(replies: TicketMessage[]): ReplyBlock[] {
+  const out: ReplyBlock[] = [];
+  let loopBuf: TicketMessage[] = [];
+  const flush = () => {
+    if (loopBuf.length > 0) {
+      out.push({ kind: "loops", messages: loopBuf });
+      loopBuf = [];
+    }
+  };
+  for (const m of replies) {
+    if (m.kind === "tool_result" && m.toolName === "naoki_ask_user") {
+      continue;
+    }
+    if (messageSignificance(m) === "LOOP") {
+      loopBuf.push(m);
+      continue;
+    }
+    flush();
+    out.push({ kind: "msg", message: m });
+  }
+  flush();
+  return out;
+}
+
+function shouldUseAgentic(mode: SendMode, text: string): boolean {
+  if (mode === "agentic") {
+    return true;
+  }
+  if (mode === "plain") {
+    return false;
+  }
+  return AGENT_MENTION_RE.test(text);
+}
+
 function MessageRow({
   message,
   depth,
   canReply,
+  agentLabel,
   onReply,
+  pendingAsk,
+  onAnswerAsk,
+  askBusy,
+  askAnswers,
 }: {
   message: TicketMessage;
   depth: number;
   canReply: boolean;
+  agentLabel?: string;
   onReply?: () => void;
+  pendingAsk?: PendingAsk | null;
+  onAnswerAsk?: (text: string) => void;
+  askBusy?: boolean;
+  askAnswers?: Map<string, string>;
 }) {
+  const sig = messageSignificance(message);
+  const showAsk =
+    pendingAsk &&
+    pendingAsk.askMessageId === message.id &&
+    onAnswerAsk &&
+    !askBusy;
+  const askCalls = (message.toolCalls ?? []).filter((tc) => tc.interaction);
+  const otherCalls = (message.toolCalls ?? []).filter((tc) => !tc.interaction);
+
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <span className="text-sm font-medium text-ink-secondary">
-          {message.author}
-          {message.agentId ? (
+          {agentLabel ?? message.author}
+          {message.agentId && !agentLabel ? (
             <span className="ml-2 font-mono text-[10px] font-normal text-ink-subtle">
               agent={message.agentId}
+            </span>
+          ) : null}
+          {message.agentId && agentLabel ? (
+            <span className="ml-2 font-mono text-[10px] font-normal text-ink-subtle">
+              AGENT
             </span>
           ) : null}
           {depth > 0 || message.parentMessageId ? (
@@ -165,17 +330,80 @@ function MessageRow({
               reply
             </span>
           ) : null}
+          {sig === "LOOP" ? (
+            <span className="ml-2 text-[10px] font-normal uppercase tracking-wide text-ink-muted">
+              loop
+            </span>
+          ) : null}
         </span>
         <time className="text-xs text-ink-muted" dateTime={message.createdAt}>
           {formatWhen(message.createdAt)}
         </time>
       </div>
-      <div
-        className="ticket-md-preview mt-1 break-words text-sm"
-        dangerouslySetInnerHTML={{
-          __html: markdownToSafeHtml(message.message),
-        }}
-      />
+      {message.message.trim() ? (
+        <div
+          className="ticket-md-preview mt-1 break-words text-sm"
+          dangerouslySetInnerHTML={{
+            __html: markdownToSafeHtml(message.message),
+          }}
+        />
+      ) : null}
+      {message.kind === "tool_result" ? (
+        <p className="mt-1 text-[10px] text-ink-muted">
+          tool {message.toolName || message.toolCallId || "result"}
+        </p>
+      ) : null}
+      {otherCalls.length > 0 ? (
+        <ul className="mt-1 flex flex-wrap gap-1">
+          {otherCalls.map((tc) => (
+            <li
+              key={tc.id}
+              className="rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-muted"
+              title={tc.humanPreview || tc.name}
+            >
+              {tc.humanPreview || tc.name}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {askCalls.map((tc) => {
+        const answered = askAnswers?.get(tc.id);
+        return (
+          <div
+            key={tc.id}
+            className="mt-2 rounded border border-line bg-surface-muted/40 px-3 py-2 text-sm"
+          >
+            <p className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+              {tc.name}
+            </p>
+            <p className="mt-1 text-ink-secondary">{tc.interaction?.question}</p>
+            {tc.interaction?.kind === "choice" && (tc.interaction.options?.length ?? 0) > 0 ? (
+              <ul className="mt-1 list-disc pl-4 text-xs text-ink-muted">
+                {tc.interaction!.options!.map((opt) => (
+                  <li key={opt}>{opt}</li>
+                ))}
+              </ul>
+            ) : null}
+            {answered ? (
+              <p className="mt-2 border-t border-line/60 pt-2 text-sm text-ink">
+                <span className="text-[10px] font-medium uppercase tracking-wide text-ink-muted">
+                  tool result ·{" "}
+                </span>
+                {answered}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+      {showAsk ? (
+        <div className="mt-2">
+          <ChatAskPanel
+            question={pendingAsk}
+            disabled={askBusy}
+            onAnswer={(text) => onAnswerAsk(text)}
+          />
+        </div>
+      ) : null}
       <div className="mt-1 flex flex-wrap gap-2">
         <button
           type="button"
@@ -205,11 +433,21 @@ export function TicketDiscussionSection({
   bearerToken,
   organizationId,
 }: Props) {
+  const { agents } = useOrgAgents();
+  const agentLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of agents) {
+      map.set(a.id, a.name);
+    }
+    return map;
+  }, [agents]);
+
   const [threads, setThreads] = useState<TicketThread[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [composer, setComposer] = useState("");
   const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [sendMode, setSendMode] = useState<SendMode>("auto");
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [messagesError, setMessagesError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -374,13 +612,47 @@ export function TicketDiscussionSection({
     }
   }
 
-  async function postMessage() {
-    const text = composer.trim();
+  async function answerAskUser(text: string) {
+    const answer = text.trim();
+    const threadId = selectedThreadId;
+    const ask = findPendingAskUser(messages);
+    if (!authed || !answer || !threadId || !ask) {
+      return;
+    }
+    setPostBusy(true);
+    setMessagesError(null);
+    setActionMsg(null);
+    const body: { answer: string; toolCallId?: string } = {
+      answer,
+      toolCallId: ask.toolCallId,
+    };
+    const mRes = await apiFetch({
+      useProxy,
+      apiBaseUrl,
+      method: "POST",
+      path: `/v1/threads/${encodeURIComponent(threadId)}/agentic/answer`,
+      bearerToken,
+      organizationId,
+      withOrgHeader: true,
+      body,
+    });
+    setPostBusy(false);
+    if (!mRes.ok) {
+      setMessagesError(apiErrorMessage(mRes));
+      return;
+    }
+    setActionMsg("Ask answered — agentic turn resumed (tool_result).");
+    await loadMessagesForThread(threadId);
+  }
+
+  async function postMessage(overrideText?: string) {
+    const text = (overrideText ?? composer).trim();
     const threadId = selectedThreadId;
     if (!authed || !text || !threadId) {
       return;
     }
     const parentMessageId = replyToId?.trim() || undefined;
+    const agentic = shouldUseAgentic(sendMode, text);
     setPostBusy(true);
     setMessagesError(null);
     setActionMsg(null);
@@ -392,7 +664,9 @@ export function TicketDiscussionSection({
       useProxy,
       apiBaseUrl,
       method: "POST",
-      path: `/v1/threads/${encodeURIComponent(threadId)}/messages`,
+      path: agentic
+        ? `/v1/threads/${encodeURIComponent(threadId)}/agentic`
+        : `/v1/threads/${encodeURIComponent(threadId)}/messages`,
       bearerToken,
       organizationId,
       withOrgHeader: true,
@@ -405,7 +679,18 @@ export function TicketDiscussionSection({
     }
     setComposer("");
     setReplyToId(null);
-    setActionMsg(parentMessageId ? "Reply posted." : "Message posted.");
+    if (agentic) {
+      if (!isAgenticSendResponse(mRes.json)) {
+        setMessagesError("Unexpected agentic response.");
+        return;
+      }
+      const { agentName, agentId } = mRes.json;
+      setActionMsg(
+        `Agentic turn accepted (202) — ${agentName || agentNameById(agentId, agents)}. Replies arrive via realtime.`,
+      );
+    } else {
+      setActionMsg(parentMessageId ? "Reply posted." : "Message posted.");
+    }
     await loadMessagesForThread(threadId);
   }
 
@@ -421,12 +706,15 @@ export function TicketDiscussionSection({
   const encThread = selectedThreadId ? encodeURIComponent(selectedThreadId) : "{threadId}";
   const replyParent = replyToId ? messages.find((m) => m.id === replyToId) : undefined;
   const grouped = groupMessages(messages);
+  const composerWillAgentic = shouldUseAgentic(sendMode, composer.trim());
+  const pendingAsk = findPendingAskUser(messages);
+  const askAnswers = askAnswersByCallId(messages);
 
   return (
     <>
       <GuidedSection
         title="Discussion"
-        description="Threads hold messages. Select a thread to read, post, or reply one level deep."
+        description="Threads hold messages. Mention an ACTIVE agent (@frontend-agent) to start an agentic turn (async + realtime). LOOP replies collapse by default."
         actions={
           <RefreshButton loading={threadsLoading} onClick={() => void loadThreads()} label="Reload threads" />
         }
@@ -446,6 +734,10 @@ export function TicketDiscussionSection({
             </li>
             <li>
               <span className="text-ink-muted">POST</span> /v1/threads/{encThread}/messages
+            </li>
+            <li>
+              <span className="text-ink-muted">POST</span> /v1/threads/{encThread}/agentic{" "}
+              <span className="text-ink-muted">(202 async · flag + agentic:use)</span>
             </li>
           </ul>
         </details>
@@ -519,33 +811,109 @@ export function TicketDiscussionSection({
           ) : null}
           {messages.length > 0 ? (
             <ul className="mt-3 divide-y divide-border/40">
-              {grouped.map(({ top, replies }) => (
-                <li key={top.id} className="py-3 first:pt-0">
-                  <MessageRow
-                    message={top}
-                    depth={0}
-                    canReply={!top.parentMessageId?.trim()}
-                    onReply={() => setReplyToId(top.id)}
-                  />
-                  {replies.length > 0 ? (
-                    <ul className="mt-2 space-y-2 border-l border-border/50 pl-3">
-                      {replies.map((r) => (
-                        <li key={r.id}>
-                          <MessageRow message={r} depth={1} canReply={false} />
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              ))}
+              {grouped.map(({ top, replies }) => {
+                const blocks = collapseLoopReplies(replies);
+                const topAgent =
+                  top.agentId != null ? agentLabelById.get(top.agentId) ?? agentNameById(top.agentId, agents) : undefined;
+                return (
+                  <li key={top.id} className="py-3 first:pt-0">
+                    <MessageRow
+                      message={top}
+                      depth={0}
+                      canReply={!top.parentMessageId?.trim()}
+                      agentLabel={top.agentId ? topAgent : undefined}
+                      onReply={() => setReplyToId(top.id)}
+                      pendingAsk={pendingAsk}
+                      onAnswerAsk={(text) => void answerAskUser(text)}
+                      askBusy={postBusy}
+                      askAnswers={askAnswers}
+                    />
+                    {blocks.length > 0 ? (
+                      <ul className="mt-2 space-y-2 border-l border-border/50 pl-3">
+                        {blocks.map((block, i) => {
+                          if (block.kind === "loops") {
+                            const n = block.messages.length;
+                            return (
+                              <li key={`loops-${top.id}-${i}`}>
+                                <details className="wb-details text-sm text-ink-secondary">
+                                  <summary className="cursor-pointer text-xs text-ink-muted">
+                                    {n} loop step{n === 1 ? "" : "s"} (collapsed)
+                                  </summary>
+                                  <ul className="mt-2 space-y-2">
+                                    {block.messages.map((r) => (
+                                      <li key={r.id}>
+                                        <MessageRow
+                                          message={r}
+                                          depth={1}
+                                          canReply={false}
+                                          agentLabel={
+                                            r.agentId
+                                              ? agentLabelById.get(r.agentId) ??
+                                                agentNameById(r.agentId, agents)
+                                              : undefined
+                                          }
+                                          pendingAsk={pendingAsk}
+                                          onAnswerAsk={(text) => void answerAskUser(text)}
+                                          askBusy={postBusy}
+                                          askAnswers={askAnswers}
+                                        />
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              </li>
+                            );
+                          }
+                          const r = block.message;
+                          return (
+                            <li key={r.id}>
+                              <MessageRow
+                                message={r}
+                                depth={1}
+                                canReply={false}
+                                agentLabel={
+                                  r.agentId
+                                    ? agentLabelById.get(r.agentId) ?? agentNameById(r.agentId, agents)
+                                    : undefined
+                                }
+                                pendingAsk={pendingAsk}
+                                onAnswerAsk={(text) => void answerAskUser(text)}
+                                askBusy={postBusy}
+                                askAnswers={askAnswers}
+                              />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
         </div>
 
         <div className="border-t border-border/35 pt-6">
-          <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
-            {replyToId ? "Reply" : "New message"}
-          </label>
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
+              {replyToId ? "Reply" : "New message"}
+            </label>
+            <div className="min-w-[10rem]">
+              <label htmlFor="ticket-send-mode" className="sr-only">
+                Send mode
+              </label>
+              <WbSelect
+                id="ticket-send-mode"
+                value={sendMode}
+                onChange={(e) => setSendMode(e.target.value as SendMode)}
+                disabled={postBusy}
+              >
+                <option value="auto">Auto (@mention → agentic)</option>
+                <option value="agentic">Force agentic</option>
+                <option value="plain">Force plain message</option>
+              </WbSelect>
+            </div>
+          </div>
           {replyToId ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               <span>
@@ -574,21 +942,40 @@ export function TicketDiscussionSection({
             placeholder={
               selectedThreadId
                 ? replyToId
-                  ? "Markdown reply (one level only)…"
-                  : "Markdown (stored in JSON field `message`)…"
+                  ? composerWillAgentic
+                    ? "@agent-slug reply that starts an agentic turn…"
+                    : "Markdown reply (one level only)…"
+                  : composerWillAgentic
+                    ? "@frontend-agent what should we do next?"
+                    : "Markdown — or @agent-slug to run an agentic turn…"
                 : "Select a thread above before posting…"
             }
             spellCheck
             disabled={postBusy || threadsLoading || !selectedThreadId}
           />
-          <div className="mt-2 flex justify-end">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-ink-muted">
+              {composerWillAgentic
+                ? "Will POST /agentic (needs INTERNAL__AGENTIC__ENABLED + agentic:use)."
+                : "Will POST /messages (plain CRUD)."}
+            </p>
             <WbButton
               type="button"
               disabled={postBusy || threadsLoading || !selectedThreadId || !composer.trim()}
               onClick={() => void postMessage()}
               variant="primary"
             >
-              {postBusy ? "Posting…" : replyToId ? "Post reply" : "Post message"}
+              {postBusy
+                ? composerWillAgentic
+                  ? "Starting turn…"
+                  : "Posting…"
+                : composerWillAgentic
+                  ? replyToId
+                    ? "Send agentic reply"
+                    : "Send agentic turn"
+                  : replyToId
+                    ? "Post reply"
+                    : "Post message"}
             </WbButton>
           </div>
         </div>

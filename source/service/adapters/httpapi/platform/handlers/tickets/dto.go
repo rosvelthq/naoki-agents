@@ -199,13 +199,34 @@ type ThreadDTO struct {
 }
 
 type MessageDTO struct {
-	ID              string    `json:"id"`
-	OrganizationID  string    `json:"organizationId"`
-	ParentMessageID *string   `json:"parentMessageId,omitempty"`
-	AgentID         *string   `json:"agentId,omitempty"`
-	Author          string    `json:"author"`
-	Message         string    `json:"message"`
-	CreatedAt       time.Time `json:"createdAt"`
+	ID              string                 `json:"id"`
+	OrganizationID  string                 `json:"organizationId"`
+	ParentMessageID *string                `json:"parentMessageId,omitempty"`
+	AgentID         *string                `json:"agentId,omitempty"`
+	Author          string                 `json:"author"`
+	Message         string                 `json:"message"`
+	Kind            string                 `json:"kind,omitempty"`
+	ToolCallID      *string                `json:"toolCallId,omitempty"`
+	ToolName        *string                `json:"toolName,omitempty"`
+	ToolCalls       []MessageToolCallDTO   `json:"toolCalls,omitempty"`
+	Significance    string                 `json:"significance,omitempty"`
+	CreatedAt       time.Time              `json:"createdAt"`
+}
+
+type MessageToolCallDTO struct {
+	ID           string                 `json:"id"`
+	Name         string                 `json:"name"`
+	HumanPreview string                 `json:"humanPreview,omitempty"`
+	Position     int                    `json:"position"`
+	Interaction  *MessageInteractionDTO `json:"interaction,omitempty"`
+}
+
+// MessageInteractionDTO is the public UI payload for interactive tools (ask_user).
+type MessageInteractionDTO struct {
+	Kind        string   `json:"kind"`
+	Question    string   `json:"question"`
+	Options     []string `json:"options,omitempty"`
+	AllowCustom bool     `json:"allowCustom"`
 }
 
 type TicketEventDTO struct {

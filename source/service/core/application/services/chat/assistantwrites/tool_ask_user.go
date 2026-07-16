@@ -24,7 +24,7 @@ type askUserTool struct {
 func (t *askUserTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        askUserName,
-		Description: "Ask the user a question and pause for their answer. Use kind=\"confirm\" for a yes/no confirmation (e.g. before a destructive action) and kind=\"choice\" to offer options. The UI renders a confirm button or radio options; the user's reply comes back as the next message. Ask one question at a time; do not perform any action in the same turn — wait for the answer.",
+		Description: "Ask the user a question and pause for their answer. Use kind=\"confirm\" for a yes/no confirmation (e.g. before a destructive action) and kind=\"choice\" to offer options. The UI renders a confirm button or radio options; the user's reply is recorded as this tool's result and the turn resumes. Ask one question at a time; do not perform any other action in the same turn — wait for the answer.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -63,12 +63,13 @@ func (t *askUserTool) Execute(ctx context.Context, call output.LLMToolCall) (age
 	if strings.TrimSpace(a.Question) == "" {
 		return agentloopsvc.ToolOutput{Content: askUserName + ": missing required `question` argument"}, nil
 	}
-	// End the turn cleanly so the user can answer; the workbench renders the
-	// controls from this tool call's arguments.
+	// Pause the turn for HITL: the workbench renders controls from this tool
+	// call's arguments. Do not write a tool_result here — the user's answer
+	// becomes that result and resumes the loop.
 	return agentloopsvc.ToolOutput{
 		Content:    askUserFallback(a.Question, a.Kind, a.Options),
 		Abort:      true,
-		StopReason: agentloopsvc.StopDone,
+		StopReason: agentloopsvc.StopAwaitingUser,
 	}, nil
 }
 

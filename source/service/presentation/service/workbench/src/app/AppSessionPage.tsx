@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { Callout } from "@/components/workbench/Callout";
+import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { SessionGate } from "@/components/workbench/SessionGate";
@@ -14,13 +15,14 @@ import {
 import { WbButton } from "@/components/workbench/WbButton";
 import { WbTextarea } from "@/components/workbench/FormField";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
+import { parseAskUserFrame, type AskUserQuestion } from "@/lib/chatAsk";
 import {
   openEnvironment,
   parseEnvironmentEndpoints,
   pickEntryEndpoint,
 } from "@/lib/environmentSession";
-import { parseSessionThreadItems, type SessionThreadItem } from "@/lib/sessionContent";
-import { sendSessionMessage } from "@/lib/sessionSse";
+import { parseSessionThreadItems, findPendingAskFromSessionItems, type SessionThreadItem } from "@/lib/sessionContent";
+import { sendSessionMessage, answerSessionAsk } from "@/lib/sessionSse";
 import {
   emptySessionStream,
   reduceSessionStream,
@@ -34,6 +36,8 @@ function turnFinishedLabel(stopReason: string, message?: string): string {
   switch (stopReason) {
     case "DONE":
       return "Turn finished — Naoki is idle. Send another message when ready.";
+    case "AWAITING_USER":
+      return "Naoki is waiting for your answer.";
     case "PROVIDER_ERROR":
       return detail
         ? `Turn ended — LLM provider error: ${detail}`
@@ -94,7 +98,16 @@ function parseMessageItems(json: unknown): SessionThreadItem[] {
   }
   const body = json as Record<string, unknown>;
   const rawItems = Array.isArray(body.items) ? body.items : [];
-  const rows: Array<{ id: string; author: string; message: string; createdAt: string }> = [];
+  const rows: Array<{
+    id: string;
+    author: string;
+    message: string;
+    createdAt: string;
+    kind?: string;
+    toolCallId?: string;
+    toolName?: string;
+    toolCalls?: unknown;
+  }> = [];
   for (const raw of rawItems) {
     if (!raw || typeof raw !== "object") continue;
     const m = raw as Record<string, unknown>;
@@ -104,6 +117,10 @@ function parseMessageItems(json: unknown): SessionThreadItem[] {
         author: typeof m.author === "string" ? m.author : "AGENT",
         message: m.message,
         createdAt: typeof m.createdAt === "string" ? m.createdAt : "",
+        kind: typeof m.kind === "string" ? m.kind : undefined,
+        toolCallId: typeof m.toolCallId === "string" ? m.toolCallId : undefined,
+        toolName: typeof m.toolName === "string" ? m.toolName : undefined,
+        toolCalls: m.toolCalls,
       });
     }
   }
@@ -125,6 +142,7 @@ export function AppSessionPage() {
   const [error, setError] = useState<string | null>(null);
   const [pendingUser, setPendingUser] = useState<string | null>(null);
   const [turnNote, setTurnNote] = useState<string | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<AskUserQuestion | null>(null);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const busyRef = useRef(false);
@@ -217,7 +235,9 @@ export function AppSessionPage() {
     if (busyRef.current) {
       return;
     }
-    setItems(parseMessageItems(msgs.json));
+    const next = parseMessageItems(msgs.json);
+    setItems(next);
+    setPendingQuestion(findPendingAskFromSessionItems(next));
   }, [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId]);
 
   const refresh = useCallback(async () => {
@@ -255,7 +275,68 @@ export function AppSessionPage() {
   async function onSend(e: React.FormEvent) {
     e.preventDefault();
     const content = draft.trim();
-    if (!content || busy || !canLoad) {
+    if (!content || busy || !canLoad || pendingQuestion) {
+      return;
+    }
+    await submitSession(content);
+  }
+
+  function handleSessionFrame(
+    frame: import("@/lib/chatSse").ChatSseFrame,
+    state: { stopReason: string; stopMessage: string; lastAsk: AskUserQuestion | null },
+  ) {
+    setStream((prev) => reduceSessionStream(prev, frame));
+    const question = parseAskUserFrame(frame);
+    if (question) {
+      state.lastAsk = question;
+      setPendingQuestion(question);
+    }
+    if (frame.event === "environment_booting") {
+      setActivity("Preparing workspace…");
+    }
+    if (frame.event === "environment_ready") {
+      setActivity(null);
+      void refreshPreview();
+      void refreshSessionMeta();
+    }
+    if (frame.event === "environment_failed" && frame.data && typeof frame.data === "object") {
+      const msg = (frame.data as { message?: string }).message;
+      setError(msg || "Workspace failed");
+      setActivity(null);
+    }
+    if (frame.event === "session_summary_updated" && frame.data && typeof frame.data === "object") {
+      const data = frame.data as { name?: string; description?: string };
+      if (typeof data.name === "string" && data.name.trim()) {
+        setName(data.name.trim());
+      }
+    }
+    if (frame.event === "tool_call_started") {
+      setActivity(null);
+    }
+    if (frame.event === "error" && frame.data && typeof frame.data === "object") {
+      const msg = (frame.data as { message?: string }).message;
+      if (msg) {
+        setError(msg);
+      }
+      setActivity(null);
+    }
+    if (frame.event === "done") {
+      setActivity(null);
+      if (frame.data && typeof frame.data === "object") {
+        const data = frame.data as { stop_reason?: string; message?: string };
+        if (typeof data.stop_reason === "string" && data.stop_reason) {
+          state.stopReason = data.stop_reason;
+        }
+        if (typeof data.message === "string" && data.message.trim()) {
+          state.stopMessage = data.message.trim();
+        }
+      }
+      setTurnNote(turnFinishedLabel(state.stopReason, state.stopMessage));
+    }
+  }
+
+  async function submitSession(content: string) {
+    if (!content.trim() || busy || !canLoad) {
       return;
     }
     busyRef.current = true;
@@ -265,11 +346,11 @@ export function AppSessionPage() {
     setActivity(null);
     setError(null);
     setTurnNote(null);
+    setPendingQuestion(null);
     setPendingUser(content);
     setDraft("");
 
-    let stopReason = "DONE";
-    let stopMessage = "";
+    const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as AskUserQuestion | null };
     const result = await sendSessionMessage({
       useProxy,
       apiBaseUrl,
@@ -277,55 +358,9 @@ export function AppSessionPage() {
       bearerToken,
       organizationId,
       content,
-      onFrame: (frame) => {
-        setStream((prev) => reduceSessionStream(prev, frame));
-        if (frame.event === "environment_booting") {
-          setActivity("Preparing workspace…");
-        }
-        if (frame.event === "environment_ready") {
-          setActivity(null);
-          // Preview only — never reload messages mid-turn (that duplicated the thread).
-          void refreshPreview();
-          void refreshSessionMeta();
-        }
-        if (frame.event === "environment_failed" && frame.data && typeof frame.data === "object") {
-          const msg = (frame.data as { message?: string }).message;
-          setError(msg || "Workspace failed");
-          setActivity(null);
-        }
-        if (frame.event === "session_summary_updated" && frame.data && typeof frame.data === "object") {
-          const data = frame.data as { name?: string; description?: string };
-          if (typeof data.name === "string" && data.name.trim()) {
-            setName(data.name.trim());
-          }
-        }
-        if (frame.event === "tool_call_started") {
-          setActivity(null);
-        }
-        if (frame.event === "error" && frame.data && typeof frame.data === "object") {
-          const msg = (frame.data as { message?: string }).message;
-          if (msg) {
-            setError(msg);
-          }
-          setActivity(null);
-        }
-        if (frame.event === "done") {
-          setActivity(null);
-          if (frame.data && typeof frame.data === "object") {
-            const data = frame.data as { stop_reason?: string; message?: string };
-            if (typeof data.stop_reason === "string" && data.stop_reason) {
-              stopReason = data.stop_reason;
-            }
-            if (typeof data.message === "string" && data.message.trim()) {
-              stopMessage = data.message.trim();
-            }
-          }
-          setTurnNote(turnFinishedLabel(stopReason, stopMessage));
-        }
-      },
+      onFrame: (frame) => handleSessionFrame(frame, state),
     });
 
-    // Drop live overlays before hydrating from the server — one timeline only.
     setPendingUser(null);
     setStream(emptySessionStream);
     setActivity(null);
@@ -338,12 +373,67 @@ export function AppSessionPage() {
       setBaselineItems([]);
       return;
     }
-    setTurnNote(turnFinishedLabel(stopReason, stopMessage));
-    if (stopReason === "PROVIDER_ERROR" && stopMessage) {
-      setError(stopMessage);
+    setTurnNote(turnFinishedLabel(state.stopReason, state.stopMessage));
+    if (state.stopReason === "PROVIDER_ERROR" && state.stopMessage) {
+      setError(state.stopMessage);
     }
     await refresh();
     setBaselineItems([]);
+    if (state.stopReason === "AWAITING_USER") {
+      setPendingQuestion((prev) => prev ?? state.lastAsk);
+    }
+  }
+
+  async function answerAskUser(text: string) {
+    const answer = text.trim();
+    const ask = pendingQuestion;
+    if (!answer || busy || !canLoad || !ask) {
+      return;
+    }
+    busyRef.current = true;
+    setBaselineItems(items);
+    setBusy(true);
+    setStream(emptySessionStream);
+    setActivity(null);
+    setError(null);
+    setTurnNote(null);
+    setPendingQuestion(null);
+    setPendingUser(null);
+
+    const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as AskUserQuestion | null };
+    const result = await answerSessionAsk({
+      useProxy,
+      apiBaseUrl,
+      ticketId,
+      bearerToken,
+      organizationId,
+      answer,
+      toolCallId: ask.toolCallId,
+      onFrame: (frame) => handleSessionFrame(frame, state),
+    });
+
+    setPendingUser(null);
+    setStream(emptySessionStream);
+    setActivity(null);
+    busyRef.current = false;
+    setBusy(false);
+
+    if (!result.ok) {
+      setError(result.message);
+      setTurnNote(null);
+      setBaselineItems([]);
+      setPendingQuestion(ask);
+      return;
+    }
+    setTurnNote(turnFinishedLabel(state.stopReason, state.stopMessage));
+    if (state.stopReason === "PROVIDER_ERROR" && state.stopMessage) {
+      setError(state.stopMessage);
+    }
+    await refresh();
+    setBaselineItems([]);
+    if (state.stopReason === "AWAITING_USER") {
+      setPendingQuestion((prev) => prev ?? state.lastAsk);
+    }
   }
 
   async function onTransition(next: string) {
@@ -514,6 +604,14 @@ export function AppSessionPage() {
             </div>
           ) : null}
 
+          {pendingQuestion && !busy ? (
+            <ChatAskPanel
+              question={pendingQuestion}
+              disabled={!canLoad || terminal}
+              onAnswer={(text) => void answerAskUser(text)}
+            />
+          ) : null}
+
           <div ref={threadEndRef} />
         </div>
 
@@ -522,11 +620,15 @@ export function AppSessionPage() {
             rows={3}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Message Naoki…"
-            disabled={busy || terminal}
+            placeholder={pendingQuestion ? "Answer the question above…" : "Message Naoki…"}
+            disabled={busy || terminal || Boolean(pendingQuestion)}
           />
           <div className="flex flex-wrap items-center gap-3">
-            <WbButton type="submit" variant="primary" disabled={busy || terminal || !draft.trim()}>
+            <WbButton
+              type="submit"
+              variant="primary"
+              disabled={busy || terminal || !draft.trim() || Boolean(pendingQuestion)}
+            >
               {busy ? (stream.done ? "Finishing…" : "Working…") : "Send"}
             </WbButton>
             {busy ? (

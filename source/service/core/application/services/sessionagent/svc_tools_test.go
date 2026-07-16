@@ -18,6 +18,7 @@ type stubWrites struct {
 func (s stubWrites) Tools(string) []agentloopsvc.Tool            { return s.full }
 func (s stubWrites) InteractionTools(string) []agentloopsvc.Tool { return s.interaction }
 func (s stubWrites) SimpleTools(string) []agentloopsvc.Tool      { return s.interaction }
+func (s stubWrites) TicketTools(string) []agentloopsvc.Tool      { return nil }
 
 type stubLoop struct{}
 

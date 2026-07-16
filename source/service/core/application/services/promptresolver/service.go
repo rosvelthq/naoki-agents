@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	agenticprompt "naokiagents/service/core/application/library/agenticprompt"
 	decompprompt "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library"
 	evalprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	execprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -114,6 +115,9 @@ func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
 	if in.JobKind == string(job.KindExecution) {
 		appendExecutionContext(&b, in.Ticket, in.EvaluationSummary, in.Workspaces)
 	}
+	if in.JobKind == agenticprompt.JobKind {
+		b.WriteString(agenticprompt.TicketContext(in.Ticket))
+	}
 
 	return strings.TrimSpace(b.String()), nil
 }
@@ -150,6 +154,10 @@ func appendJobSystemFrame(b *strings.Builder, in Input) {
 		} else {
 			b.WriteString(execprompt.ImplementationCommitGuidance())
 		}
+		b.WriteString("\n")
+	case agenticprompt.JobKind:
+		b.WriteString("\n")
+		b.WriteString(strings.TrimSpace(agenticprompt.SystemFrame))
 		b.WriteString("\n")
 	}
 }

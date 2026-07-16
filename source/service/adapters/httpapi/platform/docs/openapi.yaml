@@ -79,6 +79,8 @@ tags:
     description: Read-only assistant chat over organization ticket context
   - name: Interactive Sessions
     description: Interactive workspace sessions (chat-as-ticket); gated by INTERNAL__SESSIONS__ENABLED
+  - name: Agentic Chat
+    description: Mention-triggered agent turns on STANDARD ticket threads; gated by INTERNAL__AGENTIC__ENABLED
   - name: Integrations
     description: Provider integration flows (GitHub App install, etc.)
   - name: Webhooks
@@ -3171,6 +3173,129 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  # ── Agentic Chat ───────────────────────────────────────────────────
+  /v1/threads/{threadId}/agentic:
+    post:
+      operationId: sendAgenticMessage
+      summary: Post a mention and start an agentic turn
+      description: |
+        Accepts a user message that mentions an ACTIVE org agent (e.g. `@frontend-agent`).
+        Persists the mention, starts the agent loop **async server-side**, and returns
+        **202 Accepted**. Agent replies arrive on the thread via Supabase realtime
+        (`MessageUpsert` with `parent_message_id`, `agent_id`, `significance`).
+
+        Requires `INTERNAL__AGENTIC__ENABLED`, org permission `agentic:use`, project
+        permission `tickets:update`, and a **STANDARD** ticket thread (not INTERACTIVE).
+      tags: [Agentic Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendAgenticMessageRequest"
+      responses:
+        "202":
+          description: Mention accepted; agent turn running async.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendAgenticMessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread or parent message not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Another agentic turn is already in progress on this thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: |
+            No/unknown/ambiguous agent mention, nested reply, parent in another thread,
+            or thread belongs to a non-STANDARD ticket.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/threads/{threadId}/agentic/answer:
+    post:
+      operationId: answerAgenticAskUser
+      summary: Answer a pending naoki_ask_user and resume the agentic turn
+      description: |
+        Records the user's reply as the `tool_result` for the pending `naoki_ask_user`
+        tool call (same `tool_call_id`), then resumes the agent loop async (202).
+        Does not create a USER prose message — this is the HITL tool-result path.
+      tags: [Agentic Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnswerAgenticAskRequest"
+      responses:
+        "202":
+          description: Answer accepted; agent turn resumed async.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnswerAgenticAskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: No pending ask, wrong toolCallId, or turn already busy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Invalid answer or non-STANDARD ticket.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   # ── Interactive Sessions ───────────────────────────────────────────
   /v1/projects/{projectId}/sessions:
     post:
@@ -3339,6 +3464,56 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: Session busy (lease held by another send).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/sessions/{ticketId}/answer:
+    post:
+      operationId: answerInteractiveSessionAskUser
+      summary: Answer a pending naoki_ask_user and resume the session turn (SSE)
+      description: |
+        Records the user's reply as the `tool_result` for the pending `naoki_ask_user`
+        tool call (same `tool_call_id`), then resumes the session agent loop and streams
+        SSE events (same contract as send message). Does not create a USER prose message.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - name: Accept
+          in: header
+          required: true
+          schema:
+            type: string
+            enum: [text/event-stream]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnswerInteractiveSessionAskRequest"
+      responses:
+        "200":
+          description: Server-Sent Events stream of the resumed agent turn.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          description: Invalid body or missing `Accept: text/event-stream`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: No pending ask, wrong toolCallId, or session busy.
           content:
             application/json:
               schema:
@@ -5771,9 +5946,127 @@ components:
           $ref: "#/components/schemas/MessageAuthor"
         message:
           type: string
+          description: Human-facing body (never a JSON envelope; tool results use a safe preview).
+        kind:
+          type: string
+          enum: [prose, assistant, tool_result]
+          description: Typed row shape. Defaults to prose when omitted.
+        toolCallId:
+          type: string
+          description: Set when kind is tool_result — links to the assistant tool call id.
+        toolName:
+          type: string
+        toolCalls:
+          type: array
+          description: Public tool-call summaries for assistant rows (no LLM arguments).
+          items:
+            $ref: "#/components/schemas/MessageToolCall"
+        significance:
+          type: string
+          enum: [TURN, LOOP]
+          description: |
+            Attention marker for agentic turns. `TURN` returns attention to the user
+            (final reply, ask_user); `LOOP` is intermediate work (tool rounds), collapsed
+            by default in the UI. Defaults to `TURN` when omitted.
         createdAt:
           type: string
           format: date-time
+
+    MessageToolCall:
+      type: object
+      required: [id, name, position]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        humanPreview:
+          type: string
+          description: UI-safe summary (ToHuman); not LLM arguments.
+        position:
+          type: integer
+          minimum: 0
+        interaction:
+          $ref: "#/components/schemas/MessageInteraction"
+          description: |
+            Public UI payload for interactive tools (currently naoki_ask_user).
+            Raw LLM arguments are never exposed.
+
+    MessageInteraction:
+      type: object
+      required: [kind, question, allowCustom]
+      properties:
+        kind:
+          type: string
+          enum: [confirm, choice]
+        question:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        allowCustom:
+          type: boolean
+
+    SendAgenticMessageRequest:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          description: User text including an `@agent-slug` mention of an ACTIVE org agent.
+        parentMessageId:
+          type: string
+          format: uuid
+          description: Optional parent message id for a one-level reply in the same thread.
+        model:
+          type: string
+          description: Optional provider-prefixed model override for this turn.
+
+    SendAgenticMessageResponse:
+      type: object
+      required: [userMessageId, agentId, agentName]
+      properties:
+        userMessageId:
+          type: string
+          format: uuid
+          description: Persisted mention message id (agent replies hang off this subthread).
+        agentId:
+          type: string
+          format: uuid
+          description: Resolved ACTIVE org_agent that will run the turn.
+        agentName:
+          type: string
+          description: Display name of the resolved agent.
+
+    AnswerAgenticAskRequest:
+      type: object
+      required: [answer]
+      properties:
+        answer:
+          type: string
+          description: User reply to the pending naoki_ask_user question.
+        toolCallId:
+          type: string
+          description: Optional; defaults to the newest pending ask_user call on the thread.
+        model:
+          type: string
+          description: Optional provider-prefixed model override for the resumed turn.
+
+    AnswerAgenticAskResponse:
+      type: object
+      required: [toolResultMessageId, agentId, agentName, toolCallId]
+      properties:
+        toolResultMessageId:
+          type: string
+          format: uuid
+        agentId:
+          type: string
+          format: uuid
+        agentName:
+          type: string
+        toolCallId:
+          type: string
 
     # ── Interactive Sessions ──────────────────────────────────────
     InteractiveSession:
@@ -5836,6 +6129,42 @@ components:
           type: string
         message:
           type: string
+        kind:
+          type: string
+          description: prose | assistant | tool_result
+        toolCallId:
+          type: string
+        toolName:
+          type: string
+        toolCalls:
+          type: array
+          items:
+            type: object
+            required: [id, name, position]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              humanPreview:
+                type: string
+              position:
+                type: integer
+              interaction:
+                type: object
+                required: [kind, question, allowCustom]
+                properties:
+                  kind:
+                    type: string
+                    enum: [confirm, choice]
+                  question:
+                    type: string
+                  options:
+                    type: array
+                    items:
+                      type: string
+                  allowCustom:
+                    type: boolean
         createdAt:
           type: string
           format: date-time
@@ -5860,6 +6189,21 @@ components:
         content:
           type: string
           minLength: 1
+        model:
+          type: string
+
+    AnswerInteractiveSessionAskRequest:
+      type: object
+      required: [answer]
+      additionalProperties: false
+      properties:
+        answer:
+          type: string
+          minLength: 1
+          description: User reply to the pending naoki_ask_user question.
+        toolCallId:
+          type: string
+          description: Optional; defaults to the newest pending ask_user call on the session thread.
         model:
           type: string
 

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"naokiagents/service/core/application/library/askuser"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -69,6 +70,17 @@ func (j *ToolRoundJournal) Push(msg output.LLMMessage) (ready []output.LLMMessag
 		out = append(out, j.sealIncomplete()...)
 	}
 	out = append(out, msg)
+	return out
+}
+
+// TakeOpenAssistant returns a buffered assistant tool_calls row without
+// synthesizing missing tool results (used for StopAwaitingUser / HITL pause).
+func (j *ToolRoundJournal) TakeOpenAssistant() []output.LLMMessage {
+	if j == nil || j.assistant == nil {
+		return nil
+	}
+	out := []output.LLMMessage{*j.assistant}
+	j.reset()
 	return out
 }
 
@@ -172,6 +184,10 @@ func PlanToolHistoryHeals(rows []TimedLLMMessage) []HistoryHealInsert {
 				continue
 			}
 			if _, dup := needed[id]; dup {
+				continue
+			}
+			// HITL ask_user waits for a real user tool_result — never synthesize.
+			if tc.Name == askuser.ToolName {
 				continue
 			}
 			needed[id] = struct{}{}

@@ -79,6 +79,17 @@ func (s *service) InteractionTools(accountID string) []agentloopsvc.Tool {
 	}
 }
 
+func (s *service) TicketTools(accountID string) []agentloopsvc.Tool {
+	if accountID == "" {
+		panic("assistant writes: account id is required")
+	}
+	b := toolBinding{svc: s, accountID: accountID}
+	return []agentloopsvc.Tool{
+		&transitionTicketTool{b},
+		&updateTicketTool{b},
+	}
+}
+
 func (s *service) SimpleTools(accountID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")

@@ -1,0 +1,141 @@
+package agenticagent
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"naokiagents/service/core/application/interfaces"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
+)
+
+type namedTool struct{ name string }
+
+func (t namedTool) Schema() output.ToolSchema {
+	return output.ToolSchema{Name: t.name, Description: t.name}
+}
+func (t namedTool) Execute(context.Context, output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	return agentloopsvc.ToolOutput{}, nil
+}
+func (t namedTool) ToHumanString(output.LLMToolCall) string { return t.name }
+
+type stubReads struct{}
+
+func (stubReads) Tools() []agentloopsvc.Tool {
+	return []agentloopsvc.Tool{namedTool{name: "naoki_get_ticket"}}
+}
+
+type stubWrites struct{}
+
+func (stubWrites) Tools(string) []agentloopsvc.Tool { return nil }
+func (stubWrites) InteractionTools(string) []agentloopsvc.Tool {
+	return []agentloopsvc.Tool{namedTool{name: "naoki_ask_user"}}
+}
+func (stubWrites) SimpleTools(string) []agentloopsvc.Tool { return nil }
+func (stubWrites) TicketTools(string) []agentloopsvc.Tool {
+	return []agentloopsvc.Tool{namedTool{name: "naoki_transition_ticket"}, namedTool{name: "naoki_update_ticket"}}
+}
+
+type stubDispatch struct{}
+
+func (stubDispatch) Enqueue(context.Context, ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
+	return []job.Job{{ID: "job-1"}}, nil
+}
+
+type recordingLoop struct{ toolNames []string }
+
+func (l *recordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	for _, tool := range in.Tools {
+		l.toolNames = append(l.toolNames, tool.Schema().Name)
+	}
+	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+}
+
+func newTestService(loop agentloopsvc.AgentLoop, dispatch interfaces.JobDispatchService) interfaces.AgenticAgentService {
+	return NewService(Deps{
+		Reads:    stubReads{},
+		Writes:   stubWrites{},
+		Tickets:  &testutil.MockTicketRepository{},
+		Trackers: &testutil.MockTicketTrackerRepository{},
+		Dispatch: dispatch,
+		LLM:      nil,
+		Loop:     loop,
+	})
+}
+
+type stubLLM struct{}
+
+func (stubLLM) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	return output.LLMCompleteResult{}, nil
+}
+func (stubLLM) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
+	return output.LLMSendResponse{}, nil
+}
+func (stubLLM) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
+func TestRunTurn_ToolsetComposition(t *testing.T) {
+	loop := &recordingLoop{}
+	svc := newTestService(loop, stubDispatch{})
+
+	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{
+		AccountID: "acc-1",
+		Ticket:    &ticket.Ticket{ID: "tk-1", Kind: ticket.KindStandard},
+		LLM:       stubLLM{},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	want := map[string]bool{
+		"naoki_get_ticket":         false,
+		"naoki_ask_user":           false,
+		"naoki_transition_ticket":  false,
+		"naoki_update_ticket":      false,
+		"naoki_trigger_execution":  false,
+	}
+	for _, name := range loop.toolNames {
+		if _, ok := want[name]; ok {
+			want[name] = true
+		}
+	}
+	for name, seen := range want {
+		if !seen {
+			t.Errorf("toolset missing %s (got %v)", name, loop.toolNames)
+		}
+	}
+}
+
+func TestRunTurn_NoDispatchNoTriggerTool(t *testing.T) {
+	loop := &recordingLoop{}
+	svc := newTestService(loop, nil)
+
+	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{
+		AccountID: "acc-1",
+		Ticket:    &ticket.Ticket{ID: "tk-1", Kind: ticket.KindStandard},
+		LLM:       stubLLM{},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	for _, name := range loop.toolNames {
+		if name == "naoki_trigger_execution" {
+			t.Fatal("trigger execution tool must not be registered when job dispatch is disabled")
+		}
+	}
+}
+
+func TestRunTurn_RejectsInteractiveTicket(t *testing.T) {
+	svc := newTestService(&recordingLoop{}, nil)
+	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{
+		AccountID: "acc-1",
+		Ticket:    &ticket.Ticket{ID: "tk-1", Kind: ticket.KindInteractive},
+		LLM:       stubLLM{},
+	})
+	if !errors.Is(err, ticket.ErrAgenticNotStandard) {
+		t.Fatalf("err = %v, want ErrAgenticNotStandard", err)
+	}
+}

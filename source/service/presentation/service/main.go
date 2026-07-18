@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net/http"
@@ -74,9 +75,14 @@ func main() {
 
 	go func() {
 		addr := serverCfg.Addr
-		if cfg.Application.TLSCert != "" && cfg.Application.TLSKey != "" {
+		if len(cfg.Application.TLSCert) > 0 && len(cfg.Application.TLSKey) > 0 {
+			cert, err := tls.X509KeyPair(cfg.Application.TLSCert, cfg.Application.TLSKey)
+			if err != nil {
+				log.Fatalf("tls: %v", err)
+			}
+			srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}}
 			fmt.Printf("Service API listening on %s (TLS)\n", addr)
-			if err := srv.ListenAndServeTLS(cfg.Application.TLSCert, cfg.Application.TLSKey); err != nil && err != http.ErrServerClosed {
+			if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 				log.Fatalf("listen: %v", err)
 			}
 			return

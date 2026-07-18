@@ -25,7 +25,7 @@ Use one file per environment; never point dev at prod credentials. See [Environm
 
 Canonical env names are always UPPER with `__` between sections (e.g. `INTERNAL__CHAT__ENABLED`). A single `_` inside a key is a compound name, not a section (`PUBLISHABLE_KEY`, `INVITATION_CALLBACK`).
 
-In Go config code, colon paths are a readable alias: `env.GetString("INTERNAL:CHAT:ENABLED")` resolves `INTERNAL__CHAT__ENABLED`.
+In Go config code, colon paths are a readable alias: `env.GetString("INTERNAL:CHAT:ENABLED")` resolves `INTERNAL__CHAT__ENABLED`. Opaque material (PEMs, etc.) uses `env.GetBytes`: inline bytes, or a value starting with `file:` to read from disk.
 
 Load order: shell exports → config file via `service-dotenv` / `service-start` (file values overlay shell when start merges).
 
@@ -37,8 +37,8 @@ Config structs: [`internal/bootstrap/config/`](../../../../../source/service/pre
 |----------|---------|-------|
 | `PRESENTATION__API__PORT` | `:8080` | Listen port; numeric values become `:PORT`. |
 | `PRESENTATION__API__BASE_URL` | `http://127.0.0.1:8080` | Public API base URL (scheme + host + port) for absolute links back to this service. |
-| `PRESENTATION__API__TLS__CERT` | empty | Path to TLS certificate PEM. With `PRESENTATION__API__TLS__KEY`, API listens with HTTPS. |
-| `PRESENTATION__API__TLS__KEY` | empty | Path to TLS private key PEM. |
+| `PRESENTATION__API__TLS__CERT` | empty | TLS cert material (`env.GetBytes`): PEM body or `file:/path/to.pem`. With `TLS__KEY`, API listens with HTTPS. |
+| `PRESENTATION__API__TLS__KEY` | empty | TLS key material (`env.GetBytes`): PEM body or `file:/path/to.pem`. |
 | `PRESENTATION__WORKBENCH__VITE__PROXY_TARGET` | `PRESENTATION__API__BASE_URL` or `http://127.0.0.1:8080` | Workbench Vite dev proxy target. |
 | `INTERNAL__ENVIRONMENT__SECURE_COOKIES` | `false` | When `true`, environment session cookies use `Secure` + CHIPS for HTTPS iframe embeds. |
 | `INTERNAL__ENVIRONMENT__SESSION_SECRET` | empty | **Required** when environment runtime is enabled (`openssl rand -hex 32`). |
@@ -77,7 +77,9 @@ Details: [otp-only-production](../flows/auth/otp-only-production.md).
 
 | Variable | Notes |
 |----------|-------|
-| `EXTERNALS__GITHUB__APP__ID`, `EXTERNALS__GITHUB__APP__SLUG`, `EXTERNALS__GITHUB__PRIVATE_KEY_PATH` | App credentials. |
+| `EXTERNALS__GITHUB__APP__ID`, `EXTERNALS__GITHUB__APP__SLUG` | App credentials. |
+| `EXTERNALS__GITHUB__PRIVATE_KEY` | PEM material via `env.GetBytes`: inline PEM, or `file:/path/to.pem`. |
+| `EXTERNALS__GITHUB__PRIVATE_KEY_PATH` | Legacy bare path; ignored when `PRIVATE_KEY` is set. Prefer `PRIVATE_KEY=file:…`. |
 | `EXTERNALS__GITHUB__WEBHOOK_SECRET` | GitHub App webhook secret. |
 | `EXTERNALS__GITHUB__INSTALL_STATE_SECRET` | HMAC for install `state`. |
 | `EXTERNALS__GITHUB__INSTALL_SUCCESS_REDIRECT_URL` | Browser redirect after install. |

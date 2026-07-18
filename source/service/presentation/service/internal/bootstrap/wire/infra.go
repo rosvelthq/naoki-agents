@@ -196,14 +196,10 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	// ── VCS provider (app-level) ─────────────────────────────────
 	var vcsAppClient output.VCSAppClient
-	if cfg.GitHub.App.AppID != 0 && cfg.GitHub.App.PrivateKeyPath != "" {
-		keyPEM, err := os.ReadFile(cfg.GitHub.App.PrivateKeyPath)
-		if err != nil {
-			return nil, fmt.Errorf("read GitHub private key: %w", err)
-		}
+	if cfg.GitHub.App.AppID != 0 && len(cfg.GitHub.App.PrivateKey) > 0 {
 		reg, err := ghvcs.NewRegistry(ghvcs.Config{
 			AppID:         cfg.GitHub.App.AppID,
-			PrivateKeyPEM: keyPEM,
+			PrivateKeyPEM: cfg.GitHub.App.PrivateKey,
 			WebhookSecret: cfg.GitHub.App.WebhookSecret,
 		})
 		if err != nil {

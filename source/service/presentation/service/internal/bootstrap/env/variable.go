@@ -4,6 +4,7 @@ type Variable[T any] struct {
 	name    string
 	value   *T
 	invalid bool
+	err     error
 }
 
 func (v Variable[T]) Value() *T {

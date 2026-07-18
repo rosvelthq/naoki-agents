@@ -38,7 +38,7 @@ func checkPresentationEnv(repoRoot, dotenvFlag string, minimal bool) error {
 	if minimal {
 		return validateMinimalBootEnv(values)
 	}
-	return validateGithubPrivateKeyPath(values["EXTERNALS__GITHUB__PRIVATE_KEY_PATH"], filepath.Dir(path))
+	return validateGithubPrivateKey(values, filepath.Dir(path))
 }
 
 var minimalBootEnvKeys = []string{
@@ -91,11 +91,24 @@ func loadDotenvJSON(repoRoot, dotenvPath string) (map[string]string, error) {
 	return m, nil
 }
 
+func validateGithubPrivateKey(values map[string]string, envFileDir string) error {
+	rawKey := strings.TrimSpace(values["EXTERNALS__GITHUB__PRIVATE_KEY"])
+	if rawKey != "" {
+		if strings.HasPrefix(rawKey, "file:") {
+			path := strings.TrimSpace(strings.TrimPrefix(rawKey, "file:"))
+			return validateGithubPrivateKeyPath(path, envFileDir)
+		}
+		logPass("valid EXTERNALS__GITHUB__PRIVATE_KEY")
+		return nil
+	}
+	return validateGithubPrivateKeyPath(values["EXTERNALS__GITHUB__PRIVATE_KEY_PATH"], envFileDir)
+}
+
 func validateGithubPrivateKeyPath(raw, envFileDir string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return fmt.Errorf(
-			"EXTERNALS__GITHUB__PRIVATE_KEY_PATH is empty in .env — set it to the absolute path of your GitHub App private key PEM file",
+			"GitHub App private key missing — set EXTERNALS__GITHUB__PRIVATE_KEY (PEM body) or EXTERNALS__GITHUB__PRIVATE_KEY_PATH (file) in .env",
 		)
 	}
 	resolved, err := resolveKeyPath(raw, envFileDir)

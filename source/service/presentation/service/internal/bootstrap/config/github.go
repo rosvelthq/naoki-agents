@@ -1,6 +1,10 @@
 package config
 
-import "naokiagents/service/presentation/service/internal/bootstrap/env"
+import (
+	"fmt"
+
+	"naokiagents/service/presentation/service/internal/bootstrap/env"
+)
 
 type GitHubConfig struct {
 	App           GitHubAppConfig
@@ -11,7 +15,7 @@ type GitHubConfig struct {
 type GitHubAppConfig struct {
 	AppID                     int64
 	Slug                      string
-	PrivateKeyPath            string
+	PrivateKey                []byte // PEM via EXTERNALS__GITHUB__PRIVATE_KEY (inline or file:)
 	WebhookSecret             string
 	InstallStateSecret        string
 	InstallSuccessRedirectURL string
@@ -46,10 +50,24 @@ func loadGitHubApp() (GitHubAppConfig, error) {
 	if err != nil {
 		return GitHubAppConfig{}, err
 	}
+	key, err := env.GetBytes("EXTERNALS:GITHUB:PRIVATE_KEY").BytesDefault(nil)
+	if err != nil {
+		return GitHubAppConfig{}, err
+	}
+	// Legacy bare path. Prefer EXTERNALS__GITHUB__PRIVATE_KEY=file:/path/to.pem.
+	if len(key) == 0 {
+		if path := env.GetString("EXTERNALS:GITHUB:PRIVATE_KEY_PATH").Default(""); path != "" {
+			b, err := env.ReadFileBytes(path)
+			if err != nil {
+				return GitHubAppConfig{}, fmt.Errorf("EXTERNALS__GITHUB__PRIVATE_KEY_PATH: %w", err)
+			}
+			key = b
+		}
+	}
 	return GitHubAppConfig{
 		AppID:                     appID,
 		Slug:                      env.GetString("EXTERNALS:GITHUB:APP:SLUG").Default(""),
-		PrivateKeyPath:            env.GetString("EXTERNALS:GITHUB:PRIVATE_KEY_PATH").Default(""),
+		PrivateKey:                []byte(key),
 		WebhookSecret:             env.GetString("EXTERNALS:GITHUB:WEBHOOK_SECRET").Default(""),
 		InstallStateSecret:        env.GetString("EXTERNALS:GITHUB:INSTALL_STATE_SECRET").Default(""),
 		InstallSuccessRedirectURL: env.GetString("EXTERNALS:GITHUB:INSTALL_SUCCESS_REDIRECT_URL").Default(""),

@@ -48,8 +48,11 @@ func TestIntegration_Bootstrap_RejectsSlugWithoutInstallSecret(t *testing.T) {
 	if os.Getenv("EXTERNALS__SUPABASE__PUBLISHABLE_KEY") == "" {
 		t.Skip("EXTERNALS__SUPABASE__PUBLISHABLE_KEY required")
 	}
-	if os.Getenv("EXTERNALS__GITHUB__APP__ID") == "" || os.Getenv("EXTERNALS__GITHUB__PRIVATE_KEY_PATH") == "" {
+	if os.Getenv("EXTERNALS__GITHUB__APP__ID") == "" {
 		t.Skip("GitHub App env required to exercise install wiring")
+	}
+	if os.Getenv("EXTERNALS__GITHUB__PRIVATE_KEY") == "" && os.Getenv("EXTERNALS__GITHUB__PRIVATE_KEY_PATH") == "" {
+		t.Skip("GitHub App private key env required to exercise install wiring")
 	}
 
 	cfg, err := config.Load()

@@ -42,8 +42,12 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	app, err := loadApplication()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
-		Application:  loadApplication(),
+		Application:  app,
 		Auth:         loadAuth(),
 		GitHub:       gh,
 		Environments: loadEnvironments(),

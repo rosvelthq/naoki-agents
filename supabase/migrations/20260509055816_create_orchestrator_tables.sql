@@ -135,40 +135,6 @@ WHERE "organization_id" IS NOT NULL;
 ALTER TABLE orc_job_logs ENABLE ROW LEVEL SECURITY;
 
 /**
- * computed_jobs
- */
-CREATE VIEW computed_jobs AS
-WITH latest_log AS (
-    SELECT DISTINCT ON ("job_id")
-        "job_id",
-        "status" AS log_status,
-        "attempt" AS log_attempt
-    FROM orc_job_logs
-    ORDER BY "job_id" ASC, "started_at" DESC
-)
-
-SELECT
-    j.*,
-    CASE
-        WHEN
-            j."expires_at" IS NOT NULL
-            AND j."expires_at" <= now()
-            AND j."status" != 'FINISHED'
-            THEN 'EXPIRED'
-        WHEN
-            l.log_status = 'FAILED'
-            AND l.log_attempt >= j."max_attempts"
-            THEN 'EXHAUSTED'
-        WHEN
-            j."status" = 'QUEUED'
-            AND j."claimable_at" > now()
-            THEN 'ASLEEP'
-        ELSE j."status"
-    END AS computed_status
-FROM orc_jobs AS j
-LEFT JOIN latest_log AS l ON j."id" = l."job_id";
-
-/**
  * orc_environments + orc_environment_endpoints
  *
  * Long-lived ticket-scoped web environment. Lifecycle on orc_environments; routable

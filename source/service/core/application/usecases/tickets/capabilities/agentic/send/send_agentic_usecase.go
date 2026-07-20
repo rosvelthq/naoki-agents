@@ -22,14 +22,14 @@ type Options struct {
 }
 
 type UseCase struct {
-	tickets          output.TicketRepository
-	orgAgents        output.OrgAgentRepository
-	leases           output.AgenticThreadLeaseRepository
-	llm              LLMClient
-	defaultModel     string
-	maxMessages      int
-	leaseTimeout     time.Duration
-	runtime          agenticlib.Runtime
+	tickets      output.TicketRepository
+	orgAgents    output.OrgAgentRepository
+	leases       output.AgenticThreadLeaseRepository
+	llm          LLMClient
+	defaultModel string
+	maxMessages  int
+	leaseTimeout time.Duration
+	runtime      agenticlib.Runtime
 }
 
 func NewUseCase(

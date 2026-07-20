@@ -340,22 +340,28 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	}
 
 	if chatH != nil {
-		orgProtected.HandleFunc("POST /v1/chat/conversations",
-			requirePerm("chat", "use")(chatH.CreateConversation))
-		orgProtected.HandleFunc("GET /v1/chat/conversations",
-			requirePerm("chat", "use")(chatH.ListConversations))
-		orgProtected.HandleFunc("GET /v1/chat/conversations/{id}",
-			requirePerm("chat", "use")(chatH.GetConversation))
-		orgProtected.HandleFunc("PATCH /v1/chat/conversations/{id}",
-			requirePerm("chat", "use")(chatH.UpdateConversation))
-		orgProtected.HandleFunc("DELETE /v1/chat/conversations/{id}",
-			requirePerm("chat", "use")(chatH.ArchiveConversation))
-		orgProtected.HandleFunc("GET /v1/chat/conversations/{id}/messages",
-			requirePerm("chat", "use")(chatH.ListMessages))
-		orgProtected.HandleFunc("GET /v1/chat/conversations/{id}/messages/{mid}",
-			requirePerm("chat", "use")(chatH.GetMessage))
-		orgProtected.HandleFunc("POST /v1/chat/conversations/{id}/messages",
-			requirePerm("chat", "use")(chatH.SendMessage))
+		// Assistant threads (type=ASSISTANT, no ticket) — specialized surface.
+		registerAssistantThreadRoutes := func(prefix string) {
+			orgProtected.HandleFunc("POST "+prefix,
+				requirePerm("chat", "use")(chatH.CreateConversation))
+			orgProtected.HandleFunc("GET "+prefix,
+				requirePerm("chat", "use")(chatH.ListConversations))
+			orgProtected.HandleFunc("GET "+prefix+"/{id}",
+				requirePerm("chat", "use")(chatH.GetConversation))
+			orgProtected.HandleFunc("PATCH "+prefix+"/{id}",
+				requirePerm("chat", "use")(chatH.UpdateConversation))
+			orgProtected.HandleFunc("DELETE "+prefix+"/{id}",
+				requirePerm("chat", "use")(chatH.ArchiveConversation))
+			orgProtected.HandleFunc("GET "+prefix+"/{id}/messages",
+				requirePerm("chat", "use")(chatH.ListMessages))
+			orgProtected.HandleFunc("GET "+prefix+"/{id}/messages/{mid}",
+				requirePerm("chat", "use")(chatH.GetMessage))
+			orgProtected.HandleFunc("POST "+prefix+"/{id}/messages",
+				requirePerm("chat", "use")(chatH.SendMessage))
+		}
+		registerAssistantThreadRoutes("/v1/assistant/threads")
+		// Legacy aliases — same handlers; prefer /v1/assistant/threads.
+		registerAssistantThreadRoutes("/v1/chat/conversations")
 	}
 
 	if sessionsH != nil {
@@ -402,6 +408,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	}
 	protected.Handle("/v1/threads/", withOrg(orgProtected))
 	if chatH != nil {
+		protected.Handle("/v1/assistant/", withOrg(orgProtected))
+		protected.Handle("/v1/assistant", withOrg(orgProtected))
 		protected.Handle("/v1/chat/", withOrg(orgProtected))
 		protected.Handle("/v1/chat", withOrg(orgProtected))
 	}

@@ -23,7 +23,7 @@ The central entity. Lives inside a `TicketTracker`, which belongs to a `Project`
 
 **Relations:** a ticket can be a child of another ticket (`CHILD_OF`) or blocked by another (`BLOCKED_BY`). These are explicit relation entities, not embedded fields.
 
-**Threads / Messages:** a ticket has typed threads (`DISCUSSION`, `WORKLOG`, `REVIEW`, `SYSTEM`, `CHAT`), each containing messages authored by `USER`, `AGENT`, or `SYSTEM`.
+**Threads / Messages:** org-scoped typed threads (`DISCUSSION`, `CHAT`, `SYSTEM`, `ASSISTANT`), optionally attached to a ticket; each contains messages authored by `USER`, `AGENT`, or `SYSTEM`.
 
 ### Status state machine
 

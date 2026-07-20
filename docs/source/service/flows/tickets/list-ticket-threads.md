@@ -34,7 +34,7 @@ Pick a thread before loading messages.
 |------|--------|------------|
 | `TicketRepository` | `GetByID` | Org guard |
 | `TicketTrackerRepository` | `GetByID` | Org guard |
-| `TicketRepository` | `ListThreads` | `threads.go` — `tkt_threads` where `ticket_id = $1`, `ORDER BY created_at DESC, id`, window `count(*) OVER()` for total |
+| `TicketRepository` | `ListThreads` | `threads.go` — `thr_threads` via `thr_ticket_threads` for `ticket_id`, `ORDER BY created_at DESC, id`, window `count(*) OVER()` for total |
 
 `forbid(projectID, "tickets", "read")`. Pagination: `httputil.PaginationFromRequest` (default offset 0, limit 20, max 1000). List/query errors → **400**.
 

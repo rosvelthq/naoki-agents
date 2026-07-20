@@ -25,6 +25,12 @@ func TestExecute_HappyPath(t *testing.T) {
 			}
 			return "ticket-1", nil
 		},
+		ListThreadsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Thread, int, error) {
+			return nil, 0, nil
+		},
+		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
+			return "th-" + string(th.Type), nil
+		},
 	}
 
 	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, broadcastutil.NoopBroadcast)

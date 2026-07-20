@@ -15,7 +15,7 @@ import (
 func TestExecute_HappyPath(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		CreateMessageFn: func(_ context.Context, m ticket.Message) (string, time.Time, error) {
 			if m.ThreadID != "thread-1" {
@@ -52,7 +52,7 @@ func TestExecute_Reply_OneLevel(t *testing.T) {
 	parentID := "msg-parent"
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		GetMessageByIDFn: func(_ context.Context, id string) (*ticket.Message, error) {
 			if id != parentID {
@@ -88,7 +88,7 @@ func TestExecute_ReplyOfReply_Rejected(t *testing.T) {
 	grandparent := "msg-top"
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		GetMessageByIDFn: func(_ context.Context, id string) (*ticket.Message, error) {
 			return &ticket.Message{ID: id, ThreadID: "thread-1", ParentMessageID: &grandparent}, nil
@@ -115,7 +115,7 @@ func TestExecute_EmptyParentMessageID_TreatedAsTopLevel(t *testing.T) {
 	empty := ""
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		GetMessageByIDFn: func(_ context.Context, _ string) (*ticket.Message, error) {
 			t.Fatal("GetMessageByID must not be called for empty parent")
@@ -148,7 +148,7 @@ func TestExecute_ReplyCrossThread_Rejected(t *testing.T) {
 	parentID := "msg-other"
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		GetMessageByIDFn: func(_ context.Context, id string) (*ticket.Message, error) {
 			return &ticket.Message{ID: id, ThreadID: "thread-other"}, nil
@@ -175,7 +175,7 @@ func TestExecute_ParentMissing_NotFound(t *testing.T) {
 	parentID := "missing"
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		GetMessageByIDFn: func(_ context.Context, _ string) (*ticket.Message, error) {
 			return nil, nil
@@ -194,10 +194,50 @@ func TestExecute_ParentMissing_NotFound(t *testing.T) {
 	}
 }
 
+func TestExecute_HumanMessageOnChat_Rejected(t *testing.T) {
+	tickets := &testutil.MockTicketRepository{
+		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadChat}, nil
+		},
+		CreateMessageFn: func(_ context.Context, _ ticket.Message) (string, time.Time, error) {
+			t.Fatal("CreateMessage must not be called")
+			return "", time.Time{}, nil
+		},
+	}
+
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	_, err := uc.Execute(context.Background(), createmessage.Command{
+		AccountID: "a-1",
+		ThreadID:  "thread-1",
+		Message:   "hi",
+	})
+	if !errors.Is(err, ticket.ErrHumanMessageNotAllowed) {
+		t.Fatalf("err = %v, want ErrHumanMessageNotAllowed", err)
+	}
+}
+
+func TestExecute_HumanMessageOnSystem_Rejected(t *testing.T) {
+	tickets := &testutil.MockTicketRepository{
+		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadSystem}, nil
+		},
+	}
+
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	_, err := uc.Execute(context.Background(), createmessage.Command{
+		AccountID: "a-1",
+		ThreadID:  "thread-1",
+		Message:   "hi",
+	})
+	if !errors.Is(err, ticket.ErrHumanMessageNotAllowed) {
+		t.Fatalf("err = %v, want ErrHumanMessageNotAllowed", err)
+	}
+}
+
 func TestExecute_RepoError(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{
 		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
-			return &ticket.Thread{ID: id, TicketID: "ticket-1"}, nil
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		CreateMessageFn: func(_ context.Context, _ ticket.Message) (string, time.Time, error) {
 			return "", time.Time{}, errors.New("db error")

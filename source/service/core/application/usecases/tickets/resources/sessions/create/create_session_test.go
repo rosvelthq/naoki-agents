@@ -30,23 +30,28 @@ func TestExecute_HappyPath(t *testing.T) {
 			created = tk
 			return "session-1", nil
 		},
-		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
+	CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
 			switch th.Type {
 			case ticket.ThreadChat:
 				return "chat-thread-1", nil
-			case ticket.ThreadWorklog:
-				return "worklog-thread-1", nil
+			case ticket.ThreadSystem:
+				return "system-thread-1", nil
+			case ticket.ThreadDiscussion:
+				return "discussion-thread-1", nil
 			default:
 				t.Fatalf("unexpected thread type %q", th.Type)
 				return "", nil
 			}
 		},
+		ListThreadsFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Thread, int, error) {
+			return nil, 0, nil
+		},
 	}
 
-	var ensuredTicket, ensuredChat, ensuredWorklog string
+	var ensuredTicket, ensuredChat string
 	sessionState := &testutil.MockSessionStateRepository{
-		EnsureFn: func(_ context.Context, ticketID, chatID, worklogID string) error {
-			ensuredTicket, ensuredChat, ensuredWorklog = ticketID, chatID, worklogID
+		EnsureFn: func(_ context.Context, ticketID, chatID string) error {
+			ensuredTicket, ensuredChat = ticketID, chatID
 			return nil
 		},
 	}
@@ -74,8 +79,8 @@ func TestExecute_HappyPath(t *testing.T) {
 	if created.Kind != ticket.KindInteractive {
 		t.Errorf("Kind = %q, want INTERACTIVE", created.Kind)
 	}
-	if ensuredTicket != "session-1" || ensuredChat != "chat-thread-1" || ensuredWorklog != "worklog-thread-1" {
-		t.Errorf("Ensure(%q, %q, %q), want (session-1, chat-thread-1, worklog-thread-1)", ensuredTicket, ensuredChat, ensuredWorklog)
+	if ensuredTicket != "session-1" || ensuredChat != "chat-thread-1" {
+		t.Errorf("Ensure(%q, %q), want (session-1, chat-thread-1)", ensuredTicket, ensuredChat)
 	}
 }
 
@@ -146,10 +151,15 @@ func TestExecute_AllowsProjectWithoutLinkedRepositories(t *testing.T) {
 			return "session-2", nil
 		},
 		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
-			if th.Type == ticket.ThreadChat {
+			switch th.Type {
+			case ticket.ThreadChat:
 				return "chat-2", nil
+			case ticket.ThreadSystem, ticket.ThreadDiscussion:
+				return "th-" + string(th.Type), nil
+			default:
+				t.Fatalf("unexpected thread type %q", th.Type)
+				return "", nil
 			}
-			return "worklog-2", nil
 		},
 	}
 

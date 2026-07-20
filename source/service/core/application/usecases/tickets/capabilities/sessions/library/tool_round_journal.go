@@ -23,7 +23,7 @@ type HistoryHealInsert struct {
 
 // ToolRoundJournal buffers an assistant tool_calls message until every tool
 // result for that round is available, then flushes the round as one unit.
-// This keeps tkt_messages LLM-valid even if the turn is cancelled mid-batch.
+// This keeps thr_messages LLM-valid even if the turn is cancelled mid-batch.
 type ToolRoundJournal struct {
 	assistant *output.LLMMessage
 	needed    map[string]struct{}

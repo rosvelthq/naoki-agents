@@ -2830,6 +2830,10 @@ paths:
     post:
       operationId: createThread
       summary: Create a thread on a ticket
+      description: |
+        Creates an additional ticket-attached thread. Allowed types via this path:
+        `DISCUSSION` or `CHAT`. `SYSTEM` is provisioned automatically with the ticket
+        (exactly one). `ASSISTANT` uses `/v1/assistant/threads`.
       tags: [Threads]
       security:
         - bearerAuth: []
@@ -3303,7 +3307,7 @@ paths:
       summary: Create an interactive workspace session
       description: |
         Creates a `kind=INTERACTIVE` ticket on the project's default tracker,
-        assigns the caller as ticket member, and initializes chat/worklog threads.
+        assigns the caller as ticket member, and initializes a chat thread.
         Requires `INTERNAL__SESSIONS__ENABLED` and project permission `session:create`.
       tags: [Interactive Sessions]
       security:
@@ -3554,11 +3558,198 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  # ── Assistant Chat ─────────────────────────────────────────────────
+  # ── Assistant Chat (threads SoT; legacy /v1/chat/conversations aliases) ──
+  /v1/assistant/threads:
+    post:
+      operationId: createAssistantThread
+      summary: Create an org-level assistant thread (type=ASSISTANT, no ticket)
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChatConversationRequest"
+      responses:
+        "201":
+          description: Assistant thread created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConversation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      operationId: listAssistantThreads
+      summary: List assistant threads for the current account
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Assistant threads for the current account and organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChatConversationsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/assistant/threads/{conversationId}:
+    get:
+      operationId: getAssistantThread
+      summary: Get an assistant thread
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      responses:
+        "200":
+          description: Thread details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConversation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      operationId: updateAssistantThread
+      summary: Update an assistant thread (title / archive fields)
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateChatConversationRequest"
+      responses:
+        "200":
+          description: Updated thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConversation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: archiveAssistantThread
+      summary: Archive an assistant thread
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      responses:
+        "204":
+          description: Archived.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/assistant/threads/{conversationId}/messages:
+    get:
+      operationId: listAssistantThreadMessages
+      summary: List messages in an assistant thread
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+        - name: cursor
+          in: query
+          schema:
+            type: integer
+            format: int64
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListChatMessagesResponse"
+    post:
+      operationId: sendAssistantThreadMessage
+      summary: Send a message (SSE) on an assistant thread
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendChatMessageRequest"
+      responses:
+        "200":
+          description: SSE stream of assistant turn events.
+        "409":
+          description: Send lease busy.
+
+  /v1/assistant/threads/{conversationId}/messages/{messageId}:
+    get:
+      operationId: getAssistantThreadMessage
+      summary: Get one assistant thread message
+      tags: [Assistant Chat]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ChatConversationId"
+        - $ref: "#/components/parameters/ChatMessageId"
+      responses:
+        "200":
+          description: Message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessage"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/chat/conversations:
     post:
       operationId: createChatConversation
-      summary: Create an assistant chat conversation
+      summary: Create an assistant chat conversation (legacy alias of /v1/assistant/threads)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -3585,7 +3776,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
     get:
       operationId: listChatConversations
-      summary: List assistant chat conversations
+      summary: List assistant chat conversations (legacy alias of /v1/assistant/threads)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -3612,7 +3804,8 @@ paths:
   /v1/chat/conversations/{conversationId}:
     get:
       operationId: getChatConversation
-      summary: Get an assistant chat conversation
+      summary: Get an assistant chat conversation (legacy alias)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -3630,7 +3823,8 @@ paths:
           $ref: "#/components/responses/NotFound"
     patch:
       operationId: updateChatConversation
-      summary: Rename or archive an assistant chat conversation
+      summary: Rename or archive an assistant chat conversation (legacy alias)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -3652,7 +3846,8 @@ paths:
           $ref: "#/components/responses/NotFound"
     delete:
       operationId: archiveChatConversation
-      summary: Archive an assistant chat conversation
+      summary: Archive an assistant chat conversation (legacy alias)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -3668,7 +3863,8 @@ paths:
   /v1/chat/conversations/{conversationId}/messages:
     get:
       operationId: listChatMessages
-      summary: List assistant chat messages
+      summary: List assistant chat messages (legacy alias)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -3699,7 +3895,8 @@ paths:
           $ref: "#/components/responses/NotFound"
     post:
       operationId: sendChatMessage
-      summary: Send a message and stream assistant output
+      summary: Send a message and stream assistant output (legacy alias of /v1/assistant/threads/.../messages)
+      deprecated: true
       description: |
         Uses POST with SSE framing over `fetch`, not native `EventSource`, because the client sends a JSON body.
         Preflight failures return JSON with `400`, `404`, `409`, or `503` before any stream bytes are written.
@@ -3743,7 +3940,8 @@ paths:
   /v1/chat/conversations/{conversationId}/messages/{messageId}:
     get:
       operationId: getChatMessage
-      summary: Get a full assistant chat message
+      summary: Get a full assistant chat message (legacy alias)
+      deprecated: true
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -5889,13 +6087,12 @@ components:
     # ── Threads & messages ────────────────────────────────────────
     ThreadType:
       type: string
-      enum: [DISCUSSION, WORKLOG, REVIEW, SYSTEM, CHAT]
+      enum: [DISCUSSION, SYSTEM, CHAT, ASSISTANT]
       description: |
-        `DISCUSSION` — general conversation.
-        `WORKLOG` — agent progress entries.
-        `REVIEW` — code review comments.
-        `SYSTEM` — automated system notes.
-        `CHAT` — direct user ↔ agent chat.
+        `DISCUSSION` — general conversation (replies / parent_message_id allowed; N per ticket; ≥1 required).
+        `SYSTEM` — automated pipeline notes (exactly one per ticket; not created via HTTP).
+        `CHAT` — interactive session chat (0..N; flat; LOOP snapshots for progress).
+        `ASSISTANT` — org-level assistant thread (no ticket; `/v1/assistant/threads`).
 
     MessageAuthor:
       type: string
@@ -5906,7 +6103,11 @@ components:
       required: [type]
       properties:
         type:
-          $ref: "#/components/schemas/ThreadType"
+          type: string
+          enum: [DISCUSSION, CHAT]
+          description: |
+            HTTP create accepts only `DISCUSSION` or `CHAT`.
+            `SYSTEM` is created with the ticket; `ASSISTANT` uses `/v1/assistant/threads`.
 
     Thread:
       type: object
@@ -5926,7 +6127,9 @@ components:
         parentMessageId:
           type: string
           format: uuid
-          description: Optional parent message id for a one-level reply in the same thread.
+          description: |
+            Optional parent for a one-level reply. Allowed only on DISCUSSION threads
+            (422 on CHAT / ASSISTANT / other types).
 
     Message:
       type: object
@@ -6088,9 +6291,6 @@ components:
           type: string
           enum: [INTERACTIVE]
         chatThreadId:
-          type: string
-          format: uuid
-        worklogThreadId:
           type: string
           format: uuid
         turnCount:

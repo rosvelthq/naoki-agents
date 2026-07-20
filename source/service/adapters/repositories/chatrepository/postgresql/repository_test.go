@@ -31,13 +31,13 @@ func TestCreateConversationWithOwner_ReturnsGeneratedFields(t *testing.T) {
 	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
 	title := "Assistant"
 	mock.ExpectBegin()
-	mock.ExpectQuery("INSERT INTO cht_conversations").
+	mock.ExpectQuery("INSERT INTO thr_threads").
 		WithArgs(testOrgID, title, "acct-1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "title", "created_by", "created_at", "updated_at",
 			"archived_at", "current_send_id", "current_send_account_id", "current_send_started_at",
 		}).AddRow("conv-1", testOrgID, title, "acct-1", now, now, nil, nil, nil, nil))
-	mock.ExpectExec("INSERT INTO cht_conversation_members").
+	mock.ExpectExec("INSERT INTO thr_thread_members").
 		WithArgs(testOrgID, "conv-1", "acct-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -63,13 +63,13 @@ func TestCreateConversationWithOwner_RollsBackOnMemberInsertFailure(t *testing.T
 
 	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
 	mock.ExpectBegin()
-	mock.ExpectQuery("INSERT INTO cht_conversations").
+	mock.ExpectQuery("INSERT INTO thr_threads").
 		WithArgs(testOrgID, nil, "acct-1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "title", "created_by", "created_at", "updated_at",
 			"archived_at", "current_send_id", "current_send_account_id", "current_send_started_at",
 		}).AddRow("conv-1", testOrgID, nil, "acct-1", now, now, nil, nil, nil, nil))
-	mock.ExpectExec("INSERT INTO cht_conversation_members").
+	mock.ExpectExec("INSERT INTO thr_thread_members").
 		WithArgs(testOrgID, "conv-1", "acct-1").
 		WillReturnError(errors.New("member insert failed"))
 	mock.ExpectRollback()
@@ -87,7 +87,7 @@ func TestGetConversation_CrossOrgReturnsNotFound(t *testing.T) {
 	repo, mock, closeFn := newMockRepo(t)
 	defer closeFn()
 
-	mock.ExpectQuery("FROM cht_conversations").
+	mock.ExpectQuery("FROM thr_threads").
 		WithArgs(testOrgID, "conv-1").
 		WillReturnError(sql.ErrNoRows)
 
@@ -107,8 +107,8 @@ func TestAppendMessage_ReturnsGeneratedIDPositionAndTimestamp(t *testing.T) {
 	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
 	accountID := "acct-1"
 	content := []byte(`{"text":"hi"}`)
-	mock.ExpectQuery("INSERT INTO cht_messages").
-		WithArgs(testOrgID, "conv-1", chat.RoleUser, accountID, content, false).
+	mock.ExpectQuery("INSERT INTO thr_messages").
+		WithArgs(testOrgID, "conv-1", chat.RoleUser, accountID, "USER", "hi", "prose", nil, false, content).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "conversation_id", "position", "role", "account_id", "content", "created_at", "interrupted",
 		}).AddRow("msg-1", testOrgID, "conv-1", int64(1), chat.RoleUser, accountID, content, now, false))
@@ -141,7 +141,7 @@ func TestAcquireSendLease_FreshConversation_Acquires(t *testing.T) {
 	mock.ExpectQuery("SELECT current_send_id, current_send_started_at").
 		WithArgs("conv-1", testOrgID, "acct-1").
 		WillReturnRows(sqlmock.NewRows([]string{"current_send_id", "current_send_started_at"}).AddRow(nil, nil))
-	mock.ExpectExec("UPDATE cht_conversations").
+	mock.ExpectExec("UPDATE thr_threads").
 		WithArgs("conv-1", testOrgID, "acct-1", "lease-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -190,7 +190,7 @@ func TestAcquireSendLease_ExpiredLease_Acquires(t *testing.T) {
 		WithArgs("conv-1", testOrgID, "acct-1").
 		WillReturnRows(sqlmock.NewRows([]string{"current_send_id", "current_send_started_at"}).
 			AddRow("lease-old", time.Now().Add(-11*time.Minute)))
-	mock.ExpectExec("UPDATE cht_conversations").
+	mock.ExpectExec("UPDATE thr_threads").
 		WithArgs("conv-1", testOrgID, "acct-1", "lease-2").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -234,7 +234,7 @@ func TestReleaseSendLease_GuardedByLeaseID(t *testing.T) {
 	defer closeFn()
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE cht_conversations").
+	mock.ExpectExec("UPDATE thr_threads").
 		WithArgs("conv-1", testOrgID, "wrong-lease").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
@@ -252,10 +252,10 @@ func TestReleaseSendLease_MarksLastAssistantInterrupted_WhenGuardMatches(t *test
 	defer closeFn()
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE cht_messages").
+	mock.ExpectExec("UPDATE thr_messages").
 		WithArgs("conv-1", testOrgID, "lease-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("UPDATE cht_conversations").
+	mock.ExpectExec("UPDATE thr_threads").
 		WithArgs("conv-1", testOrgID, "lease-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -273,10 +273,10 @@ func TestReleaseSendLease_DoesNotMarkInterrupted_WhenGuardMisses(t *testing.T) {
 	defer closeFn()
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE cht_messages").
+	mock.ExpectExec("UPDATE thr_messages").
 		WithArgs("conv-1", testOrgID, "old-lease").
 		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("UPDATE cht_conversations").
+	mock.ExpectExec("UPDATE thr_threads").
 		WithArgs("conv-1", testOrgID, "old-lease").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
@@ -321,7 +321,7 @@ func TestReleaseSendLease_AfterExpiryReassigned_IsNoop(t *testing.T) {
 	defer closeFn()
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE cht_conversations").
+	mock.ExpectExec("UPDATE thr_threads").
 		WithArgs("conv-1", testOrgID, "old-expired-lease").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()

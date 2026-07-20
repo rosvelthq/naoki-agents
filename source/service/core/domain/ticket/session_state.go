@@ -13,8 +13,7 @@ type SessionState struct {
 
 	TurnCount int
 
-	ChatThreadID    *string
-	WorklogThreadID *string
+	ChatThreadID *string
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

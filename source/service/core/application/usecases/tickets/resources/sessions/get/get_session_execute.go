@@ -58,7 +58,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Status:            string(t.Status),
 		Substatus:         t.Substatus,
 		ChatThreadID:      derefString(state.ChatThreadID),
-		WorklogThreadID:   derefString(state.WorklogThreadID),
 		TurnCount:         state.TurnCount,
 		SendInProgress:    state.CurrentSendID != nil && *state.CurrentSendID != "",
 		AssignedMemberIDs: memberIDs,

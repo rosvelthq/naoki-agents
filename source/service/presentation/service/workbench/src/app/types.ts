@@ -48,7 +48,7 @@ export type TicketDetail = {
   activeRunMode?: string;
 };
 
-/** Ticket thread (e.g. DISCUSSION, WORKLOG). */
+/** Ticket thread (e.g. DISCUSSION, CHAT). */
 export type TicketThread = {
   id: string;
   type: string;
@@ -258,7 +258,7 @@ export type RepoLinkRow = {
   created_at: string;
 };
 
-/** Assistant chat conversation (`cht_conversations`). */
+/** Assistant thread (`thr_threads` type ASSISTANT). */
 export type ChatConversationRow = {
   id: string;
   title: string | null;
@@ -269,7 +269,7 @@ export type ChatConversationRow = {
 
 export type ChatMessageRole = "user" | "assistant" | "tool_result";
 
-/** Persisted assistant chat message (`cht_messages`). */
+/** Persisted assistant message (`thr_messages`). */
 export type ChatMessageRow = {
   id: string;
   position: number;

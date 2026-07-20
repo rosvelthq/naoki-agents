@@ -7,6 +7,7 @@ import (
 
 	createbroadcast "naokiagents/service/core/application/usecases/tickets/resources/tickets/create/library"
 
+	"naokiagents/service/core/application/library/ticketthreads"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -59,7 +60,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	if err := u.ticketMembers.Add(ctx, id, cmd.AccountID); err != nil {
+		_ = u.tickets.Delete(ctx, id)
 		return Response{}, fmt.Errorf("add session member: %w", err)
+	}
+
+	if err := ticketthreads.EnsureDefaults(ctx, u.tickets, id); err != nil {
+		_ = u.tickets.Delete(ctx, id)
+		return Response{}, fmt.Errorf("ensure ticket threads: %w", err)
 	}
 
 	chatThreadID, err := u.tickets.CreateThread(ctx, ticket.Thread{
@@ -67,18 +74,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Type:     ticket.ThreadChat,
 	})
 	if err != nil {
+		_ = u.tickets.Delete(ctx, id)
 		return Response{}, fmt.Errorf("create chat thread: %w", err)
 	}
 
-	worklogThreadID, err := u.tickets.CreateThread(ctx, ticket.Thread{
-		TicketID: id,
-		Type:     ticket.ThreadWorklog,
-	})
-	if err != nil {
-		return Response{}, fmt.Errorf("create worklog thread: %w", err)
-	}
-
-	if err := u.sessionState.Ensure(ctx, id, chatThreadID, worklogThreadID); err != nil {
+	if err := u.sessionState.Ensure(ctx, id, chatThreadID); err != nil {
+		_ = u.tickets.Delete(ctx, id)
 		return Response{}, fmt.Errorf("ensure session state: %w", err)
 	}
 
@@ -88,12 +89,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	})
 
 	return Response{
-		ID:              id,
-		Name:            t.Name,
-		Description:     t.Description,
-		Status:          string(t.Status),
-		Substatus:       t.Substatus,
-		ChatThreadID:    chatThreadID,
-		WorklogThreadID: worklogThreadID,
+		ID:           id,
+		Name:         t.Name,
+		Description:  t.Description,
+		Status:       string(t.Status),
+		Substatus:    t.Substatus,
+		ChatThreadID: chatThreadID,
 	}, nil
 }

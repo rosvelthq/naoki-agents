@@ -14,7 +14,7 @@ import (
 type EncodeHint struct {
 	// HumanBody is the UI-safe tool_result body (status / ToHuman); empty → "ok".
 	HumanBody string
-	// NameByCallID maps tool_call_id → tool name (fills tkt_messages.tool_name).
+	// NameByCallID maps tool_call_id → tool name (fills thr_messages.tool_name).
 	NameByCallID map[string]string
 	// PreviewByCallID maps tool_call_id → ToHumanString (assistant tool_calls rows).
 	PreviewByCallID map[string]string

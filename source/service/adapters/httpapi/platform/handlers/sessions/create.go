@@ -22,7 +22,7 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req createSessionRequest
+	var req struct{}
 	if err := httputil.DecodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
@@ -37,13 +37,12 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusCreated, SessionDTO{
-		ID:              resp.ID,
-		Name:            resp.Name,
-		Description:     resp.Description,
-		Status:          resp.Status,
-		Substatus:       resp.Substatus,
-		Kind:            "INTERACTIVE",
-		ChatThreadID:    resp.ChatThreadID,
-		WorklogThreadID: resp.WorklogThreadID,
+		ID:           resp.ID,
+		Name:         resp.Name,
+		Description:  resp.Description,
+		Status:       resp.Status,
+		Substatus:    resp.Substatus,
+		Kind:         "INTERACTIVE",
+		ChatThreadID: resp.ChatThreadID,
 	})
 }

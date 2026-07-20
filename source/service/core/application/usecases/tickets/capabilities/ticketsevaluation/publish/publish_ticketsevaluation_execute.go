@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/ticketthreads"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/publish/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -63,20 +64,5 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 func (u *UseCase) findOrCreateSystemThread(ctx context.Context, ticketID string) (ticket.Thread, error) {
-	threads, _, err := u.tickets.ListThreads(ctx, ticketID, 0, 100)
-	if err != nil {
-		return ticket.Thread{}, fmt.Errorf("list threads: %w", err)
-	}
-	for _, th := range threads {
-		if th.Type == ticket.ThreadSystem {
-			return th, nil
-		}
-	}
-	newThread := ticket.Thread{TicketID: ticketID, Type: ticket.ThreadSystem}
-	id, err := u.tickets.CreateThread(ctx, newThread)
-	if err != nil {
-		return ticket.Thread{}, fmt.Errorf("create system thread: %w", err)
-	}
-	newThread.ID = id
-	return newThread, nil
+	return ticketthreads.FindOrCreateSystem(ctx, u.tickets, ticketID)
 }

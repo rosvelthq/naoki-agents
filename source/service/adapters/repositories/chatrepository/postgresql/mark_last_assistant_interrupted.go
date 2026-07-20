@@ -7,12 +7,12 @@ import (
 
 func (r *Repository) MarkLastAssistantInterrupted(ctx context.Context, conversationID string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx, `
-		UPDATE cht_messages
+		UPDATE thr_messages
 		SET interrupted = true
 		WHERE id = (
 			SELECT id
-			FROM cht_messages
-			WHERE organization_id = $1 AND conversation_id = $2 AND role = 'assistant'
+			FROM thr_messages
+			WHERE organization_id = $1 AND thread_id = $2 AND chat_role = 'assistant'
 			ORDER BY position DESC
 			LIMIT 1
 		)

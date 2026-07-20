@@ -15,14 +15,13 @@ import (
 )
 
 type sessionDTO struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Description     string `json:"description"`
-	Status          string `json:"status"`
-	SubStatus       string `json:"subStatus"`
-	Kind            string `json:"kind"`
-	ChatThreadID    string `json:"chatThreadId"`
-	WorklogThreadID string `json:"worklogThreadId"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Status       string `json:"status"`
+	SubStatus    string `json:"subStatus"`
+	Kind         string `json:"kind"`
+	ChatThreadID string `json:"chatThreadId"`
 }
 
 func createProject(t *testing.T, baseURL, token, orgID string) string {
@@ -56,8 +55,8 @@ func TestHTTPAPI_Sessions_L1_CreateListGetMessagesTransition(t *testing.T) {
 	if created.ID == "" || created.Kind != "INTERACTIVE" || created.Status != "IN_PROGRESS" {
 		t.Fatalf("create response = %+v, want id, kind INTERACTIVE, status IN_PROGRESS", created)
 	}
-	if created.ChatThreadID == "" || created.WorklogThreadID == "" {
-		t.Fatalf("create missing thread ids: %+v", created)
+	if created.ChatThreadID == "" {
+		t.Fatalf("create missing chatThreadId: %+v", created)
 	}
 	sessionID := created.ID
 

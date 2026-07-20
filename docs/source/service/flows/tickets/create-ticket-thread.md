@@ -1,6 +1,6 @@
 # POST /v1/tickets/{ticketId}/threads
 
-Creates a discussion thread on a ticket (e.g. user vs agent channel types). Threads are visible via [list-ticket-threads.md](./list-ticket-threads.md); messages are added via [create-thread-message.md](./create-thread-message.md).
+Creates a `DISCUSSION` or `CHAT` thread on a ticket (`SYSTEM` is provisioned with the ticket; `ASSISTANT` uses `/v1/assistant/threads`). Threads are visible via [list-ticket-threads.md](./list-ticket-threads.md); messages are added via [create-thread-message.md](./create-thread-message.md).
 
 ## Entry
 
@@ -16,7 +16,7 @@ Start a conversation stream attached to a ticket.
 |------|--------|
 | Headers | `Authorization`, `X-Organization-Id` |
 | Path | `ticketId` |
-| Body JSON | `{ "type": "<thread type>" }` — required |
+| Body JSON | `{ "type": "DISCUSSION" \| "CHAT" }` — required |
 
 ## Handler (`CreateThread`)
 
@@ -33,7 +33,7 @@ Start a conversation stream attached to a ticket.
 
 | Port | Method | PostgreSQL |
 |------|--------|------------|
-| `TicketRepository` | `GetByID`, `CreateThread` | `threads.go` → `INSERT INTO tkt_threads (ticket_id, type, created_at) RETURNING id` |
+| `TicketRepository` | `GetByID`, `CreateThread` | `threads.go` → `INSERT INTO thr_threads` + `thr_ticket_threads` |
 | `TicketTrackerRepository` | `GetByID` | Org guard on `tkt_trackers` |
 
 `forbid(projectID, "tickets", "update")`. Missing `type` in body → **400**. Org/ticket guard failures → **400** (`ticket not found` string). **201** with new thread UUID.

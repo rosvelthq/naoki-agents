@@ -36,7 +36,7 @@ Remove cancelled or mistaken ticket from the tracker.
 | `TicketTrackerRepository` | `GetByID` | Org guard |
 | `TicketRepository` | `Delete` | `delete.go` → `DELETE FROM tkt_tickets WHERE id = $1`; zero rows → `ticket not found` |
 
-`forbid(projectID, "tickets", "delete")` — note **delete** action, not update. Dependent rows (`tkt_labels`, `tkt_relations`, `tkt_threads`, messages) rely on DB `ON DELETE` cascades, not explicit adapter deletes.
+`forbid(projectID, "tickets", "delete")` — note **delete** action, not update. Dependent rows (`tkt_labels`, `tkt_relations`, `thr_ticket_threads` / cascaded `thr_*` where applicable) rely on DB `ON DELETE` cascades, not explicit adapter deletes.
 
 ## Effects
 

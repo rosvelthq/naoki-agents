@@ -9,10 +9,6 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-type createSessionRequest struct {
-	// Reserved for future fields; create resolves tracker server-side.
-}
-
 type sendMessageRequest struct {
 	Content string `json:"content"`
 	Model   string `json:"model,omitempty"`
@@ -22,19 +18,19 @@ type transitionRequest struct {
 	Status string `json:"status"`
 }
 
+// SessionDTO is the HTTP shape for InteractiveSession (OpenAPI).
 type SessionDTO struct {
-	ID              string    `json:"id"`
-	Name            string    `json:"name"`
-	Description     string    `json:"description"`
-	Status          string    `json:"status"`
-	Substatus       string    `json:"subStatus"`
-	Kind            string    `json:"kind"`
-	ChatThreadID    string    `json:"chatThreadId,omitempty"`
-	WorklogThreadID string    `json:"worklogThreadId,omitempty"`
-	TurnCount       int       `json:"turnCount,omitempty"`
-	SendInProgress  bool      `json:"sendInProgress,omitempty"`
-	CreatedAt       time.Time `json:"createdAt,omitempty"`
-	UpdatedAt       time.Time `json:"updatedAt,omitempty"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Description    string    `json:"description"`
+	Status         string    `json:"status"`
+	Substatus      string    `json:"subStatus"`
+	Kind           string    `json:"kind"`
+	ChatThreadID   string    `json:"chatThreadId,omitempty"`
+	TurnCount      int       `json:"turnCount,omitempty"`
+	SendInProgress bool      `json:"sendInProgress,omitempty"`
+	CreatedAt      time.Time `json:"createdAt,omitempty"`
+	UpdatedAt      time.Time `json:"updatedAt,omitempty"`
 }
 
 type MessageDTO struct {

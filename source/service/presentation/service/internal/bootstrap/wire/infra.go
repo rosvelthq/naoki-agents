@@ -309,7 +309,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			MaxHistoryMessages:         cfg.Sessions.MaxHistoryMessages,
 			MaxHistoryTokens:           cfg.Sessions.MaxHistoryTokens,
 			EnvTTLHours:                cfg.Sessions.EnvTTLHours,
-			WorklogSnapshotEveryNTurns: cfg.Sessions.WorklogSnapshotEveryNTurns,
+			LoopSnapshotEveryNTurns: cfg.Sessions.LoopSnapshotEveryNTurns,
 		},
 		Agentic: composition.AgenticConfig{
 			Enabled:            cfg.Agentic.Enabled,

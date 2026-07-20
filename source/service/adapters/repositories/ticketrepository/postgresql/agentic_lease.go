@@ -31,7 +31,7 @@ func (r *Repository) AcquireAgenticSendLease(
 	var currentStartedAt sql.NullTime
 	err = tx.QueryRowContext(ctx, `
 		SELECT agentic_send_id, agentic_send_started_at
-		FROM tkt_threads
+		FROM thr_threads
 		WHERE id = $1 AND organization_id = $2
 		FOR UPDATE
 	`, threadID, r.org.ID()).Scan(&currentSendID, &currentStartedAt)
@@ -48,7 +48,7 @@ func (r *Repository) AcquireAgenticSendLease(
 	}
 
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE tkt_threads
+		UPDATE thr_threads
 		SET agentic_send_id = $3,
 		    agentic_send_account_id = $4,
 		    agentic_send_started_at = now()
@@ -65,7 +65,7 @@ func (r *Repository) AcquireAgenticSendLease(
 
 func (r *Repository) TouchAgenticSendLease(ctx context.Context, threadID, leaseID string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx, `
-		UPDATE tkt_threads
+		UPDATE thr_threads
 		SET agentic_send_started_at = now()
 		WHERE id = $1 AND organization_id = $2 AND agentic_send_id = $3
 	`, threadID, r.org.ID(), leaseID)
@@ -77,7 +77,7 @@ func (r *Repository) TouchAgenticSendLease(ctx context.Context, threadID, leaseI
 
 func (r *Repository) ReleaseAgenticSendLease(ctx context.Context, threadID, leaseID string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx, `
-		UPDATE tkt_threads
+		UPDATE thr_threads
 		SET agentic_send_id = NULL,
 		    agentic_send_account_id = NULL,
 		    agentic_send_started_at = NULL
@@ -98,7 +98,7 @@ func ClearExpiredAgenticSendLeases(ctx context.Context, db *sql.DB, timeout time
 		return 0, nil
 	}
 	res, err := db.ExecContext(ctx, `
-		UPDATE tkt_threads
+		UPDATE thr_threads
 		SET agentic_send_id = NULL,
 		    agentic_send_account_id = NULL,
 		    agentic_send_started_at = NULL

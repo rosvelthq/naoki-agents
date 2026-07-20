@@ -35,9 +35,9 @@ Thread routes mount under `/v1/threads/` with the same org-scoped mux as tickets
 
 | Port | Method | PostgreSQL |
 |------|--------|------------|
-| `TicketRepository` | `CreateMessage` | `messages.go` → `INSERT INTO tkt_messages (ticket_thread_id, account_id, author, message, ...)` |
+| `TicketRepository` | `CreateMessage` | `messages.go` → `INSERT INTO thr_messages (...)` |
 
-No `forbid` / `projectIDByTicket` — authorization stops at `orgMw` (org membership only). Invalid JSON or empty `message` → **400**. Unknown `threadId` (FK) or insert failure → use case `create message: ...` → **400**. `AccountID` from JWT context is stored when present; `author` is fixed to `USER` in the use case.
+No `forbid` / `projectIDByTicket` — authorization stops at `orgMw` (org membership only). Human POST is **DISCUSSION only** (CHAT → sessions; SYSTEM → pipeline). Invalid JSON or empty `message` → **400**. Unknown `threadId` (FK) or insert failure → use case `create message: ...` → **400**. `AccountID` from JWT context is stored when present; `author` is fixed to `USER` in the use case.
 
 ## Effects
 

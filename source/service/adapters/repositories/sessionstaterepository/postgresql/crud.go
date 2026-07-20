@@ -5,13 +5,13 @@ import (
 	"fmt"
 )
 
-func (r *Repository) Ensure(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error {
+func (r *Repository) Ensure(ctx context.Context, ticketID, chatThreadID string) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`INSERT INTO tkt_session_state (
-			organization_id, ticket_id, chat_thread_id, worklog_thread_id
-		) VALUES ($1, $2, $3, $4)
+			organization_id, ticket_id, chat_thread_id
+		) VALUES ($1, $2, $3)
 		ON CONFLICT (organization_id, ticket_id) DO NOTHING`,
-		r.org.ID(), ticketID, chatThreadID, worklogThreadID,
+		r.org.ID(), ticketID, chatThreadID,
 	)
 	if err != nil {
 		return fmt.Errorf("ensure session state: %w", err)
@@ -19,14 +19,13 @@ func (r *Repository) Ensure(ctx context.Context, ticketID, chatThreadID, worklog
 	return nil
 }
 
-func (r *Repository) SetThreadIDs(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error {
+func (r *Repository) SetThreadIDs(ctx context.Context, ticketID, chatThreadID string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE tkt_session_state
 		 SET chat_thread_id = $3,
-		     worklog_thread_id = $4,
 		     updated_at = now()
 		 WHERE organization_id = $1 AND ticket_id = $2`,
-		r.org.ID(), ticketID, chatThreadID, worklogThreadID,
+		r.org.ID(), ticketID, chatThreadID,
 	)
 	if err != nil {
 		return fmt.Errorf("set session thread ids: %w", err)

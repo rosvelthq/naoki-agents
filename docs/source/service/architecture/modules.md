@@ -2,7 +2,7 @@
 
 > **Status — in transition.** Module table, edge rules, and anti-patterns below remain authoritative. **Use case path depth** (`resources/` / `capabilities/` / `{subject}/`) and service placement → [rules/usecases/](../rules/usecases/) (RUC-01) and [rules/services/](../rules/services/) (RSC-01). Steps that say `usecases/<module>/<verb>/` or `services/<name>/` describe **legacy layout** on `main`.
 
-The service is partitioned into 8 modules. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination. The partition is enforced at the directory level — use cases live under their module's directory; services sit alongside.
+The service is partitioned into **8 modules**. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination.
 
 ## Why modules
 
@@ -15,11 +15,11 @@ Without modules, every use case package is a peer of every other — the directo
 | **Identity** | `idn_` | Accounts, sessions, OTP, JWT verification — "who am I", not organization scoping. **`idn_accounts.rid`** = RemoteId → Supabase Auth (`auth.users.id`). |
 | **Organizations** | `org_` | Organization CRUD, membership, role matrix |
 | **Projects** | `prj_` | Projects, directives, per-repository variables (HTTP `resources/variables`; tables `wsp_*`), runtime resolve / declared-requirements |
-| **Tickets** | `tkt_` | Trackers, tickets (incl. `kind` / session state / runtime prefs), labels, relations, threads, messages, agents, evaluations — plus the full pipeline: evaluation, execution, decomposition, code review |
+| **Tickets** | `tkt_` | Trackers, tickets (incl. `kind` / session state / runtime prefs), labels, relations, agents, evaluations — plus the full pipeline: evaluation, execution, decomposition, code review. **Does not own thread storage** (see Threads). |
+| **Threads** | `thr_` | Org-scoped threads/messages (`thr_threads`, `thr_messages`, `thr_ticket_threads`, …). Ticket attach is optional via link table. |
 | **VCS** | `vcs_` | Installations, OAuth identities, repositories, repo→project links, agent workspace steps (prepare/commit/push/cleanup), webhook handlers |
 | **Workspace** | `wsp_` | Variables store (`wsp_variables` + ticket overlays), MCP catalog, NAOKIFILE resolution + drafts, image builds + smoke, container bootstrap + shell steps, propose (LLM drafter) |
 | **Orchestrator** | `orc_` | Job queue (`orc_jobs` + `orc_job_logs`) and ticket-scoped environments (`orc_environments` + endpoints) |
-| **Chat** | `cht_` | Organization-level assistant conversations, members, persisted messages, and send leases |
 
 AIGateway and Logging are cross-cutting — ports + adapters only, no tables, no module directory.
 

@@ -34,7 +34,7 @@ func TestGetConversation_SameIDDifferentOrgs(t *testing.T) {
 
 	repoA, mockA, closeA := newRepoForOrg(t, orgA)
 	defer closeA()
-	mockA.ExpectQuery("FROM cht_conversations").
+	mockA.ExpectQuery("FROM thr_threads").
 		WithArgs(orgA, convID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "title", "created_by", "created_at", "updated_at",
@@ -51,7 +51,7 @@ func TestGetConversation_SameIDDifferentOrgs(t *testing.T) {
 
 	repoB, mockB, closeB := newRepoForOrg(t, orgB)
 	defer closeB()
-	mockB.ExpectQuery("FROM cht_conversations").
+	mockB.ExpectQuery("FROM thr_threads").
 		WithArgs(orgB, convID).
 		WillReturnError(sql.ErrNoRows)
 
@@ -68,10 +68,10 @@ func TestReleaseSendLease_JoinsMessagesByOrganization(t *testing.T) {
 	defer closeA()
 
 	mockA.ExpectBegin()
-	mockA.ExpectExec(`UPDATE cht_messages[\s\S]+c\.organization_id = m\.organization_id[\s\S]+c\.id = m\.conversation_id`).
+	mockA.ExpectExec(`UPDATE thr_messages[\s\S]+t\.organization_id = m\.organization_id[\s\S]+t\.id = m\.thread_id`).
 		WithArgs(convID, orgA, "lease-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mockA.ExpectExec("UPDATE cht_conversations").
+	mockA.ExpectExec("UPDATE thr_threads").
 		WithArgs(convID, orgA, "lease-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mockA.ExpectCommit()

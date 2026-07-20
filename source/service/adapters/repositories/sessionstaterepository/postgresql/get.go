@@ -12,7 +12,7 @@ func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticke
 	row := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT organization_id, ticket_id,
 		        current_send_id, current_send_account_id, current_send_started_at,
-		        turn_count, chat_thread_id, worklog_thread_id,
+		        turn_count, chat_thread_id,
 		        created_at, updated_at
 		 FROM tkt_session_state
 		 WHERE organization_id = $1 AND ticket_id = $2`,
@@ -24,7 +24,6 @@ func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticke
 	var currentSendAccountID sql.NullString
 	var currentSendStartedAt sql.NullTime
 	var chatThreadID sql.NullString
-	var worklogThreadID sql.NullString
 
 	err := row.Scan(
 		&state.OrganizationID,
@@ -34,7 +33,6 @@ func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticke
 		&currentSendStartedAt,
 		&state.TurnCount,
 		&chatThreadID,
-		&worklogThreadID,
 		&state.CreatedAt,
 		&state.UpdatedAt,
 	)
@@ -55,9 +53,6 @@ func (r *Repository) GetByTicketID(ctx context.Context, ticketID string) (*ticke
 	}
 	if chatThreadID.Valid {
 		state.ChatThreadID = &chatThreadID.String
-	}
-	if worklogThreadID.Valid {
-		state.WorklogThreadID = &worklogThreadID.String
 	}
 	return &state, nil
 }

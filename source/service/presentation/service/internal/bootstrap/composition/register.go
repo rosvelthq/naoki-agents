@@ -200,7 +200,7 @@ type SessionsConfig struct {
 	MaxHistoryMessages         int
 	MaxHistoryTokens           int
 	EnvTTLHours                int
-	WorklogSnapshotEveryNTurns int
+	LoopSnapshotEveryNTurns int
 }
 
 // AgenticConfig holds agentic chat (mention-triggered turns) feature settings.
@@ -1197,7 +1197,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				LeaseTimeout:               time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
 				MaxMessages:                deps.Sessions.MaxHistoryMessages,
 				MaxHistoryTokens:           deps.Sessions.MaxHistoryTokens,
-				WorklogSnapshotEveryNTurns: deps.Sessions.WorklogSnapshotEveryNTurns,
+				LoopSnapshotEveryNTurns: deps.Sessions.LoopSnapshotEveryNTurns,
 				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 				EnvironmentDomain:          deps.EnvironmentDomain,
 				PublicBaseURL:              deps.EnvironmentPublicBaseURL,
@@ -1223,7 +1223,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				LeaseTimeout:               time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
 				MaxMessages:                deps.Sessions.MaxHistoryMessages,
 				MaxHistoryTokens:           deps.Sessions.MaxHistoryTokens,
-				WorklogSnapshotEveryNTurns: deps.Sessions.WorklogSnapshotEveryNTurns,
+				LoopSnapshotEveryNTurns: deps.Sessions.LoopSnapshotEveryNTurns,
 				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 				EnvironmentDomain:          deps.EnvironmentDomain,
 				PublicBaseURL:              deps.EnvironmentPublicBaseURL,

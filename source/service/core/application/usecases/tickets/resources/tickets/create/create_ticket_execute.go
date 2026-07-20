@@ -5,6 +5,7 @@ import (
 	"fmt"
 	createbroadcast "naokiagents/service/core/application/usecases/tickets/resources/tickets/create/library"
 
+	"naokiagents/service/core/application/library/ticketthreads"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -36,6 +37,11 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	id, err := h.tickets.Create(ctx, *t)
 	if err != nil {
 		return Response{}, fmt.Errorf("create ticket: %w", err)
+	}
+
+	if err := ticketthreads.EnsureDefaults(ctx, h.tickets, id); err != nil {
+		_ = h.tickets.Delete(ctx, id)
+		return Response{}, fmt.Errorf("ensure ticket threads: %w", err)
 	}
 
 	if t.AssignedAgentID != nil && *t.AssignedAgentID != "" && h.ticketAgents != nil {

@@ -18,9 +18,18 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if th == nil {
 		return Response{}, fmt.Errorf("thread not found: %s", cmd.ThreadID)
 	}
+	if th.Type == ticket.ThreadAssistant {
+		return Response{}, ticket.ErrAssistantThreadEndpoint
+	}
+	if !th.Type.AllowsHumanMessageCreate() {
+		return Response{}, ticket.ErrHumanMessageNotAllowed
+	}
 
 	parentID := normalizeOptionalID(cmd.ParentMessageID)
 	if parentID != nil {
+		if !th.Type.AllowsReplies() {
+			return Response{}, ticket.ErrRepliesNotAllowed
+		}
 		parent, err := h.tickets.GetMessageByID(ctx, *parentID)
 		if err != nil {
 			return Response{}, fmt.Errorf("get parent message: %w", err)
@@ -28,7 +37,7 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if parent == nil {
 			return Response{}, ticket.ErrParentMessageNotFound
 		}
-		// Max depth 1: parent must be top-level (also DB trigger tkt_messages_validate_parent).
+		// Max depth 1: parent must be top-level (also DB trigger thr_messages_validate_parent).
 		if parent.ParentMessageID != nil && *parent.ParentMessageID != "" {
 			return Response{}, ticket.ErrNestedReply
 		}
@@ -54,14 +63,16 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if msg.AccountID != nil && *msg.AccountID != "" {
 		author = *msg.AccountID
 	}
-	_ = h.broadcast.Publish(ctx, messagebroadcast.MessageUpsert{
-		TicketID:         th.TicketID,
-		ThreadID:         cmd.ThreadID,
-		MessageID:        id,
-		MessageAuthor:    author,
-		MessageContent:   cmd.Message,
-		MessageCreatedAt: createdAt.UTC().Format(time.RFC3339),
-	})
+	if th.TicketID != "" {
+		_ = h.broadcast.Publish(ctx, messagebroadcast.MessageUpsert{
+			TicketID:         th.TicketID,
+			ThreadID:         cmd.ThreadID,
+			MessageID:        id,
+			MessageAuthor:    author,
+			MessageContent:   cmd.Message,
+			MessageCreatedAt: createdAt.UTC().Format(time.RFC3339),
+		})
+	}
 
 	return Response{ID: id}, nil
 }

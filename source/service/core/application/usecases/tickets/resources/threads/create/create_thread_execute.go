@@ -24,9 +24,20 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("ticket not found: %s", cmd.TicketID)
 	}
 
+	tt := ticket.ThreadType(cmd.Type)
+	if !tt.RequiresTicket() {
+		return Response{}, ticket.ErrAssistantThreadEndpoint
+	}
+	if tt == ticket.ThreadSystem {
+		return Response{}, ticket.ErrSystemThreadHTTPCreate
+	}
+	if !tt.AllowsHTTPCreate() {
+		return Response{}, fmt.Errorf("thread type %s cannot be created via this endpoint", tt)
+	}
+
 	thread := ticket.Thread{
 		TicketID: cmd.TicketID,
-		Type:     ticket.ThreadType(cmd.Type),
+		Type:     tt,
 	}
 	id, err := h.tickets.CreateThread(ctx, thread)
 	if err != nil {

@@ -36,7 +36,7 @@ No project-level `forbid` in handler (org scope only).
 
 | Port | Method | PostgreSQL |
 |------|--------|------------|
-| `TicketRepository` | `ListMessages` | `messages.go` — `tkt_messages` for `ticket_thread_id`, `ORDER BY created_at ASC, id` |
+| `TicketRepository` | `ListMessages` | `messages.go` — `thr_messages` for `thread_id`, `ORDER BY created_at ASC, id` |
 
 No project `forbid`; org membership only. `AccountID` in command is unused by the use case today. Query/scan errors → **400**. **200** chunk with `offset`, `limit`, `total`.
 

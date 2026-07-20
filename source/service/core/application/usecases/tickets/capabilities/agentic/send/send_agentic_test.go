@@ -160,7 +160,7 @@ func newFixture(t *testing.T, ticketKind ticket.Kind) fixture {
 			if id != "th-1" {
 				return nil, nil
 			}
-			return &ticket.Thread{ID: "th-1", TicketID: "tk-1", Type: ticket.ThreadChat}, nil
+			return &ticket.Thread{ID: "th-1", TicketID: "tk-1", Type: ticket.ThreadDiscussion}, nil
 		},
 		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
 			if id != "tk-1" {

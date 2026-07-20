@@ -29,17 +29,16 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, SessionDTO{
-		ID:              resp.ID,
-		Name:            resp.Name,
-		Description:     resp.Description,
-		Status:          resp.Status,
-		Substatus:       resp.Substatus,
-		Kind:            "INTERACTIVE",
-		ChatThreadID:    resp.ChatThreadID,
-		WorklogThreadID: resp.WorklogThreadID,
-		TurnCount:       resp.TurnCount,
-		SendInProgress:  resp.SendInProgress,
-		CreatedAt:       resp.CreatedAt,
-		UpdatedAt:       resp.UpdatedAt,
+		ID:             resp.ID,
+		Name:           resp.Name,
+		Description:    resp.Description,
+		Status:         resp.Status,
+		Substatus:      resp.Substatus,
+		Kind:           "INTERACTIVE",
+		ChatThreadID:   resp.ChatThreadID,
+		TurnCount:      resp.TurnCount,
+		SendInProgress: resp.SendInProgress,
+		CreatedAt:      resp.CreatedAt,
+		UpdatedAt:      resp.UpdatedAt,
 	})
 }

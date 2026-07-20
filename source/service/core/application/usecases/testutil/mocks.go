@@ -292,6 +292,9 @@ func (m *MockTicketRepository) Update(ctx context.Context, t ticket.Ticket) erro
 	return m.UpdateFn(ctx, t)
 }
 func (m *MockTicketRepository) Delete(ctx context.Context, id string) error {
+	if m.DeleteFn == nil {
+		return nil
+	}
 	return m.DeleteFn(ctx, id)
 }
 func (m *MockTicketRepository) ListByTracker(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error) {
@@ -349,6 +352,9 @@ func (m *MockTicketRepository) ListBlockedBy(ctx context.Context, ticketID strin
 	return m.ListBlockedByFn(ctx, ticketID)
 }
 func (m *MockTicketRepository) CreateThread(ctx context.Context, t ticket.Thread) (string, error) {
+	if m.CreateThreadFn == nil {
+		return "thread-" + string(t.Type), nil
+	}
 	return m.CreateThreadFn(ctx, t)
 }
 func (m *MockTicketRepository) GetThreadByID(ctx context.Context, id string) (*ticket.Thread, error) {
@@ -358,6 +364,9 @@ func (m *MockTicketRepository) GetThreadByID(ctx context.Context, id string) (*t
 	return m.GetThreadByIDFn(ctx, id)
 }
 func (m *MockTicketRepository) ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error) {
+	if m.ListThreadsFn == nil {
+		return nil, 0, nil
+	}
 	return m.ListThreadsFn(ctx, ticketID, offset, limit)
 }
 func (m *MockTicketRepository) CreateMessage(ctx context.Context, msg ticket.Message) (string, time.Time, error) {
@@ -374,19 +383,19 @@ func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string
 }
 
 type MockSessionStateRepository struct {
-	EnsureFn             func(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error
+	EnsureFn             func(ctx context.Context, ticketID, chatThreadID string) error
 	GetByTicketIDFn      func(ctx context.Context, ticketID string) (*ticket.SessionState, error)
 	AcquireSendLeaseFn   func(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
 	ReleaseSendLeaseFn   func(ctx context.Context, ticketID, leaseID string) error
 	IncrementTurnCountFn func(ctx context.Context, ticketID string) error
-	SetThreadIDsFn       func(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error
+	SetThreadIDsFn       func(ctx context.Context, ticketID, chatThreadID string) error
 }
 
-func (m *MockSessionStateRepository) Ensure(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error {
+func (m *MockSessionStateRepository) Ensure(ctx context.Context, ticketID, chatThreadID string) error {
 	if m.EnsureFn == nil {
 		return nil
 	}
-	return m.EnsureFn(ctx, ticketID, chatThreadID, worklogThreadID)
+	return m.EnsureFn(ctx, ticketID, chatThreadID)
 }
 
 func (m *MockSessionStateRepository) GetByTicketID(ctx context.Context, ticketID string) (*ticket.SessionState, error) {
@@ -421,11 +430,11 @@ func (m *MockSessionStateRepository) IncrementTurnCount(ctx context.Context, tic
 	return m.IncrementTurnCountFn(ctx, ticketID)
 }
 
-func (m *MockSessionStateRepository) SetThreadIDs(ctx context.Context, ticketID, chatThreadID, worklogThreadID string) error {
+func (m *MockSessionStateRepository) SetThreadIDs(ctx context.Context, ticketID, chatThreadID string) error {
 	if m.SetThreadIDsFn == nil {
 		return nil
 	}
-	return m.SetThreadIDsFn(ctx, ticketID, chatThreadID, worklogThreadID)
+	return m.SetThreadIDsFn(ctx, ticketID, chatThreadID)
 }
 
 var _ output.SessionStateRepository = (*MockSessionStateRepository)(nil)

@@ -303,15 +303,35 @@ func wireWorkbenchDevEnv(env map[string]string, dotenvPath string) {
 
 	for _, key := range []string{"PRESENTATION__API__TLS__CERT", "PRESENTATION__API__TLS__KEY"} {
 		if v := file[key]; v != "" {
-			env[key] = resolvePresentationPath(presentationDir, v)
+			env[key] = resolveTLSBytesEnv(presentationDir, v)
 		}
 	}
+}
+
+// resolveTLSBytesEnv mirrors presentation env.GetBytes for workbench child env:
+// inline PEM body as-is; file:/path resolved absolute under presentationDir when relative.
+func resolveTLSBytesEnv(presentationDir, v string) string {
+	trimmed := strings.TrimSpace(v)
+	const filePrefix = "file:"
+	if !strings.HasPrefix(trimmed, filePrefix) {
+		return v
+	}
+	pathPart := strings.TrimSpace(strings.TrimPrefix(trimmed, filePrefix))
+	if pathPart == "" {
+		return v
+	}
+	return filePrefix + resolvePresentationPath(presentationDir, pathPart)
 }
 
 func resolvePresentationPath(presentationDir, p string) string {
 	p = strings.TrimSpace(p)
 	if p == "" || filepath.IsAbs(p) {
 		return p
+	}
+	if strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, p[2:])
+		}
 	}
 	return filepath.Join(presentationDir, p)
 }

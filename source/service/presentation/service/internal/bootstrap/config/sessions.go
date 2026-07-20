@@ -5,15 +5,15 @@ import (
 )
 
 type SessionsConfig struct {
-	Enabled                   bool
-	DefaultModel              string
-	MaxHistoryTokens          int
-	MaxHistoryMessages        int
-	MaxMinutesLease           int
-	MaxIterations             int
-	MaxMinutesTimeout         int
-	EnvTTLHours               int
-	WorklogSnapshotEveryNTurns int
+	Enabled                 bool
+	DefaultModel            string
+	MaxHistoryTokens        int
+	MaxHistoryMessages      int
+	MaxMinutesLease         int
+	MaxIterations           int
+	MaxMinutesTimeout       int
+	EnvTTLHours             int
+	LoopSnapshotEveryNTurns int
 }
 
 func loadSessions() (SessionsConfig, error) {
@@ -41,19 +41,19 @@ func loadSessions() (SessionsConfig, error) {
 	if err != nil {
 		return SessionsConfig{}, err
 	}
-	snapshotEvery, err := env.GetInt("INTERNAL:SESSIONS:WORKLOG_SNAPSHOT_EVERY_N_TURNS").PositiveDefault(3)
+	snapshotEvery, err := env.GetInt("INTERNAL:SESSIONS:LOOP_SNAPSHOT_EVERY_N_TURNS").PositiveDefault(3)
 	if err != nil {
 		return SessionsConfig{}, err
 	}
 	return SessionsConfig{
-		Enabled:                    env.GetBool("INTERNAL:SESSIONS:ENABLED").Default(false),
-		DefaultModel:               env.GetString("INTERNAL:SESSIONS:DEFAULT_MODEL").Default(""),
-		MaxHistoryTokens:           maxHistoryTokens,
-		MaxHistoryMessages:         maxHistoryMessages,
-		MaxMinutesLease:            maxMinutesLease,
-		MaxIterations:              maxIter,
-		MaxMinutesTimeout:          maxMinutesTimeout,
-		EnvTTLHours:                envTTLHours,
-		WorklogSnapshotEveryNTurns: snapshotEvery,
+		Enabled:                 env.GetBool("INTERNAL:SESSIONS:ENABLED").Default(false),
+		DefaultModel:            env.GetString("INTERNAL:SESSIONS:DEFAULT_MODEL").Default(""),
+		MaxHistoryTokens:        maxHistoryTokens,
+		MaxHistoryMessages:      maxHistoryMessages,
+		MaxMinutesLease:         maxMinutesLease,
+		MaxIterations:           maxIter,
+		MaxMinutesTimeout:       maxMinutesTimeout,
+		EnvTTLHours:             envTTLHours,
+		LoopSnapshotEveryNTurns: snapshotEvery,
 	}, nil
 }

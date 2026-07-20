@@ -178,7 +178,7 @@ func TestHTTPAPI_Messages_L4_EmptyMessage(t *testing.T) {
 	_, trackerID := createProjectAndTrackerID(t, srv.URL, sess.AccessToken, orgID)
 	ticketID := createTicket(t, srv.URL, sess.AccessToken, orgID, trackerID, "t", "d")
 
-	resTh := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/threads", strings.NewReader(`{"type":"WORKLOG"}`), sess.AccessToken, orgID)
+	resTh := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/tickets/"+ticketID+"/threads", strings.NewReader(`{"type":"DISCUSSION"}`), sess.AccessToken, orgID)
 	if resTh.StatusCode != http.StatusCreated {
 		t.Fatalf("create thread: %d %s", resTh.StatusCode, httpclient.ReadBody(t, resTh))
 	}

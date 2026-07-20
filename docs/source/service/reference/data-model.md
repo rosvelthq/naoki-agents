@@ -1,6 +1,6 @@
 # Data model
 
-Postgres schema under `supabase/migrations/`. Tables use **module prefixes** (`idn_`, `org_`, `prj_`, `tkt_`, `vcs_`, `wsp_`, `orc_`) — see [architecture/modules.md](../architecture/modules.md).
+Postgres schema under `supabase/migrations/`. Tables use **module prefixes** (`idn_`, `org_`, `prj_`, `tkt_`, `thr_`, `vcs_`, `wsp_`, `orc_`) — see [architecture/modules.md](../architecture/modules.md).
 
 Migrations are authoritative for columns and indexes; this page is the mental map.
 
@@ -32,10 +32,12 @@ VCS **installation** and **repository** rows are **platform-scoped** (no `organi
 ```text
 idn_accounts ──┬── org_members ── org_organizations
                │                      │
+               │                      ├── thr_threads ── thr_messages
+               │                      │       └── thr_ticket_threads ── tkt_tickets (optional attach)
+               │                      │
                │                      ├── prj_projects ── prj_members
                │                      │       │
                │                      │       ├── tkt_trackers ── tkt_tickets ─┬── tkt_labels, tkt_relations
-               │                      │       │                              ├── tkt_threads ── tkt_messages
                │                      │       │                              └── tkt_events, evaluations
                │                      │       ├── wsp_directives, wsp_variables,
                │                      │       │     wsp_ticket_variable_overlays
@@ -55,11 +57,11 @@ wsp_image_builds, wsp_naokifiles, wsp_mcp_*  (workspace module)
 | Identity | `idn_accounts` | Human users; `rid` = RemoteId → Supabase Auth. |
 | Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens` | Organization isolation and RBAC. |
 | Projects | `prj_projects`, `prj_members`, `prj_roles`, … | Projects under an org. |
-| Tickets | `tkt_trackers`, `tkt_tickets` (`kind`, active runtime prefs), `tkt_ticket_members`, `tkt_session_state`, `tkt_*` children | Ticket aggregate, interactive sessions, threads, evaluations. |
+| Tickets | `tkt_trackers`, `tkt_tickets` (`kind`, active runtime prefs), `tkt_ticket_members`, `tkt_session_state`, `tkt_*` children (not threads) | Ticket aggregate, interactive sessions, evaluations. |
+| Threads | `thr_threads`, `thr_ticket_threads`, `thr_messages`, `thr_message_tool_calls`, `thr_thread_members` | Org-scoped conversations; optional ticket attach via `thr_ticket_threads`. Types: DISCUSSION, CHAT, SYSTEM, ASSISTANT. |
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
 | Workspace | `wsp_variables`, `wsp_ticket_variable_overlays`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections`, `wsp_mcp_server_projects` | Per-repo variables (`value_target` + `sensitive` store shape), ticket overlays; NAOKIFILE artifacts; org MCP catalog. |
 | Orchestrator | `orc_jobs`, `orc_job_logs`, `orc_environments`, `orc_environment_endpoints` | Background job queue; ticket-scoped web environments. |
-| Chat | `cht_conversations`, `cht_conversation_members`, `cht_messages` | Assistant Chat. |
 | Storage | `stg_buckets`, `stg_objects` | Image object metadata (bytes in Supabase Storage). Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#storage-stg_). |
 
 Legacy unprefixed names (`accounts`, `jobs`, …) appear only in older docs — the live schema uses prefixes above.

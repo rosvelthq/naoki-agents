@@ -10,7 +10,7 @@ const Name = "naoki_list_threads"
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        Name,
-		Description: "List discussion/worklog/review threads for a ticket.",
+		Description: "List discussion/chat/system threads for a ticket.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

@@ -88,8 +88,8 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	return id, createdAt, nil
 }
 
-const insertMessageSQL = `INSERT INTO tkt_messages (
-	organization_id, ticket_thread_id, parent_message_id, account_id, agent_id,
+const insertMessageSQL = `INSERT INTO thr_messages (
+	organization_id, thread_id, parent_message_id, account_id, agent_id,
 	author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13::timestamptz, now()))
  RETURNING id, created_at`
@@ -111,7 +111,7 @@ func (r *Repository) insertMessageWithCalls(
 			preview = tc.Name
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO tkt_message_tool_calls (
+			`INSERT INTO thr_message_tool_calls (
 				organization_id, message_id, tool_call_id, name, arguments, human_preview, position
 			) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			r.org.ID(), id, tc.ToolCallID, tc.Name, tc.Arguments, preview, tc.Position,
@@ -136,9 +136,9 @@ func (r *Repository) GetMessageByID(ctx context.Context, id string) (*ticket.Mes
 		significance string
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, organization_id, ticket_thread_id, parent_message_id, account_id, agent_id,
+		`SELECT id, organization_id, thread_id, parent_message_id, account_id, agent_id,
 		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at
-		 FROM tkt_messages
+		 FROM thr_messages
 		 WHERE organization_id = $1 AND id = $2`,
 		r.org.ID(), id,
 	).Scan(
@@ -165,11 +165,11 @@ func (r *Repository) GetMessageByID(ctx context.Context, id string) (*ticket.Mes
 
 func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, organization_id, ticket_thread_id, parent_message_id, account_id, agent_id,
+		`SELECT id, organization_id, thread_id, parent_message_id, account_id, agent_id,
 		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at,
 		        count(*) OVER() AS total
-		 FROM tkt_messages
-		 WHERE organization_id = $1 AND ticket_thread_id = $2
+		 FROM thr_messages
+		 WHERE organization_id = $1 AND thread_id = $2
 		 ORDER BY created_at ASC, id
 		 OFFSET $3 LIMIT NULLIF($4, 0)`,
 		r.org.ID(), threadID, offset, limit,
@@ -228,7 +228,7 @@ func (r *Repository) listToolCalls(ctx context.Context, messageIDs []string) (ma
 	}
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT message_id, tool_call_id, name, arguments, human_preview, position
-		 FROM tkt_message_tool_calls
+		 FROM thr_message_tool_calls
 		 WHERE organization_id = $1 AND message_id = ANY($2)
 		 ORDER BY message_id, position, tool_call_id`,
 		r.org.ID(), pq.Array(messageIDs),

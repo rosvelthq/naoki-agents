@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -6,13 +7,7 @@ import { defineConfig, loadEnv } from "vite";
 
 import { workbenchPgDevPlugin } from "./vite-plugin-workbench-pg";
 
-function resolveEnvPath(envDir: string, p: string): string {
-  const t = p.trim();
-  if (!t || path.isAbsolute(t)) {
-    return t;
-  }
-  return path.resolve(envDir, t);
-}
+const FILE_PREFIX = "file:";
 
 function firstEnv(fileEnv: Record<string, string>, keys: string[]): string {
   for (const key of keys) {
@@ -22,6 +17,29 @@ function firstEnv(fileEnv: Record<string, string>, keys: string[]): string {
     }
   }
   return "";
+}
+
+/** Same rules as Go env.GetBytes: inline PEM body, or file:/path (optional ~/). */
+function loadPemBytes(envDir: string, value: string): Buffer | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(FILE_PREFIX)) {
+    return Buffer.from(value);
+  }
+  let filePath = trimmed.slice(FILE_PREFIX.length).trim();
+  if (!filePath) {
+    throw new Error(`${FILE_PREFIX} prefix with empty path`);
+  }
+  if (filePath === "~" || filePath.startsWith("~/")) {
+    const home = os.homedir();
+    filePath = filePath === "~" ? home : path.join(home, filePath.slice(2));
+  }
+  if (!path.isAbsolute(filePath)) {
+    filePath = path.resolve(envDir, filePath);
+  }
+  return fs.readFileSync(filePath);
 }
 
 export default defineConfig(({ mode }) => {
@@ -40,8 +58,10 @@ export default defineConfig(({ mode }) => {
     "INTERNAL__DATABASE_URLS__PRIMARY",
   ]);
 
-  const tlsCert = resolveEnvPath(envDir, firstEnv(env, ["PRESENTATION__API__TLS__CERT"]));
-  const tlsKey = resolveEnvPath(envDir, firstEnv(env, ["PRESENTATION__API__TLS__KEY"]));
+  const tlsCertRaw = firstEnv(env, ["PRESENTATION__API__TLS__CERT"]);
+  const tlsKeyRaw = firstEnv(env, ["PRESENTATION__API__TLS__KEY"]);
+  const tlsCert = loadPemBytes(envDir, tlsCertRaw);
+  const tlsKey = loadPemBytes(envDir, tlsKeyRaw);
   const devHttps =
     process.env.VITE_DEV_HTTPS === "true" ||
     env.VITE_DEV_HTTPS === "true" ||
@@ -49,8 +69,8 @@ export default defineConfig(({ mode }) => {
   const https =
     devHttps && tlsCert && tlsKey
       ? {
-          key: fs.readFileSync(tlsKey),
-          cert: fs.readFileSync(tlsCert),
+          key: tlsKey,
+          cert: tlsCert,
         }
       : undefined;
 

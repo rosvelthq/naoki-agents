@@ -19,7 +19,7 @@ type Options struct {
 	LeaseTimeout               time.Duration
 	MaxMessages                int
 	MaxHistoryTokens           int
-	WorklogSnapshotEveryNTurns int
+	LoopSnapshotEveryNTurns int
 	EnvTTL                     time.Duration
 	EnvironmentDomain          string
 	PublicBaseURL              string
@@ -55,8 +55,8 @@ func NewUseCase(
 	if opts.MaxMessages <= 0 {
 		opts.MaxMessages = 200
 	}
-	if opts.WorklogSnapshotEveryNTurns <= 0 {
-		opts.WorklogSnapshotEveryNTurns = 3
+	if opts.LoopSnapshotEveryNTurns <= 0 {
+		opts.LoopSnapshotEveryNTurns = 3
 	}
 	return &UseCase{
 		tickets:      tickets,
@@ -76,7 +76,7 @@ func NewUseCase(
 			LLM:               llm,
 			MaxMessages:       opts.MaxMessages,
 			MaxHistoryTokens:  opts.MaxHistoryTokens,
-			SnapshotEvery:     opts.WorklogSnapshotEveryNTurns,
+			SnapshotEvery:     opts.LoopSnapshotEveryNTurns,
 			EnvironmentDomain: opts.EnvironmentDomain,
 			PublicBaseURL:     opts.PublicBaseURL,
 		},

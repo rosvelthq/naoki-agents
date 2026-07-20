@@ -36,7 +36,6 @@ func TestExecute_RejectsStandardTicket(t *testing.T) {
 
 func TestExecute_RejectsNonMember(t *testing.T) {
 	chatID := "chat-1"
-	worklogID := "worklog-1"
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{
@@ -54,9 +53,8 @@ func TestExecute_RejectsNonMember(t *testing.T) {
 	sessionState := &testutil.MockSessionStateRepository{
 		GetByTicketIDFn: func(_ context.Context, _ string) (*ticket.SessionState, error) {
 			return &ticket.SessionState{
-				TicketID:        "session-1",
-				ChatThreadID:    &chatID,
-				WorklogThreadID: &worklogID,
+				TicketID:     "session-1",
+				ChatThreadID: &chatID,
 			}, nil
 		},
 	}
@@ -102,7 +100,6 @@ func TestNewUseCase_PanicsOnNilRequired(t *testing.T) {
 
 func TestExecute_HappyPath(t *testing.T) {
 	chatID := "chat-1"
-	worklogID := "worklog-1"
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{
@@ -123,10 +120,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	sessionState := &testutil.MockSessionStateRepository{
 		GetByTicketIDFn: func(_ context.Context, _ string) (*ticket.SessionState, error) {
 			return &ticket.SessionState{
-				TicketID:        "session-1",
-				ChatThreadID:    &chatID,
-				WorklogThreadID: &worklogID,
-				TurnCount:       2,
+				TicketID:     "session-1",
+				ChatThreadID: &chatID,
+				TurnCount:    2,
 			}, nil
 		},
 	}
@@ -141,7 +137,7 @@ func TestExecute_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resp.ChatThreadID != chatID || resp.WorklogThreadID != worklogID || resp.TurnCount != 2 {
+	if resp.ChatThreadID != chatID || resp.TurnCount != 2 {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 }

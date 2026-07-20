@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/library/ticketthreads"
 	"naokiagents/service/core/domain/outbound"
 	domainticket "naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -63,20 +64,5 @@ func ticketComment(template outbound.Template, payload outbound.Payload) string 
 }
 
 func (n *Notifier) findOrCreateSystemThread(ctx context.Context, ticketID string) (domainticket.Thread, error) {
-	threads, _, err := n.tickets.ListThreads(ctx, ticketID, 0, 100)
-	if err != nil {
-		return domainticket.Thread{}, fmt.Errorf("list threads: %w", err)
-	}
-	for _, th := range threads {
-		if th.Type == domainticket.ThreadSystem {
-			return th, nil
-		}
-	}
-	t := domainticket.Thread{TicketID: ticketID, Type: domainticket.ThreadSystem}
-	id, err := n.tickets.CreateThread(ctx, t)
-	if err != nil {
-		return domainticket.Thread{}, fmt.Errorf("create thread: %w", err)
-	}
-	t.ID = id
-	return t, nil
+	return ticketthreads.FindOrCreateSystem(ctx, n.tickets, ticketID)
 }

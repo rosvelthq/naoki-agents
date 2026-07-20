@@ -15,7 +15,6 @@ type Response struct {
 	Status            string
 	Substatus         string
 	ChatThreadID      string
-	WorklogThreadID   string
 	TurnCount         int
 	SendInProgress    bool
 	AssignedMemberIDs []string

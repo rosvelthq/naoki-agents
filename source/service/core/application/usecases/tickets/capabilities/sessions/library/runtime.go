@@ -44,14 +44,13 @@ type TurnInput struct {
 
 // PreparedRun is history + session context ready for SessionAgent.RunTurn.
 type PreparedRun struct {
-	Model           string
-	History         []output.LLMMessage
-	Ticket          *ticket.Ticket
-	ProjectID       string
-	OrgID           string
-	ChatThreadID    string
-	WorklogThreadID string
-	TurnCount       int
+	Model        string
+	History      []output.LLMMessage
+	Ticket       *ticket.Ticket
+	ProjectID    string
+	OrgID        string
+	ChatThreadID string
+	TurnCount    int
 }
 
 func (r Runtime) LoadInteractiveSession(ctx context.Context, accountID, ticketID string) (*ticket.Ticket, *ticket.SessionState, error) {
@@ -116,20 +115,14 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 	history = RepairToolHistory(history)
 	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: r.SystemPrompt(ctx, projectID, tk.ID)}}, history...)
 
-	worklogID := ""
-	if state.WorklogThreadID != nil {
-		worklogID = *state.WorklogThreadID
-	}
-
 	return PreparedRun{
-		Model:           model,
-		History:         history,
-		Ticket:          tk,
-		ProjectID:       projectID,
-		OrgID:           tk.OrganizationID,
-		ChatThreadID:    *state.ChatThreadID,
-		WorklogThreadID: worklogID,
-		TurnCount:       state.TurnCount,
+		Model:        model,
+		History:      history,
+		Ticket:       tk,
+		ProjectID:    projectID,
+		OrgID:        tk.OrganizationID,
+		ChatThreadID: *state.ChatThreadID,
+		TurnCount:    state.TurnCount,
 	}, nil
 }
 
@@ -417,13 +410,14 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		return
 	}
 	prepared.TurnCount++
-	if prepared.WorklogThreadID != "" && r.SnapshotEvery > 0 && prepared.TurnCount%r.SnapshotEvery == 0 {
+	if prepared.ChatThreadID != "" && r.SnapshotEvery > 0 && prepared.TurnCount%r.SnapshotEvery == 0 {
 		if _, _, err := r.Tickets.CreateMessage(context.Background(), ticket.Message{
-			ThreadID: prepared.WorklogThreadID,
-			Author:   ticket.AuthorSystem,
-			Message:  fmt.Sprintf("WORKLOG snapshot after turn %d", prepared.TurnCount),
+			ThreadID:     prepared.ChatThreadID,
+			Author:       ticket.AuthorSystem,
+			Message:      fmt.Sprintf("LOOP snapshot after turn %d", prepared.TurnCount),
+			Significance: ticket.SignificanceLoop,
 		}); err != nil {
-			emit(ErrorStreamEvent(fmt.Errorf("worklog snapshot: %w", err)))
+			emit(ErrorStreamEvent(fmt.Errorf("loop snapshot: %w", err)))
 			return
 		}
 	}

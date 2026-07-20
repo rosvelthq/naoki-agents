@@ -58,8 +58,13 @@ func writeCreateMessageError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ticket.ErrParentMessageNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, ticket.ErrNestedReply), errors.Is(err, ticket.ErrParentThreadMismatch):
+	case errors.Is(err, ticket.ErrNestedReply),
+		errors.Is(err, ticket.ErrParentThreadMismatch),
+		errors.Is(err, ticket.ErrRepliesNotAllowed),
+		errors.Is(err, ticket.ErrHumanMessageNotAllowed):
 		httputil.WriteError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, ticket.ErrAssistantThreadEndpoint):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	default:
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	}

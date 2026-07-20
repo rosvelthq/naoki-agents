@@ -20,14 +20,18 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, cu
 		limit = maxMessageLimit
 	}
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx, `
-		SELECT id, organization_id, conversation_id, position, role, account_id, content, created_at, interrupted
-		FROM cht_messages
-		WHERE organization_id = $1 AND conversation_id = $2 AND position > $3
-		ORDER BY position ASC
+		SELECT m.id, m.organization_id, m.thread_id, m.position, m.chat_role, m.account_id,
+		       m.chat_content, m.created_at, m.interrupted
+		FROM thr_messages m
+		JOIN thr_threads t
+		  ON t.organization_id = m.organization_id AND t.id = m.thread_id
+		WHERE m.organization_id = $1 AND m.thread_id = $2 AND m.position > $3
+		  AND t.type = 'ASSISTANT'
+		ORDER BY m.position ASC
 		LIMIT $4
 	`, r.org.ID(), conversationID, cursor, limit)
 	if err != nil {
-		return nil, fmt.Errorf("list chat messages: %w", err)
+		return nil, fmt.Errorf("list assistant messages: %w", err)
 	}
 	defer rows.Close()
 
@@ -35,12 +39,12 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, cu
 	for rows.Next() {
 		msg, err := scanMessage(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan chat message: %w", err)
+			return nil, fmt.Errorf("scan assistant message: %w", err)
 		}
 		out = append(out, msg)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate chat messages: %w", err)
+		return nil, fmt.Errorf("iterate assistant messages: %w", err)
 	}
 	return out, nil
 }

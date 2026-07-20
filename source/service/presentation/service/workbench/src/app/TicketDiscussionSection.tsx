@@ -20,8 +20,6 @@ import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 /** Mirrors `source/service/core/domain/ticket/thread.go` — send these exact strings to the API. */
 export const TICKET_THREAD_TYPES = [
   "DISCUSSION",
-  "WORKLOG",
-  "REVIEW",
   "SYSTEM",
   "CHAT",
 ] as const;

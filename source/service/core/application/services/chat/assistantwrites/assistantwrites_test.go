@@ -341,7 +341,7 @@ func TestTools_ExposesFullSet(t *testing.T) {
 		"naoki_ask_user",
 		"naoki_create_ticket", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
 		"naoki_create_project", "naoki_update_project", "naoki_delete_project", "naoki_list_projects",
-		"naoki_search_templates", "naoki_create_project_from_template",
+		"naoki_search_templates",
 		"naoki_connect_github", "naoki_list_github_installations",
 		"naoki_list_github_repositories", "naoki_create_project_from_repository",
 		"naoki_list_project_repos", "naoki_link_repo_to_project", "naoki_add_template_repo_to_project",

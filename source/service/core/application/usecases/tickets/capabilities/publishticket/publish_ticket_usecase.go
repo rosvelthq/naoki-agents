@@ -18,10 +18,13 @@ import (
 )
 
 type UseCase struct {
-	tickets    output.TicketRepository
-	events     output.TicketEventRepository
-	vcs        output.VCSProviderRegistry
-	ticketMove ticketmove.TicketMoveService
+	tickets       output.TicketRepository
+	events        output.TicketEventRepository
+	vcs           output.VCSProviderRegistry
+	ticketMove    ticketmove.TicketMoveService
+	trackers      output.TicketTrackerRepository
+	links         output.VCSRepositoryLinkRepository
+	installations output.VCSInstallationRepository
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -31,11 +34,17 @@ func NewUseCase(
 	events output.TicketEventRepository,
 	vcs output.VCSProviderRegistry,
 	ticketMove ticketmove.TicketMoveService,
+	trackers output.TicketTrackerRepository,
+	links output.VCSRepositoryLinkRepository,
+	installations output.VCSInstallationRepository,
 ) *UseCase {
 	return &UseCase{
-		tickets:    tickets,
-		events:     events,
-		vcs:        vcs,
-		ticketMove: ticketMove,
+		tickets:       tickets,
+		events:        events,
+		vcs:           vcs,
+		ticketMove:    ticketMove,
+		trackers:      trackers,
+		links:         links,
+		installations: installations,
 	}
 }

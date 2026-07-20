@@ -36,12 +36,24 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	thread := ticket.Thread{
-		TicketID: cmd.TicketID,
-		Type:     tt,
+		TicketID:        cmd.TicketID,
+		Type:            tt,
+		Name:            cmd.Name,
+		AssignedAgentID: cmd.AssignedAgentID,
 	}
 	id, err := h.tickets.CreateThread(ctx, thread)
 	if err != nil {
 		return Response{}, fmt.Errorf("create thread: %w", err)
 	}
+
+	for _, accountID := range cmd.MemberIDs {
+		if accountID == "" {
+			continue
+		}
+		if err := h.tickets.AddThreadMember(ctx, id, accountID); err != nil {
+			return Response{}, fmt.Errorf("add thread member: %w", err)
+		}
+	}
+
 	return Response{ID: id}, nil
 }

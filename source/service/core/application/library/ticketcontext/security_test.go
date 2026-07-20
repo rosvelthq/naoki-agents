@@ -190,3 +190,11 @@ func TestListTickets_OrgScopeRespectsLimit(t *testing.T) {
 		t.Fatalf("expected cap at limit=5, got %d", len(rows))
 	}
 }
+
+func (*listTicketsRepo) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*listTicketsRepo) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*listTicketsRepo) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*listTicketsRepo) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*listTicketsRepo) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

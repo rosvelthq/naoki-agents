@@ -2,49 +2,41 @@ package library
 
 import "strings"
 
-// Mode selects the chat's tool surface and behaviour for one send.
+// Mode selects the chat's *flow*, not its tool surface. All three modes share
+// the exact same tools; the mode only changes how the assistant reaches the
+// objective. There is no read-only mode — capability differences are enforced
+// by the tools themselves and by the deterministic per-mode prompt, never by
+// hiding tools per mode.
 type Mode string
 
 const (
-	// ModeAgent is the default: read + write tools, web search, and planning.
-	ModeAgent Mode = "agent"
-	// ModeAsk is read-only: no mutations. Workspace Q&A with web search
-	// available for current or external information.
-	ModeAsk Mode = "ask"
-	// ModeWeb focuses on web research plus read tools; no mutations.
-	ModeWeb Mode = "web"
-	// ModePlan exposes the planning tools (backlog, stories, routes) plus reads.
+	// ModeFlexible is the default: the assistant does what the user asks with
+	// minimal questions. Loosest flow.
+	ModeFlexible Mode = "flexible"
+	// ModePlan is strict-plan: run the clarifying interview, then ALWAYS create
+	// the full package (project + template repo + expert agent + skills +
+	// ticket) via naoki_create_project_from_plan. It never stops at a plan.
 	ModePlan Mode = "plan"
-	// ModeSimple is the guided "Lovable-style" mode: one clarifying question,
-	// fixed Supabase stack, extended design style picker, one fat ticket.
-	ModeSimple Mode = "simple"
+	// ModeBuild is strict-build: same deterministic outcome as plan but with no
+	// interview — synthesize clarifications from the request and go straight to
+	// naoki_create_project_from_plan.
+	ModeBuild Mode = "build"
 )
 
-// ParseMode normalizes a client-supplied mode, defaulting to ModeAgent.
+// ParseMode normalizes a client-supplied mode, defaulting to ModeFlexible.
+// Legacy mode values (agent, ask, web, simple) are intentionally gone; anything
+// unrecognized collapses to flexible.
 func ParseMode(s string) Mode {
 	switch Mode(strings.ToLower(strings.TrimSpace(s))) {
-	case ModeAsk:
-		return ModeAsk
-	case ModeWeb:
-		return ModeWeb
+	case ModeBuild:
+		return ModeBuild
 	case ModePlan:
 		return ModePlan
-	case ModeSimple:
-		return ModeSimple
 	default:
-		return ModeAgent
+		return ModeFlexible
 	}
 }
 
-// AllowsWrites reports whether the mode may mutate workspace data.
-func (m Mode) AllowsWrites() bool { return m == ModeAgent }
-
-// AllowsWebSearch reports whether the mode exposes the web search tool.
-// All assistant chat modes may search the web when the provider is configured.
-func (m Mode) AllowsWebSearch() bool { return true }
-
-// AllowsPlanning reports whether the mode exposes the planning tools.
-func (m Mode) AllowsPlanning() bool { return m == ModeAgent || m == ModePlan }
-
-// AllowsSimple reports whether the mode is the guided Simple (Lovable-style) mode.
-func (m Mode) AllowsSimple() bool { return m == ModeSimple }
+// Strict reports whether the mode has a fixed, deterministic outcome (build and
+// plan both always end in the full create_project_from_plan package).
+func (m Mode) Strict() bool { return m == ModeBuild || m == ModePlan }

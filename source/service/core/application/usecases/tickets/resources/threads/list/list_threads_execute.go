@@ -28,7 +28,17 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	out := make([]ThreadItem, len(threads))
 	for i, t := range threads {
-		out[i] = ThreadItem{ID: t.ID, Type: string(t.Type)}
+		members, err := h.tickets.ListThreadMemberAccountIDs(ctx, t.ID)
+		if err != nil {
+			return Response{}, fmt.Errorf("list thread members: %w", err)
+		}
+		out[i] = ThreadItem{
+			ID:              t.ID,
+			Type:            string(t.Type),
+			Name:            t.Name,
+			AssignedAgentID: t.AssignedAgentID,
+			MemberIDs:       members,
+		}
 	}
 	return Response{Items: out, Total: total}, nil
 }

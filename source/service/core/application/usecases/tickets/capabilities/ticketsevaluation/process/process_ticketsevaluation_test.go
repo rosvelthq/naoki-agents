@@ -814,3 +814,11 @@ func TestExecute_DoesNotWireOnStart(t *testing.T) {
 		t.Fatal("evaluation process must not call WireOnStart")
 	}
 }
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

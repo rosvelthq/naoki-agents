@@ -39,8 +39,11 @@ func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := uc.Execute(r.Context(), createthread.Command{
-		TicketID: id,
-		Type:     req.Type,
+		TicketID:        id,
+		Type:            req.Type,
+		Name:            req.Name,
+		AssignedAgentID: req.AssignedAgentID,
+		MemberIDs:       req.MemberIDs,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

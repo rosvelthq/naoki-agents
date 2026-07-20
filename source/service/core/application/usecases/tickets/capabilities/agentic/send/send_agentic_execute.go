@@ -104,10 +104,19 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if parentID != nil {
 		replyParent = *parentID
 	}
-	go u.runtime.RunTurn(context.WithoutCancel(ctx), agenticlib.RunTurnInput{
+	run := agenticlib.RunTurnInput{
 		AccountID: cmd.AccountID, ThreadID: cmd.ThreadID, Model: model, Ticket: tk, Agent: agent,
 		Prepared: prepared, ReplyParent: replyParent, LeaseID: leaseID,
-	})
+	}
+	if cmd.Stream {
+		return Response{
+			UserMessageID: userMsgID,
+			AgentID:       agent.ID,
+			AgentName:     agent.Name,
+			Events:        u.runtime.StreamRunTurn(ctx, run),
+		}, nil
+	}
+	go u.runtime.RunTurn(context.WithoutCancel(ctx), run)
 	return Response{UserMessageID: userMsgID, AgentID: agent.ID, AgentName: agent.Name}, nil
 }
 

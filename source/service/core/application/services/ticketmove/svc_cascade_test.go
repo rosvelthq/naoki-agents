@@ -490,3 +490,11 @@ func TestMoveWithCascade_DepthLimit(t *testing.T) {
 		}
 	}
 }
+
+func (*cascadeTestRepo) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*cascadeTestRepo) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*cascadeTestRepo) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*cascadeTestRepo) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*cascadeTestRepo) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

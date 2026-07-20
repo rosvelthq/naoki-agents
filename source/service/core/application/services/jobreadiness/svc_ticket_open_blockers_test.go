@@ -101,3 +101,11 @@ func TestForTicketOpenBlockers_SnoozesWhenOpen(t *testing.T) {
 		t.Fatalf("got %+v", rr)
 	}
 }
+
+func (*blockerTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*blockerTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*blockerTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*blockerTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*blockerTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"testing"
 
+	"naokiagents/service/core/application/library/execbranch"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
+	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -48,6 +50,7 @@ type fakeProvider struct {
 	state    vcs.PRState
 	merged   []int
 	mergeErr error
+	openPRs  []vcs.PullRequest // returned by ListOpenPullRequests (branch discovery)
 }
 
 func (p *fakeProvider) GetPR(_ context.Context, _, _ string, prNumber int) (*vcs.PullRequest, error) {
@@ -56,6 +59,10 @@ func (p *fakeProvider) GetPR(_ context.Context, _, _ string, prNumber int) (*vcs
 		st = vcs.PRStateOpen
 	}
 	return &vcs.PullRequest{Number: prNumber, State: st}, nil
+}
+
+func (p *fakeProvider) ListOpenPullRequests(context.Context, string, string, output.ListOpenPROpts) ([]vcs.PullRequest, error) {
+	return p.openPRs, nil
 }
 
 func (p *fakeProvider) MergePR(_ context.Context, _, _ string, prNumber int, _ vcs.MergeMethod) error {
@@ -79,6 +86,30 @@ func (m *recordingMove) Move(_ context.Context, _ string, cmd ticket.MoveCommand
 	return &ticketmove.MoveResult{}, nil
 }
 
+// Live-discovery deps: only exercised when the event log yields no PRs. Embed
+// the interfaces so unused methods stay nil; the fields feed the fallback test.
+type fakeTrackers struct {
+	output.TicketTrackerRepository
+	tracker *tickettracker.TicketTracker
+}
+
+func (f *fakeTrackers) GetByID(context.Context, string) (*tickettracker.TicketTracker, error) {
+	return f.tracker, nil
+}
+
+type fakeLinks struct {
+	output.VCSRepositoryLinkRepository
+	rows []vcs.RepositoryLinkWithRepo
+}
+
+func (f *fakeLinks) ListByProjectWithRepo(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
+	return f.rows, nil
+}
+
+type fakeInstallations struct {
+	output.VCSInstallationRepository
+}
+
 func seed(prs []execpayload.PullRequestRef, prov output.VCSProvider) (*recordingMove, *UseCase) {
 	move := &recordingMove{}
 	uc := NewUseCase(
@@ -86,6 +117,9 @@ func seed(prs []execpayload.PullRequestRef, prov output.VCSProvider) (*recording
 		&fakeEvents{prs: prs},
 		fakeRegistry{p: prov},
 		move,
+		&fakeTrackers{},
+		&fakeLinks{},
+		&fakeInstallations{},
 	)
 	return move, uc
 }
@@ -137,6 +171,68 @@ func TestExecute_MergeErrorPropagatesNoMove(t *testing.T) {
 	}
 	if len(move.moves) != 0 {
 		t.Fatalf("ticket must not move to DONE on merge failure, got %+v", move.moves)
+	}
+}
+
+// A session records no EXECUTED event, so the log yields no PRs. Publish must
+// still find and merge the ticket's open PR by its deterministic branch.
+func TestExecute_DiscoversPRByBranchWhenNoEvents(t *testing.T) {
+	branch := execbranch.Name("t-1")
+	prov := &fakeProvider{
+		state:   vcs.PRStateOpen,
+		openPRs: []vcs.PullRequest{{Number: 42, HeadBranch: branch, State: vcs.PRStateOpen}},
+	}
+	move := &recordingMove{}
+	uc := NewUseCase(
+		&fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "trk-1"}},
+		&fakeEvents{prs: nil}, // no PRs in the event log -> fallback to live discovery
+		fakeRegistry{p: prov},
+		move,
+		&fakeTrackers{tracker: &tickettracker.TicketTracker{ProjectID: "proj-1"}},
+		&fakeLinks{rows: []vcs.RepositoryLinkWithRepo{
+			{Repository: vcs.Repository{FullName: "acme/repo", InstallationRID: "inst-1"}},
+		}},
+		&fakeInstallations{},
+	)
+
+	resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(prov.merged) != 1 || prov.merged[0] != 42 {
+		t.Fatalf("merged = %v, want [42]", prov.merged)
+	}
+	if !resp.MovedToDone {
+		t.Fatalf("expected move to DONE, got %+v", move.moves)
+	}
+}
+
+// Interactive sessions can't use the standard pipeline move (ticketMove rejects
+// them), so publish only merges — it must NOT call Move, and MovedToDone stays
+// false. The caller finalizes the session via the transition API.
+func TestExecute_InteractiveMergesButSkipsPipelineMove(t *testing.T) {
+	prov := &fakeProvider{state: vcs.PRStateOpen}
+	move := &recordingMove{}
+	uc := NewUseCase(
+		&fakeTickets{t: &ticket.Ticket{ID: "t-1", Kind: ticket.KindInteractive}},
+		&fakeEvents{prs: []execpayload.PullRequestRef{{RepoKey: "acme/repo", Number: 9, InstallationID: "inst-1"}}},
+		fakeRegistry{p: prov},
+		move,
+		&fakeTrackers{}, &fakeLinks{}, &fakeInstallations{},
+	)
+
+	resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(prov.merged) != 1 || prov.merged[0] != 9 {
+		t.Fatalf("merged = %v, want [9]", prov.merged)
+	}
+	if resp.MovedToDone {
+		t.Fatal("interactive publish must not move via the pipeline")
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("ticketMove.Move must not run for interactive, got %+v", move.moves)
 	}
 }
 

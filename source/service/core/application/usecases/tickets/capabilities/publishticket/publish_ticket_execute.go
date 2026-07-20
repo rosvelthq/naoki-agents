@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/library/ensurepr"
+	"naokiagents/service/core/application/library/execbranch"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -65,6 +67,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	resp := Response{TicketID: cmd.TicketID, MergedPRs: merged}
 
+	// Interactive sessions must not go through the standard pipeline move
+	// (ticketMove rejects them). We only merge here; the caller finalizes the
+	// session's own move to Done via the session transition API (which also
+	// tears down the live environment).
+	if t.IsInteractive() {
+		return resp, nil
+	}
+
 	automatic := ticket.AgenticAutomatic
 	if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 		Status:    ticket.StatusDone,
@@ -119,6 +129,71 @@ func (u *UseCase) ticketPullRequests(ctx context.Context, ticketID string) ([]ex
 		if len(events) == 0 || offset+len(events) >= total {
 			break
 		}
+	}
+
+	// Interactive sessions open their PR via ensurepr and record no EXECUTED
+	// event, so the log yields nothing for them. Fall back to discovering the
+	// ticket's open PR live, by its deterministic branch, across the project's
+	// linked repositories.
+	if len(out) == 0 {
+		return u.discoverOpenPRsByBranch(ctx, ticketID)
+	}
+	return out, nil
+}
+
+// discoverOpenPRsByBranch locates a ticket's open PR(s) directly on the provider
+// by the deterministic execution branch (execbranch.Name), scanning every repo
+// linked to the ticket's project. Used when no EXECUTED event recorded the PR.
+func (u *UseCase) discoverOpenPRsByBranch(ctx context.Context, ticketID string) ([]execpayload.PullRequestRef, error) {
+	t, err := u.tickets.GetByID(ctx, ticketID)
+	if err != nil {
+		return nil, fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return nil, nil
+	}
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return nil, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil || tracker.ProjectID == "" {
+		return nil, nil
+	}
+	rows, err := u.links.ListByProjectWithRepo(ctx, tracker.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("list repository links: %w", err)
+	}
+
+	branch := execbranch.Name(ticketID)
+	var out []execpayload.PullRequestRef
+	for _, row := range rows {
+		owner, name, err := execbranch.SplitFullName(row.Repository.FullName)
+		if err != nil {
+			continue
+		}
+		instRID := row.Repository.InstallationRID
+		if instRID == "" {
+			if inst, ierr := u.installations.GetByID(ctx, row.Repository.InstallationID); ierr == nil && inst != nil {
+				instRID = inst.InstallationRID
+			}
+		}
+		if instRID == "" {
+			continue
+		}
+		provider, err := u.vcs.ForInstallation(ctx, instRID)
+		if err != nil {
+			continue
+		}
+		pr, err := ensurepr.FindOpen(ctx, provider, owner, name, branch)
+		if err != nil || pr == nil {
+			continue
+		}
+		out = append(out, execpayload.PullRequestRef{
+			RepoKey:        row.Repository.FullName,
+			Number:         pr.Number,
+			URL:            pr.HTMLURL,
+			InstallationID: instRID,
+		})
 	}
 	return out, nil
 }

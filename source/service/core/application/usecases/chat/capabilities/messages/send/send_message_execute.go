@@ -98,7 +98,7 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string) (pr
 	if err != nil {
 		return preparedRun{}, err
 	}
-	history = sendlib.TruncateByTokens(history, u.maxHistoryTokens)
+	history = sendlib.RepairToolHistory(sendlib.TruncateByTokens(history, u.maxHistoryTokens))
 	systemPrompt := sendlib.SystemPromptForMode(sendlib.ParseMode(cmd.Mode))
 	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, history...)
 
@@ -185,7 +185,7 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		}
 		result, err := u.loop.Run(runCtx, agentloop.RunInput{
 			Conversation: prepared.history,
-			Tools:        u.toolset(sendlib.ParseMode(cmd.Mode), cmd.AccountID, prepared.orgID, cmd.ProjectID),
+			Tools:        u.toolset(cmd.AccountID, prepared.orgID, cmd.ProjectID),
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
@@ -209,37 +209,22 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 	}
 }
 
-// toolset assembles the tool surface for the active mode. Reads are always
-// available; web search is available in every mode when configured, while
-// planning and writes are added per mode.
-func (u *UseCase) toolset(mode sendlib.Mode, accountID, orgID, projectID string) []agentloop.Tool {
+// toolset assembles the assistant's tool surface. It is identical for every
+// mode: the mode only changes the flow (via the system prompt), never which
+// tools exist. The redundant creation shortcuts (from_template, simple) have
+// been removed from the write/plan services, so the only way to create a full
+// product is naoki_create_project_from_plan, an empty project is
+// naoki_create_project, and an existing repo is naoki_create_project_from_repository.
+func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
-	if mode.AllowsSimple() {
-		if mode.AllowsWebSearch() && u.webSearch != nil {
-			tools = append(tools, websearch.New(u.webSearch))
-		}
-		if u.assistantPlan != nil {
-			tools = append(tools, u.assistantPlan.SimpleTools(accountID)...)
-		}
-		if u.assistantWrites != nil {
-			tools = append(tools, u.assistantWrites.SimpleTools(accountID)...)
-		}
-		if u.mcpServers != nil {
-			tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, orgID, projectID)...)
-		}
-		return tools
-	}
-	if mode.AllowsWebSearch() && u.webSearch != nil {
+	if u.webSearch != nil {
 		tools = append(tools, websearch.New(u.webSearch))
 	}
-	if mode.AllowsPlanning() && u.assistantPlan != nil {
+	if u.assistantPlan != nil {
 		tools = append(tools, u.assistantPlan.Tools(accountID)...)
 	}
-	switch {
-	case mode.AllowsWrites() && u.assistantWrites != nil:
+	if u.assistantWrites != nil {
 		tools = append(tools, u.assistantWrites.Tools(accountID)...)
-	case mode.AllowsPlanning() && u.assistantWrites != nil:
-		tools = append(tools, u.assistantWrites.InteractionTools(accountID)...)
 	}
 	// MCP meta-tools: org scope by default (is_org_scoped servers); a
 	// selected project widens to its visible set. Off unless wired.

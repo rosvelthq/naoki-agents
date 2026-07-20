@@ -27,9 +27,9 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 		&updateProjectTool{b},
 		&deleteProjectTool{b},
 		&listProjectsTool{b},
-		// Templates
+		// Templates (search + multi-repo add only; there is no manual
+		// create-from-template shortcut — full products go through the plan).
 		&searchTemplatesTool{b},
-		&createProjectFromTemplateTool{b},
 		// GitHub connection
 		&connectGitHubTool{b},
 		&listGitHubInstallationsTool{b},
@@ -87,22 +87,5 @@ func (s *service) TicketTools(accountID string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{
 		&transitionTicketTool{b},
 		&updateTicketTool{b},
-	}
-}
-
-func (s *service) SimpleTools(accountID string) []agentloopsvc.Tool {
-	if accountID == "" {
-		panic("assistant writes: account id is required")
-	}
-	b := toolBinding{svc: s, accountID: accountID}
-	return []agentloopsvc.Tool{
-		&askUserTool{b},
-		&listProjectsTool{b},
-		// MCP servers — connect and use integrations in Simple mode
-		&listMCPServersTool{b},
-		&configureMCPServerTool{b},
-		&connectMCPServerTool{b},
-		&linkMCPServerTool{b},
-		&unlinkMCPServerTool{b},
 	}
 }

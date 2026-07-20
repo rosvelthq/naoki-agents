@@ -9,4 +9,5 @@ type Command struct {
 	ToolCallID string
 	Content    string
 	Model      string
+	Stream     bool
 }

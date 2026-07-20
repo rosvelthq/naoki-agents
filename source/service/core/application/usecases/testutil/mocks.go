@@ -14,12 +14,12 @@ import (
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
-	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/template"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
+	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 )
@@ -256,30 +256,35 @@ func (m *MockTicketTrackerRepository) Delete(ctx context.Context, id string) err
 }
 
 type MockTicketRepository struct {
-	CreateFn                   func(ctx context.Context, t ticket.Ticket) (string, error)
-	GetByIDFn                  func(ctx context.Context, id string) (*ticket.Ticket, error)
-	UpdateFn                   func(ctx context.Context, t ticket.Ticket) error
-	DeleteFn                   func(ctx context.Context, id string) error
-	ListByTrackerFn            func(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
-	ListByProjectAndStatusesFn func(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error)
-	ListByProjectAndKindFn     func(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error)
-	AddLabelFn                 func(ctx context.Context, ticketID, label string) error
-	RemoveLabelFn              func(ctx context.Context, ticketID, label string) error
-	ListLabelsFn               func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error)
-	AddRelationFn              func(ctx context.Context, r ticket.Relation) (string, error)
-	LinkChildrenFn             func(ctx context.Context, parentID string, childIDs []string) error
-	GetRelationByIDFn          func(ctx context.Context, id string) (*ticket.Relation, error)
-	RemoveRelationFn           func(ctx context.Context, id string) error
-	ListRelationsFn            func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
-	ListChildrenFn             func(ctx context.Context, parentID string) ([]ticket.Relation, error)
-	ListBlockersFn             func(ctx context.Context, ticketID string) ([]ticket.Relation, error)
-	ListBlockedByFn            func(ctx context.Context, ticketID string) ([]ticket.Relation, error)
-	CreateThreadFn             func(ctx context.Context, t ticket.Thread) (string, error)
-	GetThreadByIDFn            func(ctx context.Context, id string) (*ticket.Thread, error)
-	ListThreadsFn              func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
-	CreateMessageFn            func(ctx context.Context, m ticket.Message) (string, time.Time, error)
-	GetMessageByIDFn           func(ctx context.Context, id string) (*ticket.Message, error)
-	ListMessagesFn             func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
+	CreateFn                     func(ctx context.Context, t ticket.Ticket) (string, error)
+	GetByIDFn                    func(ctx context.Context, id string) (*ticket.Ticket, error)
+	UpdateFn                     func(ctx context.Context, t ticket.Ticket) error
+	DeleteFn                     func(ctx context.Context, id string) error
+	ListByTrackerFn              func(ctx context.Context, ticketTrackerID string, offset, limit int) ([]ticket.Ticket, int, error)
+	ListByProjectAndStatusesFn   func(ctx context.Context, projectID string, statuses []ticket.Status) ([]ticket.Ticket, error)
+	ListByProjectAndKindFn       func(ctx context.Context, projectID string, kind ticket.Kind, offset, limit int) ([]ticket.Ticket, int, error)
+	AddLabelFn                   func(ctx context.Context, ticketID, label string) error
+	RemoveLabelFn                func(ctx context.Context, ticketID, label string) error
+	ListLabelsFn                 func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Label, int, error)
+	AddRelationFn                func(ctx context.Context, r ticket.Relation) (string, error)
+	LinkChildrenFn               func(ctx context.Context, parentID string, childIDs []string) error
+	GetRelationByIDFn            func(ctx context.Context, id string) (*ticket.Relation, error)
+	RemoveRelationFn             func(ctx context.Context, id string) error
+	ListRelationsFn              func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error)
+	ListChildrenFn               func(ctx context.Context, parentID string) ([]ticket.Relation, error)
+	ListBlockersFn               func(ctx context.Context, ticketID string) ([]ticket.Relation, error)
+	ListBlockedByFn              func(ctx context.Context, ticketID string) ([]ticket.Relation, error)
+	CreateThreadFn               func(ctx context.Context, t ticket.Thread) (string, error)
+	GetThreadByIDFn              func(ctx context.Context, id string) (*ticket.Thread, error)
+	ListThreadsFn                func(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
+	DeleteThreadFn               func(ctx context.Context, id string) error
+	UpdateThreadFn               func(ctx context.Context, t ticket.Thread) error
+	AddThreadMemberFn            func(ctx context.Context, threadID, accountID string) error
+	RemoveThreadMemberFn         func(ctx context.Context, threadID, accountID string) error
+	ListThreadMemberAccountIDsFn func(ctx context.Context, threadID string) ([]string, error)
+	CreateMessageFn              func(ctx context.Context, m ticket.Message) (string, time.Time, error)
+	GetMessageByIDFn             func(ctx context.Context, id string) (*ticket.Message, error)
+	ListMessagesFn               func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
 }
 
 func (m *MockTicketRepository) Create(ctx context.Context, t ticket.Ticket) (string, error) {
@@ -362,6 +367,36 @@ func (m *MockTicketRepository) GetThreadByID(ctx context.Context, id string) (*t
 		return nil, nil
 	}
 	return m.GetThreadByIDFn(ctx, id)
+}
+func (m *MockTicketRepository) DeleteThread(ctx context.Context, id string) error {
+	if m.DeleteThreadFn == nil {
+		return nil
+	}
+	return m.DeleteThreadFn(ctx, id)
+}
+func (m *MockTicketRepository) UpdateThread(ctx context.Context, t ticket.Thread) error {
+	if m.UpdateThreadFn == nil {
+		return nil
+	}
+	return m.UpdateThreadFn(ctx, t)
+}
+func (m *MockTicketRepository) AddThreadMember(ctx context.Context, threadID, accountID string) error {
+	if m.AddThreadMemberFn == nil {
+		return nil
+	}
+	return m.AddThreadMemberFn(ctx, threadID, accountID)
+}
+func (m *MockTicketRepository) RemoveThreadMember(ctx context.Context, threadID, accountID string) error {
+	if m.RemoveThreadMemberFn == nil {
+		return nil
+	}
+	return m.RemoveThreadMemberFn(ctx, threadID, accountID)
+}
+func (m *MockTicketRepository) ListThreadMemberAccountIDs(ctx context.Context, threadID string) ([]string, error) {
+	if m.ListThreadMemberAccountIDsFn == nil {
+		return nil, nil
+	}
+	return m.ListThreadMemberAccountIDsFn(ctx, threadID)
 }
 func (m *MockTicketRepository) ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error) {
 	if m.ListThreadsFn == nil {

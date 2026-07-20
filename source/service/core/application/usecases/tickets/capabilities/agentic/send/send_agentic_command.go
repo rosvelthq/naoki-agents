@@ -11,4 +11,5 @@ type Command struct {
 	// (optional; same one-level rule as message create).
 	ParentMessageID *string
 	Model           string
+	Stream          bool
 }

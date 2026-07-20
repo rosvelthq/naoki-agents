@@ -310,6 +310,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	// Threads
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/threads", ticketsH.CreateThread)
 	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/threads", ticketsH.ListThreads)
+	orgProtected.HandleFunc("PATCH /v1/threads/{threadId}", ticketsH.UpdateThread)
+	orgProtected.HandleFunc("DELETE /v1/threads/{threadId}", ticketsH.DeleteThread)
 
 	// Events (append-only activity log)
 	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/events", ticketsH.ListEvents)

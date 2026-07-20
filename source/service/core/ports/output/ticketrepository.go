@@ -38,6 +38,13 @@ type TicketRepository interface {
 	CreateThread(ctx context.Context, t ticket.Thread) (string, error)
 	GetThreadByID(ctx context.Context, id string) (*ticket.Thread, error)
 	ListThreads(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Thread, int, error)
+	DeleteThread(ctx context.Context, id string) error
+	// UpdateThread persists a thread's mutable fields (name, assigned agent).
+	UpdateThread(ctx context.Context, t ticket.Thread) error
+	// Thread member (person) assignees, mirroring ticket members.
+	AddThreadMember(ctx context.Context, threadID, accountID string) error
+	RemoveThreadMember(ctx context.Context, threadID, accountID string) error
+	ListThreadMemberAccountIDs(ctx context.Context, threadID string) ([]string, error)
 
 	// Messages
 	CreateMessage(ctx context.Context, m ticket.Message) (id string, createdAt time.Time, err error)

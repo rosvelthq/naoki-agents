@@ -10,8 +10,8 @@ import (
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
-	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	"naokiagents/service/core/application/usecases/testutil"
 	applib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply/library"
 	"naokiagents/service/core/domain/ticket"
@@ -428,4 +428,12 @@ func TestExecute_BlockedDependency_KeepsBlocked(t *testing.T) {
 	if ft.t.Status != ticket.StatusBlocked {
 		t.Fatalf("status = %s, want BLOCKED", ft.t.Status)
 	}
+}
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
 }

@@ -109,3 +109,11 @@ func TestResolveTicket_SameProjectOK(t *testing.T) {
 		t.Fatalf("unexpected result: %+v project=%q", tk, projectID)
 	}
 }
+
+func (*scopeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*scopeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*scopeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*scopeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*scopeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

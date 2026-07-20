@@ -83,7 +83,16 @@ type RemoveRelationRequest struct {
 }
 
 type CreateThreadRequest struct {
-	Type string `json:"type"`
+	Type            string   `json:"type"`
+	Name            string   `json:"name,omitempty"`
+	AssignedAgentID *string  `json:"assignedAgentId,omitempty"`
+	MemberIDs       []string `json:"memberIds,omitempty"`
+}
+
+type UpdateThreadRequest struct {
+	Name            *string   `json:"name,omitempty"`
+	AssignedAgentID *string   `json:"assignedAgentId,omitempty"`
+	MemberIDs       *[]string `json:"memberIds,omitempty"`
 }
 
 type CreateMessageRequest struct {
@@ -193,9 +202,12 @@ type RelationDTO struct {
 }
 
 type ThreadDTO struct {
-	ID             string `json:"id"`
-	OrganizationID string `json:"organizationId"`
-	Type           string `json:"type"`
+	ID              string   `json:"id"`
+	OrganizationID  string   `json:"organizationId"`
+	Type            string   `json:"type"`
+	Name            string   `json:"name,omitempty"`
+	AssignedAgentID *string  `json:"assignedAgentId,omitempty"`
+	MemberIDs       []string `json:"memberIds,omitempty"`
 }
 
 type MessageDTO struct {

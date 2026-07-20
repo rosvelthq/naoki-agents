@@ -20,7 +20,7 @@ type createProjectTool struct {
 func (t *createProjectTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        createProjectName,
-		Description: "Create an empty project in the organization. A default ticket tracker is created automatically. To scaffold from a marketplace template use naoki_create_project_from_template instead.",
+		Description: "Create an EMPTY project in the organization (no template, agent, skills, or ticket). A default ticket tracker is created automatically. Use this only when the user explicitly wants an empty project — ask just for the name. To create a full product (template repo + expert agent + skills + build ticket), use naoki_create_project_from_plan instead.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

@@ -793,3 +793,11 @@ func TestExecute_PostPublishBlock_KeepsPRSkipsCodeReview(t *testing.T) {
 		t.Fatalf("UpdatePR calls = %d, want 1 dependency note", len(fp.updates))
 	}
 }
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

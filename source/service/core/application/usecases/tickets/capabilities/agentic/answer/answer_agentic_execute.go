@@ -107,7 +107,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
 		return Response{}, err
 	}
-	go u.runtime.RunTurn(context.WithoutCancel(ctx), agenticlib.RunTurnInput{AccountID: cmd.AccountID, ThreadID: cmd.ThreadID,
-		Model: model, Ticket: tk, Agent: agent, Prepared: prepared, ReplyParent: parentID, LeaseID: leaseID})
+	run := agenticlib.RunTurnInput{AccountID: cmd.AccountID, ThreadID: cmd.ThreadID,
+		Model: model, Ticket: tk, Agent: agent, Prepared: prepared, ReplyParent: parentID, LeaseID: leaseID}
+	if cmd.Stream {
+		return Response{
+			ToolResultMessageID: resultID,
+			AgentID:             agent.ID,
+			AgentName:           agent.Name,
+			ToolCallID:          callID,
+			Events:              u.runtime.StreamRunTurn(ctx, run),
+		}, nil
+	}
+	go u.runtime.RunTurn(context.WithoutCancel(ctx), run)
 	return Response{ToolResultMessageID: resultID, AgentID: agent.ID, AgentName: agent.Name, ToolCallID: callID}, nil
 }

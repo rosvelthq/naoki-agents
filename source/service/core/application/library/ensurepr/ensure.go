@@ -79,6 +79,17 @@ func Ensure(ctx context.Context, provider output.VCSProvider, in Input) (Result,
 	return Result{Number: pr.Number, URL: url, Created: true}, nil
 }
 
+// FindOpen returns the open PR whose head branch equals `head`, or nil when
+// none exists. Unlike Ensure it never creates a PR — the manual publish action
+// uses it to locate a ticket's existing PR by its deterministic branch (e.g.
+// interactive sessions open PRs via Ensure but record no EXECUTED event).
+func FindOpen(ctx context.Context, provider output.VCSProvider, owner, repo, head string) (*vcs.PullRequest, error) {
+	if provider == nil {
+		return nil, fmt.Errorf("ensurepr: provider is nil")
+	}
+	return findOpenByHead(ctx, provider, strings.TrimSpace(owner), strings.TrimSpace(repo), strings.TrimSpace(head))
+}
+
 func findOpenByHead(ctx context.Context, provider output.VCSProvider, owner, repo, head string) (*vcs.PullRequest, error) {
 	prs, err := provider.ListOpenPullRequests(ctx, owner, repo, output.ListOpenPROpts{
 		HeadBranchPrefix: head,

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	"naokiagents/service/core/application/usecases/testutil"
 	codereviewlib "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library"
 	"naokiagents/service/core/domain/codereview"
@@ -190,4 +190,12 @@ func TestExecute_Reject_StaysInReviewRejected(t *testing.T) {
 	if resp.EnqueuedJobID != "" {
 		t.Fatalf("response = %+v", resp)
 	}
+}
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
 }

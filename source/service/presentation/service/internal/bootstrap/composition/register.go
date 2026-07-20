@@ -133,6 +133,8 @@ import (
 	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
 	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
+	deletethread "naokiagents/service/core/application/usecases/tickets/resources/threads/delete"
+	updatethread "naokiagents/service/core/application/usecases/tickets/resources/threads/update"
 	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
@@ -870,6 +872,16 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketRepository](r),
 		), nil
 	})
+	AddScoped(app, func(r di.Resolver) (*deletethread.UseCase, error) {
+		return deletethread.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*updatethread.UseCase, error) {
+		return updatethread.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+		), nil
+	})
 	AddScoped(app, func(r di.Resolver) (*listthreads.UseCase, error) {
 		return listthreads.NewUseCase(
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -954,6 +966,9 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketEventRepository](r),
 			deps.VCSRegistry,
 			di.MustGet[ticketmove.TicketMoveService](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.Platform.VCSInstallation,
 		), nil
 	})
 }

@@ -67,7 +67,6 @@ func call(args map[string]any) output.LLMToolCall {
 
 func newSvc() (interface {
 	Tools(string) []agentloopsvc.Tool
-	SimpleTools(string) []agentloopsvc.Tool
 }, *fakeGenerate, *fakeCreate) {
 	g := &fakeGenerate{}
 	c := &fakeCreate{}
@@ -402,24 +401,5 @@ func TestCreateProjectFromPlan_LinksConnectedMCPServers(t *testing.T) {
 	}
 	if !strings.Contains(out.Content, "company-wiki") || !strings.Contains(out.Content, "billing-api") {
 		t.Errorf("result should report linked MCP connections\n--- got ---\n%s", out.Content)
-	}
-}
-
-func TestCreateProjectSimple_LinksConnectedMCPServers(t *testing.T) {
-	svc, _, c := newSvc()
-	tool := find(t, svc.SimpleTools("acc-1"), "naoki_create_project_simple")
-	out, err := tool.Execute(context.Background(), call(map[string]any{
-		"name":             "App",
-		"description":      "An app",
-		"mcp_server_names": []string{"company-wiki"},
-	}))
-	if err != nil {
-		t.Fatalf("execute: %v", err)
-	}
-	if got := c.lastMCPServerNames; len(got) != 1 || got[0] != "company-wiki" {
-		t.Fatalf("mcp server names not threaded into simple create: %+v", got)
-	}
-	if !strings.Contains(out.Content, "company-wiki") {
-		t.Errorf("result should report linked MCP connection\n--- got ---\n%s", out.Content)
 	}
 }

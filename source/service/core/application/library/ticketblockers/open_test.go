@@ -120,3 +120,11 @@ func TestHasOpenBlockers_AllBlockersDone(t *testing.T) {
 		t.Fatal("expected no open blockers when blocker is DONE")
 	}
 }
+
+func (*openBlockerTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*openBlockerTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*openBlockerTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*openBlockerTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*openBlockerTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

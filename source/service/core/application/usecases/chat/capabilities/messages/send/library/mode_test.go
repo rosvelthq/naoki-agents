@@ -8,13 +8,17 @@ import (
 
 func TestParseMode(t *testing.T) {
 	cases := map[string]sendlib.Mode{
-		"":        sendlib.ModeAgent,
-		"agent":   sendlib.ModeAgent,
-		"ASK":     sendlib.ModeAsk,
-		" web ":   sendlib.ModeWeb,
-		"plan":    sendlib.ModePlan,
-		"simple":  sendlib.ModeSimple,
-		"unknown": sendlib.ModeAgent,
+		"":         sendlib.ModeFlexible,
+		"flexible": sendlib.ModeFlexible,
+		"FLEXIBLE": sendlib.ModeFlexible,
+		" build ":  sendlib.ModeBuild,
+		"plan":     sendlib.ModePlan,
+		// Legacy/unknown modes collapse to the default flexible flow.
+		"agent":   sendlib.ModeFlexible,
+		"ask":     sendlib.ModeFlexible,
+		"web":     sendlib.ModeFlexible,
+		"simple":  sendlib.ModeFlexible,
+		"unknown": sendlib.ModeFlexible,
 	}
 	for in, want := range cases {
 		if got := sendlib.ParseMode(in); got != want {
@@ -23,24 +27,13 @@ func TestParseMode(t *testing.T) {
 	}
 }
 
-func TestModeCapabilities(t *testing.T) {
-	if !sendlib.ModeAgent.AllowsWrites() {
-		t.Error("agent should allow writes")
-	}
-	for _, m := range []sendlib.Mode{sendlib.ModeAsk, sendlib.ModeWeb, sendlib.ModePlan} {
-		if m.AllowsWrites() {
-			t.Errorf("%q must not allow writes", m)
+func TestModeStrict(t *testing.T) {
+	for _, m := range []sendlib.Mode{sendlib.ModeBuild, sendlib.ModePlan} {
+		if !m.Strict() {
+			t.Errorf("%q must be strict (deterministic full-package outcome)", m)
 		}
 	}
-	for _, m := range []sendlib.Mode{sendlib.ModeAgent, sendlib.ModeAsk, sendlib.ModeWeb, sendlib.ModePlan, sendlib.ModeSimple} {
-		if !m.AllowsWebSearch() {
-			t.Errorf("%q should allow web search", m)
-		}
-	}
-	if !sendlib.ModePlan.AllowsPlanning() || !sendlib.ModeAgent.AllowsPlanning() {
-		t.Error("plan and agent should allow planning")
-	}
-	if sendlib.ModeAsk.AllowsPlanning() || sendlib.ModeWeb.AllowsPlanning() {
-		t.Error("ask/web must not allow planning")
+	if sendlib.ModeFlexible.Strict() {
+		t.Error("flexible must not be strict")
 	}
 }

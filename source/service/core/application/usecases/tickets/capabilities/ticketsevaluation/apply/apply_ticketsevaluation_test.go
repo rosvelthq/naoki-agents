@@ -11,8 +11,8 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	evalpayload "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	"naokiagents/service/core/application/services/jobdispatch"
-	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	"naokiagents/service/core/application/usecases/testutil"
 	evallib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library"
 	"naokiagents/service/core/domain/job"
@@ -430,4 +430,12 @@ func TestExecute_PropagatesGetError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected propagated error")
 	}
+}
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
 }

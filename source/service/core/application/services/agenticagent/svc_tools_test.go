@@ -35,7 +35,6 @@ func (stubWrites) Tools(string) []agentloopsvc.Tool { return nil }
 func (stubWrites) InteractionTools(string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{namedTool{name: "naoki_ask_user"}}
 }
-func (stubWrites) SimpleTools(string) []agentloopsvc.Tool { return nil }
 func (stubWrites) TicketTools(string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{namedTool{name: "naoki_transition_ticket"}, namedTool{name: "naoki_update_ticket"}}
 }
@@ -91,11 +90,11 @@ func TestRunTurn_ToolsetComposition(t *testing.T) {
 	}
 
 	want := map[string]bool{
-		"naoki_get_ticket":         false,
-		"naoki_ask_user":           false,
-		"naoki_transition_ticket":  false,
-		"naoki_update_ticket":      false,
-		"naoki_trigger_execution":  false,
+		"naoki_get_ticket":        false,
+		"naoki_ask_user":          false,
+		"naoki_transition_ticket": false,
+		"naoki_update_ticket":     false,
+		"naoki_trigger_execution": false,
 	}
 	for _, name := range loop.toolNames {
 		if _, ok := want[name]; ok {

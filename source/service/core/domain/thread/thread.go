@@ -44,8 +44,12 @@ type Thread struct {
 	TicketID       string
 	Type           Type
 	Title          *string
-	CreatedBy      *string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	ArchivedAt     *time.Time
+	// Name is an optional display label; empty falls back to the type label.
+	Name string
+	// AssignedAgentID is the agent a thread's messages route to (nil = none).
+	AssignedAgentID *string
+	CreatedBy       *string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ArchivedAt      *time.Time
 }

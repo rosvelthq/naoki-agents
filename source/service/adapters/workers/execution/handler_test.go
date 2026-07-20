@@ -145,7 +145,7 @@ func (stubTrackers) Create(context.Context, tickettracker.TicketTracker) (string
 	panic("unused")
 }
 func (stubTrackers) Update(context.Context, tickettracker.TicketTracker) error { panic("unused") }
-func (stubTrackers) Delete(context.Context, string) error                       { panic("unused") }
+func (stubTrackers) Delete(context.Context, string) error                      { panic("unused") }
 func (stubTrackers) ListByProject(context.Context, string, int, int) ([]tickettracker.TicketTracker, int, error) {
 	panic("unused")
 }
@@ -162,7 +162,7 @@ func (s stubLinks) ListByProjectWithRepo(_ context.Context, _ string) ([]vcs.Rep
 }
 
 func (stubLinks) Create(context.Context, vcs.RepositoryLink) (string, error) { panic("unused") }
-func (stubLinks) Delete(context.Context, string) error                      { panic("unused") }
+func (stubLinks) Delete(context.Context, string) error                       { panic("unused") }
 func (stubLinks) GetByID(context.Context, string) (*vcs.RepositoryLink, error) {
 	panic("unused")
 }
@@ -193,7 +193,7 @@ func (stubImageBuilds) Upsert(context.Context, repoimagebuild.Build) (*repoimage
 	panic("unused")
 }
 func (stubImageBuilds) MarkSucceeded(context.Context, string, string) error { panic("unused") }
-func (stubImageBuilds) MarkFailed(context.Context, string, string) error  { panic("unused") }
+func (stubImageBuilds) MarkFailed(context.Context, string, string) error    { panic("unused") }
 func (stubImageBuilds) GetByFingerprint(context.Context, string, string) (*repoimagebuild.Build, error) {
 	panic("unused")
 }
@@ -420,4 +420,12 @@ func TestIsHandleable_LegacySingleTicketPayload(t *testing.T) {
 	if !rr.Pass {
 		t.Fatalf("legacy shape should pass when deps ready: %+v", rr)
 	}
+}
+
+func (stubTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (stubTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (stubTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (stubTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (stubTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
 }

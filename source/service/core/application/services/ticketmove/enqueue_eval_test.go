@@ -323,3 +323,11 @@ func TestEvalEnqueuer_EnqueueIfWorkable_PriorityPropagated(t *testing.T) {
 		t.Errorf("job priority = %d, want 3", fq.enqueues[0].Priority)
 	}
 }
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}

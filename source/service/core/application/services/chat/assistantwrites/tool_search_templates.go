@@ -26,7 +26,7 @@ type searchTemplatesTool struct {
 func (t *searchTemplatesTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        searchTemplatesName,
-		Description: "Search marketplace project templates. Optionally filter by a free-text query (matched against name/description) and/or stack tags. Returns the latest version of each template package with its template_id, which you pass to naoki_create_project_from_template. Read-only.",
+		Description: "Search marketplace project templates. Optionally filter by a free-text query (matched against name/description) and/or stack tags. Returns the latest version of each template package with its template_id, which you pass to naoki_add_template_repo_to_project when adding another repo to an existing project. Full products are created with naoki_create_project_from_plan, which picks the best-fit template automatically. Read-only.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

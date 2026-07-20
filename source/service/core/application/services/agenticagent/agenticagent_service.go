@@ -86,14 +86,29 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRe
 		}
 	}
 
+	events := &agentloopsvc.RunEvents{
+		OnConversationAppend: onAppend,
+		OnContentDelta:       req.Events.OnContentDelta,
+	}
+	if req.Events.OnToolCallStarted != nil {
+		onStarted := req.Events.OnToolCallStarted
+		events.OnToolCall = func(c context.Context, ev agentloopsvc.ToolCallEvent) {
+			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments))
+		}
+	}
+	if req.Events.OnToolCallFinished != nil {
+		onFinished := req.Events.OnToolCallFinished
+		events.OnToolResult = func(c context.Context, ev agentloopsvc.ToolResultEvent) {
+			onFinished(c, ev.Call.ID, toolCallStatus(ev.Output.Content, ev.Err), ev.Output.ToHumanString())
+		}
+	}
+
 	result, err := s.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation(req.History),
 		Tools:        tools,
 		LLMClient:    llm,
 		Options:      agentloopsvc.RunOptions{Model: req.Model},
-		Events: &agentloopsvc.RunEvents{
-			OnConversationAppend: onAppend,
-		},
+		Events:       events,
 	})
 	if err != nil {
 		return interfaces.AgenticAgentTurnResult{}, err

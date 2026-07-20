@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
@@ -84,10 +86,73 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 }
 
 func (r Runtime) RunTurn(ctx context.Context, in RunTurnInput) {
+	r.runTurn(ctx, in, nil)
+}
+
+func (r Runtime) StreamRunTurn(ctx context.Context, in RunTurnInput) sessionlib.Stream {
+	return func(yield func(sessionlib.StreamEvent) bool) {
+		events := make(chan sessionlib.StreamEvent, 64)
+		go r.runTurn(context.WithoutCancel(ctx), in, events)
+
+		for ev := range events {
+			if !yield(ev) {
+				go func() {
+					for range events {
+					}
+				}()
+				return
+			}
+		}
+	}
+}
+
+func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- sessionlib.StreamEvent) {
+	if events != nil {
+		defer close(events)
+	}
 	defer func() { _ = r.Leases.ReleaseAgenticSendLease(context.Background(), in.ThreadID, in.LeaseID) }()
+
+	emit := func(ev sessionlib.StreamEvent) {
+		if events != nil {
+			events <- ev
+		}
+	}
+	if events != nil {
+		heartbeatStop := make(chan struct{})
+		var heartbeatDone sync.WaitGroup
+		heartbeatDone.Add(1)
+		go func() {
+			defer heartbeatDone.Done()
+			ticker := time.NewTicker(15 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-heartbeatStop:
+					return
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					emit(sessionlib.StreamEvent{Kind: sessionlib.EventKeepalive})
+					_ = r.Leases.TouchAgenticSendLease(context.Background(), in.ThreadID, in.LeaseID)
+				}
+			}
+		}()
+		defer func() {
+			close(heartbeatStop)
+			heartbeatDone.Wait()
+		}()
+	}
+
 	agentID := in.Agent.ID
+	var streamedContent strings.Builder
 	persist := func(_ context.Context, msg output.LLMMessage, meta interfaces.MessageAppendMeta) error {
 		_ = r.Leases.TouchAgenticSendLease(context.Background(), in.ThreadID, in.LeaseID)
+		if msg.Role == output.LLMRoleAssistant && strings.TrimSpace(msg.Content) == "" && streamedContent.Len() > 0 {
+			msg.Content = streamedContent.String()
+		}
+		if msg.Role == output.LLMRoleAssistant {
+			streamedContent.Reset()
+		}
 		row, err := sessionlib.EncodeLLMMessage(msg, sessionlib.EncodeHint{
 			HumanBody: meta.ResultHuman, NameByCallID: meta.NameByCallID, PreviewByCallID: meta.PreviewByCallID,
 		})
@@ -106,14 +171,57 @@ func (r Runtime) RunTurn(ctx context.Context, in RunTurnInput) {
 		r.Publish(ctx, in.Ticket.ID, row)
 		return nil
 	}
-	_, err := r.Agent.RunTurn(ctx, interfaces.AgenticAgentTurnRequest{
+	result, err := r.Agent.RunTurn(ctx, interfaces.AgenticAgentTurnRequest{
 		AccountID: in.AccountID, Agent: in.Agent, Ticket: in.Ticket, ProjectID: in.Prepared.ProjectID,
 		Model: in.Model, History: in.Prepared.History, LLM: r.LLM,
-		Events: interfaces.AgenticAgentTurnEvents{OnConversationAppend: persist},
+		Events: interfaces.AgenticAgentTurnEvents{
+			OnConversationAppend: persist,
+			OnContentDelta: func(_ context.Context, delta string) {
+				if strings.TrimSpace(delta) == "" {
+					return
+				}
+				streamedContent.WriteString(delta)
+				emit(sessionlib.StreamEvent{Kind: sessionlib.EventTextDelta, Delta: delta})
+			},
+			OnToolCallStarted: func(_ context.Context, callID, name string, args []byte) {
+				emit(sessionlib.StreamEvent{
+					Kind: sessionlib.EventToolCallStarted,
+					ToolCallStarted: sessionlib.ToolCallStartedPayload{
+						CallID: callID,
+						Name:   name,
+						Args:   args,
+					},
+				})
+			},
+			OnToolCallFinished: func(_ context.Context, callID, status, preview string) {
+				emit(sessionlib.StreamEvent{
+					Kind: sessionlib.EventToolCallFinished,
+					ToolCallFinished: sessionlib.ToolCallFinishedPayload{
+						CallID:  callID,
+						Status:  status,
+						Preview: preview,
+					},
+				})
+			},
+		},
 	})
 	if err == nil {
+		doneMsg := result.FinalMessage
+		if result.StopReason == "AWAITING_USER" {
+			doneMsg = ""
+		}
+		emit(sessionlib.StreamEvent{
+			Kind: sessionlib.EventDone,
+			Done: sessionlib.DonePayload{
+				StopReason: result.StopReason,
+				Message:    doneMsg,
+				Tokens:     result.TokensUsed,
+				CostUSD:    result.CostUSD,
+			},
+		})
 		return
 	}
+	emit(sessionlib.ErrorStreamEvent(err))
 	if r.Logger != nil {
 		r.Logger.Log(domainlog.NewWarn("agentic turn failed",
 			domainlog.Fields("thread_id", in.ThreadID, "ticket_id", in.Ticket.ID, "agent_id", agentID, "err", err.Error())))

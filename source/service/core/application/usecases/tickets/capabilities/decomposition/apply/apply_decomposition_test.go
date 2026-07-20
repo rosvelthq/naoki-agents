@@ -11,8 +11,8 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	decomppayload "naokiagents/service/core/application/library/ticketeventappend/decomposed"
 	"naokiagents/service/core/application/services/jobdispatch"
-	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	ticketeventappend "naokiagents/service/core/application/services/tickets/ticketeventappend"
 	"naokiagents/service/core/application/usecases/testutil"
 	decomplib "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/library"
 	"naokiagents/service/core/domain/job"
@@ -549,4 +549,20 @@ func TestExecute_RequiresJobIDAndParent(t *testing.T) {
 			t.Errorf("case %d: expected error", i)
 		}
 	}
+}
+
+func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*fakeTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*fakeTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
+}
+
+func (*depthTickets) DeleteThread(context.Context, string) error               { panic("unused") }
+func (*depthTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }
+func (*depthTickets) AddThreadMember(context.Context, string, string) error    { panic("unused") }
+func (*depthTickets) RemoveThreadMember(context.Context, string, string) error { panic("unused") }
+func (*depthTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
+	panic("unused")
 }

@@ -2,10 +2,12 @@ package agentic
 
 import (
 	"net/http"
+	"strings"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	answeragentic "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/answer"
+	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/infrastructure/di"
 )
 
@@ -51,6 +53,7 @@ func (h *Handler) Answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	stream := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	uc := di.MustGet[*answeragentic.UseCase](scope)
 	resp, err := uc.Execute(r.Context(), answeragentic.Command{
 		AccountID:  h.accountID(r),
@@ -58,9 +61,25 @@ func (h *Handler) Answer(w http.ResponseWriter, r *http.Request) {
 		ToolCallID: req.ToolCallID,
 		Content:    req.Answer,
 		Model:      req.Model,
+		Stream:     stream,
 	})
 	if err != nil {
 		writeSendError(w, err)
+		return
+	}
+
+	if stream {
+		flusher, err := beginSSE(w)
+		if err != nil {
+			sendlib.Drain(resp.Events)
+			httputil.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for ev := range resp.Events {
+			if err := writeSSEFrame(w, flusher, ev); err != nil {
+				return
+			}
+		}
 		return
 	}
 

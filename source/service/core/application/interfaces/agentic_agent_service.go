@@ -32,6 +32,9 @@ type AgenticAgentTurnEvents struct {
 	// tool result). Returning an error aborts the run.
 	// Meta carries tool_name / ToHuman previews from the live tool registry.
 	OnConversationAppend func(ctx context.Context, msg output.LLMMessage, meta MessageAppendMeta) error
+	OnContentDelta       func(ctx context.Context, delta string)
+	OnToolCallStarted    func(ctx context.Context, callID, name string, args []byte)
+	OnToolCallFinished   func(ctx context.Context, callID, status, preview string)
 }
 
 type AgenticAgentTurnResult struct {

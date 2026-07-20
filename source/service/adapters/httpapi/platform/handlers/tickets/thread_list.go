@@ -43,7 +43,14 @@ func (h *Handler) ListThreads(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]ThreadDTO, len(resp.Items))
 	for i, t := range resp.Items {
-		items[i] = ThreadDTO{ID: t.ID, OrganizationID: org.ID(), Type: t.Type}
+		items[i] = ThreadDTO{
+			ID:              t.ID,
+			OrganizationID:  org.ID(),
+			Type:            t.Type,
+			Name:            t.Name,
+			AssignedAgentID: t.AssignedAgentID,
+			MemberIDs:       t.MemberIDs,
+		}
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, httputil.Chunk[ThreadDTO]{

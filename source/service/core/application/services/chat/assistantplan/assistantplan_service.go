@@ -58,14 +58,3 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 		&createProjectFromPlanTool{b},
 	}
 }
-
-func (s *service) SimpleTools(accountID string) []agentloopsvc.Tool {
-	if accountID == "" {
-		panic("assistant plan: account id is required")
-	}
-	b := toolBinding{svc: s, accountID: accountID}
-	return []agentloopsvc.Tool{
-		&chooseDesignStyleExtendedTool{b},
-		&createProjectSimpleTool{b},
-	}
-}

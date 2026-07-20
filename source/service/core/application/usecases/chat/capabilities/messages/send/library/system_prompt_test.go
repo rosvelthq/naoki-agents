@@ -7,31 +7,89 @@ import (
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 )
 
-func TestAgentPrompt_SeparatesDirectProjectCreationFromPlanningInterview(t *testing.T) {
-	prompt := sendlib.SystemPromptForMode(sendlib.ModeAgent)
+var allModes = []sendlib.Mode{sendlib.ModeFlexible, sendlib.ModeBuild, sendlib.ModePlan}
 
-	for _, want := range []string{
-		"Creating a new project directly",
-		"Always infer the project name from the user's request",
-		"never ask for the name",
-		"This is not the planning interview above.",
-		"Ask only for missing information required to choose the correct creation tool",
-		"Do not ask for deployment target, infrastructure provider, template approval, repository setup, or implementation details",
-		"For backend/API requests, if runtime/framework is the missing decision",
-		"where people will use it",
-	} {
-		if !strings.Contains(prompt, want) {
-			t.Fatalf("agent prompt missing %q\n--- prompt ---\n%s", want, prompt)
+// The creation contract is shared by every mode. It must forbid the removed
+// shortcut tools, name the single canonical full-product creator, and block the
+// exact improvisations we saw: substituting a partial tool and claiming an
+// inability to delete a mis-created project.
+func TestPrompt_CreationContractIsDeterministicInEveryMode(t *testing.T) {
+	for _, mode := range allModes {
+		prompt := sendlib.SystemPromptForMode(mode)
+		for _, want := range []string{
+			"naoki_create_project_from_plan, and nothing else",
+			"You do NOT have naoki_create_project_from_template or naoki_create_project_simple",
+			"never fall back to a bare scaffold",
+			"Empty project (no template, no agent, no skills, no ticket): naoki_create_project",
+			"Ask only for the name",
+			"Existing GitHub repository: naoki_create_project_from_repository",
+			"never claim you \"cannot delete\" or lack access as a reason to improvise",
+			"delete it with naoki_delete_project",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("mode %q creation contract missing %q", mode, want)
+			}
+		}
+		// The dead shortcut tools must never be recommended.
+		for _, forbidden := range []string{
+			"naoki_choose_design_style_extended",
+			"call naoki_create_project_simple",
+			"call naoki_create_project_from_template",
+		} {
+			if strings.Contains(prompt, forbidden) {
+				t.Fatalf("mode %q prompt must not reference removed tool usage %q", mode, forbidden)
+			}
 		}
 	}
+}
 
-	if strings.Contains(prompt, "What should we call the app?") {
-		t.Fatalf("agent prompt must not ask for app names\n--- prompt ---\n%s", prompt)
+func TestBuildPrompt_SkipsInterviewAndAlwaysCreates(t *testing.T) {
+	prompt := sendlib.SystemPromptForMode(sendlib.ModeBuild)
+	for _, want := range []string{
+		"Mode: BUILD (strict)",
+		"Do NOT run a clarifying interview",
+		"synthesize them from the request",
+		"The turn always ends with the full package created",
+		"exception is an explicit request for an empty project",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("build prompt missing %q", want)
+		}
+	}
+}
+
+func TestPlanPrompt_InterviewsThenAlwaysCreates(t *testing.T) {
+	prompt := sendlib.SystemPromptForMode(sendlib.ModePlan)
+	for _, want := range []string{
+		"Mode: PLAN (strict)",
+		"ALWAYS create the full package",
+		"you do NOT stop at naoki_plan_backlog",
+		"3 high-signal questions",
+		"naoki_choose_design_style",
+		"product surface",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("plan prompt missing %q", want)
+		}
+	}
+}
+
+func TestFlexiblePrompt_IsLooseButHonorsContract(t *testing.T) {
+	prompt := sendlib.SystemPromptForMode(sendlib.ModeFlexible)
+	for _, want := range []string{
+		"Mode: FLEXIBLE (default)",
+		"Prefer inferring over interrogating",
+		"naoki_plan_backlog to hand the plan off for review",
+		"not forced into their fixed sequence",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("flexible prompt missing %q", want)
+		}
 	}
 }
 
 func TestPrompt_IncludesUISupportedFormattingGuidance(t *testing.T) {
-	for _, mode := range []sendlib.Mode{sendlib.ModeAsk, sendlib.ModeWeb, sendlib.ModePlan, sendlib.ModeSimple, sendlib.ModeAgent} {
+	for _, mode := range allModes {
 		prompt := sendlib.SystemPromptForMode(mode)
 		for _, want := range []string{
 			"Formatting: write replies in Markdown",
@@ -40,20 +98,17 @@ func TestPrompt_IncludesUISupportedFormattingGuidance(t *testing.T) {
 			"Avoid unsupported syntax such as blockquotes",
 		} {
 			if !strings.Contains(prompt, want) {
-				t.Fatalf("prompt for mode %q missing %q\n--- prompt ---\n%s", mode, want, prompt)
+				t.Fatalf("prompt for mode %q missing %q", mode, want)
 			}
 		}
 	}
 }
 
 func TestAllModePromptsPermitWebSearch(t *testing.T) {
-	for _, mode := range []sendlib.Mode{sendlib.ModeAsk, sendlib.ModeWeb, sendlib.ModePlan, sendlib.ModeSimple, sendlib.ModeAgent} {
+	for _, mode := range allModes {
 		prompt := sendlib.SystemPromptForMode(mode)
 		if strings.Contains(prompt, "no web access") {
-			t.Fatalf("prompt for mode %q must not deny web access\n--- prompt ---\n%s", mode, prompt)
-		}
-		if !strings.Contains(prompt, "web") {
-			t.Fatalf("prompt for mode %q should mention web capability\n--- prompt ---\n%s", mode, prompt)
+			t.Fatalf("prompt for mode %q must not deny web access", mode)
 		}
 	}
 }
@@ -68,65 +123,42 @@ func TestPrompt_FramesUIHandoffsAsUserGuidance(t *testing.T) {
 		"Keep collecting the required information",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing UI handoff guidance %q\n--- prompt ---\n%s", want, prompt)
-		}
-	}
-}
-
-func TestPrompt_PreservesPlanFirstSequence(t *testing.T) {
-	for _, mode := range []sendlib.Mode{sendlib.ModePlan, sendlib.ModeAgent} {
-		prompt := sendlib.SystemPromptForMode(mode)
-		for _, want := range []string{
-			"Sequence discipline",
-			"A selected visual style, successful MCP connection, or completed research panel is not approval to create a project",
-			"the final action is naoki_plan_backlog",
-			"Do not call naoki_create_project_from_plan in that sequence",
-			"after they approve a presented plan and ask to proceed",
-		} {
-			if !strings.Contains(prompt, want) {
-				t.Fatalf("prompt for mode %q missing plan-first sequencing guidance %q\n--- prompt ---\n%s", mode, want, prompt)
-			}
-		}
-		if strings.Contains(prompt, "then naoki_plan_backlog or naoki_create_project_from_plan") {
-			t.Fatalf("prompt for mode %q must not leave plan/create ambiguous\n--- prompt ---\n%s", mode, prompt)
+			t.Fatalf("prompt missing UI handoff guidance %q", want)
 		}
 	}
 }
 
 func TestPrompt_MCPConnectionsAreProjectUsable(t *testing.T) {
-	prompt := sendlib.SystemPromptForMode(sendlib.ModeAgent)
+	prompt := sendlib.SystemPromptForMode(sendlib.ModeFlexible)
 	for _, want := range []string{
 		"make sure it is project-usable",
 		"set is_all_projects=true so it is available everywhere",
 		"pass the connected server names to the create tool's mcp_server_names",
 		"If the project already exists, call naoki_link_mcp_server for it instead",
 		"Assistant-only MCP connections are not enough for later project agents and tasks",
-		"is_all_projects=true so future project tasks can use it",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("agent prompt missing MCP project-sharing guidance %q\n--- prompt ---\n%s", want, prompt)
+			t.Fatalf("prompt missing MCP project-sharing guidance %q", want)
 		}
 	}
 }
 
 func TestPrompt_MultiRepoProjectsRequireDistinctNaokiFilePorts(t *testing.T) {
-	prompt := sendlib.SystemPromptForMode(sendlib.ModeAgent)
+	prompt := sendlib.SystemPromptForMode(sendlib.ModeFlexible)
 	for _, want := range []string{
 		"each repository must have its own distinct naoki file port",
 		"Do not reuse the same naoki file port across repos",
 		"If there are multiple repositories, the playbook must state that each one uses a distinct naoki file port",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("agent prompt missing multi-repo naoki file port guidance %q\n--- prompt ---\n%s", want, prompt)
+			t.Fatalf("prompt missing multi-repo naoki file port guidance %q", want)
 		}
 	}
 }
 
 func TestPrompt_StatesInfrastructureAndDeploymentLimits(t *testing.T) {
-	prompt := sendlib.SystemPromptForMode(sendlib.ModeAgent)
-
+	prompt := sendlib.SystemPromptForMode(sendlib.ModeFlexible)
 	for _, want := range []string{
-		"Naoki/Rosvelt can create projects, tickets, agents, skills, repository scaffolds, and backend or web app code from templates",
 		"cannot provision cloud infrastructure",
 		"deploy apps to production",
 		"Do not ask users how they want to deploy infrastructure",
@@ -134,40 +166,12 @@ func TestPrompt_StatesInfrastructureAndDeploymentLimits(t *testing.T) {
 		"Express/Node",
 		"Supabase-first",
 		"Other/no preference",
-		"search templates and create from the best match",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing infrastructure/deployment guidance %q\n--- prompt ---\n%s", want, prompt)
+			t.Fatalf("prompt missing infrastructure/deployment guidance %q", want)
 		}
 	}
-
-	for _, avoid := range []string{
-		"architecture/infrastructure decision",
-		"How do you want to deploy",
-	} {
-		if strings.Contains(prompt, avoid) {
-			t.Fatalf("prompt must not encourage deployment/infrastructure questions; found %q\n--- prompt ---\n%s", avoid, prompt)
-		}
-	}
-}
-
-func TestPlanPrompt_PrefersFewUserFriendlyClarifications(t *testing.T) {
-	prompt := sendlib.SystemPromptForMode(sendlib.ModePlan)
-
-	for _, want := range []string{
-		"Prefer exactly 3 high-signal questions",
-		"Ask about product surface, not deployment target",
-		"Browser",
-		"Phone",
-		"Question style is strict: ask one clear, user-friendly question only",
-		"naoki_choose_design_style",
-	} {
-		if !strings.Contains(prompt, want) {
-			t.Fatalf("plan prompt missing %q\n--- prompt ---\n%s", want, prompt)
-		}
-	}
-
-	if strings.Contains(prompt, "Include stack/framework names") {
-		t.Fatalf("plan prompt must not suggest asking for stack/framework names\n--- prompt ---\n%s", prompt)
+	if strings.Contains(prompt, "How do you want to deploy") {
+		t.Fatalf("prompt must not encourage deployment questions")
 	}
 }

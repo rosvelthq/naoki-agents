@@ -161,8 +161,11 @@ func TestExecute_UpdateFails(t *testing.T) {
 	}
 }
 
-func TestExecute_AssignAgentInteractiveRejected(t *testing.T) {
+// A session-origin (INTERACTIVE) ticket can also be made agentic: assigning an
+// agent is allowed. Kind is only the creation origin, not a capability gate.
+func TestExecute_AssignAgentInteractiveAllowed(t *testing.T) {
 	agentID := "00000000-0000-4000-8000-00000000000a"
+	assignmentCalled := false
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
 			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
@@ -171,18 +174,37 @@ func TestExecute_AssignAgentInteractiveRejected(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{
-				ID: id, TicketTrackerID: "tracker-1", Kind: ticket.KindInteractive, Priority: 1,
+				ID: id, TicketTrackerID: "tracker-1", Kind: ticket.KindInteractive,
+				Status: ticket.StatusInProgress, Priority: 1,
 			}, nil
+		},
+		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
+	}
+	orgAgents := &testutil.MockOrgAgentRepository{
+		GetByIDFn: func(_ context.Context, id string) (*organization.Agent, error) {
+			return &organization.Agent{ID: id, Status: organization.AgentStatusActive}, nil
+		},
+	}
+	ticketAgents := &testutil.MockTicketAgentRepository{
+		SetAssignmentFn: func(_ context.Context, _ string, _ *string) error {
+			assignmentCalled = true
+			return nil
 		},
 	}
 
-	uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr(), nil)
-	_, err := uc.Execute(context.Background(), updateticket.Command{
+	uc := updateticket.NewUseCase(trackers, tickets, ticketAgents, orgAgents, nil, passthroughTxMgr(), nil)
+	resp, err := uc.Execute(context.Background(), updateticket.Command{
 		TicketID:        "ticket-1",
 		AssignedAgentID: &agentID,
 	})
-	if !errors.Is(err, ticket.ErrPipelineNotAllowed) {
-		t.Fatalf("expected ErrPipelineNotAllowed, got %v", err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !assignmentCalled {
+		t.Fatal("SetAssignment was not called")
+	}
+	if resp.AssignedAgentID == nil || *resp.AssignedAgentID != agentID {
+		t.Fatalf("resp agent = %v", resp.AssignedAgentID)
 	}
 }
 

@@ -2,7 +2,6 @@ package agenticagent
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
@@ -127,14 +126,16 @@ func TestRunTurn_NoDispatchNoTriggerTool(t *testing.T) {
 	}
 }
 
-func TestRunTurn_RejectsInteractiveTicket(t *testing.T) {
+// A session-origin (INTERACTIVE) ticket can also run an agentic turn: Kind is
+// only the creation origin, not a capability gate.
+func TestRunTurn_AcceptsInteractiveTicket(t *testing.T) {
 	svc := newTestService(&recordingLoop{}, nil)
 	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{
 		AccountID: "acc-1",
 		Ticket:    &ticket.Ticket{ID: "tk-1", Kind: ticket.KindInteractive},
 		LLM:       stubLLM{},
 	})
-	if !errors.Is(err, ticket.ErrAgenticNotStandard) {
-		t.Fatalf("err = %v, want ErrAgenticNotStandard", err)
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
 	}
 }

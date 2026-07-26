@@ -11,36 +11,56 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 )
 
-func TestExecute_RejectsStandardTicket(t *testing.T) {
+// A standard (agentic-origin) ticket has no session at rest; reading provisions
+// one lazily (CHAT thread + session state) and returns it. Kind no longer gates.
+func TestExecute_ProvisionsStandardTicket(t *testing.T) {
+	chatID := "thread-CHAT"
+	ensured := false
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{
 				ID:              "ticket-1",
 				Kind:            ticket.KindStandard,
+				Status:          ticket.StatusInProgress,
 				TicketTrackerID: "tracker-1",
 			}, nil
 		},
 	}
-	uc := getsession.NewUseCase(
-		&testutil.MockTicketTrackerRepository{},
-		tickets,
-		&testutil.MockTicketMemberRepository{},
-		&testutil.MockSessionStateRepository{},
-	)
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", ProjectID: "proj-1"}, nil
+		},
+	}
+	sessionState := &testutil.MockSessionStateRepository{
+		EnsureFn: func(_ context.Context, _, _ string) error { ensured = true; return nil },
+		GetByTicketIDFn: func(_ context.Context, _ string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{TicketID: "ticket-1", ChatThreadID: &chatID}, nil
+		},
+	}
 
-	_, err := uc.Execute(context.Background(), getsession.Command{AccountID: "acct-1", TicketID: "ticket-1"})
-	if !errors.Is(err, ticket.ErrNotInteractive) {
-		t.Fatalf("expected ErrNotInteractive, got %v", err)
+	uc := getsession.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, sessionState)
+	resp, err := uc.Execute(context.Background(), getsession.Command{AccountID: "acct-1", TicketID: "ticket-1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !ensured {
+		t.Fatal("session state was not ensured")
+	}
+	if resp.ChatThreadID != chatID {
+		t.Fatalf("chat thread = %q, want %q", resp.ChatThreadID, chatID)
 	}
 }
 
-func TestExecute_RejectsNonMember(t *testing.T) {
+// Reading a session never gates on membership: any org user who can reach the
+// ticket can view it (participation is only established by sending).
+func TestExecute_NonMemberCanRead(t *testing.T) {
 	chatID := "chat-1"
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{
 				ID:              "session-1",
 				Kind:            ticket.KindInteractive,
+				Status:          ticket.StatusInProgress,
 				TicketTrackerID: "tracker-1",
 			}, nil
 		},
@@ -52,10 +72,7 @@ func TestExecute_RejectsNonMember(t *testing.T) {
 	}
 	sessionState := &testutil.MockSessionStateRepository{
 		GetByTicketIDFn: func(_ context.Context, _ string) (*ticket.SessionState, error) {
-			return &ticket.SessionState{
-				TicketID:     "session-1",
-				ChatThreadID: &chatID,
-			}, nil
+			return &ticket.SessionState{TicketID: "session-1", ChatThreadID: &chatID}, nil
 		},
 	}
 	members := &testutil.MockTicketMemberRepository{
@@ -65,9 +82,12 @@ func TestExecute_RejectsNonMember(t *testing.T) {
 	}
 
 	uc := getsession.NewUseCase(trackers, tickets, members, sessionState)
-	_, err := uc.Execute(context.Background(), getsession.Command{AccountID: "acct-1", TicketID: "session-1"})
-	if !errors.Is(err, ticket.ErrNotMember) {
-		t.Fatalf("expected ErrNotMember, got %v", err)
+	resp, err := uc.Execute(context.Background(), getsession.Command{AccountID: "acct-1", TicketID: "session-1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(resp.AssignedMemberIDs) != 1 || resp.AssignedMemberIDs[0] != "other" {
+		t.Fatalf("members = %v", resp.AssignedMemberIDs)
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/messageappend"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -59,8 +58,8 @@ func NewService(d Deps) interfaces.AgenticAgentService {
 }
 
 func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRequest) (interfaces.AgenticAgentTurnResult, error) {
-	if req.Ticket == nil || req.Ticket.IsInteractive() {
-		return interfaces.AgenticAgentTurnResult{}, ticket.ErrAgenticNotStandard
+	if req.Ticket == nil {
+		return interfaces.AgenticAgentTurnResult{}, fmt.Errorf("agenticagent: ticket is required")
 	}
 	llm := req.LLM
 	if llm == nil {

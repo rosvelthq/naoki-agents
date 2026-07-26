@@ -70,36 +70,68 @@ func TestExecute_RejectsEmptyContent(t *testing.T) {
 	}
 }
 
-func TestExecute_RejectsNonInteractive(t *testing.T) {
+// A standard (agentic-origin) ticket is accepted into the session path: it
+// provisions lazily and proceeds past the kind gate. Kind no longer blocks. We
+// stop it at a busy lease to keep the test synchronous.
+func TestExecute_AcceptsStandardTicket(t *testing.T) {
 	t.Parallel()
+	chatID := "thread-CHAT"
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(ctx context.Context, id string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{ID: id, Kind: ticket.KindStandard, Status: ticket.StatusInProgress}, nil
 		},
+		ListMessagesFn: func(context.Context, string, int, int) ([]ticket.Message, int, error) {
+			return nil, 0, nil
+		},
 	}
-	uc := newSendUC(tickets, nil, nil)
+	state := &testutil.MockSessionStateRepository{
+		GetByTicketIDFn: func(_ context.Context, ticketID string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{TicketID: ticketID, ChatThreadID: &chatID}, nil
+		},
+		AcquireSendLeaseFn: func(context.Context, string, string, string, time.Duration) (ticket.SessionLeaseAcquireResult, error) {
+			return ticket.SessionLeaseBusy, nil
+		},
+	}
+	uc := newSendUC(tickets, nil, state)
 	_, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
-	if !errors.Is(err, ticket.ErrNotInteractive) {
-		t.Fatalf("got %v", err)
+	if !errors.Is(err, ticket.ErrBusy) {
+		t.Fatalf("got %v, want ErrBusy (reached lease stage)", err)
 	}
 }
 
-func TestExecute_RejectsNonMember(t *testing.T) {
+// Sending makes the caller a participant: the session path adds them as a
+// member regardless of prior membership. Stopped at a busy lease, but Add runs
+// during load, before the lease is acquired.
+func TestExecute_AddsSenderAsMember(t *testing.T) {
 	t.Parallel()
+	chatID := "thread-CHAT"
+	added := ""
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(ctx context.Context, id string) (*ticket.Ticket, error) {
 			return &ticket.Ticket{ID: id, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress}, nil
 		},
-	}
-	members := &testutil.MockTicketMemberRepository{
-		ListAccountIDsByTicketIDFn: func(ctx context.Context, ticketID string) ([]string, error) {
-			return []string{"other"}, nil
+		ListMessagesFn: func(context.Context, string, int, int) ([]ticket.Message, int, error) {
+			return nil, 0, nil
 		},
 	}
-	uc := newSendUC(tickets, members, nil)
+	members := &testutil.MockTicketMemberRepository{
+		AddFn: func(_ context.Context, _, accountID string) error { added = accountID; return nil },
+	}
+	state := &testutil.MockSessionStateRepository{
+		GetByTicketIDFn: func(_ context.Context, ticketID string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{TicketID: ticketID, ChatThreadID: &chatID}, nil
+		},
+		AcquireSendLeaseFn: func(context.Context, string, string, string, time.Duration) (ticket.SessionLeaseAcquireResult, error) {
+			return ticket.SessionLeaseBusy, nil
+		},
+	}
+	uc := newSendUC(tickets, members, state)
 	_, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
-	if !errors.Is(err, ticket.ErrNotMember) {
-		t.Fatalf("got %v", err)
+	if !errors.Is(err, ticket.ErrBusy) {
+		t.Fatalf("got %v, want ErrBusy", err)
+	}
+	if added != "a" {
+		t.Fatalf("sender added as member = %q, want %q", added, "a")
 	}
 }
 

@@ -45,6 +45,50 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 }
 
+// A thread may be created with no agent (empty assigned-agent id → nil, not an
+// empty string into the UUID column) and any number of human members.
+func TestExecute_NoAgentMultipleMembers(t *testing.T) {
+	empty := ""
+	added := []string{}
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*ticket.Ticket, error) {
+			return &ticket.Ticket{ID: "t-1", TicketTrackerID: "tracker-1"}, nil
+		},
+		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
+			if th.AssignedAgentID != nil {
+				t.Errorf("AssignedAgentID = %v, want nil", *th.AssignedAgentID)
+			}
+			return "thread-1", nil
+		},
+		AddThreadMemberFn: func(_ context.Context, threadID, accountID string) error {
+			if threadID != "thread-1" {
+				t.Errorf("threadID = %q, want %q", threadID, "thread-1")
+			}
+			added = append(added, accountID)
+			return nil
+		},
+	}
+
+	uc := createthread.NewUseCase(trackers, tickets)
+	_, err := uc.Execute(context.Background(), createthread.Command{
+		TicketID:        "t-1",
+		Type:            string(ticket.ThreadDiscussion),
+		AssignedAgentID: &empty,
+		MemberIDs:       []string{"acc-1", "acc-2", ""},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(added) != 2 || added[0] != "acc-1" || added[1] != "acc-2" {
+		t.Fatalf("added members = %v, want [acc-1 acc-2]", added)
+	}
+}
+
 func TestExecute_SystemRejected(t *testing.T) {
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {

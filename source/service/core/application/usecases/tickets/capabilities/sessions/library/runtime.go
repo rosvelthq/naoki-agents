@@ -53,35 +53,17 @@ type PreparedRun struct {
 	TurnCount    int
 }
 
-func (r Runtime) LoadInteractiveSession(ctx context.Context, accountID, ticketID string) (*ticket.Ticket, *ticket.SessionState, error) {
-	tk, err := r.Tickets.GetByID(ctx, ticketID)
+// LoadSession prepares a ticket's session for a write turn (send / answer),
+// provisioning it lazily so any ticket — not just session-origin ones — can be
+// chatted with. Sending or answering makes the caller a participant, so it adds
+// them as a member (idempotent).
+func (r Runtime) LoadSession(ctx context.Context, accountID, ticketID string) (*ticket.Ticket, *ticket.SessionState, error) {
+	tk, state, err := EnsureSession(ctx, r.Tickets, r.SessionState, ticketID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if tk == nil {
-		return nil, nil, fmt.Errorf("%w: ticket not found", ticket.ErrInvalidSession)
-	}
-	if !tk.IsInteractive() {
-		return nil, nil, ticket.ErrNotInteractive
-	}
-	if ticket.IsSessionTerminal(tk.Status) {
-		return nil, nil, fmt.Errorf("%w: session is closed", ticket.ErrInvalidSession)
-	}
-
-	memberIDs, err := r.TicketMembers.ListAccountIDsByTicketID(ctx, ticketID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !ContainsID(memberIDs, accountID) {
-		return nil, nil, ticket.ErrNotMember
-	}
-
-	state, err := r.SessionState.GetByTicketID(ctx, ticketID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if state == nil || state.ChatThreadID == nil || *state.ChatThreadID == "" {
-		return nil, nil, fmt.Errorf("%w: session state missing", ticket.ErrInvalidSession)
+	if err := r.TicketMembers.Add(ctx, ticketID, accountID); err != nil {
+		return nil, nil, fmt.Errorf("add session member: %w", err)
 	}
 	return tk, state, nil
 }

@@ -35,8 +35,8 @@ import (
 )
 
 func (s *service) tools(_ context.Context, req toolsRequest) ([]agentloopsvc.Tool, error) {
-	if req.Ticket == nil || !req.Ticket.IsInteractive() {
-		return nil, ticket.ErrNotInteractive
+	if req.Ticket == nil {
+		return nil, fmt.Errorf("sessionagent: ticket is required")
 	}
 	var tools []agentloopsvc.Tool
 	if s.writes != nil && req.AccountID != "" {

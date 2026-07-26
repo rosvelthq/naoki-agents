@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -15,15 +16,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: ticket_id required", ticket.ErrInvalidSession)
 	}
 
-	t, err := u.tickets.GetByID(ctx, cmd.TicketID)
+	// Any ticket can back a session: provision one lazily on first read. Reading
+	// never joins the caller — membership only changes when they actually send.
+	t, state, err := sessionlib.EnsureSession(ctx, u.tickets, u.sessionState, cmd.TicketID)
 	if err != nil {
-		return Response{}, fmt.Errorf("get ticket: %w", err)
-	}
-	if t == nil {
-		return Response{}, fmt.Errorf("%w: %s", ticket.ErrNotFound, cmd.TicketID)
-	}
-	if !t.IsInteractive() {
-		return Response{}, ticket.ErrNotInteractive
+		return Response{}, err
 	}
 
 	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
@@ -34,20 +31,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: %s", ticket.ErrNotFound, cmd.TicketID)
 	}
 
-	state, err := u.sessionState.GetByTicketID(ctx, t.ID)
-	if err != nil {
-		return Response{}, fmt.Errorf("get session state: %w", err)
-	}
-	if state == nil {
-		return Response{}, fmt.Errorf("%w: missing session state", ticket.ErrInvalidSession)
-	}
-
 	memberIDs, err := u.ticketMembers.ListAccountIDsByTicketID(ctx, t.ID)
 	if err != nil {
 		return Response{}, fmt.Errorf("list session members: %w", err)
-	}
-	if err := requireMember(cmd.AccountID, memberIDs); err != nil {
-		return Response{}, err
 	}
 
 	return Response{
@@ -64,15 +50,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		CreatedAt:         t.CreatedAt,
 		UpdatedAt:         t.UpdatedAt,
 	}, nil
-}
-
-func requireMember(accountID string, memberIDs []string) error {
-	for _, id := range memberIDs {
-		if id == accountID {
-			return nil
-		}
-	}
-	return ticket.ErrNotMember
 }
 
 func derefString(s *string) string {

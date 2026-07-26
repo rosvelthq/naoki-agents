@@ -36,6 +36,13 @@ func FindOrCreateSystem(ctx context.Context, tickets output.TicketRepository, ti
 	return findOrCreateByType(ctx, tickets, ticketID, ticket.ThreadSystem)
 }
 
+// FindOrCreateChat returns the ticket's CHAT thread (the session conversation),
+// creating it when absent. Lets any ticket back a session on demand, not just
+// session-origin (INTERACTIVE) tickets that seed CHAT at creation.
+func FindOrCreateChat(ctx context.Context, tickets output.TicketRepository, ticketID string) (ticket.Thread, error) {
+	return findOrCreateByType(ctx, tickets, ticketID, ticket.ThreadChat)
+}
+
 func ensureOneDiscussion(ctx context.Context, tickets output.TicketRepository, ticketID string) (ticket.Thread, error) {
 	return findOrCreateByType(ctx, tickets, ticketID, ticket.ThreadDiscussion)
 }

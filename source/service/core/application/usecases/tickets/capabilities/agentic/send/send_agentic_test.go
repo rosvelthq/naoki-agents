@@ -316,13 +316,15 @@ func TestExecute_MentionRunsTurnAndPersistsReplies(t *testing.T) {
 	}
 }
 
-func TestExecute_RejectsInteractiveTicket(t *testing.T) {
+// A session-origin (INTERACTIVE) ticket accepts agentic mentions too: Kind is
+// only the creation origin, not a capability gate.
+func TestExecute_AcceptsInteractiveTicket(t *testing.T) {
 	f := newFixture(t, ticket.KindInteractive)
 	_, err := f.uc.Execute(context.Background(), sendagentic.Command{
 		AccountID: "acc-1", ThreadID: "th-1", Content: "@frontend-agent hi",
 	})
-	if !errors.Is(err, ticket.ErrAgenticNotStandard) {
-		t.Fatalf("err = %v, want ErrAgenticNotStandard", err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

@@ -23,7 +23,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
 	}
 
-	tk, state, err := u.runtime.LoadInteractiveSession(ctx, cmd.AccountID, cmd.TicketID)
+	tk, state, err := u.runtime.LoadSession(ctx, cmd.AccountID, cmd.TicketID)
 	if err != nil {
 		return Response{}, err
 	}

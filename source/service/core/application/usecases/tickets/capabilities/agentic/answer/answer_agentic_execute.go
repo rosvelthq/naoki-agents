@@ -44,9 +44,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if tk == nil {
 		return Response{}, fmt.Errorf("%w: ticket not found", ticket.ErrInvalidAgenticSend)
 	}
-	if tk.IsInteractive() {
-		return Response{}, ticket.ErrAgenticNotStandard
-	}
 	rows, _, err := u.tickets.ListMessages(ctx, cmd.ThreadID, 0, u.maxMessages)
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)

@@ -70,6 +70,22 @@ func (h *Handler) projectIDByThread(r *http.Request, threadID string) (string, e
 	return h.projectIDByTicket(r, th.TicketID)
 }
 
+func (h *Handler) projectIDByCommentPin(r *http.Request, pinID string) (string, error) {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		return "", fmt.Errorf("missing org scope")
+	}
+	pins := di.MustGet[output.CommentPinRepository](scope)
+	pin, err := pins.GetCommentPinByID(r.Context(), pinID)
+	if err != nil {
+		return "", fmt.Errorf("get comment pin: %w", err)
+	}
+	if pin == nil {
+		return "", fmt.Errorf("comment pin not found: %s", pinID)
+	}
+	return h.projectIDByTicket(r, pin.TicketID)
+}
+
 func (h *Handler) forbid(w http.ResponseWriter, r *http.Request, projectID, resource, action string) bool {
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {

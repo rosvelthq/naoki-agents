@@ -313,6 +313,13 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	orgProtected.HandleFunc("PATCH /v1/threads/{threadId}", ticketsH.UpdateThread)
 	orgProtected.HandleFunc("DELETE /v1/threads/{threadId}", ticketsH.DeleteThread)
 
+	// Comment pins (element-anchored preview comments)
+	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/comment-pins", ticketsH.CreateCommentPin)
+	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/comment-pins", ticketsH.ListCommentPins)
+	orgProtected.HandleFunc("PATCH /v1/comment-pins/{pinId}", ticketsH.UpdateCommentPin)
+	orgProtected.HandleFunc("DELETE /v1/comment-pins/{pinId}", ticketsH.DeleteCommentPin)
+	orgProtected.HandleFunc("POST /v1/comment-pins/{pinId}/messages", ticketsH.CreateCommentPinMessage)
+
 	// Events (append-only activity log)
 	orgProtected.HandleFunc("GET /v1/tickets/{ticketId}/events", ticketsH.ListEvents)
 
@@ -409,6 +416,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.Handle("/v1/environments", withOrg(orgProtected))
 	}
 	protected.Handle("/v1/threads/", withOrg(orgProtected))
+	protected.Handle("/v1/comment-pins/", withOrg(orgProtected))
 	if chatH != nil {
 		protected.Handle("/v1/assistant/", withOrg(orgProtected))
 		protected.Handle("/v1/assistant", withOrg(orgProtected))

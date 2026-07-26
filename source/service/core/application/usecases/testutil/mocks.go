@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/auth"
+	"naokiagents/service/core/domain/commentpin"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/job"
@@ -285,6 +286,12 @@ type MockTicketRepository struct {
 	CreateMessageFn              func(ctx context.Context, m ticket.Message) (string, time.Time, error)
 	GetMessageByIDFn             func(ctx context.Context, id string) (*ticket.Message, error)
 	ListMessagesFn               func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
+	CreateCommentPinFn           func(ctx context.Context, p commentpin.Pin) (string, time.Time, error)
+	GetCommentPinByIDFn          func(ctx context.Context, id string) (*commentpin.Pin, error)
+	ListCommentPinsFn            func(ctx context.Context, ticketID string, offset, limit int) ([]commentpin.Pin, int, error)
+	SetCommentPinResolvedFn      func(ctx context.Context, id string, resolved bool) error
+	DeleteCommentPinFn           func(ctx context.Context, id string) error
+	CreateCommentPinMessageFn    func(ctx context.Context, m commentpin.Message) (string, time.Time, error)
 }
 
 func (m *MockTicketRepository) Create(ctx context.Context, t ticket.Ticket) (string, error) {
@@ -415,6 +422,42 @@ func (m *MockTicketRepository) GetMessageByID(ctx context.Context, id string) (*
 }
 func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	return m.ListMessagesFn(ctx, threadID, offset, limit)
+}
+func (m *MockTicketRepository) CreateCommentPin(ctx context.Context, p commentpin.Pin) (string, time.Time, error) {
+	if m.CreateCommentPinFn == nil {
+		return "pin-1", time.Time{}, nil
+	}
+	return m.CreateCommentPinFn(ctx, p)
+}
+func (m *MockTicketRepository) GetCommentPinByID(ctx context.Context, id string) (*commentpin.Pin, error) {
+	if m.GetCommentPinByIDFn == nil {
+		return nil, nil
+	}
+	return m.GetCommentPinByIDFn(ctx, id)
+}
+func (m *MockTicketRepository) ListCommentPins(ctx context.Context, ticketID string, offset, limit int) ([]commentpin.Pin, int, error) {
+	if m.ListCommentPinsFn == nil {
+		return nil, 0, nil
+	}
+	return m.ListCommentPinsFn(ctx, ticketID, offset, limit)
+}
+func (m *MockTicketRepository) SetCommentPinResolved(ctx context.Context, id string, resolved bool) error {
+	if m.SetCommentPinResolvedFn == nil {
+		return nil
+	}
+	return m.SetCommentPinResolvedFn(ctx, id, resolved)
+}
+func (m *MockTicketRepository) DeleteCommentPin(ctx context.Context, id string) error {
+	if m.DeleteCommentPinFn == nil {
+		return nil
+	}
+	return m.DeleteCommentPinFn(ctx, id)
+}
+func (m *MockTicketRepository) CreateCommentPinMessage(ctx context.Context, msg commentpin.Message) (string, time.Time, error) {
+	if m.CreateCommentPinMessageFn == nil {
+		return "msg-1", time.Time{}, nil
+	}
+	return m.CreateCommentPinMessageFn(ctx, msg)
 }
 
 type MockSessionStateRepository struct {

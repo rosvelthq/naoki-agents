@@ -117,6 +117,11 @@ import (
 	answersessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/answer"
 	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
+	createcommentpinmessage "naokiagents/service/core/application/usecases/tickets/resources/commentpinmessages/create"
+	createcommentpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/create"
+	deletecommentpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/delete"
+	listcommentpins "naokiagents/service/core/application/usecases/tickets/resources/commentpins/list"
+	updatecommentpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/update"
 	listevents "naokiagents/service/core/application/usecases/tickets/resources/events/list"
 	addlabel "naokiagents/service/core/application/usecases/tickets/resources/labels/add"
 	listlabels "naokiagents/service/core/application/usecases/tickets/resources/labels/list"
@@ -134,8 +139,8 @@ import (
 	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
 	deletethread "naokiagents/service/core/application/usecases/tickets/resources/threads/delete"
-	updatethread "naokiagents/service/core/application/usecases/tickets/resources/threads/update"
 	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
+	updatethread "naokiagents/service/core/application/usecases/tickets/resources/threads/update"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
 	getticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/get"
@@ -153,8 +158,8 @@ import (
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
-	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
@@ -194,14 +199,14 @@ type ChatConfig struct {
 
 // SessionsConfig holds interactive session feature settings.
 type SessionsConfig struct {
-	Enabled                    bool
-	MaxIterations              int
-	MaxMinutesTimeout          int
-	MaxMinutesLease            int
-	DefaultModel               string
-	MaxHistoryMessages         int
-	MaxHistoryTokens           int
-	EnvTTLHours                int
+	Enabled                 bool
+	MaxIterations           int
+	MaxMinutesTimeout       int
+	MaxMinutesLease         int
+	DefaultModel            string
+	MaxHistoryMessages      int
+	MaxHistoryTokens        int
+	EnvTTLHours             int
 	LoopSnapshotEveryNTurns int
 }
 
@@ -311,6 +316,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return ticketrepo.NewRepository(deps.PG, org(r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.AgenticThreadLeaseRepository, error) {
+		return ticketrepo.NewRepository(deps.PG, org(r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (output.CommentPinRepository, error) {
 		return ticketrepo.NewRepository(deps.PG, org(r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.TicketEventRepository, error) {
@@ -927,6 +935,21 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (*listmessages.UseCase, error) {
 		return listmessages.NewUseCase(di.MustGet[output.TicketRepository](r)), nil
 	})
+	AddScoped(app, func(r di.Resolver) (*createcommentpin.UseCase, error) {
+		return createcommentpin.NewUseCase(di.MustGet[output.CommentPinRepository](r), deps.Broadcast), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listcommentpins.UseCase, error) {
+		return listcommentpins.NewUseCase(di.MustGet[output.CommentPinRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*updatecommentpin.UseCase, error) {
+		return updatecommentpin.NewUseCase(di.MustGet[output.CommentPinRepository](r), deps.Broadcast), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*deletecommentpin.UseCase, error) {
+		return deletecommentpin.NewUseCase(di.MustGet[output.CommentPinRepository](r), deps.Broadcast), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*createcommentpinmessage.UseCase, error) {
+		return createcommentpinmessage.NewUseCase(di.MustGet[output.CommentPinRepository](r), deps.Broadcast), nil
+	})
 	AddScoped(app, func(r di.Resolver) (*updateticket.UseCase, error) {
 		return updateticket.NewUseCase(
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -1208,14 +1231,14 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.SessionAgentService](r),
 			deps.LLMRegistry.StrictRoutingClient(),
 			sendsessionmessage.Options{
-				DefaultModel:               deps.Sessions.DefaultModel,
-				LeaseTimeout:               time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
-				MaxMessages:                deps.Sessions.MaxHistoryMessages,
-				MaxHistoryTokens:           deps.Sessions.MaxHistoryTokens,
+				DefaultModel:            deps.Sessions.DefaultModel,
+				LeaseTimeout:            time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				MaxMessages:             deps.Sessions.MaxHistoryMessages,
+				MaxHistoryTokens:        deps.Sessions.MaxHistoryTokens,
 				LoopSnapshotEveryNTurns: deps.Sessions.LoopSnapshotEveryNTurns,
-				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
-				EnvironmentDomain:          deps.EnvironmentDomain,
-				PublicBaseURL:              deps.EnvironmentPublicBaseURL,
+				EnvTTL:                  time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+				EnvironmentDomain:       deps.EnvironmentDomain,
+				PublicBaseURL:           deps.EnvironmentPublicBaseURL,
 			},
 		), nil
 	})
@@ -1234,14 +1257,14 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.SessionAgentService](r),
 			deps.LLMRegistry.StrictRoutingClient(),
 			answersessionmessage.Options{
-				DefaultModel:               deps.Sessions.DefaultModel,
-				LeaseTimeout:               time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
-				MaxMessages:                deps.Sessions.MaxHistoryMessages,
-				MaxHistoryTokens:           deps.Sessions.MaxHistoryTokens,
+				DefaultModel:            deps.Sessions.DefaultModel,
+				LeaseTimeout:            time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				MaxMessages:             deps.Sessions.MaxHistoryMessages,
+				MaxHistoryTokens:        deps.Sessions.MaxHistoryTokens,
 				LoopSnapshotEveryNTurns: deps.Sessions.LoopSnapshotEveryNTurns,
-				EnvTTL:                     time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
-				EnvironmentDomain:          deps.EnvironmentDomain,
-				PublicBaseURL:              deps.EnvironmentPublicBaseURL,
+				EnvTTL:                  time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+				EnvironmentDomain:       deps.EnvironmentDomain,
+				PublicBaseURL:           deps.EnvironmentPublicBaseURL,
 			},
 		), nil
 	})

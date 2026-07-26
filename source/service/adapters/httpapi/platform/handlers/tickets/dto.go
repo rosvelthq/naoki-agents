@@ -100,6 +100,48 @@ type CreateMessageRequest struct {
 	ParentMessageID *string `json:"parentMessageId,omitempty"`
 }
 
+type CreateCommentPinRequest struct {
+	Route    string  `json:"route"`
+	Selector string  `json:"selector"`
+	Label    string  `json:"label"`
+	AnchorX  float64 `json:"anchorX"`
+	AnchorY  float64 `json:"anchorY"`
+	PageX    float64 `json:"pageX"`
+	PageY    float64 `json:"pageY"`
+	Message  string  `json:"message"`
+}
+
+type CreateCommentPinMessageRequest struct {
+	Text string `json:"text"`
+}
+
+type UpdateCommentPinRequest struct {
+	Resolved bool `json:"resolved"`
+}
+
+type CommentPinMessageDTO struct {
+	ID        string    `json:"id"`
+	Text      string    `json:"text"`
+	CreatedBy *string   `json:"createdBy,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type CommentPinDTO struct {
+	ID        string                 `json:"id"`
+	TicketID  string                 `json:"ticketId"`
+	Route     string                 `json:"route"`
+	Selector  string                 `json:"selector"`
+	Label     string                 `json:"label"`
+	AnchorX   float64                `json:"anchorX"`
+	AnchorY   float64                `json:"anchorY"`
+	PageX     float64                `json:"pageX"`
+	PageY     float64                `json:"pageY"`
+	Resolved  bool                   `json:"resolved"`
+	CreatedBy *string                `json:"createdBy,omitempty"`
+	CreatedAt time.Time              `json:"createdAt"`
+	Messages  []CommentPinMessageDTO `json:"messages"`
+}
+
 type TrackerDTO struct {
 	ID             string `json:"id"`
 	OrganizationID string `json:"organizationId"`
@@ -211,18 +253,18 @@ type ThreadDTO struct {
 }
 
 type MessageDTO struct {
-	ID              string                 `json:"id"`
-	OrganizationID  string                 `json:"organizationId"`
-	ParentMessageID *string                `json:"parentMessageId,omitempty"`
-	AgentID         *string                `json:"agentId,omitempty"`
-	Author          string                 `json:"author"`
-	Message         string                 `json:"message"`
-	Kind            string                 `json:"kind,omitempty"`
-	ToolCallID      *string                `json:"toolCallId,omitempty"`
-	ToolName        *string                `json:"toolName,omitempty"`
-	ToolCalls       []MessageToolCallDTO   `json:"toolCalls,omitempty"`
-	Significance    string                 `json:"significance,omitempty"`
-	CreatedAt       time.Time              `json:"createdAt"`
+	ID              string               `json:"id"`
+	OrganizationID  string               `json:"organizationId"`
+	ParentMessageID *string              `json:"parentMessageId,omitempty"`
+	AgentID         *string              `json:"agentId,omitempty"`
+	Author          string               `json:"author"`
+	Message         string               `json:"message"`
+	Kind            string               `json:"kind,omitempty"`
+	ToolCallID      *string              `json:"toolCallId,omitempty"`
+	ToolName        *string              `json:"toolName,omitempty"`
+	ToolCalls       []MessageToolCallDTO `json:"toolCalls,omitempty"`
+	Significance    string               `json:"significance,omitempty"`
+	CreatedAt       time.Time            `json:"createdAt"`
 }
 
 type MessageToolCallDTO struct {

@@ -2880,6 +2880,137 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/tickets/{ticketId}/comment-pins:
+    post:
+      operationId: createCommentPin
+      summary: Create an element-anchored preview comment pin
+      tags: [Comment Pins]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentPinRequest"
+      responses:
+        "201":
+          description: Comment pin created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    get:
+      operationId: listCommentPins
+      summary: List comment pins on a ticket (each with its thread messages)
+      tags: [Comment Pins]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated comment pins.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChunkCommentPin"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/comment-pins/{pinId}:
+    patch:
+      operationId: updateCommentPin
+      summary: Resolve or unresolve a comment pin
+      tags: [Comment Pins]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: pinId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCommentPinRequest"
+      responses:
+        "204":
+          description: Updated.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: deleteCommentPin
+      summary: Delete a comment pin and its messages
+      tags: [Comment Pins]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: pinId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /v1/comment-pins/{pinId}/messages:
+    post:
+      operationId: createCommentPinMessage
+      summary: Append a message to a comment pin thread
+      tags: [Comment Pins]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: pinId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentPinMessageRequest"
+      responses:
+        "201":
+          description: Message created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IDResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v1/tickets/{ticketId}/events:
     get:
       operationId: listTicketEvents
@@ -4254,6 +4385,114 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Message"
+
+    ChunkCommentPin:
+      allOf:
+        - $ref: "#/components/schemas/ChunkMeta"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/CommentPin"
+
+    CreateCommentPinRequest:
+      type: object
+      required: [selector, message]
+      properties:
+        route:
+          type: string
+          description: Preview route (page) the pin is placed on.
+        selector:
+          type: string
+          description: CSS selector of the anchored element.
+        label:
+          type: string
+        anchorX:
+          type: number
+          format: double
+        anchorY:
+          type: number
+          format: double
+        pageX:
+          type: number
+          format: double
+        pageY:
+          type: number
+          format: double
+        message:
+          type: string
+          description: First message in the pin thread.
+
+    CreateCommentPinMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+
+    UpdateCommentPinRequest:
+      type: object
+      required: [resolved]
+      properties:
+        resolved:
+          type: boolean
+
+    CommentPinMessage:
+      type: object
+      required: [id, text, createdAt]
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        createdBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    CommentPin:
+      type: object
+      required: [id, ticketId, route, selector, resolved, createdAt, messages]
+      properties:
+        id:
+          type: string
+        ticketId:
+          type: string
+          format: uuid
+        route:
+          type: string
+        selector:
+          type: string
+        label:
+          type: string
+        anchorX:
+          type: number
+          format: double
+        anchorY:
+          type: number
+          format: double
+        pageX:
+          type: number
+          format: double
+        pageY:
+          type: number
+          format: double
+        resolved:
+          type: boolean
+        createdBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommentPinMessage"
 
     ChunkTicketEvent:
       allOf:

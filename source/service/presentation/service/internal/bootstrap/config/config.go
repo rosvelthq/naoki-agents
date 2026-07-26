@@ -15,6 +15,7 @@ type Config struct {
 	Secrets      SecretsConfig
 	HostedVCS    HostedVCSConfig
 	MCP          MCPConfig
+	Slack        SlackConfig
 }
 
 func Load() (Config, error) {
@@ -61,5 +62,6 @@ func Load() (Config, error) {
 		Secrets:      loadSecrets(),
 		HostedVCS:    loadHostedVCS(),
 		MCP:          loadMCP(),
+		Slack:        loadSlack(),
 	}, nil
 }

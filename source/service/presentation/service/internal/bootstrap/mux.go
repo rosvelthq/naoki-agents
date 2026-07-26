@@ -74,6 +74,19 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 			))
 		}
 	}
+	// Slack also lives on the integrations handler. Create a bare handler when
+	// only Slack is configured (no GitHub install); GitHub routes stay gated
+	// behind InstallEnabled/UserOAuthEnabled.
+	if uc.StartSlackOAuth != nil && uc.CompleteSlackOAuth != nil {
+		if integrationsHandler == nil {
+			integrationsHandler = platform.NewIntegrationsHandler(nil, nil, "")
+		}
+		integrationsHandler.WithSlack(platform.NewSlackDeps(
+			uc.StartSlackOAuth, uc.CompleteSlackOAuth,
+			uc.SlackStatus, uc.SlackDisconnect,
+			d.Config.Slack.CallbackRedirectURL,
+		))
+	}
 
 	var repositoriesHandler *platform.RepositoriesHandler
 	if d.Repos.Template != nil && d.Infra.VCSRegistry != nil {

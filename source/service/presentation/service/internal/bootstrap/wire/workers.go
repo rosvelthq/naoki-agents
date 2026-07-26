@@ -121,6 +121,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		SMTPOutboundFrom:         cfg.SMTP.OutboundNotifyFrom,
 		SMTPOutboundNotifyTo:     cfg.SMTP.OutboundNotifyTo,
 		EmailSender:              s.emailSender,
+		SlackIntegration:         d.Repos.SlackIntegration,
 		EnvironmentsProviderMode: cfg.Environments.ProviderMode,
 		OCIRegistry:              cfg.Environments.OCI.Registry,
 		ImageBuildImpl:           cfg.Environments.OCI.ImageBuildImpl,

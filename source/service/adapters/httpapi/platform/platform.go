@@ -8,15 +8,15 @@ import (
 	backlogpkg "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
 	catalogpkg "naokiagents/service/adapters/httpapi/platform/handlers/catalog"
 	chatpkg "naokiagents/service/adapters/httpapi/platform/handlers/chat"
-	sessionspkg "naokiagents/service/adapters/httpapi/platform/handlers/sessions"
+	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
-	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	repositoriespkg "naokiagents/service/adapters/httpapi/platform/handlers/repositories"
 	rolespkg "naokiagents/service/adapters/httpapi/platform/handlers/roles"
+	sessionspkg "naokiagents/service/adapters/httpapi/platform/handlers/sessions"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
@@ -29,6 +29,10 @@ import (
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
+	slackdisconnect "naokiagents/service/core/application/usecases/slack/disconnect"
+	completeslack "naokiagents/service/core/application/usecases/slack/oauth/complete"
+	startslack "naokiagents/service/core/application/usecases/slack/oauth/start"
+	slackstatus "naokiagents/service/core/application/usecases/slack/status"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
 	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
@@ -149,6 +153,28 @@ func NewUserOAuthDeps(
 		Start:                    start,
 		Complete:                 complete,
 		OAuthCallbackRedirectURL: oauthCallbackRedirectURL,
+	}
+}
+
+// SlackDeps is a thin alias so callers can bundle the Slack use cases without
+// importing the handler package directly.
+type SlackDeps = integrationspkg.SlackDeps
+
+// NewSlackDeps bundles the Slack OAuth use cases. Nil components disable the
+// matching endpoint.
+func NewSlackDeps(
+	start *startslack.UseCase,
+	complete *completeslack.UseCase,
+	status *slackstatus.UseCase,
+	disconnect *slackdisconnect.UseCase,
+	callbackRedirectURL string,
+) SlackDeps {
+	return SlackDeps{
+		Start:               start,
+		Complete:            complete,
+		Status:              status,
+		Disconnect:          disconnect,
+		CallbackRedirectURL: callbackRedirectURL,
 	}
 }
 

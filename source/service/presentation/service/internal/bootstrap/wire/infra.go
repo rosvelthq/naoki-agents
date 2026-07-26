@@ -29,6 +29,7 @@ import (
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	sessionstaterepo "naokiagents/service/adapters/repositories/sessionstaterepository/postgresql"
+	slackrepo "naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
@@ -154,6 +155,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.RepoImageBuild = repoimgrepo.NewRepository(pg)
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
+	r.SlackIntegration = slackrepo.NewRepository(pg)
 
 	// ── Object storage (stg_ metadata + Supabase Storage bytes) ──
 	bucketRepo := bucketrepo.NewRepository(pg)
@@ -301,14 +303,14 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			MaxHistoryTokens:   cfg.Chat.MaxHistoryTokens,
 		},
 		Sessions: composition.SessionsConfig{
-			Enabled:                    cfg.Sessions.Enabled,
-			MaxIterations:              cfg.Sessions.MaxIterations,
-			MaxMinutesTimeout:          cfg.Sessions.MaxMinutesTimeout,
-			MaxMinutesLease:            cfg.Sessions.MaxMinutesLease,
-			DefaultModel:               cfg.Sessions.DefaultModel,
-			MaxHistoryMessages:         cfg.Sessions.MaxHistoryMessages,
-			MaxHistoryTokens:           cfg.Sessions.MaxHistoryTokens,
-			EnvTTLHours:                cfg.Sessions.EnvTTLHours,
+			Enabled:                 cfg.Sessions.Enabled,
+			MaxIterations:           cfg.Sessions.MaxIterations,
+			MaxMinutesTimeout:       cfg.Sessions.MaxMinutesTimeout,
+			MaxMinutesLease:         cfg.Sessions.MaxMinutesLease,
+			DefaultModel:            cfg.Sessions.DefaultModel,
+			MaxHistoryMessages:      cfg.Sessions.MaxHistoryMessages,
+			MaxHistoryTokens:        cfg.Sessions.MaxHistoryTokens,
+			EnvTTLHours:             cfg.Sessions.EnvTTLHours,
 			LoopSnapshotEveryNTurns: cfg.Sessions.LoopSnapshotEveryNTurns,
 		},
 		Agentic: composition.AgenticConfig{

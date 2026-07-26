@@ -3,6 +3,7 @@ package composition
 import (
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	outboundemail "naokiagents/service/adapters/outbound/email"
+	outboundslack "naokiagents/service/adapters/outbound/slack"
 	outboundticket "naokiagents/service/adapters/outbound/ticket"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	"naokiagents/service/core/application/interfaces"
@@ -72,6 +73,7 @@ type WorkerRegisterDeps struct {
 	SMTPOutboundFrom     string
 	SMTPOutboundNotifyTo string
 	EmailSender          output.EmailSender
+	SlackIntegration     output.SlackIntegrationRepository
 
 	EnvironmentsProviderMode string
 	OCIRegistry              string
@@ -406,6 +408,12 @@ func registerWorkerOutboundUseCases(app *App, deps WorkerRegisterDeps) {
 				Impl:  outboundemail.New(deps.EmailSender, deps.SMTPOutboundFrom),
 			})
 		}
+		if deps.SlackIntegration != nil {
+			channels = append(channels, notifiersvc.Channel{
+				Label: "slack",
+				Impl:  outboundslack.New(nil),
+			})
+		}
 		ticketAudience := ticketnotifier.NewAudienceResolver(
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -413,7 +421,7 @@ func registerWorkerOutboundUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[output.PermissionEnforcer](r),
 			deps.Platform.Account,
 			ticketnotifier.AudienceConfig{FallbackEmail: deps.SMTPOutboundNotifyTo},
-		)
+		).WithSlack(deps.SlackIntegration)
 		notifierSvc := notifiersvc.NewService(channels,
 			map[outbound.ScopeKind]notifiersvc.AudienceResolver{
 				outbound.ScopeTicket: ticketAudience,

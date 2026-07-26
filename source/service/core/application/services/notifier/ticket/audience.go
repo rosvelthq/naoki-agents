@@ -14,13 +14,15 @@ type AudienceConfig struct {
 	FallbackEmail string
 }
 
-// AudienceResolver resolves emails for ScopeTicket via tickets:read.
+// AudienceResolver resolves emails for ScopeTicket via tickets:read, plus the
+// organization's Slack webhook when Slack is connected.
 type AudienceResolver struct {
 	tickets        output.TicketRepository
 	trackers       output.TicketTrackerRepository
 	projectMembers output.ProjectMemberRepository
 	permissions    output.PermissionEnforcer
 	accounts       output.AccountRepository
+	slack          output.SlackIntegrationRepository
 	cfg            AudienceConfig
 }
 
@@ -42,6 +44,15 @@ func NewAudienceResolver(
 	}
 }
 
+// WithSlack attaches the Slack integration repository so resolution also emits
+// the organization's connected webhook. Optional: when unset (or the org has no
+// connection), the Slack channel simply no-ops. Returns the resolver for
+// chaining at the composition site.
+func (r *AudienceResolver) WithSlack(repo output.SlackIntegrationRepository) *AudienceResolver {
+	r.slack = repo
+	return r
+}
+
 func (r *AudienceResolver) Resolve(ctx context.Context, scope outbound.Scope) (outbound.Audience, error) {
 	if scope.Kind != outbound.ScopeTicket {
 		return outbound.Audience{}, fmt.Errorf("ticket audience: unsupported scope kind %q", scope.Kind)
@@ -55,6 +66,16 @@ func (r *AudienceResolver) Resolve(ctx context.Context, scope outbound.Scope) (o
 	if t == nil {
 		return r.applyFallback(out), nil
 	}
+
+	// Slack is org-scoped: resolve the connected webhook (if any) from the
+	// ticket's organization. Failures here are non-fatal — email delivery must
+	// not depend on Slack lookups.
+	if r.slack != nil && t.OrganizationID != "" {
+		if integration, err := r.slack.GetByOrganization(ctx, t.OrganizationID); err == nil && integration.Connected() {
+			out.SlackWebhookURL = integration.WebhookURL
+		}
+	}
+
 	tracker, err := r.trackers.GetByID(ctx, t.TicketTrackerID)
 	if err != nil {
 		return out, fmt.Errorf("ticket audience: get tracker: %w", err)

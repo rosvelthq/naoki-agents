@@ -13,6 +13,10 @@ import (
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
+	slackdisconnect "naokiagents/service/core/application/usecases/slack/disconnect"
+	completeslack "naokiagents/service/core/application/usecases/slack/oauth/complete"
+	startslack "naokiagents/service/core/application/usecases/slack/oauth/start"
+	slackstatus "naokiagents/service/core/application/usecases/slack/status"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
 	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
@@ -51,6 +55,11 @@ type UseCaseDeps struct {
 	CompleteVCSOAuth         *completeoauth.UseCase
 	ListVCSInstallations     *listinsts.UseCase
 	ListVCSInstallationRepos *listinstrepos.UseCase
+
+	StartSlackOAuth    *startslack.UseCase
+	CompleteSlackOAuth *completeslack.UseCase
+	SlackStatus        *slackstatus.UseCase
+	SlackDisconnect    *slackdisconnect.UseCase
 
 	VCSInstallationWebhook             *installationwebhook.UseCase
 	VCSPullRequestWebhook              *mergerequestwebhook.UseCase

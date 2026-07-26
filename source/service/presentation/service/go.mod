@@ -47,6 +47,7 @@ require (
 	naokiagents/service/adapters/repositories/projectvariables/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql v0.0.0
@@ -55,6 +56,7 @@ require (
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql v0.0.0
+	naokiagents/service/adapters/slackprovider/slack v0.0.0
 	naokiagents/service/adapters/txmanager/postgresql v0.0.0
 	naokiagents/service/adapters/vcsprovider/github v0.0.0
 	naokiagents/service/adapters/webfetch/readability v0.0.0
@@ -176,6 +178,7 @@ replace (
 	naokiagents/service/adapters/repositories/projectvariables/postgresql => ../../adapters/repositories/projectvariables/postgresql
 	naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql => ../../adapters/repositories/repoimagebuildrepository/postgresql
 	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql => ../../adapters/repositories/sessionstaterepository/postgresql
+	naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql => ../../adapters/repositories/slackintegrationrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql => ../../adapters/repositories/ticketeventrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../adapters/repositories/ticketrepository/postgresql
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql => ../../adapters/repositories/tickettrackerrepository/postgresql
@@ -184,6 +187,7 @@ replace (
 	naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql => ../../adapters/repositories/vcsrepositorylinkrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql => ../../adapters/repositories/vcsrepositoryrepository/postgresql
 	naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql => ../../adapters/repositories/vcsuseridentityrepository/postgresql
+	naokiagents/service/adapters/slackprovider/slack => ../../adapters/slackprovider/slack
 	naokiagents/service/adapters/txmanager/postgresql => ../../adapters/txmanager/postgresql
 	naokiagents/service/adapters/vcsprovider/github => ../../adapters/vcsprovider/github
 	naokiagents/service/adapters/webfetch/readability => ../../adapters/webfetch/readability

@@ -51,6 +51,12 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		mux.HandleFunc("GET /v1/integrations/github/oauth/callback", integrationsH.RedirectGitHubOAuthCallback)
 	}
 
+	// Slack OAuth callback redirect (public — Slack redirects here without a
+	// Bearer token). Bounces to the frontend callback URL with query params.
+	if integrationsH != nil && integrationsH.SlackEnabled() {
+		mux.HandleFunc("GET /v1/integrations/slack/oauth/callback", integrationsH.RedirectSlackOAuthCallback)
+	}
+
 	// MCP OAuth callback (public — the authorization server redirects here
 	// without a Bearer token). Bounces to the workbench callback page.
 	if projectRuntimeH != nil {
@@ -89,8 +95,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	// Installations are global and hidden (plan-04); org membership must not gate this flow.
 	// Registering these under orgProtected would require X-Organization-Id and break installs.
 	if integrationsH != nil {
-		protected.HandleFunc("POST /v1/integrations/github/install/start", integrationsH.StartGitHubInstall)
-		protected.HandleFunc("GET /v1/integrations/github/install/callback", integrationsH.CompleteGitHubInstall)
+		if integrationsH.InstallEnabled() {
+			protected.HandleFunc("POST /v1/integrations/github/install/start", integrationsH.StartGitHubInstall)
+			protected.HandleFunc("GET /v1/integrations/github/install/callback", integrationsH.CompleteGitHubInstall)
+		}
 
 		// The GitHub OAuth (user) completion endpoint is auth-only, not
 		// org-scoped: the workbench's callback page POSTs `code`+`state`
@@ -100,6 +108,12 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		// redirect ever reaches this route.
 		if integrationsH.UserOAuthEnabled() {
 			protected.HandleFunc("POST /v1/integrations/github/oauth/complete", integrationsH.CompleteGitHubUserOAuth)
+		}
+
+		// Slack OAuth completion is auth-only, org recovered from signed state —
+		// same rationale as the GitHub OAuth completion above.
+		if integrationsH.SlackEnabled() {
+			protected.HandleFunc("POST /v1/integrations/slack/oauth/complete", integrationsH.CompleteSlackOAuth)
 		}
 	}
 
@@ -189,6 +203,16 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinkBranches))
 		orgProtected.HandleFunc("PATCH /v1/projects/{projectId}/repository-links/{linkId}/default-branch",
 			requirePrjPerm("project", "update")(integrationsH.UpdateRepositoryLinkBranch))
+	}
+
+	// Slack integration (org-scoped connect / status / disconnect). Like the
+	// GitHub OAuth start, the *callback* stays on the auth-only mux; everything
+	// here requires an organization header. Org membership gates these (matching
+	// the GitHub connect flow); the webhook is bound to the org in the state.
+	if integrationsH != nil && integrationsH.SlackEnabled() {
+		orgProtected.HandleFunc("POST /v1/integrations/slack/oauth/start", integrationsH.StartSlackOAuth)
+		orgProtected.HandleFunc("GET /v1/integrations/slack/status", integrationsH.GetSlackStatus)
+		orgProtected.HandleFunc("DELETE /v1/integrations/slack", integrationsH.DisconnectSlack)
 	}
 
 	// Repository initialization (optional — when VCS registry is configured).
@@ -434,6 +458,13 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	if integrationsH != nil && integrationsH.UserOAuthEnabled() {
 		protected.Handle("/v1/integrations/github/user/", withOrg(orgProtected))
 		protected.Handle("POST /v1/integrations/github/oauth/start", withOrg(orgProtected))
+	}
+	// Org-scoped Slack routes. The public oauth callback and the auth-only
+	// oauth complete use more specific patterns and are not routed here.
+	if integrationsH != nil && integrationsH.SlackEnabled() {
+		protected.Handle("POST /v1/integrations/slack/oauth/start", withOrg(orgProtected))
+		protected.Handle("GET /v1/integrations/slack/status", withOrg(orgProtected))
+		protected.Handle("DELETE /v1/integrations/slack", withOrg(orgProtected))
 	}
 
 	// Template routes sit under /v1/templates/ — authMw already wraps them

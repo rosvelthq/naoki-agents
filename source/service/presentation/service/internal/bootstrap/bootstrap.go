@@ -25,6 +25,10 @@ func Bootstrap(cfg config.Config, workerCtx context.Context) (*dependencies.Depe
 		deps.Close()
 		return nil, err
 	}
+	if err := wire.WireSlack(cfg, deps); err != nil {
+		deps.Close()
+		return nil, err
+	}
 	if err := wire.WireWorkers(cfg, deps, state, workerCtx); err != nil {
 		deps.Close()
 		return nil, err

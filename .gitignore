@@ -51,3 +51,20 @@ go.work.sum
 lefthook-local.yml
 
 __ignore*
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.auto.tfvars
+crash.log
+crash.*.log
+
+# terraform/vars/*.tfvars hold no secret values (secret_keys is just names,
+# resolved from Secrets Manager at apply time — see terraform/secrets.tf),
+# so they're tracked deliberately. The terraform.tfvars pattern above only
+# matches a bare local override file, not anything under vars/.
+
+# Local cloud auth
+login_aws.sh

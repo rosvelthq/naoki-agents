@@ -1,0 +1,19 @@
+**/.git
+**/.DS_Store
+**/node_modules
+
+# Only source/service is ever COPYed into the image, but keep the context
+# small and make sure nothing sensitive can be sent to the daemon regardless.
+docs/
+scripts/
+supabase/
+source/client/
+source/service/presentation/service/workbench/
+source/service/presentation/service/.env
+source/service/presentation/service/keys/
+
+*.md
+.github/
+.vscode/
+.cursor/
+.claude/

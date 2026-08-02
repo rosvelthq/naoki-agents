@@ -1,0 +1,40 @@
+name: check-service-linter
+description: golangci-lint over changed modules (or full scan)
+
+inputs:
+  lint_base:
+    description: SHA to diff against for incremental lint (empty = full scan)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.25.x"
+        cache: true
+
+    - name: Install golangci-lint
+      shell: bash
+      run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.12.2
+
+    - name: Cache golangci-lint analysis
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.workspace }}/.cache/golangci-lint
+        key: golangci-${{ runner.os }}-v2.12.2-${{ hashFiles('.golangci.yml') }}-${{ hashFiles('source/service/**/go.sum', 'scripts/**/go.sum') }}
+        restore-keys: |
+          golangci-${{ runner.os }}-v2.12.2-${{ hashFiles('.golangci.yml') }}-
+          golangci-${{ runner.os }}-v2.12.2-
+
+    - name: Lint changed modules (full scan when lint_base is empty)
+      shell: bash
+      env:
+        # ubuntu-latest is 2 vCPU; oversubscribe — most modules are tiny and I/O-bound.
+        SERVICE_LINT_JOBS: "4"
+        SERVICE_LINT_BASE: ${{ inputs.lint_base }}
+        GOLANGCI_LINT_CACHE: ${{ github.workspace }}/.cache/golangci-lint
+      run: |
+        mkdir -p "$GOLANGCI_LINT_CACHE"
+        go run -C scripts/service/lint .

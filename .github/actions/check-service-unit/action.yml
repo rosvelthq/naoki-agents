@@ -1,0 +1,39 @@
+name: check-service-unit
+description: Unit tests, modtidy, rulecheck, and scripts tests
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.25.x"
+        cache: true
+
+    - name: Block PEM / tracked .env in git index
+      shell: bash
+      run: go run -C scripts/check-secrets .
+
+    - name: Verify go.mod and go.sum are tidy
+      shell: bash
+      run: go run -C scripts/service/modtidy . -check
+
+    - name: Architecture rulecheck (new violations only; baseline frozen)
+      shell: bash
+      run: go run -C scripts/service/rulecheck .
+
+    - name: Test all Go modules under scripts/
+      shell: bash
+      run: |
+        set -euo pipefail
+        while IFS= read -r gomod; do
+          mod="${gomod%/go.mod}"
+          echo "==> $mod"
+          go test -C "$mod" -count=1 ./...
+        done < <(find scripts -name go.mod -print | sort)
+
+    - name: Run unit tests (all source/service modules)
+      shell: bash
+      env:
+        # ubuntu-latest is 2 vCPU; oversubscribe — test modules block on compile/IO.
+        SERVICE_TEST_JOBS: "4"
+      run: go run -C scripts/service/test .

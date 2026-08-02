@@ -8,9 +8,9 @@ import (
 )
 
 // EnvironmentsGroup manages isolated execution environments for one
-// orchestration session (e.g. one ticket execution attempt). One Environment
-// is booted per repository key; all environments in the group share the same
-// session JobID for network isolation.
+// orchestration session (e.g. one ticket execution attempt, or one nkfile up).
+// One Environment is booted per repository key; all environments in the group
+// share the same opaque group scope id ([EnvironmentConfig.JobID]) for network isolation.
 type EnvironmentsGroup interface {
 	// Boot provisions and starts an environment for key. Returns an error if
 	// key is already booted in this group.
@@ -84,10 +84,17 @@ type EnvironmentConfig struct {
 	// Labels are stamped for ops visibility and filtered cleanup.
 	Labels map[string]string
 
-	// JobID scopes the environment's private network when NetworkMode is
-	// bridge. Required for bridge — Boot returns ErrJobIDRequiredForBridge
-	// if missing. Ignored for none and host.
+	// JobID is an opaque environment-group scope id used when NetworkMode is
+	// bridge (Docker network/container names derive from it). Required for
+	// bridge — Boot returns ErrJobIDRequiredForBridge if missing. Ignored for
+	// none and host. Callers may pass a job id (Naoki API) or any other group
+	// id (e.g. nkfile session); the adapter does not interpret the value.
 	JobID string
+
+	// NetworkAliases are extra DNS names on the bridge network endpoint. When
+	// non-empty the Docker adapter uses these as endpoint aliases (deduped) and
+	// always includes the Boot key. Empty means alias = Boot key only.
+	NetworkAliases []string
 }
 
 // EnvironmentStatus reports whether an environment is usable.
@@ -118,8 +125,10 @@ type EnvironmentsProvider interface {
 	// ExecContainer runs command in an existing container by adapter id.
 	ExecContainer(ctx context.Context, containerID string, command []string, workdir string) (ExecResult, error)
 	// ContainerReachableAddr returns host:port dialable from the API process for
-	// a workload in the given job scope ([EnvironmentConfig.JobID]).
+	// a workload in the given group scope ([EnvironmentConfig.JobID]).
 	ContainerReachableAddr(ctx context.Context, containerID, jobID string, port int) (string, error)
+	// PruneOrphanJobNetworks removes unused per-group bridge networks created
+	// by this provider (adapter-defined name prefix).
 	PruneOrphanJobNetworks(ctx context.Context) error
 	Close() error
 }
@@ -175,7 +184,7 @@ const (
 	// NetworkNone gives the environment no external network beyond loopback.
 	NetworkNone NetworkMode = "none"
 
-	// NetworkBridge attaches the environment to a per-job isolated network when
+	// NetworkBridge attaches the environment to a per-group isolated network when
 	// [EnvironmentConfig.JobID] is set. [EnvironmentConfig.Ports] are ignored in v1.
 	NetworkBridge NetworkMode = "bridge"
 

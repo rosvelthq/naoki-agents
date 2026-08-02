@@ -70,6 +70,27 @@ func TestNkiResolver_NetOnlyWithoutRoute(t *testing.T) {
 	}
 }
 
+func TestNkiResolver_UsesProviderPublicEndpoint(t *testing.T) {
+	r := NewNkiResolver("", "", "development", []NkiEndpoint{{
+		Slug:          "api",
+		RouteID:       nkiRouteAPI,
+		ContainerPort: 8000,
+		PublicURL:     "http://" + nkiRouteAPI + ".service.localhost:12000",
+		PublicHost:    nkiRouteAPI + ".service.localhost",
+		PublicPort:    12000,
+	}})
+	got := r.Flatten()
+	if got["NKI__SERVICE__API__URL"] != "http://"+nkiRouteAPI+".service.localhost:12000" {
+		t.Fatalf("provider URL=%q", got["NKI__SERVICE__API__URL"])
+	}
+	if got["NKI__SERVICE__API__HOST"] != nkiRouteAPI+".service.localhost" || got["NKI__SERVICE__API__PORT"] != "12000" {
+		t.Fatalf("provider host/port=%q/%q", got["NKI__SERVICE__API__HOST"], got["NKI__SERVICE__API__PORT"])
+	}
+	if got["NKI__SERVICE__API__NET_URL"] != "http://api:8000" {
+		t.Fatalf("provider endpoint changed internal URL=%q", got["NKI__SERVICE__API__NET_URL"])
+	}
+}
+
 func TestParseNkiServiceRef(t *testing.T) {
 	cases := []struct {
 		in, name, field string

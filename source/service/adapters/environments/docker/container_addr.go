@@ -29,9 +29,9 @@ func (r *Runtime) ContainerReachableAddr(ctx context.Context, containerID, jobID
 		return hostAddr, nil
 	}
 	if strings.TrimSpace(jobID) == "" {
-		return "", fmt.Errorf("job id is required")
+		return "", fmt.Errorf("group id is required")
 	}
-	networkName := jobNetworkName(jobID)
+	networkName := r.groupNetworkName(jobID)
 	if insp.NetworkSettings == nil || insp.NetworkSettings.Networks == nil {
 		return "", fmt.Errorf("container %s has no network settings", containerID)
 	}

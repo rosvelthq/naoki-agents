@@ -26,3 +26,19 @@ type NaokifileParser interface {
 	// ingestion, not draft canonicalization).
 	Marshal(n naokifile.Naokifile) ([]byte, error)
 }
+
+// NaokifileScriptCodec reads and writes standalone NSCRIPT documents — a bare
+// [naokifile.Script] outside any NAOKIFILE, as consumed by `nkfile script`.
+//
+// Kept separate from [NaokifileParser] on purpose: only the script tooling needs
+// it, and widening NaokifileParser would force every consumer and every test
+// double to grow two methods they never call.
+type NaokifileScriptCodec interface {
+	// ParseScript turns standalone script text into a domain Script. where is a
+	// caller-supplied label used to prefix positional errors.
+	ParseScript(text []byte, where string) (naokifile.Script, error)
+
+	// MarshalScript renders script as canonical NSCRIPT bytes. Deterministic
+	// and idempotent under the same contract as [NaokifileParser.Marshal].
+	MarshalScript(script naokifile.Script) ([]byte, error)
+}

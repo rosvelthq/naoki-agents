@@ -1,0 +1,25 @@
+module naokiagents/service/presentation/nkfile
+
+go 1.25.0
+
+require (
+	gopkg.in/yaml.v3 v3.0.1
+	naokiagents/service/adapters/imagebuilder/localregistry v0.0.0
+	naokiagents/service/adapters/naokifileparser/yaml v0.0.0
+	naokiagents/service/core/application v0.0.0
+	naokiagents/service/core/domain v0.0.0
+	naokiagents/service/core/ports v0.0.0
+)
+
+require github.com/kr/text v0.2.0 // indirect
+
+replace (
+	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
+	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
+	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
+	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
+	naokiagents/service/core/application => ../../core/application
+	naokiagents/service/core/application/services/currentorganization => ../../core/application/services/currentorganization
+	naokiagents/service/core/domain => ../../core/domain
+	naokiagents/service/core/ports => ../../core/ports
+)

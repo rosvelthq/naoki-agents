@@ -73,12 +73,12 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 	var networkName, containerName string
 	if cfg.NetworkMode == output.NetworkBridge {
 		var err error
-		networkName, err = g.rt.ensureJobNetwork(ctx, cfg.JobID)
+		networkName, err = g.rt.ensureGroupNetwork(ctx, cfg.JobID)
 		if err != nil {
 			return nil, err
 		}
-		containerName = jobContainerName(cfg.JobID, key)
-		ctrCfg.Labels = withDockerDesktopGroupingLabels(ctrCfg.Labels, cfg.JobID, key)
+		containerName = g.rt.groupContainerName(cfg.JobID, key)
+		ctrCfg.Labels = withDockerDesktopGroupingLabels(ctrCfg.Labels, networkName, cfg.JobID, key)
 	}
 	id, err := g.rt.createSessionContainer(ctx, ctrCfg, networkName, containerName, key)
 	if err != nil {
@@ -165,7 +165,7 @@ func (g *EnvironmentsGroup) Disconnect() error {
 		}
 	}
 	if jobID != "" {
-		if err := g.rt.removeJobNetwork(context.Background(), jobID); err != nil && first == nil {
+		if err := g.rt.removeGroupNetwork(context.Background(), jobID); err != nil && first == nil {
 			first = err
 		}
 	}
@@ -221,34 +221,35 @@ func environmentConfigToContainer(cfg output.EnvironmentConfig) containerConfig 
 		cmd = []string{"/bin/sh", "-c", "while sleep 86400; do :; done"}
 	}
 	return containerConfig{
-		Image:       cfg.Image,
-		Command:     cmd,
-		Mounts:      cfg.Mounts,
-		Ports:       cfg.Ports,
-		Env:         cfg.Env,
-		WorkingDir:  cfg.WorkingDir,
-		Resources:   cfg.Resources,
-		NetworkMode: cfg.NetworkMode,
-		Labels:      cfg.Labels,
-		JobID:       cfg.JobID,
+		Image:          cfg.Image,
+		Command:        cmd,
+		Mounts:         cfg.Mounts,
+		Ports:          cfg.Ports,
+		Env:            cfg.Env,
+		WorkingDir:     cfg.WorkingDir,
+		Resources:      cfg.Resources,
+		NetworkMode:    cfg.NetworkMode,
+		Labels:         cfg.Labels,
+		JobID:          cfg.JobID,
+		NetworkAliases: append([]string(nil), cfg.NetworkAliases...),
 	}
 }
 
-func withDockerDesktopGroupingLabels(base map[string]string, jobID, key string) map[string]string {
+func withDockerDesktopGroupingLabels(base map[string]string, networkName, groupID, key string) map[string]string {
 	out := make(map[string]string, len(base)+4)
 	for k, v := range base {
 		out[k] = v
 	}
-	projectName := jobNetworkName(jobID)
+	projectName := networkName
 	if projectName == "" {
-		projectName = "njob-unknown"
+		projectName = "nenv-unknown"
 	}
 	out["com.docker.compose.project"] = projectName
 	out["com.docker.compose.service"] = dockerDesktopServiceName
 	out["com.docker.compose.oneoff"] = "False"
 	out["com.docker.compose.container-number"] = "1"
-	if jobID != "" {
-		out["com.docker.compose.project.config_files"] = "job:" + jobID + ":" + key
+	if groupID != "" {
+		out["com.docker.compose.project.config_files"] = "group:" + groupID + ":" + key
 	}
 	return out
 }

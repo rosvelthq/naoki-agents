@@ -10,8 +10,14 @@ type Config struct {
 	// version negotiation.
 	APIVersion string
 	// NetworkName is the fallback bridge when not using [EnvironmentsGroup].
-	// Session workloads use per-job networks njob-<jobID> via EnvironmentsGroup.Boot.
+	// Session workloads use per-group networks
+	// <ResourceNamePrefix><groupID> via EnvironmentsGroup.Boot.
 	NetworkName string
+	// ResourceNamePrefix is prepended to Docker network and container names for
+	// bridge groups (e.g. "njob-" for the Naoki API, "nkfile-" for the CLI).
+	// Empty falls back to [DefaultResourceNamePrefix]. A trailing "-" is added
+	// when missing.
+	ResourceNamePrefix string
 	// Labels are stamped on every container created by this runtime,
 	// merged with per-environment labels from the boot config.
 	Labels map[string]string

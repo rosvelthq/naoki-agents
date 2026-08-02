@@ -9,6 +9,22 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// MarshalScript renders a standalone NScript body as canonical YAML bytes
+// (same scalar style as Normalize / round-trip fixtures).
+func (Parser) MarshalScript(script naokifile.Script) ([]byte, error) {
+	root := scriptNode(script, runScalar)
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(root); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 // Marshal renders n as canonical NAOKIFILE bytes with double-quoted scalars.
 func (Parser) Marshal(n naokifile.Naokifile) ([]byte, error) {
 	root := &yaml.Node{Kind: yaml.MappingNode}
@@ -54,6 +70,9 @@ func imageNodeQuoted(img naokifile.Image) *yaml.Node {
 	}
 	if len(img.Cmd) > 0 {
 		appendKV(m, "CMD", quotedStringList(img.Cmd))
+	}
+	if len(img.Ports) > 0 {
+		appendKV(m, "PORTS", quotedStringList(img.Ports))
 	}
 	if !img.Environment.IsZero() {
 		appendKV(m, "ENVIRONMENT", environmentNode(img.Environment, quotedScalar))

@@ -86,7 +86,7 @@ func TestAssignServiceBindings_keysByPortTokenName(t *testing.T) {
 	if !ok {
 		t.Fatalf("binding should be keyed by port-token name; got keys %v", keysOf(got))
 	}
-	if b.Slug != "web" || b.RouteID == "" || b.PortSpec[0].ContainerPort != 3000 {
+	if b.Slug != "web" || b.EnvironmentKey != "web" || b.RouteID == "" || b.ListenPort != 3000 || b.PortSpec[0].ContainerPort != 3000 {
 		t.Fatalf("got %#v", b)
 	}
 }
@@ -107,8 +107,8 @@ func TestAssignServiceBindings_netPortOnlyIsNotRouted(t *testing.T) {
 	if b.RouteID != "" {
 		t.Fatalf("net_port-only service should not be routed, got RouteID %q", b.RouteID)
 	}
-	if b.PortSpec[0].ContainerPort != 9000 {
-		t.Fatalf("container port = %d, want 9000", b.PortSpec[0].ContainerPort)
+	if b.ListenPort != 9000 {
+		t.Fatalf("listen port = %d, want 9000", b.ListenPort)
 	}
 }
 
@@ -117,8 +117,120 @@ func TestAssertUniqueContainerNames_portTokenCollision(t *testing.T) {
 		{ShortName: "repo-a", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.api.port}:3000"}}}},
 		{ShortName: "repo-b", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.api.port}:4000"}}}},
 	}
-	if err := AssertUniqueContainerNames(workspaces); err == nil || !strings.Contains(err.Error(), "duplicate service identity") {
-		t.Fatalf("expected duplicate identity error, got %v", err)
+	err := AssertUniqueContainerNames(workspaces)
+	if err == nil || !strings.Contains(err.Error(), `duplicate nki service slug "api"`) {
+		t.Fatalf("expected duplicate api slug error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "repo-a") || !strings.Contains(err.Error(), "repo-b") {
+		t.Fatalf("error should name both workspaces, got %v", err)
+	}
+}
+
+func TestAssertUniqueContainerNames_secondarySlugCollision(t *testing.T) {
+	// ServiceName(first token) differs, but both claim "app" — must still fail.
+	workspaces := []proclib.WorkspaceEnv{
+		{ShortName: "gateway-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+			"${nki.service.gateway.port}:8080",
+			"${nki.service.app.port}:3000",
+		}}}},
+		{ShortName: "web-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+			"${nki.service.app.port}:3000",
+		}}}},
+	}
+	err := AssertUniqueContainerNames(workspaces)
+	if err == nil || !strings.Contains(err.Error(), `duplicate nki service slug "app"`) {
+		t.Fatalf("expected duplicate app slug error, got %v", err)
+	}
+}
+
+func TestAssertUniqueContainerNames_distinctMultiSlugOK(t *testing.T) {
+	workspaces := []proclib.WorkspaceEnv{
+		{ShortName: "identity-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+			"${nki.service.identity.port}:3000",
+			"${nki.service.database.net_port}:5432",
+		}}}},
+		{ShortName: "gateway-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+			"${nki.service.gateway.port}:8080",
+		}}}},
+	}
+	if err := AssertUniqueContainerNames(workspaces); err != nil {
+		t.Fatalf("distinct slugs must be allowed: %v", err)
+	}
+}
+
+func TestDeclaredNkiServiceSlugs_allPortTokens(t *testing.T) {
+	ws := proclib.WorkspaceEnv{ShortName: "repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+		"${nki.service.identity.port}:3000",
+		"${nki.service.database.net_port}:5432",
+	}}}}
+	got, err := DeclaredNkiServiceSlugs(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "identity" || got[1] != "database" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestAssignServiceBindings_multiSlugFaces(t *testing.T) {
+	workspaces := []proclib.WorkspaceEnv{
+		{ShortName: "identity-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+			"${nki.service.identity.port}:3000",
+			"${nki.service.database.net_port}:5432",
+		}}}},
+	}
+	got, err := AssignServiceBindings(workspaces)
+	if err != nil {
+		t.Fatalf("AssignServiceBindings: %v", err)
+	}
+	identity, ok := got["identity"]
+	if !ok {
+		t.Fatalf("missing identity; keys %v", keysOf(got))
+	}
+	database, ok := got["database"]
+	if !ok {
+		t.Fatalf("missing database; keys %v", keysOf(got))
+	}
+	if identity.EnvironmentKey != "identity" || database.EnvironmentKey != "identity" {
+		t.Fatalf("EnvironmentKey identity=%q database=%q", identity.EnvironmentKey, database.EnvironmentKey)
+	}
+	if identity.ListenPort != 3000 || database.ListenPort != 5432 {
+		t.Fatalf("ports identity=%d database=%d", identity.ListenPort, database.ListenPort)
+	}
+	if identity.RouteID == "" {
+		t.Fatal("identity (.port) must be routed")
+	}
+	if database.RouteID != "" {
+		t.Fatalf("database (.net_port) must not be routed, got %q", database.RouteID)
+	}
+	if len(identity.PortSpec) != 2 {
+		t.Fatalf("owner PortSpec should list all IMAGE.PORTS, got %#v", identity.PortSpec)
+	}
+	if len(database.PortSpec) > 1 {
+		t.Fatalf("alias PortSpec should be single-port or empty, got %#v", database.PortSpec)
+	}
+
+	eps := NkiEndpointsFromBindings(got)
+	bySlug := map[string]NkiEndpoint{}
+	for _, ep := range eps {
+		bySlug[ep.Slug] = ep
+	}
+	if bySlug["identity"].ContainerPort != 3000 || bySlug["identity"].RouteID == "" {
+		t.Fatalf("identity endpoint %#v", bySlug["identity"])
+	}
+	if bySlug["database"].ContainerPort != 5432 || bySlug["database"].RouteID != "" {
+		t.Fatalf("database endpoint %#v", bySlug["database"])
+	}
+
+	peers, err := PeerServiceEnv(workspaces)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peers[EnvVarForServiceURL("identity")] != "http://identity:3000" {
+		t.Fatalf("identity peer=%q", peers[EnvVarForServiceURL("identity")])
+	}
+	if peers[EnvVarForServiceURL("database")] != "http://database:5432" {
+		t.Fatalf("database peer=%q", peers[EnvVarForServiceURL("database")])
 	}
 }
 

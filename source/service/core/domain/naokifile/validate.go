@@ -141,6 +141,14 @@ func validateEnvironmentScope(errs *[]error, where string, e Environment, scope 
 	}
 }
 
+// ValidateScript checks a standalone NScript body (list of actions).
+// where is a path prefix for diagnostics (e.g. "script:SETUP.yml").
+func ValidateScript(where string, script Script) error {
+	var errs []error
+	validateScript(&errs, where, script)
+	return errors.Join(errs...)
+}
+
 func validateScript(errs *[]error, path string, script Script) {
 	var walk func(string, []Action)
 	walk = func(prefix string, actions []Action) {

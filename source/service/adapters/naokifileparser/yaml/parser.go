@@ -43,6 +43,22 @@ func (Parser) Parse(_ context.Context, text []byte) (naokifile.ParseResult, erro
 	return naokifile.ParseResult{Naokifile: n, NormalizedBytes: out}, nil
 }
 
+// ParseScript decodes a standalone NScript YAML document (sequence of actions).
+// where is a diagnostic path prefix (e.g. "script:SETUP.yml").
+func (Parser) ParseScript(text []byte, where string) (naokifile.Script, error) {
+	if strings.TrimSpace(where) == "" {
+		where = "script"
+	}
+	var root yaml.Node
+	if err := yaml.Unmarshal(text, &root); err != nil {
+		return nil, fmt.Errorf("naokifile: %s: yaml: %w", where, err)
+	}
+	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
+		return nil, fmt.Errorf("naokifile: %s: empty document", where)
+	}
+	return decodeNScript(root.Content[0], where)
+}
+
 func isCompilerSupported(v string) bool {
 	for _, s := range SupportedCompilerVersions {
 		if s == v {

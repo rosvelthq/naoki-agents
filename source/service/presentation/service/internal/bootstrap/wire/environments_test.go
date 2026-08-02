@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 
+	dockerruntime "naokiagents/service/adapters/environments/docker"
 	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 )
@@ -111,6 +112,9 @@ func TestDockerProviderConfig_ECSUnset(t *testing.T) {
 	cfg := dockerProviderConfig(config.EnvironmentsConfig{}, "", false)
 	if cfg.OCIPullRegistryHost != "" || cfg.OCIPullRepository != "" {
 		t.Fatalf("host=%q repo=%q", cfg.OCIPullRegistryHost, cfg.OCIPullRepository)
+	}
+	if cfg.ResourceNamePrefix != dockerruntime.DefaultResourceNamePrefix {
+		t.Fatalf("ResourceNamePrefix = %q, want %q", cfg.ResourceNamePrefix, dockerruntime.DefaultResourceNamePrefix)
 	}
 }
 

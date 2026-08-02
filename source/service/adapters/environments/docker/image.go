@@ -10,11 +10,16 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// pullImage requests the daemon to pull ref and drains the progress stream.
+// pullImage ensures ref is available on the daemon. When the image is already
+// present locally (common for local tags like naoki/yasui-*:…), skip the pull.
+// Otherwise request a pull and drain the progress stream.
 // "no such image" / pull 404 maps to [output.ErrImageNotFound]; other
 // failures bubble up unchanged.
 func (r *Runtime) pullImage(ctx context.Context, ref string) error {
 	ref = ResolvePullRef(r.cfg.OCIPullRegistryHost, r.cfg.OCIPullRepository, ref)
+	if _, _, err := r.cli.ImageInspectWithRaw(ctx, ref); err == nil {
+		return nil
+	}
 	opts := image.PullOptions{}
 	if r.cfg.TargetPlatform != "" {
 		opts.Platform = r.cfg.TargetPlatform

@@ -67,7 +67,10 @@ func localEnvironmentDomain(domain string) bool {
 }
 
 func dockerProviderConfig(envCfg config.EnvironmentsConfig, defaultWorkspaceImage string, mountDaemonSocket bool) dockerruntime.Config {
-	cfg := dockerruntime.Config{}
+	cfg := dockerruntime.Config{
+		// Naoki API presentation: keep historic njob-* Docker names.
+		ResourceNamePrefix: dockerruntime.DefaultResourceNamePrefix,
+	}
 	host, repo := ociImageRefBase(
 		envCfg.OCI.ImageBuildImpl,
 		envCfg.OCI.Registry,

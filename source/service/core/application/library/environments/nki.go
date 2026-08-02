@@ -14,12 +14,15 @@ import (
 // always present. RouteID is the public hostname UUID ({RouteID}.environments.…) and
 // is set ONLY when the service declares an external `.port` token in IMAGE.PORTS; an
 // internal-only service (net_port) leaves it empty and gets net_* vars but no public
-// URL. The host-published port is deliberately absent: it stays ephemeral/internal and
-// is only used by the proxy via docker inspect, never surfaced to the app.
+// URL. PublicURL/PublicHost/PublicPort let an EnvironmentProvider supply its own
+// public endpoint shape without coupling NKI to the platform proxy hostname.
 type NkiEndpoint struct {
 	Slug          string
 	RouteID       string
 	ContainerPort int
+	PublicURL     string
+	PublicHost    string
+	PublicPort    int
 }
 
 // ParseNkiServiceRef extracts the service name and field from an nki service token,
@@ -54,9 +57,8 @@ func ParseNkiServiceRef(token string) (name, field string, ok bool) {
 // slug, independent of which container consumes it. The resolver never invents a
 // value for an unknown slug — the token is left verbatim so the failure stays visible.
 type NkiResolver struct {
-	bySlug   map[string]nkiValue
-	edgePort string // public edge port (from PublicBaseURL); the port of every service URL
-	target   string // development | preview | production
+	bySlug map[string]nkiValue
+	target string // development | preview | production
 }
 
 type nkiValue struct {
@@ -65,6 +67,7 @@ type nkiValue struct {
 	netURL  string // internal Docker-network URL (http://<slug>:<containerPort>)
 	netHost string // internal Docker-network alias (<slug>)
 	netPort int    // internal container listen port
+	port    string // optional public edge port
 }
 
 // nkiSugarRE matches a $-anchored ARN-like sugar reference: ${nki.<path>} or $nki.<path>.
@@ -89,17 +92,22 @@ func NewNkiResolver(environmentDomain, publicBaseURL, target string, endpoints [
 			netHost: slug,
 			netPort: ep.ContainerPort,
 		}
-		// Public url/host only when the service is externally routed.
-		if routeID := strings.TrimSpace(ep.RouteID); routeID != "" {
+		if strings.TrimSpace(ep.PublicURL) != "" && strings.TrimSpace(ep.PublicHost) != "" {
+			v.url = strings.TrimSpace(ep.PublicURL)
+			v.host = strings.TrimSpace(ep.PublicHost)
+			if ep.PublicPort > 0 {
+				v.port = strconv.Itoa(ep.PublicPort)
+			}
+		} else if routeID := strings.TrimSpace(ep.RouteID); routeID != "" {
 			v.url = PublicURL(routeID, environmentDomain, publicBaseURL)
 			v.host = PublicHost(routeID, environmentDomain)
+			v.port = edgePortFromBaseURL(publicBaseURL)
 		}
 		bySlug[slug] = v
 	}
 	return &NkiResolver{
-		bySlug:   bySlug,
-		edgePort: edgePortFromBaseURL(publicBaseURL),
-		target:   strings.TrimSpace(target),
+		bySlug: bySlug,
+		target: strings.TrimSpace(target),
 	}
 }
 
@@ -118,8 +126,8 @@ func (r *NkiResolver) Flatten() map[string]string {
 		if v.url != "" {
 			out[p+"URL"] = v.url
 			out[p+"HOST"] = v.host
-			if r.edgePort != "" {
-				out[p+"PORT"] = r.edgePort
+			if v.port != "" {
+				out[p+"PORT"] = v.port
 			}
 		}
 		out[p+"NET_URL"] = v.netURL

@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"strconv"
 	"strings"
 	"sync"
 
-	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/environments/phases"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -191,40 +189,25 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 }
 
 func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, workspaces []proclib.WorkspaceEnv, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
-	if len(workspaces) == 0 {
-		return nil, errors.New("no workspaces to boot")
-	}
-	if err := envshared.AssertUniqueContainerNames(workspaces); err != nil {
-		return nil, err
-	}
-	bindings, err := envshared.AssignServiceBindings(workspaces)
+	resolved, err := phases.Resolve(workspaces, phases.ResolveOptions{
+		EnvironmentDomain: u.cfg.EnvironmentDomain,
+		PublicBaseURL:     u.cfg.PublicBaseURL,
+		Target:            string(target),
+	})
 	if err != nil {
 		return nil, err
 	}
-	entry := envshared.EntryWorkspace(workspaces)
-	entryKey := envshared.ServiceName(entry)
-	entryPort, err := entry.Naoki.Image.PrimaryPort()
-	if err != nil {
-		return nil, fmt.Errorf("entry %s: %w", entryKey, err)
-	}
-	peerEnv, err := envshared.PeerServiceEnv(workspaces)
-	if err != nil {
-		return nil, err
-	}
-	// Group-scoped: slug → NKI__SERVICE__* names / net alias; RouteID → public URL values.
-	nki := envshared.NewNkiResolver(
-		u.cfg.EnvironmentDomain,
-		u.cfg.PublicBaseURL,
-		string(target),
-		envshared.NkiEndpointsFromBindings(bindings),
-	)
-	healthPath := envshared.HealthCheckPath(entry, int(entryPort))
+	bindings := resolved.Bindings
+	peerEnv := resolved.Peers
+	nki := resolved.NKI
+	entryKey := resolved.Entry.Key
+	entryPort := resolved.Entry.Port
+	healthPath := resolved.Entry.HealthPath
 
 	group := u.envProvider.NewGroup()
 
 	type bootResult struct {
 		key          string
-		routeID      string
 		containerRef string
 		ports        []envshared.PublishedPort
 		err          error
@@ -238,7 +221,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, wor
 			key := envshared.ServiceName(ws)
 			b := bindings[key]
 			ref, ports, err := u.bootOneService(ctx, environmentID, group, ws, key, peerEnv, nki, b, branchName, runMode)
-			results[idx] = bootResult{key: key, routeID: b.RouteID, containerRef: ref, ports: ports, err: err}
+			results[idx] = bootResult{key: key, containerRef: ref, ports: ports, err: err}
 		}(i, ws)
 	}
 	wg.Wait()
@@ -246,24 +229,38 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, wor
 	var firstErr error
 	var entryReady bool
 	endpoints := make([]domainenvironment.Endpoint, 0)
-	for _, res := range results {
+	for i, res := range results {
 		if res.err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", res.key, res.err)
 		}
 		if res.containerRef == "" {
 			continue
 		}
-		for _, binding := range res.ports {
-			endpoints = append(endpoints, domainenvironment.Endpoint{
-				ID:            res.routeID,
-				EnvironmentID: environmentID,
-				ContainerName: res.key,
-				HostPort:      binding.HostPort,
-				ContainerPort: binding.ContainerPort,
-				ContainerRef:  res.containerRef,
-			})
-			// One primary endpoint row per service (first published port).
-			break
+		ws := workspaces[i]
+		slugs, err := envshared.DeclaredNkiServiceSlugs(ws)
+		if err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("%s: %w", res.key, err)
+			continue
+		}
+		for _, slug := range slugs {
+			b := bindings[slug]
+			if b.RouteID == "" {
+				continue
+			}
+			for _, pub := range res.ports {
+				if pub.ContainerPort != b.ListenPort {
+					continue
+				}
+				endpoints = append(endpoints, domainenvironment.Endpoint{
+					ID:            b.RouteID,
+					EnvironmentID: environmentID,
+					ContainerName: res.key,
+					HostPort:      pub.HostPort,
+					ContainerPort: pub.ContainerPort,
+					ContainerRef:  res.containerRef,
+				})
+				break
+			}
 		}
 		if res.key == entryKey {
 			entryReady = true
@@ -292,7 +289,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, wor
 		key := envshared.ServiceName(ws)
 		if err := group.Release(key); err != nil {
 			_ = group.Disconnect()
-			return nil, fmt.Errorf("release environment container %s: %w", key, err)
+			return nil, fmt.Errorf("release environment %s: %w", key, err)
 		}
 	}
 	return envshared.OrderEndpointsEntryLast(endpoints, entryKey), nil
@@ -318,22 +315,27 @@ func (u *UseCase) bootOneService(
 	if err != nil {
 		return "", nil, err
 	}
+	if aliases, err := envshared.DeclaredNkiServiceSlugs(ws); err == nil {
+		bootCfg.NetworkAliases = aliases
+	} else {
+		return "", nil, err
+	}
 	previewIn := envshared.PreviewRuntimeInput{
 		RouteID:           binding.RouteID,
 		EnvironmentDomain: u.cfg.EnvironmentDomain,
 		PublicBaseURL:     u.cfg.PublicBaseURL,
 	}
 	envshared.ApplyPreviewRuntimeEnv(bootCfg.Env, previewIn)
-	// Resolve nki references (sugar or canonical) in variables and inject the
-	// group-scoped NKI__SERVICE__* / NKI__TARGET vars so the app reads its wiring
-	// from env, not from Host.
-	envshared.ApplyNkiEnv(bootCfg.Env, nki)
-	wsEnv, err := group.Boot(ctx, serviceKey, bootCfg)
-	if err != nil {
-		return "", nil, fmt.Errorf("boot container: %w", err)
-	}
-	wsPath := envshared.EffectiveWorkspaceDir(wsEnv.Config())
 
+	booted, err := phases.BootService(ctx, group, serviceKey, bootCfg, nki)
+	if err != nil {
+		return "", nil, err
+	}
+	wsEnv, wsPath := booted.Env, booted.WorkingDir
+
+	// Platform-only from here to the SETUP call: the workspace is ephemeral storage
+	// that gets cleared and populated from VCS. The nkfile devtool bind-mounts the
+	// developer's real working tree and must never reach this code.
 	repoKey := ws.Owner + "/" + ws.Name
 	if res, err := wsEnv.Exec(ctx,
 		[]string{"/bin/sh", "-c", fmt.Sprintf("rm -rf %s/* %s/.[!.]* %s/..?* 2>/dev/null || true", wsPath, wsPath, wsPath)},
@@ -358,35 +360,13 @@ func (u *UseCase) bootOneService(
 		return "", nil, err
 	}
 
-	if setup, ok := ws.Naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
-		setupCtx, cancel := context.WithTimeout(ctx, ws.Naoki.MergedWorkflowsEnvironment().ResolvedTimeout())
-		stepOut, setupErr := u.shellSteps.Execute(setupCtx, interfaces.WorkspaceShellStepsRequest{
-			Environment: wsEnv, WorkingDir: wsPath, Script: setup,
-			EnvValues: ws.Env.EnvValues, SecretValues: ws.Env.SecretValues,
-		})
-		cancel()
-		if setupErr != nil {
-			return "", nil, fmt.Errorf("setup: %w", setupErr)
-		}
-		if stepOut.ExitCode != 0 {
-			return "", nil, fmt.Errorf("setup exit %d: %s", stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
-		}
+	values := phases.ScriptValues{EnvValues: ws.Env.EnvValues, SecretValues: ws.Env.SecretValues}
+	if err := u.runBootScript(ctx, booted, ws, naokifile.SetupScriptName, values); err != nil {
+		return "", nil, err
 	}
-
 	if runMode == variable.RunModeBuildStart {
-		if build, ok := ws.Naoki.Workflows.Scripts[naokifile.BuildScriptName]; ok {
-			buildCtx, cancel := context.WithTimeout(ctx, ws.Naoki.MergedWorkflowsEnvironment().ResolvedTimeout())
-			stepOut, buildErr := u.shellSteps.Execute(buildCtx, interfaces.WorkspaceShellStepsRequest{
-				Environment: wsEnv, WorkingDir: wsPath, Script: build,
-				EnvValues: ws.Env.EnvValues, SecretValues: ws.Env.SecretValues,
-			})
-			cancel()
-			if buildErr != nil {
-				return "", nil, fmt.Errorf("build: %w", buildErr)
-			}
-			if stepOut.ExitCode != 0 {
-				return "", nil, fmt.Errorf("build exit %d: %s", stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
-			}
+		if err := u.runBootScript(ctx, booted, ws, naokifile.BuildScriptName, values); err != nil {
+			return "", nil, err
 		}
 	}
 
@@ -402,41 +382,33 @@ func (u *UseCase) bootOneService(
 		}
 		return "", nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.RUN")
 	}
-	supervisor := envshared.RunSupervisorScript(run)
-	startCmd := envshared.SupervisorInstallCommand(supervisor)
-	if res, err := wsEnv.Exec(ctx, []string{"/bin/sh", "-c", startCmd}, wsPath); err != nil {
-		return "", nil, fmt.Errorf("start supervisor: %w", err)
-	} else if res.ExitCode != 0 {
-		return "", nil, fmt.Errorf("start supervisor exit %d: %s", res.ExitCode, res.Stderr)
+	if err := phases.StartSupervisor(ctx, booted, run); err != nil {
+		return "", nil, err
 	}
 
-	ports := make([]envshared.PublishedPort, 0, len(portSpecs))
-	for _, spec := range portSpecs {
-		containerPort := int(spec.ContainerPort)
-		if containerPort <= 0 {
-			continue
-		}
-		hostPort := int(spec.HostPort)
-		if hostPort <= 0 {
-			addr, err := u.envProvider.ContainerReachableAddr(ctx, wsEnv.Name(), environmentID, containerPort)
-			if err != nil {
-				return "", nil, fmt.Errorf("resolve published port %d: %w", containerPort, err)
-			}
-			_, portStr, err := net.SplitHostPort(addr)
-			if err != nil {
-				return "", nil, fmt.Errorf("parse published addr %q: %w", addr, err)
-			}
-			hostPort, err = strconv.Atoi(portStr)
-			if err != nil || hostPort <= 0 {
-				return "", nil, fmt.Errorf("invalid published host port in %q", addr)
-			}
-		}
-		ports = append(ports, envshared.PublishedPort{
-			HostPort:      hostPort,
-			ContainerPort: containerPort,
-		})
+	ports, err := phases.PublishedPorts(ctx, u.envProvider, booted, environmentID, portSpecs)
+	if err != nil {
+		return "", nil, err
 	}
 	return wsEnv.Name(), ports, nil
+}
+
+// runBootScript runs an optional boot-time script (SETUP, BUILD). A NAOKIFILE that
+// declares no such script is not an error here — the platform boots repos that have
+// nothing to build. A non-zero exit is.
+func (u *UseCase) runBootScript(ctx context.Context, booted phases.Booted, ws proclib.WorkspaceEnv, name string, values phases.ScriptValues) error {
+	exitCode, lastStderr, err := phases.RunNamedScript(ctx, u.shellSteps, booted, ws.Naoki, name, values)
+	if err != nil {
+		var notFound phases.ErrScriptNotFound
+		if errors.As(err, &notFound) {
+			return nil
+		}
+		return err
+	}
+	if exitCode != 0 {
+		return fmt.Errorf("%s exit %d: %s", strings.ToLower(name), exitCode, strings.TrimSpace(lastStderr))
+	}
+	return nil
 }
 
 func (u *UseCase) ensureExecutionPR(ctx context.Context, environmentID string, ws proclib.WorkspaceEnv, branchName string) error {

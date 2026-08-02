@@ -23,12 +23,13 @@ func EntryWorkspace(workspaces []proclib.WorkspaceEnv) proclib.WorkspaceEnv {
 	return workspaces[len(workspaces)-1]
 }
 
-// ServiceName is the service's stable identity in an environment group. It is not a
-// declared config field: it is read from the generative token the service puts in its
-// own IMAGE.PORTS (${nki.service.<name>.port}:<container>) — that token both names the
-// service and is what activates its exposure. Absent any nki port token (a plain
-// non-generative NAOKIFILE) it falls back to the repo short name. This name keys the
-// nki.service.<name>.* references, the Docker network alias, and the container name.
+// ServiceName is the workspace's primary service identity in an environment group.
+// It is not a declared config field: it is read from the generative token the
+// service puts in its own IMAGE.PORTS (${nki.service.<name>.port}:<listen>) — that
+// token both names the service and is what activates its exposure. Absent any nki
+// port token (a plain non-generative NAOKIFILE) it falls back to the repo short
+// name. This name is the EnvironmentsGroup.Boot key, the primary network name,
+// and the default NKI__SERVICE__* face when the NAOKIFILE declares only one slug.
 func ServiceName(ws proclib.WorkspaceEnv) string {
 	specs, err := ws.Naoki.Image.ResolvedPorts()
 	if err == nil {
@@ -81,27 +82,32 @@ type PublishedPort struct {
 	ContainerPort int
 }
 
-// ServiceBinding is the platform-assigned publish identity for one service in a
-// group: a public route UUID (hostname), ephemeral host ports, and the slug used
-// for NKI__SERVICE__* variable *names* and the internal network alias.
+// ServiceBinding is one NKI face of a workspace in a group: a slug used for
+// NKI__SERVICE__* names and the environment network name, optional public route
+// UUID, and the listen port for that slug. Several bindings may share the same
+// EnvironmentKey (one EnvironmentsGroup.Boot per workspace).
 type ServiceBinding struct {
-	Slug     string
-	RouteID  string // endpoint id → {RouteID}.environments.{domain}
-	PortSpec []naokifile.PortSpec
+	Slug           string
+	EnvironmentKey string // Boot() key / primary network name (= ServiceName(ws))
+	ListenPort     int    // listen port for THIS slug
+	RouteID        string // endpoint id → {RouteID}.environments.{domain}; empty when not routed
+	PortSpec       []naokifile.PortSpec
 }
 
-// AssignServiceBindings allocates, per workspace, the service identity (from its port
-// token), container-only publish specs, and — only when the service declares an
-// external `.port` token — a public route UUID. Host ports stay 0 so Docker assigns
-// them at create time (avoids listen:0 → close → bind races on Desktop). NFile
-// host:container host sides are ignored.
+// AssignServiceBindings allocates one binding per declared NKI slug across the
+// group. Each workspace still boots one environment (EnvironmentKey = ServiceName);
+// extra slugs are additional network names on that same environment. Host ports
+// stay 0 so the EnvironmentsProvider assigns them at create time. NFile
+// host:listen host sides are ignored.
+// RouteID is set only when the slug's IMAGE.PORTS token uses `.port` (not
+// `.net_port`); legacy NAOKIFILEs with no nki token are routed on their primary port.
 func AssignServiceBindings(workspaces []proclib.WorkspaceEnv) (map[string]ServiceBinding, error) {
-	out := make(map[string]ServiceBinding, len(workspaces))
+	out := make(map[string]ServiceBinding)
 	for _, ws := range workspaces {
-		name := ServiceName(ws)
+		envKey := ServiceName(ws)
 		specs, err := ws.Naoki.Image.ResolvedPorts()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
+			return nil, fmt.Errorf("%s: %w", envKey, err)
 		}
 		assigned := make([]naokifile.PortSpec, 0, len(specs))
 		for _, spec := range specs {
@@ -111,23 +117,65 @@ func AssignServiceBindings(workspaces []proclib.WorkspaceEnv) (map[string]Servic
 			}
 			assigned = append(assigned, naokifile.PortSpec{
 				ContainerPort: spec.ContainerPort,
-				HostPort:      0, // Docker ephemeral publish
+				HostPort:      0, // provider assigns ephemeral host publish
 				Protocol:      proto,
 			})
 		}
-		var routeID string
-		if _, routed := routedContainerPort(specs); routed {
-			if routeID, err = newRouteID(); err != nil {
-				return nil, fmt.Errorf("%s: route id: %w", name, err)
-			}
+		slugs, err := DeclaredNkiServiceSlugs(ws)
+		if err != nil {
+			return nil, err
 		}
-		out[name] = ServiceBinding{
-			Slug:     name,
-			RouteID:  routeID,
-			PortSpec: assigned,
+		for _, slug := range slugs {
+			listenPort, field, found := slugPortFromSpecs(specs, slug)
+			if !found {
+				// Legacy / no HostExpr: DeclaredNkiServiceSlugs returned ShortName.
+				if len(specs) > 0 {
+					listenPort = int(specs[0].ContainerPort)
+				}
+				field = "port"
+			}
+			var routeID string
+			if field == "port" {
+				if routeID, err = newRouteID(); err != nil {
+					return nil, fmt.Errorf("%s: route id: %w", slug, err)
+				}
+			}
+			b := ServiceBinding{
+				Slug:           slug,
+				EnvironmentKey: envKey,
+				ListenPort:     listenPort,
+				RouteID:        routeID,
+			}
+			if slug == envKey {
+				b.PortSpec = assigned
+			} else if listenPort > 0 {
+				// Secondary face: single-port list for callers that still read
+				// PortSpec[0]; ListenPort is authoritative.
+				b.PortSpec = []naokifile.PortSpec{{
+					ContainerPort: uint16(listenPort),
+					HostPort:      0,
+					Protocol:      "tcp",
+				}}
+			}
+			out[slug] = b
 		}
 	}
 	return out, nil
+}
+
+// slugPortFromSpecs finds the IMAGE.PORTS line whose HostExpr names slug.
+func slugPortFromSpecs(specs []naokifile.PortSpec, slug string) (listenPort int, field string, ok bool) {
+	for _, s := range specs {
+		if s.HostExpr == "" {
+			continue
+		}
+		name, f, parsed := ParseNkiServiceRef(s.HostExpr)
+		if !parsed || name != slug {
+			continue
+		}
+		return int(s.ContainerPort), f, true
+	}
+	return 0, "", false
 }
 
 func newRouteID() (string, error) {
@@ -165,58 +213,126 @@ func AssertHostPortBindingsUnique(workspaces []proclib.WorkspaceEnv) error {
 	return nil
 }
 
-// AssertUniqueContainerNames fails when two linked services resolve to the same
-// identity (the ${nki.service.<name>.port} token name or, absent one, the repo short
-// name) — an alias/name collision.
-func AssertUniqueContainerNames(workspaces []proclib.WorkspaceEnv) error {
-	seen := make(map[string]struct{}, len(workspaces))
-	for _, ws := range workspaces {
-		key := strings.TrimSpace(ServiceName(ws))
-		if key == "" {
-			return fmt.Errorf("environment boot: empty container name")
-		}
-		if _, dup := seen[key]; dup {
-			return fmt.Errorf("environment boot: duplicate service identity %q (nki port-token name or repo name)", key)
-		}
-		seen[key] = struct{}{}
+// DeclaredNkiServiceSlugs are the service identities a workspace claims in the
+// group. Every ${nki.service.<slug>.*} token in IMAGE.PORTS counts — not only the
+// first — because one NAOKIFILE may expose several faces and a second workspace
+// must not reuse any of those slugs. With no nki port token, the claim is the
+// repo short name (legacy / non-generative NAOKIFILE).
+func DeclaredNkiServiceSlugs(ws proclib.WorkspaceEnv) ([]string, error) {
+	specs, err := ws.Naoki.Image.ResolvedPorts()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ws.ShortName, err)
 	}
-	return nil
-}
-
-// PeerServiceEnv maps NAOKI_SERVICE_<NAME>_URL for every linked service, keyed by
-// service name (the Docker network alias).
-func PeerServiceEnv(workspaces []proclib.WorkspaceEnv) (map[string]string, error) {
-	out := make(map[string]string, len(workspaces))
-	for _, ws := range workspaces {
-		name := ServiceName(ws)
-		port, err := ws.Naoki.Image.PrimaryPort()
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
+	seen := make(map[string]struct{})
+	var out []string
+	for _, s := range specs {
+		if s.HostExpr == "" {
+			continue
 		}
-		out[EnvVarForServiceURL(name)] = fmt.Sprintf("http://%s:%d", name, port)
+		name, _, ok := ParseNkiServiceRef(s.HostExpr)
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	if len(out) == 0 {
+		key := strings.TrimSpace(ws.ShortName)
+		if key == "" {
+			return nil, fmt.Errorf("environment: empty service identity (no nki port token and empty repo name)")
+		}
+		return []string{key}, nil
 	}
 	return out, nil
 }
 
-// EnvVarForServiceURL names an inter-container URL env var for service key.
+// AssertUniqueContainerNames fails when two workspaces in the group claim the
+// same nki service slug (any ${nki.service.<slug>.*} in IMAGE.PORTS, or the repo
+// short name when there is no token). Shared by platform boot and nkfile plan —
+// a group network name / NKI__SERVICE__* key can only belong to one member.
+func AssertUniqueContainerNames(workspaces []proclib.WorkspaceEnv) error {
+	type claim struct {
+		workspace string
+		slug      string
+	}
+	seen := make(map[string]claim, len(workspaces))
+	for _, ws := range workspaces {
+		slugs, err := DeclaredNkiServiceSlugs(ws)
+		if err != nil {
+			return err
+		}
+		label := strings.TrimSpace(ws.ShortName)
+		if label == "" {
+			label = "(unnamed workspace)"
+		}
+		for _, slug := range slugs {
+			if prev, dup := seen[slug]; dup {
+				return fmt.Errorf(
+					"duplicate nki service slug %q: claimed by %q and %q — rename one ${nki.service.%s.*} IMAGE.PORTS token",
+					slug, prev.workspace, label, slug,
+				)
+			}
+			seen[slug] = claim{workspace: label, slug: slug}
+		}
+	}
+	return nil
+}
+
+// PeerServiceEnv maps NAOKI_SERVICE_<NAME>_URL for every declared NKI slug in the
+// group (one URL per face), using that slug's listen port as http://slug:port.
+func PeerServiceEnv(workspaces []proclib.WorkspaceEnv) (map[string]string, error) {
+	out := make(map[string]string)
+	for _, ws := range workspaces {
+		slugs, err := DeclaredNkiServiceSlugs(ws)
+		if err != nil {
+			return nil, err
+		}
+		specs, err := ws.Naoki.Image.ResolvedPorts()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", ServiceName(ws), err)
+		}
+		for _, slug := range slugs {
+			port, _, found := slugPortFromSpecs(specs, slug)
+			if !found {
+				p, err := ws.Naoki.Image.PrimaryPort()
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", slug, err)
+				}
+				port = int(p)
+			}
+			out[EnvVarForServiceURL(slug)] = fmt.Sprintf("http://%s:%d", slug, port)
+		}
+	}
+	return out, nil
+}
+
+// EnvVarForServiceURL names an inter-service URL env var for a service key.
 func EnvVarForServiceURL(serviceKey string) string {
 	safe := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(serviceKey), "-", "_"))
 	return "NAOKI_SERVICE_" + safe + "_URL"
 }
 
-// NkiEndpointsFromBindings builds nki inputs: slug → variable *name* / net alias,
-// container port → internal listen port (always emits net_*), and RouteID → public
-// URL *value* when the service is externally routed (empty RouteID ⇒ net-only).
+// NkiEndpointsFromBindings builds nki inputs: slug → variable *name* / network
+// name, listen port → internal listen port (always emits net_*), and RouteID →
+// public URL *value* when the service is externally routed (empty RouteID ⇒ net-only).
 func NkiEndpointsFromBindings(bindings map[string]ServiceBinding) []NkiEndpoint {
 	out := make([]NkiEndpoint, 0, len(bindings))
 	for _, b := range bindings {
-		if len(b.PortSpec) == 0 {
+		port := b.ListenPort
+		if port <= 0 && len(b.PortSpec) > 0 {
+			port = int(b.PortSpec[0].ContainerPort)
+		}
+		if port <= 0 {
 			continue
 		}
 		out = append(out, NkiEndpoint{
 			Slug:          b.Slug,
 			RouteID:       b.RouteID,
-			ContainerPort: int(b.PortSpec[0].ContainerPort),
+			ContainerPort: port,
 		})
 	}
 	return out

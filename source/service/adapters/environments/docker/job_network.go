@@ -14,16 +14,32 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func jobNetworkName(jobID string) string {
-	return "njob-" + jobID
+// DefaultResourceNamePrefix is the Docker network/container name prefix used by
+// the Naoki API job path. Presentation layers (API wire, nkfile CLI) override
+// [Config.ResourceNamePrefix] so the adapter stays open for extension.
+const DefaultResourceNamePrefix = "njob-"
+
+func (r *Runtime) resourceNamePrefix() string {
+	p := strings.TrimSpace(r.cfg.ResourceNamePrefix)
+	if p == "" {
+		p = DefaultResourceNamePrefix
+	}
+	if !strings.HasSuffix(p, "-") {
+		p += "-"
+	}
+	return p
 }
 
-func jobContainerName(jobID, key string) string {
-	return "njob-" + jobID + "-" + key
+func (r *Runtime) groupNetworkName(groupID string) string {
+	return r.resourceNamePrefix() + groupID
 }
 
-func (r *Runtime) ensureJobNetwork(ctx context.Context, jobID string) (string, error) {
-	name := jobNetworkName(jobID)
+func (r *Runtime) groupContainerName(groupID, key string) string {
+	return r.resourceNamePrefix() + groupID + "-" + key
+}
+
+func (r *Runtime) ensureGroupNetwork(ctx context.Context, groupID string) (string, error) {
+	name := r.groupNetworkName(groupID)
 	if _, err := r.cli.NetworkInspect(ctx, name, network.InspectOptions{}); err == nil {
 		return name, nil
 	} else if !dockererr.IsNotFound(err) {
@@ -39,18 +55,29 @@ func (r *Runtime) ensureJobNetwork(ctx context.Context, jobID string) (string, e
 	return "", translateError(err)
 }
 
-func (r *Runtime) removeJobNetwork(ctx context.Context, jobID string) error {
-	err := r.cli.NetworkRemove(ctx, jobNetworkName(jobID))
+func (r *Runtime) removeGroupNetwork(ctx context.Context, groupID string) error {
+	err := r.cli.NetworkRemove(ctx, r.groupNetworkName(groupID))
 	if dockererr.IsNotFound(err) {
 		return nil
 	}
 	return translateError(err)
 }
 
-// PruneOrphanJobNetworks removes njob-* networks with no attached containers.
+// ensureJobNetwork is kept as a thin alias for call sites still using job wording.
+func (r *Runtime) ensureJobNetwork(ctx context.Context, jobID string) (string, error) {
+	return r.ensureGroupNetwork(ctx, jobID)
+}
+
+func (r *Runtime) removeJobNetwork(ctx context.Context, jobID string) error {
+	return r.removeGroupNetwork(ctx, jobID)
+}
+
+// PruneOrphanJobNetworks removes group networks for this runtime's
+// [Config.ResourceNamePrefix] that have no attached containers.
 func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
+	prefix := r.resourceNamePrefix()
 	nets, err := r.cli.NetworkList(ctx, network.ListOptions{
-		Filters: filters.NewArgs(filters.Arg("name", "njob-")),
+		Filters: filters.NewArgs(filters.Arg("name", prefix)),
 	})
 	if err != nil {
 		return translateError(err)
@@ -64,7 +91,7 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 				continue
 			}
 			failed++
-			slog.Warn("orphan job network inspect failed",
+			slog.Warn("orphan group network inspect failed",
 				"network_id", n.ID, "network_name", n.Name, "err", err)
 			continue
 		}
@@ -80,12 +107,12 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 				continue
 			}
 			failed++
-			slog.Warn("orphan job network remove failed",
+			slog.Warn("orphan group network remove failed",
 				"network_id", n.ID, "network_name", n.Name, "err", err)
 		}
 	}
 	if failed > 0 {
-		return fmt.Errorf("failed to remove %d orphan job network(s)", failed)
+		return fmt.Errorf("failed to remove %d orphan group network(s)", failed)
 	}
 	return nil
 }
@@ -148,9 +175,10 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 	}
 	var netCfg *network.NetworkingConfig
 	if networkName != "" && strings.TrimSpace(serviceKey) != "" {
+		aliases := networkAliasesForBoot(cfg.NetworkAliases, serviceKey)
 		netCfg = &network.NetworkingConfig{
 			EndpointsConfig: map[string]*network.EndpointSettings{
-				networkName: {Aliases: []string{serviceKey}},
+				networkName: {Aliases: aliases},
 			},
 		}
 	}
@@ -159,4 +187,32 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 		return "", translateError(err)
 	}
 	return resp.ID, nil
+}
+
+// networkAliasesForBoot returns bridge DNS aliases. Prefer cfg aliases when set;
+// always include the Boot key; dedupe while preserving order.
+func networkAliasesForBoot(cfgAliases []string, serviceKey string) []string {
+	serviceKey = strings.TrimSpace(serviceKey)
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(cfgAliases)+1)
+	add := func(a string) {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			return
+		}
+		if _, ok := seen[a]; ok {
+			return
+		}
+		seen[a] = struct{}{}
+		out = append(out, a)
+	}
+	if len(cfgAliases) == 0 {
+		add(serviceKey)
+		return out
+	}
+	for _, a := range cfgAliases {
+		add(a)
+	}
+	add(serviceKey)
+	return out
 }

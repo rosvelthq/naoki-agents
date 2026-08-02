@@ -8,6 +8,7 @@ import (
 
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/library/payload"
+	proclib "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process/library"
 	buildimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
@@ -136,6 +137,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{
 			Status: job.LogStatusFailed,
 			Note:   fmt.Sprintf("write naokifile exit %d: %s", writeRes.ExitCode, writeRes.Stderr),
+		}, nil
+	}
+
+	// Before the first `git add -A`, and after everything that installs
+	// dependencies: whatever is not ignored by now becomes repository content.
+	if res, err := proclib.EnsureGitignore(ctx, wsEnv, workdir); err != nil {
+		return Response{}, fmt.Errorf("write gitignore: %w", err)
+	} else if res.ExitCode != 0 {
+		return Response{
+			Status: job.LogStatusFailed,
+			Note:   fmt.Sprintf("write gitignore exit %d: %s", res.ExitCode, res.Stderr),
 		}, nil
 	}
 

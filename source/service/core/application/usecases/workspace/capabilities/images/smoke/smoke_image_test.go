@@ -3,9 +3,11 @@ package smoke
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	smokelib "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke/library"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
@@ -241,5 +243,62 @@ func TestExecute_BuildIDRequired(t *testing.T) {
 	_, err := uc.Execute(context.Background(), Command{Digest: "sha256:abc", Naokifile: validNaokifile(nil)})
 	if err == nil {
 		t.Fatalf("expected error for empty build_id")
+	}
+}
+
+// The smoker injects secrets as environment variables, so a project that dumps
+// its own environment writes them into LogTail — and LogTail is persisted.
+func TestExecute_SecretsAreMaskedBeforeTheyArePersisted(t *testing.T) {
+	const secret = "sk-live-9f3a2b7c"
+	smk := &fakeSmoker{res: output.SmokeResult{
+		ExitCode: 0,
+		LogTail:  "+ export DEEPSEEK_API_KEY=" + secret + "\nlistening on 3000\n",
+	}}
+	bld := &fakeBuilds{}
+	uc := NewUseCase(smk, bld, nil)
+
+	resp, err := uc.Execute(context.Background(), Command{
+		BuildID: "b-1", Digest: "sha256:abc",
+		Naokifile:       validNaokifile(nil),
+		ResolvedEnv:     map[string]string{"PORT": "3000"},
+		ResolvedSecrets: map[string]string{"DEEPSEEK_API_KEY": secret},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	for name, got := range map[string]string{"persisted": bld.update.LogTail, "response": resp.LogTail} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%s log still carries the secret: %q", name, got)
+		}
+		if !strings.Contains(got, smokelib.RedactionMask) {
+			t.Errorf("%s log was not masked: %q", name, got)
+		}
+		// The plaintext half of the resolve is what makes the log readable.
+		if !strings.Contains(got, "listening on 3000") {
+			t.Errorf("%s log lost non-sensitive output: %q", name, got)
+		}
+	}
+}
+
+// A failing smoke is the log someone will actually open, so it is the one that
+// must not hand them a secret.
+func TestExecute_SecretsAreMaskedOnFailureToo(t *testing.T) {
+	const secret = "postgres://user:hunter2@db:5432/app"
+	smk := &fakeSmoker{res: output.SmokeResult{
+		ExitCode: 1, Failed: "CHECK",
+		LogTail: "connect " + secret + ": refused\n",
+	}}
+	bld := &fakeBuilds{}
+	uc := NewUseCase(smk, bld, nil)
+
+	resp, _ := uc.Execute(context.Background(), Command{
+		BuildID: "b-1", Digest: "sha256:abc",
+		Naokifile: validNaokifile(map[string]naokifile.Script{
+			"CHECK": {{Kind: naokifile.ActionRun, Run: "npm run lint"}},
+		}),
+		ResolvedSecrets: map[string]string{"DATABASE_URL": secret},
+	})
+	if strings.Contains(bld.update.LogTail, "hunter2") || strings.Contains(resp.LogTail, "hunter2") {
+		t.Fatalf("secret survived a failed smoke: persisted=%q response=%q", bld.update.LogTail, resp.LogTail)
 	}
 }

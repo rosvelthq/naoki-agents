@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	smokelib "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke/library"
 	wshelpers "naokiagents/service/core/application/usecases/workspace/library"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
@@ -67,11 +68,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	now := u.now()
+	// Masked once, here: every path below either stores this text or returns it,
+	// and the raw form must not outlive the call.
+	logTail := smokelib.RedactSecrets(res.LogTail, cmd.ResolvedSecrets)
+
 	if res.ExitCode == 0 {
 		if perr := u.builds.UpdateSmoke(ctx, cmd.BuildID, repoimagebuild.SmokeUpdate{
 			Status:     repoimagebuild.SmokeStatusPassed,
 			ExitCode:   0,
-			LogTail:    res.LogTail,
+			LogTail:    logTail,
 			DurationMs: int(res.Duration / time.Millisecond),
 			SmokedAt:   now,
 		}); perr != nil {
@@ -79,7 +84,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 		return Response{
 			Status:   repoimagebuild.SmokeStatusPassed,
-			LogTail:  res.LogTail,
+			LogTail:  logTail,
 			Duration: res.Duration,
 		}, nil
 	}
@@ -89,7 +94,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Status:     repoimagebuild.SmokeStatusFailed,
 		FailedIn:   res.Failed,
 		ExitCode:   res.ExitCode,
-		LogTail:    res.LogTail,
+		LogTail:    logTail,
 		DurationMs: int(res.Duration / time.Millisecond),
 		SmokedAt:   now,
 	}); perr != nil {
@@ -99,7 +104,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Status:   repoimagebuild.SmokeStatusFailed,
 		FailedIn: res.Failed,
 		ExitCode: res.ExitCode,
-		LogTail:  res.LogTail,
+		LogTail:  logTail,
 		Duration: res.Duration,
 	}, fmt.Errorf("%w: %s exit %d", ErrSmokeFailed, res.Failed, res.ExitCode)
 }

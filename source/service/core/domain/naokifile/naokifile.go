@@ -30,7 +30,7 @@ type Image struct {
 
 // Workflows is the per-job execution surface. NOT part of the image hash.
 type Workflows struct {
-	Environment Environment    `json:"environment,omitempty"`
+	Environment Environment       `json:"environment,omitempty"`
 	Scripts     map[string]Script `json:"scripts,omitempty"`
 }
 

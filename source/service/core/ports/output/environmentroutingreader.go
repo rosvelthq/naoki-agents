@@ -11,5 +11,6 @@ import (
 // must enforce project RBAC after resolving organization_id.
 type EnvironmentRoutingReader interface {
 	GetByID(ctx context.Context, id string) (*environment.Environment, error)
+	GetEndpointByID(ctx context.Context, endpointID string) (*environment.Endpoint, error)
 	ListEndpoints(ctx context.Context, environmentID string) ([]environment.Endpoint, error)
 }

@@ -13,16 +13,22 @@ type PortSpec struct {
 	ContainerPort uint16
 	HostPort      uint16 // 0 = not published to host
 	Protocol      string // tcp or udp
+	// HostExpr holds the left-hand side verbatim when it is a generative token
+	// (e.g. "${nki.service.web.port}") instead of a literal host port. It is the
+	// declaration point for the service's identity and external exposure; the
+	// application layer parses the nki reference out of it. Empty for plain ports.
+	HostExpr string
 }
 
-// ParsePortSpec parses "8080", "8080:8080", or "3001/tcp".
+// ParsePortSpec parses "8080", "8080:8080", "3001/tcp", or the generative form
+// "${nki.service.web.port}:8080" (left side kept verbatim in HostExpr).
 func ParsePortSpec(raw string) (PortSpec, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return PortSpec{}, fmt.Errorf("empty port spec")
 	}
 	proto := "tcp"
-	if i := strings.IndexByte(s, '/'); i >= 0 {
+	if i := strings.LastIndexByte(s, '/'); i >= 0 && !strings.Contains(s[i:], "}") {
 		proto = strings.ToLower(strings.TrimSpace(s[i+1:]))
 		s = strings.TrimSpace(s[:i])
 		if proto != "tcp" && proto != "udp" {
@@ -30,33 +36,66 @@ func ParsePortSpec(raw string) (PortSpec, error) {
 		}
 	}
 
-	var hostPart, containerPart string
-	switch parts := strings.Split(s, ":"); len(parts) {
-	case 1:
-		containerPart = parts[0]
-	case 2:
-		hostPart, containerPart = parts[0], parts[1]
-	default:
-		return PortSpec{}, fmt.Errorf("invalid port mapping %q", raw)
+	hostPart, containerPart, err := splitPortMapping(s)
+	if err != nil {
+		return PortSpec{}, fmt.Errorf("%w in %q", err, raw)
 	}
 
 	containerPort, err := parsePortNumber(containerPart)
 	if err != nil {
 		return PortSpec{}, fmt.Errorf("invalid container port in %q: %w", raw, err)
 	}
-	var hostPort uint16
-	if hostPart != "" {
-		hostPort, err = parsePortNumber(hostPart)
+
+	spec := PortSpec{ContainerPort: containerPort, Protocol: proto}
+	switch {
+	case hostPart == "":
+		// container-only: "8080"
+	case isInterpToken(hostPart):
+		// generative host handle: "${nki.service.web.port}:8080" — kept verbatim.
+		spec.HostExpr = hostPart
+	default:
+		hostPort, err := parsePortNumber(hostPart)
 		if err != nil {
 			return PortSpec{}, fmt.Errorf("invalid host port in %q: %w", raw, err)
 		}
+		spec.HostPort = hostPort
 	}
+	return spec, nil
+}
 
-	return PortSpec{
-		ContainerPort: containerPort,
-		HostPort:      hostPort,
-		Protocol:      proto,
-	}, nil
+// isInterpToken reports whether s is a "${...}" / "$..." interpolation token
+// rather than a literal port number.
+func isInterpToken(s string) bool {
+	return strings.HasPrefix(strings.TrimSpace(s), "$")
+}
+
+// splitPortMapping splits "HOST:CONTAINER" on the mapping colon, where HOST may be
+// a "${...}" token that itself contains a ":-default" colon. Returns ("", s, nil)
+// for a bare container port.
+func splitPortMapping(s string) (host, container string, err error) {
+	if strings.HasPrefix(s, "${") {
+		end := strings.IndexByte(s, '}')
+		if end < 0 {
+			return "", "", fmt.Errorf("unterminated ${...} token")
+		}
+		rest := strings.TrimSpace(s[end+1:])
+		host = strings.TrimSpace(s[:end+1])
+		if rest == "" {
+			return "", "", fmt.Errorf("generative host port needs a :container mapping")
+		}
+		if !strings.HasPrefix(rest, ":") {
+			return "", "", fmt.Errorf("invalid port mapping")
+		}
+		return host, strings.TrimSpace(rest[1:]), nil
+	}
+	switch parts := strings.Split(s, ":"); len(parts) {
+	case 1:
+		return "", parts[0], nil
+	case 2:
+		return parts[0], parts[1], nil
+	default:
+		return "", "", fmt.Errorf("invalid port mapping")
+	}
 }
 
 // ParsePortSpecs parses and validates a list of IMAGE.PORTS strings.

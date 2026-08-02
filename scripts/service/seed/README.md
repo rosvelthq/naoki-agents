@@ -12,6 +12,13 @@ package — seeding is explicit and out-of-band.
   tracker (`UOne Tracker`), the built-in `Naoki Fullstack` agent, and one
   ticket in `TODO` assigned to that agent. Linking a real GitHub
   repository is done from the workbench, not the seed.
+- `yasuilab` — Yasui SaaS demo. One user (`yasui@example.com`, password =
+  email), organization `Yasui`, project `Yasui Platform`, and the five
+  `naoki-private-repos/yasui-*` services linked (edge-gateway,
+  identity-access, platform-operations, operations-console,
+  customer-workspace). Last link is customer-workspace (browser entry).
+  One `TO_DO` ticket assigned to Naoki Fullstack for opening a demo
+  environment.
 - `blocker-lab` — stages the Alajuela / Kanban Board **textual reference**
   blocker scenario and enqueues `TICKETS_EVALUATION` on the dependent ticket.
   Requires the workbench fixtures (runs `workbench` automatically when Alajuela
@@ -77,6 +84,9 @@ Run `go run -C scripts/service/seed . --list` to enumerate registered sets.
 ```
 # Seed the UOne demo org.
 go run -C scripts/service/seed . demo
+
+# Seed Yasui SaaS demo (org + project + five yasui-* links).
+go run -C scripts/service/seed . yasuilab
 
 # Stage Alajuela blocker QA (runs workbench first when needed).
 go run -C scripts/service/seed . blocker-lab

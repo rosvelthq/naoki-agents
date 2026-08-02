@@ -36,9 +36,24 @@ func (r *RoutingReader) GetByID(ctx context.Context, id string) (*environment.En
 	return &p, nil
 }
 
+func (r *RoutingReader) GetEndpointByID(ctx context.Context, endpointID string) (*environment.Endpoint, error) {
+	row := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT `+endpointColumns+` FROM orc_environment_endpoints WHERE id = $1`,
+		endpointID,
+	)
+	ep, err := scanEndpoint(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ep, nil
+}
+
 func (r *RoutingReader) ListEndpoints(ctx context.Context, environmentID string) ([]environment.Endpoint, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT `+endpointColumns+` FROM orc_environment_endpoints WHERE environment_id = $1 ORDER BY container_name, host_port`,
+		`SELECT `+endpointColumns+` FROM orc_environment_endpoints WHERE environment_id = $1 ORDER BY created_at ASC, container_name, id`,
 		environmentID,
 	)
 	if err != nil {

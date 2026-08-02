@@ -35,7 +35,7 @@ The dotted shape existed to support a cookie `Domain={environmentId}.environment
 | Token binding | Unchanged — HMAC `eid` must match the environment id parsed from `Host`; RBAC on every request |
 | No API reuse | Unchanged — environment tokens rejected by `/v1/*` auth (Supabase JWKS only) |
 
-**Known trade-off:** a deep link straight to a non-entry port host without going through the workbench answers 401 until bootstrapped (same as Codespaces/Vercel; previously any port worked once any sibling port was bootstrapped).
+**Known trade-off:** a deep link straight to a non-entry endpoint host without going through the workbench answers 401 until bootstrapped. Opening via the workbench mints host-only cookies on **all** endpoints of that environment (parallel `POST /_naoki/session`), so sibling-host browser calls (e.g. OIDC discovery) work without a zone-wide `Domain=` cookie.
 
 ## TLS per horizon
 

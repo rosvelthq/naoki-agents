@@ -66,7 +66,7 @@ function turnFinishedLabel(stopReason: string, message?: string): string {
 
 type PreviewTarget = {
   environmentId: string;
-  hostPort: number;
+  slug: string;
   origin: string;
 };
 
@@ -85,7 +85,7 @@ function parsePreviewFromEnvsJSON(json: unknown): PreviewTarget | null {
     if (!entry?.url) continue;
     return {
       environmentId: o.id,
-      hostPort: entry.port,
+      slug: entry.containerName,
       origin: entry.url,
     };
   }
@@ -471,7 +471,7 @@ export function AppSessionPage() {
         useProxy,
         apiBaseUrl,
         bearerToken,
-        preview.hostPort,
+        preview.slug,
         "_blank",
         "/",
       );

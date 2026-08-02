@@ -240,6 +240,10 @@ func (h *Handler) OpenEnvironment(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid form")
 		return
 	}
+	slug := strings.TrimSpace(r.FormValue("slug"))
+	if slug == "" {
+		slug = strings.TrimSpace(r.FormValue("container_name"))
+	}
 	hostPort := 0
 	if raw := strings.TrimSpace(r.FormValue("host_port")); raw != "" {
 		var err error
@@ -250,10 +254,27 @@ func (h *Handler) OpenEnvironment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	endpoint, ok, err := h.lookupEnvironmentEndpoint(r.Context(), id, hostPort)
-	if err != nil || !ok {
+	endpoints, err := h.listEnvironmentEndpoints(r.Context(), id)
+	if err != nil || len(endpoints) == 0 {
 		httputil.WriteError(w, http.StatusBadGateway, "environment endpoints not ready")
 		return
+	}
+	var (
+		endpoint environment.Endpoint
+		ok       bool
+	)
+	if slug != "" || hostPort > 0 {
+		endpoint, ok, err = h.lookupEnvironmentEndpoint(r.Context(), id, slug, hostPort)
+		if err != nil || !ok {
+			httputil.WriteError(w, http.StatusBadGateway, "environment endpoints not ready")
+			return
+		}
+	} else {
+		endpoint, ok = envshared.PickEntryEndpoint(endpoints)
+		if !ok {
+			httputil.WriteError(w, http.StatusBadGateway, "environment endpoints not ready")
+			return
+		}
 	}
 	redirect := "/"
 	if raw := strings.TrimSpace(r.FormValue("redirect")); raw != "" {
@@ -263,14 +284,24 @@ func (h *Handler) OpenEnvironment(w http.ResponseWriter, r *http.Request) {
 		}
 		redirect = raw
 	}
-	sessionURL := envshared.SessionURL(
-		endpoint.HostPort, id, h.EnvironmentDomain, h.PublicBaseURL,
-	)
-	// The bootstrap HTML embeds a short-lived access token: never cache it.
+	var entrySessionURL string
+	for _, ep := range endpoints {
+		if ep.ID == endpoint.ID {
+			entrySessionURL = envshared.SessionURL(ep.ID, h.EnvironmentDomain, h.PublicBaseURL)
+			break
+		}
+	}
+	if entrySessionURL == "" {
+		entrySessionURL = envshared.SessionURL(endpoint.ID, h.EnvironmentDomain, h.PublicBaseURL)
+	}
+	// Bootstrap: top-level POST to entry /_naoki/session (sets entry cookie), which
+	// returns HTML that iframe-POSTs sibling sessions while top-level is already the
+	// entry host — required so CHIPS Partitioned cookies land in the tab's partition
+	// (Open in tab). Workbench iframe embed keeps top-level=workbench and still works.
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(renderOpenEnvironmentHTML(sessionURL, token, redirect)))
+	_, _ = w.Write([]byte(renderOpenEnvironmentHTML(entrySessionURL, token, redirect)))
 }
 
 type environmentRow struct {
@@ -300,17 +331,29 @@ func (h *Handler) lookupEnvironmentRow(ctx context.Context, id string) (*environ
 var errEnvironmentNotFound = fmt.Errorf("environment not found")
 
 func (h *Handler) lookupEntryEndpoint(ctx context.Context, environmentID string) (environment.Endpoint, bool, error) {
-	return h.lookupEnvironmentEndpoint(ctx, environmentID, 0)
+	return h.lookupEnvironmentEndpoint(ctx, environmentID, "", 0)
 }
 
-func (h *Handler) lookupEnvironmentEndpoint(ctx context.Context, environmentID string, hostPort int) (environment.Endpoint, bool, error) {
+func (h *Handler) lookupEnvironmentEndpoint(ctx context.Context, environmentID, slug string, hostPort int) (environment.Endpoint, bool, error) {
 	endpoints, err := h.listEnvironmentEndpoints(ctx, environmentID)
 	if err != nil {
 		return environment.Endpoint{}, false, err
 	}
+	if slug != "" {
+		for _, ep := range endpoints {
+			if ep.ContainerName == slug || ep.ID == slug {
+				return ep, true, nil
+			}
+		}
+		return environment.Endpoint{}, false, nil
+	}
 	if hostPort > 0 {
-		ep, ok := envshared.ResolveRouteEndpoint(endpoints, hostPort)
-		return ep, ok, nil
+		for _, ep := range endpoints {
+			if ep.HostPort == hostPort {
+				return ep, true, nil
+			}
+		}
+		return environment.Endpoint{}, false, nil
 	}
 	ep, ok := envshared.PickEntryEndpoint(endpoints)
 	return ep, ok, nil

@@ -8,17 +8,21 @@ import (
 
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
-	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/environment"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
 
 // BootConfig builds EnvironmentConfig for an environment workload.
-// IMAGE.PORTS drives published port bindings (compose-style host:container).
-func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string, peerEnv map[string]string) (output.EnvironmentConfig, error) {
-	portSpecs, err := ws.Naoki.Image.ResolvedPorts()
-	if err != nil {
-		return output.EnvironmentConfig{}, fmt.Errorf("ports: %w", err)
+// portSpecs are platform publish bindings (HostPort 0 → Docker assigns);
+// IMAGE.PORTS only supplies the container listen side.
+func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (output.EnvironmentConfig, error) {
+	if len(portSpecs) == 0 {
+		var err error
+		portSpecs, err = ws.Naoki.Image.ResolvedPorts()
+		if err != nil {
+			return output.EnvironmentConfig{}, fmt.Errorf("ports: %w", err)
+		}
 	}
 	primaryPort, err := ws.Naoki.Image.PrimaryPort()
 	if err != nil {
@@ -37,7 +41,7 @@ func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string
 
 	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
 	cfg := output.EnvironmentConfig{
-		Image: ws.Build.Digest,
+		Image:   ws.Build.Digest,
 		Command: []string{"/bin/sh", "-c", keepAliveUntilSupervisor()},
 		Mounts: []output.Mount{{
 			Path:      agentlooptools.WorkspacePath,
@@ -54,10 +58,10 @@ func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string
 		Ports:       portSpecsToBindings(portSpecs),
 		Labels: map[string]string{
 			"naoki.environment_id": environmentID,
-			"naoki.job_id":     environmentID,
-			"naoki.phase":      "environment",
-			"naoki.repo_key":   ws.Owner + "/" + ws.Name,
-			"naoki.service":    serviceKey,
+			"naoki.job_id":         environmentID,
+			"naoki.phase":          "environment",
+			"naoki.repo_key":       ws.Owner + "/" + ws.Name,
+			"naoki.service":        serviceKey,
 		},
 	}
 	return cfg, nil
@@ -91,7 +95,9 @@ func keepAliveUntilSupervisor() string {
 
 // RunSupervisorScript returns a shell script that supervises RUN with soft-reboot support.
 func RunSupervisorScript(run naokifile.Script) string {
-	runBody := flattenScript(run)
+	// nki.<path> sugar → canonical NKI__ names; the container shell resolves them from
+	// the injected NKI__SERVICE__* / NKI__TARGET env at runtime.
+	runBody := FlattenNkiSugar(flattenScript(run))
 	return strings.TrimSpace(fmt.Sprintf(`#!/bin/sh
 set -eu
 STATUS=/tmp/naoki-run.status
@@ -133,10 +139,7 @@ func WaitEnvironmentReady(ctx context.Context, env output.Environment, port int,
 	}
 	deadline := time.Now().Add(timeout)
 	statusProbe := "test -f /tmp/naoki-run.status && grep -qx running /tmp/naoki-run.status"
-	portProbe := fmt.Sprintf(
-		`node -e "const h=require('http');h.get('http://127.0.0.1:%d%q',r=>{process.exit(r.statusCode===200?0:1)}).on('error',()=>process.exit(1))"`,
-		port, healthPath,
-	)
+	portProbe := agnosticHTTPProbe(port, healthPath)
 	for time.Now().Before(deadline) {
 		for _, probe := range []string{statusProbe, portProbe} {
 			res, err := env.Exec(ctx, []string{"/bin/sh", "-c", probe}, "/")
@@ -156,6 +159,24 @@ func WaitEnvironmentReady(ctx context.Context, env output.Environment, port int,
 		return fmt.Errorf("readiness timeout for container port %d", port)
 	}
 	return fmt.Errorf("readiness timeout for container port %d: %s", port, detail)
+}
+
+// agnosticHTTPProbe builds a stack-agnostic HTTP readiness check. It prefers curl,
+// then wget, then node — whichever the image ships — and exits non-zero when none
+// is present so readiness falls back to the supervisor status file. Nothing here
+// requires a Node base image; the check confirms a 2xx/3xx on the health path.
+func agnosticHTTPProbe(port int, healthPath string) string {
+	url := fmt.Sprintf("http://127.0.0.1:%d%s", port, healthPath)
+	nodeCheck := fmt.Sprintf(
+		`node -e "require('http').get('%s',r=>process.exit(r.statusCode>=200&&r.statusCode<400?0:1)).on('error',()=>process.exit(1))"`,
+		url,
+	)
+	return strings.Join([]string{
+		"if command -v curl >/dev/null 2>&1; then curl -fsS -o /dev/null --max-time 2 '" + url + "';",
+		"elif command -v wget >/dev/null 2>&1; then wget -q -T 2 -O /dev/null '" + url + "';",
+		"elif command -v node >/dev/null 2>&1; then " + nodeCheck + ";",
+		"else exit 1; fi",
+	}, " ")
 }
 
 func flattenScript(script naokifile.Script) string {

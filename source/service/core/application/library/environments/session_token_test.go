@@ -90,12 +90,11 @@ func TestSessionTokenSigner_tokenHasNoJWTShape(t *testing.T) {
 
 func TestPublicHost_singleLabelUnderWildcard(t *testing.T) {
 	id := "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7b"
-	got := PublicHost(10001, id, "localhost")
-	want := "10001--" + id + ".environments.localhost"
+	got := PublicHost(id, "localhost")
+	want := id + ".environments.localhost"
 	if got != want {
 		t.Fatalf("PublicHost() = %q, want %q", got, want)
 	}
-	// exactly one label before the shared suffix: *.environments.localhost covers it
 	label := strings.TrimSuffix(got, ".environments.localhost")
 	if strings.Contains(label, ".") {
 		t.Fatalf("expected single DNS label, got %q", label)

@@ -42,7 +42,7 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   PORTS:
-    - "10000:8000"
+    - "${nki.service.laravel.port}:8000"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -66,7 +66,7 @@ WORKFLOWS:
     VARIABLES:
       APP_ENV: local
       APP_DEBUG: "true"
-      APP_URL: "${APP_URL:-http://localhost:8000}"
+      APP_URL: "${nki.service.laravel.url:-http://localhost:8000}"
       DB_CONNECTION: "${DB_CONNECTION:-mysql}"
       DB_HOST: "${DB_HOST:-127.0.0.1}"
       DB_PORT: "${DB_PORT:-3306}"
@@ -112,7 +112,7 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   PORTS:
-    - "10001:3000"
+    - "${nki.service.web.port}:3000"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -134,9 +134,9 @@ WORKFLOWS:
     VARIABLES:
       NODE_ENV: "${NODE_ENV:-development}"
       NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}"
-      NEXT_PUBLIC_APP_URL: "${NEXT_PUBLIC_APP_URL:-http://localhost:3000}"
+      NEXT_PUBLIC_APP_URL: "${nki.service.web.url:-http://localhost:3000}"
       DATABASE_URL: "${DATABASE_URL:-postgresql://localhost:5432/nextjs}"
-      NEXTAUTH_URL: "${NEXTAUTH_URL:-http://localhost:3000}"
+      NEXTAUTH_URL: "${nki.service.web.url:-http://localhost:3000}"
       NEXTAUTH_SECRET: "${NEXTAUTH_SECRET:-change-me-in-production}"
       LOG_LEVEL: "${LOG_LEVEL:-debug}"
   SCRIPTS:
@@ -168,7 +168,7 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   PORTS:
-    - "10002:3000"
+    - "${nki.service.api.port}:3000"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -190,6 +190,7 @@ WORKFLOWS:
     VARIABLES:
       NODE_ENV: "${NODE_ENV:-development}"
       PORT: "${PORT:-3000}"
+      APP_URL: "${nki.service.api.url:-http://localhost:3000}"
       DATABASE_URL: "${DATABASE_URL:-postgresql://localhost:5432/express}"
       JWT_SECRET: "${JWT_SECRET:-change-me-in-production}"
       JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-7d}"
@@ -225,7 +226,7 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   PORTS:
-    - "10080:8080"
+    - "${nki.service.backend.port}:8080"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -246,6 +247,7 @@ WORKFLOWS:
     VARIABLES:
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-development}"
       SERVER_PORT: "${SERVER_PORT:-8080}"
+      APP_PUBLIC_URL: "${nki.service.backend.url:-http://localhost:8080}"
       SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:-jdbc:postgresql://localhost:5432/app}"
       SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:-postgres}"
       SPRING_DATASOURCE_DRIVER: "${SPRING_DATASOURCE_DRIVER:-org.postgresql.Driver}"
@@ -282,7 +284,7 @@ IMAGE:
   BASE: alpine:3.20
   WORKDIR: /workspace/repo
   PORTS:
-    - "10081:8081"
+    - "${nki.service.mobile.port}:8081"
   CMD: ["sh"]
   ENVIRONMENT:
     ARGUMENTS:
@@ -303,7 +305,7 @@ WORKFLOWS:
     TIMEOUT: "30m"
     VARIABLES:
       NODE_ENV: "${NODE_ENV:-development}"
-      EXPO_PUBLIC_API_URL: "${EXPO_PUBLIC_API_URL:-http://localhost:3000}"
+      EXPO_PUBLIC_API_URL: "${nki.service.mobile.url:-http://localhost:3000}"
       EXPO_PUBLIC_APP_ENV: "${EXPO_PUBLIC_APP_ENV:-development}"
   SCRIPTS:
     SETUP:

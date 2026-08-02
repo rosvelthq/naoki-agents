@@ -15,7 +15,10 @@ import (
 	"naokiagents/service/infrastructure/di"
 )
 
-const testEnvironmentID = "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7a"
+const (
+	testEnvironmentID = "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7a"
+	testRouteID       = "01932f4a-aaaa-4bbb-8ccc-2b3c4d5e6f7a"
+)
 
 type fakeScopeCtx struct{ org string }
 
@@ -48,8 +51,30 @@ type fakeRouting struct {
 	endpoints []environment.Endpoint
 }
 
-func (f fakeRouting) GetByID(context.Context, string) (*environment.Environment, error) {
+func (f fakeRouting) GetByID(_ context.Context, id string) (*environment.Environment, error) {
+	if f.row == nil || f.row.ID != id {
+		return f.row, nil // keep prior test behavior when nil row
+	}
 	return f.row, nil
+}
+
+func (f fakeRouting) GetEndpointByID(_ context.Context, endpointID string) (*environment.Endpoint, error) {
+	for i := range f.endpoints {
+		if f.endpoints[i].ID == endpointID {
+			ep := f.endpoints[i]
+			return &ep, nil
+		}
+	}
+	if endpointID == testRouteID && f.row != nil {
+		return &environment.Endpoint{
+			ID:            testRouteID,
+			EnvironmentID: f.row.ID,
+			ContainerName: "frontend",
+			HostPort:      8080,
+			ContainerPort: 3000,
+		}, nil
+	}
+	return nil, nil
 }
 
 func (f fakeRouting) ListEndpoints(context.Context, string) ([]environment.Endpoint, error) {
@@ -89,7 +114,7 @@ func postSession(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(
 		http.MethodPost,
-		"http://8080--"+testEnvironmentID+".environments.localhost"+envshared.SessionPath,
+		"http://"+testRouteID+".environments.localhost"+envshared.SessionPath,
 		strings.NewReader("access_token=tok"),
 	)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

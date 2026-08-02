@@ -245,7 +245,7 @@ export function TicketEnvironmentsSection({
           useProxy,
           apiBaseUrl,
           bearerToken,
-          activeEndpoint.port,
+          activeEndpoint.containerName,
           environmentIframeName,
           uri,
         );
@@ -286,7 +286,7 @@ export function TicketEnvironmentsSection({
         useProxy,
         apiBaseUrl,
         bearerToken,
-        activeEndpoint.port,
+        activeEndpoint.containerName,
         "_blank",
         path,
       );

@@ -1,8 +1,14 @@
 package environments
 
 import (
+	"context"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"naokiagents/service/core/domain/environment"
+	"naokiagents/service/core/ports/output"
 )
 
 func TestProxy_isAllowedSessionOrigin(t *testing.T) {
@@ -39,4 +45,133 @@ func TestProxy_allowEnvironmentSessionCORS_allowsListedOrigin(t *testing.T) {
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
 		t.Fatalf("Allow-Origin = %q", got)
 	}
+}
+
+func TestProxy_siblingEnvironmentCORS(t *testing.T) {
+	siblingRoute := "01932f4a-bbbb-4bbb-8ccc-2b3c4d5e6f7a"
+	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusRunning}
+	p, err := NewProxy(
+		ProxyConfig{EnvironmentDomain: "localhost"},
+		newRBACTestContainer(nil),
+		fakeRouting{row: row, endpoints: []environment.Endpoint{
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "frontend", HostPort: 8080, ContainerPort: 3000},
+			{ID: siblingRoute, EnvironmentID: testEnvironmentID, ContainerName: "identity", HostPort: 8081, ContainerPort: 3000},
+		}},
+		nil,
+		fakeAuth{},
+		"test-session-secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	siblingOrigin := "https://" + siblingRoute + ".environments.localhost:8080"
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodOptions, "https://"+testRouteID+".environments.localhost:8080/auth/realms/yasui/.well-known/openid-configuration", nil)
+	req.Host = testRouteID + ".environments.localhost:8080"
+	req.Header.Set("Origin", siblingOrigin)
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next should not run for sibling OPTIONS")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("code = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != siblingOrigin {
+		t.Fatalf("Allow-Origin = %q", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("Allow-Credentials = %q", got)
+	}
+
+	foreign := "https://01932f4a-cccc-4bbb-8ccc-2b3c4d5e6f7a.environments.localhost:8080"
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodOptions, "https://"+testRouteID+".environments.localhost:8080/api/v1/me", nil)
+	req2.Host = testRouteID + ".environments.localhost:8080"
+	req2.Header.Set("Origin", foreign)
+	req2.Header.Set("Access-Control-Request-Method", "GET")
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next must not run for unauthenticated foreign OPTIONS")
+	})).ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusUnauthorized {
+		t.Fatalf("code = %d, want 401", rec2.Code)
+	}
+	if got := rec2.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("expected no CORS for foreign origin, got %q", got)
+	}
+}
+
+func TestProxy_publicAuthPathSkipsSessionCookie(t *testing.T) {
+	siblingRoute := "01932f4a-bbbb-4bbb-8ccc-2b3c4d5e6f7a"
+	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusRunning}
+	env := &fakeEnvProvider{addr: "127.0.0.1:1"}
+	p, err := NewProxy(
+		ProxyConfig{EnvironmentDomain: "localhost"},
+		newRBACTestContainer(nil),
+		fakeRouting{row: row, endpoints: []environment.Endpoint{
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "identity", HostPort: 8080, ContainerPort: 3000, ContainerRef: "c1"},
+			{ID: siblingRoute, EnvironmentID: testEnvironmentID, ContainerName: "frontend", HostPort: 8081, ContainerPort: 8080},
+		}},
+		env,
+		fakeAuth{},
+		"test-session-secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	siblingOrigin := "https://" + siblingRoute + ".environments.localhost:8080"
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/auth/realms/yasui/.well-known/openid-configuration", nil)
+	req.Host = testRouteID + ".environments.localhost:8080"
+	req.Header.Set("Origin", siblingOrigin)
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next should not run")
+	})).ServeHTTP(rec, req)
+	if rec.Code == http.StatusUnauthorized {
+		t.Fatalf("public /auth/ must not require session cookie, got 401")
+	}
+	if !env.called {
+		t.Fatal("expected upstream resolve for public /auth/")
+	}
+}
+
+func TestProxy_publicAuthPathHidesNotRunning(t *testing.T) {
+	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusBooting}
+	p, err := NewProxy(
+		ProxyConfig{EnvironmentDomain: "localhost"},
+		newRBACTestContainer(nil),
+		fakeRouting{row: row, endpoints: []environment.Endpoint{
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "identity", HostPort: 8080, ContainerPort: 3000, ContainerRef: "c1"},
+		}},
+		&fakeEnvProvider{addr: "127.0.0.1:1"},
+		fakeAuth{},
+		"test-session-secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/auth/realms/x/.well-known/openid-configuration", nil)
+	req.Host = testRouteID + ".environments.localhost:8080"
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next should not run")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("code = %d, want 404 (hide not-running)", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "not running") {
+		t.Fatalf("must not leak run state: %s", rec.Body.String())
+	}
+}
+
+type fakeEnvProvider struct {
+	output.EnvironmentsProvider
+	addr   string
+	called bool
+}
+
+func (f *fakeEnvProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+	f.called = true
+	return f.addr, nil
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -144,6 +145,50 @@ func TestListInstallationRepositories_Maps(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].FullName != "acme/one" || !got[0].Admin || got[1].Private == false {
 		t.Errorf("unexpected: %+v", got)
+	}
+}
+
+func TestListInstallationRepositories_Paginates(t *testing.T) {
+	var pages []string
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user/installations/77/repositories" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		page := r.URL.Query().Get("page")
+		pages = append(pages, page)
+		w.Header().Set("Content-Type", "application/json")
+		switch page {
+		case "1":
+			repos := make([]map[string]any, 0, installationReposPerPage)
+			for i := 0; i < installationReposPerPage; i++ {
+				repos = append(repos, map[string]any{
+					"id": i + 1, "full_name": "acme/r" + strconv.Itoa(i+1),
+					"private": false, "permissions": map[string]any{"admin": true},
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"repositories": repos})
+		case "2":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"repositories": []map[string]any{
+					{"id": 101, "full_name": "acme/last", "private": true, "permissions": map[string]any{"admin": false}},
+				},
+			})
+		default:
+			t.Fatalf("unexpected page %q", page)
+		}
+	}))
+	got, err := c.ListInstallationRepositories(context.Background(), "user-tok", "77")
+	if err != nil {
+		t.Fatalf("ListInstallationRepositories: %v", err)
+	}
+	if len(pages) != 2 || pages[0] != "1" || pages[1] != "2" {
+		t.Fatalf("pages requested = %v, want [1 2]", pages)
+	}
+	if len(got) != installationReposPerPage+1 {
+		t.Fatalf("got %d repos, want %d", len(got), installationReposPerPage+1)
+	}
+	if got[installationReposPerPage].FullName != "acme/last" {
+		t.Errorf("last repo = %+v", got[installationReposPerPage])
 	}
 }
 

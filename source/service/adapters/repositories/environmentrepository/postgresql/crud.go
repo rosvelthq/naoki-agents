@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
@@ -124,11 +126,26 @@ func (r *Repository) ReplaceEndpoints(ctx context.Context, environmentID string,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM orc_environment_endpoints WHERE environment_id = $1`, environmentID); err != nil {
 		return fmt.Errorf("delete endpoints: %w", err)
 	}
-	for _, ep := range endpoints {
+	// Stamp created_at in slice order. Postgres now() is transaction-stable and route
+	// ids are random UUIDs, so DEFAULT timestamps + ORDER BY id would scramble the
+	// entry-last order boot wrote (PickEntryEndpoint / OrderEndpointsEntryLast).
+	base := time.Now().UTC()
+	for i, ep := range endpoints {
+		ts := base.Add(time.Duration(i) * time.Microsecond)
+		if strings.TrimSpace(ep.ID) != "" {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO orc_environment_endpoints (id, environment_id, container_name, host_port, container_port, container_ref, created_at, updated_at)
+				 VALUES ($1,$2,$3,$4,$5,$6,$7,$7)`,
+				ep.ID, environmentID, ep.ContainerName, ep.HostPort, ep.ContainerPort, ep.ContainerRef, ts,
+			); err != nil {
+				return fmt.Errorf("insert endpoint %s:%d: %w", ep.ContainerName, ep.HostPort, err)
+			}
+			continue
+		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO orc_environment_endpoints (environment_id, container_name, host_port, container_port, container_ref)
-			 VALUES ($1,$2,$3,$4,$5)`,
-			environmentID, ep.ContainerName, ep.HostPort, ep.ContainerPort, ep.ContainerRef,
+			`INSERT INTO orc_environment_endpoints (environment_id, container_name, host_port, container_port, container_ref, created_at, updated_at)
+			 VALUES ($1,$2,$3,$4,$5,$6,$6)`,
+			environmentID, ep.ContainerName, ep.HostPort, ep.ContainerPort, ep.ContainerRef, ts,
 		); err != nil {
 			return fmt.Errorf("insert endpoint %s:%d: %w", ep.ContainerName, ep.HostPort, err)
 		}
@@ -141,7 +158,7 @@ func (r *Repository) ReplaceEndpoints(ctx context.Context, environmentID string,
 
 func (r *Repository) ListEndpointsByEnvironmentID(ctx context.Context, environmentID string) ([]environment.Endpoint, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT `+endpointColumns+` FROM orc_environment_endpoints WHERE environment_id = $1 ORDER BY container_name, host_port`,
+		`SELECT `+endpointColumns+` FROM orc_environment_endpoints WHERE environment_id = $1 ORDER BY created_at ASC, container_name, id`,
 		environmentID,
 	)
 	if err != nil {

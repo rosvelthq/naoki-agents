@@ -19,22 +19,26 @@ func TestIsWebSocketUpgrade(t *testing.T) {
 	}
 }
 
-func TestApplyTransparentForwardHeaders(t *testing.T) {
+func TestApplyEdgeForwardHeaders(t *testing.T) {
 	in := httptest.NewRequest(http.MethodPost, "https://10001--id.environments.localhost:8080/", nil)
 	in.Host = "10001--id.environments.localhost:8080"
 	in.Header.Set("Origin", "https://10001--id.environments.localhost:8080")
 	out := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10001/", nil)
-	applyTransparentForwardHeaders(in, out)
-	if out.Host != in.Host {
-		t.Fatalf("Host = %q, want %q", out.Host, in.Host)
+	applyEdgeForwardHeaders(in, out)
+
+	// The upstream must see a trusted localhost same-origin request (matching the
+	// container listen port) so framework dev guards accept it without config edits.
+	if out.Host != "localhost:10001" {
+		t.Fatalf("Host = %q, want localhost:10001", out.Host)
 	}
+	if got := out.Header.Get("Origin"); got != "http://localhost:10001" {
+		t.Fatalf("Origin = %q, want http://localhost:10001", got)
+	}
+	// The real public identity survives in X-Forwarded-* for apps that opt to read it.
 	if out.Header.Get("X-Forwarded-Host") != in.Host {
-		t.Fatalf("X-Forwarded-Host = %q", out.Header.Get("X-Forwarded-Host"))
+		t.Fatalf("X-Forwarded-Host = %q, want %q", out.Header.Get("X-Forwarded-Host"), in.Host)
 	}
 	if out.Header.Get("X-Forwarded-Proto") != "https" {
 		t.Fatalf("X-Forwarded-Proto = %q", out.Header.Get("X-Forwarded-Proto"))
-	}
-	if out.Header.Get("Origin") != in.Header.Get("Origin") {
-		t.Fatalf("Origin = %q, want %q", out.Header.Get("Origin"), in.Header.Get("Origin"))
 	}
 }

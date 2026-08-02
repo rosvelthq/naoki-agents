@@ -91,7 +91,7 @@ export function openEnvironment(
   useProxy: boolean,
   apiBaseUrl: string,
   bearerToken: string,
-  hostPort: number,
+  slug: string,
   target = "_blank",
   uri = "/",
 ): void {
@@ -118,12 +118,13 @@ export function openEnvironment(
   tokenInput.value = token;
   form.appendChild(tokenInput);
 
-  if (hostPort > 0) {
-    const portInput = document.createElement("input");
-    portInput.type = "hidden";
-    portInput.name = "host_port";
-    portInput.value = String(hostPort);
-    form.appendChild(portInput);
+  const slugValue = slug.trim();
+  if (slugValue) {
+    const slugInput = document.createElement("input");
+    slugInput.type = "hidden";
+    slugInput.name = "slug";
+    slugInput.value = slugValue;
+    form.appendChild(slugInput);
   }
 
   const redirect = normalizeEnvironmentUri(uri);

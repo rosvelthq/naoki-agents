@@ -171,39 +171,51 @@ func (c *UserOAuthClient) ListUserInstallations(ctx context.Context, accessToken
 	return out, nil
 }
 
+const (
+	installationReposPerPage  = 100
+	maxInstallationRepoPages = 100 // hard cap — 10k repos; avoids unbounded loops
+)
+
 // ListInstallationRepositories → GET /user/installations/{id}/repositories.
+// Follows GitHub pagination (per_page=100) until a short page or the safety cap.
 func (c *UserOAuthClient) ListInstallationRepositories(ctx context.Context, accessToken string, externalInstallationID string) ([]vcs.InstallationRepo, error) {
 	if externalInstallationID == "" {
 		return nil, errors.New("installation id is required")
 	}
-	u := "https://api.github.com/user/installations/" + url.PathEscape(externalInstallationID) + "/repositories?per_page=100"
-	body, err := c.getWithToken(ctx, accessToken, u)
-	if err != nil {
-		return nil, fmt.Errorf("list installation repositories: %w", err)
-	}
-	var resp struct {
-		Repositories []struct {
-			ID            int64  `json:"id"`
-			FullName      string `json:"full_name"`
-			DefaultBranch string `json:"default_branch"`
-			Private       bool   `json:"private"`
-			Permissions   struct {
-				Admin bool `json:"admin"`
-			} `json:"permissions"`
-		} `json:"repositories"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("parse repositories: %w", err)
-	}
-	out := make([]vcs.InstallationRepo, 0, len(resp.Repositories))
-	for _, r := range resp.Repositories {
-		out = append(out, vcs.InstallationRepo{
-			RepoID:        r.ID,
-			FullName:      r.FullName,
-			DefaultBranch: r.DefaultBranch,
-			Private:       r.Private,
-			Admin:         r.Permissions.Admin,
-		})
+	base := "https://api.github.com/user/installations/" + url.PathEscape(externalInstallationID) + "/repositories"
+	var out []vcs.InstallationRepo
+	for page := 1; page <= maxInstallationRepoPages; page++ {
+		u := base + "?per_page=" + strconv.Itoa(installationReposPerPage) + "&page=" + strconv.Itoa(page)
+		body, err := c.getWithToken(ctx, accessToken, u)
+		if err != nil {
+			return nil, fmt.Errorf("list installation repositories: %w", err)
+		}
+		var resp struct {
+			Repositories []struct {
+				ID            int64  `json:"id"`
+				FullName      string `json:"full_name"`
+				DefaultBranch string `json:"default_branch"`
+				Private       bool   `json:"private"`
+				Permissions   struct {
+					Admin bool `json:"admin"`
+				} `json:"permissions"`
+			} `json:"repositories"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			return nil, fmt.Errorf("parse repositories: %w", err)
+		}
+		for _, r := range resp.Repositories {
+			out = append(out, vcs.InstallationRepo{
+				RepoID:        r.ID,
+				FullName:      r.FullName,
+				DefaultBranch: r.DefaultBranch,
+				Private:       r.Private,
+				Admin:         r.Permissions.Admin,
+			})
+		}
+		if len(resp.Repositories) < installationReposPerPage {
+			break
+		}
 	}
 	return out, nil
 }

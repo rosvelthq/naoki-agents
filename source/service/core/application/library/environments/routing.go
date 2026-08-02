@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -14,6 +13,11 @@ const (
 	DefaultEnvironmentDomain = "localhost"
 	// SessionPath establishes an HttpOnly environment session cookie (POST only).
 	SessionPath = "/_naoki/session"
+	// BootstrapSiblingsPath runs on the entry host after session mint: iframe-POSTs
+	// sibling /_naoki/session while top-level is the entry host so CHIPS Partitioned
+	// cookies land in the tab's partition (Open-in-tab). Iframe embed keeps
+	// top-level=workbench and still gets the right partition.
+	BootstrapSiblingsPath = "/_naoki/bootstrap-siblings"
 	// EnvironmentAccessCookieMaxAge is the environment session cookie lifetime in seconds.
 	EnvironmentAccessCookieMaxAge = 3600
 )
@@ -34,40 +38,18 @@ func EnvironmentHostSuffix(environmentDomain string) string {
 	return ".environments." + NormalizeEnvironmentDomain(environmentDomain)
 }
 
-// PublicHost builds {port}--{environmentId}.environments.{domain}.
+// PublicHost builds {routeID}.environments.{domain}.
 //
-// Single DNS label before the shared suffix so one wildcard certificate
-// (*.environments.{domain}) covers every environment at any scale. "--" is
-// unambiguous: UUIDs never contain consecutive hyphens.
-func PublicHost(port int, environmentID, environmentDomain string) string {
-	return fmt.Sprintf("%d--%s%s", port, environmentID, EnvironmentHostSuffix(environmentDomain))
+// One UUID label (36 chars) under the wildcard *.environments.{domain}. The
+// route id is the endpoint row id — not a service slug, not a host port.
+func PublicHost(routeID, environmentDomain string) string {
+	return strings.TrimSpace(routeID) + EnvironmentHostSuffix(environmentDomain)
 }
 
-// PublicDevOriginHostname is the DNS hostname for Next.js allowedDevOrigins (no port).
-func PublicDevOriginHostname(port int, environmentID, environmentDomain string) string {
-	return PublicHost(port, environmentID, environmentDomain)
-}
-
-// PublicDevOriginHost is host:port for serverActions.allowedOrigins and Origin/Host parity checks.
-func PublicDevOriginHost(port int, environmentID, environmentDomain, publicBaseURL string) string {
-	host := PublicDevOriginHostname(port, environmentID, environmentDomain)
-	base := strings.TrimSpace(publicBaseURL)
-	if base == "" {
-		return host
-	}
-	u, err := url.Parse(base)
-	if err != nil || u.Scheme == "" {
-		return host
-	}
-	if edgePort := publicPort(u); edgePort != "" {
-		return host + ":" + edgePort
-	}
-	return host
-}
-
-// PublicURL builds the browser-facing environment URL routed through the API edge.
-func PublicURL(port int, environmentID, environmentDomain, publicBaseURL string) string {
-	host := PublicHost(port, environmentID, environmentDomain)
+// PublicURL builds the browser-facing environment URL routed through the API edge
+// (e.g. https://{uuid}.environments.localhost:8080).
+func PublicURL(routeID, environmentDomain, publicBaseURL string) string {
+	host := PublicHost(routeID, environmentDomain)
 
 	base := strings.TrimSpace(publicBaseURL)
 	if base == "" {
@@ -84,8 +66,8 @@ func PublicURL(port int, environmentID, environmentDomain, publicBaseURL string)
 }
 
 // SessionURL is the POST target that sets the environment session cookie on the environment host.
-func SessionURL(port int, environmentID, environmentDomain, publicBaseURL string) string {
-	return PublicURL(port, environmentID, environmentDomain, publicBaseURL) + SessionPath
+func SessionURL(routeID, environmentDomain, publicBaseURL string) string {
+	return PublicURL(routeID, environmentDomain, publicBaseURL) + SessionPath
 }
 
 func publicPort(u *url.URL) string {
@@ -108,11 +90,10 @@ func EnvironmentAccessCookieName() string { return environmentAccessCookie }
 
 // ParsedEnvironmentHost is the result of parsing a environment subdomain host.
 type ParsedEnvironmentHost struct {
-	Port          int
-	EnvironmentID string
+	RouteID string // endpoint id (UUID) — public hostname label
 }
 
-// ParseEnvironmentHost parses {port}--{environmentId}.environments.{domain}.
+// ParseEnvironmentHost parses {routeID}.environments.{domain}.
 func ParseEnvironmentHost(host, environmentDomain string) (ParsedEnvironmentHost, bool) {
 	host = strings.TrimSpace(strings.Split(host, ":")[0])
 	suffix := EnvironmentHostSuffix(environmentDomain)
@@ -123,21 +104,10 @@ func ParseEnvironmentHost(host, environmentDomain string) (ParsedEnvironmentHost
 	if rest == "" || strings.Contains(rest, ".") {
 		return ParsedEnvironmentHost{}, false
 	}
-	portLabel, environmentID, ok := strings.Cut(rest, "--")
-	if !ok {
+	if !environmentHostUUID.MatchString(rest) {
 		return ParsedEnvironmentHost{}, false
 	}
-	port, err := strconv.Atoi(portLabel)
-	if err != nil || port <= 0 || port > 65535 {
-		return ParsedEnvironmentHost{}, false
-	}
-	if !environmentHostUUID.MatchString(environmentID) {
-		return ParsedEnvironmentHost{}, false
-	}
-	return ParsedEnvironmentHost{
-		Port:          port,
-		EnvironmentID: environmentID,
-	}, true
+	return ParsedEnvironmentHost{RouteID: rest}, true
 }
 
 // SessionCORSOriginsFromBaseURL lists browser origins allowed to POST /_naoki/session with credentials.

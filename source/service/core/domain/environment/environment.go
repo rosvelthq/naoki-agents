@@ -34,11 +34,12 @@ type Environment struct {
 }
 
 // Endpoint is a routable container/port tuple behind the environment proxy.
-// HostPort is the compose host side ({hostPort}.{environmentId}.environments.<domain>).
+// ContainerName is the public hostname slug ({containerName}--{environmentId}.environments.<domain>).
+// HostPort is the optional compose host publish (docker); not used for public routing.
 // ContainerPort is dialed on the environment job network.
 type Endpoint struct {
 	ID            string
-	EnvironmentID     string
+	EnvironmentID string
 	ContainerName string
 	HostPort      int
 	ContainerPort int

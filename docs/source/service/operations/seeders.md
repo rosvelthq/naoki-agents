@@ -13,6 +13,7 @@ explicitly from the CLI.
 ## Available sets
 
 - `demo`: minimal org fixture for the UOne demo flow.
+- `yasuilab`: Yasui SaaS demo org with the five `yasui-*` GitHub repos linked.
 - `blocker-lab`: stages the Alajuela Kanban Board textual-reference blocker
   scenario on top of `workbench` (auto-runs `workbench` when tickets are
   missing). For manual QA of dependency preflight / IN_PROGRESS guard.
@@ -30,6 +31,9 @@ go run -C scripts/service/seed . --list
 ```bash
 # Seed demo fixture data
 go run -C scripts/service/seed . demo
+
+# Seed Yasui SaaS demo (org + project + five yasui-* repo links)
+go run -C scripts/service/seed . yasuilab
 
 # Seed workbench fixture data
 go run -C scripts/service/seed . workbench
@@ -216,6 +220,8 @@ lookup/list behavior.
 ### Demo set
 
 - `scripts/service/seed/internal/sets/demo/seed.go`: demo set orchestrator.
+- `scripts/service/seed/internal/sets/yasuilab/seed.go`: Yasui SaaS demo org,
+  project, and five `yasui-*` repository links.
 - `scripts/service/seed/internal/sets/demo/user.go`: demo account creation /
 lookup.
 - `scripts/service/seed/internal/sets/demo/agents.go`: inserts the built-in

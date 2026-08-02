@@ -28,6 +28,7 @@ import (
 	_ "naokiagents/scripts/service-seed/internal/sets/demo"
 	_ "naokiagents/scripts/service-seed/internal/sets/environmentlab"
 	_ "naokiagents/scripts/service-seed/internal/sets/workbench"
+	_ "naokiagents/scripts/service-seed/internal/sets/yasuilab"
 	"naokiagents/scripts/service-seed/internal/wiring"
 )
 

@@ -3,6 +3,7 @@ package environments
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
@@ -19,11 +20,12 @@ import (
 // ProxyConfig tunes host parsing for environment subdomain routing.
 type ProxyConfig struct {
 	EnvironmentDomain     string
+	PublicBaseURL         string
 	SecureCookies         bool // CHIPS: Secure + SameSite=None + Partitioned (HTTPS iframe)
 	AllowedSessionOrigins []string
 }
 
-// Proxy routes {port}--{environmentId}.environments.<domain> to containers on the environment network.
+// Proxy routes {routeID}.environments.<domain> to containers on the environment network.
 type Proxy struct {
 	cfg           ProxyConfig
 	container     *di.Container
@@ -73,24 +75,59 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 		}
 		r = r.WithContext(ctx)
 
+		endpoint, row, err := p.resolveRoute(r.Context(), hostRoute.RouteID)
+		if err != nil || endpoint == nil || row == nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+
 		if isWebSocketUpgrade(r) {
 			clearProxyDeadlines(w)
 		}
 		if r.URL.Path == envshared.SessionPath {
 			if r.Method == http.MethodOptions {
 				p.allowEnvironmentSessionCORS(w, r)
+				// Sibling endpoint origins also POST /_naoki/session during multi-host bootstrap.
+				p.allowSiblingEnvironmentCORS(w, r, row.ID)
 				w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
-			p.handleSession(w, r, hostRoute)
+			p.handleSession(w, r, row)
 			return
 		}
-		p.withEnvironmentAuth(w, r, hostRoute, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p.serve(w, r, hostRoute.EnvironmentID, hostRoute.Port)
+		// Browser OIDC/XHR between sibling hosts (e.g. SPA → IdP) sends a CORS
+		// preflight without cookies; answer it without auth when Origin is a
+		// sibling endpoint of this same environment.
+		if r.Method == http.MethodOptions && p.allowSiblingEnvironmentCORS(w, r, row.ID) {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			if reqHeaders := strings.TrimSpace(r.Header.Get("Access-Control-Request-Headers")); reqHeaders != "" {
+				w.Header().Set("Access-Control-Allow-Headers", reqHeaders)
+			} else {
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, X-Requested-With")
+			}
+			w.Header().Set("Access-Control-Max-Age", "3600")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		// IdP routes (/auth/*) are public on the environment host: Keycloak must be
+		// reachable for browser OIDC (discovery/authorize/token) without a host-only
+		// session cookie on that sibling. App routes still require the cookie.
+		// Do NOT write CORS on w here — ReverseProxy + ModifyResponse owns ACAO;
+		// pre-setting it duplicates Access-Control-Allow-Origin and browsers reject.
+		if isPublicOIDCPath(r.URL.Path) {
+			p.servePublic(w, r, row, endpoint)
+			return
+		}
+		p.withEnvironmentAuth(w, r, row.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p.serve(w, r, row, endpoint)
 		}))
 	})
+}
+
+func isPublicOIDCPath(path string) bool {
+	return strings.HasPrefix(path, "/auth/")
 }
 
 func (p *Proxy) allowEnvironmentSessionCORS(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +138,35 @@ func (p *Proxy) allowEnvironmentSessionCORS(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Access-Control-Allow-Origin", origin)
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
 	w.Header().Set("Vary", "Origin")
+}
+
+// allowSiblingEnvironmentCORS reflects Origin when it is another public endpoint
+// host of the same environment. Returns whether CORS headers were written.
+func (p *Proxy) allowSiblingEnvironmentCORS(w http.ResponseWriter, r *http.Request, environmentID string) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" || !p.isSiblingEnvironmentOrigin(r.Context(), origin, environmentID) {
+		return false
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	w.Header().Set("Vary", "Origin")
+	return true
+}
+
+func (p *Proxy) isSiblingEnvironmentOrigin(ctx context.Context, origin, environmentID string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	parsed, ok := envshared.ParseEnvironmentHost(u.Host, p.cfg.EnvironmentDomain)
+	if !ok {
+		return false
+	}
+	ep, row, err := p.resolveRoute(ctx, parsed.RouteID)
+	if err != nil || ep == nil || row == nil {
+		return false
+	}
+	return row.ID == environmentID
 }
 
 func (p *Proxy) isAllowedSessionOrigin(origin string) bool {
@@ -140,7 +206,7 @@ func (p *Proxy) mintEnvironmentSessionCookie(w http.ResponseWriter, accountID, e
 	return nil
 }
 
-func (p *Proxy) environmentAccountFromCookie(r *http.Request, host envshared.ParsedEnvironmentHost) (*auth.Account, bool) {
+func (p *Proxy) environmentAccountFromCookie(r *http.Request, environmentID string) (*auth.Account, bool) {
 	tok := environmentSessionFromCookie(r)
 	if tok == "" {
 		return nil, false
@@ -149,19 +215,19 @@ func (p *Proxy) environmentAccountFromCookie(r *http.Request, host envshared.Par
 	if err != nil {
 		return nil, false
 	}
-	if claims.EnvironmentID != host.EnvironmentID {
+	if claims.EnvironmentID != environmentID {
 		return nil, false
 	}
 	return &auth.Account{ID: claims.AccountID}, true
 }
 
-func (p *Proxy) withEnvironmentAuth(w http.ResponseWriter, r *http.Request, host envshared.ParsedEnvironmentHost, next http.Handler) {
+func (p *Proxy) withEnvironmentAuth(w http.ResponseWriter, r *http.Request, environmentID string, next http.Handler) {
 	if bootstrapAccessToken(r) != "" {
 		redirectStripAccessToken(w, r)
 		return
 	}
 
-	if acct, ok := p.environmentAccountFromCookie(r, host); ok {
+	if acct, ok := p.environmentAccountFromCookie(r, environmentID); ok {
 		ctx := authctx.WithAccount(r.Context(), acct)
 		next.ServeHTTP(w, r.WithContext(ctx))
 		return
@@ -170,10 +236,11 @@ func (p *Proxy) withEnvironmentAuth(w http.ResponseWriter, r *http.Request, host
 		ClearEnvironmentHostAccessCookie(w, p.cfg.SecureCookies)
 	}
 
+	p.allowSiblingEnvironmentCORS(w, r, environmentID)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
 
-func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, host envshared.ParsedEnvironmentHost) {
+func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, row *environment.Environment) {
 	p.allowEnvironmentSessionCORS(w, r)
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -199,11 +266,6 @@ func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, host envsh
 
 	// Same RBAC gate as serve(): a session cookie is an environment credential
 	// and must not be minted for accounts without environment:read.
-	row, err := p.environmentRow(r.Context(), host.EnvironmentID)
-	if err != nil || row == nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
 	if _, ok := p.enforceEnvironmentRead(w, r, acct.ID, row); !ok {
 		return
 	}
@@ -212,12 +274,20 @@ func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, host envsh
 		return
 	}
 
-	if err := p.mintEnvironmentSessionCookie(w, acct.ID, host.EnvironmentID); err != nil {
+	if err := p.mintEnvironmentSessionCookie(w, acct.ID, row.ID); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 
 	redirect := strings.TrimSpace(r.FormValue("redirect"))
+	if then, ok := bootstrapThenPath(redirect); ok {
+		siblingURLs := p.siblingSessionURLs(r, row.ID)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(renderBootstrapSiblingsHTML(siblingURLs, token, then)))
+		return
+	}
 	if redirect != "" && strings.HasPrefix(redirect, "/") && !strings.HasPrefix(redirect, "//") {
 		http.Redirect(w, r, redirect, http.StatusFound)
 		return
@@ -228,16 +298,34 @@ func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, host envsh
 	_, _ = w.Write([]byte("<!DOCTYPE html><html><body></body></html>"))
 }
 
-func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, environmentID string, hostPort int) {
+func (p *Proxy) siblingSessionURLs(r *http.Request, environmentID string) []string {
+	if p.routing == nil {
+		return nil
+	}
+	endpoints, err := p.routing.ListEndpoints(r.Context(), environmentID)
+	if err != nil || len(endpoints) == 0 {
+		return nil
+	}
+	hostRoute, ok := envshared.ParseEnvironmentHost(r.Host, p.cfg.EnvironmentDomain)
+	current := ""
+	if ok {
+		current = hostRoute.RouteID
+	}
+	out := make([]string, 0, len(endpoints))
+	for _, ep := range endpoints {
+		if ep.ID == "" || ep.ID == current {
+			continue
+		}
+		out = append(out, envshared.SessionURL(ep.ID, p.cfg.EnvironmentDomain, p.cfg.PublicBaseURL))
+	}
+	return out
+}
+
+func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, row *environment.Environment, endpoint *environment.Endpoint) {
 	acct, ok := authctx.AccountFromContext(r.Context())
 	if !ok {
+		p.allowSiblingEnvironmentCORS(w, r, row.ID)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	row, endpoint, err := p.lookupRoute(r.Context(), environmentID, hostPort)
-	if err != nil || row == nil {
-		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 
@@ -261,7 +349,24 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, environmentID stri
 		http.Error(w, "upstream resolve failed", http.StatusBadGateway)
 		return
 	}
-	p.proxyUpstream(w, r, endpoint, upstream)
+	p.proxyUpstream(w, r, endpoint, upstream, row.ID)
+}
+
+// servePublic proxies without an environment session cookie. Used for IdP paths
+// under /auth/* so browser OIDC can reach Keycloak across sibling hosts.
+// Operational state is hidden from unauthenticated callers (uniform 404), matching
+// the RBAC opacity rule on authenticated routes.
+func (p *Proxy) servePublic(w http.ResponseWriter, r *http.Request, row *environment.Environment, endpoint *environment.Endpoint) {
+	if row.Status != environment.StatusRunning || endpoint == nil || p.env == nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	upstream, err := p.env.ContainerReachableAddr(r.Context(), endpoint.ContainerRef, row.ID, endpoint.ContainerPort)
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	p.proxyUpstream(w, r, endpoint, upstream, row.ID)
 }
 
 func stripEnvironmentFrameHeaders(res *http.Response) error {
@@ -301,28 +406,17 @@ func (p *Proxy) enforceEnvironmentRead(w http.ResponseWriter, r *http.Request, a
 	return r, true
 }
 
-func (p *Proxy) environmentRow(ctx context.Context, environmentID string) (*environment.Environment, error) {
-	if p.routing == nil {
-		return nil, nil
-	}
-	return p.routing.GetByID(ctx, environmentID)
-}
-
-func (p *Proxy) lookupRoute(ctx context.Context, environmentID string, hostPort int) (*environment.Environment, *environment.Endpoint, error) {
+func (p *Proxy) resolveRoute(ctx context.Context, routeID string) (*environment.Endpoint, *environment.Environment, error) {
 	if p.routing == nil {
 		return nil, nil, nil
 	}
-	row, err := p.routing.GetByID(ctx, environmentID)
+	ep, err := p.routing.GetEndpointByID(ctx, routeID)
+	if err != nil || ep == nil {
+		return nil, nil, err
+	}
+	row, err := p.routing.GetByID(ctx, ep.EnvironmentID)
 	if err != nil || row == nil {
 		return nil, nil, err
 	}
-	endpoints, err := p.routing.ListEndpoints(ctx, environmentID)
-	if err != nil {
-		return nil, nil, err
-	}
-	ep, ok := envshared.ResolveRouteEndpoint(endpoints, hostPort)
-	if !ok {
-		return row, nil, nil
-	}
-	return row, &ep, nil
+	return ep, row, nil
 }

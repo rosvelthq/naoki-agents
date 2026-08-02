@@ -133,6 +133,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		proxy, err := environmenthandlers.NewProxy(
 			environmenthandlers.ProxyConfig{
 				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
+				PublicBaseURL:         cfg.Application.BaseURL,
 				SecureCookies:         cfg.Application.EnvironmentSecureCookies,
 				AllowedSessionOrigins: envshared.SessionCORSOriginsFromBaseURL(cfg.Application.BaseURL, sessionCORSExtraOrigins()...),
 			},

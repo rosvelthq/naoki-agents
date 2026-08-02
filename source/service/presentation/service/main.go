@@ -80,7 +80,15 @@ func main() {
 			if err != nil {
 				log.Fatalf("tls: %v", err)
 			}
-			srv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}}
+			// Go enables HTTP/2 by default on TLS. Under H2, Nuxt/Vite `/_nuxt/@fs/...`
+			// module fan-out (hundreds of concurrent streams) intermittently gets
+			// upstream Vite 404s through this reverse proxy; the same URLs are fine
+			// over HTTP/1.1 (verified with Chrome --disable-http2). Prefer h1 until
+			// the H2 proxy path is fixed.
+			srv.TLSConfig = &tls.Config{
+				Certificates: []tls.Certificate{cert},
+				NextProtos:   []string{"http/1.1"},
+			}
 			fmt.Printf("Service API listening on %s (TLS)\n", addr)
 			if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 				log.Fatalf("listen: %v", err)

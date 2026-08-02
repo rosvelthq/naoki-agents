@@ -4545,14 +4545,14 @@ components:
           type: string
         port:
           type: integer
-          description: Compose host port used in the public hostname (`{port}.{environmentId}.environments.<domain>`).
+          description: Optional compose host publish (docker). Public hostname uses container_name as slug, not this port.
         container_port:
           type: integer
           description: Container port dialed on the environment Docker network.
         url:
           type: string
           format: uri
-          description: Public host URL for this endpoint when published.
+          description: Public host URL (`{endpoint_id}.environments.<domain>` via the API edge).
         is_entry:
           type: boolean
 

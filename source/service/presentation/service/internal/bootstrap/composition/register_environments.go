@@ -10,6 +10,7 @@ import (
 	wsshellsteps "naokiagents/service/core/application/services/workspace/shellsteps"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	rebootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/reboot"
+	teardownenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/teardown"
 	createenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/create"
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	getenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/get"
@@ -99,6 +100,13 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 	})
 	AddScoped(app, func(r di.Resolver) (*destroyenvironment.UseCase, error) {
 		return destroyenvironment.NewUseCase(
+			di.MustGet[interfaces.EnvironmentLifecycleService](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*teardownenvironment.UseCase, error) {
+		return teardownenvironment.NewUseCase(
+			teardownenvironment.Config{TTL: deps.EnvironmentTTL},
+			di.MustGet[output.EnvironmentRepository](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 		), nil
 	})

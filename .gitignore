@@ -68,3 +68,7 @@ crash.*.log
 
 # Local cloud auth
 login_aws.sh
+
+# Local scratch — never commit (token is a live credential; nkfile is a built binary)
+/token
+/source/service/presentation/nkfile/nkfile

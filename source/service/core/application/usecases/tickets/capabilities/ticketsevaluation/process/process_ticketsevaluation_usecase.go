@@ -29,6 +29,7 @@ type UseCase struct {
 	projects           output.ProjectRepository
 	links              output.VCSRepositoryLinkRepository
 	installations      output.VCSInstallationRepository
+	imageBuilds        output.RepoImageBuildRepository
 	ticketMove         ticketmove.TicketMoveService
 	dependencyAnalyzer dependencyanalyzer.Service
 	promptResolver     promptresolver.Service
@@ -59,6 +60,7 @@ func NewUseCase(
 	dependencyAnalyzer dependencyanalyzer.Service,
 	promptResolver promptresolver.Service,
 	shellUC *shellsteps.UseCase,
+	imageBuilds output.RepoImageBuildRepository,
 ) *UseCase {
 	if shellUC == nil {
 		shellUC = shellsteps.NewUseCase()
@@ -78,6 +80,7 @@ func NewUseCase(
 		projects:           projects,
 		links:              links,
 		installations:      installations,
+		imageBuilds:        imageBuilds,
 		ticketMove:         ticketMove,
 		dependencyAnalyzer: dependencyAnalyzer,
 		promptResolver:     promptResolver,

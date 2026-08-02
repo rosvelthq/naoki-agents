@@ -74,7 +74,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		})
 	}
 
-	topo, err := proclib.ResolveTopology(ctx, primary, u.trackers, u.links, u.installations)
+	topo, err := proclib.ResolveTopology(
+		ctx,
+		primary,
+		u.trackers,
+		u.links,
+		u.installations,
+		u.imageBuilds,
+	)
 	if err != nil {
 		return Response{}, err
 	}
@@ -138,6 +145,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 
 		key := proclib.SanitizeRepoKey(repo.Name)
 		wsEnv, err := group.Boot(ctx, key, output.EnvironmentConfig{
+			Image:       repo.ImageDigest,
 			Mounts:      []output.Mount{{Path: "/workspace", Ephemeral: true}},
 			WorkingDir:  "/workspace",
 			Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},

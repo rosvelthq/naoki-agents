@@ -2,15 +2,21 @@ package composition
 
 import (
 	"fmt"
+	"reflect"
 
 	"naokiagents/service/infrastructure/di"
 )
+
+type smokeRegistration struct {
+	typeName string
+	resolve  func(di.Resolver) error
+}
 
 // App is the composition root: registers the DI graph and creates org-scoped scopes.
 type App struct {
 	builder   *di.Builder
 	container *di.Container
-	smoke     []func(di.Resolver) error
+	smoke     []smokeRegistration
 }
 
 // NewApp builds an App with an empty builder. Call Add* / RegisterAll, then Build before use.
@@ -46,9 +52,12 @@ func AddScoped[T any](app *App, factory di.Factory[T]) {
 	if err := di.AddScoped(app.builder, factory); err != nil {
 		panic(fmt.Sprintf("di AddScoped: %v", err))
 	}
-	app.smoke = append(app.smoke, func(r di.Resolver) error {
-		_, err := di.Get[T](r)
-		return err
+	app.smoke = append(app.smoke, smokeRegistration{
+		typeName: registeredTypeName[T](),
+		resolve: func(r di.Resolver) error {
+			_, err := di.Get[T](r)
+			return err
+		},
 	})
 }
 
@@ -57,8 +66,22 @@ func AddSingleton[T any](app *App, factory di.Factory[T]) {
 	if err := di.AddSingleton(app.builder, factory); err != nil {
 		panic(fmt.Sprintf("di AddSingleton: %v", err))
 	}
-	app.smoke = append(app.smoke, func(r di.Resolver) error {
-		_, err := di.Get[T](r)
-		return err
+	app.smoke = append(app.smoke, smokeRegistration{
+		typeName: registeredTypeName[T](),
+		resolve: func(r di.Resolver) error {
+			_, err := di.Get[T](r)
+			return err
+		},
 	})
+}
+
+func registeredTypeName[T any]() string {
+	t := reflect.TypeOf((*T)(nil)).Elem()
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if pkg := t.PkgPath(); pkg != "" {
+		return pkg + "." + t.Name()
+	}
+	return reflect.TypeOf((*T)(nil)).Elem().String()
 }

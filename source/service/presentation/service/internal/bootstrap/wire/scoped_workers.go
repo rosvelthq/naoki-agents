@@ -17,8 +17,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
-	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
-	listenvironments "naokiagents/service/core/application/usecases/orchestrator/resources/environments/list"
+	teardownenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/teardown"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
@@ -265,8 +264,7 @@ func (w *scopedEnvironmentTeardownWorker) Kind() job.Kind { return job.KindEnvir
 
 func (w *scopedEnvironmentTeardownWorker) environmentTeardownHandler(scope *di.Scope) *environmentteardownworker.Handler {
 	return environmentteardownworker.New(
-		di.MustGet[*listenvironments.UseCase](scope),
-		di.MustGet[*destroyenvironment.UseCase](scope),
+		di.MustGet[*teardownenvironment.UseCase](scope),
 	)
 }
 

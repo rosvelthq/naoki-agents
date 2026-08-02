@@ -2,6 +2,7 @@ package gitpersist
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -30,9 +31,20 @@ func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (outpu
 	return output.ExecResult{ExitCode: 1, Stderr: "unexpected: " + key}, nil
 }
 
+// inspectKey matches the single read-phase command.
+const inspectKey = "sh -c"
+
+func inspectOut(branch, head string, dirty, ahead bool) output.ExecResult {
+	return output.ExecResult{ExitCode: 0, Stdout: fmt.Sprintf(
+		"REPO=true\nBRANCH=%s\nHEAD=%s\nDIRTY=%t\nAHEAD=%t\n", branch, head, dirty, ahead,
+	)}
+}
+
+func execCount(env *scriptedEnv) int { return len(env.calls) }
+
 func TestPersist_NotARepo(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		"git -C /workspace rev-parse --is-inside-work-tree": {ExitCode: 128, Stderr: "not a git repo"},
+		inspectKey: {ExitCode: 0, Stdout: "REPO=false\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
 	if err != nil {
@@ -45,12 +57,7 @@ func TestPersist_NotARepo(t *testing.T) {
 
 func TestPersist_CleanInSync(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		"git -C /workspace rev-parse --is-inside-work-tree":                 {ExitCode: 0, Stdout: "true\n"},
-		"git -C /workspace rev-parse --abbrev-ref HEAD":                     {ExitCode: 0, Stdout: "naoki/exec/1\n"},
-		"git -C /workspace status --porcelain":                              {ExitCode: 0, Stdout: ""},
-		"git -C /workspace rev-parse --abbrev-ref --symbolic-full-name @{u}": {ExitCode: 0, Stdout: "origin/naoki/exec/1\n"},
-		"git -C /workspace rev-list --count @{u}..HEAD":                     {ExitCode: 0, Stdout: "0\n"},
-		"git -C /workspace rev-parse HEAD":                                  {ExitCode: 0, Stdout: "abc\n"},
+		inspectKey: inspectOut("naoki/exec/1", "abc", false, false),
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
 	if err != nil {
@@ -59,18 +66,21 @@ func TestPersist_CleanInSync(t *testing.T) {
 	if res.Committed || res.Pushed || !res.Repo {
 		t.Fatalf("res = %+v", res)
 	}
+	if res.HeadSHA != "abc" {
+		t.Fatalf("head = %q", res.HeadSHA)
+	}
+	// Teardown blocks on this path, and every Exec is a slow ECS Exec session.
+	if got := execCount(env); got != 1 {
+		t.Fatalf("clean in-sync must read state in one exec, got %d: %v", got, env.calls)
+	}
 }
 
 func TestPersist_DirtyForcePush(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		"git -C /workspace rev-parse --is-inside-work-tree":                 {ExitCode: 0, Stdout: "true\n"},
-		"git -C /workspace rev-parse --abbrev-ref HEAD":                     {ExitCode: 0, Stdout: "naoki/exec/1\n"},
-		"git -C /workspace status --porcelain":                              {ExitCode: 0, Stdout: " M src/app.tsx\n"},
-		"git -C /workspace add -A":                                          {ExitCode: 0},
+		inspectKey:                 inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace add -A": {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
-		"git -C /workspace rev-parse --abbrev-ref --symbolic-full-name @{u}": {ExitCode: 0, Stdout: "origin/naoki/exec/1\n"},
-		"git -C /workspace rev-list --count @{u}..HEAD":                     {ExitCode: 0, Stdout: "1\n"},
-		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
+		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":           {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD": {ExitCode: 0, Stdout: "def\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{
@@ -98,17 +108,48 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 	}
 }
 
+// A commit must be pushed even when the snapshot was taken before it existed.
+func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
+	env := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey:                 inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace add -A": {ExitCode: 0},
+		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
+		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":           {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD": {ExitCode: 0, Stdout: "def\n"},
+	}}
+	res, err := Persist(context.Background(), env, Options{Force: true, Message: "msg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Pushed {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
+// Clean tree with unpushed commits: nothing to commit, but the branch must go out.
+func TestPersist_CleanButAheadPushes(t *testing.T) {
+	env := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey: inspectOut("naoki/exec/1", "abc", false, true),
+		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD":                                       {ExitCode: 0, Stdout: "abc\n"},
+	}}
+	res, err := Persist(context.Background(), env, Options{Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Committed || !res.Pushed {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
 func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		"git -C /workspace rev-parse --is-inside-work-tree": {ExitCode: 0, Stdout: "true\n"},
-		"git -C /workspace rev-parse --abbrev-ref HEAD":     {ExitCode: 0, Stdout: "main\n"},
-		"git -C /workspace status --porcelain":              {ExitCode: 0, Stdout: "?? new.txt\n"},
-		"git -C /workspace checkout -B":                     {ExitCode: 0},
-		"git -C /workspace add -A":                          {ExitCode: 0},
+		inspectKey:                      inspectOut("main", "abc", true, true),
+		"git -C /workspace checkout -B": {ExitCode: 0},
+		"git -C /workspace add -A":      {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
-		"git -C /workspace rev-parse --abbrev-ref --symbolic-full-name @{u}":               {ExitCode: 128, Stderr: "no upstream"},
-		"git -C /workspace push --force --set-upstream origin HEAD:":                      {ExitCode: 0},
-		"git -C /workspace rev-parse HEAD":                                                {ExitCode: 0, Stdout: "ghi\n"},
+		"git -C /workspace push --force --set-upstream origin HEAD:":                       {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD":                                                 {ExitCode: 0, Stdout: "ghi\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true, Message: "msg"})
 	if err != nil {
@@ -124,10 +165,7 @@ func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
 
 func TestPersist_CleanProtectedMainSkips(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		"git -C /workspace rev-parse --is-inside-work-tree": {ExitCode: 0, Stdout: "true\n"},
-		"git -C /workspace rev-parse --abbrev-ref HEAD":     {ExitCode: 0, Stdout: "main\n"},
-		"git -C /workspace status --porcelain":              {ExitCode: 0, Stdout: ""},
-		"git -C /workspace rev-parse HEAD":                  {ExitCode: 0, Stdout: "abc\n"},
+		inspectKey: inspectOut("main", "abc", false, false),
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
 	if err != nil {
@@ -141,5 +179,18 @@ func TestPersist_CleanProtectedMainSkips(t *testing.T) {
 		if strings.Contains(joined, "checkout") || strings.Contains(joined, "push") {
 			t.Fatalf("must not checkout/push on clean protected branch: %s", joined)
 		}
+	}
+}
+
+func TestInspect_ParsesSnapshot(t *testing.T) {
+	env := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey: inspectOut("feat/x", "deadbeef", true, false),
+	}}
+	snap, err := inspect(context.Background(), env, "/workspace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.repo || snap.branch != "feat/x" || snap.headSHA != "deadbeef" || !snap.dirty || snap.ahead {
+		t.Fatalf("snap = %+v", snap)
 	}
 }

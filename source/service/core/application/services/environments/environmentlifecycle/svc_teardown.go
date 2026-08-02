@@ -44,8 +44,14 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 			removeErr = errors.Join(removeErr, err)
 		}
 	}
-	if removeErr != nil {
+	if removeErr != nil && !s.containersGone(ctx, p.ID) {
 		return interfaces.EnvironmentTeardownResult{}, fmt.Errorf("remove containers: %w", removeErr)
+	}
+	if removeErr != nil {
+		slog.Warn("environment teardown: remove reported an error but no containers remain",
+			"environment_id", p.ID,
+			"err", removeErr,
+		)
 	}
 
 	p.Status = domainenvironment.StatusStopped
@@ -58,6 +64,15 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 		EnvironmentID: p.ID,
 		Status:        string(p.Status),
 	}, nil
+}
+
+// containersGone re-checks the provider after a failed Remove. Removal is
+// asynchronous, so an error can mean "not confirmed yet" rather than "still
+// there"; leaving the row RUNNING when nothing remains strands the environment
+// as a zombie the UI keeps offering.
+func (s *EnvironmentLifecycleService) containersGone(ctx context.Context, environmentID string) bool {
+	rows, err := s.envProvider.List(ctx, map[string]string{"naoki.environment_id": environmentID})
+	return err == nil && len(rows) == 0
 }
 
 func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, environmentID string, rows []output.ListedEnvironment) {

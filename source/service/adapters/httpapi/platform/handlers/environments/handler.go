@@ -194,7 +194,8 @@ func (h *Handler) DestroyEnvironment(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, resp)
+	// Accepted, not done: the teardown worker owns the provider wait.
+	httputil.WriteJSON(w, http.StatusAccepted, resp)
 }
 
 func (h *Handler) OpenEnvironment(w http.ResponseWriter, r *http.Request) {

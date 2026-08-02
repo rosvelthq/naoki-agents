@@ -533,7 +533,7 @@ func newFixture(t *testing.T) fixture {
 		},
 	}
 	resolver := promptresolver.NewService(orgAgents, &testutil.MockOrgSkillRepository{}, orgDirectives)
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil)
+	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil, nil)
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
 }
 
@@ -807,6 +807,7 @@ func TestExecute_DoesNotWireOnStart(t *testing.T) {
 				return nil, nil
 			}},
 		),
+		nil,
 		nil,
 	)
 	if _, err := f.uc.Execute(context.Background(), f.command("job-wire", "t-1")); err != nil {

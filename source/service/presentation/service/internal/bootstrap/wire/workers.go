@@ -20,6 +20,7 @@ import (
 	emailsender "naokiagents/service/adapters/workers/emailsender"
 	environmentreaper "naokiagents/service/adapters/workers/environmentreaper"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	"naokiagents/service/core/application/interfaces"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	envshared "naokiagents/service/core/application/library/environments"
 	workeractivitysvc "naokiagents/service/core/application/services/jobs/workeractivity"
@@ -210,8 +211,50 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	d.Infra.WorkerPool = pool
 	d.Infra.Reaper = reaperW
 	if d.Infra.EnvironmentsProvider != nil && d.App != nil {
+		var (
+			listRunning environmentreaper.ListEnvironmentsFn
+			exists      environmentreaper.ExistsFn
+			markGone    environmentreaper.MarkGoneFn
+		)
+		if reader, ok := d.Infra.EnvironmentsProvider.(output.EnvironmentExistenceReader); ok {
+			listRunning = func(ctx context.Context) ([]environmentreaper.EnvironmentCandidate, error) {
+				// The delay excludes a row that has only just become RUNNING while
+				// provider state is still propagating. The bounded batch keeps one
+				// sweep from generating unbounded control-plane traffic. STOPPING is
+				// included so a teardown whose worker died does not strand the row
+				// there forever, holding the ticket's one active environment slot.
+				rows, err := s.pg.Conn(ctx).QueryContext(ctx,
+					`SELECT id, organization_id FROM orc_environments
+					 WHERE status IN ('RUNNING','REBOOTING','STOPPING')
+					   AND updated_at < now() - interval '2 minutes'
+					 ORDER BY updated_at
+					 LIMIT 100`)
+				if err != nil {
+					return nil, err
+				}
+				defer rows.Close()
+				var out []environmentreaper.EnvironmentCandidate
+				for rows.Next() {
+					var row environmentreaper.EnvironmentCandidate
+					if err := rows.Scan(&row.ID, &row.OrganizationID); err != nil {
+						return nil, err
+					}
+					out = append(out, row)
+				}
+				return out, rows.Err()
+			}
+			exists = reader.EnvironmentExists
+			markGone = func(ctx context.Context, orgID, environmentID string) error {
+				scope := d.App.Container().NewScope()
+				defer scope.Close()
+				di.MustGet[input.ScopeContext](scope).SetOrganizationID(orgID)
+				_, err := di.MustGet[interfaces.EnvironmentLifecycleService](scope).
+					Teardown(ctx, environmentID)
+				return err
+			}
+		}
 		d.Infra.EnvironmentReaper = environmentreaper.New(
-			func(ctx context.Context) ([]environmentreaper.ExpiredEnvironment, error) {
+			func(ctx context.Context) ([]environmentreaper.EnvironmentCandidate, error) {
 				rows, err := s.pg.Conn(ctx).QueryContext(ctx,
 					`SELECT id, organization_id FROM orc_environments
 					 WHERE status = 'RUNNING' AND expires_at IS NOT NULL AND expires_at < now()`)
@@ -219,9 +262,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 					return nil, err
 				}
 				defer rows.Close()
-				var out []environmentreaper.ExpiredEnvironment
+				var out []environmentreaper.EnvironmentCandidate
 				for rows.Next() {
-					var row environmentreaper.ExpiredEnvironment
+					var row environmentreaper.EnvironmentCandidate
 					if err := rows.Scan(&row.ID, &row.OrganizationID); err != nil {
 						return nil, err
 					}
@@ -236,6 +279,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				_, err := di.MustGet[*destroyenvironment.UseCase](scope).Execute(ctx, destroyenvironment.Command{EnvironmentID: environmentID})
 				return err
 			},
+			listRunning,
+			exists,
+			markGone,
 			environmentreaper.Config{},
 			logger,
 		)

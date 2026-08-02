@@ -3139,8 +3139,16 @@ paths:
       operationId: destroyEnvironment
       summary: Destroy a environment
       description: >
-        Idempotent; requires `environment:delete` on the environment's project.
-        Missing permission responds `404` (anti-enumeration), never `403`.
+        Asynchronous and idempotent. Enqueues the teardown job and returns `202`
+        immediately; removing cloud infrastructure takes over a minute, well past a
+        load balancer idle timeout, so the caller is answered on acceptance. The
+        `status` in the response is the state at acceptance (`STOPPING`, or `STOPPED`
+        when the environment was already stopped), not necessarily the terminal state
+        — poll `GET /v1/environments/{environmentId}` or the ticket's environment
+        broadcast until it reports `STOPPED`. A `STOPPING` environment still holds the
+        ticket's active slot. Repeated calls collapse onto the same job. Requires
+        `environment:delete` on the environment's project; missing permission responds
+        `404` (anti-enumeration), never `403`.
       tags: [Environments]
       security:
         - bearerAuth: []
@@ -3148,8 +3156,8 @@ paths:
         - $ref: "#/components/parameters/XOrganizationId"
         - $ref: "#/components/parameters/EnvironmentId"
       responses:
-        "200":
-          description: Environment destroyed or already stopped.
+        "202":
+          description: Teardown accepted, or the environment was already stopped.
           content:
             application/json:
               schema:
@@ -3164,11 +3172,18 @@ paths:
       operationId: rebootEnvironment
       summary: Reboot an environment (soft or hard)
       description: >
-        Soft reboot runs `git pull` and restarts the RUN supervisor. Hard reboot
-        destroys and recreates the environment: the response carries the **new**
-        environment id (the old row remains `STOPPED`), and endpoints/URL stay empty
-        until the boot job finishes — same as create. Requires `environment:create`
-        on the project; missing permission responds `404` (anti-enumeration), never `403`.
+        Soft reboot runs `git pull` and restarts the RUN supervisor synchronously and
+        returns the running environment.
+
+
+        Hard reboot is asynchronous: destroy plus recreate runs for minutes, so the
+        response is the acceptance. It carries the **current** environment id with
+        status `REBOOTING`, and endpoints/URL stay empty. The worker then tears that
+        row down to `STOPPED` and provisions a **new** row, which the client discovers
+        through the ticket's environment broadcast or
+        `GET /v1/environments?ticket_id=...` — the id in this response is not the
+        replacement. Requires `environment:create` on the project; missing permission
+        responds `404` (anti-enumeration), never `403`.
       tags: [Environments]
       security:
         - bearerAuth: []
@@ -4518,7 +4533,11 @@ components:
 
     EnvironmentStatus:
       type: string
-      enum: [PENDING, BOOTING, RUNNING, REBOOTING, STOPPED, ERROR]
+      description: >
+        `STOPPING` is the teardown window, which runs for over a minute on cloud
+        providers. It is not terminal: the environment still occupies the ticket's
+        single active slot, so a replacement cannot boot until it reaches `STOPPED`.
+      enum: [PENDING, BOOTING, RUNNING, REBOOTING, STOPPING, STOPPED, ERROR]
 
     CreateEnvironmentRequest:
       type: object

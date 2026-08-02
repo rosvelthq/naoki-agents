@@ -20,6 +20,7 @@ type ResolvedRepo struct {
 	InstallationID string
 	Owner, Name    string
 	DefaultBranch  string
+	ImageDigest    string
 }
 
 // Key returns the "owner/name" shorthand used in labels and logs.
@@ -41,6 +42,7 @@ func ResolveTopology(
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
 	installations output.VCSInstallationRepository,
+	imageBuilds output.RepoImageBuildRepository,
 ) (ResolvedTopology, error) {
 	var res ResolvedTopology
 
@@ -85,11 +87,27 @@ func ResolveTopology(
 			external = inst.InstallationRID
 			externalByInternal[repo.InstallationID] = external
 		}
+		imageDigest := ""
+		if imageBuilds != nil {
+			build, err := imageBuilds.GetLatest(ctx, repo.ID)
+			if err != nil {
+				return res, fmt.Errorf(
+					"link %s: get image build for repository %s: %w",
+					l.ID,
+					repo.ID,
+					err,
+				)
+			}
+			if build != nil {
+				imageDigest = build.Digest
+			}
+		}
 		res.Repos = append(res.Repos, ResolvedRepo{
 			InstallationID: external,
 			Owner:          owner,
 			Name:           name,
 			DefaultBranch:  branch,
+			ImageDigest:    imageDigest,
 		})
 	}
 	return res, nil

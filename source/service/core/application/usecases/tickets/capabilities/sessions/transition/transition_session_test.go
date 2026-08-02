@@ -15,14 +15,21 @@ import (
 )
 
 type fakeLifecycle struct {
-	teardownEnvID string
+	teardownEnvID  string
+	inlineTeardown int
 }
 
 func (f *fakeLifecycle) Provision(context.Context, interfaces.EnvironmentProvisionRequest) (*environment.Environment, error) {
 	return nil, nil
 }
 
+func (f *fakeLifecycle) RequestTeardown(_ context.Context, req interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
+	f.teardownEnvID = req.EnvironmentID
+	return interfaces.EnvironmentTeardownResult{EnvironmentID: req.EnvironmentID, Status: "RUNNING"}, nil
+}
+
 func (f *fakeLifecycle) Teardown(_ context.Context, environmentID string) (interfaces.EnvironmentTeardownResult, error) {
+	f.inlineTeardown++
 	f.teardownEnvID = environmentID
 	return interfaces.EnvironmentTeardownResult{EnvironmentID: environmentID, Status: "STOPPED"}, nil
 }
@@ -270,5 +277,10 @@ func TestExecute_DoneTeardownsEnvironment(t *testing.T) {
 	}
 	if lifecycle.teardownEnvID != "env-1" {
 		t.Errorf("teardown env = %q, want env-1", lifecycle.teardownEnvID)
+	}
+	// The provider wait belongs to the teardown worker: inline it would tie a
+	// multi-minute removal to this request's deadline.
+	if lifecycle.inlineTeardown != 0 {
+		t.Errorf("inline teardown calls = %d, want 0", lifecycle.inlineTeardown)
 	}
 }

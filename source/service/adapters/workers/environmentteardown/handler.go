@@ -4,18 +4,16 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
-	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
-	listenvironments "naokiagents/service/core/application/usecases/orchestrator/resources/environments/list"
+	teardownenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/teardown"
 	"naokiagents/service/core/domain/job"
 )
 
 type Handler struct {
-	list    *listenvironments.UseCase
-	destroy *destroyenvironment.UseCase
+	teardown *teardownenvironment.UseCase
 }
 
-func New(list *listenvironments.UseCase, destroy *destroyenvironment.UseCase) *Handler {
-	return &Handler{list: list, destroy: destroy}
+func New(teardown *teardownenvironment.UseCase) *Handler {
+	return &Handler{teardown: teardown}
 }
 
 func (Handler) Kind() job.Kind { return job.KindEnvironmentTeardown }
@@ -32,20 +30,19 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 			Note:   "bad payload: " + err.Error(),
 		}, nil
 	}
-	if p.TicketID == "" {
+	if p.EnvironmentID == "" && p.TicketID == "" {
 		return interfaces.WorkerHandlerResult{
 			Status: job.LogStatusUnworkable,
-			Note:   "missing ticket_id",
+			Note:   "missing environment_id and ticket_id",
 		}, nil
 	}
-	resp, err := h.list.Execute(ctx, listenvironments.Command{TicketID: p.TicketID, Limit: 10})
-	if err != nil {
+	if _, err := h.teardown.Execute(ctx, teardownenvironment.Command{
+		EnvironmentID: p.EnvironmentID,
+		TicketID:      p.TicketID,
+		Reboot:        p.Reboot,
+		CreatedBy:     p.CreatedBy,
+	}); err != nil {
 		return interfaces.WorkerHandlerResult{}, err
-	}
-	for _, item := range resp.Items {
-		if _, err := h.destroy.Execute(ctx, destroyenvironment.Command{EnvironmentID: item.ID}); err != nil {
-			return interfaces.WorkerHandlerResult{}, err
-		}
 	}
 	return interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}, nil
 }

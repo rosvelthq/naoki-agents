@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	transitionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition/library"
 	"naokiagents/service/core/domain/ticket"
 )
@@ -109,6 +110,10 @@ func (u *UseCase) publishStatusChanged(ctx context.Context, t *ticket.Ticket) {
 	})
 }
 
+// teardownActiveEnvironment hands the removal to the teardown worker. Waiting for the
+// provider here would tie a multi-minute infrastructure teardown to this request's
+// deadline, and a cancelled transition would leave the environment row alive against
+// infrastructure that is already gone.
 func (u *UseCase) teardownActiveEnvironment(ctx context.Context, ticketID string) error {
 	if u.environments == nil || u.lifecycle == nil {
 		return nil
@@ -120,8 +125,10 @@ func (u *UseCase) teardownActiveEnvironment(ctx context.Context, ticketID string
 	if env == nil {
 		return nil
 	}
-	if _, err := u.lifecycle.Teardown(ctx, env.ID); err != nil {
-		return fmt.Errorf("teardown environment: %w", err)
+	if _, err := u.lifecycle.RequestTeardown(ctx, interfaces.EnvironmentTeardownRequest{
+		EnvironmentID: env.ID,
+	}); err != nil {
+		return fmt.Errorf("request environment teardown: %w", err)
 	}
 	return nil
 }

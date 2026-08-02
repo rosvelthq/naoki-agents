@@ -15,22 +15,22 @@ func SmokeResolve(app *App) error {
 	}
 	scope := app.NewScope()
 	defer scope.Close()
-	for i, resolve := range app.smoke {
-		if err := smokeOne(scope, i, resolve); err != nil {
+	for i, registration := range app.smoke {
+		if err := smokeOne(scope, i, registration); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func smokeOne(scope *di.Scope, i int, resolve func(di.Resolver) error) (err error) {
+func smokeOne(scope *di.Scope, i int, registration smokeRegistration) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("di smoke resolve #%d: %v", i, r)
+			err = fmt.Errorf("di smoke resolve #%d (%s): %v", i, registration.typeName, r)
 		}
 	}()
-	if err := resolve(scope); err != nil {
-		return fmt.Errorf("di smoke resolve #%d: %w", i, err)
+	if err := registration.resolve(scope); err != nil {
+		return fmt.Errorf("di smoke resolve #%d (%s): %w", i, registration.typeName, err)
 	}
 	return nil
 }

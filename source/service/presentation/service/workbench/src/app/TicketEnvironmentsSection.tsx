@@ -134,8 +134,13 @@ export function TicketEnvironmentsSection({
     [rows],
   );
 
+  // STOPPING runs for over a minute. Without it here a destroy leaves the row frozen
+  // on screen until the user reloads, which reads as the button having done nothing.
   const shouldPoll = useMemo(
-    () => rows.some((p) => p.status === "BOOTING" || p.status === "REBOOTING"),
+    () =>
+      rows.some(
+        (p) => p.status === "BOOTING" || p.status === "REBOOTING" || p.status === "STOPPING",
+      ),
     [rows],
   );
 

@@ -2,6 +2,7 @@ package environmentlifecycle
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	domainenvironment "naokiagents/service/core/domain/environment"
@@ -36,6 +37,45 @@ func TestTeardown_RemovesContainersAndMarksStopped(t *testing.T) {
 	}
 	if len(provider.execs) == 0 {
 		t.Fatal("expected emergency persist ExecContainer before remove")
+	}
+}
+
+func TestTeardown_MarksStoppedWhenRemoveErrsButNothingRemains(t *testing.T) {
+	repo := newFakeEnvironmentRepository()
+	repo.rows["env-1"] = &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning}
+	provider := &fakeEnvironmentsProvider{
+		listed:      []output.ListedEnvironment{{ID: "ctr-1"}},
+		removeErr:   errors.New("destroy not confirmed yet"),
+		reListEmpty: true,
+	}
+	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{})
+
+	res, err := svc.Teardown(context.Background(), "env-1")
+	if err != nil {
+		t.Fatalf("teardown must not fail when the provider has nothing left: %v", err)
+	}
+	if res.Status != string(domainenvironment.StatusStopped) {
+		t.Fatalf("status = %s", res.Status)
+	}
+	if len(repo.deletedEndpoints) != 1 {
+		t.Fatalf("deleted endpoints = %v", repo.deletedEndpoints)
+	}
+}
+
+func TestTeardown_FailsWhenContainersSurviveRemoveError(t *testing.T) {
+	repo := newFakeEnvironmentRepository()
+	repo.rows["env-1"] = &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning}
+	provider := &fakeEnvironmentsProvider{
+		listed:    []output.ListedEnvironment{{ID: "ctr-1"}},
+		removeErr: errors.New("boom"),
+	}
+	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{})
+
+	if _, err := svc.Teardown(context.Background(), "env-1"); err == nil {
+		t.Fatal("expected error while containers remain")
+	}
+	if len(repo.updated) != 0 {
+		t.Fatalf("row must stay RUNNING: %+v", repo.updated)
 	}
 }
 

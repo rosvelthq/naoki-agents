@@ -158,7 +158,7 @@ func (b *Builder) Exists(ctx context.Context, fingerprint string) (output.Digest
 	client := &http.Client{Timeout: 15 * time.Second}
 	res, err := client.Do(req)
 	if err != nil {
-		return "", "", false, fmt.Errorf("localregistry exists: %w", err)
+		return "", "", false, fmt.Errorf("localregistry exists: %w: %w", err, output.ErrInfrastructure)
 	}
 	defer func() { _ = res.Body.Close() }()
 
@@ -167,7 +167,7 @@ func (b *Builder) Exists(ctx context.Context, fingerprint string) (output.Digest
 	case http.StatusNotFound:
 		return "", "", false, nil
 	default:
-		return "", "", false, fmt.Errorf("localregistry exists: registry %s", res.Status)
+		return "", "", false, fmt.Errorf("localregistry exists: registry %s: %w", res.Status, output.ErrInfrastructure)
 	}
 
 	dgst := strings.TrimSpace(res.Header.Get("Docker-Content-Digest"))

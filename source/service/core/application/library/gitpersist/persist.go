@@ -54,29 +54,22 @@ func Persist(ctx context.Context, env output.Environment, opt Options) (Result, 
 		msg = DefaultSessionMessage
 	}
 
-	if !isGitRepo(ctx, env, ws) {
+	snap, err := inspect(ctx, env, ws)
+	if err != nil {
+		return Result{}, err
+	}
+	if !snap.repo {
 		return Result{Skipped: "not a git repository"}, nil
 	}
 
-	branch, err := currentBranch(ctx, env, ws)
-	if err != nil {
-		return Result{Repo: true}, err
-	}
-	out := Result{Repo: true, Branch: branch}
-
-	dirty, sample, err := dirtySample(ctx, env, ws)
-	if err != nil {
-		return out, err
-	}
-	out.Dirty = dirty
+	branch := snap.branch
+	out := Result{Repo: true, Branch: branch, Dirty: snap.dirty, HeadSHA: snap.headSHA}
+	dirty := snap.dirty
 
 	// On a protected branch with a clean tree, skip before creating an emergency
-	// branch — otherwise needsPush sees no upstream and force-pushes empty noise.
+	// branch — otherwise the push below sees no upstream and pushes empty noise.
 	if isProtectedBranch(branch) && !dirty {
 		out.Skipped = "working tree clean on protected branch"
-		if sha, herr := headSHA(ctx, env, ws); herr == nil {
-			out.HeadSHA = sha
-		}
 		return out, nil
 	}
 
@@ -98,15 +91,8 @@ func Persist(ctx context.Context, env output.Environment, opt Options) (Result, 
 		out.Committed = true
 	}
 
-	ahead, err := needsPush(ctx, env, ws)
-	if err != nil {
-		return out, err
-	}
-	if !out.Committed && !ahead {
+	if !out.Committed && !snap.ahead {
 		out.Skipped = "working tree clean and in sync"
-		if sha, herr := headSHA(ctx, env, ws); herr == nil {
-			out.HeadSHA = sha
-		}
 		return out, nil
 	}
 
@@ -117,9 +103,6 @@ func Persist(ctx context.Context, env output.Environment, opt Options) (Result, 
 	out.Pushed = true
 	if sha, herr := headSHA(ctx, env, ws); herr == nil {
 		out.HeadSHA = sha
-	}
-	if dirty && sample != "" && !out.Committed {
-		_ = sample
 	}
 	return out, nil
 }
@@ -150,58 +133,61 @@ func (c *containerEnvironment) Exec(ctx context.Context, command []string, workd
 	return c.provider.ExecContainer(ctx, c.id, command, workdir)
 }
 
-func isGitRepo(ctx context.Context, env output.Environment, ws string) bool {
-	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "--is-inside-work-tree"}, ws)
-	return err == nil && res.ExitCode == 0 && strings.TrimSpace(res.Stdout) == "true"
+// snapshot is everything Persist needs to read before deciding what to do.
+type snapshot struct {
+	repo    bool
+	branch  string
+	dirty   bool
+	ahead   bool
+	headSHA string
 }
 
-func currentBranch(ctx context.Context, env output.Environment, ws string) (string, error) {
-	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "--abbrev-ref", "HEAD"}, ws)
+// inspectScript reads repo state in one shot. Each Exec is a separate ECS Exec
+// session against the container, which costs seconds; teardown blocks on this, so
+// five round trips to learn "nothing to persist" is most of the wait. Missing
+// upstream counts as ahead, matching push-if-we-have-any-commit.
+const inspectScript = `
+git -C %[1]s rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo REPO=false; exit 0; }
+echo REPO=true
+echo "BRANCH=$(git -C %[1]s rev-parse --abbrev-ref HEAD 2>/dev/null)"
+echo "HEAD=$(git -C %[1]s rev-parse HEAD 2>/dev/null)"
+if [ -n "$(git -C %[1]s status --porcelain 2>/dev/null)" ]; then echo DIRTY=true; else echo DIRTY=false; fi
+if git -C %[1]s rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
+  if [ "$(git -C %[1]s rev-list --count @{u}..HEAD 2>/dev/null)" = "0" ]; then echo AHEAD=false; else echo AHEAD=true; fi
+else
+  echo AHEAD=true
+fi
+`
+
+func inspect(ctx context.Context, env output.Environment, ws string) (snapshot, error) {
+	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(inspectScript, ws)}, ws)
 	if err != nil {
-		return "", err
+		return snapshot{}, err
 	}
 	if res.ExitCode != 0 {
-		return "", fmt.Errorf("git branch: exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+		return snapshot{}, fmt.Errorf("git inspect: exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
-	return strings.TrimSpace(res.Stdout), nil
-}
 
-func dirtySample(ctx context.Context, env output.Environment, ws string) (bool, string, error) {
-	res, err := env.Exec(ctx, []string{"git", "-C", ws, "status", "--porcelain"}, ws)
-	if err != nil {
-		return false, "", err
+	var snap snapshot
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		key, value, found := strings.Cut(strings.TrimSpace(line), "=")
+		if !found {
+			continue
+		}
+		switch key {
+		case "REPO":
+			snap.repo = value == "true"
+		case "BRANCH":
+			snap.branch = value
+		case "HEAD":
+			snap.headSHA = value
+		case "DIRTY":
+			snap.dirty = value == "true"
+		case "AHEAD":
+			snap.ahead = value == "true"
+		}
 	}
-	if res.ExitCode != 0 {
-		return false, "", fmt.Errorf("git status: exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
-	}
-	out := strings.TrimSpace(res.Stdout)
-	if out == "" {
-		return false, "", nil
-	}
-	const capBytes = 2048
-	if len(out) > capBytes {
-		out = out[:capBytes] + "\n... (truncated)"
-	}
-	return true, out, nil
-}
-
-func needsPush(ctx context.Context, env output.Environment, ws string) (bool, error) {
-	up, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"}, ws)
-	if err != nil {
-		return false, err
-	}
-	if up.ExitCode != 0 {
-		// No upstream — push if we have any commit (always after a local commit).
-		return true, nil
-	}
-	ahead, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-list", "--count", "@{u}..HEAD"}, ws)
-	if err != nil {
-		return false, err
-	}
-	if ahead.ExitCode != 0 {
-		return true, nil
-	}
-	return strings.TrimSpace(ahead.Stdout) != "0", nil
+	return snap, nil
 }
 
 func isProtectedBranch(branch string) bool {

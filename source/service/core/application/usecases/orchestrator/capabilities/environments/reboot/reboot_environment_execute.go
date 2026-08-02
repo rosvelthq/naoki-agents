@@ -36,30 +36,19 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 }
 
-// hardReboot tears the environment down and provisions a replacement from the existing
-// row's blueprint. The boot job re-resolves workspaces (image, branch, naokifile) at
-// boot time, exactly as it does for a fresh create.
+// hardReboot hands the tear down and re-provision to the teardown worker and reports
+// the environment as REBOOTING. Both halves together run for minutes — well past any
+// inbound request deadline — so the caller is answered on acceptance, not completion.
 func (u *UseCase) hardReboot(ctx context.Context, p *domainenvironment.Environment, createdBy string) (Response, error) {
-	if _, err := u.lifecycle.Teardown(ctx, p.ID); err != nil {
-		return Response{}, err
-	}
-	created, err := u.lifecycle.Provision(ctx, interfaces.EnvironmentProvisionRequest{
-		OrganizationID: p.OrganizationID,
-		ProjectID:      p.ProjectID,
-		TicketID:       p.TicketID,
-		RepositoryID:   p.RepositoryID,
-		Branch:         p.Branch,
-		ImageDigest:    p.ImageDigest,
-		CreatedBy:      createdBy,
-		TTL:            u.cfg.TTL,
+	res, err := u.lifecycle.RequestTeardown(ctx, interfaces.EnvironmentTeardownRequest{
+		EnvironmentID: p.ID,
+		Reboot:        true,
+		CreatedBy:     createdBy,
 	})
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{
-		ID: created.ID, Status: string(created.Status),
-		UpdatedAt: created.CreatedAt,
-	}, nil
+	return Response{ID: res.EnvironmentID, Status: res.Status, UpdatedAt: p.UpdatedAt}, nil
 }
 
 func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.Environment) (Response, error) {

@@ -10,8 +10,11 @@ const (
 	StatusBooting   Status = "BOOTING"
 	StatusRunning   Status = "RUNNING"
 	StatusRebooting Status = "REBOOTING"
-	StatusStopped   Status = "STOPPED"
-	StatusError     Status = "ERROR"
+	// StatusStopping covers the teardown window, which runs for over a minute.
+	// It is non-terminal, so it still holds the one-active-per-ticket slot.
+	StatusStopping Status = "STOPPING"
+	StatusStopped  Status = "STOPPED"
+	StatusError    Status = "ERROR"
 )
 
 const DefaultPort = 8080

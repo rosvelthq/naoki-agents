@@ -111,6 +111,20 @@ func TestExecute_ParseError_FallsThroughToAgent(t *testing.T) {
 	}
 }
 
+func TestExecute_BuildInfrastructureError_DoesNotEnterAgentLoop(t *testing.T) {
+	buildErr := fmt.Errorf("%w: %w: registry unavailable", evaluate.ErrBuildImage, output.ErrInfrastructure)
+	eval := &fakeEvaluator{queue: []evalReturn{{err: buildErr}}}
+	agent := &fakeAgent{}
+	_, err := testUseCase(eval, &fakeFinalizer{}, agent).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-infra")))
+	if !errors.Is(err, output.ErrInfrastructure) {
+		t.Fatalf("err=%v", err)
+	}
+	if agent.calls != 0 {
+		t.Fatalf("agent calls=%d want 0", agent.calls)
+	}
+}
+
 func TestExecute_NotFound_AgentSucceeds(t *testing.T) {
 	eval := &fakeEvaluator{queue: []evalReturn{{err: workspace.ErrNotFound}}}
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}

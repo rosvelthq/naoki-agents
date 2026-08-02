@@ -16,13 +16,7 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
-	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
-	linkagentskill "naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill"
-	createskill "naokiagents/service/core/application/usecases/organizations/resources/skills/create"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
-	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
-	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
-	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
@@ -34,9 +28,7 @@ import (
 	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
 	processexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process"
 	publishexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish"
-	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	repoinitprocess "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process"
-	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	buildimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	smokerepoimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	commitvolatile "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
@@ -108,19 +100,6 @@ func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 	registerWorkerWorkspaceUseCases(app, deps)
 	registerWorkerTicketPipelineUseCases(app, deps)
 
-	AddScoped(app, func(r di.Resolver) (*createbacklog.UseCase, error) {
-		return createbacklog.NewUseCase(
-			di.MustGet[*createproject.UseCase](r),
-			di.MustGet[*createticket.UseCase](r),
-			di.MustGet[*createagent.UseCase](r),
-			di.MustGet[*createskill.UseCase](r),
-			di.MustGet[*linkagentskill.UseCase](r),
-			di.MustGet[*mcplink.UseCase](r),
-			di.MustGet[output.TicketTrackerRepository](r),
-			deps.Platform.Template,
-			di.MustGet[*initializerepo.UseCase](r),
-		), nil
-	})
 }
 
 func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
@@ -255,6 +234,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[dependencyanalyzer.Service](r),
 			di.MustGet[promptresolver.Service](r),
 			di.MustGet[*wsshellsteps.UseCase](r),
+			deps.Platform.RepoImageBuild,
 		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*applyevaluation.UseCase, error) {

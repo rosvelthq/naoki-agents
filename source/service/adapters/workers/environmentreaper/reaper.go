@@ -14,30 +14,51 @@ type Config struct {
 	Interval time.Duration
 }
 
-// ExpiredEnvironment is a TTL-elapsed environment row returned by [ListExpiredFn].
-type ExpiredEnvironment struct {
+// EnvironmentCandidate identifies an application environment row the reaper may act on.
+type EnvironmentCandidate struct {
 	ID             string
 	OrganizationID string
 }
 
-type ListExpiredFn func(ctx context.Context) ([]ExpiredEnvironment, error)
+type ListEnvironmentsFn func(ctx context.Context) ([]EnvironmentCandidate, error)
 type DestroyFn func(ctx context.Context, orgID, environmentID string) error
+type ExistsFn func(ctx context.Context, environmentID string) (bool, error)
+type MarkGoneFn func(ctx context.Context, orgID, environmentID string) error
 
 type Reaper struct {
-	list    ListExpiredFn
-	destroy DestroyFn
-	logger  output.Logger
-	cfg     Config
+	listExpired ListEnvironmentsFn
+	destroy     DestroyFn
+	listRunning ListEnvironmentsFn
+	exists      ExistsFn
+	markGone    MarkGoneFn
+	logger      output.Logger
+	cfg         Config
 }
 
-func New(list ListExpiredFn, destroy DestroyFn, cfg Config, logger output.Logger) *Reaper {
+func New(
+	listExpired ListEnvironmentsFn,
+	destroy DestroyFn,
+	listRunning ListEnvironmentsFn,
+	exists ExistsFn,
+	markGone MarkGoneFn,
+	cfg Config,
+	logger output.Logger,
+) *Reaper {
 	if cfg.Interval <= 0 {
 		cfg.Interval = DefaultInterval
 	}
 	if logger == nil {
 		logger = output.Discard
 	}
-	return &Reaper{list: list, destroy: destroy, logger: logger, cfg: cfg}
+	return &Reaper{
+		listExpired: listExpired,
+		destroy:     destroy,
+		listRunning: listRunning,
+		exists:      exists,
+		markGone:    markGone,
+		logger:      logger,
+		cfg:         cfg,
+	}
 }
 
 func (r *Reaper) Run(ctx context.Context) {
@@ -56,16 +77,52 @@ func (r *Reaper) Run(ctx context.Context) {
 }
 
 func (r *Reaper) sweepOnce(ctx context.Context) error {
-	if r.list == nil || r.destroy == nil {
+	if err := r.destroyExpired(ctx); err != nil {
+		return err
+	}
+	return r.reconcileGone(ctx)
+}
+
+func (r *Reaper) destroyExpired(ctx context.Context) error {
+	if r.listExpired == nil || r.destroy == nil {
 		return nil
 	}
-	rows, err := r.list(ctx)
+	rows, err := r.listExpired(ctx)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
 		if err := r.destroy(ctx, row.OrganizationID, row.ID); err != nil {
 			r.logger.Log(domainlog.NewWarn("environment ttl destroy failed",
+				domainlog.Fields("environment_id", row.ID, "err", err)))
+		}
+	}
+	return nil
+}
+
+// reconcileGone repairs application rows left RUNNING after the provider has already
+// removed their infrastructure. Exists consults the provider control plane only; it
+// never health-checks /, /api, or any other route in the user's workload.
+func (r *Reaper) reconcileGone(ctx context.Context) error {
+	if r.listRunning == nil || r.exists == nil || r.markGone == nil {
+		return nil
+	}
+	rows, err := r.listRunning(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		exists, err := r.exists(ctx, row.ID)
+		if err != nil {
+			r.logger.Log(domainlog.NewWarn("environment existence check failed",
+				domainlog.Fields("environment_id", row.ID, "err", err)))
+			continue
+		}
+		if exists {
+			continue
+		}
+		if err := r.markGone(ctx, row.OrganizationID, row.ID); err != nil {
+			r.logger.Log(domainlog.NewWarn("environment gone reconciliation failed",
 				domainlog.Fields("environment_id", row.ID, "err", err)))
 		}
 	}

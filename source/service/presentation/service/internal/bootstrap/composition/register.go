@@ -781,6 +781,23 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.MCPServerRepository](r),
 		), nil
 	})
+	AddScoped(app, func(r di.Resolver) (*createbacklog.UseCase, error) {
+		var initializeRepo *initializerepo.UseCase
+		if uc, err := di.Get[*initializerepo.UseCase](r); err == nil {
+			initializeRepo = uc
+		}
+		return createbacklog.NewUseCase(
+			di.MustGet[*createproject.UseCase](r),
+			di.MustGet[*createticket.UseCase](r),
+			di.MustGet[*createagent.UseCase](r),
+			di.MustGet[*createskill.UseCase](r),
+			di.MustGet[*linkagentskill.UseCase](r),
+			di.MustGet[*mcplink.UseCase](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			deps.Platform.Template,
+			initializeRepo,
+		), nil
+	})
 }
 
 func registerTicketUseCases(app *App, deps RegisterDeps) {

@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 
+	awslambda "naokiagents/service/adapters/environments/awslambda"
 	dockerruntime "naokiagents/service/adapters/environments/docker"
 	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
@@ -27,6 +28,30 @@ func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
 	}
 	if _, ok := rt.(*environmentmock.Provider); !ok {
 		t.Fatalf("got %T", rt)
+	}
+}
+
+func TestBuildEnvironmentsProvider_AWSLambda(t *testing.T) {
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+		ProviderMode: "aws-lambda",
+		AWSLambda: config.AWSLambdaConfig{
+			Endpoint: "http://127.0.0.1:8088",
+		},
+	}, "", "localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rt.(*awslambda.Provider); !ok {
+		t.Fatalf("got %T", rt)
+	}
+}
+
+func TestBuildEnvironmentsProvider_AWSLambdaRequiresEndpoint(t *testing.T) {
+	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+		ProviderMode: "aws-lambda",
+	}, "", "localhost")
+	if err == nil {
+		t.Fatal("expected missing endpoint error")
 	}
 }
 
@@ -61,7 +86,7 @@ func TestDockerProviderConfig_DaemonSocketMount(t *testing.T) {
 }
 
 func TestBuildImageBuilder_ECSStub(t *testing.T) {
-	b, err := buildImageBuilder("", "", "", "")
+	b, err := buildImageBuilder(t.Context(), config.OCIConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +96,7 @@ func TestBuildImageBuilder_ECSStub(t *testing.T) {
 }
 
 func TestBuildImageBuilder_LocalRequiresRegistry(t *testing.T) {
-	_, err := buildImageBuilder("localregistry", "", "", "")
+	_, err := buildImageBuilder(t.Context(), config.OCIConfig{ImageBuildImpl: "localregistry"})
 	if err == nil {
 		t.Fatal("expected error when registry missing")
 	}

@@ -47,11 +47,15 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	environments, err := loadEnvironments()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		Application:  app,
 		Auth:         loadAuth(),
 		GitHub:       gh,
-		Environments: loadEnvironments(),
+		Environments: environments,
 		Jobs:         jobs,
 		Chat:         chat,
 		Sessions:     sessions,

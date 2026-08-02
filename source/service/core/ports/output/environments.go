@@ -141,6 +141,14 @@ type EnvironmentsProvider interface {
 	Close() error
 }
 
+// EnvironmentExistenceReader is an optional provider capability used to reconcile
+// application rows with the infrastructure control plane. It reports whether the
+// provider still owns the environment group; it does not health-check the workload or
+// call any route exposed by the user's application.
+type EnvironmentExistenceReader interface {
+	EnvironmentExists(ctx context.Context, environmentID string) (bool, error)
+}
+
 // ListedEnvironment is a snapshot row from [EnvironmentsProvider.List].
 type ListedEnvironment struct {
 	ID        string

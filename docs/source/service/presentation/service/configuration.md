@@ -60,6 +60,10 @@ Optional TLS: `PRESENTATION__API__TLS__*` + `https://` base URL + `INTERNAL__ENV
 | `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` | — | **Required** to boot the API. |
 | `EXTERNALS__SUPABASE__SECRET_KEY` | — | **Required for Realtime broadcast publish.** Use `SERVICE_ROLE_KEY` from `supabase status -o env`. |
 
+### Cloud Postgres URL
+
+Hosted Supabase: use the pooler on **`:6543`** (transaction mode). Session mode (`:5432`) is capped by `pool_size` and fails under worker load (`EMAXCONNSESSION`). Local stays `127.0.0.1:11022`.
+
 ## Authentication (HTTP)
 
 OTP login is always on. Password routes are **opt-in** (default off):
@@ -106,7 +110,16 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `INTERNAL__JOBS__ENABLED` | `false` | When false, HTTP-only — no job workers. |
-| `INTERNAL__ENVIRONMENT__PROVIDER` | empty | `docker`, `mock`, or empty. |
+| `INTERNAL__ENVIRONMENT__PROVIDER` | empty | `docker`, `mock`, `aws-lambda`, or empty. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__ENDPOINT` | empty | Required when provider is `aws-lambda` (local facade or API GW). Local-first: `http://127.0.0.1:8088`. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__EXECUTION_ENDPOINT` | same as ENDPOINT | Optional Exec broker base URL. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__API_KEY` | empty | `x-api-key` for deployed API GW; usually empty for local_server. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__REQUEST_TIMEOUT` | `15s` | HTTP client timeout to the provisioner. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__POLL_INTERVAL` | `2s` | Boot/destroy poll interval. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__PROVISION_TIMEOUT` | `3m` | Max wait for env `running`. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__DELETE_TIMEOUT` | `3m` | Max wait for destroy 404. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__DEFAULT_PORT` | `8022` | Fallback when Boot config has no `Ports`. |
+| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__TTL_MINUTES` | `120` | Sent as provisioner `ttlMinutes`. |
 | `INTERNAL__LLM__DEFAULT_MODEL` | empty | Default model when per-job model unset. |
 | `PRESENTATION__WORKERS__EVALUATION__MODEL` | default | `TICKETS_EVALUATION`. |
 | `PRESENTATION__WORKERS__DECOMPOSITION__MODEL` | default | `DECOMPOSITION`. |

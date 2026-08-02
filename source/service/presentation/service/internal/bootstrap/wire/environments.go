@@ -10,8 +10,10 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 
+	awslambda "naokiagents/service/adapters/environments/awslambda"
 	dockerruntime "naokiagents/service/adapters/environments/docker"
 	environmentmock "naokiagents/service/adapters/environments/mock"
+	imagebuildercodebuild "naokiagents/service/adapters/imagebuilder/codebuild"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
 	"naokiagents/service/core/ports/output"
@@ -37,8 +39,24 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 		return p, nil
 	case "mock":
 		return environmentmock.NewProvider(), nil
+	case "aws-lambda":
+		provider, err := awslambda.NewProvider(awslambda.Config{
+			BaseURL:          envCfg.AWSLambda.Endpoint,
+			ExecutionBaseURL: envCfg.AWSLambda.ExecutionEndpoint,
+			APIKey:           envCfg.AWSLambda.APIKey,
+			RequestTimeout:   envCfg.AWSLambda.RequestTimeout,
+			PollInterval:     envCfg.AWSLambda.PollInterval,
+			ProvisionTimeout: envCfg.AWSLambda.ProvisionTimeout,
+			DeleteTimeout:    envCfg.AWSLambda.DeleteTimeout,
+			DefaultPort:      envCfg.AWSLambda.DefaultPort,
+			TTLMinutes:       envCfg.AWSLambda.TTLMinutes,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("aws-lambda environments provider: %w", err)
+		}
+		return provider, nil
 	default:
-		return nil, fmt.Errorf("unsupported INTERNAL__ENVIRONMENT__PROVIDER %q (want docker, mock, or empty)", envCfg.ProviderMode)
+		return nil, fmt.Errorf("unsupported INTERNAL__ENVIRONMENT__PROVIDER %q (want aws-lambda, docker, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 
@@ -91,28 +109,40 @@ func dockerProviderConfig(envCfg config.EnvironmentsConfig, defaultWorkspaceImag
 	return cfg
 }
 
-func buildImageBuilder(impl, registry, advertisedRegistry, repositoryPrefix string) (output.ImageBuilder, error) {
-	switch strings.TrimSpace(strings.ToLower(impl)) {
+func buildImageBuilder(ctx context.Context, cfg config.OCIConfig) (output.ImageBuilder, error) {
+	switch strings.TrimSpace(strings.ToLower(cfg.ImageBuildImpl)) {
 	case "localregistry", "docker":
-		host := normalizeOCIRegistryHost(registry)
+		host := normalizeOCIRegistryHost(cfg.Registry)
 		if host == "" {
-			return nil, fmt.Errorf("INTERNAL__OCI__IMAGE_BUILD_IMPL=%q requires INTERNAL__OCI__REGISTRY (host[:port])", impl)
+			return nil, fmt.Errorf("INTERNAL__OCI__IMAGE_BUILD_IMPL=%q requires INTERNAL__OCI__REGISTRY (host[:port])", cfg.ImageBuildImpl)
 		}
-		advHost := normalizeOCIRegistryHost(advertisedRegistry)
+		advHost := normalizeOCIRegistryHost(cfg.AdvertisedRegistry)
 		forcePlain := env.GetBool("INTERNAL:OCI:REGISTRY_PLAIN_HTTP").Default(false)
 		plain := forcePlain || ociRegistryPlainHTTP(host, false) || ociRegistryPlainHTTP(advHost, false)
 		b, err := imagebuilderlocal.New(imagebuilderlocal.Config{
 			RegistryHost:     host,
 			AdvertisedHost:   advHost,
-			RepositoryPrefix: repositoryPrefix,
+			RepositoryPrefix: cfg.RepositoryPrefix,
 			PlainHTTP:        plain,
 		})
 		if err != nil {
 			return nil, err
 		}
 		fmt.Fprintf(os.Stderr, "bootstrap: image builder wired impl=%s registry_host=%s advertised_host=%s repo_prefix=%s plain_http=%v\n",
-			impl, host, advHost, repositoryPrefix, plain)
+			cfg.ImageBuildImpl, host, advHost, cfg.RepositoryPrefix, plain)
 		return b, nil
+	case "codebuild":
+		builder, err := imagebuildercodebuild.New(ctx, imagebuildercodebuild.Config{
+			Region:        cfg.CodeBuildRegion,
+			ProjectName:   cfg.CodeBuildProject,
+			RepositoryURL: cfg.CodeBuildRepositoryURL,
+		})
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "bootstrap: image builder wired impl=codebuild project=%s repository=%s\n",
+			cfg.CodeBuildProject, cfg.CodeBuildRepositoryURL)
+		return builder, nil
 	default:
 		fmt.Fprintln(os.Stderr, "bootstrap: image builder wired impl=ecs_stub")
 		return imagebuilderecs.NewBuilder(), nil

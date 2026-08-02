@@ -69,13 +69,19 @@ func (f *fakeEnvironmentRepository) DeleteEndpointsByEnvironmentID(_ context.Con
 type fakeEnvironmentsProvider struct {
 	output.EnvironmentsProvider
 
-	listed    []output.ListedEnvironment
-	removed   []string
-	removeErr error
-	execs     []string
+	listed      []output.ListedEnvironment
+	removed     []string
+	removeErr   error
+	execs       []string
+	listCalls   int
+	reListEmpty bool
 }
 
 func (f *fakeEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+	f.listCalls++
+	if f.reListEmpty && f.listCalls > 1 {
+		return nil, nil
+	}
 	return f.listed, nil
 }
 

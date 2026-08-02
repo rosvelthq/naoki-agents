@@ -7,9 +7,11 @@ require (
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
 	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
+	naokiagents/service/adapters/environments/awslambda v0.0.0
 	naokiagents/service/adapters/environments/docker v0.0.0
 	naokiagents/service/adapters/environments/mock v0.0.0
 	naokiagents/service/adapters/httpapi/platform v0.0.0
+	naokiagents/service/adapters/imagebuilder/codebuild v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
 	naokiagents/service/adapters/imagebuilder/localregistry v0.0.0
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
@@ -71,6 +73,21 @@ require (
 
 require (
 	github.com/MY-RV/goxdi v0.1.0 // indirect
+	github.com/aws/aws-sdk-go-v2 v1.36.3 // indirect
+	github.com/aws/aws-sdk-go-v2/config v1.29.9 // indirect
+	github.com/aws/aws-sdk-go-v2/credentials v1.17.62 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.16.30 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.3.34 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.6.34 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/ini v1.8.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/codebuild v1.56.0 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ecr v1.43.1 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.12.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.12.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.25.1 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.29.1 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sts v1.33.17 // indirect
+	github.com/aws/smithy-go v1.22.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.6.1 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
@@ -135,9 +152,11 @@ replace (
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
 	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
+	naokiagents/service/adapters/environments/awslambda => ../../adapters/environments/awslambda
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
 	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
+	naokiagents/service/adapters/imagebuilder/codebuild => ../../adapters/imagebuilder/codebuild
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime

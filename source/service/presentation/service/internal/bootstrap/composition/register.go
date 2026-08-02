@@ -27,6 +27,7 @@ import (
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/agenticprompt"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agenticagent "naokiagents/service/core/application/services/agenticagent"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
@@ -158,6 +159,7 @@ import (
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	buildimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
@@ -1149,6 +1151,14 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if w, err := di.Get[interfaces.AssistantWritesService](r); err == nil {
 			writes = w
 		}
+		// The session agent edits repositories interactively, so it can be asked
+		// to change the runtime — which lives only in the NAOKIFILE. Its build
+		// hook is optional: without the image build usecase registered (API-only
+		// process) the tool reports BUILD as unavailable instead of passing.
+		var naokifileBuild nfworkspace.BuildFunc
+		if uc, err := di.Get[*buildimage.UseCase](r); err == nil {
+			naokifileBuild = uc.ToolBuildFunc(deps.Logger)
+		}
 		return sessionagent.NewService(sessionagent.Deps{
 			Writes:        writes,
 			Lifecycle:     lifecycle,
@@ -1164,6 +1174,8 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				MaxIterations: deps.Sessions.MaxIterations,
 				MaxWallClock:  time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
 			}, deps.Logger),
+			NaokifileParser:   deps.Parser,
+			NaokifileBuild:    naokifileBuild,
 			EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 			BootWait:          time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
 			EnvironmentDomain: deps.EnvironmentDomain,

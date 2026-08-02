@@ -113,6 +113,8 @@ func (*evalEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error {
 func (*evalEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
 	return output.ExecResult{}, nil
 }
+func (*evalEnvironmentsProvider) CopyPath(context.Context, string, string, string) error { return nil }
+
 func (*evalEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
 	return "127.0.0.1:8080", nil
 }

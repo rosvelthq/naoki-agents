@@ -97,6 +97,8 @@ func (*bfEnvironmentsProvider) Remove(context.Context, string) error { return ni
 func (*bfEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
 	return output.ExecResult{}, nil
 }
+func (*bfEnvironmentsProvider) CopyPath(context.Context, string, string, string) error { return nil }
+
 func (*bfEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
 	return "127.0.0.1:8080", nil
 }

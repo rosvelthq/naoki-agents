@@ -51,6 +51,8 @@ func (*fakeProvider) ExecContainer(context.Context, string, []string, string) (o
 	return output.ExecResult{}, nil
 }
 
+func (*fakeProvider) CopyPath(context.Context, string, string, string) error { return nil }
+
 func (*fakeProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
 	return "127.0.0.1:8080", nil
 }

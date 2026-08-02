@@ -329,7 +329,9 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[ticketmove.TicketMoveService](r),
 			di.MustGet[promptresolver.Service](r),
 			di.MustGet[dependencyanalyzer.Service](r),
-		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
+		).WithLogger(deps.Logger).
+			WithNaokifileBuild(di.MustGet[*buildimage.UseCase](r).ToolBuildFunc(deps.Logger)).
+			WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*applyexecution.UseCase, error) {
 		return applyexecution.NewUseCase(

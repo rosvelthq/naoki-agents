@@ -4,6 +4,7 @@ package process
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	resolveenv "naokiagents/service/core/application/services/projects"
@@ -40,6 +41,7 @@ type UseCase struct {
 	deps           dependencyanalyzer.Service
 	mcpProvider    output.MCPProvider
 	mcpServers     interfaces.MCPServersService
+	naokifileBuild nfworkspace.BuildFunc
 	log            output.Logger
 }
 
@@ -103,6 +105,16 @@ func (u *UseCase) WithLogger(l output.Logger) *UseCase {
 	if l != nil {
 		u.log = l
 	}
+	return u
+}
+
+// WithNaokifileBuild gives the NAOKIFILE test tool a real image build. It takes
+// the hook rather than the build usecase so this usecase does not depend on
+// another one; composition adapts it with ToolBuildFunc. Without it the tool
+// still mounts, but reports BUILD as unavailable rather than letting an
+// unverified toolchain change through.
+func (u *UseCase) WithNaokifileBuild(build nfworkspace.BuildFunc) *UseCase {
+	u.naokifileBuild = build
 	return u
 }
 

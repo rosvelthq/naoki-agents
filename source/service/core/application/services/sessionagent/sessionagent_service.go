@@ -12,6 +12,7 @@ import (
 	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/messageappend"
 	"naokiagents/service/core/application/library/sessionworkspace"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
@@ -29,6 +30,8 @@ type service struct {
 	provider          output.EnvironmentsProvider
 	llm               output.LLMClient
 	loop              agentloopsvc.AgentLoop
+	naokifilePars     output.NaokifileParser
+	naokifileBuild    nfworkspace.BuildFunc
 	envTTL            time.Duration
 	bootWait          time.Duration
 	environmentDomain string
@@ -48,6 +51,8 @@ type Deps struct {
 	Provider          output.EnvironmentsProvider
 	LLM               output.LLMClient
 	Loop              agentloopsvc.AgentLoop
+	NaokifileParser   output.NaokifileParser
+	NaokifileBuild    nfworkspace.BuildFunc
 	EnvTTL            time.Duration
 	BootWait          time.Duration
 	EnvironmentDomain string
@@ -79,6 +84,8 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		provider:          d.Provider,
 		llm:               d.LLM,
 		loop:              d.Loop,
+		naokifilePars:     d.NaokifileParser,
+		naokifileBuild:    d.NaokifileBuild,
 		envTTL:            d.EnvTTL,
 		bootWait:          d.BootWait,
 		environmentDomain: d.EnvironmentDomain,
@@ -139,7 +146,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	}
 
 	result, err := s.loop.Run(ctx, agentloopsvc.RunInput{
-		Conversation: agentloopsvc.Conversation(req.History),
+		Conversation: withSystemSkills(req.History, tools, req.ProjectID),
 		Tools:        tools,
 		LLMClient:    llm,
 		Options:      agentloopsvc.RunOptions{Model: req.Model},

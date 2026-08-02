@@ -48,6 +48,9 @@ func (p *Provider) ExecContainer(ctx context.Context, containerID string, comman
 	return p.rt.Exec(ctx, containerID, command, workdir)
 }
 
+// CopyPath is a no-op: the mock runtime has no filesystem to copy.
+func (p *Provider) CopyPath(context.Context, string, string, string) error { return nil }
+
 func (p *Provider) ContainerReachableAddr(_ context.Context, _ string, _ string, port int) (string, error) { // jobID ignored
 	if port <= 0 {
 		port = 8080

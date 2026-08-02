@@ -18,7 +18,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	if err := naokifile.Validate(cmd.Naokifile); err != nil {
 		lg.Log(domainlog.NewInfo("build_image: validate failed", domainlog.Fields("err", truncateErr(err), "duration_ms", msSince(t0))))
-		return Response{}, fmt.Errorf("naokifile: invalid: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	fp := naokifile.Fingerprint(cmd.Naokifile)
 	lg.Log(domainlog.NewDebug("build_image: validate+fingerprint ok", domainlog.Fields("fingerprint_short", shorten(fp), "duration_ms", msSince(t0))))
@@ -26,7 +26,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	tEx := time.Now()
 	if d, imageRef, found, err := u.builder.Exists(ctx, fp); err != nil {
 		lg.Log(domainlog.NewDebug("build_image: exists check failed", domainlog.Fields("err", truncateErr(err), "duration_ms", msSince(tEx))))
-		return Response{}, fmt.Errorf("naokifile: exists check: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrExists, err)
 	} else if found {
 		lg.Log(domainlog.NewInfo("build_image: cache hit", domainlog.Fields("digest", string(d), "duration_ms", msSince(tEx), "duration_total_ms", msSince(t0))))
 		lg.Log(domainlog.NewDebug("build_image: skipped build/verify/publish", domainlog.Field("reason", "cached")))
@@ -40,7 +40,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	d, err := u.builder.Build(ctx, buildImg, fp)
 	if err != nil {
 		lg.Log(domainlog.NewInfo("build_image: build failed", domainlog.Fields("err", truncateErr(err), "duration_ms", msSince(tB), "duration_total_ms", msSince(t0))))
-		return Response{}, fmt.Errorf("naokifile: build: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrBuild, err)
 	}
 	lg.Log(domainlog.NewDebug("build_image: build ok", domainlog.Fields("digest", string(d), "duration_ms", msSince(tB))))
 
@@ -49,7 +49,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	tV := time.Now()
 	if err := u.builder.Verify(ctx, d, verify); err != nil {
 		lg.Log(domainlog.NewInfo("build_image: verify failed", domainlog.Fields("err", truncateErr(err), "verify_runs", len(naokifile.RunsSequential(verify)), "duration_ms", msSince(tV), "duration_total_ms", msSince(t0))))
-		return Response{}, fmt.Errorf("naokifile: verify: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrVerify, err)
 	}
 	lg.Log(domainlog.NewDebug("build_image: verify ok", domainlog.Field("duration_ms", msSince(tV))))
 
@@ -57,7 +57,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	imageRef, err := u.builder.Publish(ctx, d, fp, cmd.Naokifile.Tag)
 	if err != nil {
 		lg.Log(domainlog.NewInfo("build_image: publish failed", domainlog.Fields("err", truncateErr(err), "duration_ms", msSince(tP), "duration_total_ms", msSince(t0))))
-		return Response{}, fmt.Errorf("naokifile: publish: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrPublish, err)
 	}
 	lg.Log(domainlog.NewDebug("build_image: publish ok", domainlog.Field("duration_ms", msSince(tP))))
 

@@ -55,6 +55,22 @@ type ListSkillsResponse struct {
 	Skills []SkillDTO `json:"skills"`
 }
 
+// SystemSkillDTO is a built-in skill. It has no id, organization or timestamps:
+// it is not a row, and Tools/JobKinds carry the conditions under which agents
+// actually receive it.
+type SystemSkillDTO struct {
+	Slug        string   `json:"slug"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Tools       []string `json:"tools"`
+	JobKinds    []string `json:"jobKinds,omitempty"`
+	Content     string   `json:"content"`
+}
+
+type ListSystemSkillsResponse struct {
+	SystemSkills []SystemSkillDTO `json:"systemSkills"`
+}
+
 type CreateSkillRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`

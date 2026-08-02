@@ -1426,6 +1426,7 @@ var _ output.NaokifileParser = (*MockNaokifileParser)(nil)
 
 type MockEnvironmentsProvider struct {
 	NewGroupFn func() output.EnvironmentsGroup
+	CopyPathFn func(ctx context.Context, srcID, dstID, path string) error
 }
 
 func (m *MockEnvironmentsProvider) NewGroup() output.EnvironmentsGroup {
@@ -1440,6 +1441,12 @@ func (m *MockEnvironmentsProvider) List(context.Context, map[string]string) ([]o
 func (m *MockEnvironmentsProvider) Remove(context.Context, string) error { return nil }
 func (m *MockEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
 	return output.ExecResult{}, nil
+}
+func (m *MockEnvironmentsProvider) CopyPath(ctx context.Context, srcID, dstID, path string) error {
+	if m.CopyPathFn != nil {
+		return m.CopyPathFn(ctx, srcID, dstID, path)
+	}
+	return nil
 }
 func (m *MockEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
 	return "", nil

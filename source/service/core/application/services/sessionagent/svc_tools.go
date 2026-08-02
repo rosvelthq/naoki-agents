@@ -23,6 +23,7 @@ import (
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	shellprocesslist "naokiagents/service/core/application/library/tools/namespaces/shell/processlist"
 	shellprocesslogs "naokiagents/service/core/application/library/tools/namespaces/shell/processlogs"
 	shellprocessstart "naokiagents/service/core/application/library/tools/namespaces/shell/processstart"
@@ -52,6 +53,13 @@ func (s *service) tools(_ context.Context, req toolsRequest) ([]agentloopsvc.Too
 	if s.envs != nil && s.provider != nil {
 		host := agentlooptools.NewHost(sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider))
 		tools = append(tools, sessionWorkspaceToolset(host)...)
+		// A session can edit the repository, so it can break the NAOKIFILE — and
+		// it can be asked to change the runtime, which lives nowhere else. It
+		// gets the same NAOKIFILE surface as an execution job.
+		tools = append(tools, nfworkspace.Tools(host, nfworkspace.Deps{
+			Parser: s.naokifilePars,
+			Build:  s.naokifileBuild,
+		})...)
 	}
 	return tools, nil
 }

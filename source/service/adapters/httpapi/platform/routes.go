@@ -240,6 +240,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 
 		orgProtected.HandleFunc("GET /v1/skills",
 			requirePerm("skills", "read")(catalogH.ListSkills))
+		// Built-in skills: read-only and the same for every org, but gated on the
+		// same permission so prompt content stays behind one door.
+		orgProtected.HandleFunc("GET /v1/system-skills",
+			requirePerm("skills", "read")(catalogH.ListSystemSkills))
 		orgProtected.HandleFunc("POST /v1/skills",
 			requirePerm("skills", "create")(catalogH.CreateSkill))
 		orgProtected.HandleFunc("GET /v1/skills/{skillId}",
@@ -425,6 +429,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	if catalogH != nil {
 		protected.Handle("/v1/skills/", withOrg(orgProtected))
 		protected.Handle("/v1/skills", withOrg(orgProtected))
+		// Its own prefix: orgProtected only receives what is mounted here, so
+		// registering the handler is not enough to make the path reachable.
+		protected.Handle("/v1/system-skills", withOrg(orgProtected))
 		protected.Handle("/v1/directives/", withOrg(orgProtected))
 		protected.Handle("/v1/directives", withOrg(orgProtected))
 	}

@@ -1,9 +1,10 @@
 package setnaokifile
 
 import (
-	"errors"
+	"fmt"
 	"testing"
 
+	"naokiagents/service/core/application/library/naokifilepipeline"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
 )
 
@@ -26,8 +27,15 @@ func TestClassifyCommitError_AwaitingConfiguration(t *testing.T) {
 }
 
 func TestClassifyCommitError_Verify(t *testing.T) {
-	out := classifyCommitError(errors.New("build image: naokifile: verify: which node failed"))
+	out := classifyCommitError(fmt.Errorf("%w: which node failed", naokifilepipeline.ErrVerify))
 	if out.Phase != PhaseVerify {
+		t.Fatalf("phase=%s", out.Phase)
+	}
+}
+
+func TestClassifyCommitError_ParseTyped(t *testing.T) {
+	out := classifyCommitError(fmt.Errorf("%w: bad yaml", naokifilepipeline.ErrParse))
+	if out.Phase != PhaseParse {
 		t.Fatalf("phase=%s", out.Phase)
 	}
 }

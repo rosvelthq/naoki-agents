@@ -51,6 +51,10 @@ func (p *Provider) ExecContainer(ctx context.Context, containerID string, comman
 	return p.rt.Exec(ctx, containerID, command, workdir)
 }
 
+func (p *Provider) CopyPath(ctx context.Context, srcContainerID, dstContainerID, path string) error {
+	return p.rt.CopyPath(ctx, srcContainerID, dstContainerID, path)
+}
+
 func (p *Provider) ContainerReachableAddr(ctx context.Context, containerID, jobID string, port int) (string, error) {
 	return p.rt.ContainerReachableAddr(ctx, containerID, jobID, port)
 }

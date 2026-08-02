@@ -38,7 +38,7 @@ func (f *fakeEnvRepo) GetEndpoint(context.Context, string, string, int) (*domain
 func (f *fakeEnvRepo) DeleteEndpointsByEnvironmentID(context.Context, string) error { return nil }
 
 type fakeProvider struct {
-	lastID string
+	lastID  string
 	lastCmd []string
 }
 
@@ -52,6 +52,8 @@ func (p *fakeProvider) ExecContainer(_ context.Context, id string, cmd []string,
 	p.lastCmd = cmd
 	return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
 }
+func (p *fakeProvider) CopyPath(context.Context, string, string, string) error { return nil }
+
 func (p *fakeProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
 	return "", nil
 }

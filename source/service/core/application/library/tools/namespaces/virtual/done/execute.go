@@ -4,14 +4,26 @@ import (
 	"context"
 	"encoding/json"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
 )
 
-func (*Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	return core.ExecuteVirtual(ctx, call, Run)
+func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	return core.ExecuteVirtual(ctx, call, t.run)
+}
+
+func (t *Tool) run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
+	if t.gate != nil {
+		if allowed, reason := t.gate(ctx); !allowed {
+			// Not an abort. The agent can still satisfy the precondition and call
+			// done again; ending the run here would fail work that is one tool
+			// call away from being correct.
+			return core.Feedback("done is blocked: %s", reason)
+		}
+	}
+	return Run(ctx, env, raw)
 }
 
 func Run(_ context.Context, _ output.Environment, raw json.RawMessage) (core.Result, error) {

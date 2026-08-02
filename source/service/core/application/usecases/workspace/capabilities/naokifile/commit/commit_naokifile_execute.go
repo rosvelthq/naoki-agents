@@ -16,11 +16,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	parsed, err := u.parser.Parse(ctx, cmd.CanonicalYAML)
 	if err != nil {
-		return Response{}, fmt.Errorf("parse error: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrParse, err)
 	}
 	canonical, err := u.parser.Marshal(parsed.Naokifile)
 	if err != nil {
-		return Response{}, fmt.Errorf("marshal error: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrMarshal, err)
 	}
 	if _, err := u.persist.Execute(ctx, persist.Command{
 		RepoID: cmd.RepoID, CanonicalYAML: canonical,

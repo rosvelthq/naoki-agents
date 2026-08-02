@@ -127,6 +127,14 @@ type EnvironmentsProvider interface {
 	// ContainerReachableAddr returns host:port dialable from the API process for
 	// a workload in the given group scope ([EnvironmentConfig.JobID]).
 	ContainerReachableAddr(ctx context.Context, containerID, jobID string, port int) (string, error)
+	// CopyPath copies a directory tree from one container to another, replacing
+	// the destination path. It is how a candidate environment inherits the live
+	// one's working tree instead of re-cloning it: the copy carries the exact
+	// state, committed or not, which is the point.
+	//
+	// The bytes stream through the API process without being buffered whole, so
+	// a large tree costs time rather than memory.
+	CopyPath(ctx context.Context, srcContainerID, dstContainerID, path string) error
 	// PruneOrphanJobNetworks removes unused per-group bridge networks created
 	// by this provider (adapter-defined name prefix).
 	PruneOrphanJobNetworks(ctx context.Context) error

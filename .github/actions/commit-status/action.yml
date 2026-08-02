@@ -1,0 +1,54 @@
+name: Commit status
+description: Post a commit status that PR required checks can see (unlike workflow_dispatch check runs)
+
+inputs:
+  sha:
+    description: Commit SHA to attach the status to
+    required: true
+  context:
+    description: Status context name (must match ruleset required check)
+    required: true
+  state:
+    description: pending | success | failure | error
+    required: true
+  description:
+    description: Short status description
+    required: false
+    default: ""
+  target_url:
+    description: Link shown on the status (usually the workflow run)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Post commit status
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STATUS_SHA: ${{ inputs.sha }}
+        STATUS_CONTEXT: ${{ inputs.context }}
+        STATUS_STATE: ${{ inputs.state }}
+        STATUS_DESC: ${{ inputs.description }}
+        STATUS_URL: ${{ inputs.target_url }}
+      run: |
+        set -euo pipefail
+        if [ -z "${STATUS_SHA}" ]; then
+          echo "No sha; skipping commit status."
+          exit 0
+        fi
+        args=(
+          --method POST
+          "repos/${{ github.repository }}/statuses/${STATUS_SHA}"
+          -f "state=${STATUS_STATE}"
+          -f "context=${STATUS_CONTEXT}"
+        )
+        if [ -n "${STATUS_DESC}" ]; then
+          args+=(-f "description=${STATUS_DESC}")
+        fi
+        if [ -n "${STATUS_URL}" ]; then
+          args+=(-f "target_url=${STATUS_URL}")
+        fi
+        gh api "${args[@]}"
+        echo "Posted ${STATUS_STATE} status context=${STATUS_CONTEXT} sha=${STATUS_SHA:0:7}"

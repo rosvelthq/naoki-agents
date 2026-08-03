@@ -109,7 +109,8 @@ kill_run() { pkill -f '/tmp/naoki-run.sh' 2>/dev/null || true; wait 2>/dev/null 
 start_run() {
   kill_run
   write_status running
-  /bin/sh /tmp/naoki-run.sh >>/tmp/naoki-run.log 2>&1 &
+  # New session so ECS/Docker Exec teardown does not SIGHUP RUN (same idea as procmanager).
+  setsid /bin/sh /tmp/naoki-run.sh >>/tmp/naoki-run.log 2>&1 </dev/null &
   echo $! > /tmp/naoki-run.pid
 }
 cat > /tmp/naoki-run.sh <<'NAOKI_RUN'

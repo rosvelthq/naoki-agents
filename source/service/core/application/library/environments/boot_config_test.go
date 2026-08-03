@@ -14,3 +14,10 @@ func TestSupervisorInstallCommand_usesDistinctHeredocDelimiter(t *testing.T) {
 		t.Fatal("should not use EOF delimiter")
 	}
 }
+
+func TestRunSupervisorScript_startsRunInNewSession(t *testing.T) {
+	script := RunSupervisorScript(nil)
+	if !strings.Contains(script, "setsid /bin/sh /tmp/naoki-run.sh") {
+		t.Fatal("expected setsid when starting RUN so Exec teardown does not SIGHUP it")
+	}
+}

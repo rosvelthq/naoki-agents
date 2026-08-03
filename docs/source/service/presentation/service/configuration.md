@@ -60,6 +60,10 @@ Optional TLS: `PRESENTATION__API__TLS__*` + `https://` base URL + `INTERNAL__ENV
 | `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` | — | **Required** to boot the API. |
 | `EXTERNALS__SUPABASE__SECRET_KEY` | — | **Required for Realtime broadcast publish.** Use `SERVICE_ROLE_KEY` from `supabase status -o env`. |
 
+### Cloud Postgres URL
+
+Hosted Supabase: use the pooler on **`:6543`** (transaction mode). Session mode (`:5432`) is capped by `pool_size` and fails under worker load (`EMAXCONNSESSION`). Local stays `127.0.0.1:11022`.
+
 ## Authentication (HTTP)
 
 OTP login is always on. Password routes are **opt-in** (default off):

@@ -2,7 +2,6 @@ package wire
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"strings"
@@ -64,11 +63,10 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
+	"naokiagents/service/presentation/service/internal/bootstrap/database"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	"naokiagents/service/presentation/service/internal/bootstrap/logging"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) {
@@ -77,7 +75,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	// ── Database ─────────────────────────────────────────────────
-	db, err := sql.Open("pgx", cfg.Application.DatabaseURL)
+	db, err := database.Open(cfg.Application.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

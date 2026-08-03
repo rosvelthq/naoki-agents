@@ -96,9 +96,10 @@ type ServiceBinding struct {
 
 // AssignServiceBindings allocates one binding per declared NKI slug across the
 // group. Each workspace still boots one environment (EnvironmentKey = ServiceName);
-// extra slugs are additional network names on that same environment. Host ports
-// stay 0 so the EnvironmentsProvider assigns them at create time. NFile
-// host:listen host sides are ignored.
+// extra slugs are additional network names on that same environment — including
+// when several ${nki.service.<slug>.port} lines share one container listen port.
+// Host ports stay 0 so the EnvironmentsProvider assigns them at create time.
+// NFile host:listen host sides are ignored.
 // RouteID is set only when the slug's IMAGE.PORTS token uses `.port` (not
 // `.net_port`); legacy NAOKIFILEs with no nki token are routed on their primary port.
 func AssignServiceBindings(workspaces []proclib.WorkspaceEnv) (map[string]ServiceBinding, error) {
@@ -121,6 +122,8 @@ func AssignServiceBindings(workspaces []proclib.WorkspaceEnv) (map[string]Servic
 				Protocol:      proto,
 			})
 		}
+		// Multi-face NAOKIFILEs may list the same listen port several times; publish once.
+		assigned = naokifile.UniquePublishPorts(assigned)
 		slugs, err := DeclaredNkiServiceSlugs(ws)
 		if err != nil {
 			return nil, err

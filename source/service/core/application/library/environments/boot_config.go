@@ -77,6 +77,7 @@ func EffectiveWorkspaceDir(cfg output.EnvironmentConfig) string {
 }
 
 func portSpecsToBindings(specs []naokifile.PortSpec) []output.PortMapping {
+	specs = naokifile.UniquePublishPorts(specs)
 	out := make([]output.PortMapping, 0, len(specs))
 	for _, s := range specs {
 		out = append(out, output.PortMapping{

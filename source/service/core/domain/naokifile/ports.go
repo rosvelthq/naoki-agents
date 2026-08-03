@@ -99,24 +99,62 @@ func splitPortMapping(s string) (host, container string, err error) {
 }
 
 // ParsePortSpecs parses and validates a list of IMAGE.PORTS strings.
+//
+// Several generative faces may share one container listen port
+// (${nki.service.a.port}:8080 and ${nki.service.b.port}:8080) — domain aliases
+// for Host-based apps. Plain / literal publish entries still require a unique
+// container port (and must not collide with a generative face on the same port).
 func ParsePortSpecs(raw []string) ([]PortSpec, error) {
 	if len(raw) == 0 {
 		return []PortSpec{{ContainerPort: defaultContainerPort, Protocol: "tcp"}}, nil
 	}
 	out := make([]PortSpec, 0, len(raw))
-	seen := make(map[uint16]struct{}, len(raw))
+	// First claim per container port; generative multi-face may add more rows.
+	seen := make(map[uint16]PortSpec, len(raw))
 	for _, item := range raw {
 		spec, err := ParsePortSpec(item)
 		if err != nil {
 			return nil, fmt.Errorf("IMAGE.PORTS: %w", err)
 		}
-		if _, dup := seen[spec.ContainerPort]; dup {
-			return nil, fmt.Errorf("IMAGE.PORTS: duplicate container port %d", spec.ContainerPort)
+		if prev, dup := seen[spec.ContainerPort]; dup {
+			if prev.HostExpr == "" || spec.HostExpr == "" {
+				return nil, fmt.Errorf("IMAGE.PORTS: duplicate container port %d", spec.ContainerPort)
+			}
+			// Both generative: same listen port, distinct faces — allowed.
+		} else {
+			seen[spec.ContainerPort] = spec
 		}
-		seen[spec.ContainerPort] = struct{}{}
 		out = append(out, spec)
 	}
 	return out, nil
+}
+
+// UniquePublishPorts returns one PortSpec per containerPort+protocol for Docker /
+// compose / provider publish. Generative multi-face rows that share a listen port
+// collapse to a single binding.
+func UniquePublishPorts(specs []PortSpec) []PortSpec {
+	if len(specs) <= 1 {
+		return specs
+	}
+	type key struct {
+		port  uint16
+		proto string
+	}
+	seen := make(map[key]struct{}, len(specs))
+	out := make([]PortSpec, 0, len(specs))
+	for _, s := range specs {
+		proto := s.Protocol
+		if proto == "" {
+			proto = "tcp"
+		}
+		k := key{port: s.ContainerPort, proto: proto}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, s)
+	}
+	return out
 }
 
 // ResolvedPorts returns parsed ports or the default single 8080/tcp entry.

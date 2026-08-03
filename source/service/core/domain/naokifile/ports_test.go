@@ -44,6 +44,51 @@ func TestParsePortSpecs_duplicateFails(t *testing.T) {
 	}
 }
 
+func TestParsePortSpecs_generativeMixedWithLiteralFails(t *testing.T) {
+	_, err := ParsePortSpecs([]string{
+		"${nki.service.sub1-app.port}:8080",
+		"8080",
+	})
+	if err == nil {
+		t.Fatal("expected duplicate port error when mixing generative and literal")
+	}
+}
+
+func TestParsePortSpecs_multiSlugSameContainerOK(t *testing.T) {
+	got, err := ParsePortSpecs([]string{
+		"${nki.service.sub1-app.port}:8080",
+		"${nki.service.sub2-app.port}:8080",
+		"${nki.service.sub3-app.port}:8080",
+	})
+	if err != nil {
+		t.Fatalf("ParsePortSpecs: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("len = %d, want 3", len(got))
+	}
+	for i, slug := range []string{"sub1-app", "sub2-app", "sub3-app"} {
+		want := "${nki.service." + slug + ".port}"
+		if got[i].ContainerPort != 8080 || got[i].HostExpr != want {
+			t.Fatalf("[%d] = %+v, want ContainerPort=8080 HostExpr=%q", i, got[i], want)
+		}
+	}
+}
+
+func TestUniquePublishPorts_dedupesSameListen(t *testing.T) {
+	in := []PortSpec{
+		{ContainerPort: 8080, Protocol: "tcp", HostExpr: "${nki.service.a.port}"},
+		{ContainerPort: 8080, Protocol: "tcp", HostExpr: "${nki.service.b.port}"},
+		{ContainerPort: 9090, Protocol: "tcp", HostExpr: "${nki.service.c.port}"},
+	}
+	got := UniquePublishPorts(in)
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2: %+v", len(got), got)
+	}
+	if got[0].ContainerPort != 8080 || got[1].ContainerPort != 9090 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestImageResolvedPorts_default(t *testing.T) {
 	ports, err := (Image{}).ResolvedPorts()
 	if err != nil {

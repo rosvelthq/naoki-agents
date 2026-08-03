@@ -179,7 +179,7 @@ func composeServiceFor(spec serviceSpec, ws proclib.WorkspaceEnv, svcPlan servic
 	// is the single door and reaches faces via network aliases.
 	if !proxied {
 		if ports, err := ws.Naoki.Image.ResolvedPorts(); err == nil {
-			for _, p := range ports {
+			for _, p := range naokifile.UniquePublishPorts(ports) {
 				if p.ContainerPort == 0 {
 					continue
 				}

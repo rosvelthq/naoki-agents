@@ -234,6 +234,46 @@ func TestAssignServiceBindings_multiSlugFaces(t *testing.T) {
 	}
 }
 
+func TestAssignServiceBindings_multiSlugSameListenPort(t *testing.T) {
+	workspaces := []proclib.WorkspaceEnv{
+		{ShortName: "app-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+			"${nki.service.sub1-app.port}:8080",
+			"${nki.service.sub2-app.port}:8080",
+			"${nki.service.sub3-app.port}:8080",
+		}}}},
+	}
+	got, err := AssignServiceBindings(workspaces)
+	if err != nil {
+		t.Fatalf("AssignServiceBindings: %v", err)
+	}
+	for _, slug := range []string{"sub1-app", "sub2-app", "sub3-app"} {
+		b, ok := got[slug]
+		if !ok {
+			t.Fatalf("missing %s; keys %v", slug, keysOf(got))
+		}
+		if b.EnvironmentKey != "sub1-app" {
+			t.Fatalf("%s EnvironmentKey=%q, want sub1-app", slug, b.EnvironmentKey)
+		}
+		if b.ListenPort != 8080 {
+			t.Fatalf("%s ListenPort=%d, want 8080", slug, b.ListenPort)
+		}
+		if b.RouteID == "" {
+			t.Fatalf("%s should be routed", slug)
+		}
+	}
+	owner := got["sub1-app"]
+	if len(owner.PortSpec) != 1 || owner.PortSpec[0].ContainerPort != 8080 {
+		t.Fatalf("owner PortSpec should publish 8080 once, got %#v", owner.PortSpec)
+	}
+	peers, err := PeerServiceEnv(workspaces)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peers[EnvVarForServiceURL("sub2-app")] != "http://sub2-app:8080" {
+		t.Fatalf("sub2-app peer=%q", peers[EnvVarForServiceURL("sub2-app")])
+	}
+}
+
 func keysOf(m map[string]ServiceBinding) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

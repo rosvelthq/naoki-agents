@@ -10,6 +10,7 @@ package runtime
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -20,8 +21,8 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
-	"naokiagents/service/core/application/usecases/workspace/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
+	helpers "naokiagents/service/core/application/usecases/workspace/library"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
@@ -135,9 +136,15 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	// background context so a canceled smoke still drops the container.
 	defer func() { _ = sess.Close() }()
 
-	// Inject the repo tar into the ephemeral /workspace volume.
-	// Inject repo contents into the ephemeral /workspace volume via Exec.
-	if in.RepoTar != nil {
+	// Populate /workspace: prefer a direct archive download inside the
+	// environment (production). RepoTar inject remains for unit tests /
+	// offline paths that already have a stream.
+	switch {
+	case strings.TrimSpace(in.RepoArchiveURL) != "":
+		if err := fetchRepoArchive(ctx, sess.Environment(), helpers.PlatformWorkspaceMount, in.RepoArchiveURL); err != nil {
+			return output.SmokeResult{}, wrapInfra("fetch repo archive", err)
+		}
+	case in.RepoTar != nil:
 		if err := s.injectRepoTar(ctx, sess.Environment(), in.RepoTar); err != nil {
 			return output.SmokeResult{}, wrapInfra("inject repo tar", err)
 		}
@@ -212,8 +219,64 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	}, nil
 }
 
-// injectRepoTar unpacks the repo tarball into staging, archives it, and
-// streams it into the container /workspace volume via Exec (no host copy).
+// fetchRepoArchive downloads a gzipped-tar snapshot (no .git) into mount
+// inside the environment. One Exec: curl|tar. The URL is a short-lived
+// provider redirect target (GitHub archive) — never logged by callers.
+func fetchRepoArchive(ctx context.Context, env output.Environment, mount, archiveURL string) error {
+	archiveURL = strings.TrimSpace(archiveURL)
+	if archiveURL == "" {
+		return fmt.Errorf("empty archive url")
+	}
+	if mount == "" {
+		mount = helpers.PlatformWorkspaceMount
+	}
+	// Prefer curl (IMAGE.VERIFY already requires it on stage images); fall
+	// back to wget. strip-components=1 drops the GitHub leading owner-repo-sha/ dir.
+	script := fmt.Sprintf(
+		`set -e
+mount=%s
+url=%s
+mkdir -p "$mount"
+tmp=$(mktemp)
+if command -v curl >/dev/null 2>&1; then
+  curl -fsSL --max-time 600 -o "$tmp" "$url"
+elif command -v wget >/dev/null 2>&1; then
+  wget -q -T 600 -O "$tmp" "$url"
+else
+  echo "fetch repo archive: need curl or wget" >&2
+  exit 127
+fi
+tar -xzf "$tmp" --strip-components=1 -C "$mount"
+rm -f "$tmp"
+`,
+		shellSingleQuote(mount),
+		shellSingleQuote(archiveURL),
+	)
+	res, err := env.Exec(ctx, []string{"sh", "-c", script}, "/")
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		detail := strings.TrimSpace(res.Stderr + "\n" + res.Stdout)
+		if len(detail) > 512 {
+			detail = detail[len(detail)-512:]
+		}
+		return fmt.Errorf("fetch archive exit %d: %s", res.ExitCode, detail)
+	}
+	return nil
+}
+
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// injectRepoTar unpacks the repo tarball into staging, archives + gzips it,
+// and streams it into the container /workspace volume via Exec (no host copy).
+//
+// The payload is gzipped and chunked near the execution-broker command-size
+// ceiling so aws-lambda (one ECS Exec / SSM session per chunk) finishes inside
+// the default 30m smoke budget. Plain 48KiB uncompressed chunks timed out on
+// stage (see inject deadline on NAOKIFILE_EVALUATION).
 func (s *Smoker) injectRepoTar(ctx context.Context, env output.Environment, repoTar io.Reader) error {
 	parent, err := os.MkdirTemp(s.hostTempDir, "naoki-smoke-stage-")
 	if err != nil {
@@ -232,14 +295,75 @@ func (s *Smoker) injectRepoTar(ctx context.Context, env output.Environment, repo
 	if err != nil {
 		return fmt.Errorf("archive staging: %w", err)
 	}
+	compressed, err := gzipBytes(archive)
+	if err != nil {
+		return fmt.Errorf("gzip staging: %w", err)
+	}
 	mount := helpers.PlatformWorkspaceMount
-	if err := writeBase64Tar(ctx, env, mount, archive); err != nil {
+	if err := writeBase64Tar(ctx, env, mount, compressed); err != nil {
 		return err
 	}
 	return nil
 }
 
-const maxSmokeTarChunk = 48 * 1024
+// executionBrokerMaxCommandBytes mirrors naoki-platform
+// infrastructure/lambda/provisioner/execution_broker.py MAX_COMMAND_BYTES:
+// sum(len(arg) for arg in command) must stay ≤ this value.
+const executionBrokerMaxCommandBytes = 128 * 1024
+
+// maxSmokeTarChunk is the largest binary slice whose `sh -c` base64 write
+// still fits under [executionBrokerMaxCommandBytes].
+var maxSmokeTarChunk = maxChunkForBrokerLimit(executionBrokerMaxCommandBytes)
+
+func maxChunkForBrokerLimit(limit int) int {
+	const path = "/workspace/.naoki-inject.tar.gz"
+	lo, hi := 0, limit
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if injectCommandArgBytes(path, mid, false) <= limit &&
+			injectCommandArgBytes(path, mid, true) <= limit {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	if lo > 3 {
+		lo -= lo % 3 // tidy base64 groups
+	}
+	if lo < 48*1024 {
+		// Should not happen with the 128KiB broker budget; keep a floor so a
+		// mistaken limit still makes progress.
+		return 48 * 1024
+	}
+	return lo
+}
+
+func injectCommandArgBytes(path string, chunkLen int, truncate bool) int {
+	// Match encoding length without allocating the payload.
+	b64Len := ((chunkLen + 2) / 3) * 4
+	script := injectChunkScript(path, strings.Repeat("A", b64Len), truncate)
+	return len("sh") + len("-c") + len(script)
+}
+
+func injectChunkScript(path, b64 string, truncate bool) string {
+	if truncate {
+		return fmt.Sprintf("printf '%%s' '%s' | base64 -d > '%s'", b64, path)
+	}
+	return fmt.Sprintf("printf '%%s' '%s' | base64 -d >> '%s'", b64, path)
+}
+
+func gzipBytes(p []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(p); err != nil {
+		_ = zw.Close()
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
 
 func writeBase64Tar(ctx context.Context, env output.Environment, mount string, archive []byte) error {
 	mkdir := fmt.Sprintf("mkdir -p %s", mount)
@@ -248,11 +372,11 @@ func writeBase64Tar(ctx context.Context, env output.Environment, mount string, a
 	} else if res.ExitCode != 0 {
 		return fmt.Errorf("mkdir workspace exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
-	tarPath := mount + "/.naoki-inject.tar"
+	tarPath := mount + "/.naoki-inject.tar.gz"
 	if err := writeBytesChunked(ctx, env, tarPath, archive); err != nil {
 		return err
 	}
-	extract := fmt.Sprintf("tar -xf '%s' -C '%s' && rm -f '%s'", tarPath, mount, tarPath)
+	extract := fmt.Sprintf("tar -xzf '%s' -C '%s' && rm -f '%s'", tarPath, mount, tarPath)
 	res, err := env.Exec(ctx, []string{"sh", "-c", extract}, "/")
 	if err != nil {
 		return fmt.Errorf("extract tar: %w", err)
@@ -284,12 +408,7 @@ func writeBytesChunked(ctx context.Context, env output.Environment, path string,
 
 func writeBase64Chunk(ctx context.Context, env output.Environment, path string, chunk []byte, truncate bool) error {
 	enc := base64.StdEncoding.EncodeToString(chunk)
-	var script string
-	if truncate {
-		script = fmt.Sprintf("printf '%%s' '%s' | base64 -d > '%s'", enc, path)
-	} else {
-		script = fmt.Sprintf("printf '%%s' '%s' | base64 -d >> '%s'", enc, path)
-	}
+	script := injectChunkScript(path, enc, truncate)
 	res, err := env.Exec(ctx, []string{"sh", "-c", script}, "/")
 	if err != nil {
 		return err

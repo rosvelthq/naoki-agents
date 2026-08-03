@@ -77,9 +77,13 @@ type VCSProvider interface {
 
 	// TarballAt streams a snapshot of the repository at ref as a
 	// gzipped-tar archive (the same shape providers expose for
-	// "Download source"). The smoke orchestrator pipes the body
-	// straight into the smoker's environment — no temp dir, no `.git`,
-	// no working-tree state. Caller must Close the reader. ref==""
-	// resolves to the default branch.
+	// "Download source"). Prefer [ArchiveURLAt] when the consumer can
+	// fetch itself (smoke env) so the API host never buffers the body.
+	// Caller must Close the reader. ref=="" resolves to the default branch.
 	TarballAt(ctx context.Context, owner, repo, ref string) (io.ReadCloser, error)
+
+	// ArchiveURLAt returns a short-lived HTTPS URL for the gzipped-tar
+	// snapshot at ref (GitHub: pre-authenticated redirect target). The URL
+	// must not be persisted or logged verbatim; ref=="" → default branch.
+	ArchiveURLAt(ctx context.Context, owner, repo, ref string) (string, error)
 }

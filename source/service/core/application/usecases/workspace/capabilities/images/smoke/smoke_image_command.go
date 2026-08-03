@@ -55,9 +55,14 @@ type Command struct {
 	// by that name, the smoke phase runs SETUP only.
 	SmokeEntry string
 
-	// RepoTar is the cloned workspace as a tar stream. The usecase
-	// passes it through to the smoker port without inspection.
+	// RepoTar is the workspace as a tar stream (tests / legacy). Prefer
+	// [Command.RepoArchiveURL] so production smoke never buffers the archive
+	// on the API host.
 	RepoTar io.Reader
+
+	// RepoArchiveURL is a short-lived gzipped-tar URL fetched inside the
+	// smoke environment (no git clone, no .git). When set, RepoTar is ignored.
+	RepoArchiveURL string
 
 	// ResolvedEnv / ResolvedSecrets come from projects runtime resolve
 	// (plaintext vs sensitive inject maps). Both are caller-provided.

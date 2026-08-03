@@ -7,16 +7,14 @@
 //   - Materialize WORKFLOWS.ENVIRONMENT.VARIABLES from wsp_variables
 //     (ResolveInjectMap). Unresolved values trip a terminal
 //     awaiting-configuration gate (same policy as EXEC): smoke does not run.
-//   - Stream the repo snapshot at the same base branch EXEC clones
-//     from (link.DefaultBranch), directly
-//     from the VCS provider's archive endpoint — no local clone, no
-//     temp dir.
+//   - Resolve a short-lived VCS archive URL at the same base branch EXEC
+//     clones from (link.DefaultBranch) — gzipped tar, no .git — and let the
+//     smoke environment download it directly (API never buffers the body).
 //   - Hand everything to [smoke_repo_image] which calls the smoker and
 //     persists the verdict.
 package smokeorch
 
 import (
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -26,8 +24,8 @@ import (
 	domainlog "naokiagents/service/core/domain/log"
 
 	resolveenv "naokiagents/service/core/application/services/projects"
-	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/ports/output"
@@ -141,17 +139,13 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 	if err != nil {
 		return nil, err
 	}
-	tarGZ, err := provider.TarballAt(ctx, owner, name, ref)
+	archiveURL, err := provider.ArchiveURLAt(ctx, owner, name, ref)
 	if err != nil {
-		return nil, fmt.Errorf("smokeorch: fetch tarball: %w", err)
+		return nil, fmt.Errorf("smokeorch: archive url: %w", err)
 	}
-	defer tarGZ.Close()
-
-	gz, err := gzip.NewReader(tarGZ)
-	if err != nil {
-		return nil, fmt.Errorf("smokeorch: gunzip archive: %w", err)
+	if strings.TrimSpace(archiveURL) == "" {
+		return nil, fmt.Errorf("smokeorch: empty archive url for %s/%s@%s", owner, name, ref)
 	}
-	defer gz.Close()
 
 	res, err := o.smoke.Execute(ctx, smoke.Command{
 		BuildID:         build.ID,
@@ -160,7 +154,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 		Digest:          in.Digest,
 		ImageRef:        in.ImageRef,
 		Naokifile:       in.Naokifile,
-		RepoTar:         gz,
+		RepoArchiveURL:  archiveURL,
 		ResolvedEnv:     resolved.EnvValues,
 		ResolvedSecrets: resolved.SecretValues,
 	})

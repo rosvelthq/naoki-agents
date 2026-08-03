@@ -49,6 +49,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Digest:          cmd.Digest,
 		ImageRef:        cmd.ImageRef,
 		RepoTar:         cmd.RepoTar,
+		RepoArchiveURL:  cmd.RepoArchiveURL,
 		WorkDir:         wshelpers.PlatformWorkspaceMount,
 		Scheduler:       wfEnv,
 		ResolvedEnv:     cmd.ResolvedEnv,

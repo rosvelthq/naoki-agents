@@ -707,6 +707,7 @@ type MockVCSProvider struct {
 	ListTreeFn       func(ctx context.Context, owner, repo, ref, path string, recursive bool) ([]vcs.TreeEntry, error)
 	GetFileContentFn func(ctx context.Context, owner, repo, ref, path string) ([]byte, error)
 	TarballAtFn      func(ctx context.Context, owner, repo, ref string) (io.ReadCloser, error)
+	ArchiveURLAtFn   func(ctx context.Context, owner, repo, ref string) (string, error)
 }
 
 func (m *MockVCSProvider) InstallationCloneURL(ctx context.Context, owner, repo string) (string, error) {
@@ -780,6 +781,12 @@ func (m *MockVCSProvider) TarballAt(ctx context.Context, owner, repo, ref string
 		return nil, nil
 	}
 	return m.TarballAtFn(ctx, owner, repo, ref)
+}
+func (m *MockVCSProvider) ArchiveURLAt(ctx context.Context, owner, repo, ref string) (string, error) {
+	if m.ArchiveURLAtFn == nil {
+		return "", nil
+	}
+	return m.ArchiveURLAtFn(ctx, owner, repo, ref)
 }
 
 type MockVCSProviderRegistry struct {

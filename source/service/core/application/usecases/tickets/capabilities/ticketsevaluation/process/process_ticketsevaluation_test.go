@@ -288,6 +288,8 @@ func (*fakeProvider) GetFileContent(context.Context, string, string, string, str
 func (*fakeProvider) TarballAt(context.Context, string, string, string) (io.ReadCloser, error) {
 	panic("unused")
 }
+func (*fakeProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) { return "", nil }
+
 func (*fakeProvider) CreateRepository(context.Context, string, vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
 }

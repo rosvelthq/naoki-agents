@@ -346,6 +346,138 @@ func TestMergeEnv_SecretsShadowEnvs(t *testing.T) {
 	}
 }
 
+func TestMaxChunkForBrokerLimit_FitsPlatformCeiling(t *testing.T) {
+	chunk := maxChunkForBrokerLimit(executionBrokerMaxCommandBytes)
+	if chunk < 90*1024 {
+		t.Fatalf("chunk=%d want ≥90KiB under 128KiB broker budget (was 48KiB)", chunk)
+	}
+	path := "/workspace/.naoki-inject.tar.gz"
+	for _, trunc := range []bool{true, false} {
+		got := injectCommandArgBytes(path, chunk, trunc)
+		if got > executionBrokerMaxCommandBytes {
+			t.Fatalf("truncate=%v argBytes=%d exceeds broker limit %d", trunc, got, executionBrokerMaxCommandBytes)
+		}
+		over := injectCommandArgBytes(path, chunk+3, trunc)
+		if over <= executionBrokerMaxCommandBytes {
+			t.Fatalf("truncate=%v chunk+3 still fits (%d); binary search too conservative?", trunc, over)
+		}
+	}
+}
+
+func TestGzipBytes_ShrinksCompressiblePayload(t *testing.T) {
+	raw := bytes.Repeat([]byte("naoki-smoke-inject-"), 64*1024)
+	gz, err := gzipBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gz) >= len(raw)/10 {
+		t.Fatalf("gzip=%d raw=%d; expected large shrink for repetitive payload", len(gz), len(raw))
+	}
+}
+
+func TestWriteBytesChunked_UsesBrokerSizedChunks(t *testing.T) {
+	// ~3 chunks at the new budget (not ~6 at the old 48KiB).
+	payload := bytes.Repeat([]byte{1, 2, 3, 4}, (maxSmokeTarChunk*2+1024)/4)
+	var writes int
+	env := &execEnv{fn: func(_ context.Context, cmd []string, _ string) (output.ExecResult, error) {
+		joined := strings.Join(cmd, " ")
+		if strings.Contains(joined, "base64 -d") {
+			writes++
+			if len(cmd) >= 3 {
+				n := len(cmd[0]) + len(cmd[1]) + len(cmd[2])
+				if n > executionBrokerMaxCommandBytes {
+					t.Fatalf("exec argv %d exceeds broker limit", n)
+				}
+			}
+		}
+		return output.ExecResult{ExitCode: 0}, nil
+	}}
+	if err := writeBytesChunked(context.Background(), env, "/workspace/.naoki-inject.tar.gz", payload); err != nil {
+		t.Fatal(err)
+	}
+	// truncate empty + ceil(len/chunk) appends
+	wantMin := 1 + (len(payload)+maxSmokeTarChunk-1)/maxSmokeTarChunk
+	if writes != wantMin {
+		t.Fatalf("writes=%d want %d (chunk=%d payload=%d)", writes, wantMin, maxSmokeTarChunk, len(payload))
+	}
+	oldChunks := 1 + (len(payload)+48*1024-1)/(48*1024)
+	if writes >= oldChunks {
+		t.Fatalf("writes=%d not fewer than old 48KiB path (%d)", writes, oldChunks)
+	}
+}
+
+type execEnv struct {
+	fn func(context.Context, []string, string) (output.ExecResult, error)
+}
+
+func (e *execEnv) Name() string                     { return "test" }
+func (e *execEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
+func (e *execEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *execEnv) Disconnect() error                { return nil }
+func (e *execEnv) Exec(ctx context.Context, cmd []string, wd string) (output.ExecResult, error) {
+	return e.fn(ctx, cmd, wd)
+}
+
+func TestSmoke_FetchesArchiveURL(t *testing.T) {
+	var sawCurlTar bool
+	rt := &environmentmock.Runtime{
+		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+			joined := strings.Join(cmd, " ")
+			if strings.Contains(joined, "curl -fsSL") && strings.Contains(joined, "tar -xzf") &&
+				strings.Contains(joined, "strip-components=1") &&
+				strings.Contains(joined, "https://example.test/archive.tgz") {
+				sawCurlTar = true
+			}
+			if strings.Contains(joined, "base64 -d") {
+				t.Fatalf("archive URL path must not chunk-inject: %s", joined)
+			}
+			return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+		},
+	}
+	in := output.SmokeInput{
+		Digest:         "sha256:abcdef",
+		WorkDir:        "/workspace",
+		RepoArchiveURL: "https://example.test/archive.tgz",
+		Setup:          naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}},
+	}
+	if _, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in); err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if !sawCurlTar {
+		t.Fatal("expected curl|tar archive fetch inside the environment")
+	}
+}
+
+func TestShellSingleQuote(t *testing.T) {
+	if got := shellSingleQuote(`a'b`); got != `'a'\''b'` {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestSmoke_InjectsGzipArchive(t *testing.T) {
+	var sawGzipExtract, sawGzipPath bool
+	rt := &environmentmock.Runtime{
+		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+			joined := strings.Join(cmd, " ")
+			if strings.Contains(joined, ".naoki-inject.tar.gz") {
+				sawGzipPath = true
+			}
+			if strings.Contains(joined, "tar -xzf") {
+				sawGzipExtract = true
+			}
+			return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+		},
+	}
+	in := baseInput(t)
+	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
+	if _, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in); err != nil {
+		t.Fatalf("smoke: %v", err)
+	}
+	if !sawGzipPath || !sawGzipExtract {
+		t.Fatalf("expected gzip inject path; path=%v extract=%v", sawGzipPath, sawGzipExtract)
+	}
+}
+
 func equalSlice(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

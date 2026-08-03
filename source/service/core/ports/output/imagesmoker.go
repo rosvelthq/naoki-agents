@@ -38,11 +38,15 @@ type SmokeInput struct {
 	// (legacy stub-only flows).
 	ImageRef string
 
-	// RepoTar streams a tar of the cloned repository workspace. The
-	// adapter writes it into [SmokeInput.WorkDir] before invoking
-	// SETUP / smoke entry. Read-only is the adapter's responsibility;
-	// the smoker writes nothing back to this reader.
+	// RepoTar streams a tar of the repository workspace (legacy / unit tests).
+	// Prefer [SmokeInput.RepoArchiveURL] in production so the API never buffers
+	// the archive. When RepoArchiveURL is set, RepoTar is ignored.
 	RepoTar io.Reader
+
+	// RepoArchiveURL is a short-lived HTTPS URL for a gzipped-tar snapshot
+	// (no .git). The smoker downloads it inside the environment with curl|tar.
+	// Must not be logged verbatim.
+	RepoArchiveURL string
 
 	// WorkDir is ignored for mounting: the smoker always binds the unpacked
 	// repository at "/workspace", matching EXEC. Empty is fine; any other

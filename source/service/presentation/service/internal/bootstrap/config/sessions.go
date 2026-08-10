@@ -5,15 +5,18 @@ import (
 )
 
 type SessionsConfig struct {
-	Enabled                 bool
-	DefaultModel            string
-	MaxHistoryTokens        int
-	MaxHistoryMessages      int
-	MaxMinutesLease         int
-	MaxIterations           int
-	MaxMinutesTimeout       int
-	EnvTTLHours             int
-	LoopSnapshotEveryNTurns int
+	Enabled            bool
+	DefaultModel       string
+	MaxHistoryTokens   int
+	MaxHistoryMessages int
+	MaxMinutesLease    int
+	MaxIterations      int
+	MaxMinutesTimeout  int
+	EnvTTLHours        int
+
+	// Persist sub-agent (optional overrides; empty → zero-config defaults).
+	PersistAgentModel       string
+	PersistAgentTimeoutMins int
 }
 
 func loadSessions() (SessionsConfig, error) {
@@ -41,7 +44,7 @@ func loadSessions() (SessionsConfig, error) {
 	if err != nil {
 		return SessionsConfig{}, err
 	}
-	snapshotEvery, err := env.GetInt("INTERNAL:SESSIONS:LOOP_SNAPSHOT_EVERY_N_TURNS").PositiveDefault(3)
+	persistTimeout, err := env.GetInt("INTERNAL:SESSIONS:PERSIST_AGENT_TIMEOUT_MINS").PositiveDefault(5)
 	if err != nil {
 		return SessionsConfig{}, err
 	}
@@ -54,6 +57,7 @@ func loadSessions() (SessionsConfig, error) {
 		MaxIterations:           maxIter,
 		MaxMinutesTimeout:       maxMinutesTimeout,
 		EnvTTLHours:             envTTLHours,
-		LoopSnapshotEveryNTurns: snapshotEvery,
+		PersistAgentModel:       env.GetString("INTERNAL:SESSIONS:PERSIST_AGENT_MODEL").Default(""),
+		PersistAgentTimeoutMins: persistTimeout,
 	}, nil
 }

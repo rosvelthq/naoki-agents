@@ -14,6 +14,7 @@ func All() []Skill {
 	return []Skill{
 		naokifileAuthoring(),
 		naokifilePlanning(),
+		sessionGitPersist(),
 	}
 }
 

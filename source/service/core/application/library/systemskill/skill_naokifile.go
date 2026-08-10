@@ -22,9 +22,8 @@ import (
 // real home visible, and nothing told it that mutating a container proves
 // nothing.
 //
-// done is not in Tools: sessions have no such tool, and requiring it would keep
-// the whole skill away from the agent that failed. The gate paragraph renders
-// only where the gate exists.
+// done is Mentions, not Tools: requiring it would keep the skill off turns that
+// lack a completion gate. The gate paragraph renders only where done is mounted.
 func naokifileAuthoring() Skill {
 	return Skill{
 		Slug:        "naokifile-authoring",
@@ -115,6 +114,10 @@ then report.
 Your workspace edits are yours alone. They travel through the branch and the
 pull request for this ticket; they do not touch the shared NAOKIFILE draft the
 platform keeps for the repository, and nothing you do here publishes to it.
+
+Never add .naoki/ (or broad patterns that ignore all dot dirs) to .gitignore. That
+directory is versioned product contract, not cache. Hiding it breaks rebuilds and
+evaluation.
 `)
 
 	return b.String()

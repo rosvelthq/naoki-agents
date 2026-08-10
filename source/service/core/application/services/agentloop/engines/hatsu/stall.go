@@ -87,13 +87,13 @@ func (sd *stallDetector) recordOne(tc output.LLMToolCall) stallType {
 func (sd *stallDetector) ShouldAbort() bool { return sd.stallCount > 3 }
 
 // NudgeMessage returns escalating nudge text the loop appends as a
-// user turn to push the agent toward `done` / `give_up`.
+// user turn to push the agent toward finishing or trying something else.
 func (sd *stallDetector) NudgeMessage() string {
 	switch {
 	case sd.stallCount >= 3:
-		return "You have been stuck for a while. You MUST call 'done' or 'give_up' immediately."
+		return "You appear to be in a loop. Consider finishing with what you have or trying a different approach."
 	case sd.stallCount >= 2:
-		return fmt.Sprintf("You have repeated this action %d times. You MUST try a different strategy or call 'done' / 'give_up'.",
+		return fmt.Sprintf("This action has been repeated %d times. A different strategy might help.",
 			sd.consecutiveSame)
 	default:
 		return "You seem to be repeating the same action. Consider a different approach."

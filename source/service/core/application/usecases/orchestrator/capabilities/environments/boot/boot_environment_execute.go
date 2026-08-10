@@ -51,7 +51,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	endpoints, bootErr := u.bootEnvironment(ctx, row.ID, workspaces, execlib.BranchName(row.TicketID), runMode, target)
+	endpoints, bootErr := u.bootEnvironment(ctx, row.ID, row.TicketID, workspaces, execlib.BranchName(row.TicketID), runMode, target)
 	if bootErr != nil {
 		u.markError(ctx, row, bootErr)
 		return Response{}, bootErr
@@ -188,7 +188,7 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	return ws, nil, nil
 }
 
-func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, workspaces []proclib.WorkspaceEnv, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
+func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID string, workspaces []proclib.WorkspaceEnv, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
 	resolved, err := phases.Resolve(workspaces, phases.ResolveOptions{
 		EnvironmentDomain: u.cfg.EnvironmentDomain,
 		PublicBaseURL:     u.cfg.PublicBaseURL,
@@ -220,7 +220,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, wor
 			defer wg.Done()
 			key := envshared.ServiceName(ws)
 			b := bindings[key]
-			ref, ports, err := u.bootOneService(ctx, environmentID, group, ws, key, peerEnv, nki, b, branchName, runMode)
+			ref, ports, err := u.bootOneService(ctx, environmentID, ticketID, group, ws, key, peerEnv, nki, b, branchName, runMode)
 			results[idx] = bootResult{key: key, containerRef: ref, ports: ports, err: err}
 		}(i, ws)
 	}
@@ -298,6 +298,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID string, wor
 func (u *UseCase) bootOneService(
 	ctx context.Context,
 	environmentID string,
+	ticketID string,
 	group output.EnvironmentsGroup,
 	ws proclib.WorkspaceEnv,
 	serviceKey string,
@@ -326,6 +327,14 @@ func (u *UseCase) bootOneService(
 		PublicBaseURL:     u.cfg.PublicBaseURL,
 	}
 	envshared.ApplyPreviewRuntimeEnv(bootCfg.Env, previewIn)
+	// Ticket identity for the workload (external resource naming / git compare).
+	// Overlays win; nkfile/local paths never call this with a ticket id.
+	meta := envshared.MetaEnvInput{
+		TicketID:   ticketID,
+		BranchBase: ws.Branch,
+		BranchHead: branchName,
+	}
+	envshared.ApplyMetaEnv(bootCfg.Env, meta)
 
 	booted, err := phases.BootService(ctx, group, serviceKey, bootCfg, nki)
 	if err != nil {
@@ -360,7 +369,10 @@ func (u *UseCase) bootOneService(
 		return "", nil, err
 	}
 
-	values := phases.ScriptValues{EnvValues: ws.Env.EnvValues, SecretValues: ws.Env.SecretValues}
+	values := phases.ScriptValues{
+		EnvValues:    envshared.EnvValuesWithMeta(ws.Env.EnvValues, meta),
+		SecretValues: ws.Env.SecretValues,
+	}
 	if err := u.runBootScript(ctx, booted, ws, naokifile.SetupScriptName, values); err != nil {
 		return "", nil, err
 	}

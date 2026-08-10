@@ -34,15 +34,15 @@ type MessageAppendMeta struct {
 
 // SessionAgentTurnEvents are optional callbacks for SSE / persistence.
 type SessionAgentTurnEvents struct {
-	OnConversationAppend     func(ctx context.Context, msg output.LLMMessage, meta MessageAppendMeta) error
-	OnContentDelta           func(ctx context.Context, delta string)
-	OnToolCallStarted        func(ctx context.Context, callID, name string, args []byte)
-	OnToolCallFinished       func(ctx context.Context, callID, status, preview string)
-	OnEnvironmentBooting     func(ctx context.Context, environmentID, ticketID, message string)
-	OnEnvironmentReady       func(ctx context.Context, environmentID string, endpoints []map[string]any)
-	OnEnvironmentFailed      func(ctx context.Context, code, message string)
-	OnSessionSummaryUpdated  func(ctx context.Context, name, description string)
-	OnKeepalive              func(ctx context.Context)
+	OnConversationAppend    func(ctx context.Context, msg output.LLMMessage, meta MessageAppendMeta) error
+	OnContentDelta          func(ctx context.Context, delta string)
+	OnToolCallStarted       func(ctx context.Context, callID, name string, args []byte)
+	OnToolCallFinished      func(ctx context.Context, callID, status, preview string)
+	OnEnvironmentBooting    func(ctx context.Context, environmentID, ticketID, message string)
+	OnEnvironmentReady      func(ctx context.Context, environmentID string, endpoints []map[string]any)
+	OnEnvironmentFailed     func(ctx context.Context, code, message string)
+	OnSessionSummaryUpdated func(ctx context.Context, name, description string)
+	OnKeepalive             func(ctx context.Context)
 }
 
 // SessionAgentTurnResult is the terminal outcome of a session agent turn.

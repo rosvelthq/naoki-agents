@@ -9,9 +9,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/ensurepr"
 	"naokiagents/service/core/application/library/execbranch"
-	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/messageappend"
-	"naokiagents/service/core/application/library/sessionworkspace"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
@@ -19,7 +17,7 @@ import (
 )
 
 type service struct {
-	writes            interfaces.AssistantWritesService // optional; InteractionTools only
+	writes            interfaces.AssistantWritesService // optional; SessionTools only
 	lifecycle         interfaces.EnvironmentLifecycleService
 	tickets           output.TicketRepository
 	trackers          output.TicketTrackerRepository
@@ -36,6 +34,7 @@ type service struct {
 	bootWait          time.Duration
 	environmentDomain string
 	publicBaseURL     string
+	persistAgent      interfaces.PersistAgentService
 }
 
 // Deps wires session agent tool and loop dependencies.
@@ -57,6 +56,9 @@ type Deps struct {
 	BootWait          time.Duration
 	EnvironmentDomain string
 	PublicBaseURL     string
+	// PersistAgent judges commit/push per workspace after each turn (× N).
+	// Nil → emergency gitpersist only. Persist itself is not optional.
+	PersistAgent interfaces.PersistAgentService
 }
 
 func NewService(d Deps) interfaces.SessionAgentService {
@@ -90,6 +92,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		bootWait:          d.BootWait,
 		environmentDomain: d.EnvironmentDomain,
 		publicBaseURL:     d.PublicBaseURL,
+		persistAgent:      d.PersistAgent,
 	}
 }
 
@@ -156,7 +159,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		return interfaces.SessionAgentTurnResult{}, err
 	}
 	final := result.FinalMessage
-	if note := s.persistSessionWorkspaces(ctx, req); note != "" {
+	if note := s.persistFanout(ctx, req); note != "" {
 		final = appendPersistNote(final, note)
 	}
 	if note := s.ensureTicketPRs(ctx, req); note != "" {
@@ -168,37 +171,6 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		TokensUsed:   result.TokensUsed,
 		CostUSD:      result.CostUSD,
 	}, nil
-}
-
-// persistSessionWorkspaces force-pushes dirty/unpushed work after every turn.
-// Environments are ephemeral; waiting for the user to ask for commit risks data loss.
-func (s *service) persistSessionWorkspaces(ctx context.Context, req interfaces.SessionAgentTurnRequest) string {
-	if s.envs == nil || s.provider == nil || req.Ticket == nil {
-		return ""
-	}
-	group := sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider)
-	envs := group.Environments()
-	if len(envs) == 0 {
-		return ""
-	}
-	var notes []string
-	for name, env := range envs {
-		res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
-			Message: gitpersist.DefaultSessionMessage,
-			Force:   true,
-		})
-		if err != nil {
-			notes = append(notes, fmt.Sprintf("auto-persist %s failed: %v", name, err))
-			continue
-		}
-		if res.Committed || res.Pushed {
-			notes = append(notes, fmt.Sprintf(
-				"auto-persist %s: committed=%v pushed=%v branch=%s head=%s",
-				name, res.Committed, res.Pushed, res.Branch, res.HeadSHA,
-			))
-		}
-	}
-	return strings.Join(notes, "\n")
 }
 
 // ensureTicketPRs makes sure the platform-owned execution PR exists (idempotent).

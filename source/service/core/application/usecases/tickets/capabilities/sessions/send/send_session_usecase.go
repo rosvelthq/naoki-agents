@@ -15,14 +15,13 @@ type LLMClient interface {
 }
 
 type Options struct {
-	DefaultModel               string
-	LeaseTimeout               time.Duration
-	MaxMessages                int
-	MaxHistoryTokens           int
-	LoopSnapshotEveryNTurns int
-	EnvTTL                     time.Duration
-	EnvironmentDomain          string
-	PublicBaseURL              string
+	DefaultModel      string
+	LeaseTimeout      time.Duration
+	MaxMessages       int
+	MaxHistoryTokens  int
+	EnvTTL            time.Duration
+	EnvironmentDomain string
+	PublicBaseURL     string
 }
 
 type UseCase struct {
@@ -55,9 +54,6 @@ func NewUseCase(
 	if opts.MaxMessages <= 0 {
 		opts.MaxMessages = 200
 	}
-	if opts.LoopSnapshotEveryNTurns <= 0 {
-		opts.LoopSnapshotEveryNTurns = 3
-	}
 	return &UseCase{
 		tickets:      tickets,
 		sessionState: sessionState,
@@ -76,7 +72,6 @@ func NewUseCase(
 			LLM:               llm,
 			MaxMessages:       opts.MaxMessages,
 			MaxHistoryTokens:  opts.MaxHistoryTokens,
-			SnapshotEvery:     opts.LoopSnapshotEveryNTurns,
 			EnvironmentDomain: opts.EnvironmentDomain,
 			PublicBaseURL:     opts.PublicBaseURL,
 		},

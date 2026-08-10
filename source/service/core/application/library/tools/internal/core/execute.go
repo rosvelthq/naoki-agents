@@ -12,6 +12,11 @@ import (
 // RunFunc executes a workspace-bound tool after the workspace is resolved.
 type RunFunc func(ctx context.Context, env output.Environment, args json.RawMessage) (Result, error)
 
+// workspaceMissingHint is returned when no live workspace can be resolved.
+// It must not push planning sessions into naoki_enable_workspace — that boot
+// costs minutes and is only for turns that need code or a preview.
+const workspaceMissingHint = "Pass a workspace name from available. If available is empty, there is no live environment yet — for sessions, call naoki_enable_workspace only when the user asked for code or a preview (not while planning), then use a name from its result."
+
 func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call output.LLMToolCall, run RunFunc) (agentloopsvc.ToolOutput, error) {
 	args := call.Arguments
 	if len(args) == 0 {
@@ -29,7 +34,7 @@ func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call outp
 			"ok":        false,
 			"error":     fmt.Sprintf("%s: missing required workspace argument", toolName),
 			"available": names,
-			"hint":      "Call naoki_enable_workspace first, then pass workspace from its result.",
+			"hint":      workspaceMissingHint,
 		})
 		return agentloopsvc.ToolOutput{Content: string(b)}, nil
 	}
@@ -39,7 +44,7 @@ func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call outp
 			"ok":        false,
 			"error":     fmt.Sprintf("%s: unknown workspace %q", toolName, env.Workspace),
 			"available": names,
-			"hint":      "Call naoki_enable_workspace first, then use a workspace name from its result.",
+			"hint":      workspaceMissingHint,
 		})
 		return agentloopsvc.ToolOutput{Content: string(b)}, nil
 	}

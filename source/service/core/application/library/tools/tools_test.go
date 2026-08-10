@@ -18,6 +18,7 @@ import (
 	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
+	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
 	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
@@ -505,6 +506,7 @@ func TestSchemas_AllValidJSON(t *testing.T) {
 		gitdiff.New(host),
 		gitlog.New(host),
 		gitcommit.New(host),
+		gitpersisttool.New(host),
 		websearch.New(nil),
 		webfetch.New(nil),
 		webhttprequest.New(host),

@@ -42,6 +42,30 @@ func inspectOut(branch, head string, dirty, ahead bool) output.ExecResult {
 
 func execCount(env *scriptedEnv) int { return len(env.calls) }
 
+func TestNeedsPersist(t *testing.T) {
+	env := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey: inspectOut("naoki/exec/1", "abc", true, false),
+	}}
+	needed, detail, err := NeedsPersist(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !needed || detail == "" {
+		t.Fatalf("needed=%v detail=%q", needed, detail)
+	}
+
+	env2 := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey: inspectOut("naoki/exec/1", "abc", false, false),
+	}}
+	needed, _, err = NeedsPersist(context.Background(), env2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if needed {
+		t.Fatal("clean in-sync must not need persist")
+	}
+}
+
 func TestPersist_NotARepo(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
 		inspectKey: {ExitCode: 0, Stdout: "REPO=false\n"},
@@ -77,8 +101,9 @@ func TestPersist_CleanInSync(t *testing.T) {
 
 func TestPersist_DirtyForcePush(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		inspectKey:                 inspectOut("naoki/exec/1", "abc", true, false),
-		"git -C /workspace add -A": {ExitCode: 0},
+		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
+		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
 		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":           {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD": {ExitCode: 0, Stdout: "def\n"},
@@ -111,8 +136,9 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 // A commit must be pushed even when the snapshot was taken before it existed.
 func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		inspectKey:                 inspectOut("naoki/exec/1", "abc", true, false),
-		"git -C /workspace add -A": {ExitCode: 0},
+		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
+		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
 		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":           {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD": {ExitCode: 0, Stdout: "def\n"},
@@ -144,9 +170,10 @@ func TestPersist_CleanButAheadPushes(t *testing.T) {
 
 func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		inspectKey:                      inspectOut("main", "abc", true, true),
-		"git -C /workspace checkout -B": {ExitCode: 0},
-		"git -C /workspace add -A":      {ExitCode: 0},
+		inspectKey:                             inspectOut("main", "abc", true, true),
+		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
+		"git -C /workspace checkout -B":        {ExitCode: 0},
+		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
 		"git -C /workspace push --force --set-upstream origin HEAD:":                       {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                 {ExitCode: 0, Stdout: "ghi\n"},
@@ -160,6 +187,29 @@ func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
 	}
 	if !res.Committed || !res.Pushed {
 		t.Fatalf("res = %+v", res)
+	}
+}
+
+func TestPersist_DirtySecretsRefused(t *testing.T) {
+	env := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: "?? .env\n"},
+	}}
+	res, err := Persist(context.Background(), env, Options{Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Committed || res.Pushed {
+		t.Fatalf("must not persist secrets: %+v", res)
+	}
+	if !strings.Contains(res.Skipped, "secret-like") {
+		t.Fatalf("skipped = %q", res.Skipped)
+	}
+	for _, c := range env.calls {
+		joined := strings.Join(c, " ")
+		if strings.Contains(joined, "add") || strings.Contains(joined, "push") {
+			t.Fatalf("must not add/push when secrets present: %s", joined)
+		}
 	}
 }
 

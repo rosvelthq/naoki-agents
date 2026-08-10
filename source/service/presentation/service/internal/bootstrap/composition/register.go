@@ -40,6 +40,7 @@ import (
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	sessionagent "naokiagents/service/core/application/services/sessionagent"
+	persistagent "naokiagents/service/core/application/services/sessions/persistagent"
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	ticketeventappendsvc "naokiagents/service/core/application/services/tickets/ticketeventappend"
@@ -201,15 +202,17 @@ type ChatConfig struct {
 
 // SessionsConfig holds interactive session feature settings.
 type SessionsConfig struct {
-	Enabled                 bool
-	MaxIterations           int
-	MaxMinutesTimeout       int
-	MaxMinutesLease         int
-	DefaultModel            string
-	MaxHistoryMessages      int
-	MaxHistoryTokens        int
-	EnvTTLHours             int
-	LoopSnapshotEveryNTurns int
+	Enabled            bool
+	MaxIterations      int
+	MaxMinutesTimeout  int
+	MaxMinutesLease    int
+	DefaultModel       string
+	MaxHistoryMessages int
+	MaxHistoryTokens   int
+	EnvTTLHours        int
+
+	PersistAgentModel       string
+	PersistAgentTimeoutMins int
 }
 
 // AgenticConfig holds agentic chat (mention-triggered turns) feature settings.
@@ -459,6 +462,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 				deps.Logger,
 			), nil
 		})
+		registerAssistantWrites(app, deps)
 	}
 
 	registerOrgInviteUseCases(app, deps)
@@ -1015,33 +1019,17 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 	})
 }
 
-func registerChatUseCases(app *App, deps RegisterDeps) {
-	AddScoped(app, func(r di.Resolver) (*createconversation.UseCase, error) {
-		return createconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-	AddScoped(app, func(r di.Resolver) (*getconversation.UseCase, error) {
-		return getconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-	AddScoped(app, func(r di.Resolver) (*listconversations.UseCase, error) {
-		return listconversations.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-	AddScoped(app, func(r di.Resolver) (*updateconversation.UseCase, error) {
-		return updateconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-	AddScoped(app, func(r di.Resolver) (*archiveconversation.UseCase, error) {
-		return archiveconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-	AddScoped(app, func(r di.Resolver) (*listchatmessages.UseCase, error) {
-		return listchatmessages.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-	AddScoped(app, func(r di.Resolver) (*getchatmessage.UseCase, error) {
-		return getchatmessage.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
-	})
-
-	// Write tools delegate to the org-scoped use cases resolved from the same
-	// scope, so they inherit the request's organization automatically. Optional
-	// hosted-VCS use cases are wired only when configured; the GitHub tools then
-	// report "not configured" instead of panicking.
+// registerAssistantWrites registers the write-tool service shared by chat,
+// sessions and agentic. The three differ in which surface they ask for
+// (Tools / SessionTools / TicketTools), not in what is wired: the use cases are
+// registered unconditionally, and a partial dependency set would leave a session
+// unable to author agents and skills.
+//
+// Write tools delegate to the org-scoped use cases resolved from the same
+// scope, so they inherit the request's organization automatically. Optional
+// hosted-VCS use cases are wired only when configured; the GitHub tools then
+// report "not configured" instead of panicking.
+func registerAssistantWrites(app *App, deps RegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (interfaces.AssistantWritesService, error) {
 		wd := assistantwrites.Deps{
 			CreateTicket:    di.MustGet[*createticket.UseCase](r),
@@ -1099,6 +1087,30 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		}
 		return assistantwrites.NewService(wd), nil
 	})
+}
+
+func registerChatUseCases(app *App, deps RegisterDeps) {
+	AddScoped(app, func(r di.Resolver) (*createconversation.UseCase, error) {
+		return createconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*getconversation.UseCase, error) {
+		return getconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listconversations.UseCase, error) {
+		return listconversations.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*updateconversation.UseCase, error) {
+		return updateconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*archiveconversation.UseCase, error) {
+		return archiveconversation.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listchatmessages.UseCase, error) {
+		return listchatmessages.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*getchatmessage.UseCase, error) {
+		return getchatmessage.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
+	})
 
 	AddScoped(app, func(r di.Resolver) (interfaces.AssistantPlanService, error) {
 		return assistantplan.NewService(
@@ -1139,22 +1151,6 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 }
 
 func registerSessionUseCases(app *App, deps RegisterDeps) {
-	// When chat is off, still need writes for naoki_ask_user on sessions.
-	if !deps.Chat.Enabled {
-		AddScoped(app, func(r di.Resolver) (interfaces.AssistantWritesService, error) {
-			wd := assistantwrites.Deps{
-				CreateTicket: di.MustGet[*createticket.UseCase](r),
-				UpdateTicket: di.MustGet[*updateticket.UseCase](r),
-				DeleteTicket: di.MustGet[*deleteticket.UseCase](r),
-				TicketMove:   di.MustGet[ticketmove.TicketMoveService](r),
-				Tickets:      di.MustGet[output.TicketRepository](r),
-				Trackers:     di.MustGet[output.TicketTrackerRepository](r),
-				Log:          deps.Logger,
-			}
-			return assistantwrites.NewService(wd), nil
-		})
-	}
-
 	AddScoped(app, func(r di.Resolver) (interfaces.SessionAgentService, error) {
 		var lifecycle interfaces.EnvironmentLifecycleService
 		var envs output.EnvironmentRepository
@@ -1176,6 +1172,22 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if uc, err := di.Get[*buildimage.UseCase](r); err == nil {
 			naokifileBuild = uc.ToolBuildFunc(deps.Logger)
 		}
+		persistTimeout := time.Duration(deps.Sessions.PersistAgentTimeoutMins) * time.Minute
+		if persistTimeout <= 0 {
+			persistTimeout = 5 * time.Minute
+		}
+		persistAgent := persistagent.NewService(persistagent.Deps{
+			LLM: deps.LLMRegistry.StrictRoutingClient(),
+			Loop: agentloophatsu.New(agentloophatsu.Config{
+				MaxIterations: 20,
+				MaxWallClock:  persistTimeout,
+			}, deps.Logger),
+			// Optional PERSIST_AGENT_MODEL → turn model → SESSIONS DEFAULT_MODEL.
+			Model:        deps.Sessions.PersistAgentModel,
+			DefaultModel: deps.Sessions.DefaultModel,
+			Timeout:      persistTimeout,
+			Logger:       deps.Logger,
+		})
 		return sessionagent.NewService(sessionagent.Deps{
 			Writes:        writes,
 			Lifecycle:     lifecycle,
@@ -1197,6 +1209,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			BootWait:          time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
 			EnvironmentDomain: deps.EnvironmentDomain,
 			PublicBaseURL:     deps.EnvironmentPublicBaseURL,
+			PersistAgent:      persistAgent,
 		}), nil
 	})
 
@@ -1260,14 +1273,13 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.SessionAgentService](r),
 			deps.LLMRegistry.StrictRoutingClient(),
 			sendsessionmessage.Options{
-				DefaultModel:            deps.Sessions.DefaultModel,
-				LeaseTimeout:            time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
-				MaxMessages:             deps.Sessions.MaxHistoryMessages,
-				MaxHistoryTokens:        deps.Sessions.MaxHistoryTokens,
-				LoopSnapshotEveryNTurns: deps.Sessions.LoopSnapshotEveryNTurns,
-				EnvTTL:                  time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
-				EnvironmentDomain:       deps.EnvironmentDomain,
-				PublicBaseURL:           deps.EnvironmentPublicBaseURL,
+				DefaultModel:      deps.Sessions.DefaultModel,
+				LeaseTimeout:      time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				MaxMessages:       deps.Sessions.MaxHistoryMessages,
+				MaxHistoryTokens:  deps.Sessions.MaxHistoryTokens,
+				EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+				EnvironmentDomain: deps.EnvironmentDomain,
+				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		), nil
 	})
@@ -1286,38 +1298,19 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.SessionAgentService](r),
 			deps.LLMRegistry.StrictRoutingClient(),
 			answersessionmessage.Options{
-				DefaultModel:            deps.Sessions.DefaultModel,
-				LeaseTimeout:            time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
-				MaxMessages:             deps.Sessions.MaxHistoryMessages,
-				MaxHistoryTokens:        deps.Sessions.MaxHistoryTokens,
-				LoopSnapshotEveryNTurns: deps.Sessions.LoopSnapshotEveryNTurns,
-				EnvTTL:                  time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
-				EnvironmentDomain:       deps.EnvironmentDomain,
-				PublicBaseURL:           deps.EnvironmentPublicBaseURL,
+				DefaultModel:      deps.Sessions.DefaultModel,
+				LeaseTimeout:      time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				MaxMessages:       deps.Sessions.MaxHistoryMessages,
+				MaxHistoryTokens:  deps.Sessions.MaxHistoryTokens,
+				EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+				EnvironmentDomain: deps.EnvironmentDomain,
+				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		), nil
 	})
 }
 
 func registerAgenticUseCases(app *App, deps RegisterDeps) {
-	// Chat and sessions each register AssistantWritesService when enabled;
-	// register it here only when agentic is the sole consumer (ask_user +
-	// ticket tools need the ticket-scoped deps only).
-	if !deps.Chat.Enabled && !deps.Sessions.Enabled {
-		AddScoped(app, func(r di.Resolver) (interfaces.AssistantWritesService, error) {
-			wd := assistantwrites.Deps{
-				CreateTicket: di.MustGet[*createticket.UseCase](r),
-				UpdateTicket: di.MustGet[*updateticket.UseCase](r),
-				DeleteTicket: di.MustGet[*deleteticket.UseCase](r),
-				TicketMove:   di.MustGet[ticketmove.TicketMoveService](r),
-				Tickets:      di.MustGet[output.TicketRepository](r),
-				Trackers:     di.MustGet[output.TicketTrackerRepository](r),
-				Log:          deps.Logger,
-			}
-			return assistantwrites.NewService(wd), nil
-		})
-	}
-
 	AddScoped(app, func(r di.Resolver) (interfaces.AgenticAgentService, error) {
 		var dispatch interfaces.JobDispatchService
 		if deps.JobsEnabled {

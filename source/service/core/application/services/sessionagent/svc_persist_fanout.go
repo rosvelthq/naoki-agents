@@ -1,0 +1,194 @@
+package sessionagent
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/gitpersist"
+	"naokiagents/service/core/application/library/sessionworkspace"
+	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/ports/output"
+)
+
+const emergencyFallbackReason = "emergency fallback"
+
+// persistFanout runs one persist sub-agent loop per active workspace after the
+// principal turn. No persist_* SSE — outcomes become optional final-message notes.
+func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgentTurnRequest) string {
+	if s.envs == nil || s.provider == nil || req.Ticket == nil {
+		return ""
+	}
+	envs := sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider).Environments()
+	if len(envs) == 0 {
+		return ""
+	}
+	if s.persistAgent == nil {
+		return persistOutcomeNote(s.emergencyPersistAll(ctx, envs))
+	}
+
+	model := strings.TrimSpace(req.Model)
+	var notes []string
+	for name, env := range envs {
+		notes = append(notes, persistOneNote(s.persistOne(ctx, name, env, model)))
+	}
+	return strings.Join(filterEmpty(notes), "\n")
+}
+
+func (s *service) persistOne(ctx context.Context, name string, env output.Environment, model string) workspacePersistOutcome {
+	out := workspacePersistOutcome{Name: name}
+	result, err := s.persistAgent.Run(ctx, interfaces.PersistAgentInput{
+		Environment:   env,
+		WorkspacePath: agentlooptools.WorkspacePath,
+		Model:         model,
+	})
+	if err != nil {
+		out.Action = "failed"
+		out.Error = err.Error()
+		slog.Warn("session persist agent error; emergency fallback", "workspace", name, "err", err)
+		s.emergencyFallback(ctx, name, env, &out)
+		return out
+	}
+	switch result.Action {
+	case interfaces.PersistActionCommit:
+		out.Action = "committed"
+		out.CommitSHA = result.CommitSHA
+		out.Branch = result.Branch
+		out.Message = result.CommitMessage
+	case interfaces.PersistActionReject:
+		out.Action = "rejected"
+		out.Reason = result.RejectReason
+		// Never emergency-push a rejected tree (may contain secrets).
+	case interfaces.PersistActionSkip:
+		out.Action = "skipped"
+		out.Reason = "nothing to persist"
+	case interfaces.PersistActionFailed:
+		out.Action = "failed"
+		out.Error = result.Failure
+		slog.Warn("session persist agent failed; emergency fallback",
+			"workspace", name, "failure", result.Failure)
+		s.emergencyFallback(ctx, name, env, &out)
+	default:
+		out.Action = "failed"
+		out.Error = "unknown persist action"
+		s.emergencyFallback(ctx, name, env, &out)
+	}
+	return out
+}
+
+func (s *service) emergencyFallback(ctx context.Context, name string, env output.Environment, out *workspacePersistOutcome) {
+	res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
+		Message: gitpersist.DefaultEmergencyMessage,
+		Force:   true,
+	})
+	if err != nil {
+		slog.Warn("session persist emergency fallback failed", "workspace", name, "err", err)
+		out.Error = fmt.Sprintf("%s; emergency fallback failed: %v", out.Error, err)
+		return
+	}
+	if applyEmergencyResult(out, res) {
+		return
+	}
+}
+
+func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]output.Environment) []workspacePersistOutcome {
+	out := make([]workspacePersistOutcome, 0, len(envs))
+	for name, env := range envs {
+		o := workspacePersistOutcome{Name: name}
+		res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
+			Message: gitpersist.DefaultEmergencyMessage,
+			Force:   true,
+		})
+		if err != nil {
+			o.Action = "failed"
+			o.Error = err.Error()
+			out = append(out, o)
+			continue
+		}
+		if applyEmergencyResult(&o, res) {
+			out = append(out, o)
+			continue
+		}
+		o.Action = "skipped"
+		o.Reason = res.Skipped
+		if o.Reason == "" {
+			o.Reason = "nothing to persist"
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// applyEmergencyResult maps a gated emergency Persist result onto out.
+// Returns true when the result fully settled the outcome (secret refuse or success).
+func applyEmergencyResult(out *workspacePersistOutcome, res gitpersist.Result) bool {
+	if secretsRefused(res.Skipped) {
+		out.Action = "rejected"
+		out.Reason = res.Skipped
+		out.Error = ""
+		return true
+	}
+	if res.Committed || res.Pushed {
+		out.Action = "committed"
+		out.CommitSHA = res.HeadSHA
+		out.Branch = res.Branch
+		out.Message = gitpersist.DefaultEmergencyMessage
+		out.Error = ""
+		out.Reason = emergencyFallbackReason
+		return true
+	}
+	return false
+}
+
+func secretsRefused(skipped string) bool {
+	s := strings.ToLower(skipped)
+	return strings.Contains(s, "secret-like") || strings.Contains(s, "refusing secret")
+}
+
+type workspacePersistOutcome struct {
+	Name      string
+	Action    string
+	CommitSHA string
+	Branch    string
+	Message   string
+	Reason    string
+	Error     string
+}
+
+func persistOneNote(o workspacePersistOutcome) string {
+	switch o.Action {
+	case "committed":
+		if o.Reason == emergencyFallbackReason {
+			return fmt.Sprintf("persist %s: emergency committed branch=%s head=%s", o.Name, o.Branch, o.CommitSHA)
+		}
+		return fmt.Sprintf("persist %s: committed branch=%s head=%s", o.Name, o.Branch, o.CommitSHA)
+	case "rejected":
+		return fmt.Sprintf("persist %s rejected: %s", o.Name, o.Reason)
+	case "failed":
+		return fmt.Sprintf("persist %s failed: %s", o.Name, o.Error)
+	default:
+		return ""
+	}
+}
+
+func persistOutcomeNote(outcomes []workspacePersistOutcome) string {
+	var notes []string
+	for _, o := range outcomes {
+		if n := persistOneNote(o); n != "" {
+			notes = append(notes, n)
+		}
+	}
+	return strings.Join(notes, "\n")
+}
+
+func filterEmpty(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if strings.TrimSpace(s) != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}

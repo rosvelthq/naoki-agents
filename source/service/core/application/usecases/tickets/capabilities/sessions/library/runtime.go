@@ -29,7 +29,6 @@ type Runtime struct {
 	LLM               output.LLMClient
 	MaxMessages       int
 	MaxHistoryTokens  int
-	SnapshotEvery     int
 	EnvironmentDomain string
 	PublicBaseURL     string
 }
@@ -392,17 +391,6 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		return
 	}
 	prepared.TurnCount++
-	if prepared.ChatThreadID != "" && r.SnapshotEvery > 0 && prepared.TurnCount%r.SnapshotEvery == 0 {
-		if _, _, err := r.Tickets.CreateMessage(context.Background(), ticket.Message{
-			ThreadID:     prepared.ChatThreadID,
-			Author:       ticket.AuthorSystem,
-			Message:      fmt.Sprintf("LOOP snapshot after turn %d", prepared.TurnCount),
-			Significance: ticket.SignificanceLoop,
-		}); err != nil {
-			emit(ErrorStreamEvent(fmt.Errorf("loop snapshot: %w", err)))
-			return
-		}
-	}
 
 	doneMsg := result.FinalMessage
 	if result.StopReason == "AWAITING_USER" {

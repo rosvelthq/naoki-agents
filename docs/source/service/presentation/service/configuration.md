@@ -156,6 +156,23 @@ Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.
 | `INTERNAL__CHAT__MAX_ITERATIONS` | `200` | Agent-loop iterations cap. |
 | `INTERNAL__CHAT__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per message. |
 
+## Interactive sessions
+
+Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync persist sub-agent analyzes the dirty tree and commit+pushes (or rejects) before the turn is marked done. Persist is always attempted; failure falls back to emergency force-push.
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `INTERNAL__SESSIONS__ENABLED` | `false` | Feature flag. |
+| `INTERNAL__SESSIONS__DEFAULT_MODEL` | empty | Provider-prefixed id when the request omits `model`. |
+| `INTERNAL__SESSIONS__MAX_HISTORY_TOKENS` | `64000` | Token budget for session history. |
+| `INTERNAL__SESSIONS__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded per turn. |
+| `INTERNAL__SESSIONS__MAX_MINUTES_LEASE` | `10` | Send lease expiry (minutes). |
+| `INTERNAL__SESSIONS__MAX_ITERATIONS` | `200` | Principal agent-loop iterations cap. |
+| `INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per turn. |
+| `INTERNAL__SESSIONS__ENV_TTL_HOURS` | `6` | Environment TTL for session workspaces. |
+| `INTERNAL__SESSIONS__PERSIST_AGENT_MODEL` | empty | Optional persist sub-agent model; empty → turn model → `DEFAULT_MODEL`. |
+| `INTERNAL__SESSIONS__PERSIST_AGENT_TIMEOUT_MINS` | `5` | Persist sub-agent wall-clock cap. |
+
 ## Agentic Chat
 
 `POST /v1/threads/{threadId}/agentic` when `INTERNAL__AGENTIC__ENABLED=true`. Mentions an ACTIVE org agent on a **STANDARD** ticket thread; the turn runs async and replies via realtime broadcast. Also requires org permission `agentic:use` and project `tickets:update`.
@@ -202,12 +219,16 @@ Bootstrap registers adapters whose `EXTERNALS__{VENDOR}__API_KEY` is set (`DEEPS
 
 ## SMTP
 
+Invites and outbound notifications go out over SMTP: local Mailpit by default, Resend (`smtp.resend.com`) as the relay for deployed environments. Auth emails are Supabase's and are not affected.
+
+Resend needs the API key: `USER` without `PASSWORD` leaves email disabled (logged on boot) rather than failing every send on auth. Stage/prod keep `HOST` commented in `terraform/vars/*.tfvars` until `EXTERNALS__SMTP__PASSWORD` exists in Secrets Manager and is listed in `secret_keys`.
+
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `EXTERNALS__SMTP__HOST` | empty | Empty → no email worker. |
-| `EXTERNALS__SMTP__PORT` | `587` | Local Inbucket SMTP: `11025`. |
-| `EXTERNALS__SMTP__USER`, `EXTERNALS__SMTP__PASSWORD` | empty | |
-| `INTERNAL__OUTBOUND__NOTIFY__FROM`, `INTERNAL__OUTBOUND__NOTIFY__TO` | | Invite email defaults. |
+| `EXTERNALS__SMTP__HOST` | empty | Empty → no email worker. Resend: `smtp.resend.com`. |
+| `EXTERNALS__SMTP__PORT` | `587` | `465` → implicit TLS; anything else upgrades via STARTTLS when advertised. Local Inbucket/Mailpit: `11025` (stays plaintext). |
+| `EXTERNALS__SMTP__USER`, `EXTERNALS__SMTP__PASSWORD` | empty | Resend: user is the literal `resend`, password is the API key (`re_…`). A user without a password disables sending. |
+| `INTERNAL__OUTBOUND__NOTIFY__FROM`, `INTERNAL__OUTBOUND__NOTIFY__TO` | | Invite email defaults. `FROM` must be on a Resend-verified domain (`no-reply@example.com`). Empty `FROM` falls back to `EXTERNALS__SMTP__USER` only when that is an address. |
 
 ## Dev / CI only
 

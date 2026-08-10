@@ -134,6 +134,11 @@ func DecodeMessage(m ticket.Message) (output.LLMMessage, bool) {
 	case ticket.AuthorUser:
 		return output.LLMMessage{Role: output.LLMRoleUser, Content: content}, true
 	case ticket.AuthorSystem:
+		// Legacy periodic "LOOP snapshot after turn N" markers — dropped from
+		// model history (feature removed; rows may still exist in old threads).
+		if strings.HasPrefix(strings.TrimSpace(content), "LOOP snapshot after turn") {
+			return output.LLMMessage{}, false
+		}
 		return output.LLMMessage{Role: output.LLMRoleSystem, Content: content}, true
 	default:
 		return output.LLMMessage{Role: output.LLMRoleAssistant, Content: content}, true

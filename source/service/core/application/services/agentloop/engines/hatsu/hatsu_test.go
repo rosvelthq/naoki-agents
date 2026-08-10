@@ -35,9 +35,9 @@ func TestEmitSiteCount(t *testing.T) {
 		emits += strings.Count(src, "emitAppend(ctx,")
 	}
 
-	const expectedAppendSites = 7
+	const expectedAppendSites = 5
 	const expectedSeedSites = 1
-	const expectedEmitSites = 7
+	const expectedEmitSites = 5
 	if productiveAppends != expectedAppendSites || seedAppends != expectedSeedSites || emits != expectedEmitSites {
 		t.Fatalf("productive appends=%d seed appends=%d emit sites=%d, want %d/%d/%d; add emitAppend for new productive appends or update this test intentionally",
 			productiveAppends, seedAppends, emits, expectedAppendSites, expectedSeedSites, expectedEmitSites)
@@ -108,42 +108,19 @@ func TestOnConversationAppend_FiresAtEverySite_Nudges(t *testing.T) {
 		},
 	}
 	s := &loopState{
-		cfg:         Config{MaxWallClock: time.Hour},
 		tokenBudget: 100,
 		totalTokens: 80,
-		startedAt:   time.Now().Add(-50 * time.Minute),
 		events:      events,
 	}
 	if err := s.tokenNudgeIfNeeded(context.Background()); err != nil {
 		t.Fatalf("tokenNudgeIfNeeded: %v", err)
 	}
-	if err := s.deadlineNudgeIfNeeded(context.Background()); err != nil {
-		t.Fatalf("deadlineNudgeIfNeeded soft: %v", err)
-	}
 
-	s2 := &loopState{
-		cfg:       Config{MaxWallClock: time.Hour},
-		startedAt: time.Now().Add(-55 * time.Minute),
-		events:    events,
+	if len(got) != 1 {
+		t.Fatalf("append count=%d, want 1 (%v)", len(got), got)
 	}
-	if err := s2.deadlineNudgeIfNeeded(context.Background()); err != nil {
-		t.Fatalf("deadlineNudgeIfNeeded final: %v", err)
-	}
-
-	if len(got) != 3 {
-		t.Fatalf("append count=%d, want 3 (%v)", len(got), got)
-	}
-	for _, want := range []string{"token budget", "time budget", "TIME IS ALMOST UP"} {
-		var found bool
-		for _, msg := range got {
-			if strings.Contains(msg, want) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("missing nudge containing %q in %v", want, got)
-		}
+	if !strings.Contains(got[0], "token budget") {
+		t.Fatalf("missing token budget wording in %q", got[0])
 	}
 }
 

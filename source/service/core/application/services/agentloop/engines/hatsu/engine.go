@@ -84,13 +84,11 @@ type loopState struct {
 
 	startedAt time.Time
 
-	iterations          int
-	totalTokens         int
-	totalCost           float64
-	lastContent         string
-	nudgeFired          bool
-	deadlineNudge1Fired bool
-	deadlineNudge2Fired bool
+	iterations  int
+	totalTokens int
+	totalCost   float64
+	lastContent string
+	nudgeFired  bool
 
 	// latestUpdatePlanCallID pins the most recent update_plan tool result so
 	// compaction never elides the agent's active checklist.
@@ -107,9 +105,7 @@ func (s *loopState) budgetGuard() (string, bool) {
 }
 
 const (
-	tokenBudgetFraction   = 0.75 // single token-budget nudge
-	softDeadlineFraction  = 0.60 // first, gentle wall-clock nudge
-	finalDeadlineFraction = 0.85 // second, forceful wall-clock nudge
+	tokenBudgetFraction = 0.75 // single token-budget nudge
 )
 
 func wrapUpInstruction(detail string) string {
@@ -118,18 +114,8 @@ func wrapUpInstruction(detail string) string {
 		"Do not rush new changes."
 }
 
-func finalWrapUpInstruction() string {
-	return "TIME IS ALMOST UP. Stop immediately — do not start or continue any new work. " +
-		"Preserve and finalize everything you have already completed and that builds, then " +
-		"END THE TASK NOW with a summary of what is complete and what remains. Acting now is " +
-		"mandatory; if you keep working you will be cut off and lose unfinished changes."
-}
-
 func (s *loopState) nudgeIfNeeded(ctx context.Context) error {
-	if err := s.tokenNudgeIfNeeded(ctx); err != nil {
-		return err
-	}
-	return s.deadlineNudgeIfNeeded(ctx)
+	return s.tokenNudgeIfNeeded(ctx)
 }
 
 func (s *loopState) tokenNudgeIfNeeded(ctx context.Context) error {
@@ -141,35 +127,6 @@ func (s *loopState) tokenNudgeIfNeeded(ctx context.Context) error {
 		msg := output.LLMMessage{
 			Role:    output.LLMRoleUser,
 			Content: wrapUpInstruction("token budget") + " " + budgetHint(s.totalTokens, s.tokenBudget),
-		}
-		s.messages = append(s.messages, msg)
-		return s.emitAppend(ctx, msg)
-	}
-	return nil
-}
-
-func (s *loopState) deadlineNudgeIfNeeded(ctx context.Context) error {
-	if s.cfg.MaxWallClock <= 0 || s.startedAt.IsZero() {
-		return nil
-	}
-	elapsed := time.Since(s.startedAt)
-	budget := float64(s.cfg.MaxWallClock)
-
-	if !s.deadlineNudge2Fired && elapsed >= time.Duration(budget*finalDeadlineFraction) {
-		s.deadlineNudge2Fired = true
-		s.deadlineNudge1Fired = true // subsumes the gentle stage
-		msg := output.LLMMessage{
-			Role:    output.LLMRoleUser,
-			Content: finalWrapUpInstruction(),
-		}
-		s.messages = append(s.messages, msg)
-		return s.emitAppend(ctx, msg)
-	}
-	if !s.deadlineNudge1Fired && elapsed >= time.Duration(budget*softDeadlineFraction) {
-		s.deadlineNudge1Fired = true
-		msg := output.LLMMessage{
-			Role:    output.LLMRoleUser,
-			Content: wrapUpInstruction("time budget"),
 		}
 		s.messages = append(s.messages, msg)
 		return s.emitAppend(ctx, msg)

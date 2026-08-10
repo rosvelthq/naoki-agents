@@ -74,10 +74,17 @@ func TestSessionWithoutParserOmitsNaokifileTools(t *testing.T) {
 	}
 }
 
-// Sessions have no done tool, so the skill must attach anyway and phrase
-// completion as advice instead of naming a gate that is not there.
-func TestSessionSystemPromptCarriesTheSkillWithoutDone(t *testing.T) {
+// Sessions mount done; NAOKIFILE skill phrases completion with the gate when present.
+// Judged git persist is a separate end-of-turn sub-agent (not principal git_persist).
+func TestSessionSystemPromptCarriesNaokifileSkillWithDone(t *testing.T) {
 	tools := sessionTools(t, stubParser{})
+	got := names(tools)
+	if !got["done"] {
+		t.Fatalf("session must mount done; got %v", got)
+	}
+	if got["git_persist"] {
+		t.Fatal("principal must not mount git_persist as happy path")
+	}
 	history := []output.LLMMessage{
 		{Role: output.LLMRoleSystem, Content: "base session prompt"},
 		{Role: output.LLMRoleUser, Content: "migrate node"},
@@ -92,12 +99,16 @@ func TestSessionSystemPromptCarriesTheSkillWithoutDone(t *testing.T) {
 	if !strings.Contains(system, "NAOKIFILE authoring") {
 		t.Fatalf("skill did not reach the session prompt: %q", system)
 	}
-	if strings.Contains(system, "`done`") {
-		t.Fatal("a session has no done tool; the skill must not tell it otherwise")
+	if !strings.Contains(system, "Session git persist") {
+		t.Fatalf("session persist skill missing: %q", system)
+	}
+	if !strings.Contains(system, "`done`") {
+		t.Fatal("with done mounted, the NAOKIFILE skill must name the completion gate")
 	}
 	for _, want := range []string{
 		"toolchain lives here",
 		"do not count",
+		"once per active workspace",
 	} {
 		if !strings.Contains(system, want) {
 			t.Fatalf("skill is missing the rule %q that this failure needed", want)

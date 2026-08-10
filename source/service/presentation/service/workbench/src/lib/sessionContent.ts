@@ -187,6 +187,11 @@ export function authorToRole(author: string): ChatMessageRole | "system" {
   }
 }
 
+/** Legacy periodic markers — no longer written; hide leftover thread rows. */
+function isLegacyLoopSnapshot(text: string): boolean {
+  return text.trimStart().startsWith("LOOP snapshot after turn");
+}
+
 type SessionMessageRow = {
   id: string;
   author: string;
@@ -247,6 +252,9 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
     }
     if (kind === "prose") {
       const role = authorToRole(row.author);
+      if (role === "system" && isLegacyLoopSnapshot(row.message)) {
+        continue;
+      }
       items.push({
         type: "prose",
         id: row.id,
@@ -272,6 +280,9 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
       }
       const role = authorToRole(row.author);
       if (role === "system") {
+        if (isLegacyLoopSnapshot(row.message)) {
+          continue;
+        }
         items.push({ type: "prose", id: row.id, role: "system", text: row.message, createdAt: row.createdAt });
       } else {
         items.push({
@@ -331,11 +342,15 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
     }
 
     const role = authorToRole(row.author);
+    const text = typeof env.text === "string" ? env.text : row.message;
+    if (role === "system" && isLegacyLoopSnapshot(text)) {
+      continue;
+    }
     items.push({
       type: "prose",
       id: row.id,
       role: role === "user" ? "user" : role === "system" ? "system" : "assistant",
-      text: typeof env.text === "string" ? env.text : row.message,
+      text,
       createdAt: row.createdAt,
     });
   }

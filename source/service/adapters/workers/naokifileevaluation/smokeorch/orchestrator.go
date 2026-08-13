@@ -23,6 +23,7 @@ import (
 
 	domainlog "naokiagents/service/core/domain/log"
 
+	"naokiagents/service/core/application/library/integrationrefs"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
@@ -63,7 +64,7 @@ func New(
 	return &Orchestrator{
 		repos: repos, links: links, registry: registry,
 		resolveEnv: resolveEnv,
-		builds: builds, smoke: smoke, logger: logger, now: now,
+		builds:     builds, smoke: smoke, logger: logger, now: now,
 	}
 }
 
@@ -89,11 +90,12 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 	}
 
 	resolved, err := o.resolveEnv.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
-		ProjectID:    projectID,
-		RepositoryID: in.RepositoryID,
-		ValueTarget:  variable.ValueTargetDevelopment,
-		ImageEnv:     in.Naokifile.MergedImageEnvironment(),
-		WorkflowsEnv: in.Naokifile.MergedWorkflowsEnvironment(),
+		ProjectID:            projectID,
+		RepositoryID:         in.RepositoryID,
+		ValueTarget:          variable.ValueTargetDevelopment,
+		ImageEnv:             in.Naokifile.MergedImageEnvironment(),
+		WorkflowsEnv:         in.Naokifile.MergedWorkflowsEnvironment(),
+		IntegrationTemplates: integrationrefs.RuntimeTemplates(in.Naokifile),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("smokeorch: resolve runtime: %w", err)

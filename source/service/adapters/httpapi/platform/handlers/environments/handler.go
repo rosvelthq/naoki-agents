@@ -75,7 +75,11 @@ func (h *Handler) CreateEnvironment(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	httputil.WriteJSON(w, http.StatusCreated, mapEnvironment(resp))
+	status := http.StatusCreated
+	if resp.Status == "PREPARING" {
+		status = http.StatusAccepted
+	}
+	httputil.WriteJSON(w, status, mapEnvironment(resp))
 }
 
 func (h *Handler) ListEnvironments(w http.ResponseWriter, r *http.Request) {

@@ -30,6 +30,13 @@ type VariableRepository interface {
 	ResolveInjectMap(ctx context.Context, projectID, repositoryID string, target variable.ValueTarget, ticketID string) (map[string]string, error)
 }
 
+// VariablePlanRepository is implemented by stores that can preserve integration
+// template metadata through runtime resolution. It is separate so adapters that
+// only support legacy literal variables remain valid.
+type VariablePlanRepository interface {
+	ResolveVariablePlan(ctx context.Context, projectID, repositoryID string, target variable.ValueTarget, ticketID string) (variable.ResolutionPlan, error)
+}
+
 // TicketVariableOverlayRepository persists ticket overlays (Q11).
 type TicketVariableOverlayRepository interface {
 	ListByTicket(ctx context.Context, ticketID string) ([]variable.Overlay, error)

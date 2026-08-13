@@ -92,6 +92,7 @@ import (
 	mcpinspect "naokiagents/service/core/application/usecases/projects/capabilities/mcp/inspect"
 	mcpoauthcomplete "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/complete"
 	mcpoauthstart "naokiagents/service/core/application/usecases/projects/capabilities/mcpoauth/start"
+	provisionsupabasebranch "naokiagents/service/core/application/usecases/projects/capabilities/supabaseticketbranches/provision"
 	mcpdelete "naokiagents/service/core/application/usecases/projects/resources/mcpservers/delete"
 	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
 	mcplist "naokiagents/service/core/application/usecases/projects/resources/mcpservers/list"
@@ -274,10 +275,12 @@ type RegisterDeps struct {
 	MCPOAuthSigner      output.MCPOAuthStateSigner
 	MCPOAuthRedirectURI string
 
-	EnvironmentsProvider     output.EnvironmentsProvider
-	EnvironmentDomain        string
-	EnvironmentPublicBaseURL string
-	EnvironmentTTL           time.Duration
+	EnvironmentsProvider          output.EnvironmentsProvider
+	EnvironmentDomain             string
+	EnvironmentPublicBaseURL      string
+	EnvironmentTTL                time.Duration
+	SupabaseIntegrationRepository output.SupabaseIntegrationRepository
+	SupabaseIntegrationService    interfaces.SupabaseIntegrationService
 }
 
 // RegisterAll registers org-scoped repositories, services, and org-scoped use cases.
@@ -336,6 +339,11 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		}
 		return v, nil
 	})
+	if deps.SupabaseIntegrationRepository != nil {
+		AddScoped(app, func(di.Resolver) (output.IntegrationResourceRepository, error) {
+			return deps.SupabaseIntegrationRepository, nil
+		})
+	}
 	AddScoped(app, func(r di.Resolver) (output.TicketVariableOverlayRepository, error) {
 		o, err := ticketoverlaysrepo.New(deps.PG, org(r), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
 		if err != nil {
@@ -442,14 +450,18 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 
 	AddScoped(app, func(r di.Resolver) (declaredreqs.Service, error) {
-		return declaredreqs.NewService(
+		base := declaredreqs.NewService(
 			di.MustGet[output.ProjectRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.Platform.Naokifile,
 			deps.Parser,
 			di.MustGet[output.VariableRepository](r),
 			deps.VCSRegistry,
-		), nil
+		)
+		if deps.SupabaseIntegrationService != nil && deps.SupabaseIntegrationRepository != nil {
+			base = declaredreqs.WithIntegrations(base, deps.SupabaseIntegrationService, deps.SupabaseIntegrationRepository, di.MustGet[input.CurrentOrganization](r))
+		}
+		return base, nil
 	})
 
 	if deps.Chat.Enabled || deps.Sessions.Enabled || deps.Agentic.Enabled {
@@ -717,10 +729,14 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*varsupsert.UseCase, error) {
+		args := []output.IntegrationResourceRepository{}
+		if deps.SupabaseIntegrationRepository != nil {
+			args = append(args, deps.SupabaseIntegrationRepository)
+		}
 		return varsupsert.NewUseCase(
 			di.MustGet[output.ProjectRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
-			di.MustGet[output.VariableRepository](r),
+			di.MustGet[output.VariableRepository](r), args...,
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*varsdelete.UseCase, error) {
@@ -805,6 +821,11 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 }
 
 func registerTicketUseCases(app *App, deps RegisterDeps) {
+	if deps.SupabaseIntegrationService != nil {
+		AddScoped(app, func(di.Resolver) (*provisionsupabasebranch.UseCase, error) {
+			return provisionsupabasebranch.NewUseCase(deps.SupabaseIntegrationService), nil
+		})
+	}
 	AddScoped(app, func(r di.Resolver) (*listtrackers.UseCase, error) {
 		return listtrackers.NewUseCase(
 			di.MustGet[output.ProjectRepository](r),

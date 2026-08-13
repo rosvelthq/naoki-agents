@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/integrationrefs"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -19,7 +20,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, errors.New("create_environment: ticket_id is required")
 	}
 
-	ws, projectID, orgID, err := u.resolveWorkspaces(ctx, cmd.TicketID)
+	projectID, orgID, err := u.resolveProjectScope(ctx, cmd.TicketID)
+	if err != nil {
+		return Response{}, err
+	}
+	ready, err := u.requestSupabaseBranches(ctx, orgID, projectID, cmd.TicketID)
+	if err != nil {
+		return Response{}, fmt.Errorf("request Supabase preview branches: %w", err)
+	}
+	if !ready {
+		return Response{TicketID: cmd.TicketID, ProjectID: projectID, Status: "PREPARING"}, nil
+	}
+	ws, _, _, err := u.resolveWorkspaces(ctx, cmd.TicketID)
 	if err != nil {
 		return Response{}, err
 	}
@@ -47,6 +59,24 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ExpiresAt: row.ExpiresAt,
 		CreatedAt: row.CreatedAt,
 	}, nil
+}
+
+func (u *UseCase) resolveProjectScope(ctx context.Context, ticketID string) (string, string, error) {
+	tk, err := u.tickets.GetByID(ctx, ticketID)
+	if err != nil {
+		return "", "", fmt.Errorf("get ticket: %w", err)
+	}
+	if tk == nil {
+		return "", "", fmt.Errorf("ticket not found: %s", ticketID)
+	}
+	tracker, err := u.trackers.GetByID(ctx, tk.TicketTrackerID)
+	if err != nil {
+		return "", "", fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return "", "", fmt.Errorf("tracker not found: %s", tk.TicketTrackerID)
+	}
+	return tracker.ProjectID, tracker.OrganizationID, nil
 }
 
 // resolveWorkspaces mirrors boot.UseCase.resolveWorkspaces — keep both in sync.
@@ -137,8 +167,9 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
-		ImageEnv: ws.Naoki.MergedImageEnvironment(),
-		WorkflowsEnv: ws.Naoki.MergedWorkflowsEnvironment(),
+		ImageEnv:             ws.Naoki.MergedImageEnvironment(),
+		WorkflowsEnv:         ws.Naoki.MergedWorkflowsEnvironment(),
+		IntegrationTemplates: integrationrefs.RuntimeTemplates(ws.Naoki),
 	})
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)

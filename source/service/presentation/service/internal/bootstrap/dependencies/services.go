@@ -27,5 +27,6 @@ type ServiceDeps struct {
 	TicketEventAppend      interfaces.TicketEventAppendService
 	Notifier               output.OutboundNotifier
 	// ObjectStorage is nil when image storage is disabled (no Supabase secret key).
-	ObjectStorage interfaces.ObjectStorageService
+	ObjectStorage       interfaces.ObjectStorageService
+	SupabaseIntegration interfaces.SupabaseIntegrationService
 }

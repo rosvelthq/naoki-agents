@@ -18,6 +18,8 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
+	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
 	"naokiagents/service/core/application/usecases/testutil"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
 	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
@@ -38,6 +40,36 @@ import (
 )
 
 const testOrgID = "550e8400-e29b-41d4-a716-446655440000"
+
+func TestRegisterRoutes_supabaseOAuthStartReachesOrganizationMiddleware(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t)
+	authProvider := &fakeAuthProvider{acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"}}
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
+	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(next http.HandlerFunc) http.HandlerFunc { return next }
+	}
+	supabaseH := platform.NewSupabaseIntegrationsHandler(platform.SupabaseIntegrationsDeps{
+		Start: &startsupabase.UseCase{}, Complete: &completesupabase.UseCase{},
+	})
+
+	mux := http.NewServeMux()
+	platform.RegisterRoutes(
+		mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{},
+		projectspkg.NewHandler(), nil, ticketspkg.NewHandler(), nil, nil, nil,
+		supabaseH, nil, platform.NewOrganizationsHandler(nil, fakeOrgRepo{}),
+		platform.NewProjectMembersHandler(), platform.NewRolesHandler(nil, nil),
+		nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm,
+	)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/integrations/supabase/oauth/start", nil)
+	req.Header.Set("Authorization", "Bearer good-token")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body=%q", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
 
 func TestRegisterRoutes_noInstallationListRoutes(t *testing.T) {
 	t.Parallel()
@@ -266,7 +298,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -526,7 +558,7 @@ func newTestMuxWithChat(t *testing.T) http.Handler {
 	chatH := platform.NewChatHandler()
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -618,7 +650,7 @@ func newTestMuxWithRepositories(t *testing.T) http.Handler {
 	repositoriesH := platform.NewRepositoriesHandler(&testutil.MockTemplateRepository{}, false)
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)

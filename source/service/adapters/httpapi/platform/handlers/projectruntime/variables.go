@@ -10,6 +10,7 @@ import (
 	varslist "naokiagents/service/core/application/usecases/projects/resources/variables/list"
 	varsupsert "naokiagents/service/core/application/usecases/projects/resources/variables/upsert"
 	"naokiagents/service/core/domain/variable"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/infrastructure/di"
 )
 
@@ -45,18 +46,20 @@ func (h *Handler) UpsertVariable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uc := di.MustGet[*varsupsert.UseCase](scope)
+	org := di.MustGet[input.CurrentOrganization](scope)
 	var req UpsertVariableRequest
 	if err := httputil.DecodeBody(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	resp, err := uc.Execute(r.Context(), varsupsert.Command{
-		ProjectID:    r.PathValue("projectId"),
-		RepositoryID: r.PathValue("repositoryId"),
-		Name:         r.PathValue("name"),
-		Value:        req.Value,
-		Sensitive:    req.Sensitive,
-		ValueTarget:  req.ValueTarget,
+		ProjectID:      r.PathValue("projectId"),
+		OrganizationID: org.ID(),
+		RepositoryID:   r.PathValue("repositoryId"),
+		Name:           r.PathValue("name"),
+		Value:          req.Value,
+		Sensitive:      req.Sensitive,
+		ValueTarget:    req.ValueTarget,
 	})
 	if err != nil {
 		code := http.StatusBadRequest

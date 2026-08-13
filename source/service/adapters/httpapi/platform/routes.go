@@ -17,7 +17,7 @@ type AuthRoutes struct {
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	inviteOrgMw := middleware.InviteOrganization(orgs)
@@ -55,6 +55,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	// Bearer token). Bounces to the frontend callback URL with query params.
 	if integrationsH != nil && integrationsH.SlackEnabled() {
 		mux.HandleFunc("GET /v1/integrations/slack/oauth/callback", integrationsH.RedirectSlackOAuthCallback)
+	}
+	if supabaseH != nil && supabaseH.CallbackEnabled() {
+		mux.HandleFunc("GET /v1/integrations/supabase/oauth/callback", supabaseH.RedirectCallback)
 	}
 
 	// MCP OAuth callback (public — the authorization server redirects here
@@ -115,6 +118,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		if integrationsH.SlackEnabled() {
 			protected.HandleFunc("POST /v1/integrations/slack/oauth/complete", integrationsH.CompleteSlackOAuth)
 		}
+	}
+	if supabaseH != nil && supabaseH.Enabled() {
+		protected.HandleFunc("POST /v1/integrations/supabase/oauth/complete", supabaseH.Complete)
 	}
 
 	// Org-scoped routes (organizations, projects, trackers, tickets, threads)
@@ -213,6 +219,26 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		orgProtected.HandleFunc("POST /v1/integrations/slack/oauth/start", integrationsH.StartSlackOAuth)
 		orgProtected.HandleFunc("GET /v1/integrations/slack/status", integrationsH.GetSlackStatus)
 		orgProtected.HandleFunc("DELETE /v1/integrations/slack", integrationsH.DisconnectSlack)
+	}
+	if supabaseH != nil && supabaseH.Enabled() {
+		orgProtected.HandleFunc("POST /v1/integrations/supabase/oauth/start",
+			requirePerm("organization", "update")(supabaseH.Start))
+		orgProtected.HandleFunc("GET /v1/integrations/supabase/connections",
+			requirePerm("organization", "read")(supabaseH.ListConnections))
+		orgProtected.HandleFunc("DELETE /v1/integrations/supabase/connections/{connectionId}",
+			requirePerm("organization", "update")(supabaseH.Disconnect))
+		orgProtected.HandleFunc("GET /v1/integrations/supabase/connections/{connectionId}/projects",
+			requirePerm("projects", "read")(supabaseH.Discover))
+		orgProtected.HandleFunc("POST /v1/projects/{projectId}/integrations/supabase",
+			requirePrjPerm("project", "update")(supabaseH.Link))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/integrations",
+			requirePrjPerm("project", "read")(supabaseH.ListLinks))
+		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/integrations/{resourceId}",
+			requirePrjPerm("project", "update")(supabaseH.Unlink))
+		orgProtected.HandleFunc("PATCH /v1/projects/{projectId}/integrations/{resourceId}",
+			requirePrjPerm("project", "update")(supabaseH.Rename))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repositories/{repositoryId}/variable-references",
+			requirePrjPerm("project", "read")(supabaseH.References))
 	}
 
 	// Repository initialization (optional — when VCS registry is configured).
@@ -472,6 +498,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.Handle("POST /v1/integrations/slack/oauth/start", withOrg(orgProtected))
 		protected.Handle("GET /v1/integrations/slack/status", withOrg(orgProtected))
 		protected.Handle("DELETE /v1/integrations/slack", withOrg(orgProtected))
+	}
+	if supabaseH != nil && supabaseH.Enabled() {
+		protected.Handle("/v1/integrations/supabase/", withOrg(orgProtected))
 	}
 
 	// Template routes sit under /v1/templates/ — authMw already wraps them

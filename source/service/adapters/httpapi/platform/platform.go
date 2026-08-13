@@ -17,6 +17,7 @@ import (
 	repositoriespkg "naokiagents/service/adapters/httpapi/platform/handlers/repositories"
 	rolespkg "naokiagents/service/adapters/httpapi/platform/handlers/roles"
 	sessionspkg "naokiagents/service/adapters/httpapi/platform/handlers/sessions"
+	supabaseintegrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/supabaseintegrations"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
@@ -62,6 +63,12 @@ type CatalogHandler = catalogpkg.Handler
 type ChatHandler = chatpkg.Handler
 type SessionsHandler = sessionspkg.Handler
 type AgenticHandler = agenticpkg.Handler
+type SupabaseIntegrationsHandler = supabaseintegrationspkg.Handler
+type SupabaseIntegrationsDeps = supabaseintegrationspkg.Dependencies
+
+func NewSupabaseIntegrationsHandler(deps SupabaseIntegrationsDeps) *SupabaseIntegrationsHandler {
+	return supabaseintegrationspkg.NewHandler(deps)
+}
 
 func NewChatHandler() *ChatHandler {
 	return chatpkg.NewHandler()

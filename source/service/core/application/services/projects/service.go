@@ -7,13 +7,18 @@ import (
 	"maps"
 	"path"
 	"sort"
+	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/declare"
 	"naokiagents/service/core/application/library/execbranch"
+	"naokiagents/service/core/application/library/integrationrefs"
+	"naokiagents/service/core/domain/integration"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -30,12 +35,24 @@ type Service interface {
 }
 
 type service struct {
-	projects output.ProjectRepository
-	links    output.VCSRepositoryLinkRepository
-	files    output.NaokifileRepository
-	parser   output.NaokifileParser
-	vars     output.VariableRepository
-	vcs      output.VCSProviderRegistry
+	projects     output.ProjectRepository
+	links        output.VCSRepositoryLinkRepository
+	files        output.NaokifileRepository
+	parser       output.NaokifileParser
+	vars         output.VariableRepository
+	vcs          output.VCSProviderRegistry
+	integrations interfaces.SupabaseIntegrationService
+	resources    output.IntegrationResourceRepository
+	organization input.CurrentOrganization
+}
+
+func WithIntegrations(base Service, integrations interfaces.SupabaseIntegrationService, resources output.IntegrationResourceRepository, organization input.CurrentOrganization) Service {
+	if concrete, ok := base.(*service); ok {
+		concrete.integrations = integrations
+		concrete.resources = resources
+		concrete.organization = organization
+	}
+	return base
 }
 
 var _ Service = (*service)(nil)
@@ -276,16 +293,54 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 	}
 
 	inject := map[string]string{}
+	var integrationWarnings []IntegrationWarning
 	if in.RepositoryID != "" && s.vars != nil {
 		target := in.ValueTarget
 		if target == "" {
 			target = variable.ValueTargetDevelopment
 		}
-		m, err := s.vars.ResolveInjectMap(ctx, in.ProjectID, in.RepositoryID, target, in.TicketID)
-		if err != nil {
-			return nil, fmt.Errorf("resolve_runtime_env: inject map: %w", err)
+		if plans, ok := s.vars.(output.VariablePlanRepository); ok && s.integrations != nil {
+			plan, err := plans.ResolveVariablePlan(ctx, in.ProjectID, in.RepositoryID, target, in.TicketID)
+			if err != nil {
+				return nil, fmt.Errorf("resolve_runtime_env: variable plan: %w", err)
+			}
+			for _, configured := range plan.Variables {
+				if configured.SourceKind != variable.SourceKindIntegrationTemplate {
+					inject[configured.Name] = configured.Value
+					continue
+				}
+				scope := map[string]string{}
+				for _, ref := range configured.IntegrationReferences {
+					resolved, err := s.integrations.ResolveOutput(ctx, s.organization.ID(), in.ProjectID, in.TicketID, ref)
+					if err != nil {
+						return nil, fmt.Errorf("resolve integration output %s.%s: %w", ref.ResourceSlug, ref.OutputKey, err)
+					}
+					canonical, _ := integration.CanonicalName(ref.ResourceSlug, ref.OutputKey)
+					if resolved.Value != "" {
+						scope[canonical] = resolved.Value
+					}
+					if resolved.Warning != "" {
+						integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + ref.ResourceSlug + "." + ref.OutputKey, Code: resolved.Warning})
+					}
+				}
+				flattened, err := integrationrefs.Flatten(configured.Value)
+				if err != nil {
+					return nil, err
+				}
+				value, _ := naokifile.Interpolate(flattened, []map[string]string{scope})
+				for _, ref := range configured.IntegrationReferences {
+					canonical, _ := integration.CanonicalName(ref.ResourceSlug, ref.OutputKey)
+					value = strings.ReplaceAll(value, "$"+canonical, scope[canonical])
+				}
+				inject[configured.Name] = value
+			}
+		} else {
+			m, err := s.vars.ResolveInjectMap(ctx, in.ProjectID, in.RepositoryID, target, in.TicketID)
+			if err != nil {
+				return nil, fmt.Errorf("resolve_runtime_env: inject map: %w", err)
+			}
+			inject = m
 		}
-		inject = m
 	}
 
 	overrides := map[string]string{}
@@ -302,6 +357,51 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 	imageVars := in.ImageEnv.Variables
 	for _, name := range sortedKeys(in.WorkflowsEnv.Variables) {
 		raw := in.WorkflowsEnv.Variables[name]
+		if s.integrations != nil && s.resources != nil {
+			parsed, err := integrationrefs.ParseTemplate(raw)
+			if err != nil {
+				return nil, fmt.Errorf("resolve integration sugar in %s: %w", name, err)
+			}
+			canonicalScope := map[string]string{}
+			requestedCanonical := make([]string, 0, len(parsed))
+			for _, declared := range parsed {
+				resource, err := s.resources.GetIntegrationResourceBySlug(ctx, s.organization.ID(), in.ProjectID, declared.Slug)
+				if err != nil {
+					return nil, err
+				}
+				if resource == nil {
+					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: "resource_missing"})
+					continue
+				}
+				descriptor, ok := integrationrefs.Descriptor(resource.Provider, declared.OutputKey)
+				if !ok {
+					return nil, fmt.Errorf("integration %s does not expose %s", declared.Slug, declared.OutputKey)
+				}
+				resolved, err := s.integrations.ResolveOutput(ctx, s.organization.ID(), in.ProjectID, in.TicketID, integration.Reference{ResourceID: resource.ID, ResourceSlug: resource.Slug, Provider: resource.Provider, OutputKey: declared.OutputKey, Sensitive: descriptor.Sensitive})
+				if err != nil {
+					return nil, err
+				}
+				canonical, _ := integration.CanonicalName(resource.Slug, declared.OutputKey)
+				requestedCanonical = append(requestedCanonical, canonical)
+				if resolved.Value != "" {
+					canonicalScope[canonical] = resolved.Value
+				}
+				if resolved.Warning != "" {
+					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: resolved.Warning})
+				}
+			}
+			if len(parsed) > 0 {
+				raw, err = integrationrefs.Flatten(raw)
+				if err != nil {
+					return nil, err
+				}
+				value, _ := naokifile.Interpolate(raw, []map[string]string{canonicalScope})
+				for _, canonical := range requestedCanonical {
+					value = strings.ReplaceAll(value, "$"+canonical, canonicalScope[canonical])
+				}
+				raw = value
+			}
+		}
 		val, gaps := naokifile.Interpolate(raw, []map[string]string{
 			overrides,
 			in.WorkflowsEnv.Variables,
@@ -324,13 +424,62 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 			envValues[k] = v
 		}
 	}
+	if s.integrations != nil && s.resources != nil {
+		seen := map[string]struct{}{}
+		for _, template := range in.IntegrationTemplates {
+			parsed, err := integrationrefs.ParseTemplate(template)
+			if err != nil {
+				return nil, fmt.Errorf("resolve integration sugar in workflow script: %w", err)
+			}
+			for _, declared := range parsed {
+				requested := declared.Slug + "." + declared.OutputKey
+				if _, duplicate := seen[requested]; duplicate {
+					continue
+				}
+				seen[requested] = struct{}{}
+				canonical, err := integration.CanonicalName(declared.Slug, declared.OutputKey)
+				if err != nil {
+					return nil, err
+				}
+				resource, err := s.resources.GetIntegrationResourceBySlug(ctx, s.organization.ID(), in.ProjectID, declared.Slug)
+				if err != nil {
+					return nil, err
+				}
+				if resource == nil {
+					envValues[canonical] = ""
+					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + requested, Code: "resource_missing"})
+					continue
+				}
+				descriptor, ok := integrationrefs.Descriptor(resource.Provider, declared.OutputKey)
+				if !ok {
+					return nil, fmt.Errorf("integration %s does not expose %s", declared.Slug, declared.OutputKey)
+				}
+				resolved, err := s.integrations.ResolveOutput(ctx, s.organization.ID(), in.ProjectID, in.TicketID, integration.Reference{
+					ResourceID: resource.ID, ResourceSlug: resource.Slug, Provider: resource.Provider,
+					OutputKey: declared.OutputKey, Sensitive: descriptor.Sensitive,
+				})
+				if err != nil {
+					return nil, err
+				}
+				if descriptor.Sensitive {
+					inject[canonical] = resolved.Value
+				} else {
+					envValues[canonical] = resolved.Value
+				}
+				if resolved.Warning != "" {
+					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + requested, Code: resolved.Warning})
+				}
+			}
+		}
+	}
 	sort.Strings(unbound)
 
 	return &ResolvedRuntime{
-		EnvValues:      envValues,
-		SecretValues:   maps.Clone(inject),
-		UnboundEnvVars: unbound,
-		UnresolvedRefs: nil,
+		EnvValues:           envValues,
+		SecretValues:        maps.Clone(inject),
+		UnboundEnvVars:      unbound,
+		UnresolvedRefs:      nil,
+		IntegrationWarnings: integrationWarnings,
 	}, nil
 }
 

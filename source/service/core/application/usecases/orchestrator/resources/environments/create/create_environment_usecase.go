@@ -1,9 +1,12 @@
 package create
 
 import (
+	"context"
+	"fmt"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobenqueue/supabasebranchprovision"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/ports/output"
@@ -27,6 +30,49 @@ type UseCase struct {
 	naokifilePars output.NaokifileParser
 	envResolver   declaredreqs.Service
 	lifecycle     interfaces.EnvironmentLifecycleService
+	supabase      interfaces.SupabaseIntegrationService
+	jobs          interfaces.JobDispatchService
+}
+
+func (u *UseCase) WithSupabase(service interfaces.SupabaseIntegrationService, jobs interfaces.JobDispatchService) *UseCase {
+	u.supabase = service
+	u.jobs = jobs
+	return u
+}
+
+func (u *UseCase) requestSupabaseBranches(ctx context.Context, organizationID, projectID, ticketID string) (bool, error) {
+	if u.supabase == nil || u.jobs == nil {
+		return true, nil
+	}
+	assignments, err := u.supabase.EnsureTicketAssignments(ctx, organizationID, projectID, ticketID)
+	if err != nil {
+		return false, err
+	}
+	ready := true
+	requests := make([]interfaces.JobEnqueueRequest, 0, len(assignments))
+	for _, assignment := range assignments {
+		if assignment.Status == "ready" {
+			continue
+		}
+		if assignment.Status == "failed" {
+			switch assignment.LastErrorCode {
+			case "needs_reconnect":
+				return false, fmt.Errorf("Supabase integration needs to be reconnected")
+			case "missing_permission":
+				return false, fmt.Errorf("Supabase integration is missing permission to manage preview branches")
+			case "resource_unlinked":
+				return false, fmt.Errorf("Supabase integration resource is unlinked")
+			}
+		}
+		ready = false
+		requests = append(requests, supabasebranchprovision.JobRequest{AssignmentID: assignment.ID})
+	}
+	if len(requests) > 0 {
+		if _, err := u.jobs.Enqueue(ctx, requests...); err != nil {
+			return false, err
+		}
+	}
+	return ready, nil
 }
 
 func NewUseCase(

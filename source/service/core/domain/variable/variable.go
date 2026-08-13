@@ -7,6 +7,8 @@ package variable
 import (
 	"fmt"
 	"time"
+
+	"naokiagents/service/core/domain/integration"
 )
 
 // ValueTarget is the Vercel-like value bucket.
@@ -21,8 +23,16 @@ const (
 // RunMode selects which NAOKIFILE scripts boot uses.
 type RunMode string
 
+type SourceKind string
+
 const (
-	RunModeRun       RunMode = "run"
+	SourceKindLiteral             SourceKind = "literal"
+	SourceKindVaultSecret         SourceKind = "vault_secret"
+	SourceKindIntegrationTemplate SourceKind = "integration_template"
+)
+
+const (
+	RunModeRun        RunMode = "run"
 	RunModeBuildStart RunMode = "build_start"
 )
 
@@ -36,18 +46,26 @@ type Variable struct {
 	// ValueTarget is this row's target (development|preview|production).
 	ValueTarget ValueTarget
 	Sensitive   bool
+	SourceKind  SourceKind
 	// Value is set only when Sensitive is false.
 	Value string
 	// Reference / Ciphertext / KeyID are set only when Sensitive is true.
 	// Ciphertext is adapter-owned at rest; list/metadata paths leave it nil.
-	Reference  string
-	Ciphertext []byte
-	KeyID      string
+	Reference             string
+	Ciphertext            []byte
+	KeyID                 string
+	IntegrationReferences []integration.Reference
 	// ValueTargets is retained for upsert input / list hydration convenience
 	// (typically []{ValueTarget} for a single row).
 	ValueTargets []ValueTarget
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+// ResolutionPlan preserves templates and structured integration references
+// until the application layer has selected the exact ticket environment.
+type ResolutionPlan struct {
+	Variables []Variable
 }
 
 // Overlay is a per-ticket override/add for one (repo, name, target).

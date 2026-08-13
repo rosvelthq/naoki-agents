@@ -14,11 +14,13 @@ import (
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
+	supabasebranchworker "naokiagents/service/adapters/workers/supabasebranchprovision"
 	"naokiagents/service/core/application/interfaces"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	teardownenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/teardown"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
+	provisionsupabasebranch "naokiagents/service/core/application/usecases/projects/capabilities/supabaseticketbranches/provision"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
 	processcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process"
@@ -51,6 +53,27 @@ func orgScope(app *composition.App, orgID string) (*di.Scope, error) {
 
 func jobContext(ctx context.Context, scope *di.Scope, orgID string) context.Context {
 	return currentorganization.WithContextOrganizationID(di.WithScope(ctx, scope), orgID)
+}
+
+type scopedSupabaseBranchWorker struct{ app *composition.App }
+
+func (w *scopedSupabaseBranchWorker) Kind() job.Kind { return job.KindSupabaseBranchProvision }
+func (w *scopedSupabaseBranchWorker) handler(scope *di.Scope) *supabasebranchworker.Handler {
+	return supabasebranchworker.New(di.MustGet[*provisionsupabasebranch.UseCase](scope))
+}
+func (w *scopedSupabaseBranchWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.handler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+func (w *scopedSupabaseBranchWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.handler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
 }
 
 type scopedEvaluationWorker struct {

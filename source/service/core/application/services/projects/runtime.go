@@ -25,14 +25,24 @@ type ResolveRuntimeInput struct {
 	// WorkflowsEnv is the merged $root + WORKFLOWS ENVIRONMENT.
 	WorkflowsEnv naokifile.Environment
 
+	// IntegrationTemplates are the WORKFLOWS RUN/SET bodies whose explicit
+	// int.* references must be materialized as canonical INT__* environment vars.
+	IntegrationTemplates []string
+
 	// PerJobOverrides is the topmost interpolation scope per the spec.
 	PerJobOverrides map[string]string
 }
 
 // ResolvedRuntime is the resolver output.
 type ResolvedRuntime struct {
-	EnvValues      map[string]string
-	SecretValues   map[string]string
-	UnboundEnvVars []string
-	UnresolvedRefs []string
+	EnvValues           map[string]string
+	SecretValues        map[string]string
+	UnboundEnvVars      []string
+	UnresolvedRefs      []string
+	IntegrationWarnings []IntegrationWarning
+}
+
+type IntegrationWarning struct {
+	Reference string
+	Code      string
 }

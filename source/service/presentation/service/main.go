@@ -49,6 +49,9 @@ func main() {
 	if deps.Infra.StorageReaper != nil {
 		go deps.Infra.StorageReaper.Run(workerCtx)
 	}
+	if deps.Infra.SupabaseReconciler != nil {
+		go deps.Infra.SupabaseReconciler.Run(workerCtx)
+	}
 
 	mux := http.NewServeMux()
 	bootstrap.ConfigureHTTPMux(mux, deps)

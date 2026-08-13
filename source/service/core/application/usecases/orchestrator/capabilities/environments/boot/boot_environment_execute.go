@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/environments/phases"
+	"naokiagents/service/core/application/library/integrationrefs"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -175,8 +176,9 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
-		ImageEnv:     ws.Naoki.MergedImageEnvironment(),
-		WorkflowsEnv: ws.Naoki.MergedWorkflowsEnvironment(),
+		ImageEnv:             ws.Naoki.MergedImageEnvironment(),
+		WorkflowsEnv:         ws.Naoki.MergedWorkflowsEnvironment(),
+		IntegrationTemplates: integrationrefs.RuntimeTemplates(ws.Naoki),
 	})
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)

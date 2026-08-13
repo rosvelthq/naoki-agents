@@ -57,7 +57,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 	listCfg := listenvironments.Config{EnvironmentDomain: deps.EnvironmentDomain, PublicBaseURL: deps.EnvironmentPublicBaseURL}
 
 	AddScoped(app, func(r di.Resolver) (*createenvironment.UseCase, error) {
-		return createenvironment.NewUseCase(
+		useCase := createenvironment.NewUseCase(
 			environmentCfg,
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -69,7 +69,11 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.Parser,
 			di.MustGet[declaredreqs.Service](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
-		), nil
+		)
+		if deps.SupabaseIntegrationService != nil && deps.JobDispatch != nil {
+			useCase = useCase.WithSupabase(deps.SupabaseIntegrationService, deps.JobDispatch)
+		}
+		return useCase, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*bootenvironment.UseCase, error) {
 		return bootenvironment.NewUseCase(

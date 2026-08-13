@@ -29,12 +29,14 @@ import (
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	sessionstaterepo "naokiagents/service/adapters/repositories/sessionstaterepository/postgresql"
 	slackrepo "naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql"
+	supabaseintegrationsrepo "naokiagents/service/adapters/repositories/supabaseintegrations/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	reporepo "naokiagents/service/adapters/repositories/vcsrepositoryrepository/postgresql"
 	identityrepo "naokiagents/service/adapters/repositories/vcsuseridentityrepository/postgresql"
+	supabasemanagement "naokiagents/service/adapters/supabasemanagement/httpclient"
 	pgtx "naokiagents/service/adapters/txmanager/postgresql"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
@@ -44,6 +46,7 @@ import (
 	authprovision "naokiagents/service/core/application/services/authprovision"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	supabaseintegrationssvc "naokiagents/service/core/application/services/integrations/supabase"
 	jobdispatchsvc "naokiagents/service/core/application/services/jobdispatch"
 	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
 	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
@@ -55,9 +58,19 @@ import (
 	getavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/get"
 	removeavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/remove"
 	setavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/set"
+	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
+	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	disconnectsupabase "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/disconnect"
+	listsupabaseconnections "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/list"
+	discoversupabase "naokiagents/service/core/application/usecases/projects/capabilities/supabaseprojects/discover"
+	linkintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/link"
+	listintegrations "naokiagents/service/core/application/usecases/projects/resources/integrationresources/list"
+	listintegrationrefs "naokiagents/service/core/application/usecases/projects/resources/integrationresources/listreferences"
+	renameintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/rename"
+	unlinkintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/unlink"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
@@ -154,6 +167,35 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
+	if cfg.SupabaseIntegrations.Enabled {
+		if cfg.Secrets.ProjectKey == "" || cfg.Secrets.ProjectKeyID == "" {
+			return nil, fmt.Errorf("Supabase integrations require INTERNAL__SECRETS__PROJECT__KEY and KEY_ID")
+		}
+		management, err := supabasemanagement.New(supabasemanagement.Config{
+			BaseURL: cfg.SupabaseIntegrations.BaseURL, ClientID: cfg.SupabaseIntegrations.ClientID,
+			ClientSecret: cfg.SupabaseIntegrations.ClientSecret, RedirectURI: cfg.SupabaseIntegrations.RedirectURL,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init Supabase Management API: %w", err)
+		}
+		repository := supabaseintegrationsrepo.New(pg)
+		service, err := supabaseintegrationssvc.NewService(repository, management, cfg.Secrets.ProjectKey, cfg.Secrets.ProjectKeyID)
+		if err != nil {
+			return nil, err
+		}
+		r.SupabaseIntegration = repository
+		d.Services.SupabaseIntegration = service
+		d.UseCases.StartSupabaseOAuth = startsupabase.NewUseCase(repository, management, cfg.Secrets.ProjectKey, cfg.Secrets.ProjectKeyID)
+		d.UseCases.CompleteSupabaseOAuth = completesupabase.NewUseCase(repository, management, cfg.SupabaseIntegrations.RedirectURL, cfg.Secrets.ProjectKey, cfg.Secrets.ProjectKeyID)
+		d.UseCases.ListSupabaseConnections = listsupabaseconnections.NewUseCase(repository)
+		d.UseCases.DisconnectSupabase = disconnectsupabase.NewUseCase(repository)
+		d.UseCases.DiscoverSupabaseProjects = discoversupabase.NewUseCase(service)
+		d.UseCases.LinkSupabaseProject = linkintegration.NewUseCase(repository, service)
+		d.UseCases.ListProjectIntegrations = listintegrations.NewUseCase(repository)
+		d.UseCases.ListIntegrationReferences = listintegrationrefs.NewUseCase(repository, repository)
+		d.UseCases.RenameIntegrationResource = renameintegration.NewUseCase(repository, cfg.Secrets.ProjectKey)
+		d.UseCases.UnlinkSupabaseProject = unlinkintegration.NewUseCase(repository)
+	}
 
 	// ── Object storage (stg_ metadata + Supabase Storage bytes) ──
 	bucketRepo := bucketrepo.NewRepository(pg)
@@ -298,6 +340,8 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		EnvironmentDomain:              cfg.Application.EnvironmentDomain,
 		EnvironmentPublicBaseURL:       cfg.Application.BaseURL,
 		EnvironmentTTL:                 cfg.Application.EnvironmentTTL,
+		SupabaseIntegrationRepository:  r.SupabaseIntegration,
+		SupabaseIntegrationService:     d.Services.SupabaseIntegration,
 		Chat: composition.ChatConfig{
 			Enabled:            cfg.Chat.Enabled,
 			MaxIterations:      cfg.Chat.MaxIterations,

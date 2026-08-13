@@ -14,6 +14,7 @@ func (r *Repository) ListByAccount(ctx context.Context, accountID string) ([]org
 		 FROM org_organizations o
 		 INNER JOIN org_members ao ON ao.organization_id = o.id
 		 WHERE ao.account_id = $1
+		   AND o.deleted_at IS NULL
 		 ORDER BY o.name ASC`,
 		accountID,
 	)

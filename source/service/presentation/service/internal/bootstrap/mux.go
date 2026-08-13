@@ -62,6 +62,16 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	}
 
 	var integrationsHandler *platform.IntegrationsHandler
+	var supabaseIntegrationsHandler *platform.SupabaseIntegrationsHandler
+	if uc.StartSupabaseOAuth != nil && uc.CompleteSupabaseOAuth != nil {
+		supabaseIntegrationsHandler = platform.NewSupabaseIntegrationsHandler(platform.SupabaseIntegrationsDeps{
+			Start: uc.StartSupabaseOAuth, Complete: uc.CompleteSupabaseOAuth,
+			ListConnections: uc.ListSupabaseConnections, Disconnect: uc.DisconnectSupabase,
+			Discover: uc.DiscoverSupabaseProjects, Link: uc.LinkSupabaseProject,
+			ListLinks: uc.ListProjectIntegrations, References: uc.ListIntegrationReferences,
+			Rename: uc.RenameIntegrationResource, Unlink: uc.UnlinkSupabaseProject, CallbackRedirectURL: d.Config.SupabaseIntegrations.CallbackRedirectURL,
+		})
+	}
 	if uc.StartVCSInstall != nil && uc.CompleteVCSInstall != nil {
 		integrationsHandler = platform.NewIntegrationsHandler(
 			uc.StartVCSInstall, uc.CompleteVCSInstall,
@@ -119,5 +129,5 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{
 		SignupEnabled:        d.Config.Auth.SignupEnabled,
 		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
-	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
+	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
 }

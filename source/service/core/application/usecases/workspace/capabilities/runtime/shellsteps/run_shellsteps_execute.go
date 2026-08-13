@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"naokiagents/service/core/application/library/integrationrefs"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 )
@@ -71,7 +72,10 @@ func (u *UseCase) runAction(
 	switch a.Kind {
 	case naokifile.ActionRun:
 		merged := append([]map[string]string{locals}, scopes...)
-		run, _ := naokifile.Interpolate(a.Run, merged)
+		run, _, err := integrationrefs.InterpolateScript(a.Run, merged)
+		if err != nil {
+			return Response{}, fmt.Errorf("posix_shell_steps: integration reference: %w", err)
+		}
 		return u.runShell(ctx, cmd, run, combined, int(stepIndex.Add(1)-1))
 	case naokifile.ActionSet:
 		name, rawVal, ok := naokifile.ParseSetBinding(a.Set)
@@ -79,7 +83,10 @@ func (u *UseCase) runAction(
 			return Response{}, nil
 		}
 		merged := append([]map[string]string{locals}, scopes...)
-		val, _ := naokifile.Interpolate(rawVal, merged)
+		val, _, err := integrationrefs.InterpolateScript(rawVal, merged)
+		if err != nil {
+			return Response{}, fmt.Errorf("posix_shell_steps: integration reference: %w", err)
+		}
 		locals[name] = val
 		return Response{}, nil
 	case naokifile.ActionStep:

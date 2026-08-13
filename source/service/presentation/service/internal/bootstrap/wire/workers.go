@@ -20,6 +20,7 @@ import (
 	emailsender "naokiagents/service/adapters/workers/emailsender"
 	environmentreaper "naokiagents/service/adapters/workers/environmentreaper"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
+	supabasereconciler "naokiagents/service/adapters/workers/supabasereconciler"
 	"naokiagents/service/core/application/interfaces"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	envshared "naokiagents/service/core/application/library/environments"
@@ -151,6 +152,32 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	}
 
 	pool.Register(&scopedOutboundCheckWorker{app: d.App}, 1)
+	if d.Services.SupabaseIntegration != nil {
+		pool.Register(&scopedSupabaseBranchWorker{app: d.App}, 2)
+		d.Infra.SupabaseReconciler = supabasereconciler.New(func(ctx context.Context) ([]supabasereconciler.Candidate, error) {
+			rows, err := s.pg.Conn(ctx).QueryContext(ctx, `SELECT a.organization_id,a.id
+				FROM wsp_supabase_ticket_assignments a
+				JOIN wsp_integration_resources r ON r.organization_id=a.organization_id AND r.id=a.integration_resource_id
+				WHERE a.provisioning_requested_at IS NOT NULL AND r.enabled
+				  AND (a.status IN ('pending','failed')
+				   OR (a.status='provisioning' AND a.updated_at < now() - interval '5 minutes'))
+				  AND (a.status <> 'failed' OR COALESCE(a.last_error_code,'') NOT IN ('needs_reconnect','missing_permission','resource_unlinked'))
+				ORDER BY a.updated_at LIMIT 200`)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			var out []supabasereconciler.Candidate
+			for rows.Next() {
+				var item supabasereconciler.Candidate
+				if err := rows.Scan(&item.OrganizationID, &item.AssignmentID); err != nil {
+					return nil, err
+				}
+				out = append(out, item)
+			}
+			return out, rows.Err()
+		}, nil, d.Services.JobDispatch, logger)
+	}
 	if d.Infra.EnvironmentsProvider != nil {
 		pool.Register(&scopedEnvironmentTeardownWorker{app: d.App}, 1)
 		pool.Register(&scopedEnvironmentBootWorker{app: d.App}, 2)

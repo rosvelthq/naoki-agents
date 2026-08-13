@@ -12,6 +12,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/integrationrefs"
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
@@ -281,13 +282,14 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 	ws.Naoki = parsed.Naokifile
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
-		ProjectID:       projectID,
-		RepositoryID:    repo.ID,
-		ValueTarget:     valueTarget,
-		TicketID:        ticketID,
-		ImageEnv:        ws.Naoki.MergedImageEnvironment(),
-		WorkflowsEnv:    ws.Naoki.MergedWorkflowsEnvironment(),
-		PerJobOverrides: envOverrides,
+		ProjectID:            projectID,
+		RepositoryID:         repo.ID,
+		ValueTarget:          valueTarget,
+		TicketID:             ticketID,
+		ImageEnv:             ws.Naoki.MergedImageEnvironment(),
+		WorkflowsEnv:         ws.Naoki.MergedWorkflowsEnvironment(),
+		PerJobOverrides:      envOverrides,
+		IntegrationTemplates: integrationrefs.RuntimeTemplates(ws.Naoki),
 	})
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env for %s: %w", repo.FullName, err)

@@ -26,8 +26,9 @@ type InfraDeps struct {
 	WorkerPool         *pkgworkers.Pool
 	WorkerActivity     interfaces.WorkerActivityService
 	Reaper             *evaluationworker.Reaper
-	EnvironmentReaper      interface{ Run(context.Context) }
-	EnvironmentProxy       interface {
+	EnvironmentReaper  interface{ Run(context.Context) }
+	SupabaseReconciler interface{ Run(context.Context) }
+	EnvironmentProxy   interface {
 		Wrap(http.Handler) http.Handler
 	}
 	StorageReaper      *storagereaper.Reaper

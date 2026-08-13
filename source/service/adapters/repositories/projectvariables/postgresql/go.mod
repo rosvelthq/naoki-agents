@@ -4,6 +4,7 @@ go 1.23
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
+	naokiagents/service/core/application v0.0.0
 	naokiagents/service/core/application/services/currentorganization v0.0.0
 	naokiagents/service/core/domain v0.0.0
 	naokiagents/service/core/ports v0.0.0

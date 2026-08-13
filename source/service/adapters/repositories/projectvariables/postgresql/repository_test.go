@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -42,9 +43,12 @@ func TestUpsert_OneWayRejectsDemotion(t *testing.T) {
 	r, mock, cleanup := setup(t, "k", "v1")
 	defer cleanup()
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT sensitive FROM wsp_variables`).
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+		WithArgs("org-1:p:r:SECRET:development").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT id, sensitive FROM wsp_variables`).
 		WithArgs("org-1", "p", "r", "SECRET", "development").
-		WillReturnRows(sqlmock.NewRows([]string{"sensitive"}).AddRow(true))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "sensitive"}).AddRow("var-1", true))
 	mock.ExpectRollback()
 
 	err := r.Upsert(context.Background(), variable.Variable{
@@ -70,12 +74,18 @@ func TestUpsert_MultiTarget_WritesEachTargetIndependently(t *testing.T) {
 	const conflictOnValueTarget = `ON CONFLICT \(organization_id, project_id, repository_id, name, value_target\) DO UPDATE`
 
 	mock.ExpectBegin()
-	for _, target := range []string{"development", "production"} {
-		mock.ExpectQuery(`SELECT sensitive FROM wsp_variables`).
+	for i, target := range []string{"development", "production"} {
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+			WithArgs("org-1:p:r:FOO:" + target).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery(`SELECT id, sensitive FROM wsp_variables`).
 			WithArgs("org-1", "p", "r", "FOO", target).
 			WillReturnError(sql.ErrNoRows)
+		variableID := fmt.Sprintf("var-%d", i)
+		mock.ExpectQuery(`SELECT uuidv7`).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(variableID))
 		mock.ExpectExec(conflictOnValueTarget).
-			WithArgs("org-1", "p", "r", "FOO", target, "val").
+			WithArgs("org-1", variableID, "p", "r", "FOO", target, "val", "literal").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 	mock.ExpectCommit()
@@ -99,13 +109,18 @@ func TestUpsert_NonSensitiveOverSensitiveIsRejected(t *testing.T) {
 	defer cleanup()
 
 	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+		WithArgs("org-1:p:r:FOO:development").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	// Lock reports no existing row (race: the sensitive row lands between lock
 	// and insert), so the guarded UPDATE affects zero rows.
-	mock.ExpectQuery(`SELECT sensitive FROM wsp_variables`).
+	mock.ExpectQuery(`SELECT id, sensitive FROM wsp_variables`).
 		WithArgs("org-1", "p", "r", "FOO", "development").
 		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`SELECT uuidv7`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("var-1"))
 	mock.ExpectExec(`INSERT INTO wsp_variables`).
-		WithArgs("org-1", "p", "r", "FOO", "development", "val").
+		WithArgs("org-1", "var-1", "p", "r", "FOO", "development", "val", "literal").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectRollback()
 
@@ -129,14 +144,26 @@ func TestUpsert_SensitiveMultiTarget_EncryptsPerTarget(t *testing.T) {
 	const conflictOnValueTarget = `ON CONFLICT \(organization_id, project_id, repository_id, name, value_target\) DO UPDATE`
 
 	mock.ExpectBegin()
-	for _, target := range []string{"development", "preview"} {
-		mock.ExpectQuery(`SELECT sensitive FROM wsp_variables`).
+	for i, target := range []string{"development", "preview"} {
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).
+			WithArgs("org-1:p:r:API_KEY:" + target).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery(`SELECT id, sensitive FROM wsp_variables`).
 			WithArgs("org-1", "p", "r", "API_KEY", target).
 			WillReturnError(sql.ErrNoRows)
+		variableID := fmt.Sprintf("var-%d", i)
+		secretID := fmt.Sprintf("secret-%d", i)
+		mock.ExpectQuery(`SELECT uuidv7`).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(variableID))
+		mock.ExpectQuery(`INSERT INTO wsp_vault_secrets`).
+			WithArgs("org-1", "p", variableID, "runtime_value", "s3cr3t", "k", "v1").
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(secretID))
 		mock.ExpectExec(conflictOnValueTarget).
-			WithArgs("org-1", "p", "r", "API_KEY", target,
-				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WithArgs("org-1", variableID, "p", "r", "API_KEY", target, "vault_secret", secretID).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`DELETE FROM wsp_vault_secrets`).
+			WithArgs("org-1", variableID, "runtime_value").
+			WillReturnResult(sqlmock.NewResult(0, 0))
 	}
 	mock.ExpectCommit()
 
@@ -157,9 +184,14 @@ func TestDelete_ScopedToSingleValueTarget(t *testing.T) {
 	r, mock, cleanup := setup(t, "", "")
 	defer cleanup()
 
-	mock.ExpectExec(`DELETE FROM wsp_variables`).
+	mock.ExpectBegin()
+	mock.ExpectQuery(`DELETE FROM wsp_variables`).
 		WithArgs("org-1", "p", "r", "FOO", "production").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("var-1"))
+	mock.ExpectExec(`DELETE FROM wsp_vault_secrets`).
+		WithArgs("org-1", "var-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	if err := r.Delete(context.Background(), "p", "r", "FOO", variable.ValueTargetProduction); err != nil {
 		t.Fatalf("unexpected error: %v", err)

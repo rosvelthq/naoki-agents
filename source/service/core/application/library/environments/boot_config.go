@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"naokiagents/service/core/application/library/integrationrefs"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/environment"
@@ -98,7 +99,13 @@ func keepAliveUntilSupervisor() string {
 func RunSupervisorScript(run naokifile.Script) string {
 	// nki.<path> sugar → canonical NKI__ names; the container shell resolves them from
 	// the injected NKI__SERVICE__* / NKI__TARGET env at runtime.
-	runBody := FlattenNkiSugar(flattenScript(run))
+	runBody, err := integrationrefs.Flatten(flattenScript(run))
+	if err != nil {
+		// Validation rejects malformed references before boot. Keep the source
+		// visible if this helper is called independently with invalid input.
+		runBody = flattenScript(run)
+	}
+	runBody = FlattenNkiSugar(runBody)
 	return strings.TrimSpace(fmt.Sprintf(`#!/bin/sh
 set -eu
 STATUS=/tmp/naoki-run.status

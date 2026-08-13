@@ -57,6 +57,23 @@ func TestExecute_SETAndRun(t *testing.T) {
 	}
 }
 
+func TestExecute_IntegrationSecretRemainsAnEnvironmentReference(t *testing.T) {
+	env := &fakeEnv{}
+	uc := &UseCase{}
+	_, err := uc.Execute(context.Background(), Command{
+		Environment:  env,
+		WorkingDir:   "/w",
+		Script:       naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo ${int.backend.secret-key}"}},
+		SecretValues: map[string]string{"INT__BACKEND__SECRET_KEY": "must-not-enter-command"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env.calls) != 1 || env.calls[0] != "echo ${INT__BACKEND__SECRET_KEY}" {
+		t.Fatalf("calls: %#v", env.calls)
+	}
+}
+
 func TestExecute_ParallelCancelOnFailure(t *testing.T) {
 	env := &fakeEnv{fail: map[string]int{"exit 1": 1}}
 	uc := &UseCase{}

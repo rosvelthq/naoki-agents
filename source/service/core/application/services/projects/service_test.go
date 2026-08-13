@@ -7,10 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/integration"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/supabaseintegration"
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -92,6 +96,44 @@ type fakeVars struct {
 	inject map[string]string
 }
 
+type fakePlanVars struct {
+	*fakeVars
+	plan variable.ResolutionPlan
+}
+
+func (f *fakePlanVars) ResolveVariablePlan(context.Context, string, string, variable.ValueTarget, string) (variable.ResolutionPlan, error) {
+	return f.plan, nil
+}
+
+type fakeIntegrationResources struct{ resource integration.Resource }
+
+func (f *fakeIntegrationResources) ListIntegrationResources(context.Context, string, string) ([]integration.Resource, error) {
+	return []integration.Resource{f.resource}, nil
+}
+func (f *fakeIntegrationResources) GetIntegrationResourceBySlug(context.Context, string, string, string) (*integration.Resource, error) {
+	return &f.resource, nil
+}
+func (f *fakeIntegrationResources) GetIntegrationResourceByID(context.Context, string, string, string) (*integration.Resource, error) {
+	return &f.resource, nil
+}
+
+type fakeSupabaseIntegration struct {
+	resolved interfaces.SupabaseResolvedOutput
+}
+
+func (f *fakeSupabaseIntegration) Discover(context.Context, string, string) ([]supabaseintegration.RemoteOrganization, []supabaseintegration.RemoteProject, error) {
+	return nil, nil, nil
+}
+func (f *fakeSupabaseIntegration) EnsureTicketAssignments(context.Context, string, string, string) ([]supabaseintegration.Assignment, error) {
+	return nil, nil
+}
+func (f *fakeSupabaseIntegration) ProvisionAssignment(context.Context, string, string) error {
+	return nil
+}
+func (f *fakeSupabaseIntegration) ResolveOutput(context.Context, string, string, string, integration.Reference) (interfaces.SupabaseResolvedOutput, error) {
+	return f.resolved, nil
+}
+
 func (f *fakeVars) ListByRepo(_ context.Context, _, repositoryID string) ([]variable.Variable, error) {
 	return f.byRepo[repositoryID], nil
 }
@@ -101,7 +143,9 @@ func (f *fakeVars) GetByName(context.Context, string, string, string, variable.V
 func (f *fakeVars) Upsert(context.Context, variable.Variable, []variable.ValueTarget) error {
 	return nil
 }
-func (f *fakeVars) Delete(context.Context, string, string, string, variable.ValueTarget) error { return nil }
+func (f *fakeVars) Delete(context.Context, string, string, string, variable.ValueTarget) error {
+	return nil
+}
 func (f *fakeVars) ResolveInjectMap(context.Context, string, string, variable.ValueTarget, string) (map[string]string, error) {
 	if f.inject == nil {
 		return map[string]string{}, nil
@@ -344,5 +388,97 @@ func TestResolveRuntime_PerJobOverrideWins(t *testing.T) {
 	}
 	if resp.EnvValues["DEBUG"] != "1" {
 		t.Errorf("DEBUG = %q", resp.EnvValues["DEBUG"])
+	}
+}
+
+func TestResolveRuntime_IntegrationFallbackWithoutTicketDoesNotGate(t *testing.T) {
+	ref := integration.Reference{ResourceID: "resource-1", ResourceSlug: "backend", Provider: integration.ProviderSupabase, OutputKey: "url"}
+	vars := &fakePlanVars{fakeVars: &fakeVars{}, plan: variable.ResolutionPlan{Variables: []variable.Variable{{
+		Name: "SUPABASE_URL", SourceKind: variable.SourceKindIntegrationTemplate,
+		Value: "${int.backend.url:-http://localhost:54321}", IntegrationReferences: []integration.Reference{ref},
+	}}}}
+	base := projects.NewService(nil, nil, nil, nil, vars, nil)
+	svc := projects.WithIntegrations(base,
+		&fakeSupabaseIntegration{resolved: interfaces.SupabaseResolvedOutput{Warning: "ticket_scope_missing"}},
+		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
+		currentorganization.New("org-1"),
+	)
+	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.EnvValues["SUPABASE_URL"]; got != "http://localhost:54321" {
+		t.Fatalf("SUPABASE_URL=%q", got)
+	}
+	if len(resp.IntegrationWarnings) != 1 || resp.IntegrationWarnings[0].Code != "ticket_scope_missing" {
+		t.Fatalf("warnings=%+v", resp.IntegrationWarnings)
+	}
+	if len(resp.UnboundEnvVars) != 0 || len(resp.UnresolvedRefs) != 0 {
+		t.Fatalf("integration warning must not gate: %+v", resp)
+	}
+}
+
+func TestResolveRuntime_PlainIntegrationSugarMaterializes(t *testing.T) {
+	ref := integration.Reference{ResourceID: "resource-1", ResourceSlug: "backend", Provider: integration.ProviderSupabase, OutputKey: "url"}
+	vars := &fakePlanVars{fakeVars: &fakeVars{}, plan: variable.ResolutionPlan{Variables: []variable.Variable{{
+		Name: "SUPABASE_URL", SourceKind: variable.SourceKindIntegrationTemplate,
+		Value: "$int.backend.url", IntegrationReferences: []integration.Reference{ref},
+	}}}}
+	base := projects.NewService(nil, nil, nil, nil, vars, nil)
+	svc := projects.WithIntegrations(base,
+		&fakeSupabaseIntegration{resolved: interfaces.SupabaseResolvedOutput{Value: "https://ticket.supabase.co"}},
+		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
+		currentorganization.New("org-1"),
+	)
+	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.EnvValues["SUPABASE_URL"]; got != "https://ticket.supabase.co" {
+		t.Fatalf("SUPABASE_URL=%q", got)
+	}
+}
+
+func TestResolveRuntime_PlainIntegrationSugarWithoutTicketIsEmpty(t *testing.T) {
+	ref := integration.Reference{ResourceID: "resource-1", ResourceSlug: "backend", Provider: integration.ProviderSupabase, OutputKey: "url"}
+	vars := &fakePlanVars{fakeVars: &fakeVars{}, plan: variable.ResolutionPlan{Variables: []variable.Variable{{
+		Name: "SUPABASE_URL", SourceKind: variable.SourceKindIntegrationTemplate,
+		Value: "$int.backend.url", IntegrationReferences: []integration.Reference{ref},
+	}}}}
+	base := projects.NewService(nil, nil, nil, nil, vars, nil)
+	svc := projects.WithIntegrations(base,
+		&fakeSupabaseIntegration{resolved: interfaces.SupabaseResolvedOutput{Warning: "ticket_scope_missing"}},
+		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
+		currentorganization.New("org-1"),
+	)
+	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.EnvValues["SUPABASE_URL"]; got != "" {
+		t.Fatalf("SUPABASE_URL=%q", got)
+	}
+}
+
+func TestResolveRuntime_DirectScriptReferenceInjectsOnlyRequestedCanonicalSecret(t *testing.T) {
+	vars := &fakePlanVars{fakeVars: &fakeVars{}}
+	base := projects.NewService(nil, nil, nil, nil, vars, nil)
+	svc := projects.WithIntegrations(base,
+		&fakeSupabaseIntegration{resolved: interfaces.SupabaseResolvedOutput{Value: "branch-secret"}},
+		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
+		currentorganization.New("org-1"),
+	)
+	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{
+		ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1",
+		IntegrationTemplates: []string{"echo ${int.backend.secret-key}"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.SecretValues["INT__BACKEND__SECRET_KEY"]; got != "branch-secret" {
+		t.Fatalf("secret canonical=%q", got)
+	}
+	if _, leaked := resp.EnvValues["INT__BACKEND__SECRET_KEY"]; leaked {
+		t.Fatal("sensitive integration output must not be in public env values")
 	}
 }

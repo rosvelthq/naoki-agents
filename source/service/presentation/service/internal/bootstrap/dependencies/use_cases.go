@@ -8,10 +8,20 @@ import (
 	getavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/get"
 	removeavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/remove"
 	setavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/set"
+	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
+	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	disconnectsupabase "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/disconnect"
+	listsupabaseconnections "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/list"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	discoversupabase "naokiagents/service/core/application/usecases/projects/capabilities/supabaseprojects/discover"
+	linkintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/link"
+	listintegrations "naokiagents/service/core/application/usecases/projects/resources/integrationresources/list"
+	listintegrationrefs "naokiagents/service/core/application/usecases/projects/resources/integrationresources/listreferences"
+	renameintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/rename"
+	unlinkintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/unlink"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
 	slackdisconnect "naokiagents/service/core/application/usecases/slack/disconnect"
 	completeslack "naokiagents/service/core/application/usecases/slack/oauth/complete"
@@ -60,6 +70,17 @@ type UseCaseDeps struct {
 	CompleteSlackOAuth *completeslack.UseCase
 	SlackStatus        *slackstatus.UseCase
 	SlackDisconnect    *slackdisconnect.UseCase
+
+	StartSupabaseOAuth        *startsupabase.UseCase
+	CompleteSupabaseOAuth     *completesupabase.UseCase
+	ListSupabaseConnections   *listsupabaseconnections.UseCase
+	DisconnectSupabase        *disconnectsupabase.UseCase
+	DiscoverSupabaseProjects  *discoversupabase.UseCase
+	LinkSupabaseProject       *linkintegration.UseCase
+	ListProjectIntegrations   *listintegrations.UseCase
+	ListIntegrationReferences *listintegrationrefs.UseCase
+	RenameIntegrationResource *renameintegration.UseCase
+	UnlinkSupabaseProject     *unlinkintegration.UseCase
 
 	VCSInstallationWebhook             *installationwebhook.UseCase
 	VCSPullRequestWebhook              *mergerequestwebhook.UseCase

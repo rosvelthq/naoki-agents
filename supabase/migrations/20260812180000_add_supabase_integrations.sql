@@ -42,6 +42,11 @@ SELECT organization_id, project_id, 'project_variable', id, 'runtime_value',
 FROM wsp_variables
 WHERE sensitive = true;
 
+-- Old shape requires reference+ciphertext+key_id for sensitive rows. Drop it
+-- before clearing those columns and pointing at wsp_vault_secrets.
+ALTER TABLE wsp_variables
+    DROP CONSTRAINT wsp_variables_store_shape_check;
+
 UPDATE wsp_variables v
 SET vault_secret_id = s.id,
     reference = NULL,
@@ -55,7 +60,6 @@ WHERE s.organization_id = v.organization_id
   AND v.sensitive = true;
 
 ALTER TABLE wsp_variables
-    DROP CONSTRAINT wsp_variables_store_shape_check,
     ADD CONSTRAINT wsp_variables_project_id_id_unique
         UNIQUE (organization_id, project_id, id),
     ADD CONSTRAINT wsp_variables_vault_secret_fk

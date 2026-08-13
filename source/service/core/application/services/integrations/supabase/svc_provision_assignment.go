@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/services/integrations/supabase/helpers"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -66,7 +67,55 @@ func (s *service) ProvisionAssignment(ctx context.Context, organizationID, assig
 	if branch.PreviewStatus != "" && !strings.EqualFold(branch.PreviewStatus, "ACTIVE_HEALTHY") {
 		return fmt.Errorf("%w: Supabase branch is %s", output.ErrRuntimeUnavailable, branch.PreviewStatus)
 	}
+	if err := s.mirrorParentProjectConfig(ctx, token, link.RemoteProjectID, branch.ProjectRef); err != nil {
+		if errors.Is(err, output.ErrRuntimeUnavailable) {
+			// Branch project ref not ready yet — leave provisioning and retry.
+			return err
+		}
+		code := classifyProviderCode(err)
+		_ = s.repository.MarkAssignmentFailed(ctx, organizationID, assignmentID, code)
+		return fmt.Errorf("mirror Supabase parent config onto ticket branch: %w", err)
+	}
 	return s.repository.MarkAssignmentReady(ctx, organizationID, assignmentID, branch)
+}
+
+// mirrorParentProjectConfig copies parent Auth/Realtime/DB/PostgREST/Storage
+// settings onto the preview project so the ticket branch mirrors main.
+func (s *service) mirrorParentProjectConfig(ctx context.Context, token, parentProjectRef, branchProjectRef string) error {
+	if parentProjectRef == "" || branchProjectRef == "" || branchProjectRef == parentProjectRef {
+		return fmt.Errorf("%w: supabase branch project ref is not ready for config mirror", output.ErrRuntimeUnavailable)
+	}
+	for _, spec := range helpers.ParentConfigSpecs {
+		source, err := s.client.GetProjectConfig(ctx, token, parentProjectRef, spec.Get)
+		if err != nil {
+			return fmt.Errorf("%s: %w", spec.Name, err)
+		}
+		payload := helpers.TransformParentConfig(spec.Name, source)
+		if len(payload) == 0 {
+			continue
+		}
+		if err := s.client.UpdateProjectConfig(ctx, token, spec.Method, branchProjectRef, spec.Update, payload); err != nil {
+			return fmt.Errorf("%s: %w", spec.Name, err)
+		}
+	}
+	return nil
+}
+
+func classifyProviderCode(err error) string {
+	var providerErr interface{ HTTPStatusCode() int }
+	if !errors.As(err, &providerErr) {
+		return "provider_error"
+	}
+	switch providerErr.HTTPStatusCode() {
+	case 401:
+		return "needs_reconnect"
+	case 403:
+		return "missing_permission"
+	case 429:
+		return "rate_limited"
+	default:
+		return "provider_error"
+	}
 }
 
 func ticketBranchName(ticketID string) string {

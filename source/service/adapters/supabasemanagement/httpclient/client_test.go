@@ -2,6 +2,7 @@ package httpclient_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,5 +61,57 @@ func TestExchangeReturnsOAuthErrorDescription(t *testing.T) {
 	_, err = client.ExchangeCode(context.Background(), output.SupabaseOAuthExchange{Code: "code", CodeVerifier: "verifier", RedirectURI: "https://app/callback"})
 	if err == nil || !strings.Contains(err.Error(), "invalid_grant") || !strings.Contains(err.Error(), "redirect_uri does not match") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAuthConfigGetAndUpdate(t *testing.T) {
+	var patched map[string]any
+	var method string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/projects/parent/config/auth":
+			_, _ = w.Write([]byte(`{"mailer_otp_length":6,"mailer_templates_magic_link_content":"{{ .Token }}"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/v1/projects/branch/config/auth":
+			method = r.Method
+			if err := json.NewDecoder(r.Body).Decode(&patched); err != nil {
+				t.Fatal(err)
+			}
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	client, err := httpclient.New(httpclient.Config{BaseURL: server.URL, ClientID: "client", ClientSecret: "secret", RedirectURI: "https://app/callback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := client.GetProjectConfig(context.Background(), "token", "parent", "/config/auth")
+	if err != nil || cfg["mailer_otp_length"] != float64(6) {
+		t.Fatalf("get = %#v, err = %v", cfg, err)
+	}
+	if err := client.UpdateProjectConfig(context.Background(), "token", http.MethodPatch, "branch", "/config/auth", map[string]any{"mailer_otp_length": 6}); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPatch || patched["mailer_otp_length"] != float64(6) {
+		t.Fatalf("method = %s patched = %#v", method, patched)
+	}
+}
+
+func TestGetProjectConfigAcceptsPoolerArray(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/projects/parent/config/database/pooler" {
+			t.Fatalf("path = %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[{"default_pool_size":15,"pool_mode":"transaction"}]`))
+	}))
+	defer server.Close()
+	client, err := httpclient.New(httpclient.Config{BaseURL: server.URL, ClientID: "client", ClientSecret: "secret", RedirectURI: "https://app/callback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := client.GetProjectConfig(context.Background(), "token", "parent", "/config/database/pooler")
+	if err != nil || cfg["default_pool_size"] != float64(15) || cfg["pool_mode"] != "transaction" {
+		t.Fatalf("cfg = %#v err = %v", cfg, err)
 	}
 }

@@ -176,6 +176,47 @@ func (c *Client) ListAPIKeys(ctx context.Context, accessToken, environmentRef st
 	return out, err
 }
 
+func (c *Client) GetProjectConfig(ctx context.Context, accessToken, projectRef, path string) (map[string]any, error) {
+	var raw any
+	if err := c.get(ctx, accessToken, projectConfigPath(projectRef, path), &raw); err != nil {
+		return nil, err
+	}
+	switch v := raw.(type) {
+	case map[string]any:
+		return v, nil
+	case []any:
+		// Pooler occasionally returns a one-element array.
+		if len(v) == 0 {
+			return map[string]any{}, nil
+		}
+		first, ok := v[0].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("supabase project config %s: unexpected array element type %T", path, v[0])
+		}
+		return first, nil
+	case nil:
+		return map[string]any{}, nil
+	default:
+		return nil, fmt.Errorf("supabase project config %s: unexpected type %T", path, raw)
+	}
+}
+
+func (c *Client) UpdateProjectConfig(ctx context.Context, accessToken, method, projectRef, path string, body map[string]any) error {
+	if len(body) == 0 {
+		return nil
+	}
+	method = strings.ToUpper(strings.TrimSpace(method))
+	if method == "" {
+		method = http.MethodPatch
+	}
+	return c.jsonRequest(ctx, method, accessToken, projectConfigPath(projectRef, path), body, nil)
+}
+
+func projectConfigPath(projectRef, path string) string {
+	path = "/" + strings.TrimLeft(strings.TrimSpace(path), "/")
+	return "/v1/projects/" + url.PathEscape(projectRef) + path
+}
+
 func (c *Client) get(ctx context.Context, accessToken, path string, out any) error {
 	return c.jsonRequest(ctx, http.MethodGet, accessToken, path, nil, out)
 }

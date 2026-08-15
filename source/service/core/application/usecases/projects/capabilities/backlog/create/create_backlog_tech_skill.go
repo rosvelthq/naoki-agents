@@ -209,7 +209,7 @@ var techDocsRegistry = []techDocs{
 	{name: "Ruby", keys: []string{"ruby"}, links: []docLink{
 		{"Documentation", "https://www.ruby-lang.org/en/documentation/"},
 	}},
-	{name: "Ruby on Rails", keys: []string{"rails", "ruby on rails"}, links: []docLink{
+	{name: "RoR", keys: []string{"ror", "rails", "ruby on rails"}, links: []docLink{
 		{"Guides", "https://guides.rubyonrails.org/"},
 		{"API", "https://api.rubyonrails.org/"},
 	}},

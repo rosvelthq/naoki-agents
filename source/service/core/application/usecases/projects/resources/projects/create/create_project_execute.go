@@ -10,7 +10,8 @@ import (
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	p := project.Project{
-		Name: cmd.Name,
+		Name:        cmd.Name,
+		Description: cmd.Description,
 	}
 
 	projectID, err := h.projects.Create(ctx, p)

@@ -29,7 +29,8 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := uc.Execute(r.Context(), createproject.Command{
-		Name: req.Name,
+		Name:        req.Name,
+		Description: req.Description,
 	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

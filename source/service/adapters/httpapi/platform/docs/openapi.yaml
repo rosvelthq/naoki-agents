@@ -5164,6 +5164,10 @@ components:
         name:
           type: string
           example: my-project
+        description:
+          type: string
+          description: Optional project description stored on prj_projects.description.
+          example: Mobile checkout redesign
 
     UpdateProjectRequest:
       type: object

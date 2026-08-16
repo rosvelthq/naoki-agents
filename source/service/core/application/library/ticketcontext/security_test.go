@@ -52,6 +52,9 @@ func (*listProjectsRepo) GetByID(context.Context, string) (*project.Project, err
 }
 func (*listProjectsRepo) Update(context.Context, string, string) error { panic("unused") }
 func (*listProjectsRepo) Delete(context.Context, string) error         { panic("unused") }
+func (*listProjectsRepo) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 func TestListTickets_ProjectScope(t *testing.T) {
 	repos := Repos{

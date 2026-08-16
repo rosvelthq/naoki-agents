@@ -6,7 +6,9 @@ import (
 
 	createbroadcast "naokiagents/service/core/application/usecases/tickets/resources/tickets/create/library"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/ticketthreads"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -33,6 +35,16 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.Status != nil {
 		t.Status = ticket.Status(*cmd.Status)
 		t.Substatus = string(t.Status)
+	}
+
+	if t.Status != ticket.StatusCancelled {
+		if err := h.entitlements.Check(ctx, interfaces.EntitlementCheck{
+			OrganizationID: tracker.OrganizationID,
+			Feature:        billing.FeatureTickets,
+			Requested:      1,
+		}); err != nil {
+			return Response{}, err
+		}
 	}
 
 	id, err := h.tickets.Create(ctx, *t)

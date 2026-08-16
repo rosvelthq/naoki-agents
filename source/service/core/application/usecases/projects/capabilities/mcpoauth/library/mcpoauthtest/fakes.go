@@ -22,6 +22,9 @@ func (FakeProjects) List(context.Context, int, int) ([]project.Summary, int, err
 }
 func (FakeProjects) Update(context.Context, string, string) error { return nil }
 func (FakeProjects) Delete(context.Context, string) error         { return nil }
+func (FakeProjects) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 type FakeServers struct {
 	Server *mcpserver.MCPServer
@@ -45,6 +48,7 @@ func (f FakeServers) UnlinkProject(context.Context, string, string) error { retu
 func (f FakeServers) ProjectIDsFor(context.Context, string) ([]string, error) {
 	return nil, nil
 }
+func (f FakeServers) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type FakeOAuthClient struct {
 	Discovery   output.MCPDiscovery

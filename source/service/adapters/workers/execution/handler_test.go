@@ -128,6 +128,7 @@ func (stubTickets) GetMessageByID(context.Context, string) (*ticket.Message, err
 func (stubTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (stubTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type stubTrackers struct {
 	tr *tickettracker.TicketTracker
@@ -177,6 +178,7 @@ func (stubLinks) GetProjectIDByRepositoryID(context.Context, string) (string, er
 	panic("unused")
 }
 func (stubLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
+func (stubLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type stubImageBuilds struct {
 	byRepo map[string]*repoimagebuild.Build

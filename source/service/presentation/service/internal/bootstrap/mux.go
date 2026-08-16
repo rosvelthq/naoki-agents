@@ -126,8 +126,13 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		orgStorageHandler = platform.NewOrgStorageHandler()
 	}
 
+	var billingHandler *platform.BillingHandler
+	if d.Config.Billing.Enabled {
+		billingHandler = platform.NewBillingHandler(uc.ListBillingPlans, uc.CheckoutWebhook, uc.SubscriptionWebhook, d.Config.Billing.StripeWebhookSecret)
+	}
+
 	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{
 		SignupEnabled:        d.Config.Auth.SignupEnabled,
 		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
-	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, authMw, requirePerm, requirePrjPerm)
+	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, billingHandler, authMw, requirePerm, requirePrjPerm)
 }

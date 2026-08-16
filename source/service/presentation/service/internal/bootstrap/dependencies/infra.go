@@ -15,6 +15,7 @@ import (
 
 type InfraDeps struct {
 	AuthProvider                 output.AuthProvider
+	BillingProvider              output.BillingProvider
 	PermissionEnforcer           output.PermissionEnforcer
 	EnvironmentsProvider         output.EnvironmentsProvider
 	EnvironmentRoutingReader     output.EnvironmentRoutingReader

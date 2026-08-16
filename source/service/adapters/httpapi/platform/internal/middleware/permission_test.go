@@ -18,6 +18,7 @@ import (
 type fakePermissionEnforcer struct {
 	canFn          func(ctx context.Context, accountID, organizationID, resource, action string) error
 	canInProjectFn func(ctx context.Context, accountID, projectID, resource, action string) error
+	isOwnerFn      func(ctx context.Context, accountID, organizationID string) (bool, error)
 }
 
 func (f *fakePermissionEnforcer) Can(ctx context.Context, accountID, organizationID, resource, action string) error {
@@ -34,7 +35,10 @@ func (f *fakePermissionEnforcer) CanInProject(ctx context.Context, accountID, pr
 	return nil
 }
 
-func (f *fakePermissionEnforcer) IsOwner(context.Context, string, string) (bool, error) {
+func (f *fakePermissionEnforcer) IsOwner(ctx context.Context, accountID, organizationID string) (bool, error) {
+	if f.isOwnerFn != nil {
+		return f.isOwnerFn(ctx, accountID, organizationID)
+	}
 	return false, nil
 }
 

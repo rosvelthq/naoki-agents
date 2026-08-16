@@ -75,7 +75,7 @@ func (*fakeQueue) TouchActivityBatch(context.Context, []string) error          {
 
 func TestJobRequest_Dispatch(t *testing.T) {
 	fq := &fakeQueue{}
-	svc := jobdispatch.New(fq)
+	svc := jobdispatch.New(fq, nil)
 	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
 	stored, err := svc.Enqueue(ctx, naokifileenqueue.JobRequest{RepositoryID: "repo-1"})
 	if err != nil {

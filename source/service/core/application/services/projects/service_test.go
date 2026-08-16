@@ -38,6 +38,9 @@ func (f *fakeProjects) List(context.Context, int, int) ([]project.Summary, int, 
 }
 func (f *fakeProjects) Update(context.Context, string, string) error { return nil }
 func (f *fakeProjects) Delete(context.Context, string) error         { return nil }
+func (f *fakeProjects) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 type fakeLinks struct {
 	rows []vcs.RepositoryLinkWithRepo
@@ -61,6 +64,7 @@ func (f *fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string,
 	return "", nil
 }
 func (f *fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { return nil }
+func (f *fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type fakeFiles struct {
 	byRepo map[string]output.VirtualNaokifile

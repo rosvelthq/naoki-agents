@@ -31,6 +31,9 @@ func (f *FakeProjects) List(context.Context, int, int) ([]project.Summary, int, 
 }
 func (f *FakeProjects) Update(context.Context, string, string) error { return nil }
 func (f *FakeProjects) Delete(context.Context, string) error         { return nil }
+func (f *FakeProjects) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 type FakeLinks struct {
 	ExistsFn func(ctx context.Context, projectID, repositoryID string) (bool, error)
@@ -61,6 +64,7 @@ func (f *FakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string,
 	return "", nil
 }
 func (f *FakeLinks) UpdateDefaultBranch(context.Context, string, string) error { return nil }
+func (f *FakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type FakeVars struct {
 	ListFn   func(ctx context.Context, projectID, repositoryID string) ([]variable.Variable, error)

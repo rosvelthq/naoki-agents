@@ -114,6 +114,7 @@ func (fakeOrgRepo) CountOwners(_ context.Context, _ string) (int, error)        
 func (fakeOrgRepo) GetOrganizationIDByToken(_ context.Context, _ string) (string, error) {
 	return "", nil
 }
+func (fakeOrgRepo) CountActiveMembers(context.Context, string) (int64, error) { return 0, nil }
 
 func testSession() *domainauth.Session {
 	return &domainauth.Session{

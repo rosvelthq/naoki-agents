@@ -81,6 +81,14 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 		if orgID != "" {
 			j.OrganizationID = orgID
 		}
+		if s.entitlements != nil && req.Kind().RequiresQuota() {
+			if orgID == "" {
+				return nil, fmt.Errorf("job dispatch: organization_id required for quota on %s", req.Kind())
+			}
+			if err := s.entitlements.CheckWithinQuota(ctx, orgID); err != nil {
+				return nil, err
+			}
+		}
 		stored, err := s.queue.Enqueue(ctx, *j)
 		if err != nil {
 			return nil, fmt.Errorf("job dispatch: enqueue %s: %w", req.Kind(), err)

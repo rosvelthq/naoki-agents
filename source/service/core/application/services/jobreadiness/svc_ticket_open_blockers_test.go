@@ -74,6 +74,7 @@ func (*blockerTickets) GetMessageByID(context.Context, string) (*ticket.Message,
 func (*blockerTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*blockerTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 func TestForTicketOpenBlockers_PassWhenNoRelations(t *testing.T) {
 	svc := New(&blockerTickets{}, nil, nil, nil)

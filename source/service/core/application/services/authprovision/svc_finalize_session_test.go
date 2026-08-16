@@ -40,7 +40,7 @@ func testOrgProvision(t *testing.T, orgs *testutil.MockOrganizationRepository) o
 	})
 	return organizationprovision.NewService(organizationmembership.NewService(orgs), func(string) output.OrgAgentRepository {
 		return agents
-	}, &testutil.MockBucketRepository{})
+	}, &testutil.MockBucketRepository{}, &testutil.MockSubscriptionsService{})
 }
 
 func TestFinalizeSession_NewAccount_CreatesOrgWithOwner(t *testing.T) {
@@ -114,6 +114,7 @@ func TestFinalizeSession_ExistingAccount_NoProvisioning(t *testing.T) {
 		organizationmembership.NewService(orgs),
 		func(string) output.OrgAgentRepository { return &testutil.MockOrgAgentRepository{} },
 		&testutil.MockBucketRepository{},
+		&testutil.MockSubscriptionsService{},
 	))
 	resp, err := svc.FinalizeSession(context.Background(), testSession())
 	if err != nil {

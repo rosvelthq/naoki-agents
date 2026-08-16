@@ -6,6 +6,7 @@ import (
 	agenticpkg "naokiagents/service/adapters/httpapi/platform/handlers/agentic"
 	authpkg "naokiagents/service/adapters/httpapi/platform/handlers/auth"
 	backlogpkg "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
+	billingpkg "naokiagents/service/adapters/httpapi/platform/handlers/billing"
 	catalogpkg "naokiagents/service/adapters/httpapi/platform/handlers/catalog"
 	chatpkg "naokiagents/service/adapters/httpapi/platform/handlers/chat"
 	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
@@ -21,6 +22,9 @@ import (
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
+	checkoutwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/checkout"
+	subscriptionwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/subscription"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -63,6 +67,7 @@ type CatalogHandler = catalogpkg.Handler
 type ChatHandler = chatpkg.Handler
 type SessionsHandler = sessionspkg.Handler
 type AgenticHandler = agenticpkg.Handler
+type BillingHandler = billingpkg.Handler
 type SupabaseIntegrationsHandler = supabaseintegrationspkg.Handler
 type SupabaseIntegrationsDeps = supabaseintegrationspkg.Dependencies
 
@@ -80,6 +85,15 @@ func NewSessionsHandler() *SessionsHandler {
 
 func NewAgenticHandler() *AgenticHandler {
 	return agenticpkg.NewHandler()
+}
+
+func NewBillingHandler(
+	listPlans *listplans.UseCase,
+	checkoutWebhook *checkoutwebhook.UseCase,
+	subscriptionWebhook *subscriptionwebhook.UseCase,
+	stripeWebhookSecret string,
+) *BillingHandler {
+	return billingpkg.NewHandler(listPlans, checkoutWebhook, subscriptionWebhook, stripeWebhookSecret)
 }
 
 func NewProjectRuntimeHandler() *ProjectRuntimeHandler {

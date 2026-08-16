@@ -9,8 +9,10 @@ import (
 	"time"
 
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobenqueue"
 	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
+	"naokiagents/service/core/domain/billing"
 	dominvite "naokiagents/service/core/domain/invite"
 )
 
@@ -38,6 +40,18 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("%w", orgcommand.ErrMemberRoleNotFound)
 		}
 		roleID = memberRole.ID
+	}
+
+	organizationID := uc.org.ID()
+	if organizationID == "" {
+		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
+	}
+	if err := uc.entitlements.Check(ctx, interfaces.EntitlementCheck{
+		OrganizationID: organizationID,
+		Feature:        billing.FeatureSeats,
+		Requested:      1,
+	}); err != nil {
+		return Response{}, err
 	}
 
 	b := make([]byte, 32)

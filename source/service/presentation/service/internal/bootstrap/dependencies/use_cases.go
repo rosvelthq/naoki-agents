@@ -1,6 +1,9 @@
 package dependencies
 
 import (
+	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
+	checkoutwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/checkout"
+	subscriptionwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/subscription"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -58,6 +61,9 @@ type UseCaseDeps struct {
 	CreateOrganization *createorganization.UseCase
 	ListOrgRoles       *listorganizationroles.UseCase
 	ListProjectRoles   *listprojectroles.UseCase
+	ListBillingPlans      *listplans.UseCase
+	CheckoutWebhook       *checkoutwebhook.UseCase
+	SubscriptionWebhook   *subscriptionwebhook.UseCase
 
 	StartVCSInstall          *startinstall.UseCase
 	CompleteVCSInstall       *completeinstall.UseCase

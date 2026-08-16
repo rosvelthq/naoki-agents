@@ -75,3 +75,4 @@ func (ticketRepoStub) GetMessageByID(context.Context, string) (*ticket.Message, 
 func (ticketRepoStub) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	return nil, 0, nil
 }
+func (ticketRepoStub) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }

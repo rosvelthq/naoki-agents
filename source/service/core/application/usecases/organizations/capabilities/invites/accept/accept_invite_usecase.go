@@ -7,10 +7,12 @@ import (
 )
 
 type UseCase struct {
-	orgs    output.OrganizationRepository
-	invites organizationinvite.Service
-	tokens  output.InviteTokenRepository
-	txMgr   output.TxManager
+	orgs         output.OrganizationRepository
+	invites      organizationinvite.Service
+	tokens       output.InviteTokenRepository
+	txMgr        output.TxManager
+	entitlements interfaces.EntitlementsService
+	billing      interfaces.SubscriptionsService
 }
 
 func NewUseCase(
@@ -18,8 +20,13 @@ func NewUseCase(
 	invites organizationinvite.Service,
 	tokens output.InviteTokenRepository,
 	txMgr output.TxManager,
+	entitlements interfaces.EntitlementsService,
+	billing interfaces.SubscriptionsService,
 ) *UseCase {
-	return &UseCase{orgs: orgs, invites: invites, tokens: tokens, txMgr: txMgr}
+	if entitlements == nil {
+		panic("accept: entitlements service is required")
+	}
+	return &UseCase{orgs: orgs, invites: invites, tokens: tokens, txMgr: txMgr, entitlements: entitlements, billing: billing}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

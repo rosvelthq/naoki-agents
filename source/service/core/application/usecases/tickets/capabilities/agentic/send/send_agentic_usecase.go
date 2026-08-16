@@ -26,10 +26,16 @@ type UseCase struct {
 	orgAgents    output.OrgAgentRepository
 	leases       output.AgenticThreadLeaseRepository
 	llm          LLMClient
+	entitlements interfaces.EntitlementsService
 	defaultModel string
 	maxMessages  int
 	leaseTimeout time.Duration
 	runtime      agenticlib.Runtime
+}
+
+func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
+	u.entitlements = entitlements
+	return u
 }
 
 func NewUseCase(

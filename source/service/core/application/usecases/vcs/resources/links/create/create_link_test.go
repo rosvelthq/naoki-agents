@@ -10,6 +10,7 @@ import (
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/usecases/testutil"
 	create "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
@@ -42,6 +43,7 @@ type fixture struct {
 	tx            *testutil.MockTx
 	txMgr         *testutil.MockTxManager
 	enqueue       *fakeJobDispatch
+	entitlements  *testutil.MockEntitlementsService
 	useCase       *create.UseCase
 }
 
@@ -50,7 +52,7 @@ func newFixture() *fixture {
 		projects: &testutil.MockProjectRepository{
 			GetByIDFn: func(_ context.Context, projectID string) (*project.Project, error) {
 				if projectID == "proj-1" {
-					return &project.Project{ID: "proj-1"}, nil
+					return &project.Project{ID: "proj-1", OrganizationID: "org-1"}, nil
 				}
 				return nil, nil
 			},
@@ -111,7 +113,8 @@ func newFixture() *fixture {
 		},
 	}
 	f.enqueue = &fakeJobDispatch{}
-	f.useCase = create.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast)
+	f.entitlements = &testutil.MockEntitlementsService{}
+	f.useCase = create.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast, f.entitlements)
 	return f
 }
 
@@ -248,5 +251,85 @@ func TestExecute_RequireAdminAllowsAdmin(t *testing.T) {
 	// RepoID 10 is admin=true in the fixture, so this should still succeed.
 	if _, err := f.useCase.Execute(context.Background(), cmd); err != nil {
 		t.Fatalf("Execute: %v", err)
+	}
+}
+
+func TestNewUseCase_PanicsWithoutEntitlements(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	create.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, broadcastutil.NoopBroadcast, nil)
+}
+
+func TestExecute_ChecksRepositoriesBeforeWrite(t *testing.T) {
+	f := newFixture()
+	var order []string
+	f.entitlements.CheckFn = func(context.Context, interfaces.EntitlementCheck) error {
+		order = append(order, "check")
+		return nil
+	}
+	f.links.CreateFn = func(_ context.Context, link vcs.RepositoryLink) (string, error) {
+		order = append(order, "write")
+		return "link-" + link.RepositoryID, nil
+	}
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 2 || order[0] != "check" || order[1] != "write" {
+		t.Fatalf("order = %v, want [check write]", order)
+	}
+	if f.entitlements.LastCheck.OrganizationID != "org-1" || f.entitlements.LastCheck.Feature != billing.FeatureRepositories || f.entitlements.LastCheck.Requested != 1 || f.entitlements.LastCheck.SubjectID != "" {
+		t.Fatalf("check = %#v", f.entitlements.LastCheck)
+	}
+}
+
+func TestExecute_LimitReachedSkipsLink(t *testing.T) {
+	f := newFixture()
+	f.links.CreateFn = func(_ context.Context, _ vcs.RepositoryLink) (string, error) {
+		t.Fatal("Create must not run when repositories are full")
+		return "", nil
+	}
+	f.entitlements.CheckFn = func(context.Context, interfaces.EntitlementCheck) error {
+		return billing.LimitReached(billing.FeatureRepositories, 1, 1)
+	}
+	_, err := f.useCase.Execute(context.Background(), baseCmd())
+	var reached *billing.ErrLimitReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("err = %v, want ErrLimitReached", err)
+	}
+}
+
+func TestExecute_CountFailureSkipsLink(t *testing.T) {
+	f := newFixture()
+	f.links.CreateFn = func(_ context.Context, _ vcs.RepositoryLink) (string, error) {
+		t.Fatal("Create must not run when count fails")
+		return "", nil
+	}
+	f.entitlements.CheckFn = func(context.Context, interfaces.EntitlementCheck) error {
+		return errors.New("count failed")
+	}
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); err == nil {
+		t.Fatal("expected count failure")
+	}
+}
+
+func TestExecute_UnlimitedAllowsLink(t *testing.T) {
+	f := newFixture()
+	f.entitlements.CheckFn = func(context.Context, interfaces.EntitlementCheck) error { return nil }
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecute_AlreadyLinkedSkipsQuota(t *testing.T) {
+	f := newFixture()
+	f.links.ExistsByProjectAndRepositoryFn = func(context.Context, string, string) (bool, error) { return true, nil }
+	if _, err := f.useCase.Execute(context.Background(), baseCmd()); !errors.Is(err, create.ErrAlreadyLinked) {
+		t.Fatalf("want ErrAlreadyLinked, got %v", err)
+	}
+	if f.entitlements.CheckCount != 0 {
+		t.Fatalf("Check count = %d, want 0", f.entitlements.CheckCount)
 	}
 }

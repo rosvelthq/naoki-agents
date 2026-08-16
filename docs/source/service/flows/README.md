@@ -8,9 +8,9 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **80** | `flows/{module}/` |
-| Jobs and background workers | **9** | `flows/jobs/` |
-| **Total** | **89** | |
+| HTTP routes | **86** | `flows/{module}/` |
+| Jobs and background workers | **10** | `flows/jobs/` |
+| **Total** | **96** | |
 
 Extra reference (not counted above): [request-context.md](auth/request-context.md), [otp-only-production.md](auth/otp-only-production.md).
 
@@ -43,18 +43,19 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **runtime** | Liveness probe for orchestrators. |
 | **auth** | OTP login, refresh, logout; optional password signup/login via env flags — [otp-only-production](auth/otp-only-production.md). |
 | **organizations** | Organization CRUD, members, invites, org roles. |
+| **billing** | Plans, entitlements, Checkout, Customer Portal, Stripe webhooks. Gated by `INTERNAL__BILLING__ENABLED`. |
 | **roles** | Project role definitions (read-only catalog). |
 | **projects** | Project lifecycle, members, directives, per-repository variables, declared runtime requirements. |
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
 | **tickets** | Trackers, tickets, status transitions, members, labels, relations, discussion threads, variable overlays, runtime prefs. |
 | **assistant chat** | Read-only assistant chat with persisted conversation history and SSE send flow. |
-| **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, push queue, container reaper. |
+| **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, billing seat sync, push queue, container reaper. |
 
 **Code anchors:** routes are registered in `source/service/adapters/httpapi/platform/routes.go`; OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
 
 ---
 
-## HTTP routes — 80
+## HTTP routes — 86
 
 ### runtime — health (1)
 
@@ -75,6 +76,19 @@ Sign in via email OTP, refresh tokens, logout, and list organizations. Password 
 | 6 | GET | `/v1/me/organizations` | [list-my-organizations](auth/list-my-organizations.md) *(Bearer)* |
 
 Optional (env-gated, not in route count): `POST /v1/auth/signup` ([register-account](auth/register-account.md)), `POST /v1/auth/login` ([login-account](auth/login-account.md)).
+
+### billing — plans, entitlements, Stripe (5 org/auth + 1 public)
+
+Registered only when `INTERNAL__BILLING__ENABLED=true`. Checkout/Portal/subscription are owner-only; entitlements are any member; plans are auth-only; webhook is public + Stripe signature.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 81 | GET | `/v1/billing/plans` | [list-billing-plans](billing/list-billing-plans.md) *(Bearer)* |
+| 82 | GET | `/v1/billing/entitlements` | [get-billing-entitlements](billing/get-billing-entitlements.md) |
+| 83 | GET | `/v1/billing/subscription` | [get-billing-subscription](billing/get-billing-subscription.md) *(owner)* |
+| 84 | POST | `/v1/billing/checkout` | [start-billing-checkout](billing/start-billing-checkout.md) *(owner)* |
+| 85 | POST | `/v1/billing/portal` | [start-billing-portal](billing/start-billing-portal.md) *(owner)* |
+| 86 | POST | `/v1/webhooks/stripe` | [receive-stripe-webhook](billing/receive-stripe-webhook.md) *(public)* |
 
 ### organizations — Organization and membership (10)
 
@@ -206,7 +220,7 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 
 ---
 
-## Background entry points — 9
+## Background entry points — 10
 
 These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines started from `main.go`.
 
@@ -218,9 +232,10 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 | J4 | `CODE_REVIEW` | [run-code-review](jobs/run-code-review.md) | Execution opens a PR |
 | J5 | `NAOKIFILE_EVALUATION` | [run-naokifile-evaluation](jobs/run-naokifile-evaluation.md) | Repo linked, created, or default-branch push |
 | J6 | `SEND_EMAIL` | [send-invite-email](jobs/send-invite-email.md) | Organization invite sent |
-| J7 | `OUTBOUND_CHECK` | [run-outbound-check](jobs/run-outbound-check.md) | Ticket status transition (cascade move) |
-| J8 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
-| J9 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
+| J7 | `BILLING_SEAT_SYNC` | [sync-billing-seats](jobs/sync-billing-seats.md) | Member accepted or removed |
+| J8 | `OUTBOUND_CHECK` | [run-outbound-check](jobs/run-outbound-check.md) | Ticket status transition (cascade move) |
+| J9 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
+| J10 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
 
 ---
 
@@ -228,14 +243,14 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 
 Confirm the tree still matches the router:
 
-- **80** catalogued HTTP routes in this README (OTP-only default; password auth flows are extra docs).
-- **85** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
-- **9** job flow files under `flows/jobs/`.
+- **86** catalogued HTTP routes in this README (OTP-only default; password auth flows are extra docs).
+- **91** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
+- **10** job flow files under `flows/jobs/`.
 
 ```bash
 find docs/source/service/flows -name '*.md' \
   ! -path '*/jobs/*' ! -path '*/_meta/*' ! -name 'request-context.md' \
-  ! -name 'README.md' | wc -l   # expect 85
+  ! -name 'README.md' | wc -l   # expect 91
 
-find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 9
+find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 10
 ```

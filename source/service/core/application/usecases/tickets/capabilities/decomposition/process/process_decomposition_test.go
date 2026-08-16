@@ -96,6 +96,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type fakeEvents struct {
 	byID map[string]ticketevent.Event

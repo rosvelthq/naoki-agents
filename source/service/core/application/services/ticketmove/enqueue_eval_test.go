@@ -73,6 +73,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type fakeTrackers struct{ t *tickettracker.TicketTracker }
 
@@ -134,6 +135,7 @@ func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, e
 	panic("unused")
 }
 func (*fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
+func (*fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type fakeQueue struct {
 	mu        sync.Mutex
@@ -186,7 +188,7 @@ func seedEvalEnqueuer() (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLi
 		ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1",
 	}}}
 	fq := &fakeQueue{}
-	enq := NewEvalEnqueuer(ft, fta, ftr, fl, jobdispatch.New(fq))
+	enq := NewEvalEnqueuer(ft, fta, ftr, fl, jobdispatch.New(fq, nil))
 	return ft, ftr, fta, fl, fq, enq
 }
 

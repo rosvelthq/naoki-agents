@@ -17,6 +17,7 @@ import (
 	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
 	pkgworkers "naokiagents/service/adapters/workers"
+	billingseatsync "naokiagents/service/adapters/workers/billingseatsync"
 	emailsender "naokiagents/service/adapters/workers/emailsender"
 	environmentreaper "naokiagents/service/adapters/workers/environmentreaper"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
@@ -25,6 +26,7 @@ import (
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	envshared "naokiagents/service/core/application/library/environments"
 	workeractivitysvc "naokiagents/service/core/application/services/jobs/workeractivity"
+	applyseatsync "naokiagents/service/core/application/usecases/billing/capabilities/seatsync/apply"
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	"naokiagents/service/core/ports/input"
@@ -48,6 +50,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	if s.emailSender != nil {
 		sendEmailUC := sendemail.NewUseCase(s.emailSender)
 		pool.Register(emailsender.New(sendEmailUC), 1)
+	}
+	if cfg.Billing.Enabled && d.Services.Subscriptions != nil {
+		pool.Register(billingseatsync.New(applyseatsync.NewUseCase(d.Services.Subscriptions)), 1)
 	}
 
 	llmReg := d.Infra.LLMRegistry

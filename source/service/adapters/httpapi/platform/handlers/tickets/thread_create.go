@@ -1,11 +1,14 @@
 package tickets
 
 import (
+	"errors"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/infrastructure/di"
 )
 
@@ -46,6 +49,11 @@ func (h *Handler) CreateThread(w http.ResponseWriter, r *http.Request) {
 		MemberIDs:       req.MemberIDs,
 	})
 	if err != nil {
+		var reached *billing.ErrLimitReached
+		if errors.As(err, &reached) {
+			usecasehttperr.WriteUseCaseError(w, err, "create thread")
+			return
+		}
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -10,6 +10,7 @@ import (
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -24,6 +25,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if err := u.llm.PreflightModel(model); err != nil {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidAgenticSend, err)
+	}
+	if err := checkWithinQuota(ctx, u.entitlements); err != nil {
+		return Response{}, err
 	}
 	th, err := u.tickets.GetThreadByID(ctx, cmd.ThreadID)
 	if err != nil {
@@ -135,6 +139,17 @@ func (u *UseCase) resolveParent(ctx context.Context, cmd Command) (*string, erro
 		return nil, ticket.ErrParentThreadMismatch
 	}
 	return cmd.ParentMessageID, nil
+}
+
+func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService) error {
+	if entitlements == nil {
+		return nil
+	}
+	orgID := input.OrganizationIDFromContext(ctx)
+	if orgID == "" {
+		return nil
+	}
+	return entitlements.CheckWithinQuota(ctx, orgID)
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

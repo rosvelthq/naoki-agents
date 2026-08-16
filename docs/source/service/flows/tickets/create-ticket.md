@@ -29,9 +29,12 @@ Handler rejects empty `name` or `description` before the use case.
 
 ## Use case `tickets/create.Execute`
 
-1. `TicketTrackerRepository.GetByID` — must belong to `OrganizationID`.
-2. `ticket.NewTicket(trackerID, name, description)`; set `CreatorAccountID`, optional priority.
-3. `TicketRepository.Create(ctx, ticket)` → new ID.
+1. `TicketTrackerRepository.GetByID` — must belong to the current organization.
+2. `ticket.NewTicket(trackerID, name, description)`; set `CreatorAccountID`, optional priority/status.
+3. If requested status is `CANCELLED`, skip the quota check (cancelled tickets are not counted).
+4. Otherwise `EntitlementsService.Check` with `FeatureTickets`, requested 1, `tracker.OrganizationID`. Limit reached → **402**; no ticket row is written.
+5. `TicketRepository.Create(ctx, ticket)` → new ID.
+6. `ticketthreads.EnsureDefaults` creates SYSTEM + DISCUSSION threads. SYSTEM threads do **not** consume `FeatureThreadsPerTicket`.
 
 ## Adapters
 
@@ -45,6 +48,8 @@ Inserts ticket row. Does not enqueue evaluation (enqueue runs only on transition
 ## Response
 
 `201 Created` — `{ "id", "name", "status", "priority", "confidence?", "complexity?" }`
+
+**402** `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "tickets", "limit", "current" }` when the ticket quota is exhausted.
 
 ## Code index
 

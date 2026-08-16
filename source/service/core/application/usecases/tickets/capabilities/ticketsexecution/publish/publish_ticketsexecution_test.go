@@ -69,6 +69,7 @@ func (f *fakeTickets) ListMessages(_ context.Context, threadID string, _, _ int)
 	msgs := f.messages[threadID]
 	return msgs, len(msgs), nil
 }
+func (f *fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -311,7 +312,7 @@ func seedWithQueue(ticketMove ticketmove.TicketMoveService) (*fakeTickets, *fake
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq), broadcastutil.NoopBroadcast, ticketMove, nil)
+	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq, nil), broadcastutil.NoopBroadcast, ticketMove, nil)
 	return ft, fp, fr, fq, uc
 }
 
@@ -770,7 +771,7 @@ func TestExecute_PostPublishBlock_KeepsPRSkipsCodeReview(t *testing.T) {
 		Reason:          "file overlap 80%",
 		Confidence:      0.9,
 	}}
-	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq), broadcastutil.NoopBroadcast, noopTicketMove{}, deps)
+	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq, nil), broadcastutil.NoopBroadcast, noopTicketMove{}, deps)
 
 	cmd := makeCmd(makeAttempt(ticketexecution.StatusSucceeded))
 	cmd.Outcomes[0].Diff = "+++ b/internal/conflict.go\n"

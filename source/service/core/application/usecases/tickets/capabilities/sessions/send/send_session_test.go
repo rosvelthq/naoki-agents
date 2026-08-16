@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/usecases/testutil"
 	sendsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -202,5 +204,21 @@ func TestExecute_RejectsWhenAwaitingAskUser(t *testing.T) {
 	_, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
 	if !errors.Is(err, ticket.ErrSessionAwaitingUser) {
 		t.Fatalf("got %v, want ErrSessionAwaitingUser", err)
+	}
+}
+
+func TestExecute_RejectsOverQuota(t *testing.T) {
+	t.Parallel()
+	ent := &testutil.MockEntitlementsService{
+		CheckWithinQuotaFn: func(context.Context, string) error {
+			return billing.LimitReached(billing.FeatureProjects, 1, 2)
+		},
+	}
+	uc := newSendUC(&testutil.MockTicketRepository{}, nil, nil).WithEntitlements(ent)
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	_, err := uc.Execute(ctx, sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
+	var reached *billing.ErrLimitReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("got %v, want ErrLimitReached", err)
 	}
 }

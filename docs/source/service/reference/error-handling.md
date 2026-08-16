@@ -21,6 +21,7 @@ The crash-class set is **deliberately small and exact**:
 |---|---|
 | `output.ErrRuntimeUnavailable` | Container runtime unreachable. The job didn't run. |
 | `output.ErrResourceExhausted` | Host couldn't satisfy resource limits. The job didn't run meaningfully. |
+| `output.ErrInfrastructure` | Transient provider/infra failure (timeout, 429, 5xx). The job should retry. |
 
 Everything else is tool-class. A non-zero exit from a step, an LLM that returns garbage, a parser error, a domain validation failure — all of these are *outcomes of running the job once* and re-running has no reason to produce a different result. Retrying them just multiplies side effects.
 

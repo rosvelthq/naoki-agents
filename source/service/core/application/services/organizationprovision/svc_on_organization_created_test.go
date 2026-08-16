@@ -7,6 +7,7 @@ import (
 	"naokiagents/service/core/application/services/organizationmembership"
 	"naokiagents/service/core/application/services/organizationprovision"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/storageobject"
 	"naokiagents/service/core/ports/output"
@@ -52,10 +53,21 @@ func TestOnOrganizationCreated_RunsRBACAndDefaultCatalog(t *testing.T) {
 		},
 	}
 
+	var billingEnsured bool
+	subs := &testutil.MockSubscriptionsService{
+		EnsureForOrganizationFn: func(_ context.Context, organizationID string) (billing.Subscription, error) {
+			if organizationID == "org-1" {
+				billingEnsured = true
+			}
+			return billing.Subscription{OrganizationID: organizationID, Status: billing.SubscriptionActive, Seats: 1}, nil
+		},
+	}
+
 	svc := organizationprovision.NewService(
 		organizationmembership.NewService(orgs),
 		func(string) output.OrgAgentRepository { return agents },
 		buckets,
+		subs,
 	)
 
 	if err := svc.OnOrganizationCreated(context.Background(), "org-1", "acct-1"); err != nil {
@@ -69,5 +81,8 @@ func TestOnOrganizationCreated_RunsRBACAndDefaultCatalog(t *testing.T) {
 	}
 	if !bucketEnsured {
 		t.Fatal("storage_bucket hook did not ensure org bucket")
+	}
+	if !billingEnsured {
+		t.Fatal("billing hook did not ensure free subscription")
 	}
 }

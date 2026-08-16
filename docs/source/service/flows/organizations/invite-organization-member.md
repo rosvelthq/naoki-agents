@@ -24,16 +24,19 @@ Creates an invite token for an email address and returns a shareable link. The r
 
 ## Use case (`createinvite.UseCase.Execute`)
 
-1. Validate `OrganizationID` and `Email` (`orgcommand.ErrOrganizationIDRequired`, `orgcommand.ErrEmailRequired`).
+1. Validate `Email` (`orgcommand.ErrEmailRequired`).
 2. Resolve role: `orgRls.GetRoleByName(roleName)` or default `"member"`; unknown role → `orgcommand.ErrUnknownRole`; missing seeded member role → `orgcommand.ErrMemberRoleNotFound`.
-3. Generate 32 random bytes → hex token; build `invite.InviteToken` (7-day expiry, `Used: false`).
-4. Transaction: `tokens.Create` → `INSERT INTO invite_tokens`; commit.
-5. Build `inviteURL = callbackURL + token` (`ORGANIZATION_INVITATION_CALLBACK`, default `http://localhost:5173/invites?token=`).
-6. **Email (conditional):** if `dispatch != nil` (wired when `SMTP_HOST` is set in bootstrap):
+3. Read `organizationID` from `CurrentOrganization`; empty → `orgcommand.ErrOrganizationIDRequired`.
+4. `EntitlementsService.Check` with `FeatureSeats`, requested 1, empty subject (soft: pending invites do not increment `CountActiveMembers`).
+5. If the check returns `billing.ErrLimitReached` → HTTP **402** `plan_limit_reached`; no token is generated.
+6. Generate 32 random bytes → hex token; build `invite.InviteToken` (7-day expiry, `Used: false`).
+7. Transaction: `tokens.Create` → persist invite; commit.
+8. Build `inviteURL = callbackURL + token` (`ORGANIZATION_INVITATION_CALLBACK`, default `http://localhost:5173/invites?token=`).
+9. **Email (conditional):** if `dispatch != nil` (wired when `SMTP_HOST` is set in bootstrap):
    - `dispatch.Enqueue(ctx, sendemail.JobRequest{From: cfg.SMTP.OutboundNotifyFrom, …, JobConfiguration: {CustomIdempotencyKey: "email:invite:"+token}})` — see [send-invite-email.md](../jobs/send-invite-email.md).
-7. Return token + URL even when dispatch is nil (inviter can share link manually).
+10. Return token + URL even when dispatch is nil (inviter can share link manually).
 
-Token persistence happens **before** enqueue; email is best-effort after commit.
+Entitlement check runs **before** the write. Token persistence happens **before** enqueue; email is best-effort after commit.
 
 ## Adapters
 
@@ -58,6 +61,7 @@ Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` 
 |--------|------|
 | `201` | `{ "inviteToken", "inviteUrl" }` |
 | `400` | validation (missing email, unknown role) |
+| `402` | `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "seats", "limit", "current" }` |
 | `403` | forbidden |
 | `500` | token/DB/enqueue failure |
 

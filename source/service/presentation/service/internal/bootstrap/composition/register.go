@@ -30,6 +30,7 @@ import (
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agenticagent "naokiagents/service/core/application/services/agenticagent"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
+	entitlements "naokiagents/service/core/application/services/billing/entitlements"
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
@@ -44,6 +45,10 @@ import (
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	ticketeventappendsvc "naokiagents/service/core/application/services/tickets/ticketeventappend"
+	startcheckout "naokiagents/service/core/application/usecases/billing/capabilities/checkout/start"
+	startportal "naokiagents/service/core/application/usecases/billing/capabilities/portal/start"
+	getentitlement "naokiagents/service/core/application/usecases/billing/resources/entitlements/get"
+	getsubscription "naokiagents/service/core/application/usecases/billing/resources/subscriptions/get"
 	sendchatmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	archiveconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/archive"
 	createconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/create"
@@ -172,17 +177,22 @@ import (
 
 // PlatformRepos holds platform-scoped singleton repositories shared across org scopes.
 type PlatformRepos struct {
-	Account         output.AccountRepository
-	Organization    output.OrganizationRepository
-	OrgRole         output.OrgRoleRepository
-	ProjectRole     output.ProjectRoleRepository
-	OrgSubStatus    output.OrgSubStatusRepository
-	Naokifile       output.NaokifileRepository
-	VCSInstallation output.VCSInstallationRepository
-	VCSRepository   output.VCSRepositoryRepository
-	RepoImageBuild  output.RepoImageBuildRepository
-	Template        output.TemplateRepository
-	JobQueue        output.JobQueue
+	Account             output.AccountRepository
+	Organization        output.OrganizationRepository
+	OrgRole             output.OrgRoleRepository
+	ProjectRole         output.ProjectRoleRepository
+	OrgSubStatus        output.OrgSubStatusRepository
+	Naokifile           output.NaokifileRepository
+	VCSInstallation     output.VCSInstallationRepository
+	VCSRepository       output.VCSRepositoryRepository
+	RepoImageBuild      output.RepoImageBuildRepository
+	Template            output.TemplateRepository
+	JobQueue            output.JobQueue
+	BillingPlan         output.BillingPlanRepository
+	BillingSubscription output.BillingSubscriptionRepository
+	BillingOverride     output.BillingEntitlementOverrideRepository
+	BillingEvent        output.BillingWebhookEventRepository
+	Thread              output.ThreadRepository
 }
 
 type ticketMoveBundle struct {
@@ -281,6 +291,14 @@ type RegisterDeps struct {
 	EnvironmentTTL                time.Duration
 	SupabaseIntegrationRepository output.SupabaseIntegrationRepository
 	SupabaseIntegrationService    interfaces.SupabaseIntegrationService
+
+	BillingEnabled         bool
+	BillingDefaultPlanCode string
+	Subscriptions          interfaces.SubscriptionsService
+	BillingProvider        output.BillingProvider
+	CheckoutSuccessURL     string
+	CheckoutCancelURL      string
+	PortalReturnURL        string
 }
 
 // RegisterAll registers org-scoped repositories, services, and org-scoped use cases.
@@ -478,6 +496,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	}
 
 	registerOrgInviteUseCases(app, deps)
+	registerBillingUseCases(app, deps)
 	registerCatalogUseCases(app, deps)
 	registerProjectUseCases(app, deps)
 	registerTicketUseCases(app, deps)
@@ -496,6 +515,55 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	}
 
 	return nil
+}
+
+func registerBillingUseCases(app *App, deps RegisterDeps) {
+	AddScoped(app, func(r di.Resolver) (interfaces.EntitlementsService, error) {
+		return entitlements.NewService(
+			deps.BillingEnabled,
+			deps.BillingDefaultPlanCode,
+			deps.Platform.BillingPlan,
+			deps.Platform.BillingSubscription,
+			deps.Platform.BillingOverride,
+			deps.Platform.Organization,
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			di.MustGet[output.TicketRepository](r),
+			deps.Platform.Thread,
+			di.MustGet[output.MCPServerRepository](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*getentitlement.UseCase, error) {
+		return getentitlement.NewUseCase(
+			di.MustGet[interfaces.EntitlementsService](r),
+			di.MustGet[input.CurrentOrganization](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*getsubscription.UseCase, error) {
+		return getsubscription.NewUseCase(
+			deps.Platform.BillingSubscription,
+			di.MustGet[input.CurrentOrganization](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*startcheckout.UseCase, error) {
+		return startcheckout.NewUseCase(
+			di.MustGet[input.CurrentOrganization](r),
+			deps.Platform.Organization,
+			deps.Platform.BillingPlan,
+			deps.Platform.BillingSubscription,
+			deps.BillingProvider,
+			deps.CheckoutSuccessURL,
+			deps.CheckoutCancelURL,
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*startportal.UseCase, error) {
+		return startportal.NewUseCase(
+			di.MustGet[input.CurrentOrganization](r),
+			deps.Platform.BillingSubscription,
+			deps.BillingProvider,
+			deps.PortalReturnURL,
+		), nil
+	})
 }
 
 // registerStorageUseCases registers the org-scoped image use cases (org logo,
@@ -576,6 +644,8 @@ func registerOrgInviteUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.InviteTokenRepository](r),
 			inviteDispatch,
 			deps.TxMgr,
+			di.MustGet[input.CurrentOrganization](r),
+			di.MustGet[interfaces.EntitlementsService](r),
 			deps.OrganizationInvitationCallback,
 			deps.SMTPOutboundFrom,
 		), nil
@@ -595,6 +665,8 @@ func registerOrgInviteUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[organizationinvitesvc.Service](r),
 			di.MustGet[output.InviteTokenRepository](r),
 			deps.TxMgr,
+			di.MustGet[interfaces.EntitlementsService](r),
+			deps.Subscriptions,
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*removeorganizationmember.UseCase, error) {
@@ -603,6 +675,7 @@ func registerOrgInviteUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.ProjectMemberRepository](r),
 			deps.TxMgr,
 			di.MustGet[input.CurrentOrganization](r),
+			deps.Subscriptions,
 		), nil
 	})
 }
@@ -704,6 +777,8 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 		return createproject.NewUseCase(
 			di.MustGet[output.ProjectRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[input.CurrentOrganization](r),
+			di.MustGet[interfaces.EntitlementsService](r),
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*listprojects.UseCase, error) {
@@ -784,7 +859,11 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 		})
 	}
 	AddScoped(app, func(r di.Resolver) (*mcpupsert.UseCase, error) {
-		return mcpupsert.NewUseCase(di.MustGet[output.MCPServerRepository](r)), nil
+		return mcpupsert.NewUseCase(
+			di.MustGet[output.MCPServerRepository](r),
+			di.MustGet[input.CurrentOrganization](r),
+			di.MustGet[interfaces.EntitlementsService](r),
+		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*mcpdelete.UseCase, error) {
 		return mcpdelete.NewUseCase(di.MustGet[output.MCPServerRepository](r)), nil
@@ -844,6 +923,7 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketAgentRepository](r),
 			deps.Broadcast,
+			di.MustGet[interfaces.EntitlementsService](r),
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*getticket.UseCase, error) {
@@ -922,6 +1002,7 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 		return createthread.NewUseCase(
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.TicketRepository](r),
+			di.MustGet[interfaces.EntitlementsService](r),
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*deletethread.UseCase, error) {
@@ -1167,7 +1248,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 				MaxMessages:      deps.Chat.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Chat.MaxHistoryTokens,
 			},
-		).WithMCP(mcpProvider, mcpServers), nil
+		).WithMCP(mcpProvider, mcpServers).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
 }
 
@@ -1302,7 +1383,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		), nil
+		).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
@@ -1379,7 +1460,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
 			},
-		), nil
+		).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answeragenticmessage.UseCase, error) {
 		prompts := di.MustGet[promptresolver.Service](r)

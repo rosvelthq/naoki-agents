@@ -128,6 +128,7 @@ type MockOrganizationRepository struct {
 	CountOwnersFn              func(ctx context.Context, organizationID string) (int, error)
 	ListByAccountFn            func(ctx context.Context, accountID string) ([]organization.OrganizationWithMembership, error)
 	GetOrganizationIDByTokenFn func(ctx context.Context, token string) (string, error)
+	CountActiveMembersFn        func(ctx context.Context, organizationID string) (int64, error)
 }
 
 func (m *MockOrganizationRepository) Create(ctx context.Context, org organization.Organization) (string, error) {
@@ -208,13 +209,20 @@ func (m *MockOrganizationRepository) GetOrganizationIDByToken(ctx context.Contex
 	}
 	return "", nil
 }
+func (m *MockOrganizationRepository) CountActiveMembers(ctx context.Context, organizationID string) (int64, error) {
+	if m.CountActiveMembersFn != nil {
+		return m.CountActiveMembersFn(ctx, organizationID)
+	}
+	return 0, nil
+}
 
 type MockProjectRepository struct {
 	CreateFn  func(ctx context.Context, p project.Project) (string, error)
 	GetByIDFn func(ctx context.Context, projectID string) (*project.Project, error)
 	ListFn    func(ctx context.Context, offset, limit int) ([]project.Summary, int, error)
 	UpdateFn  func(ctx context.Context, projectID, name string) error
-	DeleteFn  func(ctx context.Context, projectID string) error
+	DeleteFn             func(ctx context.Context, projectID string) error
+	CountByOrganizationFn func(ctx context.Context, organizationID string) (int64, error)
 }
 
 func (m *MockProjectRepository) Create(ctx context.Context, p project.Project) (string, error) {
@@ -234,6 +242,12 @@ func (m *MockProjectRepository) Update(ctx context.Context, projectID, name stri
 }
 func (m *MockProjectRepository) Delete(ctx context.Context, projectID string) error {
 	return m.DeleteFn(ctx, projectID)
+}
+func (m *MockProjectRepository) CountByOrganization(ctx context.Context, organizationID string) (int64, error) {
+	if m.CountByOrganizationFn != nil {
+		return m.CountByOrganizationFn(ctx, organizationID)
+	}
+	return 0, nil
 }
 
 type MockTicketTrackerRepository struct {
@@ -286,6 +300,7 @@ type MockTicketRepository struct {
 	CreateMessageFn              func(ctx context.Context, m ticket.Message) (string, time.Time, error)
 	GetMessageByIDFn             func(ctx context.Context, id string) (*ticket.Message, error)
 	ListMessagesFn               func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)
+	CountByOrganizationFn        func(ctx context.Context, organizationID string) (int64, error)
 	CreateCommentPinFn           func(ctx context.Context, p commentpin.Pin) (string, time.Time, error)
 	GetCommentPinByIDFn          func(ctx context.Context, id string) (*commentpin.Pin, error)
 	ListCommentPinsFn            func(ctx context.Context, ticketID string, offset, limit int) ([]commentpin.Pin, int, error)
@@ -422,6 +437,12 @@ func (m *MockTicketRepository) GetMessageByID(ctx context.Context, id string) (*
 }
 func (m *MockTicketRepository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	return m.ListMessagesFn(ctx, threadID, offset, limit)
+}
+func (m *MockTicketRepository) CountByOrganization(ctx context.Context, organizationID string) (int64, error) {
+	if m.CountByOrganizationFn != nil {
+		return m.CountByOrganizationFn(ctx, organizationID)
+	}
+	return 0, nil
 }
 func (m *MockTicketRepository) CreateCommentPin(ctx context.Context, p commentpin.Pin) (string, time.Time, error) {
 	if m.CreateCommentPinFn == nil {
@@ -622,6 +643,7 @@ type MockVCSRepositoryLinkRepository struct {
 	GetByIDFn                      func(ctx context.Context, id string) (*vcs.RepositoryLink, error)
 	ExistsByProjectAndRepositoryFn func(ctx context.Context, projectID, repositoryID string) (bool, error)
 	GetProjectIDByRepositoryIDFn   func(ctx context.Context, repositoryID string) (string, error)
+	CountByOrganizationFn          func(ctx context.Context, organizationID string) (int64, error)
 }
 
 func (m *MockVCSRepositoryLinkRepository) Create(ctx context.Context, link vcs.RepositoryLink) (string, error) {
@@ -653,6 +675,12 @@ func (m *MockVCSRepositoryLinkRepository) GetProjectIDByRepositoryID(ctx context
 }
 func (m *MockVCSRepositoryLinkRepository) UpdateDefaultBranch(_ context.Context, _, _ string) error {
 	return nil
+}
+func (m *MockVCSRepositoryLinkRepository) CountByOrganization(ctx context.Context, organizationID string) (int64, error) {
+	if m.CountByOrganizationFn != nil {
+		return m.CountByOrganizationFn(ctx, organizationID)
+	}
+	return 0, nil
 }
 
 type MockVCSRepositoryRepository struct {

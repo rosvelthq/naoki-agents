@@ -57,6 +57,7 @@ func (f *fakeRepo) UnlinkProject(context.Context, string, string) error { return
 func (f *fakeRepo) ProjectIDsFor(_ context.Context, serverID string) ([]string, error) {
 	return f.links[serverID], nil
 }
+func (f *fakeRepo) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 func contains(ss []string, v string) bool {
 	for _, s := range ss {

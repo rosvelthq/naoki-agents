@@ -27,7 +27,9 @@ Start a conversation stream attached to a ticket.
 ## Use case `threads/create.Execute`
 
 1. Ticket + tracker org guard.
-2. `ticket.Thread{ TicketID, Type }`; `TicketRepository.CreateThread`.
+2. Validate thread type (`SYSTEM` and `ASSISTANT` rejected).
+3. `EntitlementsService.Check` with `FeatureThreadsPerTicket`, requested 1, subject = ticket ID. Limit reached → **402**; no thread row is written.
+4. `ticket.Thread{ TicketID, Type }`; `TicketRepository.CreateThread`.
 
 ## Adapters
 
@@ -45,6 +47,8 @@ Inserts thread row.
 ## Response
 
 `201 Created` — `{ "id" }`
+
+**402** `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "threads_per_ticket", "limit", "current" }` when the per-ticket thread quota is exhausted.
 
 ## Code index
 

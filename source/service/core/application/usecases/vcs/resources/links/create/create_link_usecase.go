@@ -30,6 +30,7 @@ type UseCase struct {
 	txMgr         output.TxManager
 	jobDispatch   interfaces.JobDispatchService
 	broadcast     interfaces.BroadcastService
+	entitlements  interfaces.EntitlementsService
 }
 
 func NewUseCase(
@@ -42,7 +43,11 @@ func NewUseCase(
 	txMgr output.TxManager,
 	jobDispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
+	entitlements interfaces.EntitlementsService,
 ) *UseCase {
+	if entitlements == nil {
+		panic("create: entitlements service is required")
+	}
 	return &UseCase{
 		identities:    identities,
 		client:        client,
@@ -53,6 +58,7 @@ func NewUseCase(
 		txMgr:         txMgr,
 		jobDispatch:   jobDispatch,
 		broadcast:     broadcast,
+		entitlements:  entitlements,
 	}
 }
 

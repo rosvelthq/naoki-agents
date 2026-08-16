@@ -12,6 +12,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	deleteproject "naokiagents/service/core/application/usecases/projects/resources/projects/delete"
 	getproject "naokiagents/service/core/application/usecases/projects/resources/projects/get"
@@ -42,7 +43,7 @@ func withScope(req *http.Request, orgID string, projs *testutil.MockProjectRepos
 	f := testorgscope.New()
 	c := f.Builder()
 	di.AddScoped(c, func(_ di.Resolver) (*createproject.UseCase, error) {
-		return createproject.NewUseCase(projs, trackers), nil
+		return createproject.NewUseCase(projs, trackers, currentorganization.New(orgID), &testutil.MockEntitlementsService{}), nil
 	})
 	di.AddScoped(c, func(_ di.Resolver) (*listprojects.UseCase, error) {
 		return listprojects.NewUseCase(projs), nil
@@ -138,8 +139,8 @@ func TestCreateProject_UseCaseError(t *testing.T) {
 
 	h.CreateProject(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
 	}
 }
 

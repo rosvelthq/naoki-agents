@@ -45,4 +45,5 @@ type VCSRepositoryLinkRepository interface {
 	// UpdateDefaultBranch sets the default_branch on the link identified by id.
 	// Organization scoping is enforced upstream by the use-case layer.
 	UpdateDefaultBranch(ctx context.Context, id, branch string) error
+	CountByOrganization(ctx context.Context, organizationID string) (int64, error)
 }

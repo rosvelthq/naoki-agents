@@ -48,6 +48,38 @@ func TestConfigureHTTPMux_CoreRoutesRegistered(t *testing.T) {
 	}
 }
 
+func TestConfigureHTTPMux_BillingRoutesWhenEnabled(t *testing.T) {
+	deps := minimalDepsForMux()
+	deps.Config.Billing.Enabled = true
+	deps.Config.Billing.StripeWebhookSecret = "whsec_test"
+	mux := http.NewServeMux()
+	bootstrap.ConfigureHTTPMux(mux, deps)
+
+	for _, r := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/billing/plans"},
+		{http.MethodPost, "/v1/billing/checkout"},
+		{http.MethodPost, "/v1/billing/portal"},
+		{http.MethodPost, "/v1/webhooks/stripe"},
+	} {
+		req := httptest.NewRequest(r.method, r.path, nil)
+		_, pattern := mux.Handler(req)
+		if pattern == "" {
+			t.Errorf("route not registered: %s %s", r.method, r.path)
+		}
+	}
+}
+
+func TestConfigureHTTPMux_SkipsBillingWhenDisabled(t *testing.T) {
+	mux := http.NewServeMux()
+	bootstrap.ConfigureHTTPMux(mux, minimalDepsForMux())
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/stripe", nil)
+	_, pattern := mux.Handler(req)
+	if pattern == "POST /v1/webhooks/stripe" {
+		t.Fatal("expected stripe webhook route to be absent")
+	}
+}
+
 func TestConfigureHTTPMux_SkipsWebhooksWithoutSecret(t *testing.T) {
 	deps := minimalDepsForMux()
 	deps.Infra.VCSWebhookSecret = ""

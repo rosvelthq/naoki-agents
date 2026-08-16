@@ -95,6 +95,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 // fakeExecutions records appended tkt_events EXECUTED rows and decodes
 // them back into Attempt + outcomes for assertion convenience.

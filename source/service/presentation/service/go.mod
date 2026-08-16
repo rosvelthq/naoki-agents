@@ -4,7 +4,11 @@ go 1.25.0
 
 require (
 	github.com/jackc/pgx/v5 v5.9.1
+	github.com/stripe/stripe-go/v82 v82.5.1
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
+	naokiagents/service/adapters/billingprovider/mock v0.0.0
+	naokiagents/service/adapters/billingprovider/noop v0.0.0
+	naokiagents/service/adapters/billingprovider/stripe v0.0.0
 	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/environments/awslambda v0.0.0
@@ -32,6 +36,10 @@ require (
 	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/billingeventrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/billingoverriderepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/billingplanrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/bucketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql v0.0.0-00010101000000-000000000000
@@ -51,6 +59,7 @@ require (
 	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/supabaseintegrations/postgresql v0.0.0-00010101000000-000000000000
+	naokiagents/service/adapters/repositories/threadrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql v0.0.0
@@ -152,6 +161,9 @@ require (
 
 replace (
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
+	naokiagents/service/adapters/billingprovider/mock => ../../adapters/billingprovider/mock
+	naokiagents/service/adapters/billingprovider/noop => ../../adapters/billingprovider/noop
+	naokiagents/service/adapters/billingprovider/stripe => ../../adapters/billingprovider/stripe
 	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/environments/awslambda => ../../adapters/environments/awslambda
@@ -182,6 +194,10 @@ replace (
 	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
+	naokiagents/service/adapters/repositories/billingeventrepository/postgresql => ../../adapters/repositories/billingeventrepository/postgresql
+	naokiagents/service/adapters/repositories/billingoverriderepository/postgresql => ../../adapters/repositories/billingoverriderepository/postgresql
+	naokiagents/service/adapters/repositories/billingplanrepository/postgresql => ../../adapters/repositories/billingplanrepository/postgresql
+	naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql => ../../adapters/repositories/billingsubscriptionrepository/postgresql
 	naokiagents/service/adapters/repositories/bucketrepository/postgresql => ../../adapters/repositories/bucketrepository/postgresql
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql => ../../adapters/repositories/environmentrepository/postgresql
@@ -201,6 +217,7 @@ replace (
 	naokiagents/service/adapters/repositories/sessionstaterepository/postgresql => ../../adapters/repositories/sessionstaterepository/postgresql
 	naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql => ../../adapters/repositories/slackintegrationrepository/postgresql
 	naokiagents/service/adapters/repositories/supabaseintegrations/postgresql => ../../adapters/repositories/supabaseintegrations/postgresql
+	naokiagents/service/adapters/repositories/threadrepository/postgresql => ../../adapters/repositories/threadrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketeventrepository/postgresql => ../../adapters/repositories/ticketeventrepository/postgresql
 	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../adapters/repositories/ticketrepository/postgresql
 	naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql => ../../adapters/repositories/tickettrackerrepository/postgresql

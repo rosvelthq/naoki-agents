@@ -1,16 +1,19 @@
 package projectruntime
 
 import (
+	"errors"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	mcpinspect "naokiagents/service/core/application/usecases/projects/capabilities/mcp/inspect"
 	mcpdelete "naokiagents/service/core/application/usecases/projects/resources/mcpservers/delete"
 	mcplink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/link"
 	mcplist "naokiagents/service/core/application/usecases/projects/resources/mcpservers/list"
 	mcpunlink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/unlink"
 	mcpupsert "naokiagents/service/core/application/usecases/projects/resources/mcpservers/upsert"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/infrastructure/di"
 )
@@ -82,6 +85,11 @@ func (h *Handler) UpsertMcpServer(w http.ResponseWriter, r *http.Request) {
 		Headers:       req.Headers,
 	})
 	if err != nil {
+		var reached *billing.ErrLimitReached
+		if errors.As(err, &reached) {
+			usecasehttperr.WriteUseCaseError(w, err, "upsert mcp server")
+			return
+		}
 		httputil.WriteError(w, statusFor(err, http.StatusBadRequest), err.Error())
 		return
 	}

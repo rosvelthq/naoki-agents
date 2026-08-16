@@ -49,6 +49,8 @@ go.work.sum
 .vscode/
 .cursor/
 .claude/
+.agents/
+skills-lock.json
 
 # Lefthook per-developer overrides (optional)
 lefthook-local.yml

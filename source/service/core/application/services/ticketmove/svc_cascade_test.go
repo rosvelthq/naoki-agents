@@ -136,6 +136,7 @@ func (r *cascadeTestRepo) GetMessageByID(context.Context, string) (*ticket.Messa
 func (r *cascadeTestRepo) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused in cascade tests")
 }
+func (r *cascadeTestRepo) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 func newCascadeTestService(repo *cascadeTestRepo) *ticketMoveService {
 	return &ticketMoveService{tickets: repo}

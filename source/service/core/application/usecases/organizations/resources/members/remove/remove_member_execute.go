@@ -46,6 +46,10 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("remove member: %w", err)
 	}
 
+	if err := uc.billing.QueueSeatSync(txCtx, orgID); err != nil {
+		return Response{}, fmt.Errorf("queue seat sync: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return Response{}, fmt.Errorf("commit tx: %w", err)
 	}

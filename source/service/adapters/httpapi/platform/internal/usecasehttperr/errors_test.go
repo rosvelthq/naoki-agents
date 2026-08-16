@@ -1,6 +1,7 @@
 package usecasehttperr_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	"naokiagents/service/core/domain/billing"
 	dominvite "naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
@@ -36,6 +38,7 @@ func TestWriteUseCaseError_MapsCatalogAndTicketErrors(t *testing.T) {
 		{name: "forbidden disabled", err: organization.ErrAccountDisabled, code: http.StatusForbidden},
 		{name: "invite expired", err: dominvite.ErrExpired, code: http.StatusGone},
 		{name: "invite auth", err: dominvite.ErrAuthRequired, code: http.StatusUnauthorized},
+		{name: "plan limit", err: billing.LimitReached(billing.FeatureProjects, 1, 1), code: http.StatusPaymentRequired},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -68,5 +71,26 @@ func TestWriteUseCaseError_WrappedValidation(t *testing.T) {
 	usecasehttperr.WriteUseCaseError(rec, err, "test")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestWriteUseCaseError_BillingLimitBody(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	err := fmt.Errorf("wrap: %w", billing.LimitReached(billing.FeatureProjects, 1, 1))
+	usecasehttperr.WriteUseCaseError(rec, err, "test")
+	if rec.Code != http.StatusPaymentRequired {
+		t.Fatalf("status = %d, want 402", rec.Code)
+	}
+	var body usecasehttperr.BillingLimitResponse
+	if decodeErr := json.NewDecoder(rec.Body).Decode(&body); decodeErr != nil {
+		t.Fatal(decodeErr)
+	}
+	if body.Error != "plan limit reached" || body.Code != "plan_limit_reached" {
+		t.Fatalf("body = %+v", body)
+	}
+	if body.Feature != billing.FeatureProjects || body.Limit != 1 || body.Current != 1 {
+		t.Fatalf("body = %+v", body)
 	}
 }

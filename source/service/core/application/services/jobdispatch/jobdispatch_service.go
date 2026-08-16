@@ -6,11 +6,12 @@ import (
 )
 
 type service struct {
-	queue output.JobQueue
+	queue        output.JobQueue
+	entitlements interfaces.EntitlementsService
 }
 
 var _ interfaces.JobDispatchService = (*service)(nil)
 
-func New(queue output.JobQueue) interfaces.JobDispatchService {
-	return &service{queue: queue}
+func New(queue output.JobQueue, entitlements interfaces.EntitlementsService) interfaces.JobDispatchService {
+	return &service{queue: queue, entitlements: entitlements}
 }

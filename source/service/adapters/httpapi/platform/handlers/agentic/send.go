@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	sendagentic "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/send"
 	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
@@ -94,6 +95,9 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeSendError(w http.ResponseWriter, err error) {
+	if usecasehttperr.WriteBillingLimitError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, ticket.ErrParentMessageNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())

@@ -72,6 +72,7 @@ func (f *fakeTickets) ListMessages(_ context.Context, threadID string, _, _ int)
 	msgs := f.messages[threadID]
 	return msgs, len(msgs), nil
 }
+func (f *fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, time.Time, error) {
 	f.mu.Lock()

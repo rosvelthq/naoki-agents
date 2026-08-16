@@ -5,10 +5,14 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	domchat "naokiagents/service/core/domain/chat"
 )
 
 func writeChatError(w http.ResponseWriter, err error) {
+	if usecasehttperr.WriteBillingLimitError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, domchat.ErrInvalid):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

@@ -14,7 +14,7 @@ source/service/
 │   ├── application/
 │   │   ├── interfaces/ contract types shared across use cases
 │   │   ├── services/   cross-module coordination and reusable domain logic
-│   │   ├── usecases/   one package per <domain>/<verb>, grouped by module
+│   │   ├── usecases/   one package per {module}/{resources|capabilities}/{subject}/{usecase}
 │   │   └── library/    shared mechanics (tools, broadcast, tracing, pushdispatch, …)
 │   └── jobs/           job payload contracts shared by use cases + workers
 │
@@ -72,21 +72,24 @@ Adding a new external dependency **always** means adding an outbound port here f
 
 ### `core/application/usecases/`
 
-One package per `<domain>/<verb>/`, grouped by module. Each package has exactly four files:
+One package per `{module}/{resources|capabilities}/{subject}/{usecase}/`, grouped by module. Each **new** package has exactly five files:
 
 ```
-command.go         input DTO
-response.go        output DTO (or empty struct Response{})
-use_case.go        struct with deps + Execute(ctx, cmd) (*Response, error)
-use_case_test.go   unit tests
+{prefix}_command.go    input DTO (embeds UseCaseBaseCommand)
+{prefix}_execute.go    Execute + private orchestration
+{prefix}_response.go   output DTO (embeds UseCaseBaseResponse)
+{prefix}_test.go       unit tests (package {usecase}_test)
+{prefix}_usecase.go    struct with deps + NewUseCase
 ```
 
-Grouped by domain, not delivery channel (`tickets/capabilities/ticketsevaluation/`, not `jobs/evaluation/`). Full package index: [../reference/use-cases.md](../reference/use-cases.md).
+Optional `library/` for port-free mechanics. `helpers/` is forbidden. Grouped by domain, not delivery channel (`tickets/capabilities/ticketsevaluation/`, not `jobs/evaluation/`). Full package index: [../reference/use-cases.md](../reference/use-cases.md).
 
 ### `core/application/services/`
 
-Cross-module coordination or reusable domain logic called by multiple consumers:
+Cross-module coordination or reusable domain logic called by multiple consumers. New services live at `services/{group}/{service}/` ([RSC-01](../rules/services/rsc-01-service-placement.md)):
 
+- `services/billing/entitlements` — package + override snapshot and COUNT checks.
+- `services/billing/subscriptions` — local Free ensure and Stripe subscription convergence.
 - `services/projects` — runtime env resolution (vault + per-job overrides → env map) and declared-requirements aggregation.
 - `services/ticketmove` — ticket moves, cascades, evaluation enqueue.
 - `services/workspace` — NAOKIFILE blob resolver (repo blob > database draft).
@@ -94,7 +97,7 @@ Cross-module coordination or reusable domain logic called by multiple consumers:
 - `services/authprovision` — auth provider orchestration.
 - `services/logging` — logger group builders.
 
-Services sit between use cases and ports. They exist to share logic that would otherwise cause usecase→usecase coupling across module boundaries.
+Services sit between use cases and ports. They exist to share logic that would otherwise cause usecase→usecase coupling across module boundaries. Port-free mechanics live in `{service}/library/` or `core/application/library/`, never `helpers/`.
 
 ### `core/application/library/`
 

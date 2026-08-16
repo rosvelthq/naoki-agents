@@ -59,7 +59,7 @@ func TestRegisterRoutes_supabaseOAuthStartReachesOrganizationMiddleware(t *testi
 		projectspkg.NewHandler(), nil, ticketspkg.NewHandler(), nil, nil, nil,
 		supabaseH, nil, platform.NewOrganizationsHandler(nil, fakeOrgRepo{}),
 		platform.NewProjectMembersHandler(), platform.NewRolesHandler(nil, nil),
-		nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm,
+		nil, nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm,
 	)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/integrations/supabase/oauth/start", nil)
@@ -298,7 +298,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -319,7 +319,7 @@ func newTestApp(t *testing.T) *testorgscope.Factory {
 	di.AddScoped(c, func(r di.Resolver) (*createlink.UseCase, error) {
 		return createlink.NewUseCase(
 			oauth.idents, oauth.userClient, oauth.insts, oauth.projs, oauth.repos, oauth.links,
-			newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast,
+			newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast, &testutil.MockEntitlementsService{},
 		), nil
 	})
 	di.AddScoped(c, func(r di.Resolver) (*deletelink.UseCase, error) {
@@ -462,6 +462,7 @@ func (fakeOrgRepo) CountOwners(context.Context, string) (int, error)        { re
 func (fakeOrgRepo) GetOrganizationIDByToken(context.Context, string) (string, error) {
 	return "", nil
 }
+func (fakeOrgRepo) CountActiveMembers(context.Context, string) (int64, error) { return 0, nil }
 
 type memSigner struct {
 	payload *output.InstallStatePayload
@@ -558,7 +559,7 @@ func newTestMuxWithChat(t *testing.T) http.Handler {
 	chatH := platform.NewChatHandler()
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -650,7 +651,7 @@ func newTestMuxWithRepositories(t *testing.T) http.Handler {
 	repositoriesH := platform.NewRepositoriesHandler(&testutil.MockTemplateRepository{}, false)
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -752,4 +753,95 @@ func TestRegisterRoutes_repositoryCreation(t *testing.T) {
 			t.Errorf("status = %d, want %d", rec.Code, http.StatusNotFound)
 		}
 	})
+}
+
+func TestRegisterRoutes_billing(t *testing.T) {
+	t.Parallel()
+
+	t.Run("billing routes 404 when handler is nil", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMux(t)
+		for _, path := range []string{"/v1/billing/plans", "/v1/billing/entitlements", "/v1/billing/subscription"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set("Authorization", "Bearer good-token")
+			req.Header.Set("X-Organization-Id", testOrgID)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("GET %s with nil billingH: status = %d, want 404", path, rec.Code)
+			}
+		}
+		for _, tc := range []struct{ method, path string }{
+			{http.MethodPost, "/v1/billing/checkout"},
+			{http.MethodPost, "/v1/billing/portal"},
+			{http.MethodPost, "/v1/webhooks/stripe"},
+		} {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Authorization", "Bearer good-token")
+			req.Header.Set("X-Organization-Id", testOrgID)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s %s with nil billingH: status = %d, want 404", tc.method, tc.path, rec.Code)
+			}
+		}
+	})
+
+	t.Run("plans 401 without auth", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithBilling(t)
+		req := httptest.NewRequest(http.MethodGet, "/v1/billing/plans", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401", rec.Code)
+		}
+	})
+
+	t.Run("entitlements 400 without X-Organization-Id", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithBilling(t)
+		req := httptest.NewRequest(http.MethodGet, "/v1/billing/entitlements", nil)
+		req.Header.Set("Authorization", "Bearer good-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("webhook 401 without stripe signature", func(t *testing.T) {
+		t.Parallel()
+		h := newTestMuxWithBilling(t)
+		req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/stripe", strings.NewReader(`{}`))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401; body=%s", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func newTestMuxWithBilling(t *testing.T) http.Handler {
+	t.Helper()
+	app := newTestApp(t)
+	authProvider := &fakeAuthProvider{
+		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
+	}
+	authH := authpkg.NewHandler(authProvider, nil, nil, nil, nil, nil)
+	projectsH := projectspkg.NewHandler()
+	ticketsH := ticketspkg.NewHandler()
+	orgsH := platform.NewOrganizationsHandler(nil, fakeOrgRepo{})
+	prjMembersH := platform.NewProjectMembersHandler()
+	rolesH := platform.NewRolesHandler(nil, nil)
+	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(next http.HandlerFunc) http.HandlerFunc { return next }
+	}
+	billingH := platform.NewBillingHandler(nil, nil, nil, "whsec_test")
+	mux := http.NewServeMux()
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, billingH,
+		middleware.Auth(authProvider),
+		noopPerm, noopPerm,
+	)
+	return mux
 }

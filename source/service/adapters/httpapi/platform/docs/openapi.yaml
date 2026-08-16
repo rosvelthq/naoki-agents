@@ -11,7 +11,8 @@ info:
     Exceptions: `POST /v1/auth/refresh`, `POST /v1/auth/otp`, `POST /v1/auth/otp/verify`,
     and optionally `POST /v1/auth/signup` / `POST /v1/auth/login` when
     `INTERNAL__AUTH__SIGNUP_ENABLED` / `INTERNAL__AUTH__PASSWORD_LOGIN_ENABLED` are `true` (default `false`),
-    `POST /v1/webhooks/github` (GitHub’s `X-Hub-Signature-256`), and
+    `POST /v1/webhooks/github` (GitHub’s `X-Hub-Signature-256`),
+    `POST /v1/webhooks/stripe` (`Stripe-Signature`), and
     `GET /v1/integrations/github/oauth/callback` (browser redirect from GitHub).
 
     `GET /v1/invites/{token}/preview` and `POST /v1/invites/{token}/accept` require Bearer auth
@@ -85,6 +86,8 @@ tags:
     description: Provider integration flows (GitHub App install, etc.)
   - name: Webhooks
     description: Inbound provider webhooks (signature-based, not Bearer auth)
+  - name: Billing
+    description: Plans, entitlements, Checkout, Customer Portal, and Stripe webhooks (gated by INTERNAL__BILLING__ENABLED)
 
 paths:
   # ── Health ──────────────────────────────────────────────────────────
@@ -181,6 +184,206 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "500":
           description: Dispatch failed (DB unreachable, etc.).
+
+  /v1/webhooks/stripe:
+    post:
+      operationId: stripeWebhook
+      summary: Stripe webhook receiver
+      description: |
+        Verifies `Stripe-Signature` with the official Stripe helper and
+        `EXTERNALS__STRIPE__WEBHOOK_SECRET`. Does not use Bearer authentication.
+        Body is capped at 64 KiB. Organization ID is taken only from signed
+        metadata. Duplicate events return 200 without reapplying. Unsupported
+        events return 200 without persisting. Transient errors return 500 so
+        Stripe retries. Payloads and secrets are never logged or returned.
+      tags: [Webhooks, Billing]
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+          description: Stripe webhook signature header. Missing or invalid values yield 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+            description: Raw Stripe event JSON (event-specific shape).
+      responses:
+        "200":
+          description: Signature verified; payload accepted (including duplicates and unsupported types).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    example: accepted
+        "400":
+          description: Payload could not be parsed or a supported event is missing required fields.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          description: Transient failure; Stripe should retry.
+
+  /v1/billing/plans:
+    get:
+      operationId: listBillingPlans
+      summary: List public billing plans
+      description: |
+        Auth-only catalog of public active packages. Remote product and price
+        IDs are omitted. Registered only when `INTERNAL__BILLING__ENABLED=true`.
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Public plans.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingPlanList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/billing/entitlements:
+    get:
+      operationId: getBillingEntitlements
+      summary: Get organization entitlements
+      description: Any organization member. Remote customer and subscription IDs are omitted.
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Effective package, status, and feature limits with current usage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingEntitlements"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/billing/subscription:
+    get:
+      operationId: getBillingSubscription
+      summary: Get organization subscription
+      description: Organization owner only. Remote customer and subscription IDs are omitted.
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Local subscription snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingSubscription"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/billing/checkout:
+    post:
+      operationId: startBillingCheckout
+      summary: Start Stripe Checkout
+      description: |
+        Organization owner only. Creates a Stripe Checkout Session for a public
+        paid plan. Rejects Free, private, inactive, and plans without a price.
+        An already-active Stripe subscription must be managed in the portal.
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillingCheckoutRequest"
+      responses:
+        "200":
+          description: Checkout Session URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingURLResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Subscription is already managed in the Customer Portal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Stripe or other infrastructure is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/billing/portal:
+    post:
+      operationId: startBillingPortal
+      summary: Start Stripe Customer Portal
+      description: Organization owner only. Requires a persisted Stripe customer.
+      tags: [Billing]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Customer Portal URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingURLResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Billing customer is not provisioned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Stripe or other infrastructure is temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   # ── Auth ────────────────────────────────────────────────────────────
   # Optional when INTERNAL__AUTH__SIGNUP_ENABLED=true (default false).
@@ -867,6 +1070,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
+        "402":
+          $ref: "#/components/responses/PlanLimitReached"
 
   /v1/organizations/members/{accountId}:
     patch:
@@ -1052,6 +1257,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PlanLimitReached"
     get:
       operationId: listProjects
       summary: List projects for the organization
@@ -1688,6 +1895,42 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/mcp-servers/{name}:
+    put:
+      operationId: upsertMcpServer
+      summary: Register or update an organization-scoped MCP server
+      tags: [Project Runtime]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: MCP server slug (`[a-z0-9-]`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertMcpServerRequest"
+      responses:
+        "200":
+          description: Server upserted. Header cleartext is never returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpsertMcpServerResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "402":
+          $ref: "#/components/responses/PlanLimitReached"
 
   /v1/projects/{projectId}/repositories/{repositoryId}/variables:
     get:
@@ -2281,6 +2524,8 @@ paths:
         "403": { description: User cannot link this repository or does not have the required permission. }
         "404": { description: Project or installation not found. }
         "409": { description: Repository is already linked to this project. }
+        "402":
+          $ref: "#/components/responses/PlanLimitReached"
     get:
       operationId: listRepositoryLinks
       summary: List repo→project links for a project
@@ -2488,6 +2733,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PlanLimitReached"
     get:
       operationId: listTickets
       summary: List tickets in a tracker
@@ -2857,6 +3104,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PlanLimitReached"
     get:
       operationId: listThreads
       summary: List threads on a ticket
@@ -4307,6 +4556,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    PlanLimitReached:
+      description: Plan quota exhausted. Checkout and portal URLs are omitted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/BillingLimitResponse"
 
   schemas:
     # ── Pagination (Chunk) ────────────────────────────────────────────
@@ -6815,6 +7070,132 @@ components:
       properties:
         id:
           type: string
+
+    # ── Billing ─────────────────────────────────────────────────────
+    BillingPlanList:
+      type: object
+      required: [plans]
+      properties:
+        plans:
+          type: array
+          items:
+            $ref: "#/components/schemas/BillingPlan"
+    BillingPlan:
+      type: object
+      required: [code, interval, billing_mode, name, unit_amount_cents, currency, limits]
+      properties:
+        code:
+          type: string
+        interval:
+          type: string
+          enum: [month, year]
+        billing_mode:
+          type: string
+          enum: [flat, per_seat]
+        name:
+          type: string
+        description:
+          type: string
+        unit_amount_cents:
+          type: integer
+        currency:
+          type: string
+        limits:
+          type: object
+          additionalProperties: true
+          description: Feature keys to a number, or null for unlimited. Remote IDs omitted.
+    BillingEntitlements:
+      type: object
+      required: [package, status, values]
+      properties:
+        package:
+          type: object
+          required: [code, interval, name]
+          properties:
+            code:
+              type: string
+            interval:
+              type: string
+            name:
+              type: string
+        status:
+          type: string
+        values:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/BillingEntitlementValue"
+    BillingEntitlementValue:
+      type: object
+      required: [limit, current]
+      properties:
+        limit:
+          description: Number, or null for unlimited.
+          nullable: true
+        current:
+          description: Current usage, or null when not counted.
+          nullable: true
+    BillingSubscription:
+      type: object
+      required: [plan_code, interval, status, seats, cancel_at_period_end]
+      properties:
+        plan_code:
+          type: string
+        interval:
+          type: string
+        status:
+          type: string
+        seats:
+          type: integer
+        current_period_start:
+          type: string
+          format: date-time
+          nullable: true
+        current_period_end:
+          type: string
+          format: date-time
+          nullable: true
+        cancel_at_period_end:
+          type: boolean
+    BillingCheckoutRequest:
+      type: object
+      required: [plan_code, interval]
+      additionalProperties: false
+      properties:
+        plan_code:
+          type: string
+          example: pro
+        interval:
+          type: string
+          enum: [month, year]
+    BillingURLResponse:
+      type: object
+      properties:
+        checkout_url:
+          type: string
+          format: uri
+        portal_url:
+          type: string
+          format: uri
+    BillingLimitResponse:
+      type: object
+      required: [error, code, feature, limit, current]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          example: plan limit reached
+        code:
+          type: string
+          example: plan_limit_reached
+        feature:
+          type: string
+          enum: [seats, projects, repositories, tickets, threads_per_ticket, mcp_servers]
+        limit:
+          type: integer
+          format: int64
+        current:
+          type: integer
+          format: int64
 
     # ── Shared ──────────────────────────────────────────────────────
     ErrorResponse:

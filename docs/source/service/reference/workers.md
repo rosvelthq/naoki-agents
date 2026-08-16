@@ -15,7 +15,8 @@ adapters/workers/
 ├── codereview/              CODE_REVIEW
 ├── naokifileevaluation/     NAOKIFILE_EVALUATION
 ├── repositoryinitialization/ REPOSITORY_INITIALIZATION
-└── emailsender/             SEND_EMAIL
+├── emailsender/             SEND_EMAIL
+└── billingseatsync/         BILLING_SEAT_SYNC
 ```
 
 Registration and goroutine counts: `presentation/service/internal/bootstrap/bootstrap.go` (gated on env and prerequisites).
@@ -73,6 +74,7 @@ Optional [`IsHandleable`](../../../../source/service/adapters/workers/handler.go
 | `NAOKIFILE_EVALUATION` | `naokifileevaluation/` | evaluate + build + smoke; Hatsu `set_naokifile` fallback | [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md) |
 | `REPOSITORY_INITIALIZATION` | `repositoryinitialization/` | template scaffold + push | [create-repository-from-template](../flows/vcs/repositories/create-repository-from-template.md) |
 | `SEND_EMAIL` | `emailsender/` | SMTP send for org invites | [send-invite-email](../flows/jobs/send-invite-email.md) |
+| `BILLING_SEAT_SYNC` | `billingseatsync/` | Stripe seat quantity after membership change | [sync-billing-seats](../flows/jobs/sync-billing-seats.md) |
 
 Kinds without a registered handler are never claimed. Wiring is skipped when prerequisites are missing (e.g. no container runtime → evaluation disabled; API still runs).
 

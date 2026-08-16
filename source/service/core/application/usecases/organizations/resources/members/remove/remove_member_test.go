@@ -3,6 +3,7 @@ package remove_test
 import (
 	"context"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	"errors"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/members/remove"
@@ -35,7 +36,7 @@ func TestExecute_RemovesMember(t *testing.T) {
 			return ctx, tx, nil
 		},
 	}
-	uc := remove.NewUseCase(orgs, prjMembers, txMgr, currentorganization.New("org-1"))
+	uc := remove.NewUseCase(orgs, prjMembers, txMgr, currentorganization.New("org-1"), &testutil.MockSubscriptionsService{})
 	_, err := uc.Execute(context.Background(), remove.Command{AccountID: "a-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -52,9 +53,38 @@ func TestExecute_CannotRemoveLastOwner(t *testing.T) {
 		},
 		CountOwnersFn: func(_ context.Context, _ string) (int, error) { return 1, nil },
 	}
-	uc := remove.NewUseCase(orgs, &testutil.MockProjectMemberRepository{}, &testutil.MockTxManager{}, currentorganization.New("org-1"))
+	uc := remove.NewUseCase(orgs, &testutil.MockProjectMemberRepository{}, &testutil.MockTxManager{}, currentorganization.New("org-1"), &testutil.MockSubscriptionsService{})
 	_, err := uc.Execute(context.Background(), remove.Command{AccountID: "a-1"})
 	if err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestExecute_RollbackWhenSeatSyncEnqueueFails(t *testing.T) {
+	orgs := &testutil.MockOrganizationRepository{
+		GetMemberFn: func(_ context.Context, orgID, accountID string) (*organization.Member, error) {
+			return &organization.Member{OrganizationID: orgID, AccountID: accountID}, nil
+		},
+		RemoveMemberFn: func(_ context.Context, _, _ string) error { return nil },
+	}
+	rolledBack := false
+	tx := &testutil.MockTx{CommitFn: func() error { return nil }, RollbackFn: func() error { rolledBack = true; return nil }}
+	txMgr := &testutil.MockTxManager{
+		BeginFn: func(ctx context.Context) (context.Context, *testutil.MockTx, error) {
+			return ctx, tx, nil
+		},
+	}
+	billing := &testutil.MockSubscriptionsService{
+		QueueSeatSyncFn: func(context.Context, string) error { return errors.New("enqueue failed") },
+	}
+	uc := remove.NewUseCase(orgs, &testutil.MockProjectMemberRepository{
+		RemoveByOrganizationFn: func(context.Context, string) error { return nil },
+	}, txMgr, currentorganization.New("org-1"), billing)
+	_, err := uc.Execute(context.Background(), remove.Command{AccountID: "a-1"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !rolledBack {
+		t.Fatal("transaction should have been rolled back")
 	}
 }

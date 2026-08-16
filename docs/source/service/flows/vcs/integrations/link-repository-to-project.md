@@ -30,7 +30,8 @@ File: `handlers/integrations/link_repository.go`
 4. `VCSUserOAuthClient.ListInstallationRepositories` — prove user sees `repo_id` now; `ErrRepoNotLinkable` if not; `ErrPermissionTooLow` if `RequireAdmin` and not admin.
 5. **Transaction** (`TxManager.Begin`):
    - `VCSRepositoryRepository.Upsert` — repo row under installation
-   - `VCSRepositoryLinkRepository.ExistsByProjectAndRepository` — `ErrAlreadyLinked` if duplicate
+   - `VCSRepositoryLinkRepository.ExistsByProjectAndRepository` — `ErrAlreadyLinked` if duplicate (**no quota check**)
+   - `EntitlementsService.Check` with `FeatureRepositories`, requested 1, `proj.OrganizationID`, using `txCtx`. Limit reached → **402**; link is not created
    - `VCSRepositoryLinkRepository.Create` — project link with default branch snapshot
    - `jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{RepositoryID: repo.ID})` — NAOKIFILE job
 6. `Commit`.
@@ -56,6 +57,7 @@ File: `handlers/integrations/link_repository.go`
 ## Response
 
 - `201` — `link_id`, `project_id`, `organization_id`, `installation_id` (Naoki internal UUID), `repo_id`, `repo_full_name`
+- `402` — `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "repositories", "limit", "current" }`
 - `403` — no identity / not linkable / permission
 - `404` — project or unknown installation in catalog
 - `409` — already linked

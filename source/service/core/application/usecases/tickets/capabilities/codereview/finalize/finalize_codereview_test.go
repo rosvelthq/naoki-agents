@@ -237,6 +237,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (f *fakeTickets) ListMessages(_ context.Context, _ string, _, _ int) ([]ticket.Message, int, error) {
 	return f.messages, len(f.messages), nil
 }
+func (f *fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 func (*fakeTickets) DeleteThread(context.Context, string) error               { panic("unused") }
 func (*fakeTickets) UpdateThread(context.Context, ticket.Thread) error        { panic("unused") }

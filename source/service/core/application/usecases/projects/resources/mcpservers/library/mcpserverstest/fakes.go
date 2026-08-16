@@ -30,6 +30,9 @@ func (f *FakeProjects) List(context.Context, int, int) ([]project.Summary, int, 
 }
 func (f *FakeProjects) Update(context.Context, string, string) error { return nil }
 func (f *FakeProjects) Delete(context.Context, string) error         { return nil }
+func (f *FakeProjects) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 type FakeRepo struct {
 	ListAllFn        func(ctx context.Context) ([]mcpserver.MCPServer, error)
@@ -106,4 +109,5 @@ func (f *FakeRepo) ProjectIDsFor(ctx context.Context, serverID string) ([]string
 	}
 	return nil, nil
 }
+func (f *FakeRepo) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 

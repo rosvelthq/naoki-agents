@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -34,14 +35,14 @@ type SessionDTO struct {
 }
 
 type MessageDTO struct {
-	ID         string                 `json:"id"`
-	Author     string                 `json:"author"`
-	Message    string                 `json:"message"`
-	Kind       string                 `json:"kind,omitempty"`
-	ToolCallID *string                `json:"toolCallId,omitempty"`
-	ToolName   *string                `json:"toolName,omitempty"`
-	ToolCalls  []MessageToolCallDTO   `json:"toolCalls,omitempty"`
-	CreatedAt  time.Time              `json:"createdAt"`
+	ID         string               `json:"id"`
+	Author     string               `json:"author"`
+	Message    string               `json:"message"`
+	Kind       string               `json:"kind,omitempty"`
+	ToolCallID *string              `json:"toolCallId,omitempty"`
+	ToolName   *string              `json:"toolName,omitempty"`
+	ToolCalls  []MessageToolCallDTO `json:"toolCalls,omitempty"`
+	CreatedAt  time.Time            `json:"createdAt"`
 }
 
 type MessageToolCallDTO struct {
@@ -60,6 +61,9 @@ type MessageInteractionDTO struct {
 }
 
 func writeSessionError(w http.ResponseWriter, err error) {
+	if usecasehttperr.WriteBillingLimitError(w, err) {
+		return
+	}
 	var invalidTransition ticket.InvalidTransitionError
 	switch {
 	case errors.Is(err, ticket.ErrInvalidSession), errors.Is(err, ticket.ErrNotInteractive):

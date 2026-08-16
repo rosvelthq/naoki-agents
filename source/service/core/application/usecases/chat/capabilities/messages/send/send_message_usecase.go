@@ -26,6 +26,7 @@ type UseCase struct {
 	webSearch        output.WebSearchProvider          // optional; nil disables web search tool
 	mcpProvider      output.MCPProvider                // optional; paired with mcpServers
 	mcpServers       interfaces.MCPServersService      // optional; nil disables the MCP meta-tools
+	entitlements     interfaces.EntitlementsService    // optional; nil skips over-quota freeze
 	defaultModel     string
 	leaseTimeout     time.Duration
 	maxMessages      int
@@ -40,6 +41,11 @@ func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPSer
 		u.mcpProvider = provider
 		u.mcpServers = servers
 	}
+	return u
+}
+
+func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
+	u.entitlements = entitlements
 	return u
 }
 

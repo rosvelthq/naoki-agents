@@ -7,11 +7,13 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
+	billingcommand "naokiagents/service/core/application/errors/billingcommand"
 	invitecommand "naokiagents/service/core/application/errors/invitecommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	dominvite "naokiagents/service/core/domain/invite"
 	domorganization "naokiagents/service/core/domain/organization"
 	domticket "naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/output"
 )
 
 // WriteUseCaseError maps use-case errors to HTTP responses.
@@ -19,14 +21,23 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 	if writeInviteTokenError(w, err) ||
 		writeValidationError(w, err) ||
 		writeNotFoundError(w, err) ||
-		writeAuthError(w, err) {
+		writeAuthError(w, err) ||
+		WriteBillingLimitError(w, err) {
 		return
 	}
 
 	switch {
-	case errors.Is(err, domorganization.ErrAlreadyMember),
+	case errors.Is(err, billingcommand.ErrInvalidPlanSelection),
+		errors.Is(err, billingcommand.ErrInvalidBillingURL),
+		errors.Is(err, billingcommand.ErrOrganizationIDRequired):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, billingcommand.ErrSubscriptionManagedInPortal),
+		errors.Is(err, billingcommand.ErrCustomerNotProvisioned),
+		errors.Is(err, domorganization.ErrAlreadyMember),
 		errors.Is(err, domorganization.ErrCatalogNameTaken):
 		httputil.WriteError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, output.ErrInfrastructure):
+		httputil.WriteError(w, http.StatusServiceUnavailable, "service unavailable")
 	case errors.Is(err, domorganization.ErrAccountDisabled):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())
 	default:

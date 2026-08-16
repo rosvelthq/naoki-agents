@@ -9,10 +9,13 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/library/jobenqueue"
+	billingseatsync "naokiagents/service/core/application/library/jobenqueue/billingseatsync"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/jobdispatch"
+	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/job"
 )
 
@@ -49,7 +52,7 @@ func (*fakeQueue) TouchActivityBatch(context.Context, []string) error      { ret
 
 func TestEnqueue_Execution(t *testing.T) {
 	fq := &fakeQueue{}
-	svc := jobdispatch.New(fq)
+	svc := jobdispatch.New(fq, nil)
 	ref := "eval-1"
 	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
 	stored, err := svc.Enqueue(ctx, execenqueue.JobRequest{TicketID: "t-1", EvaluationRef: &ref})
@@ -69,7 +72,7 @@ func TestEnqueue_Execution(t *testing.T) {
 }
 
 func TestEnqueue_RequiresOrganizationID(t *testing.T) {
-	svc := jobdispatch.New(&fakeQueue{})
+	svc := jobdispatch.New(&fakeQueue{}, nil)
 	if _, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1"}); err == nil {
 		t.Fatal("expected error without organization_id")
 	}
@@ -77,7 +80,7 @@ func TestEnqueue_RequiresOrganizationID(t *testing.T) {
 
 func TestEnqueue_ExplicitOrganizationID(t *testing.T) {
 	fq := &fakeQueue{}
-	svc := jobdispatch.New(fq)
+	svc := jobdispatch.New(fq, nil)
 	if _, err := svc.Enqueue(context.Background(), evalenqueue.JobRequest{
 		JobConfiguration: jobenqueue.JobConfiguration{OrgID: "org-explicit"},
 		Tickets:          []string{"t-1"},
@@ -92,7 +95,7 @@ func TestEnqueue_ExplicitOrganizationID(t *testing.T) {
 
 func TestEnqueue_EvaluationLockKey(t *testing.T) {
 	fq := &fakeQueue{}
-	svc := jobdispatch.New(fq)
+	svc := jobdispatch.New(fq, nil)
 	before := time.Now()
 	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
 	if _, err := svc.Enqueue(ctx, evalenqueue.JobRequest{
@@ -110,14 +113,14 @@ func TestEnqueue_EvaluationLockKey(t *testing.T) {
 }
 
 func TestEnqueue_NilQueue(t *testing.T) {
-	svc := jobdispatch.New(nil)
+	svc := jobdispatch.New(nil, nil)
 	if _, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1"}); err == nil {
 		t.Fatal("expected error")
 	}
 }
 
 func TestEnqueue_QueueError(t *testing.T) {
-	svc := jobdispatch.New(errQueue{})
+	svc := jobdispatch.New(errQueue{}, nil)
 	if _, err := svc.Enqueue(context.Background(), execenqueue.JobRequest{TicketID: "t-1"}); err == nil {
 		t.Fatal("expected error")
 	}
@@ -125,7 +128,7 @@ func TestEnqueue_QueueError(t *testing.T) {
 
 func TestEnqueue_PartialBatchOnSecondFailure(t *testing.T) {
 	fq := &failAfterFirstQueue{}
-	svc := jobdispatch.New(fq)
+	svc := jobdispatch.New(fq, nil)
 	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
 	stored, err := svc.Enqueue(ctx,
 		execenqueue.JobRequest{TicketID: "t-1"},
@@ -142,9 +145,47 @@ func TestEnqueue_PartialBatchOnSecondFailure(t *testing.T) {
 	if len(fq.enqueues) != 1 {
 		t.Fatalf("persisted jobs = %d, want 1", len(fq.enqueues))
 	}
-	got := fq.enqueues[0]
-	if got.Kind != job.KindExecution || got.Idempotency != "org:org-1:ticket:t-1:tickets_execution" {
-		t.Fatalf("first job = %+v", got)
+	if fq.enqueues[0].Kind != job.KindExecution || fq.enqueues[0].Idempotency != "org:org-1:ticket:t-1:tickets_execution" {
+		t.Fatalf("first job = %+v", fq.enqueues[0])
+	}
+}
+
+func TestEnqueue_BlocksWorkWhenOverQuota(t *testing.T) {
+	fq := &fakeQueue{}
+	ent := &testutil.MockEntitlementsService{
+		CheckWithinQuotaFn: func(context.Context, string) error {
+			return billing.LimitReached(billing.FeatureProjects, 1, 2)
+		},
+	}
+	svc := jobdispatch.New(fq, ent)
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	_, err := svc.Enqueue(ctx, execenqueue.JobRequest{TicketID: "t-1"})
+	var reached *billing.ErrLimitReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("got %v", err)
+	}
+	if len(fq.enqueues) != 0 {
+		t.Fatalf("enqueued %d jobs", len(fq.enqueues))
+	}
+}
+
+func TestEnqueue_SeatSyncAllowedWhenOverQuota(t *testing.T) {
+	fq := &fakeQueue{}
+	ent := &testutil.MockEntitlementsService{
+		CheckWithinQuotaFn: func(context.Context, string) error {
+			t.Fatal("seat sync must not check quota")
+			return billing.LimitReached(billing.FeatureProjects, 1, 2)
+		},
+	}
+	svc := jobdispatch.New(fq, ent)
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	if _, err := svc.Enqueue(ctx, billingseatsync.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: "org-1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fq.enqueues) != 1 || fq.enqueues[0].Kind != job.KindBillingSeatSync {
+		t.Fatalf("job = %+v", fq.enqueues)
 	}
 }
 

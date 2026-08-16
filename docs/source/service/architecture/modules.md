@@ -2,7 +2,7 @@
 
 > **Status — in transition.** Module table, edge rules, and anti-patterns below remain authoritative. **Use case path depth** (`resources/` / `capabilities/` / `{subject}/`) and service placement → [rules/usecases/](../rules/usecases/) (RUC-01) and [rules/services/](../rules/services/) (RSC-01). Steps that say `usecases/<module>/<verb>/` or `services/<name>/` describe **legacy layout** on `main`.
 
-The service is partitioned into **8 modules**. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination.
+The service is partitioned into **9 modules**. Each module owns a set of use cases, a table prefix, and (where needed) a service for cross-module coordination.
 
 ## Why modules
 
@@ -20,12 +20,13 @@ Without modules, every use case package is a peer of every other — the directo
 | **VCS** | `vcs_` | Installations, OAuth identities, repositories, repo→project links, agent workspace steps (prepare/commit/push/cleanup), webhook handlers |
 | **Workspace** | `wsp_` | Variables store (`wsp_variables` + ticket overlays), MCP catalog, NAOKIFILE resolution + drafts, image builds + smoke, container bootstrap + shell steps, propose (LLM drafter) |
 | **Orchestrator** | `orc_` | Job queue (`orc_jobs` + `orc_job_logs`) and ticket-scoped environments (`orc_environments` + endpoints) |
+| **Billing** | `bil_` | Package catalog (`bil_plans`), one subscription per organization (`bil_subscriptions`), entitlement overrides (`bil_entitlement_overrides`), webhook event dedupe (`bil_webhook_events`). Behavior is resolved by package dimensions and overrides — never `plan == "pro"`. |
 
 AIGateway and Logging are cross-cutting — ports + adapters only, no tables, no module directory.
 
 ## Storage (`stg_`)
 
-Storage is cross-cutting infra, **not** a ninth domain module. It owns two tables
+Storage is cross-cutting infra, **not** a domain module. It owns two tables
 (`stg_buckets`, `stg_objects`), the `ObjectStore` / `BucketRepository` /
 `ObjectRepository` ports, the Supabase `objectstore` adapter, and the
 `services/storage/objectstorage` service — but **no use case module of its own**.
@@ -82,8 +83,11 @@ core/application/
 │   │                    propose_naokifile, bootstrap, library, posix_shell_steps
 │   ├── chat/            resources/conversations/*, resources/messages/*,
 │   │                    capabilities/messages/send/*
+│   ├── billing/         resources/{plans,entitlements,subscriptions}/*;
+│   │                    capabilities/{checkout,portal,webhooks,seatsync}/*
 │   └── (orchestrator use cases retired — eval enqueue in services/ticketmove; sendemail under outbound/)
 └── services/
+    ├── billing/         entitlements (Snapshot/Check) + subscriptions (Ensure/Apply/Sync)
     ├── chat/
     │   └── assistantreads/  Org-scoped read-only agent-loop tools for Assistant Chat
     ├── projects/        RuntimeResolver + declared-requirements aggregation
@@ -98,7 +102,7 @@ Full tree with every leaf package is in [../reference/use-cases.md](../reference
 
 ## Service vs use case
 
-Most things are use cases. A use case is a single operation triggered by a driving adapter (HTTP handler, webhook, worker). It has one caller, one `Execute` method, four files.
+Most things are use cases. A use case is a single operation triggered by a driving adapter (HTTP handler, webhook, worker). It has one caller, one `Execute` method, five files (`{prefix}_{command,execute,response,test,usecase}.go`).
 
 A service exists when **two or more consumers** need the same logic and putting it in a use case would cause usecase→usecase coupling across module boundaries.
 
@@ -130,7 +134,7 @@ The 5 service extractions from the modularization were driven by this checklist:
 
 ## Adding to an existing module
 
-1. Add the use case package under the module's directory: `usecases/<module>/<verb>/`
+1. Add the use case package under the module's directory: `usecases/<module>/{resources|capabilities}/{subject}/{usecase}/`
 2. If the use case needs a new table, add it to the module's migration file — do not create a new migration file
 3. If the use case introduces logic that other modules will call, extract it into a service at the same time
 

@@ -84,6 +84,9 @@ export function AppHomePage() {
             >
               Members
             </Link>
+            <Link to="/app/billing" className="font-medium text-primary hover:underline">
+              Billing
+            </Link>
             <Link to="/app/projects" className="font-medium text-primary hover:underline">
               Projects
             </Link>

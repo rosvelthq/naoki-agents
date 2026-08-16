@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/askuser"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/input"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -20,6 +22,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if strings.TrimSpace(cmd.Content) == "" {
 		return Response{}, fmt.Errorf("%w: content required", ticket.ErrInvalidSession)
+	}
+	if err := checkWithinQuota(ctx, u.entitlements); err != nil {
+		return Response{}, err
 	}
 
 	tk, state, err := u.runtime.LoadSession(ctx, cmd.AccountID, cmd.TicketID)
@@ -68,4 +73,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Model:     model,
 		LeaseID:   leaseID,
 	}, leaseID, prepared)}, nil
+}
+
+func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService) error {
+	if entitlements == nil {
+		return nil
+	}
+	orgID := input.OrganizationIDFromContext(ctx)
+	if orgID == "" {
+		return nil
+	}
+	return entitlements.CheckWithinQuota(ctx, orgID)
 }

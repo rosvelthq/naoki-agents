@@ -145,6 +145,7 @@ func (s *stubOrgRepo) GetByID(_ context.Context, _ string) (*organization.Organi
 func (s *stubOrgRepo) GetOrganizationIDByToken(_ context.Context, _ string) (string, error) {
 	return "", nil
 }
+func (s *stubOrgRepo) CountActiveMembers(context.Context, string) (int64, error) { return 0, nil }
 func (s *stubOrgRepo) Update(_ context.Context, _ organization.Organization) error { return nil }
 func (s *stubOrgRepo) Delete(_ context.Context, _ string) error                    { return nil }
 func (s *stubOrgRepo) HasActiveProjects(_ context.Context, _ string) (bool, error) { return false, nil }
@@ -191,6 +192,9 @@ func (s *stubProjectRepo) List(_ context.Context, _, _ int) ([]project.Summary, 
 }
 func (s *stubProjectRepo) Update(_ context.Context, _, _ string) error { return nil }
 func (s *stubProjectRepo) Delete(_ context.Context, _ string) error    { return nil }
+func (s *stubProjectRepo) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 var _ output.ProjectRepository = (*stubProjectRepo)(nil)
 

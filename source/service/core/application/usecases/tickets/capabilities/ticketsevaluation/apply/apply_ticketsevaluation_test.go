@@ -128,6 +128,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 // fakeEvaluations records appended tkt_events rows, decoding the
 // envelope payload back into ticket.Evaluation for test convenience.
@@ -208,7 +209,7 @@ func seed(status ticket.Status) (*fakeTickets, *fakeEvaluations, *fakeQueue, *Us
 			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
 		},
 	}
-	uc := NewUseCase(ft, trackers, ticketeventappend.NewService(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, trackers, ticketeventappend.NewService(fe, broadcastutil.NoopBroadcast), jobdispatch.New(fq, nil), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fe, fq, uc
 }
 

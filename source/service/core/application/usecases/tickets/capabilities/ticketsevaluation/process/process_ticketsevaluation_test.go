@@ -407,6 +407,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type fakeTrackers struct{ t *tickettracker.TicketTracker }
 
@@ -460,6 +461,7 @@ func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, e
 	panic("unused")
 }
 func (*fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
+func (*fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 type fakeInstallations struct{ byID map[string]*vcs.Installation }
 

@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/usecases/testutil"
 	sendagentic "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/send"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
@@ -440,5 +442,32 @@ func TestExecute_ReplyMentionAttachesToParent(t *testing.T) {
 		if r.msg.ParentMessageID == nil || *r.msg.ParentMessageID != parentID {
 			t.Fatalf("row %s parent = %v, want %s", r.id, r.msg.ParentMessageID, parentID)
 		}
+	}
+}
+
+func TestExecute_RejectsOverQuota(t *testing.T) {
+	ent := &testutil.MockEntitlementsService{
+		CheckWithinQuotaFn: func(context.Context, string) error {
+			return billing.LimitReached(billing.FeatureProjects, 1, 2)
+		},
+	}
+	uc := sendagentic.NewUseCase(
+		&testutil.MockTicketRepository{},
+		&testutil.MockTicketTrackerRepository{},
+		&testutil.MockVCSRepositoryLinkRepository{},
+		&testutil.MockOrgAgentRepository{},
+		func(context.Context, string, string, []string, *ticket.Ticket) (string, error) { return "", nil },
+		&stubAgentTurn{done: make(chan struct{})},
+		&stubLease{},
+		&capturedBroadcast{},
+		stubLLM{},
+		nil,
+		sendagentic.Options{DefaultModel: "test-model"},
+	).WithEntitlements(ent)
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	_, err := uc.Execute(ctx, sendagentic.Command{AccountID: "a", ThreadID: "th", Content: "hi"})
+	var reached *billing.ErrLimitReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("got %v, want ErrLimitReached", err)
 	}
 }

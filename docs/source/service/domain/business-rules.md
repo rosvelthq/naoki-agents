@@ -8,7 +8,8 @@ Rules that live in the code but are not obvious from reading a single file. Read
 - Every **ticket tracker** belongs to exactly one **project**.
 - Every **ticket** belongs to exactly one **tracker**.
 - Every **repository link** is scoped to `(organization_id, project_id)`.
-- An **account** can belong to many organizations (`account_organizations` join table with a role).
+- An **account** can belong to many organizations (`org_members` join table with a role).
+- **Owner** manages the organization subscription, Checkout, and Billing Portal. Any member may read entitlements. The public package catalog requires Bearer auth only (no `X-Organization-Id`).
 
 **Enforced by:**
 - Foreign keys in Postgres.
@@ -168,6 +169,17 @@ Tool parameters must not accept `organization_id`, `org_id`, or free `project_id
 Assistant Chat is an organization-scoped, single-user conversation surface in Phase 1. Rows live in **`thr_threads`** with `type = ASSISTANT` and **no** `thr_ticket_threads` row (D-THR-02). Access is limited to the creator (`created_by = account_id`). Same-org non-creators receive the same not-found behavior as cross-org callers. `thr_thread_members` is populated on create (owner row) but Phase 1 ACL checks only `created_by`; the members table is reserved for future sharing.
 
 HTTP surface: `/v1/assistant/threads` (preferred). Legacy `/v1/chat/conversations` remains as an alias. Replies (`parent_message_id`) are **not** allowed on ASSISTANT threads (DISCUSSION only — L-MSG-02). Human POST on `/v1/threads/{id}/messages` is **DISCUSSION only** (CHAT → sessions; SYSTEM → pipeline writers).
+
+## Billing packages and entitlements
+
+- `bil_plans` is the physical catalog. Runtime never branches on `plan == "pro"`; behavior comes from the six package dimensions and org overrides.
+- JSON `null` on a limit means unlimited. Integer `0` means zero. An absent override keeps the package value.
+- One `bil_subscriptions` row per organization. Free is a local `ACTIVE` row with no Stripe `subscription_rid`.
+- Only `ACTIVE` and `TRIALING` use the paid package. Any other status (including `CANCELED` after `customer.subscription.deleted`) resolves entitlements as Free. `deleted` also clears `subscription_rid`, keeps `customer_rid`, and leaves the org ready for a new Checkout and Portal by Customer. Downgrade never deletes existing resources. If any org-level count (seats, projects, repositories, tickets, mcp_servers) is already over its finite cap, the org is frozen: creates return 402 and work jobs plus interactive LLM sends are rejected until usage is at or below the cap or the org pays for a package that covers it. At cap (`current == limit`) work still runs. `threads_per_ticket` is per-ticket and is not part of the org freeze. Billing off stays unlimited.
+- Checkout does not assign the paid package. Subscription webhooks (`created` / `updated` / `deleted`) are the only writers of plan, status, period, and `synced_at`. Seat sync may update `seats` after Stripe accepts the quantity change; it must not stamp `synced_at`. Events are claimed once and applied only when `synced_at` is null or older than the event.
+- Quota checks use COUNT-then-create. Two concurrent creates may briefly exceed the limit (v1 limitation; no advisory locks).
+
+**Enforced by:** `EntitlementsService.Check` in the creating use cases; `EntitlementsService.CheckWithinQuota` in `jobdispatch` (kinds with `RequiresQuota`) and session/agentic/chat send. HTTP 402 `plan_limit_reached` with `feature`, `limit`, `current`. Exempt job kinds: `SEND_EMAIL`, `BILLING_SEAT_SYNC`, `ENVIRONMENT_TEARDOWN`.
 
 ## Ticket thread cardinality (D-THR-10)
 

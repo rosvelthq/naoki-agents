@@ -21,7 +21,9 @@ Registers or updates an **organization-scoped** MCP server in `wsp_mcp_servers`.
 
 `handlers/projectruntime/mcpservers.go` → `UpsertMcpServer` → `mcpservers/upsert`:
 1. `mcpserver.New(...)` validates name + `https://` URL
-2. `repo.Upsert` — masks header keys in `headers`, encrypts values into `headers_cipher` (fails if headers present and key empty)
+2. `repo.GetByName` — if a row exists, this is an update: `Upsert` **without** a quota check
+3. If no row exists: `EntitlementsService.Check` with `FeatureMCPServers`, requested 1. Limit reached → **402**; no insert
+4. `repo.Upsert` — masks header keys in `headers`, encrypts values into `headers_cipher` (fails if headers present and key empty)
 
 ## Adapters
 
@@ -33,3 +35,4 @@ Registers or updates an **organization-scoped** MCP server in `wsp_mcp_servers`.
 
 - **200** `{ name, url, enabled, is_org_scoped, is_all_projects }` (no header cleartext)
 - **400** validation / missing pgcrypto key when headers set
+- **402** `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "mcp_servers", "limit", "current" }` (insert only)

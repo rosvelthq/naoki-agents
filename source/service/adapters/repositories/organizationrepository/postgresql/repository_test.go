@@ -220,3 +220,22 @@ func TestListMembers_DBError(t *testing.T) {
 		t.Fatal("expected error, got nil")
 	}
 }
+
+func TestCountActiveMembers(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r := repo.NewRepository(pg.New(db))
+	mock.ExpectQuery("SELECT COUNT").
+		WithArgs("org-1").
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
+	n, err := r.CountActiveMembers(context.Background(), "org-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("n = %d", n)
+	}
+}

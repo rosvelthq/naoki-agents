@@ -22,4 +22,5 @@ type OrganizationRepository interface {
 	ListByAccount(ctx context.Context, accountID string) ([]organization.OrganizationWithMembership, error)
 	// GetOrganizationIDByToken resolves the organization for auth-only invite flows (token is globally unique).
 	GetOrganizationIDByToken(ctx context.Context, token string) (string, error)
+	CountActiveMembers(ctx context.Context, organizationID string) (int64, error)
 }

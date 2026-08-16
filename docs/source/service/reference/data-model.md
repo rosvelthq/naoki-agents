@@ -1,6 +1,6 @@
 # Data model
 
-Postgres schema under `supabase/migrations/`. Tables use **module prefixes** (`idn_`, `org_`, `prj_`, `tkt_`, `thr_`, `vcs_`, `wsp_`, `orc_`) — see [architecture/modules.md](../architecture/modules.md).
+Postgres schema under `supabase/migrations/`. Tables use **module prefixes** (`idn_`, `org_`, `prj_`, `tkt_`, `thr_`, `vcs_`, `wsp_`, `orc_`, `bil_`) — see [architecture/modules.md](../architecture/modules.md).
 
 Migrations are authoritative for columns and indexes; this page is the mental map.
 
@@ -21,7 +21,9 @@ Canonical comment block: `20260509055632_create_identity_tables.sql`. In app cod
 | `installation_rid` | `vcs_installations` | GitHub App installation id (string) | Upsert with `provider` |
 | `account_rid` | `vcs_identities` | GitHub user id (numeric) | OAuth identity upsert |
 | `account_rid` | `vcs_installations` | GitHub account id (numeric) | Installation metadata |
-| `repository_rid` | `vcs_repositories` | GitHub repo id (numeric) | Upsert with `installation_id`; stable when `vcs_links` are re-created |
+| `product_rid`, `price_rid` | `bil_plans` | Stripe Product / Price ids | Catalog mapping; never a Naoki FK |
+| `customer_rid`, `subscription_rid` | `bil_subscriptions` | Stripe Customer / Subscription ids | Checkout, Portal, webhooks |
+| `event_rid` | `bil_webhook_events` | Stripe Event id | Webhook idempotency claim |
 
 Port methods named `*RID` (e.g. `GetByInstallationRID`) resolve **RemoteId**, not Naoki UUID.
 
@@ -44,6 +46,9 @@ idn_accounts ──┬── org_members ── org_organizations
                │                      │       └── vcs_links ── vcs_repositories
                │                      │
                └── vcs_identities     vcs_installations
+                                      └── bil_subscriptions ── bil_plans
+                                          └── bil_entitlement_overrides
+                                          └── bil_webhook_events
 
 orc_jobs ── orc_job_logs
 orc_environments ── orc_environment_endpoints
@@ -62,6 +67,7 @@ wsp_image_builds, wsp_naokifiles, wsp_mcp_*  (workspace module)
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
 | Workspace | `wsp_variables`, `wsp_ticket_variable_overlays`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections`, `wsp_mcp_server_projects` | Per-repo variables (`value_target` + `sensitive` store shape), ticket overlays; NAOKIFILE artifacts; org MCP catalog. |
 | Orchestrator | `orc_jobs`, `orc_job_logs`, `orc_environments`, `orc_environment_endpoints` | Background job queue; ticket-scoped web environments. |
+| Billing | `bil_plans`, `bil_subscriptions`, `bil_entitlement_overrides`, `bil_webhook_events` | Package catalog, one subscription per org, entitlement overrides, webhook event ids (no payload). `*_rid` columns are Stripe RemoteIds, not FKs. |
 | Storage | `stg_buckets`, `stg_objects` | Image object metadata (bytes in Supabase Storage). Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#storage-stg_). |
 
 Legacy unprefixed names (`accounts`, `jobs`, …) appear only in older docs — the live schema uses prefixes above.

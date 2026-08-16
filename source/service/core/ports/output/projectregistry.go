@@ -12,4 +12,5 @@ type ProjectRepository interface {
 	List(ctx context.Context, offset, limit int) ([]project.Summary, int, error)
 	Update(ctx context.Context, projectID, name string) error
 	Delete(ctx context.Context, projectID string) error
+	CountByOrganization(ctx context.Context, organizationID string) (int64, error)
 }

@@ -63,4 +63,5 @@ type MCPServerRepository interface {
 
 	// ProjectIDsFor returns the project ids explicitly linked to a server.
 	ProjectIDsFor(ctx context.Context, serverID string) ([]string, error)
+	CountByOrganization(ctx context.Context, organizationID string) (int64, error)
 }

@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	organizationinvite "naokiagents/service/core/application/services/organizationinvite"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
 )
@@ -41,9 +43,28 @@ func setupMocks() (*testutil.MockOrganizationRepository, *testutil.MockInviteTok
 	return orgs, tokens, txMgr, tx
 }
 
+func newAcceptUseCase(orgs *testutil.MockOrganizationRepository, tokens *testutil.MockInviteTokenRepository, txMgr *testutil.MockTxManager, entitlements *testutil.MockEntitlementsService, billing *testutil.MockSubscriptionsService) *acceptinvite.UseCase {
+	if entitlements == nil {
+		entitlements = &testutil.MockEntitlementsService{}
+	}
+	if billing == nil {
+		billing = &testutil.MockSubscriptionsService{}
+	}
+	return acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr, entitlements, billing)
+}
+
+func TestNewUseCase_PanicsWithoutEntitlements(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	acceptinvite.NewUseCase(nil, organizationinvite.NewService(nil), nil, nil, nil, &testutil.MockSubscriptionsService{})
+}
+
 func TestExecute_Success(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	resp, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -66,7 +87,7 @@ func TestExecute_ExpiredToken(t *testing.T) {
 			Used:      false,
 		}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -79,7 +100,7 @@ func TestExecute_ExpiredToken(t *testing.T) {
 
 func TestExecute_EmailCaseInsensitive(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	// Token email is "a@b.com"; command email is "A@B.COM"
 	resp, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
@@ -96,7 +117,7 @@ func TestExecute_EmailCaseInsensitive(t *testing.T) {
 
 func TestExecute_EmailMismatchReturnsNotFound(t *testing.T) {
 	orgs, tokens, txMgr, _ := setupMocks()
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -112,7 +133,7 @@ func TestExecute_AlreadyMember(t *testing.T) {
 	orgs.GetMemberFn = func(_ context.Context, _, _ string) (*organization.Member, error) {
 		return &organization.Member{Status: "ACTIVE"}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -140,7 +161,7 @@ func TestExecute_AlreadyInvited_UpgradesToActive(t *testing.T) {
 		updateCalled = true
 		return nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -159,7 +180,7 @@ func TestExecute_DisabledAccount(t *testing.T) {
 	orgs.GetMemberFn = func(_ context.Context, _, _ string) (*organization.Member, error) {
 		return &organization.Member{Status: "DISABLED"}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -179,7 +200,7 @@ func TestExecute_TokenAlreadyUsed(t *testing.T) {
 			Used:      true,
 		}, nil
 	}
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -204,7 +225,7 @@ func TestExecute_RollbackOnFailure(t *testing.T) {
 		return ctx, tx, nil
 	}
 
-	uc := acceptinvite.NewUseCase(orgs, organizationinvite.NewService(tokens), tokens, txMgr)
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, nil)
 	_, err := uc.Execute(context.Background(), acceptinvite.Command{
 		Token:        "tok-1",
 		AccountID:    "a-1",
@@ -215,5 +236,158 @@ func TestExecute_RollbackOnFailure(t *testing.T) {
 	}
 	if !rolledBack {
 		t.Fatal("transaction should have been rolled back")
+	}
+}
+
+func TestExecute_RollbackWhenSeatSyncEnqueueFails(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	rolledBack := false
+	tx := &testutil.MockTx{
+		CommitFn:   func() error { return nil },
+		RollbackFn: func() error { rolledBack = true; return nil },
+	}
+	txMgr.BeginFn = func(ctx context.Context) (context.Context, *testutil.MockTx, error) {
+		return ctx, tx, nil
+	}
+	billing := &testutil.MockSubscriptionsService{
+		QueueSeatSyncFn: func(context.Context, string) error { return errors.New("enqueue failed") },
+	}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, nil, billing)
+	_, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token:        "tok-1",
+		AccountID:    "a-1",
+		AccountEmail: "a@b.com",
+	})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !rolledBack {
+		t.Fatal("transaction should have been rolled back")
+	}
+}
+
+func TestExecute_ChecksSeatsBeforeWrite(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	var order []string
+	ent := &testutil.MockEntitlementsService{
+		CheckFn: func(context.Context, interfaces.EntitlementCheck) error {
+			order = append(order, "check")
+			return nil
+		},
+	}
+	tokens.MarkUsedFn = func(_ context.Context, _ string, _ string) (bool, error) {
+		order = append(order, "write")
+		return true, nil
+	}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, ent, nil)
+	if _, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token: "tok-1", AccountID: "a-1", AccountEmail: "a@b.com",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 2 || order[0] != "check" || order[1] != "write" {
+		t.Fatalf("order = %v, want [check write]", order)
+	}
+	if ent.LastCheck.OrganizationID != "org-1" || ent.LastCheck.Feature != billing.FeatureSeats || ent.LastCheck.Requested != 1 || ent.LastCheck.SubjectID != "" {
+		t.Fatalf("check = %#v", ent.LastCheck)
+	}
+}
+
+func TestExecute_LimitReachedSkipsMembership(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	orgs.AddMemberFn = func(_ context.Context, _, _ string) error {
+		t.Fatal("AddMember must not run when seats are full")
+		return nil
+	}
+	tokens.MarkUsedFn = func(_ context.Context, _ string, _ string) (bool, error) {
+		t.Fatal("MarkUsed must not run when seats are full")
+		return true, nil
+	}
+	ent := &testutil.MockEntitlementsService{
+		CheckFn: func(context.Context, interfaces.EntitlementCheck) error {
+			return billing.LimitReached(billing.FeatureSeats, 1, 1)
+		},
+	}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, ent, nil)
+	_, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token: "tok-1", AccountID: "a-1", AccountEmail: "a@b.com",
+	})
+	var reached *billing.ErrLimitReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("err = %v, want ErrLimitReached", err)
+	}
+}
+
+func TestExecute_CountFailureSkipsMembership(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	tokens.MarkUsedFn = func(_ context.Context, _ string, _ string) (bool, error) {
+		t.Fatal("MarkUsed must not run when count fails")
+		return true, nil
+	}
+	ent := &testutil.MockEntitlementsService{
+		CheckFn: func(context.Context, interfaces.EntitlementCheck) error {
+			return errors.New("count failed")
+		},
+	}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, ent, nil)
+	if _, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token: "tok-1", AccountID: "a-1", AccountEmail: "a@b.com",
+	}); err == nil {
+		t.Fatal("expected count failure")
+	}
+}
+
+func TestExecute_UnlimitedAllowsAccept(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	ent := &testutil.MockEntitlementsService{
+		CheckFn: func(context.Context, interfaces.EntitlementCheck) error { return nil },
+	}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, ent, nil)
+	if _, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token: "tok-1", AccountID: "a-1", AccountEmail: "a@b.com",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecute_HardSeatCheckThenQueueSeatSync(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	synced := ""
+	ent := &testutil.MockEntitlementsService{}
+	subs := &testutil.MockSubscriptionsService{
+		QueueSeatSyncFn: func(_ context.Context, organizationID string) error {
+			synced = organizationID
+			return nil
+		},
+	}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, ent, subs)
+	if _, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token: "tok-1", AccountID: "a-1", AccountEmail: "a@b.com",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ent.CheckCount != 1 || ent.LastCheck.Feature != billing.FeatureSeats {
+		t.Fatalf("check = %#v count=%d", ent.LastCheck, ent.CheckCount)
+	}
+	if synced != "org-1" {
+		t.Fatalf("QueueSeatSync org = %q", synced)
+	}
+}
+
+func TestExecute_AlreadyMemberSkipsSeatCheck(t *testing.T) {
+	orgs, tokens, txMgr, _ := setupMocks()
+	orgs.GetMemberFn = func(_ context.Context, _, _ string) (*organization.Member, error) {
+		return &organization.Member{Status: "ACTIVE"}, nil
+	}
+	ent := &testutil.MockEntitlementsService{}
+	uc := newAcceptUseCase(orgs, tokens, txMgr, ent, nil)
+	_, err := uc.Execute(context.Background(), acceptinvite.Command{
+		Token: "tok-1", AccountID: "a-1", AccountEmail: "a@b.com",
+	})
+	if !errors.Is(err, organization.ErrAlreadyMember) {
+		t.Fatalf("expected ErrAlreadyMember, got %v", err)
+	}
+	if ent.CheckCount != 0 {
+		t.Fatalf("Check count = %d, want 0", ent.CheckCount)
 	}
 }

@@ -322,7 +322,7 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 		},
 	}
 	fq := stubJobQueue{}
-	dispatch := jobdispatch.New(fq)
+	dispatch := jobdispatch.New(fq, nil)
 	ticketAgents := &testutil.MockTicketAgentRepository{
 		HasActiveAssignmentFn: func(context.Context, string) (bool, error) { return true, nil },
 	}
@@ -536,7 +536,7 @@ func TestMove_InteractiveCancelledEnqueuesTeardown(t *testing.T) {
 		},
 	}
 	fq := &recordingJobQueue{}
-	dispatch := jobdispatch.New(fq)
+	dispatch := jobdispatch.New(fq, nil)
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, nil, nil, dispatch, broadcastutil.NoopBroadcast)
 	_, err := moveStatus(sm, "org-1", "t-1", ticket.StatusCancelled)
 	if !errors.Is(err, ticket.ErrPipelineNotAllowed) {

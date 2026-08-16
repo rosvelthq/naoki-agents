@@ -97,6 +97,7 @@ Defined in [`core/domain/job/kind.go`](../../../../source/service/core/domain/jo
 | `NAOKIFILE_EVALUATION` | [run-naokifile-evaluation](../flows/jobs/run-naokifile-evaluation.md) |
 | `REPOSITORY_INITIALIZATION` | [create-repository-from-template](../flows/vcs/repositories/create-repository-from-template.md) |
 | `SEND_EMAIL` | [send-invite-email](../flows/jobs/send-invite-email.md) |
+| `BILLING_SEAT_SYNC` | [sync-billing-seats](../flows/jobs/sync-billing-seats.md) |
 
 ## Stuck `RUNNING` rows
 

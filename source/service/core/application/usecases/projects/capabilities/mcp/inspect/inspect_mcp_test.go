@@ -23,6 +23,9 @@ func (fakeProjects) List(context.Context, int, int) ([]project.Summary, int, err
 }
 func (fakeProjects) Update(context.Context, string, string) error { return nil }
 func (fakeProjects) Delete(context.Context, string) error         { return nil }
+func (fakeProjects) CountByOrganization(context.Context, string) (int64, error) {
+	return 0, nil
+}
 
 type fakeServers struct {
 	ep  output.MCPServerEndpoint

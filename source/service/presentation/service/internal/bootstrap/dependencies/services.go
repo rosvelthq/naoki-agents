@@ -17,6 +17,7 @@ type ServiceDeps struct {
 	AuthProvision          authprovision.Service
 	OrganizationMembership organizationmembership.Service
 	OrganizationProvision  organizationprovision.Service
+	Subscriptions          interfaces.SubscriptionsService
 	OrganizationInvite     organizationinvite.Service
 	TicketMove             ticketmove.TicketMoveService
 	DependencyAnalyzer     dependencyanalyzer.Service

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/services/integrations/supabase/helpers"
+	"naokiagents/service/core/application/services/integrations/supabase/library"
 	"naokiagents/service/core/ports/output"
 )
 

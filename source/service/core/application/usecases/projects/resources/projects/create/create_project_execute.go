@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/tickettracker"
 )
@@ -11,6 +14,18 @@ import (
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	p := project.Project{
 		Name: cmd.Name,
+	}
+
+	organizationID := h.org.ID()
+	if organizationID == "" {
+		return Response{}, fmt.Errorf("%w", orgcommand.ErrOrganizationIDRequired)
+	}
+	if err := h.entitlements.Check(ctx, interfaces.EntitlementCheck{
+		OrganizationID: organizationID,
+		Feature:        billing.FeatureProjects,
+		Requested:      1,
+	}); err != nil {
+		return Response{}, err
 	}
 
 	projectID, err := h.projects.Create(ctx, p)

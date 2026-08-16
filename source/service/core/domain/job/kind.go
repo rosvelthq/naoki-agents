@@ -19,6 +19,7 @@ const (
 	KindEnvironmentTeardown      Kind = "ENVIRONMENT_TEARDOWN"
 	KindEnvironmentBoot          Kind = "ENVIRONMENT_BOOT"
 	KindSupabaseBranchProvision  Kind = "SUPABASE_BRANCH_PROVISION"
+	KindBillingSeatSync          Kind = "BILLING_SEAT_SYNC"
 )
 
 func (k Kind) String() string { return string(k) }
@@ -31,7 +32,7 @@ func (k Kind) EnqueuePackageName() string {
 // IsValid reports whether k is one of the known job kinds.
 func (k Kind) IsValid() bool {
 	switch k {
-	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation, KindRepositoryInitialization, KindSendEmail, KindOutboundCheck, KindEnvironmentTeardown, KindEnvironmentBoot, KindSupabaseBranchProvision:
+	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation, KindRepositoryInitialization, KindSendEmail, KindOutboundCheck, KindEnvironmentTeardown, KindEnvironmentBoot, KindSupabaseBranchProvision, KindBillingSeatSync:
 		return true
 	}
 	return false
@@ -40,4 +41,15 @@ func (k Kind) IsValid() bool {
 // RequiresOrganizationID reports whether queued rows must carry organization_id.
 func (k Kind) RequiresOrganizationID() bool {
 	return k != KindSendEmail
+}
+
+// RequiresQuota reports whether enqueue is blocked when the org is over plan limits.
+// Maintenance and billing sync stay allowed so the user can prune or pay.
+func (k Kind) RequiresQuota() bool {
+	switch k {
+	case KindSendEmail, KindBillingSeatSync, KindEnvironmentTeardown:
+		return false
+	default:
+		return k.RequiresOrganizationID()
+	}
 }

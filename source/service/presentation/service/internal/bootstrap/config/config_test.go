@@ -41,6 +41,39 @@ func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
 	if cfg.Auth.PasswordLoginEnabled {
 		t.Fatal("Auth.PasswordLoginEnabled should default false")
 	}
+	if cfg.Billing.Enabled {
+		t.Fatal("Billing.Enabled should default false")
+	}
+	if cfg.Billing.DefaultPlanCode != "free" {
+		t.Fatalf("Billing.DefaultPlanCode = %q", cfg.Billing.DefaultPlanCode)
+	}
+}
+
+func TestLoad_BillingEnabledRequiresStripe(t *testing.T) {
+	t.Setenv("INTERNAL__BILLING__ENABLED", "true")
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "EXTERNALS__STRIPE__SECRET_KEY") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestLoad_BillingEnabledAcceptsLocalhostHTTP(t *testing.T) {
+	t.Setenv("INTERNAL__BILLING__ENABLED", "true")
+	t.Setenv("EXTERNALS__STRIPE__SECRET_KEY", "sk_test_x")
+	t.Setenv("EXTERNALS__STRIPE__WEBHOOK_SECRET", "whsec_x")
+	t.Setenv("INTERNAL__BILLING__CHECKOUT_SUCCESS_URL", "http://localhost:5173/billing/success")
+	t.Setenv("INTERNAL__BILLING__CHECKOUT_CANCEL_URL", "http://localhost:5173/billing/cancel")
+	t.Setenv("INTERNAL__BILLING__PORTAL_RETURN_URL", "http://localhost:5173/billing")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Billing.Enabled {
+		t.Fatal("expected billing enabled")
+	}
 }
 
 func TestLoad_ExecutionWorkerCapsClamp(t *testing.T) {

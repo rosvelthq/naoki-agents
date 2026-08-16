@@ -17,4 +17,10 @@ type Repos struct {
 	Template            output.TemplateRepository
 	SlackIntegration    output.SlackIntegrationRepository
 	SupabaseIntegration output.SupabaseIntegrationRepository
+
+	BillingPlan         output.BillingPlanRepository
+	BillingSubscription output.BillingSubscriptionRepository
+	BillingOverride     output.BillingEntitlementOverrideRepository
+	BillingEvent        output.BillingWebhookEventRepository
+	Thread              output.ThreadRepository
 }

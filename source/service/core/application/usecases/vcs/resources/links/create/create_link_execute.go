@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/jobenqueue"
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	linkbroadcast "naokiagents/service/core/application/usecases/vcs/resources/links/create/library"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/vcs"
 )
 
@@ -104,6 +106,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if exists {
 		return Response{}, ErrAlreadyLinked
+	}
+
+	if err := u.entitlements.Check(txCtx, interfaces.EntitlementCheck{
+		OrganizationID: proj.OrganizationID,
+		Feature:        billing.FeatureRepositories,
+		Requested:      1,
+	}); err != nil {
+		return Response{}, err
 	}
 
 	id, err := u.links.Create(txCtx, vcs.RepositoryLink{

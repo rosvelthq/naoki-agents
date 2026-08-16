@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	createticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/create"
 	"naokiagents/service/infrastructure/di"
 )
@@ -50,7 +51,7 @@ func (h *Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		Priority:    req.Priority,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "create ticket")
 		return
 	}
 

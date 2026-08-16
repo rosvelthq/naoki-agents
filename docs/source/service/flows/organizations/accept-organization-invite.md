@@ -35,6 +35,7 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
 | `ErrNotFound` | `404` |
 | `organization.ErrAlreadyMember` | `409` |
 | `organization.ErrAccountDisabled` | `403` |
+| `billing.ErrLimitReached` | `402` `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "seats", "limit", "current" }` |
 | `ErrExpired` | `410 Gone` |
 | other | `500` |
 
@@ -46,10 +47,12 @@ Not applied: `Recovery` (this route is not wrapped by `middleware.Recovery()`), 
    - `ACTIVE` → `organization.ErrAlreadyMember`
    - `DISABLED` → `organization.ErrAccountDisabled`
    - `INVITED` → continue (upgrade path, skip `AddMember`)
-4. Transaction:
+4. `EntitlementsService.Check` with `FeatureSeats`, requested 1, for `it.OrganizationID` (hard: only `ACTIVE` members count). Limit reached → **402**, token stays pending.
+5. Transaction:
    - `tokens.MarkUsed(token, accountID)` — false → `ErrAlreadyUsed` (race)
    - If no existing row: `orgs.AddMember(accountID, orgID)`
    - `orgs.UpdateMember` with `RoleID` from token, `Status: "ACTIVE"`
+   - `SubscriptionsService.QueueSeatSync` after the membership is ACTIVE
 6. Commit → return `OrganizationID`.
 
 ## Adapters

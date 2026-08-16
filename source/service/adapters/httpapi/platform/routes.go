@@ -17,7 +17,7 @@ type AuthRoutes struct {
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, billingH *BillingHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	inviteOrgMw := middleware.InviteOrganization(orgs)
@@ -43,6 +43,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	// Webhook routes (public — providers authenticate via signature)
 	if webhooksH != nil {
 		mux.HandleFunc("POST /v1/webhooks/github", webhooksH.GitHub)
+	}
+	if billingH != nil {
+		mux.HandleFunc("POST /v1/webhooks/stripe", billingH.Stripe)
 	}
 
 	// GitHub OAuth callback redirect (public — GitHub redirects here without
@@ -92,6 +95,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.HandleFunc("GET /v1/templates", repositoriesH.ListTemplates)
 		protected.HandleFunc("GET /v1/templates/{packageId}", repositoriesH.GetTemplate)
 		protected.HandleFunc("GET /v1/templates/{packageId}/versions", repositoriesH.ListTemplateVersions)
+	}
+
+	if billingH != nil {
+		protected.HandleFunc("GET /v1/billing/plans", billingH.ListPlans)
 	}
 
 	// GitHub App install start/callback stay on the auth-only mux, not orgMw.
@@ -165,6 +172,13 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		requirePerm("members", "change_role")(orgsH.UpdateMember))
 	orgProtected.HandleFunc("DELETE /v1/organizations/members/{accountId}",
 		requirePerm("members", "remove")(orgsH.RemoveMember))
+
+	if billingH != nil {
+		orgProtected.HandleFunc("GET /v1/billing/entitlements", billingH.GetEntitlements)
+		orgProtected.HandleFunc("GET /v1/billing/subscription", middleware.RequireOwner(billingH.GetSubscription))
+		orgProtected.HandleFunc("POST /v1/billing/checkout", middleware.RequireOwner(billingH.StartCheckout))
+		orgProtected.HandleFunc("POST /v1/billing/portal", middleware.RequireOwner(billingH.StartPortal))
+	}
 
 	// Project members
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}/members",
@@ -501,6 +515,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	}
 	if supabaseH != nil && supabaseH.Enabled() {
 		protected.Handle("/v1/integrations/supabase/", withOrg(orgProtected))
+	}
+	if billingH != nil {
+		protected.Handle("/v1/billing/", withOrg(orgProtected))
+		protected.Handle("/v1/billing", withOrg(orgProtected))
 	}
 
 	// Template routes sit under /v1/templates/ — authMw already wraps them

@@ -28,10 +28,16 @@ type UseCase struct {
 	tickets      output.TicketRepository
 	sessionState output.SessionStateRepository
 	llm          LLMClient
+	entitlements interfaces.EntitlementsService
 	defaultModel string
 	leaseTimeout time.Duration
 	maxMessages  int
 	runtime      sessionlib.Runtime
+}
+
+func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
+	u.entitlements = entitlements
+	return u
 }
 
 func NewUseCase(

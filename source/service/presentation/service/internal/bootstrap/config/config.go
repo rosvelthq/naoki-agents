@@ -17,6 +17,7 @@ type Config struct {
 	MCP                  MCPConfig
 	Slack                SlackConfig
 	SupabaseIntegrations SupabaseIntegrationsConfig
+	Billing              BillingConfig
 }
 
 func Load() (Config, error) {
@@ -52,6 +53,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	billing, err := loadBilling()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		Application:          app,
 		Auth:                 loadAuth(),
@@ -69,5 +74,6 @@ func Load() (Config, error) {
 		MCP:                  loadMCP(),
 		Slack:                loadSlack(),
 		SupabaseIntegrations: loadSupabaseIntegrations(),
+		Billing:              billing,
 	}, nil
 }

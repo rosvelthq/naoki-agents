@@ -10,6 +10,7 @@ type UseCase struct {
 	tickets      output.TicketRepository
 	ticketAgents output.TicketAgentRepository
 	broadcast    interfaces.BroadcastService
+	entitlements interfaces.EntitlementsService
 }
 
 func NewUseCase(
@@ -17,8 +18,12 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	ticketAgents output.TicketAgentRepository,
 	broadcast interfaces.BroadcastService,
+	entitlements interfaces.EntitlementsService,
 ) *UseCase {
-	return &UseCase{trackers: trackers, tickets: tickets, ticketAgents: ticketAgents, broadcast: broadcast}
+	if entitlements == nil {
+		panic("create: entitlements service is required")
+	}
+	return &UseCase{trackers: trackers, tickets: tickets, ticketAgents: ticketAgents, broadcast: broadcast, entitlements: entitlements}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

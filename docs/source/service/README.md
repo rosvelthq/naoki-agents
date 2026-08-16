@@ -36,6 +36,7 @@ Repo setup and NAOKIFILE builds run in parallel tracks (`REPOSITORY_INITIALIZATI
 | HTTP API (OpenAPI) | [api.md](api.md) |
 | E2E tests and route coverage | [presentation/service/](presentation/service/README.md) |
 | Dev / staging / prod | [operations/environments.md](operations/environments.md) |
+| Billing (Stripe, quotas, webhooks) | [operations/billing.md](operations/billing.md) |
 | Fixture seeders | [operations/seeders.md](operations/seeders.md) |
 
 ## Glossary

@@ -31,21 +31,23 @@ Steps in `create_project.go`:
 
 1. Decode body into `CreateProjectRequest`.
 2. Reject empty name.
-3. `h.createProject.Execute(ctx, createproject.Command{ OrganizationID: h.organizationID(r), Name: req.Name })` — org id from `authctx.OrganizationIDFromContext`.
-4. On error → 400 with message text.
+3. `uc.Execute(ctx, createproject.Command{Name: req.Name})` — organization from request scope (`CurrentOrganization`).
+4. On error → `usecasehttperr.WriteUseCaseError` (402 plan limit, 400 empty org, 500 otherwise).
 5. On success → `201` JSON `CreateProjectResponse` (`id`, `name`, `trackerAlias`).
 
 ## Use case (`createproject.UseCase.Execute`)
 
 File: `source/service/core/application/usecases/projects/resources/projects/create/create_project_execute.go`.
 
-1. Build `project.Project{Name, OrganizationID}`.
-2. `h.projects.Create(ctx, p)` → `output.ProjectRepository` returns new `projectID`.
-3. Build `tickettracker.TicketTracker` with `ProjectID`, `OrganizationID`, `Name: cmd.Name + " Tickets"`, `Alias: cmd.Name`, `Integration: IntegrationInternal`.
-4. `h.trackers.Create(ctx, tracker)` → `output.TicketTrackerRepository`.
-5. Return `Response{ID, Name, TrackerAlias}`.
+1. Build `project.Project{Name}`.
+2. Read organization ID from `CurrentOrganization`; empty → `orgcommand.ErrOrganizationIDRequired`.
+3. `EntitlementsService.Check` with `FeatureProjects`, requested 1, empty subject. Limit reached → **402**; no project row is written.
+4. `h.projects.Create(ctx, p)` → `output.ProjectRepository` returns new `projectID`.
+5. Build `tickettracker.TicketTracker` with `ProjectID`, `Name: cmd.Name + " Tickets"`, `Alias: cmd.Name`, `Integration: IntegrationInternal`.
+6. `h.trackers.Create(ctx, tracker)` → `output.TicketTrackerRepository`.
+7. Return `Response{ID, Name, TrackerAlias}`.
 
-Either repository failure wraps and surfaces as handler 400.
+Repository failures wrap and surface as handler 500.
 
 ## Adapters (bootstrap)
 
@@ -64,7 +66,9 @@ Either repository failure wraps and surfaces as handler 400.
 ## Response
 
 - **201** `{ "id", "name", "trackerAlias" }`
-- **400** invalid/missing body, empty name, or use-case error text
+- **400** invalid/missing body or empty name
+- **402** `{ "error": "plan limit reached", "code": "plan_limit_reached", "feature": "projects", "limit", "current" }`
+- **500** repository / unexpected use-case errors
 - **401** / **403** / **400** from middleware (auth, permission, org header)
 
 ## Code index

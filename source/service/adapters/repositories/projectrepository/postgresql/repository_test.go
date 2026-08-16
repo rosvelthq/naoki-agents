@@ -165,3 +165,18 @@ func TestDelete_DBError(t *testing.T) {
 		t.Fatal("expected error, got nil")
 	}
 }
+
+func TestCountByOrganization(t *testing.T) {
+	r, mock, cleanup := setup(t)
+	defer cleanup()
+	mock.ExpectQuery("SELECT COUNT").
+		WithArgs(testOrgID).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(4))
+	n, err := r.CountByOrganization(context.Background(), testOrgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 4 {
+		t.Fatalf("n = %d", n)
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -33,6 +35,15 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if !tt.AllowsHTTPCreate() {
 		return Response{}, fmt.Errorf("thread type %s cannot be created via this endpoint", tt)
+	}
+
+	if err := h.entitlements.Check(ctx, interfaces.EntitlementCheck{
+		OrganizationID: trk.OrganizationID,
+		Feature:        billing.FeatureThreadsPerTicket,
+		Requested:      1,
+		SubjectID:      cmd.TicketID,
+	}); err != nil {
+		return Response{}, err
 	}
 
 	// An empty assigned-agent id means "no agent" (same contract as update's

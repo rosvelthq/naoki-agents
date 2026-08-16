@@ -4,6 +4,7 @@ go 1.23.3
 
 require (
 	github.com/google/go-github/v68 v68.0.0
+	github.com/stripe/stripe-go/v82 v82.5.1
 	naokiagents/service/core/application v0.0.0
 	naokiagents/service/core/application/services/currentorganization v0.0.0
 	naokiagents/service/core/domain v0.0.0

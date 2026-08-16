@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	createproject "naokiagents/service/core/application/usecases/projects/resources/projects/create"
 	"naokiagents/service/infrastructure/di"
 )
@@ -32,7 +33,7 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		Name: req.Name,
 	})
 	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		usecasehttperr.WriteUseCaseError(w, err, "create project")
 		return
 	}
 

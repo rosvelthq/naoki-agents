@@ -9,8 +9,11 @@ import (
 
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
+	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/chat"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
@@ -510,5 +513,20 @@ func TestSend_ClientDisconnect_ReleasesLeaseInterrupted(t *testing.T) {
 	}
 	if !repo.releaseInterrupted {
 		t.Fatal("lease must be marked interrupted when the stream ends before a clean stop")
+	}
+}
+
+func TestExecute_RejectsOverQuota(t *testing.T) {
+	ent := &testutil.MockEntitlementsService{
+		CheckWithinQuotaFn: func(context.Context, string) error {
+			return billing.LimitReached(billing.FeatureProjects, 1, 2)
+		},
+	}
+	uc := newUC(&fakeChatRepo{conv: goodConv()}, &fakeLoop{}, nil).WithEntitlements(ent)
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	_, err := uc.Execute(ctx, baseCmd())
+	var reached *billing.ErrLimitReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("got %v, want ErrLimitReached", err)
 	}
 }

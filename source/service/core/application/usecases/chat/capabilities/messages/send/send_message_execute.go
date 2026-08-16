@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	"naokiagents/service/core/application/services/agentloop"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -27,6 +29,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if strings.TrimSpace(cmd.Content) == "" {
 		return Response{}, fmt.Errorf("%w: content required", chat.ErrInvalid)
+	}
+	if err := checkWithinQuota(ctx, u.entitlements); err != nil {
+		return Response{}, err
 	}
 	conv, err := u.chats.GetConversation(ctx, cmd.ConversationID)
 	if err != nil {
@@ -240,4 +245,15 @@ func newLeaseID() (string, error) {
 		return "", fmt.Errorf("generate chat lease id: %w", err)
 	}
 	return hex.EncodeToString(b[:]), nil
+}
+
+func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService) error {
+	if entitlements == nil {
+		return nil
+	}
+	orgID := input.OrganizationIDFromContext(ctx)
+	if orgID == "" {
+		return nil
+	}
+	return entitlements.CheckWithinQuota(ctx, orgID)
 }

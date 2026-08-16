@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/authprovider/supabase"
+	billingmock "naokiagents/service/adapters/billingprovider/mock"
+	billingnoop "naokiagents/service/adapters/billingprovider/noop"
+	stripebilling "naokiagents/service/adapters/billingprovider/stripe"
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
 	mcpoauthsigner "naokiagents/service/adapters/installstatesigner/hmac"
@@ -17,8 +20,13 @@ import (
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	objectstoresupabase "naokiagents/service/adapters/objectstore/supabase"
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
+	billingeventrepo "naokiagents/service/adapters/repositories/billingeventrepository/postgresql"
+	billingoverriderepo "naokiagents/service/adapters/repositories/billingoverriderepository/postgresql"
+	billingplanrepo "naokiagents/service/adapters/repositories/billingplanrepository/postgresql"
+	billingsubrepo "naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql"
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
+	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	objectrepo "naokiagents/service/adapters/repositories/objectrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
@@ -26,11 +34,13 @@ import (
 	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
 	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
+	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
 	repoimgrepo "naokiagents/service/adapters/repositories/repoimagebuildrepository/postgresql"
 	sessionstaterepo "naokiagents/service/adapters/repositories/sessionstaterepository/postgresql"
 	slackrepo "naokiagents/service/adapters/repositories/slackintegrationrepository/postgresql"
 	supabaseintegrationsrepo "naokiagents/service/adapters/repositories/supabaseintegrations/postgresql"
 	templaterepo "naokiagents/service/adapters/repositories/templaterepository/postgresql"
+	threadrepo "naokiagents/service/adapters/repositories/threadrepository/postgresql"
 	ticketrepo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
 	installrepo "naokiagents/service/adapters/repositories/vcsinstallationrepository/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
@@ -44,6 +54,8 @@ import (
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
 	authprovision "naokiagents/service/core/application/services/authprovision"
+	entitlementssvc "naokiagents/service/core/application/services/billing/entitlements"
+	subscriptionssvc "naokiagents/service/core/application/services/billing/subscriptions"
 	broadcastsvc "naokiagents/service/core/application/services/broadcast"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	supabaseintegrationssvc "naokiagents/service/core/application/services/integrations/supabase"
@@ -51,6 +63,9 @@ import (
 	organizationmembership "naokiagents/service/core/application/services/organizationmembership"
 	organizationprovision "naokiagents/service/core/application/services/organizationprovision"
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
+	checkoutwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/checkout"
+	subscriptionwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/subscription"
+	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -167,6 +182,11 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
+	r.BillingPlan = billingplanrepo.NewRepository(pg)
+	r.BillingSubscription = billingsubrepo.NewRepository(pg)
+	r.BillingOverride = billingoverriderepo.NewRepository(pg)
+	r.BillingEvent = billingeventrepo.NewRepository(pg)
+	r.Thread = threadrepo.NewRepository(pg)
 	if cfg.SupabaseIntegrations.Enabled {
 		if cfg.Secrets.ProjectKey == "" || cfg.Secrets.ProjectKeyID == "" {
 			return nil, fmt.Errorf("Supabase integrations require INTERNAL__SECRETS__PROJECT__KEY and KEY_ID")
@@ -234,7 +254,39 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	jobQueueAll := jobqueuepg.NewRepository(pg)
-	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll)
+	countOrg := currentorganization.New("")
+	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll, entitlementssvc.NewService(
+		cfg.Billing.Enabled,
+		cfg.Billing.DefaultPlanCode,
+		r.BillingPlan,
+		r.BillingSubscription,
+		r.BillingOverride,
+		r.Organization,
+		projectrepo.NewRepository(pg, countOrg),
+		linkrepo.NewRepository(pg, countOrg),
+		ticketrepo.NewRepository(pg, countOrg),
+		r.Thread,
+		mcpserverrepo.NewRepository(pg, countOrg, cfg.Secrets.ProjectKey),
+	))
+
+	var billingProvider output.BillingProvider = billingnoop.New()
+	if cfg.Billing.Enabled {
+		if cfg.Billing.StripeSecretKey == config.MockStripeSecretKey {
+			billingProvider = billingmock.New()
+		} else {
+			billingProvider = stripebilling.New(cfg.Billing.StripeSecretKey)
+		}
+	}
+	d.Infra.BillingProvider = billingProvider
+	d.Services.Subscriptions = subscriptionssvc.NewService(
+		cfg.Billing.Enabled,
+		cfg.Billing.DefaultPlanCode,
+		r.BillingPlan,
+		r.BillingSubscription,
+		r.Organization,
+		billingProvider,
+		d.Services.JobDispatch,
+	)
 
 	// ── VCS provider (app-level) ─────────────────────────────────
 	var vcsAppClient output.VCSAppClient
@@ -305,17 +357,22 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		Broadcast:   d.Services.Broadcast,
 		JobDispatch: d.Services.JobDispatch,
 		Platform: composition.PlatformRepos{
-			Account:         r.Account,
-			Organization:    r.Organization,
-			OrgRole:         r.OrgRole,
-			ProjectRole:     r.ProjectRole,
-			OrgSubStatus:    r.OrgSubStatus,
-			Naokifile:       r.Naokifile,
-			VCSInstallation: r.VCSInstallation,
-			VCSRepository:   r.VCSRepository,
-			RepoImageBuild:  r.RepoImageBuild,
-			Template:        r.Template,
-			JobQueue:        jobQueueAll,
+			Account:             r.Account,
+			Organization:        r.Organization,
+			OrgRole:             r.OrgRole,
+			ProjectRole:         r.ProjectRole,
+			OrgSubStatus:        r.OrgSubStatus,
+			Naokifile:           r.Naokifile,
+			VCSInstallation:     r.VCSInstallation,
+			VCSRepository:       r.VCSRepository,
+			RepoImageBuild:      r.RepoImageBuild,
+			Template:            r.Template,
+			JobQueue:            jobQueueAll,
+			BillingPlan:         r.BillingPlan,
+			BillingSubscription: r.BillingSubscription,
+			BillingOverride:     r.BillingOverride,
+			BillingEvent:        r.BillingEvent,
+			Thread:              r.Thread,
 		},
 		ObjectStorage:                  objectStorageSvc,
 		BucketRepo:                     bucketRepo,
@@ -371,6 +428,13 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			MaxHistoryMessages: cfg.Agentic.MaxHistoryMessages,
 			MaxHistoryTokens:   cfg.Agentic.MaxHistoryTokens,
 		},
+		BillingEnabled:         cfg.Billing.Enabled,
+		BillingDefaultPlanCode: cfg.Billing.DefaultPlanCode,
+		Subscriptions:          d.Services.Subscriptions,
+		BillingProvider:        billingProvider,
+		CheckoutSuccessURL:     cfg.Billing.CheckoutSuccessURL,
+		CheckoutCancelURL:      cfg.Billing.CheckoutCancelURL,
+		PortalReturnURL:        cfg.Billing.PortalReturnURL,
 	}); err != nil {
 		return nil, err
 	}
@@ -387,6 +451,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			return orgagentrepo.NewRepository(pg, currentorganization.New(orgID))
 		},
 		bucketRepo,
+		d.Services.Subscriptions,
 	)
 	d.Services.AuthProvision = authprovision.NewService(txMgr, r.Account, r.Organization, d.Services.OrganizationProvision)
 	d.UseCases.Signup = signup.NewUseCase(auth, d.Services.AuthProvision)
@@ -401,6 +466,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	)
 	d.UseCases.ListOrgRoles = listorganizationroles.NewUseCase(r.OrgRole)
 	d.UseCases.ListProjectRoles = listprojectroles.NewUseCase(r.ProjectRole)
+	d.UseCases.ListBillingPlans = listplans.NewUseCase(r.BillingPlan)
+	d.UseCases.CheckoutWebhook = checkoutwebhook.NewUseCase(txMgr, r.BillingEvent, d.Services.Subscriptions)
+	d.UseCases.SubscriptionWebhook = subscriptionwebhook.NewUseCase(txMgr, r.BillingEvent, d.Services.Subscriptions)
 
 	return &state{
 		logger:       logger,

@@ -3,20 +3,20 @@ package helpers_test
 import (
 	"testing"
 
-	"naokiagents/service/core/application/services/integrations/supabase/helpers"
+	"naokiagents/service/core/application/services/integrations/supabase/library"
 )
 
 func TestTransformParentConfigAuthMirrorsOTPAndDropsSecrets(t *testing.T) {
 	source := map[string]any{
-		"mailer_otp_length":                  float64(6),
+		"mailer_otp_length":                   float64(6),
 		"mailer_templates_magic_link_content": "<p>{{ .Token }}</p>",
-		"site_url":                           "https://app.example",
-		"uri_allow_list":                     "https://app.example/**",
-		"external_email_enabled":             true,
-		"smtp_pass":                          "secret",
-		"external_github_secret":             "oauth-secret",
-		"security_captcha_secret":            "captcha",
-		"rate_limit_email_sent":              float64(30),
+		"site_url":                            "https://app.example",
+		"uri_allow_list":                      "https://app.example/**",
+		"external_email_enabled":              true,
+		"smtp_pass":                           "secret",
+		"external_github_secret":              "oauth-secret",
+		"security_captcha_secret":             "captcha",
+		"rate_limit_email_sent":               float64(30),
 	}
 	got := helpers.TransformParentConfig("auth", source)
 	if got["mailer_otp_length"] != float64(6) {
@@ -44,9 +44,9 @@ func TestTransformParentConfigAuthMirrorsOTPAndDropsSecrets(t *testing.T) {
 
 func TestTransformParentConfigStorageDropsCapabilities(t *testing.T) {
 	got := helpers.TransformParentConfig("storage", map[string]any{
-		"fileSizeLimit":  float64(50),
-		"capabilities":   map[string]any{"list": true},
-		"features":       map[string]any{"image": true},
+		"fileSizeLimit":    float64(50),
+		"capabilities":     map[string]any{"list": true},
+		"features":         map[string]any{"image": true},
 		"migrationVersion": "1",
 	})
 	if got["fileSizeLimit"] != float64(50) {

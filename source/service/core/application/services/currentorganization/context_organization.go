@@ -2,22 +2,16 @@ package currentorganization
 
 import (
 	"context"
-	"strings"
-)
 
-type contextOrgKey struct{}
+	"naokiagents/service/core/ports/input"
+)
 
 // WithContextOrganizationID stores the active organization on a Go context.
 func WithContextOrganizationID(ctx context.Context, orgID string) context.Context {
-	orgID = strings.TrimSpace(orgID)
-	if orgID == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, contextOrgKey{}, orgID)
+	return input.WithContextOrganizationID(ctx, orgID)
 }
 
 // IDFromContext returns the organization ID bound on ctx, if any.
 func IDFromContext(ctx context.Context) string {
-	v, _ := ctx.Value(contextOrgKey{}).(string)
-	return strings.TrimSpace(v)
+	return input.OrganizationIDFromContext(ctx)
 }

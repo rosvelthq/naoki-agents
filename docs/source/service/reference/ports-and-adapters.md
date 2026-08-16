@@ -38,6 +38,7 @@ The core calls these. The adapter implements them.
 | `VCSUserOAuthClient` | `adapters/vcsprovider/github` | GitHub (OAuth) | User-scoped calls during install / OAuth flow. |
 | `InstallStateSigner` | `adapters/installstatesigner/hmac` | — (HMAC-SHA256) | Signs install-flow `state` param. |
 | `OAuthStateSigner` | `adapters/installstatesigner/hmac` | — | Signs OAuth `state` param. Different secret from webhook secret. |
+| `BillingProvider` | `adapters/billingprovider/{stripe,noop,mock}` | Stripe Billing | Customer, Checkout, Portal, seat quantity. Noop when billing is disabled. |
 
 ### Runtime / I/O
 
@@ -68,6 +69,7 @@ Adapters surface these so use cases can branch on `errors.Is`:
 | `output.ErrFileNotFound` | VCS file lookup miss. |
 | `output.ErrRuntimeUnavailable` | Container runtime unreachable — crash-class (retried). |
 | `output.ErrResourceExhausted` | Host can't satisfy resource limits — crash-class. |
+| `output.ErrInfrastructure` | Transient provider/infra failure (timeout, 429, 5xx) — crash-class. |
 
 Crash-class set: [error-handling.md](./error-handling.md).
 

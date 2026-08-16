@@ -7,8 +7,10 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
-	create "naokiagents/service/core/application/usecases/vcs/resources/links/create"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
+	"naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	list "naokiagents/service/core/application/usecases/vcs/resources/links/list"
+	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/infrastructure/di"
 )
 
@@ -119,6 +121,11 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 // cannot distinguish them; more specific errors (404 for project/install)
 // are still safe because the caller already proved organization membership.
 func writeLinkError(w http.ResponseWriter, err error) {
+	var reached *billing.ErrLimitReached
+	if errors.As(err, &reached) {
+		usecasehttperr.WriteUseCaseError(w, err, "link repository")
+		return
+	}
 	switch {
 	case errors.Is(err, create.ErrProjectNotFound):
 		httputil.WriteError(w, http.StatusNotFound, "project not found in this organization")

@@ -163,6 +163,7 @@ func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, er
 func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 // --- fake trackers / projects / links ---
 
@@ -274,7 +275,7 @@ func newSeed() (*fakeTickets, *fakeDecompositions, *fakeQueue, *UseCase) {
 	tr := &fakeTrackers{tracker: &tickettracker.TicketTracker{ID: "tt-1", ProjectID: "proj-1", OrganizationID: "org-1"}}
 	fd := &fakeDecompositions{}
 	fq := &fakeQueue{}
-	uc := NewUseCase(ft, tr, &fakeTicketAgents{}, ticketeventappend.NewService(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
+	uc := NewUseCase(ft, tr, &fakeTicketAgents{}, ticketeventappend.NewService(fd, broadcastutil.NoopBroadcast), jobdispatch.New(fq, nil), broadcastutil.NoopBroadcast, fakeTicketMove{ft: ft}, Config{})
 	return ft, fd, fq, uc
 }
 
@@ -537,6 +538,7 @@ func (*depthTickets) GetMessageByID(context.Context, string) (*ticket.Message, e
 func (*depthTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }
+func (*depthTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 
 func TestExecute_RequiresJobIDAndParent(t *testing.T) {
 	_, _, _, uc := newSeed()

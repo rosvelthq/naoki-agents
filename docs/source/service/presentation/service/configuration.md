@@ -142,6 +142,20 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 
 `DOCKER_HOST` is read by the Docker SDK when using `INTERNAL__ENVIRONMENT__PROVIDER=docker` (optional; Docker Desktop usually needs no override).
 
+## Billing
+
+Catalog, entitlements, and subscription HTTP when `INTERNAL__BILLING__ENABLED=true`. Organization create still writes a local Free `bil_subscriptions` row when the flag is off.
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `INTERNAL__BILLING__ENABLED` | `false` | Feature flag. Registers `/v1/billing/*`, Stripe webhook, and seat-sync worker when true. When false, quota enforcement is unlimited and does not run `COUNT`. |
+| `INTERNAL__BILLING__DEFAULT_PLAN_CODE` | `free` | Catalog code used for the local Free row. Required even when billing is off. |
+| `EXTERNALS__STRIPE__SECRET_KEY` | empty | Stripe secret key. Required when billing is enabled. Never logged. Value `sk_test_naoki_mock` wires the in-process mock adapter (e2e). |
+| `EXTERNALS__STRIPE__WEBHOOK_SECRET` | empty | Stripe webhook signing secret. Required when billing is enabled. Never logged. |
+| `INTERNAL__BILLING__CHECKOUT_SUCCESS_URL` | empty | Absolute Checkout success URL. Required when enabled; `https` except `http://localhost` in test. |
+| `INTERNAL__BILLING__CHECKOUT_CANCEL_URL` | empty | Absolute Checkout cancel URL. Same URL rules. |
+| `INTERNAL__BILLING__PORTAL_RETURN_URL` | empty | Absolute Customer Portal return URL. Same URL rules. |
+
 ## Assistant Chat
 
 Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.

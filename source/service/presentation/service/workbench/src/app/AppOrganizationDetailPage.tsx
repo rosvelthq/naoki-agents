@@ -157,12 +157,17 @@ export function AppOrganizationDetailPage() {
         title={org.name}
         description={<code className="text-xs">{org.id}</code>}
         actions={
-          <Link
-            to={`/app/organizations/${encodeURIComponent(orgId)}/members`}
-            className="text-sm font-medium text-primary hover:underline"
-          >
-            Members →
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            <Link
+              to={`/app/organizations/${encodeURIComponent(orgId)}/members`}
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Members →
+            </Link>
+            <Link to="/app/billing" className="text-sm font-medium text-primary hover:underline">
+              Billing →
+            </Link>
+          </div>
         }
       />
 

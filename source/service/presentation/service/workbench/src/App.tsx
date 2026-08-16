@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppAcceptInvitePage } from "@/app/AppAcceptInvitePage";
+import { AppBillingPage } from "@/app/AppBillingPage";
 import { AppChatConversationPage } from "@/app/AppChatConversationPage";
 import { AppChatPage } from "@/app/AppChatPage";
 import { AppAccountPage } from "@/app/AppAccountPage";
@@ -50,12 +51,16 @@ export default function App() {
           />
           <Route path="mcp/oauth/callback" element={<McpOAuthCallbackPage />} />
           <Route path="invites" element={<AppAcceptInvitePage />} />
+          <Route path="billing" element={<Navigate to="/app/billing" replace />} />
+          <Route path="billing/success" element={<Navigate to="/app/billing?checkout=success" replace />} />
+          <Route path="billing/cancel" element={<Navigate to="/app/billing?checkout=cancel" replace />} />
           <Route path="app" element={<AppShell />}>
             <Route index element={<AppHomePage />} />
             <Route path="account" element={<AppAccountPage />} />
             <Route path="organizations" element={<AppOrganizationsPage />} />
             <Route path="organizations/:orgId" element={<AppOrganizationDetailPage />} />
             <Route path="organizations/:orgId/members" element={<AppOrganizationMembersPage />} />
+            <Route path="billing" element={<AppBillingPage />} />
             <Route path="projects" element={<AppProjectsPage />} />
             <Route path="projects/:projectId" element={<AppProjectDetailPage />} />
             <Route path="agents" element={<AppAgentsPage />} />

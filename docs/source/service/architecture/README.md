@@ -51,11 +51,11 @@ Adding a new external dependency means adding an output port here first, then im
 
 ### `core/application/`
 
-Use cases and services. Each use case lives in its own package under `usecases/<domain>/<verb>/` — grouped by **domain concept**, not by delivery channel. Evaluation lives under `usecases/tickets/capabilities/ticketsevaluation/` because the concept is "evaluating a ticket"; the fact that it runs as a queued job is an adapter-level detail.
+Use cases and services. Each use case lives in its own package under `usecases/{module}/{resources|capabilities}/{subject}/{usecase}/` — grouped by **domain concept**, not by delivery channel. Evaluation lives under `usecases/tickets/capabilities/ticketsevaluation/` because the concept is "evaluating a ticket"; the fact that it runs as a queued job is an adapter-level detail.
 
-Each use case package exposes four files: `command.go`, `response.go`, `use_case.go`, `use_case_test.go`.
+Each **new** use case package exposes five files: `{prefix}_command.go`, `{prefix}_execute.go`, `{prefix}_response.go`, `{prefix}_test.go`, `{prefix}_usecase.go`. Optional `library/` holds port-free mechanics only. See [RUC-02](../rules/usecases/ruc-02-package-scaffold.md).
 
-The `Execute` signature is **always** `Execute(ctx context.Context, cmd Command) (*Response, error)` — even for verbs that produce no payload (e.g. delete, cleanup, push). In that case `Response` is the empty struct `type Response struct{}`. Returning a struct (instead of just `error`) keeps the shape uniform across the codebase, leaves room to add fields without breaking callers, and makes the HTTP layer's `nil`-check the same everywhere.
+The `Execute` signature is **always** `Execute(ctx context.Context, cmd Command) (Response, error)` — even for verbs that produce no payload (e.g. delete, cleanup, push). In that case `Response` embeds `UseCaseBaseResponse` with no extra fields. Returning a struct (instead of just `error`) keeps the shape uniform across the codebase, leaves room to add fields without breaking callers, and makes the HTTP layer's empty-response handling the same everywhere.
 
 Each use case is a struct with injected output port dependencies (repositories, VCS providers, signers…) supplied via a `NewUseCase(...)` constructor. Use cases:
 - Call domain constructors and services
@@ -82,9 +82,9 @@ The composition root. Reads environment/config, instantiates all adapters, wires
 ## Adding a new feature
 
 1. **Domain first**: add or extend entities/value objects in `core/domain/` if new concepts are needed.
-2. **Module**: place the use case under the correct module directory (`usecases/<module>/<verb>/`). New module checklist: [modules.md](./modules.md).
+2. **Module**: place the use case under the correct module directory (`usecases/{module}/{resources|capabilities}/{subject}/{usecase}/`). New module checklist: [modules.md](./modules.md).
 3. **Port**: add the output interface to `core/ports/output/` if the feature needs a new external dependency.
-4. **Use case**: add a new package in `core/application/usecases/<module>/<verb>/` with `command.go`, `response.go`, `use_case.go`, `use_case_test.go`. `Execute` must return `(*Response, error)` — use an empty `Response{}` struct if there's no payload. If the logic is needed by multiple modules, extract it into a service under `core/application/services/` instead.
+4. **Use case**: add a new package in `core/application/usecases/{module}/{resources|capabilities}/{subject}/{usecase}/` with the five `{prefix}_*` files from [RUC-02](../rules/usecases/ruc-02-package-scaffold.md). `Execute` must return `(Response, error)` — embed `UseCaseBaseResponse` even when there is no payload. If the logic is needed by multiple modules, extract it into a service under `core/application/services/{group}/{service}/` instead.
 5. **Adapter**: implement the port in `adapters/`. Add the repository method, external API call, etc.
 6. **HTTP handler**: add a handler in `adapters/httpapi/platform/handlers/`, register the route in `routes.go`.
 7. **Wire**: inject the new adapter in `presentation/service/internal/bootstrap/bootstrap.go`.

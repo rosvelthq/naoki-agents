@@ -26,6 +26,7 @@ Every inbound use case leaf package — the deepest `{usecase}/` segment under `
 | `workspace`     | `wsp_`          |
 | `orchestrator`  | `orc_`          |
 | `threads`       | `thr_`          |
+| `billing`       | `bil_`          |
 | `chat`          | *(legacy UC tree under `usecases/chat/`; storage `thr_*` — move to `threads/`)* |
 
 A use case **MUST** live under the module that owns the initiating business operation.

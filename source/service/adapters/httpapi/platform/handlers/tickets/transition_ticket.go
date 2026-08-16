@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	domainticket "naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
@@ -56,6 +57,9 @@ func (h *Handler) TransitionTicket(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		log.Printf("tickets transition: org_id=%s ticket_id=%s target_status=%q err=%v", org.ID(), id, req.Status, err)
+		if usecasehttperr.WriteBillingLimitError(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, ticketmove.ErrTicketNotFound):
 			httputil.WriteError(w, http.StatusNotFound, "ticket not found")

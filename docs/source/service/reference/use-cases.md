@@ -207,6 +207,21 @@ Three-step pipeline orchestrated by the `codereview` worker (`CODE_REVIEW`).
 | `workspace/posix_shell_steps` | Run NAOKIFILE-style RUN strings inside a bootstrapped container. |
 | `workspace/library` | Shared constants and pure helpers for workspace use cases. |
 
+## billing/
+
+Layout: `billing/resources/` + `billing/capabilities/{checkout,portal,webhooks,seatsync}`.
+
+| Package | Purpose |
+|---|---|
+| `billing/resources/plans/list` | Public catalog of active packages. Auth-only HTTP. |
+| `billing/resources/entitlements/get` | Package + override snapshot for the current org. |
+| `billing/resources/subscriptions/get` | Local subscription row for the current org (owner). |
+| `billing/capabilities/checkout/start` | Create a Stripe Checkout Session for a paid package. |
+| `billing/capabilities/portal/start` | Create a Stripe Customer Portal session. |
+| `billing/capabilities/webhooks/checkout` | Idempotent `checkout.session.completed`. |
+| `billing/capabilities/webhooks/subscription` | Idempotent `customer.subscription.{created,updated,deleted}`. |
+| `billing/capabilities/seatsync/apply` | `BILLING_SEAT_SYNC` worker: push active-member quantity to Stripe. |
+
 ## outbound/
 
 | Package | Purpose |
@@ -223,6 +238,8 @@ Three-step pipeline orchestrated by the `codereview` worker (`CODE_REVIEW`).
 | `services/ticketmove` | Org-scoped ticket moves (status, substatus, agentic, cascades, evaluation enqueue, outbound check, broadcast). `EvalEnqueuer` gates workable evaluation jobs. |
 | `services/workspace` | NAOKIFILE blob resolution (repo blob > database draft precedence). |
 | `services/jobdispatch` | `JobDispatchService.Enqueue` — persists `library/jobenqueue/<kind>/JobRequest` rows via `output.JobQueue`. |
+| `services/billing/entitlements` | Package + override snapshot and COUNT checks. |
+| `services/billing/subscriptions` | Local Free ensure, Checkout/provider sync, seat-sync enqueue. |
 
 ## Conventions
 

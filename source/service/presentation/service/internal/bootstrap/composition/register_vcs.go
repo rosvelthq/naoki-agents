@@ -1,6 +1,7 @@
 package composition
 
 import (
+	"naokiagents/service/core/application/interfaces"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
@@ -48,6 +49,7 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 				deps.TxMgr,
 				deps.JobDispatch,
 				deps.Broadcast,
+				di.MustGet[interfaces.EntitlementsService](r),
 			), nil
 		})
 		AddScoped(app, func(r di.Resolver) (*deletelink.UseCase, error) {

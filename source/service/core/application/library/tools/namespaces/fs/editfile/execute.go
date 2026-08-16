@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"naokiagents/service/core/application/library/gitpersist"
-	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -22,8 +21,6 @@ func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core
 		NewText             string `json:"new_text"`
 		ReplaceAll          bool   `json:"replace_all"`
 		ExpectedOccurrences int    `json:"expected_occurrences"`
-		ConfirmProtected    bool   `json:"confirm_protected"`
-		Reason              string `json:"reason"`
 	}
 	if err := core.DecodeArgs(raw, &a); err != nil {
 		return core.Feedback("%v", err)
@@ -57,12 +54,6 @@ func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core
 	if a.ReplaceAll {
 		replacements = matches
 		updated = strings.ReplaceAll(content, a.OldText, a.NewText)
-	}
-
-	if gitpersist.IsGitignorePath(abs) {
-		if msg, ok := gitpersist.GateGitignoreWrite(content, updated, a.ConfirmProtected, a.Reason); !ok {
-			return core.Feedback("%s: %s", Name, msg)
-		}
 	}
 
 	if err := core.EnvWriteFile(ctx, env, abs, updated); err != nil {

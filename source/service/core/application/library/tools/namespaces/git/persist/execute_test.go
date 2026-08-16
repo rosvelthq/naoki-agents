@@ -82,38 +82,14 @@ func TestRun_SecretPathRefused(t *testing.T) {
 	}
 }
 
-func TestRun_ProtectedGitignoreRefused(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
-		"sh -c":                                inspectOut("naoki/exec/1", "abc", true, false),
-		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M .gitignore\n M src/main.go\n"},
-		"cat /workspace/.gitignore":            {ExitCode: 0, Stdout: "node_modules/\n.naoki/\n"},
-		"git -C /workspace show HEAD:.gitignore": {ExitCode: 0, Stdout: "node_modules/\n"},
-	}}
-	res, err := Run(context.Background(), env, json.RawMessage(`{"message":"chore: save"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(res.Content, "refusing") || !strings.Contains(res.Content, ".naoki") {
-		t.Fatalf("content = %q", res.Content)
-	}
-	for _, c := range env.calls {
-		if strings.Contains(strings.Join(c, " "), "push") {
-			t.Fatalf("must not push: %v", env.calls)
-		}
-	}
-}
-
 func TestRun_JunkIgnoredThenCommitPush(t *testing.T) {
 	seq := &seqEnv{steps: []output.ExecResult{
 		inspectOut("naoki/exec/1", "abc", true, false), // sh -c inspect
 		{ExitCode: 0, Stdout: "?? node_modules/pkg/index.js\n?? src/main.go\n"}, // status
-		{ExitCode: 1, Stderr: "missing"}, // protected check: cat .gitignore (no HEAD show when missing)
-		{ExitCode: 1, Stderr: "missing"}, // append: cat .gitignore
-		{ExitCode: 0},                    // append: write .gitignore
+		{ExitCode: 1, Stderr: "missing"}, // cat .gitignore
+		{ExitCode: 0},                    // write .gitignore (sh -c printf)
 		{ExitCode: 0},                    // git rm --cached node_modules
 		{ExitCode: 0, Stdout: "?? src/main.go\n?? .gitignore\n"}, // status after ignore
-		{ExitCode: 0, Stdout: "\n# naoki persist\nnode_modules/\n"}, // protected check: cat
-		{ExitCode: 1, Stderr: "missing"}, // protected check: git show HEAD
 		{ExitCode: 0}, // add
 		{ExitCode: 0}, // commit
 		{ExitCode: 0}, // push

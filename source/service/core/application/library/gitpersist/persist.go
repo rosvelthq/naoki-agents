@@ -4,9 +4,7 @@ package gitpersist
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
-	"path"
 	"strings"
 	"time"
 
@@ -116,10 +114,6 @@ func Persist(ctx context.Context, env output.Environment, opt Options) (Result, 
 		if secrets := FindSecretPaths(PorcelainPaths(statusRes.Stdout)); len(secrets) > 0 {
 			out.Skipped = fmt.Sprintf("refusing secret-like paths: %s", strings.Join(secrets, ", "))
 			return out, nil
-		}
-		// Never ship a .gitignore that ignores .naoki/ — strip poison lines first.
-		if _, err := scrubProtectedGitignore(ctx, env, ws); err != nil {
-			return out, err
 		}
 		if err := gitAddAll(ctx, env, ws); err != nil {
 			return out, err
@@ -258,34 +252,6 @@ func gitAddAll(ctx context.Context, env output.Environment, ws string) error {
 		return fmt.Errorf("git add: exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 	return nil
-}
-
-// scrubProtectedGitignore removes .gitignore lines that would hide .naoki/.
-func scrubProtectedGitignore(ctx context.Context, env output.Environment, ws string) ([]string, error) {
-	gi := path.Join(ws, ".gitignore")
-	res, err := env.Exec(ctx, []string{"cat", gi}, ws)
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode != 0 {
-		// Missing .gitignore is fine.
-		return nil, nil
-	}
-	cleaned, removed := StripProtectedIgnoreLines(res.Stdout)
-	if len(removed) == 0 {
-		return nil, nil
-	}
-	enc := base64.StdEncoding.EncodeToString([]byte(cleaned))
-	quoted := strings.ReplaceAll(gi, "'", "'\\''")
-	script := fmt.Sprintf("printf '%%s' '%s' | base64 -d > '%s'", enc, quoted)
-	wres, werr := env.Exec(ctx, []string{"sh", "-c", script}, ws)
-	if werr != nil {
-		return nil, werr
-	}
-	if wres.ExitCode != 0 {
-		return nil, fmt.Errorf("write .gitignore: exit %d: %s", wres.ExitCode, strings.TrimSpace(wres.Stderr))
-	}
-	return removed, nil
 }
 
 func gitCommit(ctx context.Context, env output.Environment, ws, message string) error {

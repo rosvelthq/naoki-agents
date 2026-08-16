@@ -114,10 +114,6 @@ then report.
 Your workspace edits are yours alone. They travel through the branch and the
 pull request for this ticket; they do not touch the shared NAOKIFILE draft the
 platform keeps for the repository, and nothing you do here publishes to it.
-
-Never add .naoki/ (or broad patterns that ignore all dot dirs) to .gitignore. That
-directory is versioned product contract, not cache. Hiding it breaks rebuilds and
-evaluation.
 `)
 
 	return b.String()

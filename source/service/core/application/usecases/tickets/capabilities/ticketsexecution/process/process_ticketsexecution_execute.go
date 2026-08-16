@@ -11,7 +11,6 @@ import (
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
-	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
@@ -362,7 +361,7 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 		wg.Add(1)
 		go func(idx int, ws proclib.WorkspaceEnv) {
 			defer wg.Done()
-			sess, err := u.bootOne(ctx, jobID, ticketID, group, ws, branchName, purpose)
+			sess, err := u.bootOne(ctx, jobID, group, ws, branchName, purpose)
 			results[idx] = result{sess: sess, err: err}
 		}(i, env)
 	}
@@ -385,7 +384,7 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 	return sessions, group, nil
 }
 
-func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group output.EnvironmentsGroup, env proclib.WorkspaceEnv, branchName string, purpose ticket.Purpose) (*proclib.Session, error) {
+func (u *UseCase) bootOne(ctx context.Context, jobID string, group output.EnvironmentsGroup, env proclib.WorkspaceEnv, branchName string, purpose ticket.Purpose) (*proclib.Session, error) {
 	repoKey := env.Owner + "/" + env.Name
 
 	cloneURL, err := env.Provider.InstallationCloneURL(ctx, env.Owner, env.Name)
@@ -393,14 +392,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group out
 		return nil, fmt.Errorf("%s: mint clone url: %w", repoKey, err)
 	}
 
-	bootCfg := proclib.ExecutionBootConfig(jobID, repoKey, env)
-	meta := envshared.MetaEnvInput{
-		TicketID:   ticketID,
-		BranchBase: env.Branch,
-		BranchHead: branchName,
-	}
-	envshared.ApplyMetaEnv(bootCfg.Env, meta)
-	wsEnv, err := group.Boot(ctx, env.ShortName, bootCfg)
+	wsEnv, err := group.Boot(ctx, env.ShortName, proclib.ExecutionBootConfig(jobID, repoKey, env))
 	if err != nil {
 		return nil, fmt.Errorf("%s: workspace bootstrap: %w", repoKey, err)
 	}
@@ -439,7 +431,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group out
 			Script:       setup,
 			Logger:       tracing.LoggerFromContext(ctx, u.log),
 			SecretValues: env.Env.SecretValues,
-			EnvValues:    envshared.EnvValuesWithMeta(env.Env.EnvValues, meta),
+			EnvValues:    env.Env.EnvValues,
 		})
 		cancel()
 		if setupErr != nil {

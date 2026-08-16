@@ -8,7 +8,6 @@ import (
 	"path"
 	"strings"
 
-	"naokiagents/service/core/application/library/gitpersist"
 	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
@@ -22,11 +21,6 @@ type runState struct {
 	skip        bool
 	skipReason  string
 	ignoreAdded []string
-
-	// Protected .gitignore patterns (.naoki/): warn once, allow only with explicit confirm.
-	protectedIgnoreWarned    bool
-	protectedIgnoreConfirmed bool
-	protectedIgnoreReason    string
 }
 
 type commitResult struct {
@@ -166,9 +160,8 @@ type editGitignoreTool struct {
 
 func (t *editGitignoreTool) Schema() output.ToolSchema {
 	return output.ToolSchema{
-		Name: "edit_gitignore",
-		Description: "Append patterns to .gitignore so dependency/cache/build noise is not committed. " +
-			"Patterns that would ignore .naoki/ (product contract) are refused unless confirm_protected=true with a reason.",
+		Name:        "edit_gitignore",
+		Description: "Append patterns to .gitignore so dependency/cache/build noise is not committed.",
 		Schema: json.RawMessage(`{
 			"type":"object",
 			"properties":{
@@ -176,14 +169,6 @@ func (t *editGitignoreTool) Schema() output.ToolSchema {
 					"type":"array",
 					"items":{"type":"string"},
 					"description":"gitignore patterns to append"
-				},
-				"confirm_protected":{
-					"type":"boolean",
-					"description":"Required true to append patterns that ignore .naoki/ (extremely rare)"
-				},
-				"reason":{
-					"type":"string",
-					"description":"Why ignoring .naoki/ is required when confirm_protected is true"
 				}
 			},
 			"required":["patterns"]
@@ -195,9 +180,7 @@ func (t *editGitignoreTool) ToHumanString(_ output.LLMToolCall) string { return 
 
 func (t *editGitignoreTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	var a struct {
-		Patterns          []string `json:"patterns"`
-		ConfirmProtected  bool     `json:"confirm_protected"`
-		Reason            string   `json:"reason"`
+		Patterns []string `json:"patterns"`
 	}
 	if err := json.Unmarshal(callArgs(call), &a); err != nil {
 		return agentloopsvc.ToolOutput{Content: "invalid arguments: " + err.Error()}, nil
@@ -205,48 +188,15 @@ func (t *editGitignoreTool) Execute(ctx context.Context, call output.LLMToolCall
 	if len(a.Patterns) == 0 {
 		return agentloopsvc.ToolOutput{Content: "patterns is required"}, nil
 	}
-
-	var safe, protected []string
+	giPath := path.Join(t.ws, ".gitignore")
+	existing, _ := envReadFile(ctx, t.env, t.ws, giPath)
+	body := string(existing)
+	var added []string
 	for _, p := range a.Patterns {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
 		}
-		if gitpersist.IsProtectedIgnorePattern(p) {
-			protected = append(protected, p)
-			continue
-		}
-		safe = append(safe, p)
-	}
-
-	if len(protected) > 0 && !a.ConfirmProtected {
-		t.state.protectedIgnoreWarned = true
-		msg := "WARNING: refused protected gitignore patterns: " + strings.Join(protected, ", ") + "\n" +
-			gitpersist.ProtectedIgnoreWarning
-		if len(safe) > 0 {
-			msg += "\nSafe patterns were not written either — retry without protected patterns, or with confirm_protected=true and reason."
-		}
-		return agentloopsvc.ToolOutput{Content: msg}, nil
-	}
-	if len(protected) > 0 {
-		reason := strings.TrimSpace(a.Reason)
-		if len(reason) < 12 {
-			return agentloopsvc.ToolOutput{Content: "confirm_protected requires reason (min 12 chars) explaining why .naoki/ must be ignored"}, nil
-		}
-		t.state.protectedIgnoreConfirmed = true
-		t.state.protectedIgnoreReason = reason
-	}
-
-	toWrite := append(append([]string{}, safe...), protected...)
-	if len(toWrite) == 0 {
-		return agentloopsvc.ToolOutput{Content: "no new patterns added"}, nil
-	}
-
-	giPath := path.Join(t.ws, ".gitignore")
-	existing, _ := envReadFile(ctx, t.env, t.ws, giPath)
-	body := string(existing)
-	var added []string
-	for _, p := range toWrite {
 		if gitignoreHasLine(body, p) {
 			continue
 		}
@@ -263,11 +213,7 @@ func (t *editGitignoreTool) Execute(ctx context.Context, call output.LLMToolCall
 		return agentloopsvc.ToolOutput{Content: fmt.Sprintf("write .gitignore failed: %v", err)}, nil
 	}
 	t.state.ignoreAdded = append(t.state.ignoreAdded, added...)
-	out := "added to .gitignore: " + strings.Join(added, ", ")
-	if t.state.protectedIgnoreConfirmed && len(protected) > 0 {
-		out += "\nNOTE: confirmed protected ignore; reason=" + t.state.protectedIgnoreReason
-	}
-	return agentloopsvc.ToolOutput{Content: out}, nil
+	return agentloopsvc.ToolOutput{Content: "added to .gitignore: " + strings.Join(added, ", ")}, nil
 }
 
 type commitAndPushTool struct {
@@ -280,7 +226,7 @@ func (t *commitAndPushTool) Schema() output.ToolSchema {
 	return output.ToolSchema{
 		Name: "commit_and_push",
 		Description: "Commit safe changes as naoki[bot] and push the exec branch. " +
-			"Applies deterministic gates (refuses secrets; ignores known junk dirs; refuses new .gitignore lines that hide .naoki/ unless confirmed via edit_gitignore). Prefer explicit files when only some paths should ship.",
+			"Applies deterministic gates (refuses secrets; ignores known junk dirs). Prefer explicit files when only some paths should ship.",
 		Schema: json.RawMessage(`{
 			"type":"object",
 			"properties":{
@@ -319,13 +265,6 @@ func (t *commitAndPushTool) Execute(ctx context.Context, call output.LLMToolCall
 	if msg == "" {
 		return agentloopsvc.ToolOutput{Content: "message is required"}, nil
 	}
-
-	if blocked, err := t.refuseUnconfirmedProtectedIgnore(ctx); err != nil {
-		return agentloopsvc.ToolOutput{Content: "protected-ignore check failed: " + err.Error()}, nil
-	} else if blocked != "" {
-		return agentloopsvc.ToolOutput{Content: blocked}, nil
-	}
-
 	payload, err := json.Marshal(map[string]any{
 		"message": msg,
 		"paths":   a.Files,
@@ -333,20 +272,11 @@ func (t *commitAndPushTool) Execute(ctx context.Context, call output.LLMToolCall
 	if err != nil {
 		return agentloopsvc.ToolOutput{Content: "marshal args: " + err.Error()}, nil
 	}
-	var (
-		content string
-		runErr  error
-	)
-	if t.state.protectedIgnoreConfirmed {
-		res, e := gitpersisttool.RunAllowingProtectedIgnore(ctx, t.env, payload)
-		content, runErr = strings.TrimSpace(res.Content), e
-	} else {
-		res, e := gitpersisttool.Run(ctx, t.env, payload)
-		content, runErr = strings.TrimSpace(res.Content), e
+	res, err := gitpersisttool.Run(ctx, t.env, payload)
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
 	}
-	if runErr != nil {
-		return agentloopsvc.ToolOutput{}, runErr
-	}
+	content := strings.TrimSpace(res.Content)
 	// Deterministic gate / soft failures stay in-loop as feedback.
 	if strings.Contains(content, "refusing") || strings.Contains(content, "secret-like") ||
 		strings.Contains(content, "push failed") || strings.Contains(content, "commit_and_push:") ||
@@ -394,30 +324,6 @@ func (t *commitAndPushTool) Execute(ctx context.Context, call output.LLMToolCall
 		Content:    content,
 		StopReason: agentloopsvc.StopDone,
 	}, nil
-}
-
-// refuseUnconfirmedProtectedIgnore blocks commits that newly ignore .naoki/
-// unless this run confirmed via edit_gitignore.
-func (t *commitAndPushTool) refuseUnconfirmedProtectedIgnore(ctx context.Context) (string, error) {
-	giPath := path.Join(t.ws, ".gitignore")
-	workBytes, err := envReadFile(ctx, t.env, t.ws, giPath)
-	if err != nil {
-		// No working-tree .gitignore → nothing to poison.
-		return "", nil
-	}
-	headRes, err := t.env.Exec(ctx, []string{"git", "-C", t.ws, "show", "HEAD:.gitignore"}, t.ws)
-	head := ""
-	if err == nil && headRes.ExitCode == 0 {
-		head = headRes.Stdout
-	}
-	added := gitpersist.ProtectedIgnoreLinesAdded(head, string(workBytes))
-	if len(added) == 0 {
-		return "", nil
-	}
-	if t.state.protectedIgnoreConfirmed {
-		return "", nil
-	}
-	return gitpersist.FormatProtectedRefuse(added), nil
 }
 
 type rejectTool struct {

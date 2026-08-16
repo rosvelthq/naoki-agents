@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
@@ -24,16 +23,6 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 }
 
 func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
-	return run(ctx, env, raw, false)
-}
-
-// RunAllowingProtectedIgnore is for the persist sub-agent after an explicit
-// edit_gitignore confirm — not exposed as a tool argument.
-func RunAllowingProtectedIgnore(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
-	return run(ctx, env, raw, true)
-}
-
-func run(ctx context.Context, env output.Environment, raw json.RawMessage, allowProtectedIgnore bool) (core.Result, error) {
 	var a struct {
 		Message string   `json:"message"`
 		Paths   []string `json:"paths"`
@@ -76,14 +65,6 @@ func run(ctx context.Context, env output.Environment, raw json.RawMessage, allow
 			Name, strings.Join(secrets, ", "))
 	}
 
-	if !allowProtectedIgnore {
-		if msg, perr := refuseProtectedGitignoreDelta(ctx, env, ws); perr != nil {
-			return core.Result{}, fmt.Errorf("%s protected-ignore check: %w", Name, perr)
-		} else if msg != "" {
-			return core.Feedback("%s", msg)
-		}
-	}
-
 	var ignored []string
 	if junk := findJunkDirs(dirtyPaths); len(junk) > 0 {
 		added, gerr := appendGitignore(ctx, env, ws, junk)
@@ -113,13 +94,6 @@ func run(ctx context.Context, env output.Environment, raw json.RawMessage, allow
 		if secrets := findSecretPaths(dirtyPaths); len(secrets) > 0 {
 			return core.Feedback("%s: refusing to persist secret-like paths: %s",
 				Name, strings.Join(secrets, ", "))
-		}
-		if !allowProtectedIgnore {
-			if msg, perr := refuseProtectedGitignoreDelta(ctx, env, ws); perr != nil {
-				return core.Result{}, fmt.Errorf("%s protected-ignore check: %w", Name, perr)
-			} else if msg != "" {
-				return core.Feedback("%s", msg)
-			}
 		}
 	}
 
@@ -358,9 +332,6 @@ func appendGitignore(ctx context.Context, env output.Environment, ws string, pat
 	}
 	var toAdd []string
 	for _, p := range patterns {
-		if gitpersist.IsProtectedIgnorePattern(p) {
-			continue
-		}
 		if gitignoreHasPattern(existing, p) {
 			continue
 		}
@@ -385,24 +356,6 @@ func appendGitignore(ctx context.Context, env output.Environment, ws string, pat
 		return nil, err
 	}
 	return toAdd, nil
-}
-
-func refuseProtectedGitignoreDelta(ctx context.Context, env output.Environment, ws string) (string, error) {
-	giPath := path.Join(ws, ".gitignore")
-	work, err := core.EnvReadFile(ctx, env, giPath)
-	if err != nil {
-		return "", nil
-	}
-	headRes, err := env.Exec(ctx, []string{"git", "-C", ws, "show", "HEAD:.gitignore"}, ws)
-	head := ""
-	if err == nil && headRes.ExitCode == 0 {
-		head = headRes.Stdout
-	}
-	added := gitpersist.ProtectedIgnoreLinesAdded(head, string(work))
-	if len(added) == 0 {
-		return "", nil
-	}
-	return gitpersist.FormatProtectedRefuse(added), nil
 }
 
 func gitignoreHasPattern(content, pattern string) bool {

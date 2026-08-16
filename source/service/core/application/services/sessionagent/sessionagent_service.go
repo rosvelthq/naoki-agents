@@ -17,7 +17,7 @@ import (
 )
 
 type service struct {
-	writes            interfaces.AssistantWritesService // optional; SessionTools only
+	writes            interfaces.AssistantWritesService // optional; InteractionTools only
 	lifecycle         interfaces.EnvironmentLifecycleService
 	tickets           output.TicketRepository
 	trackers          output.TicketTrackerRepository

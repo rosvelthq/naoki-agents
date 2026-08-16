@@ -12,7 +12,6 @@ func (*Tool) Schema() output.ToolSchema {
 		Name: Name,
 		Description: "Commit workspace changes as naoki[bot] and push them to the current exec branch. " +
 			"Refuses secret-like paths (.env, *.pem, …). Known junk dirs (node_modules, vendor, …) are appended to .gitignore before staging. " +
-			"Refuses .gitignore deltas that newly ignore .naoki/ (product contract). " +
 			"Use this before done so work leaves the ephemeral environment. Prefer this over git_commit when changes must reach the remote.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

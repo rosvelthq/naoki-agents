@@ -2,7 +2,6 @@ package smtp
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net"
 	"net/smtp"
@@ -15,10 +14,6 @@ import (
 var _ output.EmailSender = (*Sender)(nil)
 
 const dialTimeout = 10 * time.Second
-
-// SMTPS: the handshake precedes the greeting. Other ports start in the clear
-// and upgrade via STARTTLS when advertised, leaving local Mailpit plaintext.
-const implicitTLSPort = 465
 
 type Config struct {
 	Host string
@@ -61,25 +56,11 @@ func (s *Sender) Send(ctx context.Context, msg output.EmailMessage) error {
 	}
 
 	hostname := s.cfg.Host
-	tlsCfg := &tls.Config{ServerName: hostname, MinVersion: tls.VersionTLS12}
-
-	if s.cfg.Port == implicitTLSPort {
-		conn = tls.Client(conn, tlsCfg)
-	}
-
 	client, err := smtp.NewClient(conn, hostname)
 	if err != nil {
 		return fmt.Errorf("smtp client: %w", err)
 	}
 	defer client.Quit()
-
-	if s.cfg.Port != implicitTLSPort {
-		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err := client.StartTLS(tlsCfg); err != nil {
-				return fmt.Errorf("smtp starttls: %w", err)
-			}
-		}
-	}
 
 	if s.cfg.User != "" && s.cfg.Pass != "" {
 		auth := smtp.PlainAuth("", s.cfg.User, s.cfg.Pass, s.cfg.Host)

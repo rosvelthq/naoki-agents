@@ -36,29 +36,21 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.Tool, error) {
+func (s *service) tools(_ context.Context, req toolsRequest) ([]agentloopsvc.Tool, error) {
 	if req.Ticket == nil {
 		return nil, fmt.Errorf("sessionagent: ticket is required")
 	}
 	var tools []agentloopsvc.Tool
 	if s.writes != nil && req.AccountID != "" {
-		// A session owns a ticket in a project, so it authors inside that scope:
-		// its own ticket, follow-up tickets, and the agents/skills its work runs
-		// on. The scope is what keeps it out of the rest of the organization.
-		tools = append(tools, s.writes.SessionTools(req.AccountID, interfaces.SessionToolScope{
-			TicketID:  req.Ticket.ID,
-			ProjectID: s.projectID(ctx, req),
-		})...)
+		tools = append(tools, s.writes.InteractionTools(req.AccountID)...)
 	}
 	tools = append(tools,
 		&enableWorkspaceTool{svc: s, ticket: req.Ticket, accountID: req.AccountID, projectID: req.ProjectID, orgID: req.OrgID, events: req.Events},
 		&refreshSummaryTool{svc: s, ticket: req.Ticket, events: req.Events},
 	)
 
-	// Live host: workspace tools stay registered when the provider is wired so
-	// the same turn can use write_file after naoki_enable_workspace returns
-	// (Group re-reads RUNNING mid-turn). Missing-workspace tool hints must not
-	// force a boot while the user is still planning — see core.workspaceMissingHint.
+	// Live host: workspace tools are always registered when provider is wired so
+	// the same turn can use write_file after naoki_enable_workspace returns.
 	if s.envs != nil && s.provider != nil {
 		host := agentlooptools.NewHost(sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider))
 		tools = append(tools, sessionWorkspaceToolset(host)...)
@@ -97,23 +89,6 @@ func sessionWorkspaceToolset(host *agentlooptools.Host) []agentloopsvc.Tool {
 	}
 }
 
-// projectID resolves the session's project, falling back to the ticket's
-// tracker when the caller did not carry one. An empty result closes the
-// project-scoped ticket tools rather than opening them onto the whole org.
-func (s *service) projectID(ctx context.Context, req toolsRequest) string {
-	if req.ProjectID != "" {
-		return req.ProjectID
-	}
-	if s.trackers == nil || req.Ticket == nil {
-		return ""
-	}
-	tracker, err := s.trackers.GetByID(ctx, req.Ticket.TicketTrackerID)
-	if err != nil || tracker == nil {
-		return ""
-	}
-	return tracker.ProjectID
-}
-
 type toolsRequest struct {
 	AccountID string
 	Ticket    *ticket.Ticket
@@ -135,7 +110,6 @@ func (t *enableWorkspaceTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: "naoki_enable_workspace",
 		Description: "Provision a workspace for this chat-as-ticket thread and BLOCK until it is RUNNING (or fails). " +
-			"Call it only when the work needs code or a running app — while the user is planning, designing or scoping, stay in the conversation instead; booting costs minutes. " +
 			"On failure the result is JSON with ok=false — do NOT call this tool again in the same turn; report last_error to the user. " +
 			"After success, use write_file/read_file/shell_run with the workspace name from the result.",
 		Parameters: definition.ToolSchema{

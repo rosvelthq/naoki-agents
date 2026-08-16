@@ -37,7 +37,6 @@ func (stubWrites) InteractionTools(string) []agentloopsvc.Tool {
 func (stubWrites) TicketTools(string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{namedTool{name: "naoki_transition_ticket"}, namedTool{name: "naoki_update_ticket"}}
 }
-func (stubWrites) SessionTools(string, interfaces.SessionToolScope) []agentloopsvc.Tool { return nil }
 
 type stubDispatch struct{}
 

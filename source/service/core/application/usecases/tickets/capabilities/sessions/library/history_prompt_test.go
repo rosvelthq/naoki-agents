@@ -12,19 +12,7 @@ func TestSystemPrompt_ChatAsTicketNotAssistantPM(t *testing.T) {
 	for _, want := range []string{
 		"chat-as-ticket",
 		"IS the work unit",
-		"Do not manage other projects",
-		// Planning does not boot an environment — and the repo-inspection and
-		// unknown-workspace rules must not steer it back into one.
-		"Planning mode — no workspace",
-		"do NOT call naoki_enable_workspace",
-		"do not call list_dir / read_file / shell_run",
-		"if you are still planning, leave it off",
-		// Authoring authority is bounded by the session's own project.
-		"What you may author",
-		"naoki_update_ticket with no ticket_id",
-		"Tickets outside this project are refused",
-		"naoki_create_skill",
-		"Deleting tickets, agents and skills is not yours",
+		"Do not search, list, create, or manage other tickets",
 		"naoki_enable_workspace",
 		"write_file",
 		"NEVER tell the user to open http://localhost",

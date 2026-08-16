@@ -132,10 +132,6 @@ func TestFlattenNkiSugar(t *testing.T) {
 		{"${nki.service.api.url:-http://localhost}", "${NKI__SERVICE__API__URL:-http://localhost}"},
 		{"$nki.target", "$NKI__TARGET"},
 		{"--port $nki.service.api.net_port", "--port $NKI__SERVICE__API__NET_PORT"},
-		{"${nki.meta.ticket_id}", "${NKI__META__TICKET_ID}"},
-		{"${nki.meta.branch_base}", "${NKI__META__BRANCH_BASE}"},
-		{"${nki.meta.branch_head}", "${NKI__META__BRANCH_HEAD}"},
-		{"$nki.meta.ticket_id", "$NKI__META__TICKET_ID"},
 		{"http://x/nki.thing", "http://x/nki.thing"}, // not $-anchored → untouched
 		{"postgres://u:p@db:5432/app", "postgres://u:p@db:5432/app"},
 	}

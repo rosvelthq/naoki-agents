@@ -18,9 +18,13 @@ type createTicketTool struct {
 }
 
 func (t *createTicketTool) Schema() output.ToolSchema {
+	description := "Create a ticket in a project. Provide either project_id (the ticket is added to the project's default tracker) or tracker_id. Returns the new ticket id and status."
+	if t.scope != nil {
+		description = "File a ticket in this session's project — use it for follow-up work that should not happen in this thread. Omit project_id/tracker_id to use this session's project and its default tracker; other projects are refused. Returns the new ticket id and status."
+	}
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        createTicketName,
-		Description: "Create a ticket in a project. Provide either project_id (the ticket is added to the project's default tracker) or tracker_id. Returns the new ticket id and status.",
+		Description: description,
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -51,8 +55,20 @@ func (t *createTicketTool) Execute(ctx context.Context, call output.LLMToolCall)
 		if a.Name == "" {
 			return toolFeedback("%s: missing required `name` argument", createTicketName)
 		}
-		trackerID := a.TrackerID
-		if trackerID == "" {
+		var trackerID string
+		switch {
+		case t.scope != nil:
+			resolved, msg, err := t.svc.scopedTracker(ctx, t.scope, a.TrackerID, a.ProjectID, createTicketName)
+			if err != nil {
+				return "", err
+			}
+			if msg != "" {
+				return msg, nil
+			}
+			trackerID = resolved
+		case a.TrackerID != "":
+			trackerID = a.TrackerID
+		default:
 			resolved, msg, err := t.svc.resolveTracker(ctx, a.ProjectID)
 			if err != nil {
 				return "", err

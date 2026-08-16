@@ -866,3 +866,214 @@ func TestListMCPServers_RendersScope(t *testing.T) {
 		t.Errorf("content = %q, want name and scope", out.Content)
 	}
 }
+
+// ── session tools: project-scoped authoring ─────────────────────────────────
+
+// sessionDeps wires the ticket→tracker→project chain a scoped session walks to
+// decide whether a ticket id is inside its project. tk-own and tk-sibling live
+// in pj-1 (the session's project); tk-foreign lives in pj-2.
+func sessionDeps() (assistantwrites.Deps, *recordingTicketUpdate) {
+	deps, _, _ := newDeps()
+	upd := &recordingTicketUpdate{}
+	deps.UpdateTicket = upd
+	deps.Tickets = &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			switch id {
+			case "tk-sibling":
+				return &ticket.Ticket{ID: id, TicketTrackerID: "tr-1"}, nil
+			case "tk-foreign":
+				return &ticket.Ticket{ID: id, TicketTrackerID: "tr-2"}, nil
+			default:
+				return nil, nil
+			}
+		},
+	}
+	deps.Trackers = &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			switch id {
+			case "tr-1":
+				return &tickettracker.TicketTracker{ID: id, ProjectID: "pj-1"}, nil
+			case "tr-2":
+				return &tickettracker.TicketTracker{ID: id, ProjectID: "pj-2"}, nil
+			default:
+				return nil, nil
+			}
+		},
+		ListByProjectFn: func(_ context.Context, projectID string, _, _ int) ([]tickettracker.TicketTracker, int, error) {
+			return []tickettracker.TicketTracker{{ID: "tr-1", ProjectID: projectID}}, 1, nil
+		},
+	}
+	return deps, upd
+}
+
+type recordingTicketUpdate struct{ last updateticket.Command }
+
+func (f *recordingTicketUpdate) Execute(_ context.Context, c updateticket.Command) (updateticket.Response, error) {
+	f.last = c
+	return updateticket.Response{ID: c.TicketID, Status: "IN_PROGRESS"}, nil
+}
+
+func sessionScope() interfaces.SessionToolScope {
+	return interfaces.SessionToolScope{TicketID: "tk-own", ProjectID: "pj-1"}
+}
+
+func findSession(t *testing.T, svc interfaces.AssistantWritesService, name string) agentloopsvc.Tool {
+	t.Helper()
+	for _, tl := range svc.SessionTools("acc-1", sessionScope()) {
+		if tl.Schema().Name == name {
+			return tl
+		}
+	}
+	t.Fatalf("session tool %q not found", name)
+	return nil
+}
+
+func TestSessionTools_ExposesProjectScopedSurface(t *testing.T) {
+	deps, _ := sessionDeps()
+	svc := assistantwrites.NewService(deps)
+	want := []string{
+		"naoki_ask_user",
+		"naoki_create_ticket", "naoki_update_ticket",
+		"naoki_create_agent", "naoki_update_agent", "naoki_list_agents",
+		"naoki_link_agent_skill", "naoki_unlink_agent_skill",
+		"naoki_create_skill", "naoki_update_skill", "naoki_list_skills",
+	}
+	tools := svc.SessionTools("acc-1", sessionScope())
+	if len(tools) != len(want) {
+		t.Fatalf("session tools = %d, want %d", len(tools), len(want))
+	}
+	got := map[string]bool{}
+	for _, tl := range tools {
+		got[tl.Schema().Name] = true
+	}
+	for _, n := range want {
+		if !got[n] {
+			t.Errorf("missing session tool %q", n)
+		}
+	}
+	// The org-wide surface — projects, deletes, MCP catalog — stays with chat.
+	for _, n := range []string{
+		"naoki_delete_ticket", "naoki_transition_ticket", "naoki_create_project",
+		"naoki_delete_agent", "naoki_delete_skill", "naoki_list_mcp_servers",
+	} {
+		if got[n] {
+			t.Errorf("session must not expose %q", n)
+		}
+	}
+}
+
+func TestSessionUpdateTicket_DefaultsToOwnTicket(t *testing.T) {
+	deps, upd := sessionDeps()
+	svc := assistantwrites.NewService(deps)
+	tool := findSession(t, svc, "naoki_update_ticket")
+
+	if _, err := tool.Execute(context.Background(), call(map[string]any{
+		"description": "clarified scope",
+	})); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if upd.last.TicketID != "tk-own" {
+		t.Errorf("ticket = %q, want the session's own ticket tk-own", upd.last.TicketID)
+	}
+	// The model is only told ticket_id is optional through the schema, so the
+	// default above is unreachable if the schema still requires it.
+	if strings.Contains(string(tool.Schema().Schema), `"required"`) {
+		t.Errorf("schema = %s, want ticket_id optional for a session", tool.Schema().Schema)
+	}
+}
+
+func TestSessionUpdateTicket_AllowsSameProjectRefusesOthers(t *testing.T) {
+	deps, upd := sessionDeps()
+	svc := assistantwrites.NewService(deps)
+	tool := findSession(t, svc, "naoki_update_ticket")
+
+	if _, err := tool.Execute(context.Background(), call(map[string]any{
+		"ticket_id": "tk-sibling",
+		"priority":  2,
+	})); err != nil {
+		t.Fatalf("execute sibling: %v", err)
+	}
+	if upd.last.TicketID != "tk-sibling" {
+		t.Errorf("ticket = %q, want tk-sibling", upd.last.TicketID)
+	}
+
+	upd.last = updateticket.Command{}
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"ticket_id": "tk-foreign",
+		"priority":  2,
+	}))
+	if err != nil {
+		t.Fatalf("execute foreign: %v", err)
+	}
+	if upd.last.TicketID != "" {
+		t.Fatalf("foreign ticket %q was updated, want refusal", upd.last.TicketID)
+	}
+	if !strings.Contains(out.Content, "outside this session's project") {
+		t.Errorf("content = %q, want an out-of-scope refusal", out.Content)
+	}
+}
+
+func TestSessionCreateTicket_FilesIntoOwnProject(t *testing.T) {
+	deps, _ := sessionDeps()
+	tc := &fakeTicketCreate{}
+	deps.CreateTicket = tc
+	svc := assistantwrites.NewService(deps)
+	tool := findSession(t, svc, "naoki_create_ticket")
+
+	if _, err := tool.Execute(context.Background(), call(map[string]any{
+		"name": "Follow-up: migrate config",
+	})); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if tc.last.TrackerID != "tr-1" {
+		t.Errorf("tracker = %q, want the session project's default tracker tr-1", tc.last.TrackerID)
+	}
+
+	tc.last = createticket.Command{}
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":       "Sneaky",
+		"project_id": "pj-2",
+	}))
+	if err != nil {
+		t.Fatalf("execute foreign project: %v", err)
+	}
+	if tc.last.TrackerID != "" {
+		t.Fatalf("ticket filed into %q, want refusal", tc.last.TrackerID)
+	}
+	if !strings.Contains(out.Content, "own project") {
+		t.Errorf("content = %q, want an out-of-scope refusal", out.Content)
+	}
+}
+
+func TestSessionCreateTicket_RefusesForeignTracker(t *testing.T) {
+	deps, _ := sessionDeps()
+	tc := &fakeTicketCreate{}
+	deps.CreateTicket = tc
+	svc := assistantwrites.NewService(deps)
+	tool := findSession(t, svc, "naoki_create_ticket")
+
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"name":       "Sneaky",
+		"tracker_id": "tr-2",
+	}))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if tc.last.TrackerID != "" {
+		t.Fatalf("ticket filed into %q, want refusal", tc.last.TrackerID)
+	}
+	if !strings.Contains(out.Content, "not in this session's project") {
+		t.Errorf("content = %q, want a tracker refusal", out.Content)
+	}
+}
+
+func TestSessionTools_PanicsWithoutAccount(t *testing.T) {
+	deps, _ := sessionDeps()
+	svc := assistantwrites.NewService(deps)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic on empty account id")
+		}
+	}()
+	svc.SessionTools("", sessionScope())
+}

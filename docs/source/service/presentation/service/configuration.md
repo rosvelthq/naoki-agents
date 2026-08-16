@@ -219,12 +219,16 @@ Bootstrap registers adapters whose `EXTERNALS__{VENDOR}__API_KEY` is set (`DEEPS
 
 ## SMTP
 
+Invites and outbound notifications go out over SMTP: local Mailpit by default, Resend (`smtp.resend.com`) as the relay for deployed environments. Auth emails are Supabase's and are not affected.
+
+Resend needs the API key: `USER` without `PASSWORD` leaves email disabled (logged on boot) rather than failing every send on auth. Stage/prod keep `HOST` commented in `terraform/vars/*.tfvars` until `EXTERNALS__SMTP__PASSWORD` exists in Secrets Manager and is listed in `secret_keys`.
+
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `EXTERNALS__SMTP__HOST` | empty | Empty → no email worker. |
-| `EXTERNALS__SMTP__PORT` | `587` | Local Inbucket SMTP: `11025`. |
-| `EXTERNALS__SMTP__USER`, `EXTERNALS__SMTP__PASSWORD` | empty | |
-| `INTERNAL__OUTBOUND__NOTIFY__FROM`, `INTERNAL__OUTBOUND__NOTIFY__TO` | | Invite email defaults. |
+| `EXTERNALS__SMTP__HOST` | empty | Empty → no email worker. Resend: `smtp.resend.com`. |
+| `EXTERNALS__SMTP__PORT` | `587` | `465` → implicit TLS; anything else upgrades via STARTTLS when advertised. Local Inbucket/Mailpit: `11025` (stays plaintext). |
+| `EXTERNALS__SMTP__USER`, `EXTERNALS__SMTP__PASSWORD` | empty | Resend: user is the literal `resend`, password is the API key (`re_…`). A user without a password disables sending. |
+| `INTERNAL__OUTBOUND__NOTIFY__FROM`, `INTERNAL__OUTBOUND__NOTIFY__TO` | | Invite email defaults. `FROM` must be on a Resend-verified domain (`no-reply@example.com`). Empty `FROM` falls back to `EXTERNALS__SMTP__USER` only when that is an address. |
 
 ## Dev / CI only
 

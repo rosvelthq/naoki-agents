@@ -209,8 +209,15 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		vcsAppClient = reg
 	}
 
+	// A relay that names a user (Resend: "resend") also wants its password. Half
+	// a credential would wire a sender that fails auth on every invite; stay
+	// inert instead, as with no host at all, and say why on boot.
 	var emailSender output.EmailSender
-	if cfg.SMTP.Host != "" {
+	switch {
+	case cfg.SMTP.Host == "":
+	case cfg.SMTP.User != "" && cfg.SMTP.Pass == "":
+		fmt.Fprintf(os.Stderr, "SMTP user set without EXTERNALS__SMTP__PASSWORD; email sending disabled for host %s\n", cfg.SMTP.Host)
+	default:
 		emailSender = smtp.NewSender(smtp.Config{
 			Host: cfg.SMTP.Host, Port: cfg.SMTP.Port,
 			User: cfg.SMTP.User, Pass: cfg.SMTP.Pass,

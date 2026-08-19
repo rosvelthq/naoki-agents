@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/adapters/permissionenforcer"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
+	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpconnectionstore "naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
@@ -255,8 +256,9 @@ type RegisterDeps struct {
 	OrgLogoPointer       output.OrganizationLogoPointer
 	AccountAvatarPointer output.AccountAvatarPointer
 
-	LLMRegistry *llmregistry.Registry
-	Parser      yamlparser.Parser
+	LLMRegistry    *llmregistry.Registry
+	PricingCatalog output.LLMPricingCatalog
+	Parser         yamlparser.Parser
 
 	JobsEnabled bool
 
@@ -391,6 +393,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	AddScoped(app, func(r di.Resolver) (output.ChatRepository, error) {
 		return chatrepo.NewRepository(deps.PG, org(r)), nil
+	})
+	AddSingleton(app, func(r di.Resolver) (output.LLMUsageRepository, error) {
+		return llmusagerepo.NewRepository(deps.PG), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.SessionStateRepository, error) {
 		return sessionstaterepo.NewRepository(deps.PG, org(r)), nil
@@ -1233,10 +1238,10 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		}
 		return sendchatmessage.NewUseCase(
 			di.MustGet[output.ChatRepository](r),
-			agentloophatsu.New(agentloophatsu.Config{
+			newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Chat.MaxIterations,
 				MaxWallClock:  time.Duration(deps.Chat.MaxMinutesTimeout) * time.Minute,
-			}, deps.Logger),
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
 			deps.LLMRegistry.StrictRoutingClient(),
 			di.MustGet[interfaces.AssistantReadsService](r),
 			di.MustGet[interfaces.AssistantWritesService](r),
@@ -1278,12 +1283,13 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if persistTimeout <= 0 {
 			persistTimeout = 5 * time.Minute
 		}
+		usage := di.MustGet[output.LLMUsageRepository](r)
 		persistAgent := persistagent.NewService(persistagent.Deps{
 			LLM: deps.LLMRegistry.StrictRoutingClient(),
-			Loop: agentloophatsu.New(agentloophatsu.Config{
+			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: 20,
 				MaxWallClock:  persistTimeout,
-			}, deps.Logger),
+			}, deps.Logger, usage, deps.PricingCatalog),
 			// Optional PERSIST_AGENT_MODEL → turn model → SESSIONS DEFAULT_MODEL.
 			Model:        deps.Sessions.PersistAgentModel,
 			DefaultModel: deps.Sessions.DefaultModel,
@@ -1301,10 +1307,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Envs:          envs,
 			Provider:      deps.EnvironmentsProvider,
 			LLM:           deps.LLMRegistry.StrictRoutingClient(),
-			Loop: agentloophatsu.New(agentloophatsu.Config{
+			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Sessions.MaxIterations,
 				MaxWallClock:  time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
-			}, deps.Logger),
+			}, deps.Logger, usage, deps.PricingCatalog),
 			NaokifileParser:   deps.Parser,
 			NaokifileBuild:    naokifileBuild,
 			EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
@@ -1425,10 +1431,10 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			Trackers: di.MustGet[output.TicketTrackerRepository](r),
 			Dispatch: dispatch,
 			LLM:      deps.LLMRegistry.StrictRoutingClient(),
-			Loop: agentloophatsu.New(agentloophatsu.Config{
+			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Agentic.MaxIterations,
 				MaxWallClock:  time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
-			}, deps.Logger),
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
 		}), nil
 	})
 

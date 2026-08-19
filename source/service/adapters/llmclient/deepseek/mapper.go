@@ -103,12 +103,7 @@ func fromCompleteResponse(resp chatResponse, model string) (output.LLMCompleteRe
 	first := resp.Choices[0]
 	return output.LLMCompleteResult{
 		Content: first.Message.Content,
-		Usage: output.LLMTokenUsage{
-			PromptTokens:     resp.Usage.PromptTokens,
-			CompletionTokens: resp.Usage.CompletionTokens,
-			TotalTokens:      resp.Usage.TotalTokens,
-			CostUSD:          computeCost(model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens),
-		},
+		Usage:   tokenUsage(model, resp.Usage),
 	}, nil
 }
 
@@ -134,12 +129,7 @@ func fromSendResponse(resp chatResponse, model string) (output.LLMSendResponse, 
 		ReasoningContent: c.Message.ReasoningContent,
 		ToolCalls:        calls,
 		FinishReason:     fromAPIFinishReason(c.FinishReason, len(calls) > 0),
-		Usage: output.LLMTokenUsage{
-			PromptTokens:     resp.Usage.PromptTokens,
-			CompletionTokens: resp.Usage.CompletionTokens,
-			TotalTokens:      resp.Usage.TotalTokens,
-			CostUSD:          computeCost(model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens),
-		},
+		Usage:            tokenUsage(model, resp.Usage),
 	}, nil
 }
 
@@ -161,6 +151,28 @@ func fromAPIFinishReason(s string, hasToolCalls bool) output.FinishReason {
 			return output.FinishToolUse
 		}
 		return output.FinishStop
+	}
+}
+
+func tokenUsage(model string, u chatUsage) output.LLMTokenUsage {
+	hit := u.PromptCacheHitTokens
+	miss := u.PromptCacheMissTokens
+	if miss == 0 && hit == 0 {
+		miss = u.PromptTokens
+	} else if miss == 0 {
+		miss = u.PromptTokens - hit
+		if miss < 0 {
+			miss = 0
+		}
+	}
+	return output.LLMTokenUsage{
+		Model: model,
+		// The output port defines PromptTokens as non-cached billable input;
+		// TotalTokens retains the provider's full token count.
+		PromptTokens:     miss,
+		CompletionTokens: u.CompletionTokens,
+		TotalTokens:      u.TotalTokens,
+		CacheReadTokens:  hit,
 	}
 }
 

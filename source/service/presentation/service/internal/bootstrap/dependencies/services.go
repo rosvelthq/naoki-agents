@@ -14,6 +14,7 @@ import (
 )
 
 type ServiceDeps struct {
+	AppvarsReload          interfaces.AppvarsReloadService
 	AuthProvision          authprovision.Service
 	OrganizationMembership organizationmembership.Service
 	OrganizationProvision  organizationprovision.Service

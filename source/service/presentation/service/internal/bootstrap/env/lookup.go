@@ -3,29 +3,14 @@ package env
 import (
 	"os"
 	"strings"
+
+	"naokiagents/service/core/domain/appvars"
 )
 
 // ResolveKey maps colon paths to canonical flat env keys (always UPPER).
 // PRESENTATION:API:PORT → PRESENTATION__API__PORT. Keys without colons pass through uppercased.
 func ResolveKey(name string) string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return ""
-	}
-	if strings.Contains(name, ":") {
-		parts := strings.Split(name, ":")
-		for i, part := range parts {
-			parts[i] = normalizeKeySegment(part)
-		}
-		return strings.Join(parts, "__")
-	}
-	return strings.ToUpper(name)
-}
-
-func normalizeKeySegment(segment string) string {
-	segment = strings.TrimSpace(segment)
-	segment = strings.ReplaceAll(segment, "-", "_")
-	return strings.ToUpper(segment)
+	return appvars.CanonicalKey(name)
 }
 
 func lookupEnv(name string) (string, bool) {
@@ -42,12 +27,19 @@ func lookupEnv(name string) (string, bool) {
 }
 
 func lookupExact(key string) (string, bool) {
-	value, ok := os.LookupEnv(key)
-	if !ok {
-		return "", false
+	envVal, inEnv := os.LookupEnv(key)
+	if inEnv && strings.TrimSpace(envVal) == "" {
+		inEnv = false
 	}
-	if strings.TrimSpace(value) == "" {
-		return "", false
+	ov, inOv := registry().Lookup(key)
+	if inOv && ov.Override {
+		return ov.Value, true
 	}
-	return value, true
+	if inEnv {
+		return envVal, true
+	}
+	if inOv {
+		return ov.Value, true
+	}
+	return "", false
 }

@@ -1,5 +1,5 @@
-// Package helpers holds package-local mechanics for Supabase integration sync.
-package helpers
+// Package library holds package-local mechanics for Supabase integration sync.
+package library
 
 import (
 	"regexp"

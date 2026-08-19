@@ -110,6 +110,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				Template:        r.Template,
 			},
 			LLMRegistry:      llmReg,
+			PricingCatalog:   d.Infra.LLMPricing,
 			Parser:           s.parser,
 			JobsEnabled:      cfg.Jobs.Enabled,
 			ProjectSecretKey: cfg.Secrets.ProjectKey,

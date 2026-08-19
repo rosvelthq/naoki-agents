@@ -22,6 +22,14 @@ type PersistAgentInput struct {
 	// Model is the turn's strict-routing id (provider/model).
 	// Resolution: service Model override → this → service DefaultModel.
 	Model string
+	// Metering attribution (optional; empty → unattributed persist_agent run).
+	OrganizationID string
+	ProjectID      string
+	AccountID      string
+	TicketID string
+	// ThreadID is optional context from the session turn; metering uses TicketID
+	// (plate=ticket), not the chat thread plate, so persist cost does not inflate chat.
+	ThreadID string
 }
 
 // PersistAgentAction is the terminal decision of one persist run.

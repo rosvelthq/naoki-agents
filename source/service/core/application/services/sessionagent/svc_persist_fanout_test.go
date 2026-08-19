@@ -21,7 +21,13 @@ func TestPersistFanout_CallsEachWorkspace(t *testing.T) {
 
 	var notes []string
 	for name, env := range envs {
-		notes = append(notes, persistOneNote(svc.persistOne(context.Background(), name, env, "deepseek/deepseek-v4-flash")))
+		notes = append(notes, persistOneNote(svc.persistOne(context.Background(), name, env, "deepseek/deepseek-v4-flash", interfaces.SessionAgentTurnRequest{
+			OrgID:     "org-1",
+			ProjectID: "prj-1",
+			AccountID: "acc-1",
+			Ticket:    &ticket.Ticket{ID: "tkt-1"},
+			Model:     "deepseek/deepseek-v4-flash",
+		})))
 	}
 	if agent.calls != 2 {
 		t.Fatalf("persistOne calls=%d want 2", agent.calls)

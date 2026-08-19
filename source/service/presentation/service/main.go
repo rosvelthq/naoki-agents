@@ -19,10 +19,7 @@ import (
 )
 
 func main() {
-	cfg, err := config.Load()
-	if err != nil {
-		log.Fatalf("config: %v", err)
-	}
+	cfg := config.LoadBoot()
 
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
@@ -31,6 +28,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("bootstrap: %v", err)
 	}
+	cfg = deps.Config
 	if resolveforrepo.DevSkipRepoBlob != "" {
 		log.Printf("naoki: DevSkipRepoBlob=%q (resolve GitHub blob skipped for this build)", resolveforrepo.DevSkipRepoBlob)
 	}
@@ -48,6 +46,9 @@ func main() {
 	}
 	if deps.Infra.StorageReaper != nil {
 		go deps.Infra.StorageReaper.Run(workerCtx)
+	}
+	if deps.Infra.LLMUsageReaper != nil {
+		go deps.Infra.LLMUsageReaper.Run(workerCtx)
 	}
 	if deps.Infra.SupabaseReconciler != nil {
 		go deps.Infra.SupabaseReconciler.Run(workerCtx)

@@ -285,6 +285,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		Ticket:    prepared.Ticket,
 		ProjectID: prepared.ProjectID,
 		OrgID:     prepared.OrgID,
+		ThreadID:  prepared.ChatThreadID,
 		Model:     prepared.Model,
 		History:   prepared.History,
 		LLM:       r.LLM,
@@ -400,11 +401,15 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	emit(StreamEvent{
 		Kind: EventDone,
 		Done: DonePayload{
-			StopReason: result.StopReason,
-			Message:    doneMsg,
-			Tokens:     result.TokensUsed,
-			CostUSD:    result.CostUSD,
-			TurnCount:  prepared.TurnCount,
+			StopReason:      result.StopReason,
+			Message:         doneMsg,
+			Tokens:          result.TokensUsed,
+			CostMicros:      result.CostMicros,
+			Currency:        result.Currency,
+			TurnCount:       prepared.TurnCount,
+			PlateTokens:     result.PlateTokensUsed,
+			PlateCostMicros: result.PlateCostMicros,
+			PlateCurrency:   result.PlateCurrency,
 		},
 	})
 }

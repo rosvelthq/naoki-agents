@@ -163,10 +163,10 @@ func fromCompleteResponse(resp generateResponse, model string) (output.LLMComple
 	return output.LLMCompleteResult{
 		Content: text.String(),
 		Usage: output.LLMTokenUsage{
+			Model:            model,
 			PromptTokens:     u.PromptTokenCount,
 			CompletionTokens: u.CandidatesTokenCount,
 			TotalTokens:      u.TotalTokenCount,
-			CostUSD:          computeCost(model, u.PromptTokenCount, u.CandidatesTokenCount),
 		},
 	}, nil
 }
@@ -204,10 +204,10 @@ func fromSendResponse(resp generateResponse, model string) (output.LLMSendRespon
 		ToolCalls:    calls,
 		FinishReason: fromAPIFinishReason(cand.FinishReason, len(calls) > 0),
 		Usage: output.LLMTokenUsage{
+			Model:            model,
 			PromptTokens:     u.PromptTokenCount,
 			CompletionTokens: u.CandidatesTokenCount,
 			TotalTokens:      u.TotalTokenCount,
-			CostUSD:          computeCost(model, u.PromptTokenCount, u.CandidatesTokenCount),
 		},
 	}, nil
 }

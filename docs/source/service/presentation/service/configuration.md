@@ -11,7 +11,7 @@
 
 Use one file per environment; never point dev at prod credentials. See [Environments](../../operations/environments.md). For a minimal first run (Supabase + API only), see [local dev day 1](../../operations/local-dev-day1.md).
 
-**Loading:** the presentation service reads `os.Getenv` only. The `.env` file is parsed by [`scripts/service/dotenv`](../../../../../scripts/service/dotenv/) (also used by [`service-start`](../../../../../scripts/service/start/main.go), [`service-e2e`](../../../../../scripts/service/e2e/), [`service-workbench`](../../../../../scripts/service/workbench/)). First line declares the format:
+**Loading:** the presentation service reads `env.GetString` (process env plus the current in-memory **appvars** domain revision). Process env wins unless the database row has `override=true`. The `.env` file is parsed by [`scripts/service/dotenv`](../../../../../scripts/service/dotenv/) (also used by [`service-start`](../../../../../scripts/service/start/main.go), [`service-e2e`](../../../../../scripts/service/e2e/), [`service-workbench`](../../../../../scripts/service/workbench/)). First line declares the format:
 
 ```text
 # FORMAT: DOTENV|SHEXPORT|YAML
@@ -206,6 +206,16 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 |----------|---------|-------|
 | `INTERNAL__SECRETS__PROJECT__KEY` | empty | Symmetric pgcrypto key for sensitive `wsp_variables` / ticket overlays and MCP `headers_cipher` (and OAuth token columns). Empty → plaintext-only variables; sensitive upsert/resolve and header secrets fail. |
 | `INTERNAL__SECRETS__PROJECT__KEY_ID` | `v1` | Ciphertext key version stored on sensitive variable rows. |
+
+## App vars (`apv_`)
+
+Runtime configuration is one atomic domain revision with two views of the same database state: the dotenv-compatible loader matrix (`apv_fnload_llms`, `apv_fnload_usdconv`, `apv_fnload_usdcred`, plus scalar entries) and the typed financial catalog consumed by model limits and usage metering. The PostgreSQL adapter reads both inside one `REPEATABLE READ` transaction. Every active PEAK window has its own matrix key (for example `PEAK_010000_040000`) with `TIER`, `UTC_ACTIVE_START`, and `UTC_ACTIVE_END`; CPM field names use the same `CPM_*` vocabulary as the typed catalog. Credit matrix entries use the credit row UUID as their stable key, and publish `EXCLUSIVE_TO_MODEL_ID` when the policy is model-specific; no key is inferred from the related model. Model names may repeat across releases: `published_at` is inclusive and `retired_at` is exclusive, and catalog administration closes the prior revision. Loaders and typed readers never choose the newest equivalent row to hide an overlap; ambiguous active revisions reject publication or remain explicitly `catalog_ambiguous` and unpriced. A provider model that has never existed in the catalog may use adapter fallback limits; a known but not-yet-published or retired model may not. The intentional priorities `PEAK > OFF_PEAK` and model-specific credit > base credit remain deterministic. Catalog rows are configuration and may be corrected directly; usage calculations are append-only. `orc_llm_usage_message_effective` joins raw tokens to the latest appended calculation, so reports immediately reflect a successor calculation while retaining the business `priced_at` and operator `reason`. Catalog misses remain explicitly `unpriced`; provider float estimates are never used as billable cost. Boot keys (`DATABASE_URL`, KEK, this reload secret) stay in real env. Provider base URLs, default models, model limits and prices rebuild on reload without a deploy.
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `INTERNAL__APPVARS__RELOAD_SECRET` | empty | Read only from process env during boot; the database overlay cannot replace it. Empty → `POST /internal/appvars/reload` returns 404. Set it to authenticate that route through `X-Appvars-Reload-Secret`. Scalar and financial snapshots also refresh at each UTC hour. |
+
+`POST /internal/appvars/reload` publishes the current database revision into the in-memory overlay and LLM registry.
 
 ## OCI / image build
 

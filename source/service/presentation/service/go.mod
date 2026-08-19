@@ -36,6 +36,7 @@ require (
 	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/appvarsrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/billingeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/billingoverriderepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/billingplanrepository/postgresql v0.0.0
@@ -44,6 +45,7 @@ require (
 	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/llmusagerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
@@ -194,6 +196,7 @@ replace (
 	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
+	naokiagents/service/adapters/repositories/appvarsrepository/postgresql => ../../adapters/repositories/appvarsrepository/postgresql
 	naokiagents/service/adapters/repositories/billingeventrepository/postgresql => ../../adapters/repositories/billingeventrepository/postgresql
 	naokiagents/service/adapters/repositories/billingoverriderepository/postgresql => ../../adapters/repositories/billingoverriderepository/postgresql
 	naokiagents/service/adapters/repositories/billingplanrepository/postgresql => ../../adapters/repositories/billingplanrepository/postgresql
@@ -202,6 +205,7 @@ replace (
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql => ../../adapters/repositories/environmentrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
+	naokiagents/service/adapters/repositories/llmusagerepository/postgresql => ../../adapters/repositories/llmusagerepository/postgresql
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql => ../../adapters/repositories/mcpconnectionstore/postgresql
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql => ../../adapters/repositories/mcpserverrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql

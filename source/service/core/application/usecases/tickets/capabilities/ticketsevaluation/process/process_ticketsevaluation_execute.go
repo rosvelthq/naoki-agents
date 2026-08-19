@@ -19,6 +19,7 @@ import (
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -252,6 +253,14 @@ func (u *UseCase) runAgent(
 		Tools:     tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
+		Usage: llmusage.Attribution{
+			OrganizationID: tracker.OrganizationID,
+			ProjectID:      tracker.ProjectID,
+			TurnKind:       llmusage.TurnKindTicketEvaluation,
+			PlateKind:      llmusage.PlateTicket,
+			PlateID:        primary.ID,
+			JobID:          cmd.JobID,
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("llm: %w", err)

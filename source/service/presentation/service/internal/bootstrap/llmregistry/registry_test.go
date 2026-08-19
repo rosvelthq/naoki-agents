@@ -3,9 +3,33 @@ package llmregistry
 import (
 	"errors"
 	"testing"
+	"time"
 
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/ports/output"
 )
+
+type fixedLimitsClient struct {
+	output.LLMClient
+	contextWindow int
+}
+
+func (c fixedLimitsClient) ModelLimits(string) output.ModelLimits {
+	return output.ModelLimits{ContextWindow: c.contextWindow}
+}
+
+type fixedLimitsCatalog struct {
+	contextWindow int
+	err           error
+}
+
+func (fixedLimitsCatalog) QuoteLLMUsage(appvars.PriceInput) (appvars.PriceQuote, error) {
+	return appvars.PriceQuote{}, appvars.ErrCatalogMiss
+}
+
+func (c fixedLimitsCatalog) ModelLimits(string, time.Time) (int, error) {
+	return c.contextWindow, c.err
+}
 
 func TestRegistry_Client_UnknownProviderUsesMock(t *testing.T) {
 	r := NewFromEnv()
@@ -29,5 +53,45 @@ func TestStrictRoutingClient_PreflightModel_ProviderNotConfigured(t *testing.T) 
 	err := r.StrictRoutingClient().PreflightModel("openai/gpt-4o")
 	if !errors.Is(err, output.ErrLLMProviderNotConfigured) {
 		t.Fatalf("err = %v, want ErrLLMProviderNotConfigured", err)
+	}
+}
+
+func TestCatalogLimitsClient_UsesTheLiveCatalogPolicy(t *testing.T) {
+	client := catalogLimitsClient{
+		LLMClient: fixedLimitsClient{contextWindow: 950_000},
+		pricing:   fixedLimitsCatalog{contextWindow: 850_000},
+	}
+	if got := client.ModelLimits("deepseek-v4-flash"); got.ContextWindow != 850_000 {
+		t.Fatalf("context window=%d, want live catalog value", got.ContextWindow)
+	}
+}
+
+func TestCatalogLimitsClient_LeavesEmptyWhenModelIsAbsentFromCatalog(t *testing.T) {
+	client := catalogLimitsClient{
+		LLMClient: fixedLimitsClient{contextWindow: 95_000},
+		pricing:   fixedLimitsCatalog{err: appvars.ErrCatalogMiss},
+	}
+	if got := client.ModelLimits("legacy-model"); got.ContextWindow != 95_000 {
+		t.Fatalf("context window=%d, want inner client value when catalog misses", got.ContextWindow)
+	}
+}
+
+func TestCatalogLimitsClient_DoesNotHideAmbiguousCatalog(t *testing.T) {
+	client := catalogLimitsClient{
+		LLMClient: fixedLimitsClient{contextWindow: 95_000},
+		pricing:   fixedLimitsCatalog{err: appvars.ErrCatalogAmbiguous},
+	}
+	if got := client.ModelLimits("ambiguous-model"); got.ContextWindow != 0 {
+		t.Fatalf("context window=%d, want rejected catalog", got.ContextWindow)
+	}
+}
+
+func TestCatalogLimitsClient_DoesNotReactivateRetiredModel(t *testing.T) {
+	client := catalogLimitsClient{
+		LLMClient: fixedLimitsClient{contextWindow: 95_000},
+		pricing:   fixedLimitsCatalog{err: appvars.ErrCatalogInactive},
+	}
+	if got := client.ModelLimits("retired-model"); got.ContextWindow != 0 {
+		t.Fatalf("context window=%d, want retired catalog model rejected", got.ContextWindow)
 	}
 }

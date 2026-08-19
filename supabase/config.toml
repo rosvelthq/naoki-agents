@@ -7,10 +7,12 @@ port = 11021
 port = 11022
 shadow_port = 11020
 
-# Seeds live in scripts/service/seed (not supabase/seed.sql). Disable CLI seed
-# so `supabase db reset` stays quiet without a missing-file WARN.
+# Catalog SQL in supabase/seed. Fixture orgs/tickets stay in
+# scripts/service/seed (Go CLI; not applied here). Glob is
+# lexicographic: models.sql before models_pricings.sql.
 [db.seed]
-enabled = false
+enabled = true
+sql_paths = ["./seed/*.sql"]
 
 [db.pooler]
 enabled = false

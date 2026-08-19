@@ -61,7 +61,7 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	model := c.resolveModel(opts.Model)
 	maxTokens := opts.MaxTokens
 	if maxTokens == 0 {
-		maxTokens = c.defaultMaxTokens(model)
+		maxTokens = c.defaultMaxTokens()
 	}
 
 	system, apiMsgs := toAPIMessages(messages)
@@ -100,7 +100,7 @@ func (c *Client) SendMessage(
 	model := c.resolveModel(opts.Model)
 	maxTokens := opts.MaxTokens
 	if maxTokens == 0 {
-		maxTokens = c.defaultMaxTokens(model)
+		maxTokens = c.defaultMaxTokens()
 	}
 
 	system, apiMsgs := toAPIMessages(msgs)
@@ -136,18 +136,8 @@ func (c *Client) SendMessage(
 	return result, nil
 }
 
-func (c *Client) ModelLimits(model string) output.ModelLimits {
-	if model == "" {
-		model = c.cfg.DefaultModel
-	}
-	l, ok := modelLimitsTable[model]
-	if !ok {
-		return output.ModelLimits{}
-	}
-	return output.ModelLimits{
-		ContextWindow: l.contextWindow,
-		MaxOutput:     l.maxOutput,
-	}
+func (c *Client) ModelLimits(string) output.ModelLimits {
+	return output.ModelLimits{}
 }
 
 func (c *Client) resolveModel(override string) string {
@@ -157,10 +147,7 @@ func (c *Client) resolveModel(override string) string {
 	return c.cfg.DefaultModel
 }
 
-func (c *Client) defaultMaxTokens(model string) int {
-	if l, ok := modelLimitsTable[model]; ok && l.maxOutput > 0 {
-		return l.maxOutput
-	}
+func (c *Client) defaultMaxTokens() int {
 	return c.cfg.DefaultMaxTokens
 }
 

@@ -59,7 +59,7 @@ func TestRegisterRoutes_supabaseOAuthStartReachesOrganizationMiddleware(t *testi
 		projectspkg.NewHandler(), nil, ticketspkg.NewHandler(), nil, nil, nil,
 		supabaseH, nil, platform.NewOrganizationsHandler(nil, fakeOrgRepo{}),
 		platform.NewProjectMembersHandler(), platform.NewRolesHandler(nil, nil),
-		nil, nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm,
+		nil, nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm, nil,
 	)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/integrations/supabase/oauth/start", nil)
@@ -274,7 +274,7 @@ func TestRegisterRoutes_installRoutesRequireAuthNotOrg(t *testing.T) {
 
 // Test wiring
 
-func newTestMux(t *testing.T) http.Handler {
+func newTestMux(t *testing.T, internalHandlers ...*platform.InternalOperationsHandler) http.Handler {
 	t.Helper()
 	app := newTestApp(t)
 	authProvider := &fakeAuthProvider{
@@ -296,13 +296,38 @@ func newTestMux(t *testing.T) http.Handler {
 	completeUC := completeinstall.NewUseCase(signer, fakeVCSAppClient{}, fakeVCSInstallRepo{})
 	integrationsH := integrationspkg.NewHandler(startUC, completeUC, "")
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
+	var internalH *platform.InternalOperationsHandler
+	if len(internalHandlers) > 0 {
+		internalH = internalHandlers[0]
+	}
 
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm,
+		noopPerm, noopPerm, internalH,
 	)
 	return mux
+}
+
+func TestRegisterRoutes_internalOperations(t *testing.T) {
+	t.Parallel()
+	reloaded := false
+	internalH := platform.NewInternalOperationsHandler(
+		platform.InternalReloadFunc(func(context.Context) error {
+			reloaded = true
+			return nil
+		}),
+		"secret",
+	)
+	h := newTestMux(t, internalH)
+
+	reloadRequest := httptest.NewRequest(http.MethodPost, "/internal/appvars/reload", nil)
+	reloadRequest.Header.Set("X-Appvars-Reload-Secret", "secret")
+	reloadResponse := httptest.NewRecorder()
+	h.ServeHTTP(reloadResponse, reloadRequest)
+	if reloadResponse.Code != http.StatusNoContent || !reloaded {
+		t.Fatalf("reload status=%d called=%v", reloadResponse.Code, reloaded)
+	}
 }
 
 func newTestApp(t *testing.T) *testorgscope.Factory {
@@ -561,7 +586,7 @@ func newTestMuxWithChat(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm,
+		noopPerm, noopPerm, nil,
 	)
 	return mux
 }
@@ -653,7 +678,7 @@ func newTestMuxWithRepositories(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm,
+		noopPerm, noopPerm, nil,
 	)
 	return mux
 }
@@ -841,7 +866,7 @@ func newTestMuxWithBilling(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, billingH,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm,
+		noopPerm, noopPerm, nil,
 	)
 	return mux
 }

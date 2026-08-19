@@ -148,7 +148,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 
 	naokiModel := deps.Jobs.ModelFor(job.KindNaokifileEvaluation)
 	AddScoped(app, func(r di.Resolver) (*naokifileagentuc.UseCase, error) {
-		loop := agentloophatsu.New(agentloophatsu.Config{Model: naokiModel}, deps.Logger)
+		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: naokiModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return naokifileagentuc.NewUseCase(
 			deps.EnvironmentsProvider,
 			deps.Platform.VCSRepository,
@@ -214,7 +214,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 	evalModel := deps.Jobs.ModelFor(job.KindEvaluation)
 	AddScoped(app, func(r di.Resolver) (*processevaluation.UseCase, error) {
-		loop := agentloophatsu.New(agentloophatsu.Config{Model: evalModel}, deps.Logger)
+		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: evalModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processevaluation.NewUseCase(
 			deps.EnvironmentsProvider,
 			deps.VCSRegistry,
@@ -277,7 +277,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 
 	execModel := deps.Jobs.ModelFor(job.KindExecution)
 	AddScoped(app, func(r di.Resolver) (*processexecution.UseCase, error) {
-		loop := agentloophatsu.New(agentloophatsu.Config{
+		loop := newTrackedAgentLoop(agentloophatsu.Config{
 			Model:                    execModel,
 			MaxTokens:                deps.Jobs.Execution.MaxTokens,
 			MaxIterations:            deps.Jobs.Execution.MaxIterations,
@@ -285,7 +285,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			ReusablePrefix:           true,
 			CompactionThresholdBytes: 200_000,
 			KeepRecentToolResults:    8,
-		}, deps.Logger)
+		}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processexecution.NewUseCase(
 			deps.EnvironmentsProvider,
 			deps.VCSRegistry,
@@ -337,7 +337,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 
 	crModel := deps.Jobs.ModelFor(job.KindCodeReview)
 	AddScoped(app, func(r di.Resolver) (*processcodereview.UseCase, error) {
-		loop := agentloophatsu.New(agentloophatsu.Config{Model: crModel}, deps.Logger)
+		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: crModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processcodereview.NewUseCase(
 			deps.VCSRegistry,
 			di.MustGet[output.TicketRepository](r),

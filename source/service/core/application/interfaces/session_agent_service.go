@@ -18,10 +18,12 @@ type SessionAgentTurnRequest struct {
 	Ticket    *ticket.Ticket
 	ProjectID string
 	OrgID     string
-	Model     string
-	History   []output.LLMMessage
-	LLM       output.LLMClient
-	Events    SessionAgentTurnEvents
+	// ThreadID is the session chat thr_threads.id (usage plate for this conversation).
+	ThreadID string
+	Model    string
+	History  []output.LLMMessage
+	LLM      output.LLMClient
+	Events   SessionAgentTurnEvents
 }
 
 // MessageAppendMeta carries encode enrichment from the agent tool registry
@@ -47,8 +49,12 @@ type SessionAgentTurnEvents struct {
 
 // SessionAgentTurnResult is the terminal outcome of a session agent turn.
 type SessionAgentTurnResult struct {
-	StopReason   string
-	FinalMessage string
-	TokensUsed   int
-	CostUSD      float64
+	StopReason      string
+	FinalMessage    string
+	TokensUsed      int
+	CostMicros      int64
+	Currency        string
+	PlateTokensUsed int
+	PlateCostMicros int64
+	PlateCurrency   string
 }

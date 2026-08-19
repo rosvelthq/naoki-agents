@@ -17,7 +17,9 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	agenthelpers "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library"
 	setnaokifiletool "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile"
+	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -116,6 +118,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		},
 		LLMClient: u.llm,
 		Options:   agentloopsvc.RunOptions{MaxIterations: u.cfg.MaxIterations},
+		Usage: llmusage.Attribution{
+			OrganizationID: input.OrganizationIDFromContext(ctx),
+			TurnKind:       llmusage.TurnKindNaokifile,
+			PlateKind:      llmusage.PlateJob,
+			PlateID:        cmd.JobID,
+			JobID:          cmd.JobID,
+		},
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("naokifileagent: loop: %w", err)

@@ -126,18 +126,8 @@ func (c *Client) SendMessage(
 	return fromSendResponse(resp, model)
 }
 
-func (c *Client) ModelLimits(model string) output.ModelLimits {
-	if model == "" {
-		model = c.cfg.DefaultModel
-	}
-	l, ok := modelLimitsTable[model]
-	if !ok {
-		return output.ModelLimits{}
-	}
-	return output.ModelLimits{
-		ContextWindow: l.contextWindow,
-		MaxOutput:     l.maxOutput,
-	}
+func (c *Client) ModelLimits(string) output.ModelLimits {
+	return output.ModelLimits{}
 }
 
 func (c *Client) resolveModel(override string) string {

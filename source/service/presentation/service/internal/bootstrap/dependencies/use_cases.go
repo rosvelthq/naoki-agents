@@ -1,9 +1,9 @@
 package dependencies
 
 import (
-	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
 	checkoutwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/checkout"
 	subscriptionwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/subscription"
+	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -11,6 +11,7 @@ import (
 	getavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/get"
 	removeavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/remove"
 	setavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/set"
+	recalculateusage "naokiagents/service/core/application/usecases/orchestrator/capabilities/llmusage/recalculate"
 	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
 	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
@@ -45,7 +46,8 @@ import (
 
 // UseCaseDeps holds globally wired use cases. Org-scoped use cases resolve from d.App per request/job.
 type UseCaseDeps struct {
-	GenerateBacklog *generatebacklog.UseCase
+	RecalculateLLMUsage *recalculateusage.UseCase
+	GenerateBacklog     *generatebacklog.UseCase
 
 	Signup              *signup.UseCase
 	Signin              *signin.UseCase
@@ -58,12 +60,12 @@ type UseCaseDeps struct {
 	GetAvatar    *getavatar.UseCase
 	RemoveAvatar *removeavatar.UseCase
 
-	CreateOrganization *createorganization.UseCase
-	ListOrgRoles       *listorganizationroles.UseCase
-	ListProjectRoles   *listprojectroles.UseCase
-	ListBillingPlans      *listplans.UseCase
-	CheckoutWebhook       *checkoutwebhook.UseCase
-	SubscriptionWebhook   *subscriptionwebhook.UseCase
+	CreateOrganization  *createorganization.UseCase
+	ListOrgRoles        *listorganizationroles.UseCase
+	ListProjectRoles    *listprojectroles.UseCase
+	ListBillingPlans    *listplans.UseCase
+	CheckoutWebhook     *checkoutwebhook.UseCase
+	SubscriptionWebhook *subscriptionwebhook.UseCase
 
 	StartVCSInstall          *startinstall.UseCase
 	CompleteVCSInstall       *completeinstall.UseCase

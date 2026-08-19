@@ -26,6 +26,7 @@ import (
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -151,6 +152,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Tools:     tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
+		Usage: llmusage.Attribution{
+			OrganizationID: resolved.Ticket.OrganizationID,
+			ProjectID:      tracker.ProjectID,
+			TurnKind:       llmusage.TurnKindTicketExecution,
+			PlateKind:      llmusage.PlateTicket,
+			PlateID:        cmd.TicketID,
+			JobID:          cmd.JobID,
+		},
 	})
 	if err != nil {
 		out := proclib.OutcomesAtBase(att.ID, sessions, branch)

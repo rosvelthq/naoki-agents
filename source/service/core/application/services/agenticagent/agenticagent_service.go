@@ -7,6 +7,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/messageappend"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -108,14 +109,27 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRe
 		LLMClient:    llm,
 		Options:      agentloopsvc.RunOptions{Model: req.Model},
 		Events:       events,
+		Usage: llmusage.Attribution{
+			OrganizationID: req.Ticket.OrganizationID,
+			ProjectID:      req.ProjectID,
+			AccountID:      req.AccountID,
+			TurnKind:       llmusage.TurnKindAgentic,
+			PlateKind:      llmusage.PlateTicket,
+			PlateID:        req.Ticket.ID,
+			Model:          req.Model,
+		},
 	})
 	if err != nil {
 		return interfaces.AgenticAgentTurnResult{}, err
 	}
 	return interfaces.AgenticAgentTurnResult{
-		StopReason:   string(result.StopReason),
-		FinalMessage: result.FinalMessage,
-		TokensUsed:   result.TokensUsed,
-		CostUSD:      result.CostUSD,
+		StopReason:      string(result.StopReason),
+		FinalMessage:    result.FinalMessage,
+		TokensUsed:      result.TokensUsed,
+		CostMicros:      result.CostMicros,
+		Currency:        result.Currency,
+		PlateTokensUsed: result.PlateTokensUsed,
+		PlateCostMicros: result.PlateCostMicros,
+		PlateCurrency:   result.PlateCurrency,
 	}, nil
 }

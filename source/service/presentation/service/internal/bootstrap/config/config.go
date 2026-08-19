@@ -1,5 +1,7 @@
 package config
 
+import "naokiagents/service/presentation/service/internal/bootstrap/env"
+
 type Config struct {
 	Application          ApplicationConfig
 	Auth                 AuthConfig
@@ -18,6 +20,18 @@ type Config struct {
 	Slack                SlackConfig
 	SupabaseIntegrations SupabaseIntegrationsConfig
 	Billing              BillingConfig
+	Appvars              AppvarsConfig
+}
+
+// LoadBoot reads only the database locator needed to fetch the appvars
+// revision. Full validation happens in Load after that revision is published.
+func LoadBoot() Config {
+	return Config{
+		Application: ApplicationConfig{
+			DatabaseURL: env.GetString("INTERNAL:DATABASE_URLS:PRIMARY").Default("postgresql://postgres:postgres@127.0.0.1:11022/postgres"),
+		},
+		Appvars: loadAppvars(),
+	}
 }
 
 func Load() (Config, error) {
@@ -75,5 +89,6 @@ func Load() (Config, error) {
 		Slack:                loadSlack(),
 		SupabaseIntegrations: loadSupabaseIntegrations(),
 		Billing:              billing,
+		Appvars:              loadAppvars(),
 	}, nil
 }

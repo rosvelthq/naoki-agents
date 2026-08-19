@@ -37,6 +37,10 @@ under `organizations/resources/{logos,agentavatars}/*`. Each subject carries one
 [../reference/data-model.md#storage-stg_](../reference/data-model.md#storage-stg_)).
 An idempotent background reaper reclaims orphaned objects.
 
+## App vars (`apv_`)
+
+App vars are cross-cutting infrastructure backed by a small domain model in `core/domain/appvars`. The model owns one immutable in-memory revision containing both the dotenv matrix and the typed model/pricing/FX/USD-credit catalog; `env.GetString` is only its presentation facade. The PostgreSQL adapter reads every registered loader and every typed table in one read-only `REPEATABLE READ` transaction, and `services/configuration/appvarsreload` serializes reloads before one atomic publish. Catalog rows are mutable configuration. Every priced message records the pricing, conversion, and USD-credit IDs used, while the Orchestrator recalculation use case appends a new computed record; catalog misses are stored as `unpriced` for reconciliation. Reload happens before runtime wiring at boot, at the top of each UTC hour, and through `POST /internal/appvars/reload`.
+
 ## Edge rules
 
 These rules keep modules from collapsing into a distributed monolith.

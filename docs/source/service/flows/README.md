@@ -8,9 +8,9 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **86** | `flows/{module}/` |
+| HTTP routes | **88** | `flows/{module}/` |
 | Jobs and background workers | **10** | `flows/jobs/` |
-| **Total** | **96** | |
+| **Total** | **98** | |
 
 Extra reference (not counted above): [request-context.md](auth/request-context.md), [otp-only-production.md](auth/otp-only-production.md).
 
@@ -50,12 +50,13 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **tickets** | Trackers, tickets, status transitions, members, labels, relations, discussion threads, variable overlays, runtime prefs. |
 | **assistant chat** | Read-only assistant chat with persisted conversation history and SSE send flow. |
 | **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, billing seat sync, push queue, container reaper. |
+| **operations** | Operator-secret-protected App Vars reload and LLM usage reconciliation. |
 
 **Code anchors:** routes are registered in `source/service/adapters/httpapi/platform/routes.go`; OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
 
 ---
 
-## HTTP routes — 86
+## HTTP routes — 88
 
 ### runtime — health (1)
 
@@ -89,6 +90,14 @@ Registered only when `INTERNAL__BILLING__ENABLED=true`. Checkout/Portal/subscrip
 | 84 | POST | `/v1/billing/checkout` | [start-billing-checkout](billing/start-billing-checkout.md) *(owner)* |
 | 85 | POST | `/v1/billing/portal` | [start-billing-portal](billing/start-billing-portal.md) *(owner)* |
 | 86 | POST | `/v1/webhooks/stripe` | [receive-stripe-webhook](billing/receive-stripe-webhook.md) *(public)* |
+
+### operations — internal runtime (1)
+
+Uses `X-Appvars-Reload-Secret`; an empty process-level boot secret disables it.
+
+| # | Method | Path | Flow |
+|---|--------|------|------|
+| 87 | POST | `/internal/appvars/reload` | [reload-appvars](operations/reload-appvars.md) |
 
 ### organizations — Organization and membership (10)
 

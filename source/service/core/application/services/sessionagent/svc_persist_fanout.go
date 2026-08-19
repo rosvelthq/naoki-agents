@@ -32,17 +32,26 @@ func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgent
 	model := strings.TrimSpace(req.Model)
 	var notes []string
 	for name, env := range envs {
-		notes = append(notes, persistOneNote(s.persistOne(ctx, name, env, model)))
+		notes = append(notes, persistOneNote(s.persistOne(ctx, name, env, model, req)))
 	}
 	return strings.Join(filterEmpty(notes), "\n")
 }
 
-func (s *service) persistOne(ctx context.Context, name string, env output.Environment, model string) workspacePersistOutcome {
+func (s *service) persistOne(ctx context.Context, name string, env output.Environment, model string, req interfaces.SessionAgentTurnRequest) workspacePersistOutcome {
 	out := workspacePersistOutcome{Name: name}
+	ticketID := ""
+	if req.Ticket != nil {
+		ticketID = req.Ticket.ID
+	}
 	result, err := s.persistAgent.Run(ctx, interfaces.PersistAgentInput{
-		Environment:   env,
-		WorkspacePath: agentlooptools.WorkspacePath,
-		Model:         model,
+		Environment:    env,
+		WorkspacePath:  agentlooptools.WorkspacePath,
+		Model:          model,
+		OrganizationID: req.OrgID,
+		ProjectID:      req.ProjectID,
+		AccountID:      req.AccountID,
+		TicketID:       ticketID,
+		ThreadID:       req.ThreadID,
 	})
 	if err != nil {
 		out.Action = "failed"

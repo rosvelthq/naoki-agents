@@ -100,10 +100,9 @@ const (
 	FinishRefusal FinishReason = "refusal"
 )
 
-// ModelLimits captures a model's per-call ceilings.
+// ModelLimits captures the usable context window for one model.
 type ModelLimits struct {
 	ContextWindow int
-	MaxOutput     int
 }
 
 // LLMTokenUsage accounts for tokens consumed by one LLM call.
@@ -112,20 +111,20 @@ type ModelLimits struct {
 // provider exposes it (0 otherwise). They are informational: PromptTokens already
 // reflects only the non-cached input billed for this call.
 type LLMTokenUsage struct {
+	Model               string
 	PromptTokens        int
 	CompletionTokens    int
 	TotalTokens         int
-	CostUSD             float64
 	CacheReadTokens     int
 	CacheCreationTokens int
 }
 
 // Sentinel errors for SendMessage implementations and strict model routing.
 var (
-	ErrLLMTransient              = errors.New("llm: transient provider error")
-	ErrLLMPermanent              = errors.New("llm: permanent provider error")
-	ErrLLMContextTooLong         = errors.New("llm: context too long")
-	ErrLLMRefusal                = errors.New("llm: refused by provider")
-	ErrLLMUnknownProvider        = errors.New("llm: unknown model provider")
-	ErrLLMProviderNotConfigured  = errors.New("llm: provider not configured")
+	ErrLLMTransient             = errors.New("llm: transient provider error")
+	ErrLLMPermanent             = errors.New("llm: permanent provider error")
+	ErrLLMContextTooLong        = errors.New("llm: context too long")
+	ErrLLMRefusal               = errors.New("llm: refused by provider")
+	ErrLLMUnknownProvider       = errors.New("llm: unknown model provider")
+	ErrLLMProviderNotConfigured = errors.New("llm: provider not configured")
 )

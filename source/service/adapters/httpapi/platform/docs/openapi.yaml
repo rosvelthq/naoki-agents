@@ -88,6 +88,8 @@ tags:
     description: Inbound provider webhooks (signature-based, not Bearer auth)
   - name: Billing
     description: Plans, entitlements, Checkout, Customer Portal, and Stripe webhooks (gated by INTERNAL__BILLING__ENABLED)
+  - name: Internal Operations
+    description: Operator-only runtime reload and billing-reconciliation operations
 
 paths:
   # ── Health ──────────────────────────────────────────────────────────
@@ -108,6 +110,23 @@ paths:
                   status:
                     type: string
                     example: ok
+
+  /internal/appvars/reload:
+    post:
+      operationId: reloadAppvars
+      summary: Atomically reload the runtime-variable and pricing revision
+      tags: [Internal Operations]
+      security:
+        - appvarsReloadSecret: []
+      responses:
+        "204":
+          description: The complete revision was validated and published.
+        "401":
+          description: The operator secret is missing or incorrect.
+        "404":
+          description: The operation is disabled because no boot secret is configured.
+        "500":
+          description: The database revision could not be loaded or validated.
 
   /v1/webhooks/github:
     post:
@@ -3585,6 +3604,9 @@ paths:
 
         Requires `INTERNAL__AGENTIC__ENABLED`, org permission `agentic:use`, project
         permission `tickets:update`, and a **STANDARD** ticket thread (not INTERACTIVE).
+
+        LLM usage for the turn is persisted server-side (`cost_micros` + ISO 4217
+        `currency_code`). This 202 response does not include plate totals.
       tags: [Agentic Chat]
       security:
         - bearerAuth: []
@@ -3825,6 +3847,11 @@ paths:
       description: |
         Acquires a send lease, runs the session agent loop, and streams SSE events
         (`text_delta`, `tool_call_*`, `environment_*`, `done`, `error`).
+
+        `done` includes turn `tokens`/`cost_scaled`/`currency`/`scale_factor` (product canonical USD)
+        plus plate rollups (`plate_tokens`, `plate_cost_scaled`, `plate_currency`).
+        `scale_factor` 1_000_000 = 1.00 major unit. No `cost_usd` / `plate_cost_major`.
+        Credits (follow-up): 1 USD = 0.01 credit (`ncrd`); not returned on SSE.
         Concurrent sends return **409 Conflict**.
       tags: [Interactive Sessions]
       security:
@@ -3852,7 +3879,7 @@ paths:
               schema:
                 type: string
         "400":
-          description: Invalid body or missing `Accept: text/event-stream`.
+          description: "Invalid body or missing `Accept: text/event-stream`."
           content:
             application/json:
               schema:
@@ -3902,7 +3929,7 @@ paths:
               schema:
                 type: string
         "400":
-          description: Invalid body or missing `Accept: text/event-stream`.
+          description: "Invalid body or missing `Accept: text/event-stream`."
           content:
             application/json:
               schema:
@@ -4101,6 +4128,18 @@ paths:
     post:
       operationId: sendAssistantThreadMessage
       summary: Send a message (SSE) on an assistant thread
+      description: |
+        Streams SSE events for the assistant turn.
+
+        `done` payload fields:
+        - `stop_reason` (string)
+        - `tokens` (integer) — tokens for this turn
+        - `cost_scaled` (integer) — this turn in scaled currency units
+        - `currency` (string) — ISO 4217; product canonical is USD after FX
+        - `scale_factor` (integer) — divisor for major units (1_000_000 = 1.00)
+        - `plate_tokens` (integer) — cumulative tokens for the conversation plate
+        - `plate_cost_scaled` (integer) — authoritative cumulative cost in scaled units
+        - `plate_currency` (string) — ISO 4217 for the plate totals (USD after FX)
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -4319,6 +4358,18 @@ paths:
           description: |
             SSE stream containing incremental `text_delta` chunks during each assistant turn,
             then `tool_call_started`, `tool_call_finished`, `error`, and `done` events.
+
+            `done` payload fields:
+            - `stop_reason` (string)
+            - `tokens` (integer) — tokens for this turn
+            - `cost_scaled` (integer) — this turn in scaled currency units
+            - `currency` (string) — ISO 4217; product canonical is USD after FX
+            - `scale_factor` (integer) — divisor for major units (1_000_000 = 1.00)
+            - `plate_tokens` (integer) — cumulative tokens for the conversation plate
+            - `plate_cost_scaled` (integer) — authoritative cumulative cost in scaled units
+            - `plate_currency` (string) — ISO 4217 for the plate totals (USD after FX)
+
+            Credits (follow-up product): 1 USD = 0.01 credit (`ncrd`); not returned here.
           content:
             text/event-stream:
               schema:
@@ -4360,6 +4411,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    appvarsReloadSecret:
+      type: apiKey
+      in: header
+      name: X-Appvars-Reload-Secret
 
   parameters:
     XOrganizationId:

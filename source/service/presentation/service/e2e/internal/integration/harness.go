@@ -4,7 +4,6 @@ package integration
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sync"
 	"testing"
@@ -24,15 +23,7 @@ var (
 func Dependencies(t *testing.T) *dependencies.Dependencies {
 	t.Helper()
 	depsOnce.Do(func() {
-		cfg, err := config.Load()
-		if err != nil {
-			depsErr = err
-			return
-		}
-		if cfg.Application.PublishableKey == "" {
-			depsErr = fmt.Errorf("EXTERNALS__SUPABASE__PUBLISHABLE_KEY is required for integration tests")
-			return
-		}
+		cfg := config.LoadBoot()
 		rootDeps, depsErr = bootstrap.Bootstrap(cfg, context.Background())
 	})
 	if depsErr != nil {

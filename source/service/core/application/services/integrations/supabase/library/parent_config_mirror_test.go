@@ -1,4 +1,4 @@
-package helpers_test
+package library_test
 
 import (
 	"testing"
@@ -18,7 +18,7 @@ func TestTransformParentConfigAuthMirrorsOTPAndDropsSecrets(t *testing.T) {
 		"security_captcha_secret":             "captcha",
 		"rate_limit_email_sent":               float64(30),
 	}
-	got := helpers.TransformParentConfig("auth", source)
+	got := library.TransformParentConfig("auth", source)
 	if got["mailer_otp_length"] != float64(6) {
 		t.Fatalf("otp length = %#v", got["mailer_otp_length"])
 	}
@@ -43,7 +43,7 @@ func TestTransformParentConfigAuthMirrorsOTPAndDropsSecrets(t *testing.T) {
 }
 
 func TestTransformParentConfigStorageDropsCapabilities(t *testing.T) {
-	got := helpers.TransformParentConfig("storage", map[string]any{
+	got := library.TransformParentConfig("storage", map[string]any{
 		"fileSizeLimit":    float64(50),
 		"capabilities":     map[string]any{"list": true},
 		"features":         map[string]any{"image": true},
@@ -61,7 +61,7 @@ func TestTransformParentConfigStorageDropsCapabilities(t *testing.T) {
 }
 
 func TestParentConfigSpecsCoverOfficialMirrorSet(t *testing.T) {
-	if len(helpers.ParentConfigSpecs) != 6 {
-		t.Fatalf("specs = %d, want 6", len(helpers.ParentConfigSpecs))
+	if len(library.ParentConfigSpecs) != 6 {
+		t.Fatalf("specs = %d, want 6", len(library.ParentConfigSpecs))
 	}
 }

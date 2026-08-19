@@ -62,9 +62,6 @@ func TestComplete_HappyPath(t *testing.T) {
 	if res.Usage.TotalTokens != 15 {
 		t.Errorf("usage wrong: %+v", res.Usage)
 	}
-	if res.Usage.CostUSD == 0 {
-		t.Errorf("cost should be populated for gpt-4o")
-	}
 	if !strings.Contains(string(gotBody), `"role":"system"`) {
 		t.Errorf("system role missing from request body: %s", gotBody)
 	}
@@ -110,15 +107,6 @@ func TestComplete_NoRetryOn401(t *testing.T) {
 func TestNew_RequiresAPIKey(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Error("expected error without API key")
-	}
-}
-
-func TestPricing_Populated(t *testing.T) {
-	if got := computeCost("gpt-4o", 1_000_000, 1_000_000); got <= 0 {
-		t.Errorf("expected non-zero cost for gpt-4o, got %v", got)
-	}
-	if got := computeCost("unknown-model", 1_000_000, 1_000_000); got != 0 {
-		t.Errorf("unknown model should cost 0, got %v", got)
 	}
 }
 
@@ -168,9 +156,6 @@ func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
 	if resp.FinishReason != output.FinishToolUse || len(resp.ToolCalls) != 1 {
 		t.Errorf("resp = %+v", resp)
 	}
-	if resp.Usage.CostUSD == 0 {
-		t.Error("CostUSD = 0, want non-zero")
-	}
 }
 
 func TestSendMessage_PermanentError(t *testing.T) {
@@ -187,7 +172,7 @@ func TestSendMessage_PermanentError(t *testing.T) {
 
 func TestModelLimits(t *testing.T) {
 	c := newSendClient(t, func(r *http.Request) (*http.Response, error) { return nil, nil })
-	if got := c.ModelLimits("gpt-4o"); got.ContextWindow == 0 {
-		t.Errorf("known model = %+v", got)
+	if got := c.ModelLimits("gpt-4o"); got.ContextWindow != 0 {
+		t.Errorf("adapter must not ship model config = %+v", got)
 	}
 }

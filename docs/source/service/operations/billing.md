@@ -1,6 +1,6 @@
 # Billing operations
 
-Operational runbook for catalog, Stripe subscriptions, webhooks, seat sync, and quota enforcement. This version does **not** implement credits, ledgers, holds, or metering.
+Operational runbook for catalog, Stripe subscriptions, webhooks, seat sync, and quota enforcement. LLM token/cost metering and append-only calculation provenance exist; consumable credit ledgers, holds, and Stripe usage submission do not.
 
 ## 1. Required variables
 
@@ -116,7 +116,9 @@ Do **not** edit `synced_at`, `seats`, or `status` on `bil_subscriptions` except 
 
 ## 12. Credits
 
-This version does not implement credits, token balance, ledger, holds, or runtime metering. Do not add `bil_credit_*` tables or HTTP fields for them.
+This version does not implement a consumable credit balance, `bil_credit_*` ledger, holds, or Stripe usage submission. LLM usage metering is persisted separately under `orc_llm_usage_*`; `unpriced` messages must be reconciled before those totals are used for billing.
+
+Raw usage rows stay immutable. Successor calculations are append-only (`created_at`, then `id`); “current” is the latest append, not greatest `priced_at`. Model revisions are selected only by their `[published_at, retired_at)` interval. Equivalent overlapping catalog revisions are an administrative conflict, never an implicit “latest row wins.”
 
 ## 13. Over-quota freeze
 

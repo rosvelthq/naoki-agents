@@ -76,14 +76,7 @@ type limitsJSON struct {
 }
 
 func (l Limits) MarshalJSON() ([]byte, error) {
-	return json.Marshal(limitsJSON{
-		Seats:            l.Seats,
-		Projects:         l.Projects,
-		Repositories:     l.Repositories,
-		Tickets:          l.Tickets,
-		ThreadsPerTicket: l.ThreadsPerTicket,
-		MCPServers:       l.MCPServers,
-	})
+	return json.Marshal(limitsJSON(l))
 }
 
 func (l *Limits) UnmarshalJSON(data []byte) error {
@@ -103,13 +96,6 @@ func (l *Limits) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("%w: unknown feature %q", ErrInvalidEntitlement, key)
 		}
 	}
-	*l = Limits{
-		Seats:            parsed.Seats,
-		Projects:         parsed.Projects,
-		Repositories:     parsed.Repositories,
-		Tickets:          parsed.Tickets,
-		ThreadsPerTicket: parsed.ThreadsPerTicket,
-		MCPServers:       parsed.MCPServers,
-	}
+	*l = Limits(parsed)
 	return nil
 }

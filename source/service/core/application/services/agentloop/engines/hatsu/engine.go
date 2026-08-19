@@ -86,7 +86,6 @@ type loopState struct {
 
 	iterations  int
 	totalTokens int
-	totalCost   float64
 	lastContent string
 	nudgeFired  bool
 

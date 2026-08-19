@@ -158,10 +158,10 @@ func fromCompleteResponse(resp messagesResponse, model string) (output.LLMComple
 	return output.LLMCompleteResult{
 		Content: text.String(),
 		Usage: output.LLMTokenUsage{
+			Model:               model,
 			PromptTokens:        resp.Usage.InputTokens,
 			CompletionTokens:    resp.Usage.OutputTokens,
 			TotalTokens:         total,
-			CostUSD:             computeCost(model, resp.Usage.InputTokens, resp.Usage.OutputTokens) + cacheCost(model, resp.Usage.CacheReadInputTokens, resp.Usage.CacheCreationInputTokens),
 			CacheReadTokens:     resp.Usage.CacheReadInputTokens,
 			CacheCreationTokens: resp.Usage.CacheCreationInputTokens,
 		},
@@ -203,10 +203,10 @@ func fromSendResponse(resp messagesResponse, model string) (output.LLMSendRespon
 		ToolCalls:        calls,
 		FinishReason:     fromAPIStopReason(resp.StopReason, len(calls) > 0),
 		Usage: output.LLMTokenUsage{
+			Model:               model,
 			PromptTokens:        resp.Usage.InputTokens,
 			CompletionTokens:    resp.Usage.OutputTokens,
 			TotalTokens:         total,
-			CostUSD:             computeCost(model, resp.Usage.InputTokens, resp.Usage.OutputTokens) + cacheCost(model, resp.Usage.CacheReadInputTokens, resp.Usage.CacheCreationInputTokens),
 			CacheReadTokens:     resp.Usage.CacheReadInputTokens,
 			CacheCreationTokens: resp.Usage.CacheCreationInputTokens,
 		},

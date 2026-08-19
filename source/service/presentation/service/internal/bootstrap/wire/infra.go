@@ -26,6 +26,7 @@ import (
 	billingsubrepo "naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql"
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
+	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	objectrepo "naokiagents/service/adapters/repositories/objectrepository/postgresql"
@@ -51,6 +52,7 @@ import (
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
+	llmusagereaper "naokiagents/service/adapters/workers/llmusagereaper"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
 	authprovision "naokiagents/service/core/application/services/authprovision"
@@ -103,14 +105,18 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 
 	// ── Database ─────────────────────────────────────────────────
-	db, err := database.Open(cfg.Application.DatabaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
+	db := d.DB
+	if db == nil {
+		var err error
+		db, err = database.Open(cfg.Application.DatabaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("open database: %w", err)
+		}
+		d.DB = db
 	}
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
-	d.DB = db
 
 	if cfg.Sessions.Enabled {
 		leaseTimeout := time.Duration(cfg.Sessions.MaxMinutesLease) * time.Minute
@@ -131,7 +137,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	logger := logging.BuildLogger(cfg, db)
 	if d.Infra.LLMRegistry == nil {
-		d.Infra.LLMRegistry = llmregistry.NewFromEnv()
+		d.Infra.LLMRegistry = llmregistry.NewFromEnv(d.Infra.LLMPricing)
 	}
 
 	envProvider, err := buildEnvironmentsProvider(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
@@ -163,6 +169,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		}
 	}
 	pg := postgresql.New(db)
+	d.Infra.LLMUsageReaper = llmusagereaper.NewReaper(llmusagerepo.NewRepository(pg), llmusagereaper.Config{}, logger)
 	d.Infra.EnvironmentRoutingReader = environmentrepo.NewRoutingReader(pg)
 	txMgr := pgtx.NewTxManager(pg)
 
@@ -379,6 +386,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		OrgLogoPointer:                 orgLogoPtr,
 		AccountAvatarPointer:           accountAvatarPtr,
 		LLMRegistry:                    d.Infra.LLMRegistry,
+		PricingCatalog:                 d.Infra.LLMPricing,
 		Parser:                         parser,
 		JobsEnabled:                    cfg.Jobs.Enabled,
 		ProjectSecretKey:               cfg.Secrets.ProjectKey,

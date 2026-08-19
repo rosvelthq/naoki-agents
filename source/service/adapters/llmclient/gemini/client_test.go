@@ -63,9 +63,6 @@ func TestComplete_HappyPath(t *testing.T) {
 	if res.Usage.TotalTokens != 15 {
 		t.Errorf("usage wrong: %+v", res.Usage)
 	}
-	if res.Usage.CostUSD == 0 {
-		t.Errorf("cost should be populated for gemini-2.0-flash")
-	}
 	// Model must be in the URL path.
 	if !strings.Contains(gotPath, "gemini-2.0-flash") {
 		t.Errorf("model not in URL path: %s", gotPath)
@@ -112,15 +109,6 @@ func TestComplete_NoRetryOn401(t *testing.T) {
 func TestNew_RequiresAPIKey(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Error("expected error without API key")
-	}
-}
-
-func TestPricing_Populated(t *testing.T) {
-	if got := computeCost("gemini-2.0-flash", 1_000_000, 1_000_000); got <= 0 {
-		t.Errorf("expected non-zero cost for gemini-2.0-flash, got %v", got)
-	}
-	if got := computeCost("unknown-model", 1_000_000, 1_000_000); got != 0 {
-		t.Errorf("unknown model should cost 0, got %v", got)
 	}
 }
 
@@ -181,9 +169,6 @@ func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
 	if !strings.HasPrefix(resp.ToolCalls[0].ID, "read_file:") {
 		t.Errorf("tool ID = %q, want prefix read_file:", resp.ToolCalls[0].ID)
 	}
-	if resp.Usage.CostUSD == 0 {
-		t.Error("CostUSD = 0, want non-zero")
-	}
 }
 
 func TestSendMessage_PermanentError(t *testing.T) {
@@ -200,7 +185,7 @@ func TestSendMessage_PermanentError(t *testing.T) {
 
 func TestModelLimits(t *testing.T) {
 	c := newSendClient(t, func(r *http.Request) (*http.Response, error) { return nil, nil })
-	if got := c.ModelLimits("gemini-2.0-flash"); got.ContextWindow == 0 {
-		t.Errorf("known model = %+v", got)
+	if got := c.ModelLimits("gemini-2.0-flash"); got.ContextWindow != 0 {
+		t.Errorf("adapter must not ship model config = %+v", got)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
@@ -194,6 +195,15 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
+			Usage: llmusage.Attribution{
+				OrganizationID: prepared.orgID,
+				ProjectID:      cmd.ProjectID,
+				AccountID:      cmd.AccountID,
+				TurnKind:       llmusage.TurnKindChat,
+				PlateKind:      llmusage.PlateThread,
+				PlateID:        cmd.ConversationID,
+				Model:          prepared.model,
+			},
 		})
 		if err != nil {
 			_ = emit(sendlib.ErrorStreamEvent(mapLLMRoutingErr(err)))
@@ -206,9 +216,13 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		_ = emit(sendlib.StreamEvent{
 			Kind: sendlib.EventDone,
 			Done: sendlib.DonePayload{
-				StopReason: string(result.StopReason),
-				Tokens:     result.TokensUsed,
-				CostUSD:    result.CostUSD,
+				StopReason:      string(result.StopReason),
+				Tokens:          result.TokensUsed,
+				CostMicros:      result.CostMicros,
+				Currency:        result.Currency,
+				PlateTokens:     result.PlateTokensUsed,
+				PlateCostMicros: result.PlateCostMicros,
+				PlateCurrency:   result.PlateCurrency,
 			},
 		})
 	}

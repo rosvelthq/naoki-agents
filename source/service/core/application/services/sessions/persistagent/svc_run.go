@@ -9,6 +9,7 @@ import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	persistlib "naokiagents/service/core/application/services/sessions/persistagent/library"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -71,6 +72,7 @@ func (s *service) Run(ctx context.Context, in interfaces.PersistAgentInput) (int
 			MaxIterations: 20,
 			MaxWallClock:  timeout,
 		},
+		Usage: persistUsage(in, model),
 	})
 	if err != nil {
 		return interfaces.PersistAgentResult{
@@ -118,4 +120,20 @@ func (s *service) Run(ctx context.Context, in interfaces.PersistAgentInput) (int
 		Failure:     failure,
 		IgnoreAdded: append([]string(nil), state.ignoreAdded...),
 	}, nil
+}
+
+func persistUsage(in interfaces.PersistAgentInput, model string) llmusage.Attribution {
+	attr := llmusage.Attribution{
+		OrganizationID: in.OrganizationID,
+		ProjectID:      in.ProjectID,
+		AccountID:      in.AccountID,
+		TurnKind:       llmusage.TurnKindPersistAgent,
+		Model:          model,
+	}
+	// Persist must not share the session chat thread plate (would inflate chat cost).
+	if ticketID := strings.TrimSpace(in.TicketID); ticketID != "" {
+		attr.PlateKind = llmusage.PlateTicket
+		attr.PlateID = ticketID
+	}
+	return attr
 }

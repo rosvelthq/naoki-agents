@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -19,6 +20,9 @@ type RunInput struct {
 	LLMClient    output.LLMClient
 	Options      RunOptions
 	Events       *RunEvents
+	// Usage attributes this turn for mandatory cost metering when the loop is
+	// wrapped with [TrackUsage]. Empty attribution is still recorded as unattributed.
+	Usage llmusage.Attribution
 }
 
 type RunEvents struct {
@@ -105,4 +109,19 @@ type RunResult struct {
 	TokensUsed     int
 	CostUSD        float64
 	FinalMessage   string
+	// Model is the resolved provider/model used for LLM calls in this run
+	// (engine config merged with RunOptions). TrackUsage uses it when
+	// Usage.Model / Options.Model were empty (job loops).
+	Model string
+	// CostMicros / Currency are this turn after FX (product canonical = USD).
+	// CostUSD is the same catalog-derived amount represented for ticket-execution records.
+	CostMicros int64
+	Currency   string
+	// Plate* are cumulative totals for Usage.PlateKind/PlateID after this turn
+	// (filled by [TrackUsage] when metering is enabled).
+	// PlateCostMicros is authoritative (millionths of one major unit of PlateCurrency).
+	UsageTurnID     string
+	PlateTokensUsed int
+	PlateCostMicros int64
+	PlateCurrency   string
 }

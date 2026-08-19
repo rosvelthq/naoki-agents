@@ -1,0 +1,59 @@
+/**
+ * Published chat models grouped by provider.
+ *
+ * Sources (2026-08-19):
+ *   anthropic  https://platform.claude.com/docs/en/about-claude/models
+ *   deepseek   https://api-docs.deepseek.com/quick_start/pricing
+ *   gemini     https://ai.google.dev/gemini-api/docs/pricing
+ *   openai     https://developers.openai.com/api/docs/pricing
+ *
+ * max_token_capacity is the vendor context window.
+ * soft_capacity_limit_percentage is Naoki policy (85%), not a vendor field.
+ */
+INSERT INTO apv_llm_models (
+    provider, key, model, release, max_token_capacity,
+    soft_capacity_limit_percentage, published_at, retired_at
+) VALUES
+    -- anthropic (current API lineup)
+    ('anthropic', 'FABLE_5', 'claude-fable-5', '20260609',
+        1000000, 85, to_timestamp('202606090000', 'YYYYMMDDHH24MI'), NULL),
+    ('anthropic', 'OPUS_5', 'claude-opus-5', '20260609',
+        1000000, 85, to_timestamp('202606090000', 'YYYYMMDDHH24MI'), NULL),
+    ('anthropic', 'SONNET_5', 'claude-sonnet-5', '20260609',
+        1000000, 85, to_timestamp('202606090000', 'YYYYMMDDHH24MI'), NULL),
+    ('anthropic', 'HAIKU_4_5', 'claude-haiku-4-5', '20251001',
+        200000, 85, to_timestamp('202510010000', 'YYYYMMDDHH24MI'), NULL),
+    ('anthropic', 'SONNET_4_6', 'claude-sonnet-4-6', '20260101',
+        1000000, 85, to_timestamp('202601010000', 'YYYYMMDDHH24MI'), NULL),
+
+    -- deepseek
+    ('deepseek', 'V4_FLASH', 'deepseek-v4-flash', '0731',
+        1000000, 85, to_timestamp('202607310000', 'YYYYMMDDHH24MI'), NULL),
+    ('deepseek', 'V4_PRO', 'deepseek-v4-pro', '0813',
+        1000000, 85, to_timestamp('202608130000', 'YYYYMMDDHH24MI'), NULL),
+
+    -- gemini (standard paid text models; skip TTS/live/image and shut-down 2.0)
+    ('gemini', '3_6_FLASH', 'gemini-3.6-flash', '3.6',
+        1000000, 85, to_timestamp('202608010000', 'YYYYMMDDHH24MI'), NULL),
+    ('gemini', '3_5_FLASH', 'gemini-3.5-flash', '3.5',
+        1000000, 85, to_timestamp('202607010000', 'YYYYMMDDHH24MI'), NULL),
+    ('gemini', '3_5_FLASH_LITE', 'gemini-3.5-flash-lite', '3.5',
+        1000000, 85, to_timestamp('202607010000', 'YYYYMMDDHH24MI'), NULL),
+    ('gemini', '3_1_PRO', 'gemini-3.1-pro-preview', '3.1',
+        1000000, 85, to_timestamp('202606010000', 'YYYYMMDDHH24MI'), NULL),
+    ('gemini', '2_5_PRO', 'gemini-2.5-pro', '2.5',
+        1000000, 85, to_timestamp('202505010000', 'YYYYMMDDHH24MI'), NULL),
+    ('gemini', '2_5_FLASH', 'gemini-2.5-flash', '2.5',
+        1000000, 85, to_timestamp('202505010000', 'YYYYMMDDHH24MI'), NULL),
+    ('gemini', '2_5_FLASH_LITE', 'gemini-2.5-flash-lite', '2.5',
+        1000000, 85, to_timestamp('202505010000', 'YYYYMMDDHH24MI'), NULL),
+
+    -- openai (GPT-5.6 family + still-listed gpt-4o)
+    ('openai', 'GPT_5_6_SOL', 'gpt-5.6-sol', '5.6',
+        1050000, 85, to_timestamp('202607010000', 'YYYYMMDDHH24MI'), NULL),
+    ('openai', 'GPT_5_6_TERRA', 'gpt-5.6-terra', '5.6',
+        1050000, 85, to_timestamp('202607010000', 'YYYYMMDDHH24MI'), NULL),
+    ('openai', 'GPT_5_6_LUNA', 'gpt-5.6-luna', '5.6',
+        1050000, 85, to_timestamp('202607010000', 'YYYYMMDDHH24MI'), NULL),
+    ('openai', 'GPT_4O', 'gpt-4o', '4o',
+        128000, 85, to_timestamp('202408060000', 'YYYYMMDDHH24MI'), NULL);

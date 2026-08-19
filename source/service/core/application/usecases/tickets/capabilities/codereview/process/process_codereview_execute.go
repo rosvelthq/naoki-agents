@@ -19,6 +19,7 @@ import (
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/process/library"
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -116,6 +117,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Tools:     tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
+		Usage: llmusage.Attribution{
+			OrganizationID: mcpOrgID,
+			ProjectID:      mcpProjectID,
+			TurnKind:       llmusage.TurnKindCodeReview,
+			PlateKind:      llmusage.PlateTicket,
+			PlateID:        cmd.TicketID,
+			JobID:          cmd.JobID,
+		},
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("llm loop: %w", err)

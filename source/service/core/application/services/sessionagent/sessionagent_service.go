@@ -13,6 +13,7 @@ import (
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -154,6 +155,15 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		LLMClient:    llm,
 		Options:      agentloopsvc.RunOptions{Model: req.Model},
 		Events:       events,
+		Usage: llmusage.Attribution{
+			OrganizationID: req.OrgID,
+			ProjectID:      req.ProjectID,
+			AccountID:      req.AccountID,
+			TurnKind:       llmusage.TurnKindSession,
+			PlateKind:      llmusage.PlateThread,
+			PlateID:        strings.TrimSpace(req.ThreadID),
+			Model:          req.Model,
+		},
 	})
 	if err != nil {
 		return interfaces.SessionAgentTurnResult{}, err
@@ -166,10 +176,14 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		final = appendPersistNote(final, note)
 	}
 	return interfaces.SessionAgentTurnResult{
-		StopReason:   string(result.StopReason),
-		FinalMessage: final,
-		TokensUsed:   result.TokensUsed,
-		CostUSD:      result.CostUSD,
+		StopReason:      string(result.StopReason),
+		FinalMessage:    final,
+		TokensUsed:      result.TokensUsed,
+		CostMicros:      result.CostMicros,
+		Currency:        result.Currency,
+		PlateTokensUsed: result.PlateTokensUsed,
+		PlateCostMicros: result.PlateCostMicros,
+		PlateCurrency:   result.PlateCurrency,
 	}, nil
 }
 

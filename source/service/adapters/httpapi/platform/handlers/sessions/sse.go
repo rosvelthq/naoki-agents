@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/domain/llmusage"
 )
 
 func beginSSE(w http.ResponseWriter) (http.Flusher, error) {
@@ -64,10 +65,15 @@ func sseEventData(ev sendlib.StreamEvent) (string, map[string]any, error) {
 		}, nil
 	case sendlib.EventDone:
 		data := map[string]any{
-			"stop_reason": ev.Done.StopReason,
-			"tokens":      ev.Done.Tokens,
-			"cost_usd":    ev.Done.CostUSD,
-			"turn_count":  ev.Done.TurnCount,
+			"stop_reason":       ev.Done.StopReason,
+			"tokens":            ev.Done.Tokens,
+			"cost_scaled":       ev.Done.CostMicros,
+			"currency":          ev.Done.Currency,
+			"scale_factor":      llmusage.MicrosPerMajor,
+			"turn_count":        ev.Done.TurnCount,
+			"plate_tokens":      ev.Done.PlateTokens,
+			"plate_cost_scaled": ev.Done.PlateCostMicros,
+			"plate_currency":    ev.Done.PlateCurrency,
 		}
 		if ev.Done.Message != "" {
 			data["message"] = ev.Done.Message

@@ -11,6 +11,7 @@ import (
 	chatpkg "naokiagents/service/adapters/httpapi/platform/handlers/chat"
 	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
+	internalopspkg "naokiagents/service/adapters/httpapi/platform/handlers/internalops"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
@@ -22,9 +23,9 @@ import (
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
-	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
 	checkoutwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/checkout"
 	subscriptionwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/subscription"
+	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
 	signin "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signin"
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
@@ -70,6 +71,12 @@ type AgenticHandler = agenticpkg.Handler
 type BillingHandler = billingpkg.Handler
 type SupabaseIntegrationsHandler = supabaseintegrationspkg.Handler
 type SupabaseIntegrationsDeps = supabaseintegrationspkg.Dependencies
+type InternalOperationsHandler = internalopspkg.Handler
+type InternalReloadFunc = internalopspkg.ReloadFunc
+
+func NewInternalOperationsHandler(reloader internalopspkg.Reloader, secret string) *InternalOperationsHandler {
+	return internalopspkg.NewHandler(reloader, secret)
+}
 
 func NewSupabaseIntegrationsHandler(deps SupabaseIntegrationsDeps) *SupabaseIntegrationsHandler {
 	return supabaseintegrationspkg.NewHandler(deps)

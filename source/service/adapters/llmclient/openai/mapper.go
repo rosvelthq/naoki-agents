@@ -103,10 +103,10 @@ func fromCompleteResponse(resp chatResponse, model string) (output.LLMCompleteRe
 	return output.LLMCompleteResult{
 		Content: first.Message.Content,
 		Usage: output.LLMTokenUsage{
+			Model:            model,
 			PromptTokens:     resp.Usage.PromptTokens,
 			CompletionTokens: resp.Usage.CompletionTokens,
 			TotalTokens:      resp.Usage.TotalTokens,
-			CostUSD:          computeCost(model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens),
 		},
 	}, nil
 }
@@ -133,10 +133,10 @@ func fromSendResponse(resp chatResponse, model string) (output.LLMSendResponse, 
 		ToolCalls:    calls,
 		FinishReason: fromAPIFinishReason(c.FinishReason, len(calls) > 0),
 		Usage: output.LLMTokenUsage{
+			Model:            model,
 			PromptTokens:     resp.Usage.PromptTokens,
 			CompletionTokens: resp.Usage.CompletionTokens,
 			TotalTokens:      resp.Usage.TotalTokens,
-			CostUSD:          computeCost(model, resp.Usage.PromptTokens, resp.Usage.CompletionTokens),
 		},
 	}, nil
 }

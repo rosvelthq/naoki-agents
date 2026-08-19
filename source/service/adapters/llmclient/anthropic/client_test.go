@@ -65,9 +65,6 @@ func TestComplete_HappyPath(t *testing.T) {
 	if res.Usage.TotalTokens != 15 {
 		t.Errorf("usage wrong: %+v", res.Usage)
 	}
-	if res.Usage.CostUSD == 0 {
-		t.Errorf("cost should be populated for claude-sonnet-4-6")
-	}
 	// System message must be extracted to top-level, not in messages array.
 	if strings.Contains(string(gotBody), `"role":"system"`) {
 		t.Errorf("system role must not appear inside messages: %s", gotBody)
@@ -117,15 +114,6 @@ func TestComplete_NoRetryOn401(t *testing.T) {
 func TestNew_RequiresAPIKey(t *testing.T) {
 	if _, err := New(Config{}); err == nil {
 		t.Error("expected error without API key")
-	}
-}
-
-func TestPricing_Populated(t *testing.T) {
-	if got := computeCost("claude-sonnet-4-6", 1_000_000, 1_000_000); got <= 0 {
-		t.Errorf("expected non-zero cost for claude-sonnet-4-6, got %v", got)
-	}
-	if got := computeCost("unknown-model", 1_000_000, 1_000_000); got != 0 {
-		t.Errorf("unknown model should cost 0, got %v", got)
 	}
 }
 
@@ -180,9 +168,6 @@ func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
 	if resp.ToolCalls[0].Name != "read_file" || resp.ToolCalls[0].ID != "toolu_1" {
 		t.Errorf("tool call = %+v", resp.ToolCalls[0])
 	}
-	if resp.Usage.CostUSD == 0 {
-		t.Error("CostUSD = 0, want non-zero")
-	}
 	// Verify input tokens mapped to PromptTokens.
 	if resp.Usage.PromptTokens != 100 {
 		t.Errorf("PromptTokens = %d, want 100", resp.Usage.PromptTokens)
@@ -203,8 +188,8 @@ func TestSendMessage_PermanentError(t *testing.T) {
 
 func TestModelLimits(t *testing.T) {
 	c := newSendClient(t, func(r *http.Request) (*http.Response, error) { return nil, nil })
-	if got := c.ModelLimits("claude-sonnet-4-6"); got.ContextWindow == 0 {
-		t.Errorf("known model = %+v", got)
+	if got := c.ModelLimits("claude-sonnet-4-6"); got.ContextWindow != 0 {
+		t.Errorf("adapter must not ship model config = %+v", got)
 	}
 }
 

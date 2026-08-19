@@ -4,32 +4,53 @@ package llmregistry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	anthropicllm "naokiagents/service/adapters/llmclient/anthropic"
 	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
 	geminillm "naokiagents/service/adapters/llmclient/gemini"
 	llmmock "naokiagents/service/adapters/llmclient/mock"
 	openaillm "naokiagents/service/adapters/llmclient/openai"
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/presentation/service/internal/bootstrap/env"
 )
 
 // Registry holds one [output.LLMClient] per provider name (deepseek, openai, …).
 type Registry struct {
-	byName map[string]output.LLMClient
-	mock   output.LLMClient
+	mu      sync.RWMutex
+	byName  map[string]output.LLMClient
+	mock    output.LLMClient
+	pricing output.LLMPricingCatalog
 }
 
 // NewFromEnv registers all providers whose API keys are present.
-func NewFromEnv() *Registry {
+func NewFromEnv(pricing ...output.LLMPricingCatalog) *Registry {
 	r := &Registry{
-		byName: make(map[string]output.LLMClient),
-		mock:   llmmock.New(),
+		mock: llmmock.New(),
 	}
-	r.register("deepseek", func() (output.LLMClient, bool) {
-		cfg, ok := deepseekllm.ConfigFromEnv()
+	if len(pricing) > 0 {
+		r.pricing = pricing[0]
+	}
+	r.ReloadFromEnv()
+	return r
+}
+
+// ReloadFromEnv rebuilds provider clients from the current appvars/env snapshot
+// and swaps the complete registry under one lock.
+func (r *Registry) ReloadFromEnv() {
+	next := make(map[string]output.LLMClient)
+	r.register(next, "deepseek", func() (output.LLMClient, bool) {
+		cfg := deepseekllm.DefaultConfig()
+		cfg.APIKey = variable("EXTERNALS:LLMS:DEEPSEEK:API_KEY", "EXTERNALS:DEEPSEEK:API_KEY", "")
+		cfg.BaseURL = variable("EXTERNALS:LLMS:DEEPSEEK:BASE_URL", "EXTERNALS:DEEPSEEK:BASE_URL", cfg.BaseURL)
+		cfg.DefaultModel = variable("EXTERNALS:LLMS:DEEPSEEK:MODEL", "EXTERNALS:DEEPSEEK:MODEL", cfg.DefaultModel)
+		ok := cfg.APIKey != ""
 		if !ok {
 			return nil, false
 		}
@@ -40,8 +61,12 @@ func NewFromEnv() *Registry {
 		}
 		return c, true
 	})
-	r.register("openai", func() (output.LLMClient, bool) {
-		cfg, ok := openaillm.ConfigFromEnv()
+	r.register(next, "openai", func() (output.LLMClient, bool) {
+		cfg := openaillm.DefaultConfig()
+		cfg.APIKey = variable("EXTERNALS:LLMS:OPENAI:API_KEY", "EXTERNALS:OPENAI:API_KEY", "")
+		cfg.BaseURL = variable("EXTERNALS:LLMS:OPENAI:BASE_URL", "EXTERNALS:OPENAI:BASE_URL", cfg.BaseURL)
+		cfg.DefaultModel = variable("EXTERNALS:LLMS:OPENAI:MODEL", "EXTERNALS:OPENAI:MODEL", cfg.DefaultModel)
+		ok := cfg.APIKey != ""
 		if !ok {
 			return nil, false
 		}
@@ -52,8 +77,12 @@ func NewFromEnv() *Registry {
 		}
 		return c, true
 	})
-	r.register("anthropic", func() (output.LLMClient, bool) {
-		cfg, ok := anthropicllm.ConfigFromEnv()
+	r.register(next, "anthropic", func() (output.LLMClient, bool) {
+		cfg := anthropicllm.DefaultConfig()
+		cfg.APIKey = variable("EXTERNALS:LLMS:ANTHROPIC:API_KEY", "EXTERNALS:ANTHROPIC:API_KEY", "")
+		cfg.BaseURL = variable("EXTERNALS:LLMS:ANTHROPIC:BASE_URL", "EXTERNALS:ANTHROPIC:BASE_URL", cfg.BaseURL)
+		cfg.DefaultModel = variable("EXTERNALS:LLMS:ANTHROPIC:MODEL", "EXTERNALS:ANTHROPIC:MODEL", cfg.DefaultModel)
+		ok := cfg.APIKey != ""
 		if !ok {
 			return nil, false
 		}
@@ -64,8 +93,12 @@ func NewFromEnv() *Registry {
 		}
 		return c, true
 	})
-	r.register("gemini", func() (output.LLMClient, bool) {
-		cfg, ok := geminillm.ConfigFromEnv()
+	r.register(next, "gemini", func() (output.LLMClient, bool) {
+		cfg := geminillm.DefaultConfig()
+		cfg.APIKey = variable("EXTERNALS:LLMS:GEMINI:API_KEY", "EXTERNALS:GEMINI:API_KEY", "")
+		cfg.BaseURL = variable("EXTERNALS:LLMS:GEMINI:BASE_URL", "EXTERNALS:GEMINI:BASE_URL", cfg.BaseURL)
+		cfg.DefaultModel = variable("EXTERNALS:LLMS:GEMINI:MODEL", "EXTERNALS:GEMINI:MODEL", cfg.DefaultModel)
+		ok := cfg.APIKey != ""
 		if !ok {
 			return nil, false
 		}
@@ -76,13 +109,44 @@ func NewFromEnv() *Registry {
 		}
 		return c, true
 	})
-	return r
+	r.mu.Lock()
+	r.byName = next
+	r.mu.Unlock()
 }
 
-func (r *Registry) register(name string, build func() (output.LLMClient, bool)) {
+func (r *Registry) register(dst map[string]output.LLMClient, name string, build func() (output.LLMClient, bool)) {
 	if c, ok := build(); ok {
-		r.byName[name] = c
+		dst[name] = catalogLimitsClient{LLMClient: c, pricing: r.pricing}
 	}
+}
+
+func variable(primary, legacy, fallback string) string {
+	if value := strings.TrimSpace(env.GetString(primary).Default("")); value != "" {
+		return value
+	}
+	return strings.TrimSpace(env.GetString(legacy).Default(fallback))
+}
+
+type catalogLimitsClient struct {
+	output.LLMClient
+	pricing output.LLMPricingCatalog
+}
+
+func (c catalogLimitsClient) ModelLimits(model string) output.ModelLimits {
+	limits := c.LLMClient.ModelLimits(model)
+	if c.pricing != nil {
+		contextWindow, err := c.pricing.ModelLimits(model, time.Now().UTC())
+		switch {
+		case err == nil:
+			limits.ContextWindow = contextWindow
+		case errors.Is(err, appvars.ErrCatalogMiss):
+			// Models absent from appvars have no context window from this executor.
+		default:
+			fmt.Fprintf(os.Stderr, "llm limits catalog rejected model %q: %v\n", model, err)
+			return output.ModelLimits{}
+		}
+	}
+	return limits
 }
 
 // ClientForModel resolves the adapter from model id and returns its client.
@@ -96,7 +160,10 @@ func (r *Registry) Client(provider string) output.LLMClient {
 	if name == "" {
 		name = "deepseek"
 	}
-	if c, ok := r.byName[name]; ok {
+	r.mu.RLock()
+	c, ok := r.byName[name]
+	r.mu.RUnlock()
+	if ok {
 		return c
 	}
 	fmt.Fprintf(os.Stderr, "LLM provider %q unavailable (no client or API key) — using mock\n", name)
@@ -108,7 +175,9 @@ func (r *Registry) ClientIfConfigured(provider string) (output.LLMClient, bool) 
 	if name == "" {
 		return nil, false
 	}
+	r.mu.RLock()
 	c, ok := r.byName[name]
+	r.mu.RUnlock()
 	return c, ok
 }
 

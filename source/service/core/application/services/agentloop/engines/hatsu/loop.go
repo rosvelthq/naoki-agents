@@ -44,7 +44,6 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			return s.result(agentloop.StopProviderError), nil
 		}
 		s.totalTokens += resp.Usage.TotalTokens
-		s.totalCost += resp.Usage.CostUSD
 
 		if len(resp.ToolCalls) == 0 {
 			msg := output.LLMMessage{
@@ -141,8 +140,8 @@ func (s *loopState) result(reason agentloop.StopReason) agentloop.RunResult {
 		StopReason:     reason,
 		IterationCount: s.iterations,
 		TokensUsed:     s.totalTokens,
-		CostUSD:        s.totalCost,
 		FinalMessage:   s.finalContent(),
+		Model:          s.cfg.Model,
 	}
 }
 

@@ -85,12 +85,12 @@ func (s *service) mirrorParentProjectConfig(ctx context.Context, token, parentPr
 	if parentProjectRef == "" || branchProjectRef == "" || branchProjectRef == parentProjectRef {
 		return fmt.Errorf("%w: supabase branch project ref is not ready for config mirror", output.ErrRuntimeUnavailable)
 	}
-	for _, spec := range helpers.ParentConfigSpecs {
+	for _, spec := range library.ParentConfigSpecs {
 		source, err := s.client.GetProjectConfig(ctx, token, parentProjectRef, spec.Get)
 		if err != nil {
 			return fmt.Errorf("%s: %w", spec.Name, err)
 		}
-		payload := helpers.TransformParentConfig(spec.Name, source)
+		payload := library.TransformParentConfig(spec.Name, source)
 		if len(payload) == 0 {
 			continue
 		}

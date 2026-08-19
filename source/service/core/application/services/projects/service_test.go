@@ -462,6 +462,33 @@ func TestResolveRuntime_PlainIntegrationSugarWithoutTicketIsEmpty(t *testing.T) 
 	if got := resp.EnvValues["SUPABASE_URL"]; got != "" {
 		t.Fatalf("SUPABASE_URL=%q", got)
 	}
+	if len(resp.UnresolvedRefs) != 0 {
+		t.Fatalf("without a ticket, empty integration output must not gate: %+v", resp.UnresolvedRefs)
+	}
+}
+
+func TestResolveRuntime_EmptyTicketIntegrationOutputGates(t *testing.T) {
+	ref := integration.Reference{ResourceID: "resource-1", ResourceSlug: "backend", Provider: integration.ProviderSupabase, OutputKey: "url"}
+	vars := &fakePlanVars{fakeVars: &fakeVars{}, plan: variable.ResolutionPlan{Variables: []variable.Variable{{
+		Name: "VITE_SUPABASE_URL", SourceKind: variable.SourceKindIntegrationTemplate,
+		Value: "${int.backend.url}", IntegrationReferences: []integration.Reference{ref},
+	}}}}
+	base := projects.NewService(nil, nil, nil, nil, vars, nil)
+	svc := projects.WithIntegrations(base,
+		&fakeSupabaseIntegration{resolved: interfaces.SupabaseResolvedOutput{Warning: "assignment_not_ready"}},
+		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
+		currentorganization.New("org-1"),
+	)
+	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.EnvValues["VITE_SUPABASE_URL"]; got != "" {
+		t.Fatalf("VITE_SUPABASE_URL=%q", got)
+	}
+	if len(resp.UnresolvedRefs) != 1 || resp.UnresolvedRefs[0] != "int.backend.url" {
+		t.Fatalf("unresolved=%v", resp.UnresolvedRefs)
+	}
 }
 
 func TestResolveRuntime_DirectScriptReferenceInjectsOnlyRequestedCanonicalSecret(t *testing.T) {

@@ -148,7 +148,7 @@ func (c *Client) CreateProject(ctx context.Context, accessToken string, input ou
 func (c *Client) CreateBranch(ctx context.Context, accessToken, projectRef, branchName string) (supabaseintegration.Branch, error) {
 	var out supabaseintegration.Branch
 	path := "/v1/projects/" + url.PathEscape(projectRef) + "/branches"
-	err := c.jsonRequest(ctx, http.MethodPost, accessToken, path, map[string]any{"branch_name": branchName, "persistent": true, "with_data": true}, &out)
+	err := c.jsonRequest(ctx, http.MethodPost, accessToken, path, map[string]any{"branch_name": branchName, "persistent": false, "with_data": true}, &out)
 	return out, err
 }
 

@@ -2,11 +2,12 @@ package create
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/application/library/jobenqueue/supabasebranchprovision"
+	"naokiagents/service/core/application/library/supabasepreview"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/ports/output"
@@ -48,24 +49,16 @@ func (u *UseCase) requestSupabaseBranches(ctx context.Context, organizationID, p
 	if err != nil {
 		return false, err
 	}
-	ready := true
-	requests := make([]interfaces.JobEnqueueRequest, 0, len(assignments))
-	for _, assignment := range assignments {
-		if assignment.Status == "ready" {
-			continue
-		}
-		if assignment.Status == "failed" {
-			switch assignment.LastErrorCode {
-			case "needs_reconnect":
-				return false, fmt.Errorf("Supabase integration needs to be reconnected")
-			case "missing_permission":
-				return false, fmt.Errorf("Supabase integration is missing permission to manage preview branches")
-			case "resource_unlinked":
-				return false, fmt.Errorf("Supabase integration resource is unlinked")
-			}
-		}
-		ready = false
-		requests = append(requests, supabasebranchprovision.JobRequest{AssignmentID: assignment.ID})
+	ready, pendingIDs, err := supabasepreview.Evaluate(assignments)
+	if err != nil {
+		return false, err
+	}
+	requests := make([]interfaces.JobEnqueueRequest, 0, len(pendingIDs))
+	for _, assignmentID := range pendingIDs {
+		requests = append(requests, supabasebranchprovision.JobRequest{
+			JobConfiguration: jobenqueue.JobConfiguration{OrgID: organizationID},
+			AssignmentID:     assignmentID,
+		})
 	}
 	if len(requests) > 0 {
 		if _, err := u.jobs.Enqueue(ctx, requests...); err != nil {

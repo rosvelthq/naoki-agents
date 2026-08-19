@@ -38,8 +38,14 @@ func main() {
 			pushdispatch.StartPushWorker(workerCtx, deps.Infra.EnvironmentsProvider, deps.Infra.GitHubPushInbox)
 		}()
 	}
+	workersDone := make(chan struct{})
 	if deps.Infra.WorkerPool != nil {
-		go deps.Infra.WorkerPool.Run(workerCtx)
+		go func() {
+			defer close(workersDone)
+			deps.Infra.WorkerPool.Run(workerCtx)
+		}()
+	} else {
+		close(workersDone)
 	}
 	if deps.Infra.Reaper != nil {
 		go deps.Infra.Reaper.Run(workerCtx)
@@ -111,6 +117,10 @@ func main() {
 
 	fmt.Println("Shutting down server...")
 	workerCancel()
+	select {
+	case <-workersDone:
+	case <-time.After(5 * time.Second):
+	}
 
 	shCtx, shCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shCancel()

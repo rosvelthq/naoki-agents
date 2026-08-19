@@ -98,6 +98,35 @@ func TestAuthConfigGetAndUpdate(t *testing.T) {
 	}
 }
 
+func TestCreateBranchSendsPreviewNotPersistent(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/projects/parent/branches" {
+			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"branch-id","name":"naoki-ticket","project_ref":"preview","persistent":false}`))
+	}))
+	defer server.Close()
+	client, err := httpclient.New(httpclient.Config{BaseURL: server.URL, ClientID: "client", ClientSecret: "secret", RedirectURI: "https://app/callback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch, err := client.CreateBranch(context.Background(), "token", "parent", "naoki-ticket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body["branch_name"] != "naoki-ticket" || body["persistent"] != false || body["with_data"] != true {
+		t.Fatalf("create body = %#v", body)
+	}
+	if branch.ID != "branch-id" || branch.ProjectRef != "preview" {
+		t.Fatalf("branch = %+v", branch)
+	}
+}
+
 func TestGetProjectConfigAcceptsPoolerArray(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/projects/parent/config/database/pooler" {

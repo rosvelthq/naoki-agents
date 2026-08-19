@@ -294,6 +294,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 
 	inject := map[string]string{}
 	var integrationWarnings []IntegrationWarning
+	var unresolved []string
 	if in.RepositoryID != "" && s.vars != nil {
 		target := in.ValueTarget
 		if target == "" {
@@ -310,6 +311,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					continue
 				}
 				scope := map[string]string{}
+				var refs []string
 				for _, ref := range configured.IntegrationReferences {
 					resolved, err := s.integrations.ResolveOutput(ctx, s.organization.ID(), in.ProjectID, in.TicketID, ref)
 					if err != nil {
@@ -319,6 +321,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					if resolved.Value != "" {
 						scope[canonical] = resolved.Value
 					}
+					refs = append(refs, "int."+ref.ResourceSlug+"."+ref.OutputKey)
 					if resolved.Warning != "" {
 						integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + ref.ResourceSlug + "." + ref.OutputKey, Code: resolved.Warning})
 					}
@@ -333,6 +336,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					value = strings.ReplaceAll(value, "$"+canonical, scope[canonical])
 				}
 				inject[configured.Name] = value
+				unresolved = appendTicketUnresolved(unresolved, in.TicketID, value, refs)
 			}
 		} else {
 			m, err := s.vars.ResolveInjectMap(ctx, in.ProjectID, in.RepositoryID, target, in.TicketID)
@@ -364,6 +368,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 			}
 			canonicalScope := map[string]string{}
 			requestedCanonical := make([]string, 0, len(parsed))
+			requestedRefs := make([]string, 0, len(parsed))
 			for _, declared := range parsed {
 				resource, err := s.resources.GetIntegrationResourceBySlug(ctx, s.organization.ID(), in.ProjectID, declared.Slug)
 				if err != nil {
@@ -371,6 +376,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 				}
 				if resource == nil {
 					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: "resource_missing"})
+					requestedRefs = append(requestedRefs, "int."+declared.Slug+"."+declared.OutputKey)
 					continue
 				}
 				descriptor, ok := integrationrefs.Descriptor(resource.Provider, declared.OutputKey)
@@ -383,6 +389,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 				}
 				canonical, _ := integration.CanonicalName(resource.Slug, declared.OutputKey)
 				requestedCanonical = append(requestedCanonical, canonical)
+				requestedRefs = append(requestedRefs, "int."+declared.Slug+"."+declared.OutputKey)
 				if resolved.Value != "" {
 					canonicalScope[canonical] = resolved.Value
 				}
@@ -400,6 +407,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					value = strings.ReplaceAll(value, "$"+canonical, canonicalScope[canonical])
 				}
 				raw = value
+				unresolved = appendTicketUnresolved(unresolved, in.TicketID, raw, requestedRefs)
 			}
 		}
 		val, gaps := naokifile.Interpolate(raw, []map[string]string{
@@ -448,6 +456,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 				if resource == nil {
 					envValues[canonical] = ""
 					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + requested, Code: "resource_missing"})
+					unresolved = appendTicketUnresolved(unresolved, in.TicketID, "", []string{"int." + requested})
 					continue
 				}
 				descriptor, ok := integrationrefs.Descriptor(resource.Provider, declared.OutputKey)
@@ -469,18 +478,41 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 				if resolved.Warning != "" {
 					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + requested, Code: resolved.Warning})
 				}
+				unresolved = appendTicketUnresolved(unresolved, in.TicketID, resolved.Value, []string{"int." + requested})
 			}
 		}
 	}
 	sort.Strings(unbound)
+	sort.Strings(unresolved)
 
 	return &ResolvedRuntime{
 		EnvValues:           envValues,
 		SecretValues:        maps.Clone(inject),
 		UnboundEnvVars:      unbound,
-		UnresolvedRefs:      nil,
+		UnresolvedRefs:      unresolved,
 		IntegrationWarnings: integrationWarnings,
 	}, nil
+}
+
+func appendTicketUnresolved(dst []string, ticketID, value string, refs []string) []string {
+	if ticketID == "" || strings.TrimSpace(value) != "" || len(refs) == 0 {
+		return dst
+	}
+	seen := make(map[string]struct{}, len(dst))
+	for _, ref := range dst {
+		seen[ref] = struct{}{}
+	}
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		dst = append(dst, ref)
+	}
+	return dst
 }
 
 func sortedKeys[V any](m map[string]V) []string {

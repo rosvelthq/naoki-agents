@@ -249,11 +249,18 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	defer stopHeartbeat()
 	result, runErr := h.Handle(ctx, j)
 
-	// Cancellation: if the handler *itself* reported cancellation we
-	// assume [output.JobQueue.Cancel] already moved the row terminal —
-	// don't resurrect it.
+	// Queue writes must not use the worker ctx: SIGTERM cancels it, and
+	// ExecContext then aborts before RUNNING can move to QUEUED/FINISHED.
+	writeCtx, writeCancel := terminalWriteCtx()
+	defer writeCancel()
+
+	// Worker/process cancel (ECS drain, SIGTERM) is not [output.JobQueue.Cancel].
+	// Fail is a no-op if Cancel already FINISHED the row (WHERE status=RUNNING).
 	if errors.Is(runErr, context.Canceled) {
-		logger.Log(domainlog.NewInfo("job cancelled mid-run"))
+		logger.Log(domainlog.NewInfo("job cancelled mid-run; requeueing"))
+		if err := p.queue.Fail(writeCtx, j.ID, runErr.Error(), time.Now()); err != nil {
+			logTerminalWriteErr(logger, "queue.Fail returned error", writeCtx, err)
+		}
 		return
 	}
 
@@ -263,23 +270,23 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 		if errors.Is(runErr, ErrBlocked) {
 			logger.Log(domainlog.NewInfo("job blocked; snoozing",
 				domainlog.Field("err", runErr)))
-			if err := p.queue.Snooze(ctx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
-				logTerminalWriteErr(logger, "queue.Snooze returned error", ctx, err)
+			if err := p.queue.Snooze(writeCtx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
+				logTerminalWriteErr(logger, "queue.Snooze returned error", writeCtx, err)
 			}
 			return
 		}
 		if interfaces.IsWorkerCrashClass(runErr) {
 			logger.Log(domainlog.NewWarn("crash-class failure; job will be retried",
 				domainlog.Field("err", runErr)))
-			if err := p.queue.Fail(ctx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
-				logTerminalWriteErr(logger, "queue.Fail returned error", ctx, err)
+			if err := p.queue.Fail(writeCtx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
+				logTerminalWriteErr(logger, "queue.Fail returned error", writeCtx, err)
 			}
 			return
 		}
 		logger.Log(domainlog.NewWarn("tool-class failure; marking job Failed",
 			domainlog.Field("err", runErr)))
-		if err := p.queue.Complete(ctx, j.ID, job.LogStatusFailed, runErr.Error(), nil); err != nil {
-			logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
+		if err := p.queue.Complete(writeCtx, j.ID, job.LogStatusFailed, runErr.Error(), nil); err != nil {
+			logTerminalWriteErr(logger, "queue.Complete returned error", writeCtx, err)
 		}
 		return
 	}
@@ -291,12 +298,12 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	default:
 		logger.Log(domainlog.NewError("handler returned invalid WorkerHandlerResult.Status; recording Failed",
 			domainlog.Field("status", string(logStatus))))
-		_ = p.queue.Complete(ctx, j.ID, job.LogStatusFailed,
+		_ = p.queue.Complete(writeCtx, j.ID, job.LogStatusFailed,
 			fmt.Sprintf("invalid handler result status %q", logStatus), nil)
 		return
 	}
-	if err := p.queue.Complete(ctx, j.ID, logStatus, result.Note, result.Result); err != nil {
-		logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
+	if err := p.queue.Complete(writeCtx, j.ID, logStatus, result.Note, result.Result); err != nil {
+		logTerminalWriteErr(logger, "queue.Complete returned error", writeCtx, err)
 		return
 	}
 	if note := truncateLogNote(result.Note); note != "" {
@@ -307,9 +314,12 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	}
 }
 
+func terminalWriteCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 5*time.Second)
+}
+
 // logTerminalWriteErr logs a failed terminal write at Error level during
 // normal operation, but at Debug when the context is already cancelled.
-
 func logTerminalWriteErr(logger output.Logger, msg string, ctx context.Context, err error) {
 	if ctx.Err() != nil {
 		logger.Log(domainlog.NewDebug(msg, domainlog.Fields("err", err.Error(), "ctx_err", ctx.Err())))

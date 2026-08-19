@@ -9,7 +9,10 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/jobenqueue"
+	"naokiagents/service/core/application/library/jobenqueue/supabasebranchprovision"
 	"naokiagents/service/core/application/library/sessionworkspace"
+	"naokiagents/service/core/application/library/supabasepreview"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/application/library/tools/definition"
 	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
@@ -214,6 +217,14 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 	if orgID == "" {
 		orgID = t.ticket.OrganizationID
 	}
+	if err := t.svc.waitSupabasePreview(ctx, orgID, projectID, t.ticket.ID); err != nil {
+		return agentloopsvc.ToolOutput{Content: enableWorkspaceFail(
+			"supabase_preview_not_ready",
+			err.Error(),
+			true,
+			"",
+		)}, nil
+	}
 	row, err := t.svc.lifecycle.Provision(ctx, interfaces.EnvironmentProvisionRequest{
 		OrganizationID: orgID,
 		ProjectID:      projectID,
@@ -243,6 +254,48 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 
 func (t *enableWorkspaceTool) ToHumanString(_ output.LLMToolCall) string {
 	return "naoki_enable_workspace"
+}
+
+func (s *service) waitSupabasePreview(ctx context.Context, organizationID, projectID, ticketID string) error {
+	if s.supabase == nil || s.jobs == nil {
+		return nil
+	}
+	deadline := time.Now().Add(s.bootWait)
+	for {
+		assignments, err := s.supabase.EnsureTicketAssignments(ctx, organizationID, projectID, ticketID)
+		if err != nil {
+			return err
+		}
+		ready, pendingIDs, err := supabasepreview.Evaluate(assignments)
+		if err != nil {
+			return err
+		}
+		if ready {
+			return nil
+		}
+		requests := make([]interfaces.JobEnqueueRequest, 0, len(pendingIDs))
+		for _, assignmentID := range pendingIDs {
+			requests = append(requests, supabasebranchprovision.JobRequest{
+				JobConfiguration: jobenqueue.JobConfiguration{OrgID: organizationID},
+				AssignmentID:     assignmentID,
+			})
+		}
+		if len(requests) > 0 {
+			if _, err := s.jobs.Enqueue(ctx, requests...); err != nil {
+				return err
+			}
+		}
+		if !deadline.After(time.Now()) {
+			return fmt.Errorf("timed out waiting for Supabase preview branches")
+		}
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func (s *service) waitEnvironmentReady(

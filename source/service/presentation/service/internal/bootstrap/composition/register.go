@@ -1299,6 +1299,8 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		return sessionagent.NewService(sessionagent.Deps{
 			Writes:        writes,
 			Lifecycle:     lifecycle,
+			Supabase:      deps.SupabaseIntegrationService,
+			Jobs:          deps.JobDispatch,
 			Tickets:       di.MustGet[output.TicketRepository](r),
 			Trackers:      di.MustGet[output.TicketTrackerRepository](r),
 			Links:         di.MustGet[output.VCSRepositoryLinkRepository](r),

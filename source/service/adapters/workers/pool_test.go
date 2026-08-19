@@ -299,7 +299,7 @@ func TestPool_ToolErrorCompletesFailed(t *testing.T) {
 	}
 }
 
-func TestPool_CancelledJobSkipsTerminalWrite(t *testing.T) {
+func TestPool_CancelledJobFailsForRetry(t *testing.T) {
 	q := &fakeQueue{jobs: []job.Job{{ID: "j-cancel", Kind: job.KindEvaluation}}}
 	h := &stubHandler{kind: job.KindEvaluation, err: context.Canceled}
 
@@ -311,8 +311,11 @@ func TestPool_CancelledJobSkipsTerminalWrite(t *testing.T) {
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
 
-	if len(q.completes) != 0 || len(q.fails) != 0 {
-		t.Errorf("cancelled job must not write terminal state: completes=%v fails=%v", q.completes, q.fails)
+	if len(q.fails) != 1 || q.fails[0].ID != "j-cancel" {
+		t.Errorf("fails = %+v, want [{j-cancel}]", q.fails)
+	}
+	if len(q.completes) != 0 {
+		t.Errorf("shutdown cancel must Fail (requeue), not Complete; completes = %v", q.completes)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"naokiagents/service/core/application/services/integrations/supabase/library"
@@ -56,8 +57,11 @@ func (s *service) ProvisionAssignment(ctx context.Context, organizationID, assig
 			return fmt.Errorf("reconcile Supabase ticket branch: %w", getErr)
 		}
 		branch, err = s.client.CreateBranch(ctx, token, link.RemoteProjectID, branchName)
+		if err != nil && isExistingBranchStatus(providerHTTPStatus(err)) {
+			branch, err = s.client.GetBranch(ctx, token, link.RemoteProjectID, branchName)
+		}
 		if err != nil {
-			_ = s.repository.MarkAssignmentFailed(ctx, organizationID, assignmentID, "provider_error")
+			_ = s.repository.MarkAssignmentFailed(ctx, organizationID, assignmentID, classifyProviderCode(err))
 			return fmt.Errorf("create Supabase ticket branch: %w", err)
 		}
 	}
@@ -79,8 +83,8 @@ func (s *service) ProvisionAssignment(ctx context.Context, organizationID, assig
 	return s.repository.MarkAssignmentReady(ctx, organizationID, assignmentID, branch)
 }
 
-// mirrorParentProjectConfig copies parent Auth/Realtime/DB/PostgREST/Storage
-// settings onto the preview project so the ticket branch mirrors main.
+// mirrorParentProjectConfig copies parent Auth OTP / magic-link templates
+// onto the preview project so ticket email codes match the parent.
 func (s *service) mirrorParentProjectConfig(ctx context.Context, token, parentProjectRef, branchProjectRef string) error {
 	if parentProjectRef == "" || branchProjectRef == "" || branchProjectRef == parentProjectRef {
 		return fmt.Errorf("%w: supabase branch project ref is not ready for config mirror", output.ErrRuntimeUnavailable)
@@ -88,6 +92,9 @@ func (s *service) mirrorParentProjectConfig(ctx context.Context, token, parentPr
 	for _, spec := range library.ParentConfigSpecs {
 		source, err := s.client.GetProjectConfig(ctx, token, parentProjectRef, spec.Get)
 		if err != nil {
+			if isSkippableMirrorStatus(providerHTTPStatus(err)) {
+				continue
+			}
 			return fmt.Errorf("%s: %w", spec.Name, err)
 		}
 		payload := library.TransformParentConfig(spec.Name, source)
@@ -95,10 +102,29 @@ func (s *service) mirrorParentProjectConfig(ctx context.Context, token, parentPr
 			continue
 		}
 		if err := s.client.UpdateProjectConfig(ctx, token, spec.Method, branchProjectRef, spec.Update, payload); err != nil {
+			if isSkippableMirrorStatus(providerHTTPStatus(err)) {
+				continue
+			}
 			return fmt.Errorf("%s: %w", spec.Name, err)
 		}
 	}
 	return nil
+}
+
+func providerHTTPStatus(err error) int {
+	var providerErr interface{ HTTPStatusCode() int }
+	if errors.As(err, &providerErr) {
+		return providerErr.HTTPStatusCode()
+	}
+	return 0
+}
+
+func isExistingBranchStatus(code int) bool {
+	return code == http.StatusPaymentRequired || code == http.StatusConflict
+}
+
+func isSkippableMirrorStatus(code int) bool {
+	return code == http.StatusBadRequest || code == http.StatusUnauthorized
 }
 
 func classifyProviderCode(err error) string {

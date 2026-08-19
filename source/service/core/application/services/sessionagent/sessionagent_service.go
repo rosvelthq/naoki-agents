@@ -20,6 +20,8 @@ import (
 type service struct {
 	writes            interfaces.AssistantWritesService // optional; SessionTools only
 	lifecycle         interfaces.EnvironmentLifecycleService
+	supabase          interfaces.SupabaseIntegrationService
+	jobs              interfaces.JobDispatchService
 	tickets           output.TicketRepository
 	trackers          output.TicketTrackerRepository
 	links             output.VCSRepositoryLinkRepository
@@ -42,6 +44,8 @@ type service struct {
 type Deps struct {
 	Writes            interfaces.AssistantWritesService
 	Lifecycle         interfaces.EnvironmentLifecycleService
+	Supabase          interfaces.SupabaseIntegrationService
+	Jobs              interfaces.JobDispatchService
 	Tickets           output.TicketRepository
 	Trackers          output.TicketTrackerRepository
 	Links             output.VCSRepositoryLinkRepository
@@ -78,6 +82,8 @@ func NewService(d Deps) interfaces.SessionAgentService {
 	return &service{
 		writes:            d.Writes,
 		lifecycle:         d.Lifecycle,
+		supabase:          d.Supabase,
+		jobs:              d.Jobs,
 		tickets:           d.Tickets,
 		trackers:          d.Trackers,
 		links:             d.Links,

@@ -216,13 +216,12 @@ func (u *UseCase) streamAgentRun(ctx context.Context, cmd Command, leaseID strin
 		_ = emit(sendlib.StreamEvent{
 			Kind: sendlib.EventDone,
 			Done: sendlib.DonePayload{
-				StopReason:      string(result.StopReason),
-				Tokens:          result.TokensUsed,
-				CostMicros:      result.CostMicros,
-				Currency:        result.Currency,
-				PlateTokens:     result.PlateTokensUsed,
-				PlateCostMicros: result.PlateCostMicros,
-				PlateCurrency:   result.PlateCurrency,
+				StopReason:         string(result.StopReason),
+				Tokens:             result.TokensUsed,
+				CreditsScaled:      result.CreditsScaled,
+				CreditsScaleFactor: result.CreditsScaleFactor,
+				PlateTokens:        result.PlateTokensUsed,
+				PlateCreditsScaled: result.PlateCreditsScaled,
 			},
 		})
 	}

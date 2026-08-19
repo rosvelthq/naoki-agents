@@ -213,14 +213,13 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		emit(sessionlib.StreamEvent{
 			Kind: sessionlib.EventDone,
 			Done: sessionlib.DonePayload{
-				StopReason:      result.StopReason,
-				Message:         doneMsg,
-				Tokens:          result.TokensUsed,
-				CostMicros:      result.CostMicros,
-				Currency:        result.Currency,
-				PlateTokens:     result.PlateTokensUsed,
-				PlateCostMicros: result.PlateCostMicros,
-				PlateCurrency:   result.PlateCurrency,
+				StopReason:         result.StopReason,
+				Message:            doneMsg,
+				Tokens:             result.TokensUsed,
+				CreditsScaled:      result.CreditsScaled,
+				CreditsScaleFactor: result.CreditsScaleFactor,
+				PlateTokens:        result.PlateTokensUsed,
+				PlateCreditsScaled: result.PlateCreditsScaled,
 			},
 		})
 		return

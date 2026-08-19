@@ -1,11 +1,8 @@
 /**
- * Convert LLM usage money to currency-scoped fixed-point micros.
+ * LLM usage money: currency_code + tenant-scoped plates.
  *
- * cost_micros = millionths of one major unit of currency_code
- *   (1_000_000 micros = 1.00 major unit; ISO 4217 currency_code required).
- *
- * Historical cost_usd NUMERIC was provider-quoted major units in USD; we convert
- * with * 1e6 and stamp currency_code = 'USD' explicitly (no unnamed money).
+ * cost_scaled + scale_factor (1_000_000 scaled units = 1.00 major unit of
+ * currency_code; ISO 4217 required).
  *
  * Forward-only: safe on DBs that already applied 20260814185240_llm_usage_tracking.
  * Also lifts the pre-tenant plates PK (plate_kind, plate_id) if that older
@@ -23,16 +20,9 @@ ALTER TABLE orc_llm_usage_plates
     ALTER COLUMN organization_id SET NOT NULL;
 
 
--- Plates: money + currency, then PK includes currency so currencies never mix.
+-- Plates: currency, then PK includes currency so currencies never mix.
 ALTER TABLE orc_llm_usage_plates
-    ADD COLUMN currency_code CHAR(3) NOT NULL DEFAULT 'USD';
-
-ALTER TABLE orc_llm_usage_plates
-    ALTER COLUMN cost_usd TYPE BIGINT
-    USING ROUND(cost_usd * 1000000)::bigint;
-
-ALTER TABLE orc_llm_usage_plates
-    RENAME COLUMN cost_usd TO cost_micros;
+    ADD COLUMN IF NOT EXISTS currency_code CHAR(3) NOT NULL DEFAULT 'USD';
 
 ALTER TABLE orc_llm_usage_plates
     DROP CONSTRAINT orc_llm_usage_plates_pkey;
@@ -42,25 +32,11 @@ ALTER TABLE orc_llm_usage_plates
 
 -- Turns
 ALTER TABLE orc_llm_usage_turns
-    ADD COLUMN currency_code CHAR(3) NOT NULL DEFAULT 'USD';
-
-ALTER TABLE orc_llm_usage_turns
-    ALTER COLUMN cost_usd TYPE BIGINT
-    USING ROUND(cost_usd * 1000000)::bigint;
-
-ALTER TABLE orc_llm_usage_turns
-    RENAME COLUMN cost_usd TO cost_micros;
+    ADD COLUMN IF NOT EXISTS currency_code CHAR(3) NOT NULL DEFAULT 'USD';
 
 -- Messages
 ALTER TABLE orc_llm_usage_messages
-    ADD COLUMN currency_code CHAR(3) NOT NULL DEFAULT 'USD';
-
-ALTER TABLE orc_llm_usage_messages
-    ALTER COLUMN cost_usd TYPE BIGINT
-    USING ROUND(cost_usd * 1000000)::bigint;
-
-ALTER TABLE orc_llm_usage_messages
-    RENAME COLUMN cost_usd TO cost_micros;
+    ADD COLUMN IF NOT EXISTS currency_code CHAR(3) NOT NULL DEFAULT 'USD';
 
 -- Ops: find hung / never-finalized turns for metering recovery.
 CREATE INDEX IF NOT EXISTS orc_llm_usage_turns_open_idx
@@ -69,7 +45,7 @@ WHERE completed_at IS NULL;
 
 -- Composite FK SET NULL must not wipe organization_id when a project is deleted.
 ALTER TABLE orc_llm_usage_turns
-    DROP CONSTRAINT orc_llm_usage_turns_project_fk;
+    DROP CONSTRAINT IF EXISTS orc_llm_usage_turns_project_fk;
 
 ALTER TABLE orc_llm_usage_turns
     ADD CONSTRAINT orc_llm_usage_turns_project_fk

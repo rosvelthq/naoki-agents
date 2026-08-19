@@ -30,6 +30,9 @@ func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, de
 	if ws == "" {
 		ws = agentlooptools.WorkspacePath
 	}
+	if err := clearWorkspaceMount(ctx, env, repoKey, ws); err != nil {
+		return err
+	}
 	exists, err := remoteBranchExists(ctx, env, cloneURL, branchName)
 	if err != nil {
 		return fmt.Errorf("%s: probe branch %s: %w", repoKey, branchName, err)
@@ -92,6 +95,25 @@ func MaterializeRemoteBranch(ctx context.Context, env output.Environment, repoKe
 	if res.ExitCode != 0 {
 		return fmt.Errorf("%s: push %s exit %d: %s",
 			repoKey, branchName, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return nil
+}
+
+// clearWorkspaceMount removes image-seeded content from an ephemeral workspace
+// volume before git clone. Docker copies image layers into a fresh anonymous
+// volume at the mount path (e.g. /workspace/repo from NAOKIFILE templates).
+func clearWorkspaceMount(ctx context.Context, env output.Environment, repoKey, workspaceDir string) error {
+	script := fmt.Sprintf(
+		"rm -rf %s/* %s/.[!.]* %s/..?* 2>/dev/null || true",
+		workspaceDir, workspaceDir, workspaceDir,
+	)
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
+	if err != nil {
+		return fmt.Errorf("%s: clear workspace mount: %w", repoKey, err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("%s: clear workspace mount exit %d: %s",
+			repoKey, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 	return nil
 }

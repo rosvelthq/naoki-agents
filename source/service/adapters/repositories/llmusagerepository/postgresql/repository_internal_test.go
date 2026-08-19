@@ -18,7 +18,7 @@ func TestInsertMessageUsesTurnCurrencyWhenMessageCurrencyIsEmpty(t *testing.T) {
 
 	mock.ExpectExec("INSERT INTO orc_llm_usage_messages").WithArgs(
 		"turn-1", "", 1, "model", 10, 5, 15, 0, 0, int64(0), "CNY",
-		"", "", "", "", "", nil, "unpriced", "catalog_miss",
+		"", "", "", "", "", nil, "unpriced", "catalog_miss", int64(1_000_000), int64(0), int64(1_000_000),
 	).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err = insertMessage(context.Background(), db, "turn-1", "", llmusage.Message{

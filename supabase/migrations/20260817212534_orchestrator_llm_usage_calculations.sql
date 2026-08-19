@@ -40,7 +40,9 @@ CREATE TABLE orc_llm_usage_message_calculations (
     currency TEXT NOT NULL,
     model_slug TEXT NOT NULL,
     computed_usd_cost_scaled BIGINT NOT NULL,
-    computed_scale_factor BIGINT NOT NULL,
+    computed_cost_scale_factor BIGINT NOT NULL,
+    computed_credits_scaled BIGINT NOT NULL,
+    computed_credits_scale_factor BIGINT NOT NULL,
     computed_model_pricing_id UUID NOT NULL,
     computed_conversion_id UUID NOT NULL,
     computed_usd_credit_id UUID NOT NULL,
@@ -84,8 +86,11 @@ SELECT
     calculation.computed_conversion_id,
     calculation.computed_usd_credit_id,
     calculation.reason,
-    COALESCE(calculation.computed_usd_cost_scaled, 0) AS cost_micros,
-    COALESCE(calculation.currency, 'USD') AS currency_code,
+    COALESCE(calculation.computed_usd_cost_scaled, message.cost_scaled, 0) AS cost_scaled,
+    COALESCE(calculation.computed_cost_scale_factor, message.cost_scale_factor, 1000000) AS cost_scale_factor,
+    COALESCE(calculation.computed_credits_scaled, message.credits_scaled, 0) AS credits_scaled,
+    COALESCE(calculation.computed_credits_scale_factor, message.credits_scale_factor, 1000000) AS credits_scale_factor,
+    COALESCE(calculation.currency, message.currency_code, 'USD') AS currency_code,
     calculation.priced_at,
     message.created_at
 FROM orc_llm_usage_messages message
@@ -105,7 +110,8 @@ LEFT JOIN LATERAL (
 INSERT INTO orc_llm_usage_plates (
     organization_id, plate_kind, plate_id, currency_code, turn_count,
     prompt_tokens, completion_tokens, total_tokens,
-    cache_read_tokens, cache_creation_tokens, cost_micros,
+    cache_read_tokens, cache_creation_tokens, cost_scaled, cost_scale_factor,
+    credits_scaled, credits_scale_factor,
     unpriced_messages, updated_at
 )
 SELECT turn_row.organization_id, turn_row.plate_kind, turn_row.plate_id,
@@ -115,7 +121,10 @@ SELECT turn_row.organization_id, turn_row.plate_kind, turn_row.plate_id,
     COALESCE(SUM(message.total_tokens), 0),
     COALESCE(SUM(message.cache_read_tokens), 0),
     COALESCE(SUM(message.cache_creation_tokens), 0),
-    COALESCE(SUM(message.cost_micros), 0),
+    COALESCE(SUM(message.cost_scaled), 0),
+    COALESCE(MAX(message.cost_scale_factor), 1000000),
+    COALESCE(SUM(message.credits_scaled), 0),
+    COALESCE(MAX(message.credits_scale_factor), 1000000),
     COUNT(*) FILTER (WHERE message.pricing_status = 'unpriced'), now()
 FROM orc_llm_usage_turns turn_row
 LEFT JOIN orc_llm_usage_message_effective message
@@ -134,6 +143,9 @@ ON CONFLICT (organization_id, plate_kind, plate_id, currency_code) DO UPDATE SET
     total_tokens = EXCLUDED.total_tokens,
     cache_read_tokens = EXCLUDED.cache_read_tokens,
     cache_creation_tokens = EXCLUDED.cache_creation_tokens,
-    cost_micros = EXCLUDED.cost_micros,
+    cost_scaled = EXCLUDED.cost_scaled,
+    cost_scale_factor = EXCLUDED.cost_scale_factor,
+    credits_scaled = EXCLUDED.credits_scaled,
+    credits_scale_factor = EXCLUDED.credits_scale_factor,
     unpriced_messages = EXCLUDED.unpriced_messages,
     updated_at = now();

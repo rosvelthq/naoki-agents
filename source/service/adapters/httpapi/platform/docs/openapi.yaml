@@ -3605,8 +3605,7 @@ paths:
         Requires `INTERNAL__AGENTIC__ENABLED`, org permission `agentic:use`, project
         permission `tickets:update`, and a **STANDARD** ticket thread (not INTERACTIVE).
 
-        LLM usage for the turn is persisted server-side (`cost_micros` + ISO 4217
-        `currency_code`). This 202 response does not include plate totals.
+        LLM usage for the turn is persisted server-side (USD cost + credits). This 202 response does not include plate totals or client-facing spend.
       tags: [Agentic Chat]
       security:
         - bearerAuth: []
@@ -3848,11 +3847,9 @@ paths:
         Acquires a send lease, runs the session agent loop, and streams SSE events
         (`text_delta`, `tool_call_*`, `environment_*`, `done`, `error`).
 
-        `done` includes turn `tokens`/`cost_scaled`/`currency`/`scale_factor` (product canonical USD)
-        plus plate rollups (`plate_tokens`, `plate_cost_scaled`, `plate_currency`).
-        `scale_factor` 1_000_000 = 1.00 major unit. No `cost_usd` / `plate_cost_major`.
-        Credits (follow-up): 1 USD = 0.01 credit (`ncrd`); not returned on SSE.
-        Concurrent sends return **409 Conflict**.
+        `done` includes turn `tokens`, `credits_scaled`, `credits_scale_factor`, plus plate rollups
+        (`plate_tokens`, `plate_credits_scaled`). USD cost fields are server-side only.
+        `credits_scale_factor` 1_000_000 = 1.00 credit. Concurrent sends return **409 Conflict**.
       tags: [Interactive Sessions]
       security:
         - bearerAuth: []
@@ -4134,12 +4131,10 @@ paths:
         `done` payload fields:
         - `stop_reason` (string)
         - `tokens` (integer) — tokens for this turn
-        - `cost_scaled` (integer) — this turn in scaled currency units
-        - `currency` (string) — ISO 4217; product canonical is USD after FX
-        - `scale_factor` (integer) — divisor for major units (1_000_000 = 1.00)
+        - `credits_scaled` (integer) — this turn in fixed-point credits
+        - `credits_scale_factor` (integer) — divisor for major credits (1_000_000 = 1.00)
         - `plate_tokens` (integer) — cumulative tokens for the conversation plate
-        - `plate_cost_scaled` (integer) — authoritative cumulative cost in scaled units
-        - `plate_currency` (string) — ISO 4217 for the plate totals (USD after FX)
+        - `plate_credits_scaled` (integer) — authoritative cumulative credits for the plate
       tags: [Assistant Chat]
       security:
         - bearerAuth: []
@@ -4362,14 +4357,10 @@ paths:
             `done` payload fields:
             - `stop_reason` (string)
             - `tokens` (integer) — tokens for this turn
-            - `cost_scaled` (integer) — this turn in scaled currency units
-            - `currency` (string) — ISO 4217; product canonical is USD after FX
-            - `scale_factor` (integer) — divisor for major units (1_000_000 = 1.00)
+            - `credits_scaled` (integer) — this turn in fixed-point credits
+            - `credits_scale_factor` (integer) — divisor for major credits (1_000_000 = 1.00)
             - `plate_tokens` (integer) — cumulative tokens for the conversation plate
-            - `plate_cost_scaled` (integer) — authoritative cumulative cost in scaled units
-            - `plate_currency` (string) — ISO 4217 for the plate totals (USD after FX)
-
-            Credits (follow-up product): 1 USD = 0.01 credit (`ncrd`); not returned here.
+            - `plate_credits_scaled` (integer) — authoritative cumulative credits for the plate
           content:
             text/event-stream:
               schema:

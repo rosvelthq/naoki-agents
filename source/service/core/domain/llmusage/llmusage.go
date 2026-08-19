@@ -43,9 +43,12 @@ const (
 	PricingErrorAmbiguous   = "catalog_ambiguous"
 )
 
-// MicrosPerMajor is fixed-point scale: 1 major unit = 1_000_000 micros.
-// "Micros" means millionths of the major unit of currency_code (not ISO cash minor units).
-const MicrosPerMajor int64 = 1_000_000
+// DefaultScaleFactor is fixed-point scale: 1 major unit = DefaultScaleFactor scaled units.
+// "Scaled" means millionths of the major unit of currency_code (not ISO cash minor units).
+const DefaultScaleFactor int64 = 1_000_000
+
+// DefaultCreditsScaleFactor is the fixed-point scale for product credits.
+const DefaultCreditsScaleFactor = DefaultScaleFactor
 
 // Attribution scopes one agent-loop turn for metering.
 type Attribution struct {
@@ -79,9 +82,12 @@ type Turn struct {
 	TotalTokens         int
 	CacheReadTokens     int
 	CacheCreationTokens int
-	// CostMicros is millionths of one major unit of CurrencyCode.
-	CostMicros   int64
-	CurrencyCode string
+	// CostScaled is fixed-point spend in currency_code major units (see CostScaleFactor).
+	CostScaled        int64
+	CostScaleFactor   int64
+	CreditsScaled     int64
+	CreditsScaleFactor int64
+	CurrencyCode      string
 	StartedAt    time.Time
 	CompletedAt  *time.Time
 	CreatedAt    time.Time
@@ -100,8 +106,11 @@ type Message struct {
 	TotalTokens         int
 	CacheReadTokens     int
 	CacheCreationTokens int
-	CostMicros          int64
-	CurrencyCode        string
+	CostScaled          int64
+	CostScaleFactor       int64
+	CreditsScaled         int64
+	CreditsScaleFactor    int64
+	CurrencyCode          string
 	ModelPricingID      string
 	ConversionID        string
 	USDCreditID         string
@@ -132,16 +141,19 @@ func IsCalculationReason(reason string) bool {
 // PlateTotals is the lifetime cumulative cost for a tenant+currency-scoped plate.
 // Product UI (SSE done) reads this. Invoices must not: use PeriodTotals.
 type PlateTotals struct {
-	OrganizationID   string
-	PlateKind        string
-	PlateID          string
-	CurrencyCode     string
-	TurnCount        int
-	PromptTokens     int
-	CompletionTokens int
-	TotalTokens      int
-	CostMicros       int64
-	UnpricedMessages int
+	OrganizationID     string
+	PlateKind          string
+	PlateID            string
+	CurrencyCode       string
+	TurnCount          int
+	PromptTokens       int
+	CompletionTokens   int
+	TotalTokens        int
+	CostScaled         int64
+	CostScaleFactor    int64
+	CreditsScaled      int64
+	CreditsScaleFactor int64
+	UnpricedMessages   int
 }
 
 // PeriodTotals is completed-turn spend for one tenant+currency in a half-open
@@ -153,7 +165,10 @@ type PeriodTotals struct {
 	PromptTokens     int64
 	CompletionTokens int64
 	TotalTokens      int64
-	CostMicros       int64
+	CostScaled       int64
+	CostScaleFactor  int64
+	CreditsScaled    int64
+	CreditsScaleFactor int64
 	UnpricedMessages int64
 }
 
@@ -186,20 +201,31 @@ func SanitizeMessageError(errText string) string {
 	return MessageErrorFailed
 }
 
-// MajorToMicros converts a provider major-unit float into fixed-point micros.
+// MajorToScaled converts a provider major-unit float into fixed-point scaled units.
 // Negative and non-finite inputs clamp to 0.
-func MajorToMicros(major float64) int64 {
+func MajorToScaled(major float64) int64 {
 	if major <= 0 || math.IsNaN(major) || math.IsInf(major, 0) {
 		return 0
 	}
-	return int64(math.Round(major * float64(MicrosPerMajor)))
+	return int64(math.Round(major * float64(DefaultScaleFactor)))
 }
 
-// MicrosToMajor converts fixed-point micros to a display float in major units.
-// Prefer CostMicros for billing math; use this only at API/SSE edges.
-func MicrosToMajor(micros int64) float64 {
-	if micros <= 0 {
+// ScaledToMajor converts fixed-point cost_scaled units to a display float in major units.
+// Prefer CostScaled for billing math; use this only at API/SSE edges.
+func ScaledToMajor(scaled int64) float64 {
+	if scaled <= 0 {
 		return 0
 	}
-	return float64(micros) / float64(MicrosPerMajor)
+	return float64(scaled) / float64(DefaultScaleFactor)
+}
+
+// CreditsToMajor converts fixed-point credits_scaled units to a display float.
+func CreditsToMajor(creditsScaled int64, creditsScaleFactor int64) float64 {
+	if creditsScaled <= 0 {
+		return 0
+	}
+	if creditsScaleFactor <= 0 {
+		creditsScaleFactor = DefaultCreditsScaleFactor
+	}
+	return float64(creditsScaled) / float64(creditsScaleFactor)
 }

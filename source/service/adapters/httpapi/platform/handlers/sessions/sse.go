@@ -64,16 +64,18 @@ func sseEventData(ev sendlib.StreamEvent) (string, map[string]any, error) {
 			"preview": ev.ToolCallFinished.Preview,
 		}, nil
 	case sendlib.EventDone:
+		scale := ev.Done.CreditsScaleFactor
+		if scale <= 0 {
+			scale = llmusage.DefaultCreditsScaleFactor
+		}
 		data := map[string]any{
-			"stop_reason":       ev.Done.StopReason,
-			"tokens":            ev.Done.Tokens,
-			"cost_scaled":       ev.Done.CostMicros,
-			"currency":          ev.Done.Currency,
-			"scale_factor":      llmusage.MicrosPerMajor,
-			"turn_count":        ev.Done.TurnCount,
-			"plate_tokens":      ev.Done.PlateTokens,
-			"plate_cost_scaled": ev.Done.PlateCostMicros,
-			"plate_currency":    ev.Done.PlateCurrency,
+			"stop_reason":          ev.Done.StopReason,
+			"tokens":               ev.Done.Tokens,
+			"credits_scaled":       ev.Done.CreditsScaled,
+			"credits_scale_factor": scale,
+			"turn_count":           ev.Done.TurnCount,
+			"plate_tokens":         ev.Done.PlateTokens,
+			"plate_credits_scaled": ev.Done.PlateCreditsScaled,
 		}
 		if ev.Done.Message != "" {
 			data["message"] = ev.Done.Message

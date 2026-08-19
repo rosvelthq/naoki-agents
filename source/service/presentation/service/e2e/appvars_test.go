@@ -135,7 +135,7 @@ func TestLLMUsage_CorrectionBecomesTheOnlyEffectiveCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if initialPlate.CostMicros != 0 || initialPlate.UnpricedMessages != 1 {
+	if initialPlate.CostScaled != 0 || initialPlate.UnpricedMessages != 1 {
 		t.Fatalf("initial plate=%+v", initialPlate)
 	}
 	var messageID string
@@ -167,7 +167,7 @@ func TestLLMUsage_CorrectionBecomesTheOnlyEffectiveCost(t *testing.T) {
 	if err := deps.DB.QueryRow(`
 		SELECT count(*)
 		FROM orc_llm_usage_message_effective
-		WHERE id = $1::uuid AND cost_micros = $2`, messageID, effectiveCost).Scan(&effectiveRows); err != nil {
+		WHERE id = $1::uuid AND cost_scaled = $2`, messageID, effectiveCost).Scan(&effectiveRows); err != nil {
 		t.Fatal(err)
 	}
 	if effectiveRows != 1 {
@@ -188,11 +188,11 @@ func TestLLMUsage_CorrectionBecomesTheOnlyEffectiveCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plate.CostMicros != effectiveCost || plate.UnpricedMessages != 0 || plate.TurnCount != 1 {
+	if plate.CostScaled != effectiveCost || plate.UnpricedMessages != 0 || plate.TurnCount != 1 {
 		t.Fatalf("corrected plate=%+v effective_cost=%d", plate, effectiveCost)
 	}
 	var turnCost int64
-	if err := deps.DB.QueryRow(`SELECT cost_micros FROM orc_llm_usage_turns WHERE id = $1::uuid`, turn.ID).Scan(&turnCost); err != nil {
+	if err := deps.DB.QueryRow(`SELECT cost_scaled FROM orc_llm_usage_turns WHERE id = $1::uuid`, turn.ID).Scan(&turnCost); err != nil {
 		t.Fatal(err)
 	}
 	if turnCost != effectiveCost {
@@ -259,7 +259,7 @@ func TestLLMUsage_CorrectionBeforeFinalizeClosesWithEffectiveCost(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if closed.CostMicros == 0 || plate.CostMicros != closed.CostMicros || plate.UnpricedMessages != 0 {
+	if closed.CostScaled == 0 || plate.CostScaled != closed.CostScaled || plate.UnpricedMessages != 0 {
 		t.Fatalf("closed=%+v plate=%+v", closed, plate)
 	}
 }

@@ -46,10 +46,22 @@ CREATE TABLE orc_llm_usage_plates (
         BIGINT NOT NULL
         DEFAULT 0
         CHECK (cache_creation_tokens >= 0),
-    cost_usd
-        NUMERIC(18, 8) NOT NULL
+    cost_scaled
+        BIGINT NOT NULL
         DEFAULT 0
-        CHECK (cost_usd >= 0),
+        CHECK (cost_scaled >= 0),
+    cost_scale_factor
+        BIGINT NOT NULL
+        DEFAULT 1000000
+        CHECK (cost_scale_factor > 0),
+    credits_scaled
+        BIGINT NOT NULL
+        DEFAULT 0
+        CHECK (credits_scaled >= 0),
+    credits_scale_factor
+        BIGINT NOT NULL
+        DEFAULT 1000000
+        CHECK (credits_scale_factor > 0),
     updated_at
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
@@ -115,10 +127,22 @@ CREATE TABLE orc_llm_usage_turns (
         INTEGER NOT NULL
         DEFAULT 0
         CHECK (cache_creation_tokens >= 0),
-    cost_usd
-        NUMERIC(18, 8) NOT NULL
+    cost_scaled
+        BIGINT NOT NULL
         DEFAULT 0
-        CHECK (cost_usd >= 0),
+        CHECK (cost_scaled >= 0),
+    cost_scale_factor
+        BIGINT NOT NULL
+        DEFAULT 1000000
+        CHECK (cost_scale_factor > 0),
+    credits_scaled
+        BIGINT NOT NULL
+        DEFAULT 0
+        CHECK (credits_scaled >= 0),
+    credits_scale_factor
+        BIGINT NOT NULL
+        DEFAULT 1000000
+        CHECK (credits_scale_factor > 0),
     started_at
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
@@ -198,10 +222,22 @@ CREATE TABLE orc_llm_usage_messages (
         INTEGER NOT NULL
         DEFAULT 0
         CHECK (cache_creation_tokens >= 0),
-    cost_usd
-        NUMERIC(18, 8) NOT NULL
+    cost_scaled
+        BIGINT NOT NULL
         DEFAULT 0
-        CHECK (cost_usd >= 0),
+        CHECK (cost_scaled >= 0),
+    cost_scale_factor
+        BIGINT NOT NULL
+        DEFAULT 1000000
+        CHECK (cost_scale_factor > 0),
+    credits_scaled
+        BIGINT NOT NULL
+        DEFAULT 0
+        CHECK (credits_scaled >= 0),
+    credits_scale_factor
+        BIGINT NOT NULL
+        DEFAULT 1000000
+        CHECK (credits_scale_factor > 0),
     finish_reason
         TEXT NULL,
     -- Stable marker only (e.g. "failed") — never raw provider/tool error text.

@@ -182,14 +182,13 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		final = appendPersistNote(final, note)
 	}
 	return interfaces.SessionAgentTurnResult{
-		StopReason:      string(result.StopReason),
-		FinalMessage:    final,
-		TokensUsed:      result.TokensUsed,
-		CostMicros:      result.CostMicros,
-		Currency:        result.Currency,
-		PlateTokensUsed: result.PlateTokensUsed,
-		PlateCostMicros: result.PlateCostMicros,
-		PlateCurrency:   result.PlateCurrency,
+		StopReason:         string(result.StopReason),
+		FinalMessage:       final,
+		TokensUsed:         result.TokensUsed,
+		CreditsScaled:      result.CreditsScaled,
+		CreditsScaleFactor: result.CreditsScaleFactor,
+		PlateTokensUsed:    result.PlateTokensUsed,
+		PlateCreditsScaled: result.PlateCreditsScaled,
 	}, nil
 }
 

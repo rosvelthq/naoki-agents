@@ -71,7 +71,8 @@ func (f *fakeUsageRepo) FinalizeTurn(ctx context.Context, in output.FinalizeTurn
 	f.turns = append(f.turns, patch)
 	f.totals.TurnCount++
 	f.totals.TotalTokens += patch.TotalTokens
-	f.totals.CostMicros += patch.CostMicros
+	f.totals.CostScaled += patch.CostScaled
+	f.totals.CreditsScaled += patch.CreditsScaled
 	f.totals.PromptTokens += patch.PromptTokens
 	f.totals.CompletionTokens += patch.CompletionTokens
 	f.totals.CurrencyCode = llmusage.NormalizeCurrencyCode(in.Attr.CurrencyCode)
@@ -86,7 +87,8 @@ type fakePricingCatalog struct {
 func priced(cost int64) fakePricingCatalog {
 	return fakePricingCatalog{quote: appvars.PriceQuote{
 		ModelPricingID: "price", ConversionID: "fx", USDCreditID: "credit",
-		CostMicros:   cost,
+		CostScaled: cost, CreditsScaled: cost * 10,
+		CostScaleFactor: 1_000_000, CreditsScaleFactor: 1_000_000,
 		CurrencyCode: "USD", PricedAt: time.Now().UTC(),
 	}}
 }
@@ -113,7 +115,7 @@ func (f *fakeUsageRepo) SumOrganization(_ context.Context, organizationID, curre
 		CurrencyCode:   llmusage.NormalizeCurrencyCode(currencyCode),
 		TurnCount:      int64(f.totals.TurnCount),
 		TotalTokens:    int64(f.totals.TotalTokens),
-		CostMicros:     f.totals.CostMicros,
+		CostScaled:     f.totals.CostScaled,
 	}, nil
 }
 
@@ -156,7 +158,7 @@ func (s stubLoop) Run(ctx context.Context, in agentloop.RunInput) (agentloop.Run
 }
 
 func TestTrackUsage_BuffersThenFinalizesOnce(t *testing.T) {
-	repo := &fakeUsageRepo{totals: llmusage.PlateTotals{TotalTokens: 25, CostMicros: 30_000, CurrencyCode: llmusage.CurrencyUSD}}
+	repo := &fakeUsageRepo{totals: llmusage.PlateTotals{TotalTokens: 25, CostScaled: 30_000, CreditsScaled: 300_000, CurrencyCode: llmusage.CurrencyUSD}}
 	inner := stubLoop{result: agentloop.RunResult{
 		StopReason:     agentloop.StopDone,
 		IterationCount: 1,
@@ -181,23 +183,23 @@ func TestTrackUsage_BuffersThenFinalizesOnce(t *testing.T) {
 	if got.UsageTurnID != "turn-1" {
 		t.Fatalf("UsageTurnID = %q", got.UsageTurnID)
 	}
-	if got.CostMicros != 20_000 || got.Currency != llmusage.CurrencyUSD {
-		t.Fatalf("turn cost = micros=%d currency=%q", got.CostMicros, got.Currency)
+	if got.CreditsScaled != 200_000 || got.CreditsScaleFactor != 1_000_000 {
+		t.Fatalf("turn credits = scaled=%d factor=%d", got.CreditsScaled, got.CreditsScaleFactor)
 	}
-	if got.PlateTokensUsed != 40 || got.PlateCostMicros != 50_000 || got.PlateCurrency != llmusage.CurrencyUSD {
-		t.Fatalf("plate totals = tokens=%d micros=%d currency=%q",
-			got.PlateTokensUsed, got.PlateCostMicros, got.PlateCurrency)
+	if got.PlateTokensUsed != 40 || got.PlateCreditsScaled != 500_000 {
+		t.Fatalf("plate totals = tokens=%d credits=%d",
+			got.PlateTokensUsed, got.PlateCreditsScaled)
 	}
 	if repo.finalizeN.Load() != 1 {
 		t.Fatalf("finalize calls = %d", repo.finalizeN.Load())
 	}
-	if len(repo.msgs) != 1 || repo.msgs[0].TotalTokens != 15 || repo.msgs[0].CostMicros != 20_000 {
+	if len(repo.msgs) != 1 || repo.msgs[0].TotalTokens != 15 || repo.msgs[0].CostScaled != 20_000 {
 		t.Fatalf("messages = %+v", repo.msgs)
 	}
 	if repo.msgs[0].CurrencyCode != llmusage.CurrencyUSD {
 		t.Fatalf("msg currency = %q", repo.msgs[0].CurrencyCode)
 	}
-	if len(repo.live) != 1 || repo.live[0].TurnID != "turn-1" || repo.live[0].CostMicros != 20_000 {
+	if len(repo.live) != 1 || repo.live[0].TurnID != "turn-1" || repo.live[0].CostScaled != 20_000 {
 		t.Fatalf("live persist = %+v", repo.live)
 	}
 }
@@ -207,7 +209,7 @@ func TestTrackUsage_PersistsCatalogQuoteProvenance(t *testing.T) {
 	pricedAt := time.Date(2026, 8, 17, 7, 0, 0, 0, time.UTC)
 	pricing := fakePricingCatalog{quote: appvars.PriceQuote{
 		ModelPricingID: "price-1", ConversionID: "fx-1", USDCreditID: "credit-1",
-		CostMicros: 225, CurrencyCode: "USD", PricedAt: pricedAt,
+		CostScaled: 225, CurrencyCode: "USD", PricedAt: pricedAt,
 	}}
 	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopDone, IterationCount: 1, TokensUsed: 15, CostUSD: 99}}
 	loop := agentloop.TrackUsage(inner, repo, pricing, output.Discard)
@@ -219,7 +221,7 @@ func TestTrackUsage_PersistsCatalogQuoteProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.CostMicros != 225 || got.CostUSD != 0.000225 || len(repo.msgs) != 1 {
+	if got.CostScaled != 225 || got.CostUSD != 0.000225 || len(repo.msgs) != 1 {
 		t.Fatalf("result=%+v messages=%+v", got, repo.msgs)
 	}
 	msg := repo.msgs[0]
@@ -361,7 +363,7 @@ func TestTrackUsage_CancelledRequestStillFinalizes(t *testing.T) {
 	if repo.finalizeCtxErr != nil {
 		t.Fatalf("finalize ran under cancelled ctx: %v", repo.finalizeCtxErr)
 	}
-	if len(repo.msgs) != 1 || repo.msgs[0].CostMicros != 20_000 {
+	if len(repo.msgs) != 1 || repo.msgs[0].CostScaled != 20_000 {
 		t.Fatalf("spend dropped on cancel: %+v", repo.msgs)
 	}
 }
@@ -379,7 +381,7 @@ func TestTrackUsage_InnerErrorStillBills(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected inner error")
 	}
-	if repo.finalizeN.Load() != 1 || len(repo.msgs) != 1 || repo.turns[len(repo.turns)-1].CostMicros != 20_000 {
+	if repo.finalizeN.Load() != 1 || len(repo.msgs) != 1 || repo.turns[len(repo.turns)-1].CostScaled != 20_000 {
 		t.Fatalf("unbilled error path: msgs=%+v turns=%+v", repo.msgs, repo.turns)
 	}
 }
@@ -401,7 +403,7 @@ func TestTrackUsage_SumsIterationsAndIgnoresResultFloatDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	patch := repo.turns[len(repo.turns)-1]
-	if patch.CostMicros != 40_000 || patch.PromptTokens != 18 || patch.CompletionTokens != 12 {
+	if patch.CostScaled != 40_000 || patch.PromptTokens != 18 || patch.CompletionTokens != 12 {
 		t.Fatalf("patch = %+v", patch)
 	}
 	if len(repo.msgs) != 2 {
@@ -417,7 +419,7 @@ func TestTrackUsage_CatalogMissIsExplicitlyUnpriced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.CostMicros != 0 || len(repo.msgs) != 1 {
+	if got.CostScaled != 0 || len(repo.msgs) != 1 {
 		t.Fatalf("provider fallback billed: result=%+v messages=%+v", got, repo.msgs)
 	}
 	msg := repo.msgs[0]
@@ -434,7 +436,7 @@ func TestTrackUsage_CatalogAmbiguityIsExplicitlyUnpriced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.CostMicros != 0 || len(repo.msgs) != 1 {
+	if got.CostScaled != 0 || len(repo.msgs) != 1 {
 		t.Fatalf("ambiguous catalog billed usage: result=%+v messages=%+v", got, repo.msgs)
 	}
 	if repo.msgs[0].PricingError != llmusage.PricingErrorAmbiguous {
@@ -458,7 +460,7 @@ func TestTrackUsage_FinalizeFailureDoesNotFailLoop(t *testing.T) {
 	if got.UsageTurnID != "" {
 		t.Fatalf("expected empty UsageTurnID after finalize exhaustion, got %q", got.UsageTurnID)
 	}
-	if len(repo.live) != 1 || repo.live[0].CostMicros != 20_000 {
+	if len(repo.live) != 1 || repo.live[0].CostScaled != 20_000 {
 		t.Fatalf("crash-durable live row missing after finalize fail: %+v", repo.live)
 	}
 }

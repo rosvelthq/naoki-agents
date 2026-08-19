@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/testutil"
 	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
+	"naokiagents/service/core/domain/agent"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
@@ -256,6 +257,60 @@ func TestExecute_AssignAgent(t *testing.T) {
 		t.Fatal("SetAssignment was not called")
 	}
 	if resp.AssignedAgentID == nil || *resp.AssignedAgentID != agentID {
+		t.Fatalf("resp agent = %v", resp.AssignedAgentID)
+	}
+}
+
+func TestExecute_MapsCanonicalFullstackAgentID(t *testing.T) {
+	orgAgentID := "org-fullstack-1"
+	canonical := agent.FullstackAgentID
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			return &ticket.Ticket{ID: id, TicketTrackerID: "tracker-1", Status: ticket.StatusBacklog, Priority: 1}, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			if tk.AssignedAgentID == nil || *tk.AssignedAgentID != orgAgentID {
+				t.Fatalf("assigned agent = %v", tk.AssignedAgentID)
+			}
+			return nil
+		},
+	}
+	orgAgents := &testutil.MockOrgAgentRepository{
+		ListByOrganizationFn: func(context.Context) ([]organization.Agent, error) {
+			return []organization.Agent{{
+				ID: orgAgentID, Name: agent.FullstackAgentName, Status: organization.AgentStatusActive,
+			}}, nil
+		},
+		GetByIDFn: func(_ context.Context, id string) (*organization.Agent, error) {
+			if id != orgAgentID {
+				t.Fatalf("GetByID id = %q, want %q", id, orgAgentID)
+			}
+			return &organization.Agent{ID: id, Status: organization.AgentStatusActive}, nil
+		},
+	}
+	ticketAgents := &testutil.MockTicketAgentRepository{
+		SetAssignmentFn: func(_ context.Context, _ string, aid *string) error {
+			if aid == nil || *aid != orgAgentID {
+				t.Fatalf("assignment agent = %v", aid)
+			}
+			return nil
+		},
+	}
+
+	uc := updateticket.NewUseCase(trackers, tickets, ticketAgents, orgAgents, nil, passthroughTxMgr(), nil)
+	resp, err := uc.Execute(context.Background(), updateticket.Command{
+		TicketID:        "ticket-1",
+		AssignedAgentID: &canonical,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.AssignedAgentID == nil || *resp.AssignedAgentID != orgAgentID {
 		t.Fatalf("resp agent = %v", resp.AssignedAgentID)
 	}
 }

@@ -41,12 +41,16 @@ func TestRegistryPublishesEnvPricingFXCreditsAndLimitsTogether(t *testing.T) {
 		Model: "deepseek/deepseek-v4-flash", At: time.Date(2026, 8, 17, 7, 0, 0, 0, time.UTC),
 		PromptTokens: 1_000_000, CacheReadTokens: 1_000_000, CompletionTokens: 1_000_000,
 	})
-	if err != nil || quote.ModelPricingID != "peak" || quote.CostMicros != 1_774_000 || quote.USDCreditID != "credit" {
+	if err != nil || quote.ModelPricingID != "peak" || quote.CostScaled != 1_774_000 || quote.CreditsScaled != 177_400_000 || quote.USDCreditID != "credit" {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 	limits, err := r.ModelLimits("deepseek/deepseek-v4-flash", quote.PricedAt)
 	if err != nil || limits != 850_000 {
 		t.Fatalf("limits=%+v err=%v", limits, err)
+	}
+	limitsRelease, err := r.ModelLimits("deepseek/deepseek-v4-flash/202608181200", quote.PricedAt)
+	if err != nil || limitsRelease != 850_000 {
+		t.Fatalf("release-qualified limits=%+v err=%v", limitsRelease, err)
 	}
 }
 
@@ -113,7 +117,7 @@ func TestQuoteHonorsStampedNonDefaultScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	quote, err := r.QuoteLLMUsage(appvars.PriceInput{Model: "model", At: at, PromptTokens: 1_000_000})
-	if err != nil || quote.CostMicros != 220_000 {
+	if err != nil || quote.CostScaled != 220_000 {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 }
@@ -133,7 +137,7 @@ func TestQuoteAccumulatesSubMicroCPMBeforeRounding(t *testing.T) {
 		t.Fatal(err)
 	}
 	quote, err := r.QuoteLLMUsage(appvars.PriceInput{Model: "model", At: at, PromptTokens: 100_000_000})
-	if err != nil || quote.CostMicros != 1 {
+	if err != nil || quote.CostScaled != 1 {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 }

@@ -24,7 +24,7 @@ type FinalizeTurnInput struct {
 // LLMUsageRepository persists agent-loop token/cost metering.
 //
 // Vocabulary: turn = one agentloop.Run; message = one LLM SendMessage.
-// Money is cost_micros (int64, 1e6 per major unit) + currency_code (ISO 4217).
+// Money is cost_scaled (int64) + scale_factor + currency_code (ISO 4217).
 // Message calculation provenance is append-only so corrections never rewrite
 // raw usage or the source pricing/FX/credit rows.
 type LLMUsageRepository interface {

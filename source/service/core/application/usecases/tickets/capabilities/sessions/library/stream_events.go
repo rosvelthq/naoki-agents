@@ -61,15 +61,14 @@ type ToolCallFinishedPayload struct {
 }
 
 type DonePayload struct {
-	StopReason      string
-	Message         string
-	Tokens          int
-	CostMicros      int64
-	Currency        string
-	TurnCount       int
-	PlateTokens     int
-	PlateCostMicros int64
-	PlateCurrency   string
+	StopReason         string
+	Message            string
+	Tokens             int
+	CreditsScaled      int64
+	CreditsScaleFactor int64
+	TurnCount          int
+	PlateTokens        int
+	PlateCreditsScaled int64
 }
 
 type ErrorPayload struct {

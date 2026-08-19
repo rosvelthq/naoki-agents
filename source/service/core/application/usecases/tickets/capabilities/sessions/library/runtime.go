@@ -401,15 +401,14 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	emit(StreamEvent{
 		Kind: EventDone,
 		Done: DonePayload{
-			StopReason:      result.StopReason,
-			Message:         doneMsg,
-			Tokens:          result.TokensUsed,
-			CostMicros:      result.CostMicros,
-			Currency:        result.Currency,
-			TurnCount:       prepared.TurnCount,
-			PlateTokens:     result.PlateTokensUsed,
-			PlateCostMicros: result.PlateCostMicros,
-			PlateCurrency:   result.PlateCurrency,
+			StopReason:         result.StopReason,
+			Message:            doneMsg,
+			Tokens:             result.TokensUsed,
+			CreditsScaled:      result.CreditsScaled,
+			CreditsScaleFactor: result.CreditsScaleFactor,
+			TurnCount:          prepared.TurnCount,
+			PlateTokens:        result.PlateTokensUsed,
+			PlateCreditsScaled: result.PlateCreditsScaled,
 		},
 	})
 }

@@ -26,10 +26,10 @@ func TestNormalizeAttribution(t *testing.T) {
 	}
 }
 
-func TestMajorToMicros_RoundTripDisplay(t *testing.T) {
+func TestMajorToScaled_RoundTripDisplay(t *testing.T) {
 	cases := []struct {
 		major  float64
-		micros int64
+		scaled int64
 	}{
 		{0, 0},
 		{0.02, 20_000},
@@ -40,20 +40,20 @@ func TestMajorToMicros_RoundTripDisplay(t *testing.T) {
 		{math.Inf(1), 0},
 	}
 	for _, tc := range cases {
-		got := llmusage.MajorToMicros(tc.major)
-		if got != tc.micros {
-			t.Fatalf("MajorToMicros(%v) = %d, want %d", tc.major, got, tc.micros)
+		got := llmusage.MajorToScaled(tc.major)
+		if got != tc.scaled {
+			t.Fatalf("MajorToScaled(%v) = %d, want %d", tc.major, got, tc.scaled)
 		}
 	}
-	if got := llmusage.MicrosToMajor(20_000); got != 0.02 {
-		t.Fatalf("MicrosToMajor = %v", got)
+	if got := llmusage.ScaledToMajor(20_000); got != 0.02 {
+		t.Fatalf("ScaledToMajor = %v", got)
 	}
 	var sum int64
 	for i := 0; i < 1000; i++ {
-		sum += llmusage.MajorToMicros(0.01)
+		sum += llmusage.MajorToScaled(0.01)
 	}
 	if sum != 1_000*10_000 {
-		t.Fatalf("sum micros = %d", sum)
+		t.Fatalf("sum scaled = %d", sum)
 	}
 }
 

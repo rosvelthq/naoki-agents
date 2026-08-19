@@ -6,17 +6,16 @@ import (
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 )
 
-func TestSSEEventData_DoneExposesScaledCostNotFloatUSD(t *testing.T) {
+func TestSSEEventData_DoneExposesCreditsNotUSD(t *testing.T) {
 	name, data, err := sseEventData(sendlib.StreamEvent{
 		Kind: sendlib.EventDone,
 		Done: sendlib.DonePayload{
-			StopReason:      "DONE",
-			Tokens:          15,
-			CostMicros:      20_000,
-			Currency:        "USD",
-			PlateTokens:     40,
-			PlateCostMicros: 50_000,
-			PlateCurrency:   "USD",
+			StopReason:         "DONE",
+			Tokens:             15,
+			CreditsScaled:      200_000,
+			CreditsScaleFactor: 1_000_000,
+			PlateTokens:        40,
+			PlateCreditsScaled: 500_000,
 		},
 	})
 	if err != nil {
@@ -25,28 +24,22 @@ func TestSSEEventData_DoneExposesScaledCostNotFloatUSD(t *testing.T) {
 	if name != "done" {
 		t.Fatalf("event = %q", name)
 	}
-	if _, ok := data["cost_usd"]; ok {
-		t.Fatal("cost_usd must not appear on billing SSE")
+	for _, forbidden := range []string{
+		"cost_usd", "plate_cost_usd", "plate_cost_major",
+		"cost_scaled", "currency", "scale_factor",
+		"plate_cost_scaled", "plate_currency",
+	} {
+		if _, ok := data[forbidden]; ok {
+			t.Fatalf("%s must not appear on billing SSE", forbidden)
+		}
 	}
-	if _, ok := data["plate_cost_usd"]; ok {
-		t.Fatal("plate_cost_usd must not appear on billing SSE")
+	if data["credits_scaled"] != int64(200_000) {
+		t.Fatalf("credits_scaled = %v", data["credits_scaled"])
 	}
-	if _, ok := data["plate_cost_major"]; ok {
-		t.Fatal("plate_cost_major must not appear on billing SSE")
+	if data["credits_scale_factor"] != int64(1_000_000) {
+		t.Fatalf("credits_scale_factor = %v", data["credits_scale_factor"])
 	}
-	if data["cost_scaled"] != int64(20_000) {
-		t.Fatalf("cost_scaled = %v", data["cost_scaled"])
-	}
-	if data["scale_factor"] != int64(1_000_000) {
-		t.Fatalf("scale_factor = %v", data["scale_factor"])
-	}
-	if data["currency"] != "USD" {
-		t.Fatalf("currency = %v", data["currency"])
-	}
-	if data["plate_cost_scaled"] != int64(50_000) {
-		t.Fatalf("plate_cost_scaled = %v", data["plate_cost_scaled"])
-	}
-	if data["plate_currency"] != "USD" {
-		t.Fatalf("plate_currency = %v", data["plate_currency"])
+	if data["plate_credits_scaled"] != int64(500_000) {
+		t.Fatalf("plate_credits_scaled = %v", data["plate_credits_scaled"])
 	}
 }

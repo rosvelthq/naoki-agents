@@ -11,7 +11,7 @@ func TestRetryUpsertCannotRewriteInitialFinancialCalculation(t *testing.T) {
 		t.Fatal("message upsert contract missing")
 	}
 	upsert := strings.SplitN(parts[1], "RETURNING id", 2)[0]
-	for _, immutable := range []string{"model =", "prompt_tokens =", "completion_tokens =", "total_tokens =", "cache_read_tokens =", "cache_creation_tokens =", "cost_micros =", "currency_code =", "pricing_status ="} {
+	for _, immutable := range []string{"model =", "prompt_tokens =", "completion_tokens =", "total_tokens =", "cache_read_tokens =", "cache_creation_tokens =", "cost_scaled =", "currency_code =", "pricing_status ="} {
 		if strings.Contains(upsert, immutable) {
 			t.Fatalf("retry rewrites immutable message field %q: %s", immutable, upsert)
 		}

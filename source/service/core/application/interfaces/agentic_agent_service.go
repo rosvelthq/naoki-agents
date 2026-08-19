@@ -38,12 +38,11 @@ type AgenticAgentTurnEvents struct {
 }
 
 type AgenticAgentTurnResult struct {
-	StopReason      string
-	FinalMessage    string
-	TokensUsed      int
-	CostMicros      int64
-	Currency        string
-	PlateTokensUsed int
-	PlateCostMicros int64
-	PlateCurrency   string
+	StopReason         string
+	FinalMessage       string
+	TokensUsed         int
+	CreditsScaled      int64
+	CreditsScaleFactor int64
+	PlateTokensUsed    int
+	PlateCreditsScaled int64
 }

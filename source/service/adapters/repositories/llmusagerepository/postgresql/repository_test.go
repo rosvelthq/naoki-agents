@@ -20,12 +20,13 @@ func turnRows(id string) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "organization_id", "project_id", "account_id", "turn_kind", "plate_kind", "plate_id", "job_id",
 		"model", "stop_reason", "iteration_count", "prompt_tokens", "completion_tokens", "total_tokens",
-		"cache_read_tokens", "cache_creation_tokens", "cost_micros", "currency_code",
+		"cache_read_tokens", "cache_creation_tokens", "cost_scaled", "cost_scale_factor",
+		"credits_scaled", "credits_scale_factor", "currency_code",
 		"started_at", "completed_at", "created_at", "updated_at",
 	}).AddRow(
 		id, "org-1", nil, nil, "chat", "thread", "thread-1", nil,
 		"model-a", nil, 0, 0, 0, 0,
-		0, 0, 0, "USD", now, nil, now, now,
+		0, 0, 0, int64(1_000_000), int64(0), int64(1_000_000), "USD", now, nil, now, now,
 	)
 }
 
@@ -34,12 +35,13 @@ func completedTurnRows(id string, micros int64) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "organization_id", "project_id", "account_id", "turn_kind", "plate_kind", "plate_id", "job_id",
 		"model", "stop_reason", "iteration_count", "prompt_tokens", "completion_tokens", "total_tokens",
-		"cache_read_tokens", "cache_creation_tokens", "cost_micros", "currency_code",
+		"cache_read_tokens", "cache_creation_tokens", "cost_scaled", "cost_scale_factor",
+		"credits_scaled", "credits_scale_factor", "currency_code",
 		"started_at", "completed_at", "created_at", "updated_at",
 	}).AddRow(
 		id, "org-1", nil, nil, "chat", "thread", "thread-1", nil,
 		"model-a", "DONE", 1, 10, 5, 15,
-		0, 0, micros, "USD", now, now, now, now,
+		0, 0, micros, int64(1_000_000), int64(0), int64(1_000_000), "USD", now, now, now, now,
 	)
 }
 
@@ -53,15 +55,16 @@ func TestFinalizeTurn_WritesMessagesCompletesAndBumpsPlate(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO orc_llm_usage_messages").
-		WithArgs("turn-1", "org-1", 1, "model-a", 10, 5, 15, 0, 0, int64(20_000), "USD", "stop", "", "", "", "", nil, "unpriced", "catalog_miss").
+		WithArgs("turn-1", "org-1", 1, "model-a", 10, 5, 15, 0, 0, int64(20_000), "USD", "stop", "", "", "", "", nil, "unpriced", "catalog_miss", int64(1_000_000), int64(0), int64(1_000_000)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("UPDATE orc_llm_usage_turns SET").
 		WillReturnRows(completedTurnRows("turn-1", 20_000))
 	mock.ExpectQuery("INSERT INTO orc_llm_usage_plates").WithArgs("turn-1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"organization_id", "plate_kind", "plate_id", "currency_code", "turn_count",
-			"prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
-		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 10, 5, 15, 0, 1))
+			"prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "cost_scale_factor",
+			"credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 10, 5, 15, 0, int64(1_000_000), int64(0), int64(1_000_000), 1))
 	mock.ExpectCommit()
 
 	turn, plate, err := r.FinalizeTurn(context.Background(), output.FinalizeTurnInput{
@@ -77,18 +80,18 @@ func TestFinalizeTurn_WritesMessagesCompletesAndBumpsPlate(t *testing.T) {
 		Messages: []llmusage.Message{{
 			Iteration: 1, Model: "model-a",
 			PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15,
-			CostMicros: 20_000, CurrencyCode: llmusage.CurrencyUSD, FinishReason: "stop",
+			CostScaled: 20_000, CurrencyCode: llmusage.CurrencyUSD, FinishReason: "stop",
 		}},
 		Patch: llmusage.Turn{
 			Model: "model-a", StopReason: "DONE", IterationCount: 1,
-			PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15, CostMicros: 20_000,
+			PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15, CostScaled: 20_000,
 			CurrencyCode: llmusage.CurrencyUSD,
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if turn.ID != "turn-1" || plate.CostMicros != 0 || plate.UnpricedMessages != 1 || plate.CurrencyCode != "USD" {
+	if turn.ID != "turn-1" || plate.CostScaled != 0 || plate.UnpricedMessages != 1 || plate.CurrencyCode != "USD" {
 		t.Fatalf("turn=%+v plate=%+v", turn, plate)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -112,19 +115,20 @@ func TestFinalizeTurn_IdempotentDoesNotRebump(t *testing.T) {
 	mock.ExpectQuery("FROM orc_llm_usage_plates").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"organization_id", "plate_kind", "plate_id", "currency_code", "turn_count",
-			"prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
-		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 10, 5, 15, 20_000, 0))
+			"prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "cost_scale_factor",
+			"credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 10, 5, 15, 20_000, int64(1_000_000), int64(0), int64(1_000_000), 0))
 	mock.ExpectCommit()
 
 	_, plate, err := r.FinalizeTurn(context.Background(), output.FinalizeTurnInput{
 		TurnID: "turn-1",
 		Attr:   llmusage.Attribution{OrganizationID: "org-1", PlateKind: llmusage.PlateThread, PlateID: "thread-1"},
-		Patch:  llmusage.Turn{CostMicros: 20_000, TotalTokens: 15},
+		Patch:  llmusage.Turn{CostScaled: 20_000, TotalTokens: 15},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plate.TurnCount != 1 || plate.CostMicros != 20_000 || plate.CurrencyCode != "USD" {
+	if plate.TurnCount != 1 || plate.CostScaled != 20_000 || plate.CurrencyCode != "USD" {
 		t.Fatalf("plate rebound? %+v", plate)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -148,8 +152,9 @@ func TestFinalizeTurn_LateStartWhenTurnIDEmpty(t *testing.T) {
 	mock.ExpectQuery("INSERT INTO orc_llm_usage_plates").WithArgs("turn-late").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"organization_id", "plate_kind", "plate_id", "currency_code", "turn_count",
-			"prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
-		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 0, 0, 0, 0, 0))
+			"prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "cost_scale_factor",
+			"credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 0, 0, 0, 0, int64(1_000_000), int64(0), int64(1_000_000), 0))
 	mock.ExpectCommit()
 
 	turn, plate, err := r.FinalizeTurn(context.Background(), output.FinalizeTurnInput{
@@ -159,12 +164,12 @@ func TestFinalizeTurn_LateStartWhenTurnIDEmpty(t *testing.T) {
 			PlateKind:      llmusage.PlateThread,
 			PlateID:        "thread-1",
 		},
-		Patch: llmusage.Turn{TotalTokens: 3, CostMicros: 10_000, StopReason: "DONE", IterationCount: 1},
+		Patch: llmusage.Turn{TotalTokens: 3, CostScaled: 10_000, StopReason: "DONE", IterationCount: 1},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if turn.ID != "turn-late" || plate.CostMicros != 0 {
+	if turn.ID != "turn-late" || plate.CostScaled != 0 {
 		t.Fatalf("turn=%+v plate=%+v", turn, plate)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -229,24 +234,25 @@ func TestFinalizeTurn_SkipsPlateWithoutOrg(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "project_id", "account_id", "turn_kind", "plate_kind", "plate_id", "job_id",
 			"model", "stop_reason", "iteration_count", "prompt_tokens", "completion_tokens", "total_tokens",
-			"cache_read_tokens", "cache_creation_tokens", "cost_micros", "currency_code",
+			"cache_read_tokens", "cache_creation_tokens", "cost_scaled", "cost_scale_factor",
+		"credits_scaled", "credits_scale_factor", "currency_code",
 			"started_at", "completed_at", "created_at", "updated_at",
 		}).AddRow(
 			"turn-1", nil, nil, nil, "naokifile", "job", "job-1", nil,
 			"model-a", "DONE", 1, 0, 0, 3,
-			0, 0, int64(10_000), "USD", now, now, now, now,
+			0, 0, int64(10_000), int64(1_000_000), int64(0), int64(1_000_000), "USD", now, now, now, now,
 		))
 	mock.ExpectCommit()
 
 	_, plate, err := r.FinalizeTurn(context.Background(), output.FinalizeTurnInput{
 		TurnID: "turn-1",
 		Attr:   llmusage.Attribution{TurnKind: llmusage.TurnKindNaokifile, PlateKind: llmusage.PlateJob, PlateID: "job-1"},
-		Patch:  llmusage.Turn{TotalTokens: 3, CostMicros: 10_000, StopReason: "DONE"},
+		Patch:  llmusage.Turn{TotalTokens: 3, CostScaled: 10_000, StopReason: "DONE"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plate.CostMicros != 0 {
+	if plate.CostScaled != 0 {
 		t.Fatalf("unattributed plate bump: %+v", plate)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -265,7 +271,7 @@ func TestFinalizeTurn_RejectsNonPositiveIteration(t *testing.T) {
 	mock.ExpectRollback()
 	_, _, err = r.FinalizeTurn(context.Background(), output.FinalizeTurnInput{
 		TurnID:   "turn-1",
-		Messages: []llmusage.Message{{Iteration: 0, CostMicros: 1}},
+		Messages: []llmusage.Message{{Iteration: 0, CostScaled: 1}},
 	})
 	if err == nil {
 		t.Fatal("expected iteration error")
@@ -284,14 +290,14 @@ func TestSumOrganization_CompletedTurnsInPeriod(t *testing.T) {
 	mock.ExpectQuery("FROM orc_llm_usage_turns").
 		WithArgs("org-1", "USD", from, to).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"count", "prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
+			"count", "prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "unpriced_messages",
 		}).AddRow(4, 100, 50, 150, int64(80_000), 2))
 
 	got, err := r.SumOrganization(context.Background(), "org-1", "usd", from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TurnCount != 4 || got.CostMicros != 80_000 || got.CurrencyCode != "USD" || got.TotalTokens != 150 || got.UnpricedMessages != 2 {
+	if got.TurnCount != 4 || got.CostScaled != 80_000 || got.CurrencyCode != "USD" || got.TotalTokens != 150 || got.UnpricedMessages != 2 {
 		t.Fatalf("got %+v", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -310,7 +316,7 @@ func TestSumOrganization_EmptyOrg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TurnCount != 0 || got.CostMicros != 0 {
+	if got.TurnCount != 0 || got.CostScaled != 0 {
 		t.Fatalf("got %+v", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -329,14 +335,15 @@ func TestSumPlate_UsesMaterializedProjectionPointLookup(t *testing.T) {
 		WithArgs("org-1", "thread", "thread-1", "USD").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"organization_id", "plate_kind", "plate_id", "currency_code", "turn_count",
-			"prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
-		}).AddRow("org-1", "thread", "thread-1", "USD", 9, 100, 50, 150, int64(80_000), 2))
+			"prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "cost_scale_factor",
+			"credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow("org-1", "thread", "thread-1", "USD", 9, 100, 50, 150, int64(80_000), int64(1_000_000), int64(0), int64(1_000_000), 2))
 
 	got, err := r.SumPlate(context.Background(), "org-1", "thread", "thread-1", "usd")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TurnCount != 9 || got.CostMicros != 80_000 || got.UnpricedMessages != 2 {
+	if got.TurnCount != 9 || got.CostScaled != 80_000 || got.UnpricedMessages != 2 {
 		t.Fatalf("got %+v", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -351,7 +358,7 @@ func TestRecordMessage_RequiresTurnID(t *testing.T) {
 	}
 	defer db.Close()
 	r := repo.NewRepository(pg.New(db))
-	err = r.RecordMessage(context.Background(), llmusage.Message{Iteration: 1, CostMicros: 1})
+	err = r.RecordMessage(context.Background(), llmusage.Message{Iteration: 1, CostScaled: 1})
 	if err == nil {
 		t.Fatal("expected turn_id error")
 	}
@@ -371,12 +378,12 @@ func TestRecordMessage_InsertsIteration(t *testing.T) {
 	mock.ExpectExec("INSERT INTO orc_llm_usage_messages").
 		WithArgs("turn-1", "org-1", 1, "model-a", 10, 5, 15, 0, 0, int64(20_000), "USD", "stop", "",
 			"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000003",
-			&pricedAt, "priced", "").
+			&pricedAt, "priced", "", int64(1_000_000), int64(0), int64(1_000_000)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	err = r.RecordMessage(context.Background(), llmusage.Message{
 		TurnID: "turn-1", OrganizationID: "org-1", Iteration: 1, Model: "model-a",
 		PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15,
-		CostMicros: 20_000, CurrencyCode: llmusage.CurrencyUSD, FinishReason: "stop",
+		CostScaled: 20_000, CurrencyCode: llmusage.CurrencyUSD, FinishReason: "stop",
 		ModelPricingID: "00000000-0000-0000-0000-000000000001", ConversionID: "00000000-0000-0000-0000-000000000002",
 		USDCreditID: "00000000-0000-0000-0000-000000000003", PricedAt: &pricedAt,
 	})
@@ -427,8 +434,9 @@ func TestRecoverOpenTurns_CompletesStaleTurnAndBumpsPlate(t *testing.T) {
 	mock.ExpectQuery("INSERT INTO orc_llm_usage_plates").WithArgs("turn-open").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"organization_id", "plate_kind", "plate_id", "currency_code", "turn_count",
-			"prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
-		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 10, 5, 15, int64(20_000), 0))
+			"prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "cost_scale_factor",
+			"credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow("org-1", "thread", "thread-1", "USD", 1, 10, 5, 15, int64(20_000), int64(1_000_000), int64(0), int64(1_000_000), 0))
 	mock.ExpectCommit()
 
 	got, err := r.RecoverOpenTurns(context.Background(), before, 10)
@@ -481,7 +489,7 @@ func TestSumOrganization_TokenSumsStayBigint(t *testing.T) {
 	mock.ExpectQuery("FROM orc_llm_usage_turns").
 		WithArgs("org-1", "USD", nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"count", "prompt_tokens", "completion_tokens", "total_tokens", "cost_micros", "unpriced_messages",
+			"count", "prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "unpriced_messages",
 		}).AddRow(int64(2), overflow, overflow, overflow, int64(1), int64(0)))
 
 	got, err := r.SumOrganization(context.Background(), "org-1", "USD", time.Time{}, time.Time{})

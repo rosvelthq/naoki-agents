@@ -49,12 +49,11 @@ type SessionAgentTurnEvents struct {
 
 // SessionAgentTurnResult is the terminal outcome of a session agent turn.
 type SessionAgentTurnResult struct {
-	StopReason      string
-	FinalMessage    string
-	TokensUsed      int
-	CostMicros      int64
-	Currency        string
-	PlateTokensUsed int
-	PlateCostMicros int64
-	PlateCurrency   string
+	StopReason         string
+	FinalMessage       string
+	TokensUsed         int
+	CreditsScaled      int64
+	CreditsScaleFactor int64
+	PlateTokensUsed    int
+	PlateCreditsScaled int64
 }

@@ -7,6 +7,7 @@ import (
 	createbroadcast "naokiagents/service/core/application/usecases/tickets/resources/tickets/create/library"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/orgagents"
 	"naokiagents/service/core/application/library/ticketthreads"
 	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/ticket"
@@ -29,8 +30,12 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.Priority != nil {
 		t.Priority = *cmd.Priority
 	}
-	if cmd.AssignedAgentID != nil {
-		t.AssignedAgentID = cmd.AssignedAgentID
+	if cmd.AssignedAgentID != nil && *cmd.AssignedAgentID != "" {
+		resolved, err := orgagents.ResolveAssignmentID(ctx, h.orgAgents, *cmd.AssignedAgentID)
+		if err != nil {
+			return Response{}, fmt.Errorf("resolve assigned agent: %w", err)
+		}
+		t.AssignedAgentID = &resolved
 	}
 	if cmd.Status != nil {
 		t.Status = ticket.Status(*cmd.Status)

@@ -46,11 +46,12 @@ func TestStrictProviderForModel(t *testing.T) {
 func TestAPIModelID(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
-		"":                           "",
-		"deepseek-v4-flash":          "deepseek-v4-flash",
-		"deepseek/deepseek-v4-flash": "deepseek-v4-flash",
-		"openai/gpt-4o":              "gpt-4o",
-		"deepseek:deepseek-v4-pro":   "deepseek-v4-pro",
+		"":                                    "",
+		"deepseek-v4-flash":                   "deepseek-v4-flash",
+		"deepseek/deepseek-v4-flash":          "deepseek-v4-flash",
+		"deepseek/deepseek-v4-pro/0813":       "deepseek-v4-pro",
+		"openai/gpt-4o":                       "gpt-4o",
+		"deepseek:deepseek-v4-pro":            "deepseek-v4-pro",
 	}
 	for model, want := range cases {
 		model, want := model, want

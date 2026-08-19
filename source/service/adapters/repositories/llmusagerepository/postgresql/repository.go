@@ -29,7 +29,8 @@ func NewRepository(pg *postgresql.Client) *Repository {
 const turnColumns = `
 	id, organization_id, project_id, account_id, turn_kind, plate_kind, plate_id, job_id,
 	model, stop_reason, iteration_count, prompt_tokens, completion_tokens, total_tokens,
-	cache_read_tokens, cache_creation_tokens, cost_micros, currency_code,
+	cache_read_tokens, cache_creation_tokens, cost_scaled, cost_scale_factor,
+	credits_scaled, credits_scale_factor, currency_code,
 	started_at, completed_at, created_at, updated_at`
 
 const insertTurnSQL = `
@@ -48,11 +49,12 @@ const insertMessageSQL = `
 		INSERT INTO orc_llm_usage_messages (
 			turn_id, organization_id, iteration, model,
 			prompt_tokens, completion_tokens, total_tokens,
-			cache_read_tokens, cache_creation_tokens, cost_micros, currency_code,
+			cache_read_tokens, cache_creation_tokens,
+			cost_scaled, cost_scale_factor, credits_scaled, credits_scale_factor, currency_code,
 			finish_reason, error, pricing_status, pricing_error
 		) VALUES (
 			$1, NULLIF($2, '')::uuid, $3, NULLIF($4, ''),
-			$5, $6, $7, $8, $9, $10, $11,
+			$5, $6, $7, $8, $9, $10, $20, $21, $22, $11,
 			NULLIF($12, ''), NULLIF($13, ''), $18, NULLIF($19, '')
 		)
 		ON CONFLICT (turn_id, iteration) DO UPDATE SET
@@ -62,10 +64,11 @@ const insertMessageSQL = `
 		INSERT INTO orc_llm_usage_message_calculations (
 			message_id, ich_tokens, icm_tokens, out_tokens,
 			currency, model_slug, computed_usd_cost_scaled,
-			computed_scale_factor, computed_model_pricing_id,
+			computed_cost_scale_factor, computed_credits_scaled, computed_credits_scale_factor,
+			computed_model_pricing_id,
 			computed_conversion_id, computed_usd_credit_id, priced_at, reason
 		)
-		SELECT id, $8, $5 + $9, $6, $11, $4, $10, 1000000,
+		SELECT id, $8, $5 + $9, $6, $11, $4, $10, $20, $21, $22,
 			NULLIF($14, '')::uuid, NULLIF($15, '')::uuid,
 			NULLIF($16, '')::uuid, $17, 'initial'
 		FROM upserted
@@ -79,7 +82,8 @@ const bumpPlateSQL = `
 		INSERT INTO orc_llm_usage_plates (
 			organization_id, plate_kind, plate_id, currency_code, turn_count,
 			prompt_tokens, completion_tokens, total_tokens,
-			cache_read_tokens, cache_creation_tokens, cost_micros,
+			cache_read_tokens, cache_creation_tokens, cost_scaled, cost_scale_factor,
+			credits_scaled, credits_scale_factor,
 			unpriced_messages, updated_at
 		)
 		SELECT turn_row.organization_id, turn_row.plate_kind, turn_row.plate_id,
@@ -89,7 +93,10 @@ const bumpPlateSQL = `
 			COALESCE(SUM(message.total_tokens), 0),
 			COALESCE(SUM(message.cache_read_tokens), 0),
 			COALESCE(SUM(message.cache_creation_tokens), 0),
-			COALESCE(SUM(message.cost_micros), 0),
+			COALESCE(SUM(message.cost_scaled), 0),
+			COALESCE(MAX(message.cost_scale_factor), 1000000),
+			COALESCE(SUM(message.credits_scaled), 0),
+			COALESCE(MAX(message.credits_scale_factor), 1000000),
 			COUNT(*) FILTER (WHERE message.pricing_status = 'unpriced'), now()
 		FROM orc_llm_usage_turns turn_row
 		LEFT JOIN orc_llm_usage_message_effective message
@@ -108,18 +115,22 @@ const bumpPlateSQL = `
 			total_tokens = orc_llm_usage_plates.total_tokens + EXCLUDED.total_tokens,
 			cache_read_tokens = orc_llm_usage_plates.cache_read_tokens + EXCLUDED.cache_read_tokens,
 			cache_creation_tokens = orc_llm_usage_plates.cache_creation_tokens + EXCLUDED.cache_creation_tokens,
-			cost_micros = orc_llm_usage_plates.cost_micros + EXCLUDED.cost_micros,
+			cost_scaled = orc_llm_usage_plates.cost_scaled + EXCLUDED.cost_scaled,
+			cost_scale_factor = EXCLUDED.cost_scale_factor,
+			credits_scaled = orc_llm_usage_plates.credits_scaled + EXCLUDED.credits_scaled,
+			credits_scale_factor = EXCLUDED.credits_scale_factor,
 			unpriced_messages = orc_llm_usage_plates.unpriced_messages + EXCLUDED.unpriced_messages,
 			updated_at = now()
 		RETURNING organization_id, plate_kind, plate_id, currency_code, turn_count,
-			prompt_tokens, completion_tokens, total_tokens, cost_micros, unpriced_messages`
+			prompt_tokens, completion_tokens, total_tokens, cost_scaled, cost_scale_factor,
+			credits_scaled, credits_scale_factor, unpriced_messages`
 
 const sumOrganizationSQL = `
 		SELECT COUNT(DISTINCT turn_row.id)::bigint,
 			COALESCE(SUM(message.prompt_tokens), 0)::bigint,
 			COALESCE(SUM(message.completion_tokens), 0)::bigint,
 			COALESCE(SUM(message.total_tokens), 0)::bigint,
-			COALESCE(SUM(message.cost_micros), 0)::bigint,
+			COALESCE(SUM(message.cost_scaled), 0)::bigint,
 			COUNT(*) FILTER (WHERE message.pricing_status = 'unpriced')::bigint
 		FROM orc_llm_usage_turns turn_row
 		LEFT JOIN orc_llm_usage_message_effective message ON message.turn_id = turn_row.id
@@ -147,7 +158,10 @@ const recoverOpenTurnsSQL = `
 				COALESCE(SUM(message.total_tokens), 0) AS total_tokens,
 				COALESCE(SUM(message.cache_read_tokens), 0) AS cache_read_tokens,
 				COALESCE(SUM(message.cache_creation_tokens), 0) AS cache_creation_tokens,
-				COALESCE(SUM(message.cost_micros), 0) AS cost_micros
+				COALESCE(SUM(message.cost_scaled), 0) AS cost_scaled,
+				COALESCE(MAX(message.cost_scale_factor), 1000000) AS cost_scale_factor,
+				COALESCE(SUM(message.credits_scaled), 0) AS credits_scaled,
+				COALESCE(MAX(message.credits_scale_factor), 1000000) AS credits_scale_factor
 			FROM stale
 			JOIN orc_llm_usage_turns turn_row ON turn_row.id = stale.id
 			LEFT JOIN orc_llm_usage_message_effective message
@@ -162,7 +176,10 @@ const recoverOpenTurnsSQL = `
 				total_tokens = agg.total_tokens,
 				cache_read_tokens = agg.cache_read_tokens,
 				cache_creation_tokens = agg.cache_creation_tokens,
-				cost_micros = agg.cost_micros,
+				cost_scaled = agg.cost_scaled,
+				cost_scale_factor = agg.cost_scale_factor,
+				credits_scaled = agg.credits_scaled,
+				credits_scale_factor = agg.credits_scale_factor,
 				completed_at = now(),
 				updated_at = now()
 			FROM agg
@@ -214,12 +231,30 @@ func (r *Repository) FinalizeTurn(ctx context.Context, in output.FinalizeTurnInp
 			total_tokens = $7,
 			cache_read_tokens = $8,
 			cache_creation_tokens = $9,
-			cost_micros = COALESCE((
-				SELECT SUM(message.cost_micros)
+			cost_scaled = COALESCE((
+				SELECT SUM(message.cost_scaled)
 				FROM orc_llm_usage_message_effective message
 				WHERE message.turn_id = $1
 					AND message.currency_code = $11
 			), $10),
+			cost_scale_factor = COALESCE((
+				SELECT MAX(message.cost_scale_factor)
+				FROM orc_llm_usage_message_effective message
+				WHERE message.turn_id = $1
+					AND message.currency_code = $11
+			), $13),
+			credits_scaled = COALESCE((
+				SELECT SUM(message.credits_scaled)
+				FROM orc_llm_usage_message_effective message
+				WHERE message.turn_id = $1
+					AND message.currency_code = $11
+			), $14),
+			credits_scale_factor = COALESCE((
+				SELECT MAX(message.credits_scale_factor)
+				FROM orc_llm_usage_message_effective message
+				WHERE message.turn_id = $1
+					AND message.currency_code = $11
+			), $15),
 			currency_code = $11,
 			completed_at = $12,
 			updated_at = now()
@@ -227,8 +262,9 @@ func (r *Repository) FinalizeTurn(ctx context.Context, in output.FinalizeTurnInp
 		RETURNING `+turnColumns,
 		turnID, patch.Model, patch.StopReason, patch.IterationCount,
 		patch.PromptTokens, patch.CompletionTokens, patch.TotalTokens,
-		patch.CacheReadTokens, patch.CacheCreationTokens, patch.CostMicros,
-		attr.CurrencyCode, completedAt,
+		patch.CacheReadTokens, patch.CacheCreationTokens, patch.CostScaled,
+		attr.CurrencyCode, completedAt, normalizeScaleFactor(patch.CostScaleFactor),
+		patch.CreditsScaled, normalizeCreditsScaleFactor(patch.CreditsScaleFactor),
 	))
 	if errors.Is(err, sql.ErrNoRows) {
 		existing, loadErr := scanTurn(tx.QueryRowContext(ctx, `
@@ -381,7 +417,7 @@ func (r *Repository) SumOrganization(ctx context.Context, organizationID, curren
 	}
 	err := r.pg.DB.QueryRowContext(ctx, sumOrganizationSQL,
 		organizationID, currencyCode, nullableTime(from), nullableTime(to),
-	).Scan(&out.TurnCount, &out.PromptTokens, &out.CompletionTokens, &out.TotalTokens, &out.CostMicros, &out.UnpricedMessages)
+	).Scan(&out.TurnCount, &out.PromptTokens, &out.CompletionTokens, &out.TotalTokens, &out.CostScaled, &out.UnpricedMessages)
 	if err != nil {
 		return llmusage.PeriodTotals{}, fmt.Errorf("sum organization usage: %w", err)
 	}
@@ -407,14 +443,17 @@ func (r *Repository) sumPlateTx(ctx context.Context, q queryRower, organizationI
 	var out llmusage.PlateTotals
 	err := q.QueryRowContext(ctx, `
 		SELECT organization_id, plate_kind, plate_id, currency_code, turn_count,
-			prompt_tokens, completion_tokens, total_tokens, cost_micros, unpriced_messages
+			prompt_tokens, completion_tokens, total_tokens, cost_scaled, cost_scale_factor,
+			credits_scaled, credits_scale_factor, unpriced_messages
 		FROM orc_llm_usage_plates
 		WHERE organization_id = $1::uuid AND plate_kind = $2
 			AND plate_id = $3 AND currency_code = $4`,
 		organizationID, plateKind, plateID, currencyCode,
 	).Scan(
 		&out.OrganizationID, &out.PlateKind, &out.PlateID, &out.CurrencyCode, &out.TurnCount,
-		&out.PromptTokens, &out.CompletionTokens, &out.TotalTokens, &out.CostMicros, &out.UnpricedMessages,
+		&out.PromptTokens, &out.CompletionTokens, &out.TotalTokens,
+		&out.CostScaled, &out.CostScaleFactor, &out.CreditsScaled, &out.CreditsScaleFactor,
+		&out.UnpricedMessages,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return llmusage.PlateTotals{OrganizationID: organizationID, PlateKind: plateKind, PlateID: plateID, CurrencyCode: currencyCode}, nil
@@ -429,7 +468,9 @@ func bumpPlateTx(ctx context.Context, q queryRower, turnID string) (llmusage.Pla
 	var out llmusage.PlateTotals
 	err := q.QueryRowContext(ctx, bumpPlateSQL, turnID).Scan(
 		&out.OrganizationID, &out.PlateKind, &out.PlateID, &out.CurrencyCode, &out.TurnCount,
-		&out.PromptTokens, &out.CompletionTokens, &out.TotalTokens, &out.CostMicros, &out.UnpricedMessages,
+		&out.PromptTokens, &out.CompletionTokens, &out.TotalTokens,
+		&out.CostScaled, &out.CostScaleFactor, &out.CreditsScaled, &out.CreditsScaleFactor,
+		&out.UnpricedMessages,
 	)
 	if err != nil {
 		return llmusage.PlateTotals{}, fmt.Errorf("bump llm usage plate: %w", err)
@@ -489,10 +530,12 @@ func insertMessage(ctx context.Context, q execer, turnID, orgID string, msg llmu
 	_, err := q.ExecContext(ctx, insertMessageSQL,
 		turnID, orgID, msg.Iteration, msg.Model,
 		msg.PromptTokens, msg.CompletionTokens, msg.TotalTokens,
-		msg.CacheReadTokens, msg.CacheCreationTokens, msg.CostMicros, currency,
+		msg.CacheReadTokens, msg.CacheCreationTokens, msg.CostScaled, currency,
 		msg.FinishReason, llmusage.SanitizeMessageError(msg.Error),
 		msg.ModelPricingID, msg.ConversionID, msg.USDCreditID,
 		msg.PricedAt, status, pricingError,
+		normalizeScaleFactor(msg.CostScaleFactor),
+		msg.CreditsScaled, normalizeCreditsScaleFactor(msg.CreditsScaleFactor),
 	)
 	if err != nil {
 		return fmt.Errorf("record llm usage message: %w", err)
@@ -512,7 +555,9 @@ func scanTurn(row interface {
 	err := row.Scan(
 		&turn.ID, &orgID, &projectID, &accountID, &turn.TurnKind, &turn.PlateKind, &plateID, &jobID,
 		&model, &stopReason, &turn.IterationCount, &turn.PromptTokens, &turn.CompletionTokens, &turn.TotalTokens,
-		&turn.CacheReadTokens, &turn.CacheCreationTokens, &turn.CostMicros, &turn.CurrencyCode,
+		&turn.CacheReadTokens, &turn.CacheCreationTokens,
+		&turn.CostScaled, &turn.CostScaleFactor, &turn.CreditsScaled, &turn.CreditsScaleFactor,
+		&turn.CurrencyCode,
 		&turn.StartedAt, &completedAt, &turn.CreatedAt, &turn.UpdatedAt,
 	)
 	if err != nil {
@@ -530,4 +575,18 @@ func scanTurn(row interface {
 		turn.CompletedAt = &t
 	}
 	return turn, nil
+}
+
+func normalizeScaleFactor(scaleFactor int64) int64 {
+	if scaleFactor <= 0 {
+		return llmusage.DefaultScaleFactor
+	}
+	return scaleFactor
+}
+
+func normalizeCreditsScaleFactor(scaleFactor int64) int64 {
+	if scaleFactor <= 0 {
+		return llmusage.DefaultCreditsScaleFactor
+	}
+	return scaleFactor
 }

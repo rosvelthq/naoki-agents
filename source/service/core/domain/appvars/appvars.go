@@ -82,12 +82,15 @@ type PriceInput struct {
 
 // PriceQuote is the catalog provenance attached to one priced LLM message.
 type PriceQuote struct {
-	ModelPricingID string
-	ConversionID   string
-	USDCreditID    string
-	CostMicros     int64
-	CurrencyCode   string
-	PricedAt       time.Time
+	ModelPricingID     string
+	ConversionID       string
+	USDCreditID        string
+	CostScaled         int64
+	CostScaleFactor    int64
+	CreditsScaled      int64
+	CreditsScaleFactor int64
+	CurrencyCode       string
+	PricedAt           time.Time
 }
 
 type snapshot struct {
@@ -160,6 +163,7 @@ func compile(data SnapshotData) (*snapshot, error) {
 		names := []string{
 			model.Model,
 			model.Provider + "/" + model.Model,
+			model.Provider + "/" + model.Model + "/" + model.Release,
 			model.Provider + ":" + model.Model,
 			model.Key,
 			model.Provider + "_" + model.Key,
@@ -266,9 +270,12 @@ func (r *Registry) QuoteLLMUsage(input PriceInput) (PriceQuote, error) {
 	if err != nil {
 		return PriceQuote{}, fmt.Errorf("quote credit for model %q: %w", input.Model, err)
 	}
+	costScaled := mulDivRound(nativeCost, conversion.ConversionRateScaled, conversion.ScaleFactor)
+	creditsScaled, creditsScaleFactor := creditsFromUSDCost(costScaled, credit)
 	return PriceQuote{
 		ModelPricingID: pricing.ID, ConversionID: conversion.ID, USDCreditID: credit.ID,
-		CostMicros:   mulDivRound(nativeCost, conversion.ConversionRateScaled, conversion.ScaleFactor),
+		CostScaled: costScaled, CostScaleFactor: conversion.ScaleFactor,
+		CreditsScaled: creditsScaled, CreditsScaleFactor: creditsScaleFactor,
 		CurrencyCode: "USD", PricedAt: at,
 	}, nil
 }
@@ -467,8 +474,21 @@ func mulDivRound(value, multiplier, divisor int64) int64 {
 	return whole*multiplier + (remainder*multiplier+divisor/2)/divisor
 }
 
+// creditsFromUSDCost converts priced USD cost into product credits using the
+// active USD-per-credit revision (both at their respective scale factors).
+func creditsFromUSDCost(costScaled int64, credit USDCredit) (creditsScaled, creditsScaleFactor int64) {
+	creditsScaleFactor = credit.ScaleFactor
+	if creditsScaleFactor <= 0 {
+		creditsScaleFactor = 1_000_000
+	}
+	if costScaled <= 0 || credit.USDPerCreditScaled <= 0 {
+		return 0, creditsScaleFactor
+	}
+	return mulDivRound(costScaled, creditsScaleFactor, credit.USDPerCreditScaled), creditsScaleFactor
+}
+
 func priceTokens(tokens int, rateScaled, scaleFactor int64) int64 {
-	// CPM is major currency units per one million tokens. Because CostMicros is
+	// CPM is major currency units per one million tokens. Because CostScaled is
 	// millionths of a major unit, those two factors cancel. Divide only once so
 	// sub-micro CPM values can still accumulate at higher token volumes.
 	return mulDivRound(int64(tokens), rateScaled, scaleFactor)

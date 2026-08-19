@@ -927,6 +927,7 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketAgentRepository](r),
+			di.MustGet[output.OrgAgentRepository](r),
 			deps.Broadcast,
 			di.MustGet[interfaces.EntitlementsService](r),
 		), nil

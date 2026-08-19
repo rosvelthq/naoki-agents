@@ -123,13 +123,12 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRe
 		return interfaces.AgenticAgentTurnResult{}, err
 	}
 	return interfaces.AgenticAgentTurnResult{
-		StopReason:      string(result.StopReason),
-		FinalMessage:    result.FinalMessage,
-		TokensUsed:      result.TokensUsed,
-		CostMicros:      result.CostMicros,
-		Currency:        result.Currency,
-		PlateTokensUsed: result.PlateTokensUsed,
-		PlateCostMicros: result.PlateCostMicros,
-		PlateCurrency:   result.PlateCurrency,
+		StopReason:         string(result.StopReason),
+		FinalMessage:       result.FinalMessage,
+		TokensUsed:         result.TokensUsed,
+		CreditsScaled:      result.CreditsScaled,
+		CreditsScaleFactor: result.CreditsScaleFactor,
+		PlateTokensUsed:    result.PlateTokensUsed,
+		PlateCreditsScaled: result.PlateCreditsScaled,
 	}, nil
 }

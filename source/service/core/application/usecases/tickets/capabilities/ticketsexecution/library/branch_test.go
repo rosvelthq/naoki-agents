@@ -37,8 +37,23 @@ func (e *seqEnv) Exec(_ context.Context, _ []string, _ string) (output.ExecResul
 
 func TestBootstrapWorkspace_FreshBranch(t *testing.T) {
 	env := &seqEnv{resps: []output.ExecResult{
+		{ExitCode: 0},
 		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 0},
+		{ExitCode: 0},
+	}}
+	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1", ""); err != nil {
+		t.Fatalf("BootstrapWorkspace: %v", err)
+	}
+	if env.calls != 4 {
+		t.Errorf("Exec calls = %d, want 4", env.calls)
+	}
+}
+
+func TestBootstrapWorkspace_ExistingRemoteBranch(t *testing.T) {
+	env := &seqEnv{resps: []output.ExecResult{
+		{ExitCode: 0},
+		{ExitCode: 0, Stdout: "abc123\trefs/heads/naoki/exec/t-1/1\n"},
 		{ExitCode: 0},
 	}}
 	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1", ""); err != nil {
@@ -49,21 +64,9 @@ func TestBootstrapWorkspace_FreshBranch(t *testing.T) {
 	}
 }
 
-func TestBootstrapWorkspace_ExistingRemoteBranch(t *testing.T) {
-	env := &seqEnv{resps: []output.ExecResult{
-		{ExitCode: 0, Stdout: "abc123\trefs/heads/naoki/exec/t-1/1\n"},
-		{ExitCode: 0},
-	}}
-	if err := BootstrapWorkspace(context.Background(), env, "acme/repo", "main", "https://github.com/acme/repo.git", "naoki/exec/t-1/1", ""); err != nil {
-		t.Fatalf("BootstrapWorkspace: %v", err)
-	}
-	if env.calls != 2 {
-		t.Errorf("Exec calls = %d, want 2", env.calls)
-	}
-}
-
 func TestBootstrapWorkspace_CloneFails(t *testing.T) {
 	env := &seqEnv{resps: []output.ExecResult{
+		{ExitCode: 0},
 		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 128, Stderr: "fatal: repository not found"},
 	}}
@@ -140,6 +143,19 @@ func (e *localGitEnv) Status() output.EnvironmentStatus { return output.Environm
 func (e *localGitEnv) Disconnect() error                { return nil }
 
 func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (output.ExecResult, error) {
+	if len(cmd) >= 3 && cmd[0] == "/bin/sh" && cmd[1] == "-c" {
+		script := strings.ReplaceAll(cmd[2], "/workspace", e.workspace)
+		out, err := exec.Command(cmd[0], cmd[1], script).CombinedOutput()
+		res := output.ExecResult{Stdout: string(out), Stderr: string(out)}
+		if err != nil {
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				res.ExitCode = exitErr.ExitCode()
+				return res, nil
+			}
+			return res, err
+		}
+		return res, nil
+	}
 	if len(cmd) >= 2 && cmd[0] == "git" && cmd[1] == "clone" {
 		args := append([]string(nil), cmd[1:]...)
 		if len(args) > 0 && args[len(args)-1] == "/workspace" {

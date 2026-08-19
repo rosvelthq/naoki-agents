@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"naokiagents/service/core/application/library/orgagents"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 )
@@ -67,6 +68,13 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	if cmd.AssignedAgentID != nil {
 		next := *cmd.AssignedAgentID
+		if next != "" {
+			resolved, err := orgagents.ResolveAssignmentID(ctx, h.orgAgents, next)
+			if err != nil {
+				return Response{}, fmt.Errorf("resolve assigned agent: %w", err)
+			}
+			next = resolved
+		}
 		switch {
 		case next == "" && t.AssignedAgentID != nil:
 			nextAgentID = nil

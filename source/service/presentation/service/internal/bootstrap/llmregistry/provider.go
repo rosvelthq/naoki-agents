@@ -45,12 +45,28 @@ func StrictProviderForModel(model string) (string, bool) {
 	return provider, ok
 }
 
-// APIModelID strips a strict provider prefix (deepseek/, openai:, …) for adapter calls.
+// APIModelID strips a strict provider prefix (deepseek/, openai:, …) and an
+// optional catalog release suffix (…/0813) for adapter calls.
 func APIModelID(model string) string {
-	m := strings.TrimSpace(model)
-	idx := strings.IndexAny(m, "/:")
-	if idx < 0 {
-		return m
+	parts := strictModelParts(model)
+	if len(parts) < 2 {
+		return strings.TrimSpace(model)
 	}
-	return strings.TrimSpace(m[idx+1:])
+	return parts[1]
+}
+
+func strictModelParts(model string) []string {
+	m := strings.TrimSpace(model)
+	if m == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(m, func(r rune) bool { return r == '/' || r == ':' })
+	out := parts[:0]
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }

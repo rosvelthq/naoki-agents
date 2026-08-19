@@ -113,15 +113,18 @@ type RunResult struct {
 	// (engine config merged with RunOptions). TrackUsage uses it when
 	// Usage.Model / Options.Model were empty (job loops).
 	Model string
-	// CostMicros / Currency are this turn after FX (product canonical = USD).
+	// CostScaled / Currency are this turn after FX (product canonical = USD).
 	// CostUSD is the same catalog-derived amount represented for ticket-execution records.
-	CostMicros int64
+	// Client SSE exposes credits only; cost fields stay server-side.
+	CostScaled int64
 	Currency   string
+	CreditsScaled      int64
+	CreditsScaleFactor int64
 	// Plate* are cumulative totals for Usage.PlateKind/PlateID after this turn
 	// (filled by [TrackUsage] when metering is enabled).
-	// PlateCostMicros is authoritative (millionths of one major unit of PlateCurrency).
-	UsageTurnID     string
-	PlateTokensUsed int
-	PlateCostMicros int64
-	PlateCurrency   string
+	UsageTurnID          string
+	PlateTokensUsed      int
+	PlateCostScaled      int64
+	PlateCurrency        string
+	PlateCreditsScaled   int64
 }

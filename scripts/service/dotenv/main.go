@@ -1,10 +1,9 @@
-// Command service-dotenv reads the presentation service config file (.env or YAML)
-// and prints flat env vars for the shell or as JSON.
+// Command service-dotenv reads/writes the presentation service config file
+// (.env or YAML) in a format-agnostic way.
 package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,31 +14,27 @@ import (
 )
 
 func main() {
-	jsonMode, yamlMode, flagArgs := peelOutput(os.Args[1:])
-	fs := flag.NewFlagSet("service-dotenv", flag.ExitOnError)
-	dotenvFile := fs.String("file", "", "path to .env (default: presentation service .env under git top-level)")
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: service-dotenv [-file path] [json|yaml]")
-		fmt.Fprintln(os.Stderr, "  default: print export KEY=value lines (dotenv contents only; eval in your shell)")
-		fmt.Fprintln(os.Stderr, "  Supported file formats (first line): # FORMAT: DOTENV|SHEXPORT|YAML")
-		fmt.Fprintln(os.Stderr, "  json:    print JSON object of those keys only")
-		fmt.Fprintln(os.Stderr, "  yaml:    print nested YAML (PRESENTATION / INTERNAL / EXTERNALS)")
-		fs.PrintDefaults()
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
+		os.Exit(1)
 	}
-	if err := fs.Parse(flagArgs); err != nil {
-		os.Exit(2)
+}
+
+func run(args []string) error {
+	fileFlag, rest, err := parseGlobalFlags(args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() != 0 {
-		fs.Usage()
-		os.Exit(2)
+	if len(rest) > 0 && (rest[0] == "help" || rest[0] == "-h" || rest[0] == "--help") {
+		usage()
+		return nil
 	}
 
 	root, err := gitTopLevel()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
-		os.Exit(1)
+		return err
 	}
-	path := *dotenvFile
+	path := fileFlag
 	if path == "" {
 		path = presentationDotenvPath(root)
 	}
@@ -48,31 +43,113 @@ func main() {
 		path = filepath.Join(root, path)
 	}
 
-	m, err := parseConfigFile(path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
-		os.Exit(1)
+	if len(rest) > 0 {
+		switch rest[0] {
+		case "get":
+			return runGet(path, rest[1:], revealGet)
+		case "def":
+			return runGet(path, rest[1:], revealDef)
+		case "spy":
+			return runGet(path, rest[1:], revealSpy)
+		case "read":
+			return runRead(path, rest[1:])
+		case "keys":
+			return runKeys(path, rest[1:])
+		case "set":
+			return runSet(path, rest[1:])
+		case "json", "yaml":
+			// legacy dump modes handled below
+		default:
+			usage()
+			return fmt.Errorf("unknown command %q", rest[0])
+		}
 	}
 
+	jsonMode, yamlMode, dumpArgs := peelOutput(rest)
+	if len(dumpArgs) != 0 {
+		usage()
+		return fmt.Errorf("unexpected arguments %v", dumpArgs)
+	}
+	return runDump(path, jsonMode, yamlMode)
+}
+
+// parseGlobalFlags consumes -f/--file before the command keyword (nkfile-style
+// context). Later command tokens are not scanned for -f.
+func parseGlobalFlags(args []string) (file string, rest []string, err error) {
+	for len(args) > 0 {
+		a := args[0]
+		switch {
+		case a == "-h" || a == "--help":
+			return "", []string{"help"}, nil
+		case a == "-f" || a == "--file":
+			if len(args) < 2 {
+				return "", nil, fmt.Errorf("%s needs a path", a)
+			}
+			file = strings.TrimSpace(args[1])
+			if file == "" {
+				return "", nil, fmt.Errorf("%s needs a path", a)
+			}
+			args = args[2:]
+		case strings.HasPrefix(a, "--file="):
+			file = strings.TrimSpace(strings.TrimPrefix(a, "--file="))
+			if file == "" {
+				return "", nil, fmt.Errorf("--file= needs a path")
+			}
+			args = args[1:]
+		case strings.HasPrefix(a, "-f=") && len(a) > 3:
+			file = strings.TrimSpace(a[3:])
+			if file == "" {
+				return "", nil, fmt.Errorf("-f= needs a path")
+			}
+			args = args[1:]
+		default:
+			return file, args, nil
+		}
+	}
+	return file, args, nil
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, `usage: service-dotenv [-f path | --file path] <command>
+
+Context (before the keyword), same idea as nkfile -p/-t:
+  -f, --file <path>   config file (default: presentation service .env)
+
+commands:
+  get KEY [KEY...]     JSON object { KEY: {value,defined} } (raw string values)
+  def KEY [KEY...]     like get; value is "***" when set (no tip)
+  spy KEY [KEY...]     like get; long values show tips (short → "***")
+  read KEY             plain value only (one key; exact bytes, no JSON)
+  keys                 JSON array of defined key names (sorted, no values)
+  set KEY VALUE        set one key (VALUE may contain spaces)
+  set --json '{...}'   set many keys from a JSON object
+  set --json -         set many keys from JSON on stdin
+
+  (no command)         dump file as export KEY=value lines
+  json | yaml          dump as JSON object or nested YAML
+
+keys accept ':' as '__' (INTERNAL:SESSIONS:FOO ≡ INTERNAL__SESSIONS__FOO).
+formats: # FORMAT: DOTENV|SHEXPORT|YAML (default DOTENV). set preserves comments.`)
+}
+
+func runDump(path string, jsonMode, yamlMode bool) error {
+	m, err := parseConfigFile(path)
+	if err != nil {
+		return err
+	}
 	if jsonMode {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(m); err != nil {
-			fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
-			os.Exit(1)
-		}
-		return
+		return enc.Encode(m)
 	}
 	if yamlMode {
 		body, err := flatEnvToYAML(m)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "service-dotenv: %v\n", err)
-			os.Exit(1)
+			return err
 		}
 		fmt.Print(body)
-		return
+		return nil
 	}
-
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -81,6 +158,7 @@ func main() {
 	for _, k := range keys {
 		fmt.Printf("export %s=%s\n", k, strconv.Quote(m[k]))
 	}
+	return nil
 }
 
 func peelOutput(args []string) (jsonMode, yamlMode bool, rest []string) {
@@ -101,11 +179,6 @@ func peelOutput(args []string) (jsonMode, yamlMode bool, rest []string) {
 		}
 	}
 	return false, false, args
-}
-
-func peelJSON(args []string) (jsonMode bool, rest []string) {
-	jsonMode, _, rest = peelOutput(args)
-	return jsonMode, rest
 }
 
 func gitTopLevel() (string, error) {
@@ -168,29 +241,24 @@ func parseValue(vpart string) string {
 }
 
 func parseDoubleQuoted(s string) (value string, end int) {
+	if len(s) == 0 || s[0] != '"' {
+		return "", 0
+	}
+	// Use strconv.UnquoteChar so values written with strconv.Quote (\n, \xHH, \u…)
+	// round-trip cleanly after set.
 	var b strings.Builder
-	i := 1
-	for i < len(s) {
-		switch s[i] {
-		case '\\':
-			if i+1 >= len(s) {
-				i++
-				continue
-			}
-			switch s[i+1] {
-			case '"', '\\':
-				b.WriteByte(s[i+1])
-				i += 2
-			default:
-				b.WriteByte(s[i])
-				i++
-			}
-		case '"':
-			return b.String(), i + 1
-		default:
-			b.WriteByte(s[i])
-			i++
+	rest := s[1:]
+	for len(rest) > 0 {
+		if rest[0] == '"' {
+			return b.String(), len(s) - len(rest) + 1
 		}
+		r, _, tail, err := strconv.UnquoteChar(rest, '"')
+		if err != nil {
+			b.WriteString(rest)
+			return b.String(), len(s)
+		}
+		b.WriteRune(r)
+		rest = tail
 	}
 	return b.String(), len(s)
 }

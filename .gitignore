@@ -41,6 +41,7 @@ go.work.sum
 
 # env file
 .env
+.env.*
 
 # Local tool caches (e.g. golangci-lint)
 .cache/

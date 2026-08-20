@@ -46,7 +46,35 @@ func toAPIMessages(msgs []output.LLMMessage) (system string, messages []msg) {
 		apiRole := toAPIRole(m.Role)
 		var blocks []contentBlock
 
-		if m.Content != "" {
+		if len(m.ContentParts) > 0 {
+			for _, p := range m.ContentParts {
+				switch p.Type {
+				case "image":
+					if p.ImageURL != "" {
+						blocks = append(blocks, contentBlock{
+							Type: "image",
+							Source: &imageSource{
+								Type: "url",
+								URL:  p.ImageURL,
+							},
+						})
+					} else if p.ImageB64 != "" {
+						blocks = append(blocks, contentBlock{
+							Type: "image",
+							Source: &imageSource{
+								Type:      "base64",
+								MediaType: p.MediaType,
+								Data:      p.ImageB64,
+							},
+						})
+					}
+				default:
+					if strings.TrimSpace(p.Text) != "" {
+						blocks = append(blocks, contentBlock{Type: "text", Text: p.Text})
+					}
+				}
+			}
+		} else if m.Content != "" {
 			blocks = append(blocks, contentBlock{Type: "text", Text: m.Content})
 		}
 

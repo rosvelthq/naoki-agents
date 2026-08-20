@@ -61,7 +61,23 @@ func toAPIContents(msgs []output.LLMMessage) (systemInstruction *content, conten
 		apiRole := toAPIRole(m.Role)
 		var parts []part
 
-		if m.Content != "" {
+		if len(m.ContentParts) > 0 {
+			for _, p := range m.ContentParts {
+				switch p.Type {
+				case "image":
+					if p.ImageB64 != "" {
+						parts = append(parts, part{InlineData: &inlineData{
+							MimeType: p.MediaType,
+							Data:     p.ImageB64,
+						}})
+					}
+				default:
+					if strings.TrimSpace(p.Text) != "" {
+						parts = append(parts, part{Text: p.Text})
+					}
+				}
+			}
+		} else if m.Content != "" {
 			parts = append(parts, part{Text: m.Content})
 		}
 

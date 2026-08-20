@@ -15,8 +15,16 @@ type MessageItem struct {
 	ToolCallID      *string
 	ToolName        *string
 	ToolCalls       []MessageToolCallItem
+	Attachments     []AttachmentItem
 	Significance    string
 	CreatedAt       time.Time
+}
+
+type AttachmentItem struct {
+	ObjectID    string
+	ContentType string
+	Purpose     string
+	SignedURL   string
 }
 
 // MessageToolCallItem is the public (non-sensitive) view of an assistant tool call.

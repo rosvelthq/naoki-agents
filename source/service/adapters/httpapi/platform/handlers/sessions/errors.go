@@ -11,8 +11,9 @@ import (
 )
 
 type sendMessageRequest struct {
-	Content string `json:"content"`
-	Model   string `json:"model,omitempty"`
+	Content       string   `json:"content"`
+	AttachmentIDs []string `json:"attachmentIds,omitempty"`
+	Model         string   `json:"model,omitempty"`
 }
 
 type transitionRequest struct {

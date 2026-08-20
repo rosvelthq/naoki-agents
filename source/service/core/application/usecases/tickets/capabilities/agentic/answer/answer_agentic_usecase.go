@@ -31,6 +31,11 @@ type UseCase struct {
 	runtime      agenticlib.Runtime
 }
 
+func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsService) *UseCase {
+	u.runtime.Attachments = attachments
+	return u
+}
+
 func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,

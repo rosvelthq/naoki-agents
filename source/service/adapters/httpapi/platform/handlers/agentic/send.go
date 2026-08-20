@@ -15,9 +15,10 @@ import (
 )
 
 type SendRequest struct {
-	Message         string  `json:"message"`
-	ParentMessageID *string `json:"parentMessageId,omitempty"`
-	Model           string  `json:"model,omitempty"`
+	Message         string   `json:"message"`
+	AttachmentIDs   []string `json:"attachmentIds,omitempty"`
+	ParentMessageID *string  `json:"parentMessageId,omitempty"`
+	Model           string   `json:"model,omitempty"`
 }
 
 type SendResponse struct {
@@ -52,8 +53,8 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.Message == "" {
-		httputil.WriteError(w, http.StatusBadRequest, "message is required")
+	if req.Message == "" && len(req.AttachmentIDs) == 0 {
+		httputil.WriteError(w, http.StatusBadRequest, "message or attachments required")
 		return
 	}
 
@@ -63,6 +64,7 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 		AccountID:       h.accountID(r),
 		ThreadID:        threadID,
 		Content:         req.Message,
+		AttachmentIDs:   req.AttachmentIDs,
 		ParentMessageID: req.ParentMessageID,
 		Model:           req.Model,
 		Stream:          stream,

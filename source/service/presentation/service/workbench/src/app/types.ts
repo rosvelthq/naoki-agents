@@ -86,6 +86,12 @@ export type TicketMessage = {
    * tool/work steps, collapsed in the discussion UI.
    */
   significance?: "TURN" | "LOOP";
+  attachments?: Array<{
+    objectId: string;
+    contentType: string;
+    purpose?: string;
+    signedUrl?: string;
+  }>;
 };
 
 /** Ticket relation edge (from → to with a type). */

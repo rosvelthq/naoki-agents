@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/ports/output"
 )
@@ -21,13 +22,13 @@ func toAPIMessages(msgs []output.LLMMessage) []chatMessage {
 			out = append(out, chatMessage{
 				Role:       "tool",
 				ToolCallID: id,
-				Content:    m.Content,
+				Content:    mustJSONString(m.Content),
 			})
 			continue
 		}
 		out = append(out, chatMessage{
 			Role:      toAPIRole(m.Role),
-			Content:   m.Content,
+			Content:   encodeContent(m),
 			ToolCalls: toAPIToolCalls(m.ToolCalls),
 		})
 	}
@@ -40,6 +41,78 @@ func toolResultID(role string) (string, bool) {
 		return "", false
 	}
 	return role[len(prefix):], true
+}
+
+func encodeContent(m output.LLMMessage) json.RawMessage {
+	if len(m.ContentParts) == 0 {
+		return mustJSONString(m.Content)
+	}
+	type imageURL struct {
+		URL string `json:"url"`
+	}
+	type part struct {
+		Type     string    `json:"type"`
+		Text     string    `json:"text,omitempty"`
+		ImageURL *imageURL `json:"image_url,omitempty"`
+	}
+	parts := make([]part, 0, len(m.ContentParts))
+	for _, p := range m.ContentParts {
+		switch p.Type {
+		case "image":
+			url := p.ImageURL
+			if url == "" && p.ImageB64 != "" {
+				url = "data:" + p.MediaType + ";base64," + p.ImageB64
+			}
+			if url != "" {
+				parts = append(parts, part{Type: "image_url", ImageURL: &imageURL{URL: url}})
+			}
+		default:
+			if strings.TrimSpace(p.Text) != "" {
+				parts = append(parts, part{Type: "text", Text: p.Text})
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return mustJSONString(m.Content)
+	}
+	if len(parts) == 1 && parts[0].Type == "text" {
+		return mustJSONString(parts[0].Text)
+	}
+	b, err := json.Marshal(parts)
+	if err != nil {
+		return mustJSONString(m.Content)
+	}
+	return b
+}
+
+func mustJSONString(s string) json.RawMessage {
+	b, _ := json.Marshal(s)
+	return b
+}
+
+func contentString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	type part struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	var parts []part
+	if err := json.Unmarshal(raw, &parts); err == nil {
+		var b strings.Builder
+		for _, p := range parts {
+			if p.Type == "text" && p.Text != "" {
+				b.WriteString(p.Text)
+			}
+		}
+		return b.String()
+	}
+	return string(raw)
 }
 
 func toAPIToolCalls(calls []output.LLMToolCall) []chatToolCall {
@@ -101,7 +174,7 @@ func fromCompleteResponse(resp chatResponse, model string) (output.LLMCompleteRe
 	}
 	first := resp.Choices[0]
 	return output.LLMCompleteResult{
-		Content: first.Message.Content,
+		Content: contentString(first.Message.Content),
 		Usage: output.LLMTokenUsage{
 			Model:            model,
 			PromptTokens:     resp.Usage.PromptTokens,
@@ -129,7 +202,7 @@ func fromSendResponse(resp chatResponse, model string) (output.LLMSendResponse, 
 		})
 	}
 	return output.LLMSendResponse{
-		Content:      c.Message.Content,
+		Content:      contentString(c.Message.Content),
 		ToolCalls:    calls,
 		FinishReason: fromAPIFinishReason(c.FinishReason, len(calls) > 0),
 		Usage: output.LLMTokenUsage{

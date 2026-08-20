@@ -35,8 +35,8 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.Message == "" {
-		httputil.WriteError(w, http.StatusBadRequest, "message is required")
+	if req.Message == "" && len(req.AttachmentIDs) == 0 {
+		httputil.WriteError(w, http.StatusBadRequest, "message or attachments required")
 		return
 	}
 
@@ -44,6 +44,7 @@ func (h *Handler) CreateMessage(w http.ResponseWriter, r *http.Request) {
 		AccountID:       h.accountID(r),
 		ThreadID:        id,
 		Message:         req.Message,
+		AttachmentIDs:   req.AttachmentIDs,
 		ParentMessageID: req.ParentMessageID,
 	})
 	if err != nil {

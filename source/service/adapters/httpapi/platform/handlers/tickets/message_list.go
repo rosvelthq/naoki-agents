@@ -74,6 +74,14 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 			}
 			dto.ToolCalls = append(dto.ToolCalls, call)
 		}
+		for _, att := range m.Attachments {
+			dto.Attachments = append(dto.Attachments, MessageAttachmentDTO{
+				ObjectID:    att.ObjectID,
+				ContentType: att.ContentType,
+				Purpose:     att.Purpose,
+				SignedURL:   att.SignedURL,
+			})
+		}
 		items[i] = dto
 	}
 

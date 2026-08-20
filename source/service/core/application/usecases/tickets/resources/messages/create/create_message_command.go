@@ -7,5 +7,6 @@ type Command struct {
 	AccountID       string
 	ThreadID        string
 	Message         string
+	AttachmentIDs   []string
 	ParentMessageID *string
 }

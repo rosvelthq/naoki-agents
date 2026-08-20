@@ -31,6 +31,8 @@ func (c fixedLimitsCatalog) ModelLimits(string, time.Time) (int, error) {
 	return c.contextWindow, c.err
 }
 
+func (fixedLimitsCatalog) SupportsVision(string, time.Time) bool { return false }
+
 func TestRegistry_Client_UnknownProviderUsesMock(t *testing.T) {
 	r := NewFromEnv()
 	c1 := r.Client("not-a-real-provider")

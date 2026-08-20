@@ -34,7 +34,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	resp, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",
@@ -68,7 +68,7 @@ func TestExecute_Reply_OneLevel(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	resp, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID:       "a-1",
 		ThreadID:        "thread-1",
@@ -99,7 +99,7 @@ func TestExecute_ReplyOfReply_Rejected(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID:       "a-1",
 		ThreadID:        "thread-1",
@@ -129,7 +129,7 @@ func TestExecute_EmptyParentMessageID_TreatedAsTopLevel(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	resp, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID:       "a-1",
 		ThreadID:        "thread-1",
@@ -159,7 +159,7 @@ func TestExecute_ReplyCrossThread_Rejected(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID:       "a-1",
 		ThreadID:        "thread-1",
@@ -182,7 +182,7 @@ func TestExecute_ParentMissing_NotFound(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID:       "a-1",
 		ThreadID:        "thread-1",
@@ -205,7 +205,7 @@ func TestExecute_HumanMessageOnChat_Rejected(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",
@@ -223,7 +223,7 @@ func TestExecute_HumanMessageOnSystem_Rejected(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",
@@ -244,7 +244,7 @@ func TestExecute_RepoError(t *testing.T) {
 		},
 	}
 
-	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast)
+	uc := createmessage.NewUseCase(tickets, broadcastutil.NoopBroadcast, nil)
 	_, err := uc.Execute(context.Background(), createmessage.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",

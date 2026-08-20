@@ -20,7 +20,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := u.llm.PreflightModel(model); err != nil {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
 	}
-	if strings.TrimSpace(cmd.Content) == "" {
+	if strings.TrimSpace(cmd.Content) == "" && len(cmd.AttachmentIDs) == 0 {
 		return Response{}, fmt.Errorf("%w: content required", ticket.ErrInvalidSession)
 	}
 	if err := checkWithinQuota(ctx, u.entitlements); err != nil {
@@ -61,7 +61,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidSession)
 	}
 
-	prepared, err := u.runtime.PrepareRun(ctx, cmd.AccountID, cmd.Content, model, tk, state)
+	prepared, err := u.runtime.PrepareRun(ctx, cmd.AccountID, cmd.Content, model, cmd.AttachmentIDs, tk, state)
 	if err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, err

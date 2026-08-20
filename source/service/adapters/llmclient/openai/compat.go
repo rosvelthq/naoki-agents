@@ -15,7 +15,7 @@ func fromCompatResponse(resp openaicompat.ChatResponse) chatResponse {
 	for _, c := range resp.Choices {
 		msg := chatMessage{
 			Role:    c.Message.Role,
-			Content: c.Message.Content,
+			Content: mustJSONString(c.Message.Content),
 		}
 		for _, tc := range c.Message.ToolCalls {
 			msg.ToolCalls = append(msg.ToolCalls, chatToolCall{

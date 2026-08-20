@@ -51,7 +51,7 @@ func TestSendMessage_MissingAccept_Returns400(t *testing.T) {
 		conv:        chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "acct-1"},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -75,7 +75,7 @@ func TestSendMessage_HappyPath_StreamsSSE(t *testing.T) {
 		conv:        chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "acct-1"},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -112,7 +112,7 @@ func TestSendMessage_ArchivedPreflight_Returns404(t *testing.T) {
 		},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,

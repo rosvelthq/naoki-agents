@@ -1,7 +1,9 @@
+import { MessageAttachmentGallery } from "@/components/workbench/AttachmentGallery";
 import type { ChatMessageRole } from "@/app/types";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import type { StreamToolCall } from "@/lib/chatStreamState";
 import { chatToolKind, chatToolLabel } from "@/lib/chatTools";
+import type { MessageAttachmentView } from "@/lib/threadAttachments";
 
 type Props = {
   role: ChatMessageRole | "assistant-stream";
@@ -11,6 +13,7 @@ type Props = {
   streaming?: boolean;
   toolCalls?: StreamToolCall[];
   error?: string | null;
+  attachments?: MessageAttachmentView[];
 };
 
 function formatWhen(iso: string): string {
@@ -43,6 +46,7 @@ export function ChatMessageBubble({
   streaming,
   toolCalls,
   error,
+  attachments,
 }: Props) {
   const isUser = role === "user";
   const isTool = role === "tool_result";
@@ -77,6 +81,8 @@ export function ChatMessageBubble({
         ) : streaming ? (
           <p className="wb-chat-thinking">Thinking…</p>
         ) : null}
+
+        {attachments?.length ? <MessageAttachmentGallery attachments={attachments} /> : null}
 
         {toolCalls && toolCalls.length > 0 ? (
           <ul className="wb-chat-tools">

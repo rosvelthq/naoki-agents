@@ -28,9 +28,10 @@ type updateConversationRequest struct {
 }
 
 type sendMessageRequest struct {
-	Content string `json:"content"`
-	Model   string `json:"model"`
-	Mode    string `json:"mode"`
+	Content       string   `json:"content"`
+	Model         string   `json:"model"`
+	Mode          string   `json:"mode"`
+	AttachmentIDs []string `json:"attachmentIds,omitempty"`
 }
 
 type messageDTO struct {

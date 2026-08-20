@@ -26,6 +26,7 @@ type Runtime struct {
 	Links             output.VCSRepositoryLinkRepository
 	Environments      output.EnvironmentRepository
 	SessionAgent      interfaces.SessionAgentService
+	Attachments       interfaces.MessageAttachmentsService
 	LLM               output.LLMClient
 	MaxMessages       int
 	MaxHistoryTokens  int
@@ -67,15 +68,35 @@ func (r Runtime) LoadSession(ctx context.Context, accountID, ticketID string) (*
 	return tk, state, nil
 }
 
-func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
-	userMsg, err := EncodeUserProse(strings.TrimSpace(content))
+func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model string, attachmentIDs []string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
+	text := strings.TrimSpace(content)
+	if text == "" && len(attachmentIDs) == 0 {
+		return PreparedRun{}, fmt.Errorf("encode user prose: empty")
+	}
+
+	var validated []interfaces.ValidatedAttachment
+	if r.Attachments != nil && len(attachmentIDs) > 0 {
+		var err error
+		validated, err = r.Attachments.ValidatePending(ctx, tk.OrganizationID, *state.ChatThreadID, accountID, attachmentIDs)
+		if err != nil {
+			return PreparedRun{}, err
+		}
+	}
+
+	userMsg, err := encodeUserTurn(text)
 	if err != nil {
 		return PreparedRun{}, err
 	}
 	userMsg.ThreadID = *state.ChatThreadID
 	userMsg.AccountID = &accountID
-	if _, _, err := r.Tickets.CreateMessage(ctx, userMsg); err != nil {
+	msgID, _, err := r.Tickets.CreateMessage(ctx, userMsg)
+	if err != nil {
 		return PreparedRun{}, err
+	}
+	if r.Attachments != nil && len(validated) > 0 {
+		if err := r.Attachments.LinkAfterMessage(ctx, tk.OrganizationID, msgID, validated); err != nil {
+			return PreparedRun{}, err
+		}
 	}
 	return r.PrepareHistory(ctx, model, tk, state)
 }
@@ -91,7 +112,11 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 			projectID = tr.ProjectID
 		}
 	}
-	history := r.HealToolHistory(ctx, *state.ChatThreadID, rows)
+	history, err := MessagesToLLM(ctx, rows, r.Attachments, model)
+	if err != nil {
+		return PreparedRun{}, err
+	}
+	history = r.HealToolHistory(ctx, *state.ChatThreadID, rows, model, history)
 	history = TruncateByTokens(history, r.MaxHistoryTokens)
 	history = RepairToolHistory(history)
 	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: r.SystemPrompt(ctx, projectID, tk.ID)}}, history...)
@@ -413,22 +438,10 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	})
 }
 
-func MessagesToLLM(rows []ticket.Message) []output.LLMMessage {
-	out := make([]output.LLMMessage, 0, len(rows))
-	for _, m := range rows {
-		msg, ok := DecodeMessage(m)
-		if !ok {
-			continue
-		}
-		out = append(out, msg)
-	}
-	return out
-}
-
 // HealToolHistory persists any missing tool results so the thread stays
 // provider-valid for unattended turns (not only the in-memory prompt).
 // Inserts are timestamped to sort immediately after the incomplete assistant row.
-func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ticket.Message) []output.LLMMessage {
+func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ticket.Message, model string, history []output.LLMMessage) []output.LLMMessage {
 	timed := make([]TimedLLMMessage, 0, len(rows))
 	for _, row := range rows {
 		msg, ok := DecodeMessage(row)
@@ -439,7 +452,7 @@ func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ti
 	}
 	heals := PlanToolHistoryHeals(timed)
 	if len(heals) == 0 {
-		return RepairToolHistory(MessagesToLLM(rows))
+		return RepairToolHistory(history)
 	}
 	for _, h := range heals {
 		row, err := EncodeLLMMessage(h.Message, EncodeHint{HumanBody: "ok"})
@@ -456,9 +469,13 @@ func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ti
 	}
 	reloaded, _, err := r.Tickets.ListMessages(ctx, threadID, 0, r.MaxMessages)
 	if err != nil {
-		return RepairToolHistory(MessagesToLLM(rows))
+		return RepairToolHistory(history)
 	}
-	return RepairToolHistory(MessagesToLLM(reloaded))
+	rebuilt, err := MessagesToLLM(ctx, reloaded, r.Attachments, model)
+	if err != nil {
+		return RepairToolHistory(history)
+	}
+	return RepairToolHistory(rebuilt)
 }
 
 func ContainsID(ids []string, id string) bool {

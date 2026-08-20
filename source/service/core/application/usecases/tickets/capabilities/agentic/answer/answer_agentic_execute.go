@@ -99,7 +99,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	resultMsg.ID, resultMsg.CreatedAt = resultID, resultAt
 	u.runtime.Publish(ctx, th.TicketID, resultMsg)
-	prepared, err := u.runtime.PrepareTurn(ctx, tk, agent, cmd.ThreadID)
+	prepared, err := u.runtime.PrepareTurn(ctx, tk, agent, cmd.ThreadID, model)
 	if err != nil {
 		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
 		return Response{}, err

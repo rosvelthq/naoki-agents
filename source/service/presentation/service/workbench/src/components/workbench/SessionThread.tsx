@@ -1,9 +1,11 @@
 import { useState } from "react";
 
+import { MessageAttachmentGallery } from "@/components/workbench/AttachmentGallery";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import { chatToolKind, chatToolLabel } from "@/lib/chatTools";
 import { toolPreview, type SessionThreadItem } from "@/lib/sessionContent";
 import type { StreamToolCall } from "@/lib/chatStreamState";
+import type { MessageAttachmentView } from "@/lib/threadAttachments";
 
 function formatWhen(iso: string): string {
   const d = new Date(iso);
@@ -18,11 +20,13 @@ export function SessionProseBubble({
   text,
   createdAt,
   streaming,
+  attachments,
 }: {
   role: "user" | "assistant" | "system" | "assistant-stream";
   text: string;
   createdAt?: string;
   streaming?: boolean;
+  attachments?: MessageAttachmentView[];
 }) {
   const isUser = role === "user";
   const rowClass = isUser ? "wb-chat-row wb-chat-row-user" : "wb-chat-row wb-chat-row-agent";
@@ -49,6 +53,7 @@ export function SessionProseBubble({
         ) : streaming ? (
           <p className="wb-chat-thinking">Thinking…</p>
         ) : null}
+        {attachments?.length ? <MessageAttachmentGallery attachments={attachments} /> : null}
       </div>
     </div>
   );

@@ -26,8 +26,11 @@ import (
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	ticketoverlaysrepo "naokiagents/service/adapters/repositories/ticketvariableoverlays/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
+	messageattachmentrepo "naokiagents/service/adapters/repositories/messageattachmentrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/library/agenticprompt"
+	agenticprompt "naokiagents/service/core/application/library/agenticprompt"
+	"naokiagents/service/core/application/services/llmcapabilities"
+	"naokiagents/service/core/application/services/messageattachments"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agenticagent "naokiagents/service/core/application/services/agenticagent"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
@@ -139,6 +142,7 @@ import (
 	listmembers "naokiagents/service/core/application/usecases/tickets/resources/members/list"
 	unassignmember "naokiagents/service/core/application/usecases/tickets/resources/members/unassign"
 	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
+	uploadattachment "naokiagents/service/core/application/usecases/tickets/resources/attachments/upload"
 	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
 	listrelations "naokiagents/service/core/application/usecases/tickets/resources/relations/list"
@@ -517,7 +521,14 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	}
 	if deps.ObjectStorage != nil {
 		registerStorageUseCases(app, deps)
+	} else {
+		AddScoped(app, func(di.Resolver) (interfaces.MessageAttachmentsService, error) {
+			return messageattachments.NoopService{}, nil
+		})
 	}
+	AddScoped(app, func(di.Resolver) (interfaces.LLMCapabilitiesService, error) {
+		return llmcapabilities.NewService(deps.PricingCatalog), nil
+	})
 
 	return nil
 }
@@ -575,6 +586,25 @@ func registerBillingUseCases(app *App, deps RegisterDeps) {
 // agent avatar). Account avatars are auth tier and wired as singletons in
 // WireInfra. Only called when object storage is enabled.
 func registerStorageUseCases(app *App, deps RegisterDeps) {
+	AddScoped(app, func(r di.Resolver) (output.MessageAttachmentRepository, error) {
+		return messageattachmentrepo.NewRepository(deps.PG, di.MustGet[input.CurrentOrganization](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (interfaces.MessageAttachmentsService, error) {
+		return messageattachments.NewService(
+			deps.ObjectStorage,
+			di.MustGet[output.MessageAttachmentRepository](r),
+			di.MustGet[interfaces.LLMCapabilitiesService](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*uploadattachment.UseCase, error) {
+		return uploadattachment.NewUseCase(
+			deps.ObjectStorage,
+			deps.BucketRepo,
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[input.CurrentOrganization](r),
+		), nil
+	})
+
 	// output.AgentAvatarPointer is registered in registerCatalogUseCases (always),
 	// so the agents list can embed signed URLs whether or not storage is enabled.
 	AddScoped(app, func(r di.Resolver) (*setlogo.UseCase, error) {
@@ -1061,10 +1091,17 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*createmessage.UseCase, error) {
-		return createmessage.NewUseCase(di.MustGet[output.TicketRepository](r), deps.Broadcast), nil
+		return createmessage.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			deps.Broadcast,
+			di.MustGet[interfaces.MessageAttachmentsService](r),
+		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*listmessages.UseCase, error) {
-		return listmessages.NewUseCase(di.MustGet[output.TicketRepository](r)), nil
+		return listmessages.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[interfaces.MessageAttachmentsService](r),
+		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*createcommentpin.UseCase, error) {
 		return createcommentpin.NewUseCase(di.MustGet[output.CommentPinRepository](r), deps.Broadcast), nil
@@ -1248,6 +1285,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.AssistantWritesService](r),
 			di.MustGet[interfaces.AssistantPlanService](r),
 			deps.WebSearch,
+			di.MustGet[interfaces.MessageAttachmentsService](r),
 			sendchatmessage.Options{
 				DefaultModel:     deps.Chat.DefaultModel,
 				LeaseTimeout:     time.Duration(deps.Chat.MaxMinutesLease) * time.Minute,
@@ -1392,7 +1430,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
@@ -1417,7 +1455,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)), nil
 	})
 }
 
@@ -1469,7 +1507,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
 			},
-		).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answeragenticmessage.UseCase, error) {
 		prompts := di.MustGet[promptresolver.Service](r)
@@ -1499,6 +1537,6 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
 			},
-		), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)), nil
 	})
 }

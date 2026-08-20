@@ -33,10 +33,11 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := uc.Execute(r.Context(), sendsession.Command{
-		AccountID: accountID,
-		TicketID:  r.PathValue("ticketId"),
-		Content:   req.Content,
-		Model:     req.Model,
+		AccountID:     accountID,
+		TicketID:      r.PathValue("ticketId"),
+		Content:       req.Content,
+		AttachmentIDs: req.AttachmentIDs,
+		Model:         req.Model,
 	})
 	if err != nil {
 		writeSessionError(w, err)

@@ -72,7 +72,14 @@ type Message struct {
 }
 
 type UserContent struct {
-	Text string `json:"text"`
+	Text        string              `json:"text"`
+	Attachments []MessageAttachment `json:"attachments,omitempty"`
+}
+
+type MessageAttachment struct {
+	ObjectID    string `json:"objectId"`
+	ContentType string `json:"contentType"`
+	Purpose     string `json:"purpose,omitempty"`
 }
 
 type AssistantContent struct {

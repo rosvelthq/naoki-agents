@@ -41,6 +41,7 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 		Content:        req.Content,
 		Model:          req.Model,
 		Mode:           req.Mode,
+		AttachmentIDs:  req.AttachmentIDs,
 	})
 	if err != nil {
 		writeChatError(w, err)

@@ -12,6 +12,7 @@ export type SendChatMessageInput = {
   bearerToken: string;
   organizationId: string;
   content: string;
+  attachmentIds?: string[];
   model?: string;
   mode?: string;
   signal?: AbortSignal;
@@ -104,12 +105,15 @@ export async function sendChatMessage(input: SendChatMessageInput): Promise<Send
     Authorization: `Bearer ${input.bearerToken.trim()}`,
     "X-Organization-Id": input.organizationId.trim(),
   });
-  const body: Record<string, string> = { content: input.content };
+  const body: Record<string, unknown> = { content: input.content };
   if (input.model?.trim()) {
     body.model = input.model.trim();
   }
   if (input.mode?.trim()) {
     body.mode = input.mode.trim();
+  }
+  if (input.attachmentIds?.length) {
+    body.attachmentIds = input.attachmentIds;
   }
 
   const res = await fetch(url, {

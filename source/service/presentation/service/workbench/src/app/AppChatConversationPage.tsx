@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { AsyncFeedback } from "@/components/workbench/AsyncFeedback";
+import { ComposerAttachments } from "@/components/workbench/ComposerAttachments";
 import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
 import { ChatCard } from "@/components/workbench/ChatCard";
 import { ChatMessageBubble } from "@/components/workbench/ChatMessageBubble";
@@ -21,7 +22,7 @@ import {
   type CreateProjectFromBacklogBody,
 } from "@/lib/chatCards";
 import { CHAT_MODES, DEFAULT_CHAT_MODE, chatModeHint, type ChatMode } from "@/lib/chatModes";
-import { chatMessagePreview } from "@/lib/chatContent";
+import { chatMessagePreview, chatMessageAttachments } from "@/lib/chatContent";
 import { parseChatConversation, parseChatMessages } from "@/lib/chatParsers";
 import { sendChatMessage } from "@/lib/chatSse";
 import {
@@ -33,6 +34,7 @@ import {
 import { apiFetch, apiErrorMessage } from "@/lib/api";
 import { useAsyncList } from "@/lib/useAsyncList";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
+import type { PendingAttachment } from "@/lib/threadAttachments";
 
 export function AppChatConversationPage() {
   const { conversationId: rawId } = useParams();
@@ -54,8 +56,11 @@ export function AppChatConversationPage() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [stream, setStream] = useState<ChatStreamState>(emptyChatStream);
   const [pendingUserText, setPendingUserText] = useState<string | null>(null);
+  const [pendingUserAttachments, setPendingUserAttachments] = useState<PendingAttachment[]>([]);
   const [pendingQuestion, setPendingQuestion] = useState<AskUserQuestion | null>(null);
   const [pendingCard, setPendingCard] = useState<ChatCardModel | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const loadConversation = useCallback(async () => {
     const res = await apiFetch({
@@ -154,9 +159,24 @@ export function AppChatConversationPage() {
 
   const showPendingUser =
     pendingUserText !== null &&
-    !messages.some(
-      (m) => m.role === "user" && chatMessagePreview(m.content, m.role).trim() === pendingUserText,
-    );
+    !messages.some((m) => {
+      if (m.role !== "user") {
+        return false;
+      }
+      const text = chatMessagePreview(m.content, m.role).trim();
+      const atts = chatMessageAttachments(m.content, m.role);
+      if (text !== (pendingUserText ?? "").trim()) {
+        return false;
+      }
+      if (pendingUserAttachments.length === 0) {
+        return true;
+      }
+      if (atts.length !== pendingUserAttachments.length) {
+        return false;
+      }
+      const ids = new Set(atts.map((a) => a.objectId));
+      return pendingUserAttachments.every((a) => ids.has(a.objectId));
+    });
 
   const showStreamBubble = streaming || streamBubbleVisible(stream, streaming);
 
@@ -184,9 +204,11 @@ export function AppChatConversationPage() {
   }
 
   async function submit(text: string) {
-    if (!canLoad || !text || streaming) {
+    if (!canLoad || (!text && pendingAttachments.length === 0) || streaming) {
       return;
     }
+
+    const attachmentIds = pendingAttachments.map((a) => a.objectId);
 
     abortRef.current?.abort();
     const ac = new AbortController();
@@ -195,9 +217,12 @@ export function AppChatConversationPage() {
     setStreaming(true);
     setSendError(null);
     setPendingUserText(text);
+    setPendingUserAttachments([...pendingAttachments]);
     setPendingQuestion(null);
     setPendingCard(null);
     setComposer("");
+    setPendingAttachments([]);
+    setAttachmentError(null);
     setStream(emptyChatStream);
 
     const result = await sendChatMessage({
@@ -207,6 +232,7 @@ export function AppChatConversationPage() {
       bearerToken,
       organizationId,
       content: text,
+      attachmentIds: attachmentIds.length ? attachmentIds : undefined,
       model: model.trim() || undefined,
       mode,
       signal: ac.signal,
@@ -237,12 +263,14 @@ export function AppChatConversationPage() {
       }
       setStream(emptyChatStream);
       setPendingUserText(null);
+      setPendingUserAttachments([]);
       setComposer(text);
       return;
     }
 
     setStream(emptyChatStream);
     setPendingUserText(null);
+    setPendingUserAttachments([]);
     await refresh();
     try {
       await loadConversation();
@@ -307,13 +335,18 @@ export function AppChatConversationPage() {
               key={m.id}
               role={m.role}
               content={chatMessagePreview(m.content, m.role)}
+              attachments={chatMessageAttachments(m.content, m.role)}
               createdAt={m.createdAt}
               interrupted={m.interrupted}
             />
           ))}
 
-          {showPendingUser && pendingUserText ? (
-            <ChatMessageBubble role="user" content={pendingUserText} />
+          {showPendingUser && (pendingUserText !== null || pendingUserAttachments.length > 0) ? (
+            <ChatMessageBubble
+              role="user"
+              content={pendingUserText ?? ""}
+              attachments={pendingUserAttachments}
+            />
           ) : null}
 
           {showStreamBubble ? (
@@ -373,6 +406,14 @@ export function AppChatConversationPage() {
               ))}
               <span className="wb-chat-mode-hint">{chatModeHint(mode)}</span>
             </div>
+            <ComposerAttachments
+              session={{ useProxy, apiBaseUrl, bearerToken, organizationId, withOrgHeader: true }}
+              threadId={conversationId}
+              attachments={pendingAttachments}
+              onChange={setPendingAttachments}
+              onError={setAttachmentError}
+              disabled={!canLoad || streaming}
+            />
             <div className="wb-chat-composer-row">
               <WbTextarea
                 id="chat-composer"
@@ -393,7 +434,7 @@ export function AppChatConversationPage() {
                 <WbButton
                   type="submit"
                   variant="primary"
-                  disabled={!canLoad || streaming || composer.trim() === ""}
+                  disabled={!canLoad || streaming || (composer.trim() === "" && pendingAttachments.length === 0)}
                 >
                   {streaming ? "…" : "Send"}
                 </WbButton>
@@ -421,6 +462,12 @@ export function AppChatConversationPage() {
                 />
               </FormField>
             </details>
+
+            {attachmentError ? (
+              <p className="text-sm text-red-800" role="alert">
+                {attachmentError}
+              </p>
+            ) : null}
 
             {sendError ? (
               <p className="text-sm text-red-800" role="alert">

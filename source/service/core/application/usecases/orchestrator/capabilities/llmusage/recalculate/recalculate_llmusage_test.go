@@ -51,6 +51,8 @@ func (c *catalog) QuoteLLMUsage(input appvars.PriceInput) (appvars.PriceQuote, e
 
 func (*catalog) ModelLimits(string, time.Time) (int, error) { return 0, appvars.ErrCatalogMiss }
 
+func (*catalog) SupportsVision(string, time.Time) bool { return false }
+
 func TestExecuteAppendsCalculationAtBusinessTime(t *testing.T) {
 	repo := &repository{message: llmusage.Message{
 		Model: "deepseek/v4", PromptTokens: 10, CompletionTokens: 4,

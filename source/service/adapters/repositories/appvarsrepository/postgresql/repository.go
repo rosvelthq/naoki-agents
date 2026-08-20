@@ -112,7 +112,7 @@ func loadEntries(ctx context.Context, tx *sql.Tx, out map[string]appvars.Entry) 
 func loadModels(ctx context.Context, q queryer) ([]appvars.LLMModel, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, provider, key, model, release, max_token_capacity,
-			soft_capacity_limit_percentage, published_at, retired_at
+			soft_capacity_limit_percentage, supports_vision, published_at, retired_at
 		FROM apv_llm_models
 		ORDER BY provider, key, published_at`)
 	if err != nil {
@@ -124,7 +124,7 @@ func loadModels(ctx context.Context, q queryer) ([]appvars.LLMModel, error) {
 		var row appvars.LLMModel
 		var retiredAt sql.NullTime
 		if err := rows.Scan(&row.ID, &row.Provider, &row.Key, &row.Model, &row.Release,
-			&row.MaxTokenCapacity, &row.SoftCapacityLimitPercentage,
+			&row.MaxTokenCapacity, &row.SoftCapacityLimitPercentage, &row.SupportsVision,
 			&row.PublishedAt, &retiredAt); err != nil {
 			return nil, err
 		}

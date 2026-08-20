@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 )
 
@@ -28,15 +30,23 @@ func loadSessions() (SessionsConfig, error) {
 	if err != nil {
 		return SessionsConfig{}, err
 	}
-	maxMinutesLease, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_LEASE").PositiveDefault(10)
+	// Agent-first safety ceiling: aligned with default env TTL (6h), not chat.
+	// Lease must cover the turn. Durable turn / client-independent runtime is a
+	// follow-up; this only stops killing long autonomous work at 10–30 minutes.
+	maxMinutesTimeout, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_TIMEOUT").PositiveDefault(360)
 	if err != nil {
 		return SessionsConfig{}, err
+	}
+	maxMinutesLease, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_LEASE").PositiveDefault(390)
+	if err != nil {
+		return SessionsConfig{}, err
+	}
+	if maxMinutesLease < maxMinutesTimeout {
+		return SessionsConfig{}, fmt.Errorf("%s (%d) must be >= %s (%d)",
+			env.ResolveKey("INTERNAL:SESSIONS:MAX_MINUTES_LEASE"), maxMinutesLease,
+			env.ResolveKey("INTERNAL:SESSIONS:MAX_MINUTES_TIMEOUT"), maxMinutesTimeout)
 	}
 	maxIter, err := env.GetInt("INTERNAL:SESSIONS:MAX_ITERATIONS").PositiveDefault(200)
-	if err != nil {
-		return SessionsConfig{}, err
-	}
-	maxMinutesTimeout, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_TIMEOUT").PositiveDefault(10)
 	if err != nil {
 		return SessionsConfig{}, err
 	}

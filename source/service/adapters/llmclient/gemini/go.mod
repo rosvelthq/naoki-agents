@@ -3,13 +3,13 @@ module naokiagents/service/adapters/llmclient/gemini
 go 1.23.0
 
 require (
-	naokiagents/service/adapters/llmclient/retry v0.0.0
 	naokiagents/service/core/ports v0.0.0
+	naokiagents/service/infrastructure/retry v0.0.0
 )
 
 replace (
-	naokiagents/service/adapters/llmclient/retry => ../retry
 	naokiagents/service/core/ports => ../../../core/ports
+	naokiagents/service/infrastructure/retry => ../../../infrastructure/retry
 )
 
 require naokiagents/service/core/domain v0.0.0 // indirect

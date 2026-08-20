@@ -268,6 +268,37 @@ func TestRun_TransientAdapterExhaustionDoesNotRetryAtLoopLevel(t *testing.T) {
 	}
 }
 
+func TestRun_WrappedDeadlineDuringLLMIsBudgetWallClock(t *testing.T) {
+	// Mimic adapters that rewrite a cancelled stream as a transient provider
+	// error after the loop wall clock has already fired.
+	agent := &blockingDeadlineAgent{}
+	e := New(Config{MaxWallClock: 30 * time.Millisecond}, nil)
+	res, err := e.Run(context.Background(), newRunInput(agent))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopBudgetWallClock {
+		t.Fatalf("StopReason = %q, want BUDGET_WALL_CLOCK", res.StopReason)
+	}
+}
+
+type blockingDeadlineAgent struct{}
+
+func (blockingDeadlineAgent) SendMessage(ctx context.Context, _ []output.LLMMessage,
+	_ []output.ToolSchema, _ output.LLMSendOptions,
+) (output.LLMSendResponse, error) {
+	<-ctx.Done()
+	// Historic footgun shape: deadline text + ErrLLMTransient, without
+	// preserving context.DeadlineExceeded in the unwrap chain.
+	return output.LLMSendResponse{}, fmt.Errorf("deepseek: stream: context deadline exceeded: %w", output.ErrLLMTransient)
+}
+
+func (blockingDeadlineAgent) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
+func (blockingDeadlineAgent) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	return output.LLMCompleteResult{}, nil
+}
+
 func TestRun_StallSpinningStopsLoop(t *testing.T) {
 	reader := &fakeTool{name: "read_file"}
 	agent := &fakeAgent{responses: []output.LLMSendResponse{

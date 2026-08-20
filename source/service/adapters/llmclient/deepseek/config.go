@@ -9,6 +9,8 @@ type Config struct {
 	APIKey         string
 	BaseURL        string
 	DefaultModel   string
+	// Timeout bounds non-streaming Complete calls only. Streaming SendMessage
+	// is bounded by the caller's context (agent wall clock), not this value.
 	Timeout        time.Duration
 	MaxRetries     int
 	RetryBaseDelay time.Duration

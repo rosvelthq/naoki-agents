@@ -24,7 +24,7 @@ source/service/
 │   ├── repositories/        outbound Postgres repositories (one per aggregate)
 │   ├── jobqueue/postgresql/ outbound job queue
 │   ├── vcsprovider/github/  outbound GitHub client
-│   ├── llmclient/           outbound LLM clients (anthropic, openai, gemini, deepseek, openaicompat, retry, mock)
+│   ├── llmclient/           outbound LLM clients (anthropic, openai, gemini, deepseek, openaicompat, mock)
 │   ├── authprovider/        outbound auth (supabase, mock)
 │   ├── environments/        outbound environment runtime (docker, mock)
 │   ├── previewproxy/        environment/workbench HTTP proxy
@@ -43,7 +43,8 @@ source/service/
 │
 ├── infrastructure/
 │   ├── postgresql/          shared Postgres client
-│   └── di/                  reflection DI container (scopes, lifetimes)
+│   ├── di/                  reflection DI container (scopes, lifetimes)
+│   └── retry/               shared LLM HTTP retry + streaming-safe HTTP client
 │
 ├── presentation/
 │   └── service/             composition root: main.go + bootstrap wiring
@@ -51,7 +52,7 @@ source/service/
 └── manifests/               deployment manifests
 ```
 
-There is no shared code package: `source/shared/` holds only a scaffold README (the package was removed). LLM HTTP retry lives in `adapters/llmclient/retry/`.
+There is no shared code package: `source/shared/` holds only a scaffold README (the package was removed). LLM HTTP retry lives in `infrastructure/retry/`.
 
 ## `core/domain/`
 

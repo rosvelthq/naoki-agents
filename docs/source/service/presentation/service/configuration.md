@@ -166,9 +166,9 @@ Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.
 | `INTERNAL__CHAT__DEFAULT_MODEL` | empty | Provider-prefixed id, e.g. `deepseek/deepseek-v4-flash`. |
 | `INTERNAL__CHAT__MAX_HISTORY_TOKENS` | `64000` | Token budget per message. |
 | `INTERNAL__CHAT__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded per message. |
-| `INTERNAL__CHAT__MAX_MINUTES_LEASE` | `10` | Send lease expiry (minutes). |
+| `INTERNAL__CHAT__MAX_MINUTES_LEASE` | `10` | Send lease expiry (minutes). Must be ≥ wall-clock timeout. |
 | `INTERNAL__CHAT__MAX_ITERATIONS` | `200` | Agent-loop iterations cap. |
-| `INTERNAL__CHAT__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per message. |
+| `INTERNAL__CHAT__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per message (interactive Q&A; shorter than sessions). |
 
 ## Interactive sessions
 
@@ -180,9 +180,9 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 | `INTERNAL__SESSIONS__DEFAULT_MODEL` | empty | Provider-prefixed id when the request omits `model`. |
 | `INTERNAL__SESSIONS__MAX_HISTORY_TOKENS` | `64000` | Token budget for session history. |
 | `INTERNAL__SESSIONS__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded per turn. |
-| `INTERNAL__SESSIONS__MAX_MINUTES_LEASE` | `10` | Send lease expiry (minutes). |
+| `INTERNAL__SESSIONS__MAX_MINUTES_LEASE` | `390` | Send lease expiry (minutes). Must cover the turn (≥ wall-clock). |
 | `INTERNAL__SESSIONS__MAX_ITERATIONS` | `200` | Principal agent-loop iterations cap. |
-| `INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per turn. |
+| `INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT` | `360` | Agent wall-clock cap per turn (6h, aligned with default env TTL). Safety ceiling — not a chat-lease copy. |
 | `INTERNAL__SESSIONS__ENV_TTL_HOURS` | `6` | Environment TTL for session workspaces. |
 | `INTERNAL__SESSIONS__PERSIST_AGENT_MODEL` | empty | Optional persist sub-agent model; empty → turn model → `DEFAULT_MODEL`. |
 | `INTERNAL__SESSIONS__PERSIST_AGENT_TIMEOUT_MINS` | `5` | Persist sub-agent wall-clock cap. |
@@ -198,7 +198,8 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 | `INTERNAL__AGENTIC__MAX_HISTORY_TOKENS` | `64000` | Token budget for thread history fed to the loop. |
 | `INTERNAL__AGENTIC__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded from the thread. |
 | `INTERNAL__AGENTIC__MAX_ITERATIONS` | `100` | Agent-loop iterations cap. |
-| `INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT` | `10` | Wall-clock cap per turn. |
+| `INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT` | `360` | Agent wall-clock cap per turn (6h; same agent-first ceiling as sessions). |
+| `INTERNAL__AGENTIC__MAX_MINUTES_LEASE` | `390` | Turn lease expiry (minutes). Must cover the turn (≥ wall-clock). |
 
 ## Project encryption (`wsp_variables` sensitive + MCP headers)
 

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 )
 
@@ -23,15 +25,21 @@ func loadChat() (ChatConfig, error) {
 	if err != nil {
 		return ChatConfig{}, err
 	}
+	// Chat stays a shorter interactive Q&A surface (not a coding workspace turn).
+	maxMinutesTimeout, err := env.GetInt("INTERNAL:CHAT:MAX_MINUTES_TIMEOUT").PositiveDefault(10)
+	if err != nil {
+		return ChatConfig{}, err
+	}
 	maxMinutesLease, err := env.GetInt("INTERNAL:CHAT:MAX_MINUTES_LEASE").PositiveDefault(10)
 	if err != nil {
 		return ChatConfig{}, err
 	}
-	maxIter, err := env.GetInt("INTERNAL:CHAT:MAX_ITERATIONS").PositiveDefault(200)
-	if err != nil {
-		return ChatConfig{}, err
+	if maxMinutesLease < maxMinutesTimeout {
+		return ChatConfig{}, fmt.Errorf("%s (%d) must be >= %s (%d)",
+			env.ResolveKey("INTERNAL:CHAT:MAX_MINUTES_LEASE"), maxMinutesLease,
+			env.ResolveKey("INTERNAL:CHAT:MAX_MINUTES_TIMEOUT"), maxMinutesTimeout)
 	}
-	maxMinutesTimeout, err := env.GetInt("INTERNAL:CHAT:MAX_MINUTES_TIMEOUT").PositiveDefault(10)
+	maxIter, err := env.GetInt("INTERNAL:CHAT:MAX_ITERATIONS").PositiveDefault(200)
 	if err != nil {
 		return ChatConfig{}, err
 	}

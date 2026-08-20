@@ -127,7 +127,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		}
 	}
 	if cfg.Agentic.Enabled {
-		leaseTimeout := time.Duration(cfg.Agentic.MaxMinutesTimeout) * time.Minute
+		leaseTimeout := time.Duration(cfg.Agentic.MaxMinutesLease) * time.Minute
 		if n, err := ticketrepo.ClearExpiredAgenticSendLeases(context.Background(), db, leaseTimeout); err != nil {
 			fmt.Fprintf(os.Stderr, "clear expired agentic send leases on boot: %v\n", err)
 		} else if n > 0 {
@@ -432,6 +432,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			Enabled:            cfg.Agentic.Enabled,
 			MaxIterations:      cfg.Agentic.MaxIterations,
 			MaxMinutesTimeout:  cfg.Agentic.MaxMinutesTimeout,
+			MaxMinutesLease:    cfg.Agentic.MaxMinutesLease,
 			DefaultModel:       cfg.Agentic.DefaultModel,
 			MaxHistoryMessages: cfg.Agentic.MaxHistoryMessages,
 			MaxHistoryTokens:   cfg.Agentic.MaxHistoryTokens,

@@ -107,6 +107,7 @@ require (
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
+	naokiagents/service/infrastructure/retry v0.0.0 // indirect
 )
 
 require (
@@ -151,7 +152,6 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	naokiagents/service/adapters/llmclient/openaicompat v0.0.0 // indirect
-	naokiagents/service/adapters/llmclient/retry v0.0.0 // indirect
 	naokiagents/service/adapters/repositories/orgagentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgskillrepository/postgresql v0.0.0
@@ -184,7 +184,6 @@ replace (
 	naokiagents/service/adapters/llmclient/mock => ../../adapters/llmclient/mock
 	naokiagents/service/adapters/llmclient/openai => ../../adapters/llmclient/openai
 	naokiagents/service/adapters/llmclient/openaicompat => ../../adapters/llmclient/openaicompat
-	naokiagents/service/adapters/llmclient/retry => ../../adapters/llmclient/retry
 	naokiagents/service/adapters/logging/postgres => ../../adapters/logging/postgres
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
 	naokiagents/service/adapters/mcpclient/mock => ../../adapters/mcpclient/mock
@@ -243,6 +242,7 @@ replace (
 	naokiagents/service/core/ports => ../../core/ports
 	naokiagents/service/infrastructure/di => ../../infrastructure/di
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
+	naokiagents/service/infrastructure/retry => ../../infrastructure/retry
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

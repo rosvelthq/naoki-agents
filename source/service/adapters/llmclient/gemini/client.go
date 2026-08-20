@@ -8,8 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
-	"naokiagents/service/adapters/llmclient/retry"
+	"naokiagents/service/infrastructure/retry"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -33,7 +34,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		cfg:  cfg,
-		http: &http.Client{Timeout: cfg.Timeout},
+		http: retry.NewHTTPClient(0),
 		retryCfg: retry.Config{
 			MaxRetries: cfg.MaxRetries,
 			BaseDelay:  cfg.RetryBaseDelay,
@@ -52,6 +53,8 @@ func NewWithHTTPClient(cfg Config, httpClient *http.Client) (*Client, error) {
 }
 
 func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	ctx, cancel := withCompleteTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
 	model := c.resolveModel(opts.Model)
 	sysInstr, contents := toAPIContents(messages)
 	req := generateRequest{
@@ -208,9 +211,18 @@ func classifyErr(err error) retry.ErrorClass {
 }
 
 func mapToSentinel(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
 	var re *retry.Error
 	if !errors.As(err, &re) {
 		return errf(output.ErrLLMTransient, "gemini: %v", err)
+	}
+	if re.Err != nil && (errors.Is(re.Err, context.Canceled) || errors.Is(re.Err, context.DeadlineExceeded)) {
+		return re.Err
 	}
 	switch re.Class {
 	case retry.ClassContextTooLong:
@@ -222,4 +234,11 @@ func mapToSentinel(err error) error {
 	default:
 		return errf(output.ErrLLMPermanent, "%s", re.Error())
 	}
+}
+
+func withCompleteTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, d)
 }

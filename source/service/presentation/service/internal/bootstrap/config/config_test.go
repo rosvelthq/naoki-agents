@@ -278,6 +278,51 @@ func TestLoad_RejectsInvalidReaperStaleAge(t *testing.T) {
 	}
 }
 
+func TestLoad_SessionsCodingBudgetsDefault(t *testing.T) {
+	t.Setenv("INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT", "")
+	t.Setenv("INTERNAL__SESSIONS__MAX_MINUTES_LEASE", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sessions.MaxMinutesTimeout != 360 {
+		t.Fatalf("Sessions.MaxMinutesTimeout = %d, want 360", cfg.Sessions.MaxMinutesTimeout)
+	}
+	if cfg.Sessions.MaxMinutesLease != 390 {
+		t.Fatalf("Sessions.MaxMinutesLease = %d, want 390", cfg.Sessions.MaxMinutesLease)
+	}
+}
+
+func TestLoad_AgenticCodingBudgetsDefault(t *testing.T) {
+	t.Setenv("INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT", "")
+	t.Setenv("INTERNAL__AGENTIC__MAX_MINUTES_LEASE", "")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Agentic.MaxMinutesTimeout != 360 {
+		t.Fatalf("Agentic.MaxMinutesTimeout = %d, want 360", cfg.Agentic.MaxMinutesTimeout)
+	}
+	if cfg.Agentic.MaxMinutesLease != 390 {
+		t.Fatalf("Agentic.MaxMinutesLease = %d, want 390", cfg.Agentic.MaxMinutesLease)
+	}
+}
+
+func TestLoad_RejectsSessionsLeaseShorterThanTimeout(t *testing.T) {
+	t.Setenv("INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT", "30")
+	t.Setenv("INTERNAL__SESSIONS__MAX_MINUTES_LEASE", "10")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "MAX_MINUTES_LEASE") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestLoad_ApplicationPortNumeric(t *testing.T) {
 	t.Setenv("PRESENTATION__API__PORT", "3001")
 

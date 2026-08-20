@@ -232,6 +232,7 @@ type AgenticConfig struct {
 	Enabled            bool
 	MaxIterations      int
 	MaxMinutesTimeout  int
+	MaxMinutesLease    int
 	DefaultModel       string
 	MaxHistoryMessages int
 	MaxHistoryTokens   int
@@ -1317,7 +1318,9 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			NaokifileParser:   deps.Parser,
 			NaokifileBuild:    naokifileBuild,
 			EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
-			BootWait:          time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
+			// BootWait must NOT track agent wall clock (that is hours). Zero →
+			// sessionagent default 15m for environment readiness only.
+			BootWait:          0,
 			EnvironmentDomain: deps.EnvironmentDomain,
 			PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			PersistAgent:      persistAgent,
@@ -1467,7 +1470,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				DefaultModel:     deps.Agentic.DefaultModel,
 				MaxMessages:      deps.Agentic.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
-				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
+				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesLease) * time.Minute,
 			},
 		).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
@@ -1497,7 +1500,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				DefaultModel:     deps.Agentic.DefaultModel,
 				MaxMessages:      deps.Agentic.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
-				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
+				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesLease) * time.Minute,
 			},
 		), nil
 	})

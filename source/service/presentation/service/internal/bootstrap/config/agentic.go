@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 )
 
@@ -11,6 +13,7 @@ type AgenticConfig struct {
 	MaxHistoryMessages int
 	MaxIterations      int
 	MaxMinutesTimeout  int
+	MaxMinutesLease    int
 }
 
 func loadAgentic() (AgenticConfig, error) {
@@ -26,9 +29,19 @@ func loadAgentic() (AgenticConfig, error) {
 	if err != nil {
 		return AgenticConfig{}, err
 	}
-	maxMinutesTimeout, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_TIMEOUT").PositiveDefault(10)
+	// Same agent-first ceiling as sessions (6h / env TTL). Lease covers the turn.
+	maxMinutesTimeout, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_TIMEOUT").PositiveDefault(360)
 	if err != nil {
 		return AgenticConfig{}, err
+	}
+	maxMinutesLease, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_LEASE").PositiveDefault(390)
+	if err != nil {
+		return AgenticConfig{}, err
+	}
+	if maxMinutesLease < maxMinutesTimeout {
+		return AgenticConfig{}, fmt.Errorf("%s (%d) must be >= %s (%d)",
+			env.ResolveKey("INTERNAL:AGENTIC:MAX_MINUTES_LEASE"), maxMinutesLease,
+			env.ResolveKey("INTERNAL:AGENTIC:MAX_MINUTES_TIMEOUT"), maxMinutesTimeout)
 	}
 	return AgenticConfig{
 		Enabled:            env.GetBool("INTERNAL:AGENTIC:ENABLED").Default(false),
@@ -37,5 +50,6 @@ func loadAgentic() (AgenticConfig, error) {
 		MaxHistoryMessages: maxHistoryMessages,
 		MaxIterations:      maxIter,
 		MaxMinutesTimeout:  maxMinutesTimeout,
+		MaxMinutesLease:    maxMinutesLease,
 	}, nil
 }

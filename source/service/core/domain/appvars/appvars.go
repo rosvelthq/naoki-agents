@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"naokiagents/service/core/domain/llmusage"
 )
 
 var (
@@ -272,6 +274,8 @@ func (r *Registry) QuoteLLMUsage(input PriceInput) (PriceQuote, error) {
 	}
 	costScaled := mulDivRound(nativeCost, conversion.ConversionRateScaled, conversion.ScaleFactor)
 	creditsScaled, creditsScaleFactor := creditsFromUSDCost(costScaled, credit)
+	// Catalog may stamp arbitrary scale factors. Quote returns catalog-native
+	// amounts so message rows keep full precision; aggregators must Canonical*.
 	return PriceQuote{
 		ModelPricingID: pricing.ID, ConversionID: conversion.ID, USDCreditID: credit.ID,
 		CostScaled: costScaled, CostScaleFactor: conversion.ScaleFactor,
@@ -467,11 +471,7 @@ func secondOfDay(value time.Time) int {
 }
 
 func mulDivRound(value, multiplier, divisor int64) int64 {
-	if value <= 0 || multiplier <= 0 || divisor <= 0 {
-		return 0
-	}
-	whole, remainder := value/divisor, value%divisor
-	return whole*multiplier + (remainder*multiplier+divisor/2)/divisor
+	return llmusage.MulDivRound(value, multiplier, divisor)
 }
 
 // creditsFromUSDCost converts priced USD cost into product credits using the

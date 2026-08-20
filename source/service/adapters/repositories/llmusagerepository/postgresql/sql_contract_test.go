@@ -25,11 +25,23 @@ func TestPlateProjectionIsIncrementalAndOrganizationPeriodUsesCurrencyIndex(t *t
 	if !strings.Contains(bumpPlateSQL, "ON CONFLICT (organization_id, plate_kind, plate_id, currency_code) DO UPDATE") {
 		t.Fatal("plate finalization is not an incremental upsert")
 	}
-	if strings.Contains(bumpPlateSQL, "COUNT(DISTINCT turn_row.id)") {
-		t.Fatal("plate finalization rescans plate history")
+	if !strings.Contains(bumpPlateSQL, "orc_llm_rescale_scaled(message.cost_scaled") {
+		t.Fatal("plate finalization must rescale cost before summing")
 	}
 	if !strings.Contains(sumOrganizationSQL, "turn_row.currency_code = $2") {
 		t.Fatal("organization period query cannot use organization/currency/completed_at index")
+	}
+	if !strings.Contains(sumOrganizationSQL, "orc_llm_rescale_scaled(message.credits_scaled") {
+		t.Fatal("organization period query must aggregate credits via canonical rescale")
+	}
+	if !strings.Contains(sumOrganizationSQL, "orc_llm_rescale_scaled(message.cost_scaled") {
+		t.Fatal("organization period query must aggregate cost via canonical rescale")
+	}
+	if !strings.Contains(sumOrganizationSQL, "1000000::bigint") {
+		t.Fatal("canonical rescale target must be bigint-typed for Postgres overload resolution")
+	}
+	if strings.Contains(sumOrganizationSQL, "MAX(message.cost_scale_factor)") || strings.Contains(sumOrganizationSQL, "MAX(message.credits_scale_factor)") {
+		t.Fatal("organization period query must not use MAX(scale_factor)")
 	}
 	if strings.Contains(sumOrganizationSQL, "::int") {
 		t.Fatal("organization period totals must not cast SUM/COUNT to 32-bit int")

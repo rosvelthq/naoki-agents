@@ -43,6 +43,38 @@ func TestStrictProviderForModel(t *testing.T) {
 	}
 }
 
+func TestRouteProviderForModel(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		model string
+		want  string
+		err   bool
+	}{
+		{model: "openai/gpt-4o", want: "openai"},
+		{model: "gpt-4o", want: "openai"},
+		{model: "claude-sonnet-4-6", want: "anthropic"},
+		{model: "deepseek-v4-pro", want: "deepseek"},
+		{model: "gemini-2.0-flash", want: "gemini"},
+		{model: "unknown/model", err: true},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.model, func(t *testing.T) {
+			t.Parallel()
+			got, err := RouteProviderForModel(tc.model)
+			if tc.err {
+				if err == nil {
+					t.Fatalf("RouteProviderForModel(%q) err=nil, want error", tc.model)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("RouteProviderForModel(%q) = (%q, %v), want %q", tc.model, got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestAPIModelID(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{

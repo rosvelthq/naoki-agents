@@ -78,6 +78,11 @@ const insertMessageSQL = `
 				WHERE calculation.message_id = upserted.id
 			)`
 
+// sqlRescale mirrors llmusage.MulDivRound / Rescale for aggregate queries.
+// Third arg must be bigint-typed so Postgres resolves orc_llm_rescale_scaled(bigint,bigint,bigint).
+const sqlRescaleCostExpr = `orc_llm_rescale_scaled(message.cost_scaled, message.cost_scale_factor, 1000000::bigint)`
+const sqlRescaleCreditsExpr = `orc_llm_rescale_scaled(message.credits_scaled, message.credits_scale_factor, 1000000::bigint)`
+
 const bumpPlateSQL = `
 		INSERT INTO orc_llm_usage_plates (
 			organization_id, plate_kind, plate_id, currency_code, turn_count,
@@ -93,10 +98,10 @@ const bumpPlateSQL = `
 			COALESCE(SUM(message.total_tokens), 0),
 			COALESCE(SUM(message.cache_read_tokens), 0),
 			COALESCE(SUM(message.cache_creation_tokens), 0),
-			COALESCE(SUM(message.cost_scaled), 0),
-			COALESCE(MAX(message.cost_scale_factor), 1000000),
-			COALESCE(SUM(message.credits_scaled), 0),
-			COALESCE(MAX(message.credits_scale_factor), 1000000),
+			COALESCE(SUM(` + sqlRescaleCostExpr + `), 0),
+			1000000,
+			COALESCE(SUM(` + sqlRescaleCreditsExpr + `), 0),
+			1000000,
 			COUNT(*) FILTER (WHERE message.pricing_status = 'unpriced'), now()
 		FROM orc_llm_usage_turns turn_row
 		LEFT JOIN orc_llm_usage_message_effective message
@@ -130,7 +135,10 @@ const sumOrganizationSQL = `
 			COALESCE(SUM(message.prompt_tokens), 0)::bigint,
 			COALESCE(SUM(message.completion_tokens), 0)::bigint,
 			COALESCE(SUM(message.total_tokens), 0)::bigint,
-			COALESCE(SUM(message.cost_scaled), 0)::bigint,
+			COALESCE(SUM(` + sqlRescaleCostExpr + `), 0)::bigint,
+			1000000::bigint,
+			COALESCE(SUM(` + sqlRescaleCreditsExpr + `), 0)::bigint,
+			1000000::bigint,
 			COUNT(*) FILTER (WHERE message.pricing_status = 'unpriced')::bigint
 		FROM orc_llm_usage_turns turn_row
 		LEFT JOIN orc_llm_usage_message_effective message ON message.turn_id = turn_row.id
@@ -158,10 +166,10 @@ const recoverOpenTurnsSQL = `
 				COALESCE(SUM(message.total_tokens), 0) AS total_tokens,
 				COALESCE(SUM(message.cache_read_tokens), 0) AS cache_read_tokens,
 				COALESCE(SUM(message.cache_creation_tokens), 0) AS cache_creation_tokens,
-				COALESCE(SUM(message.cost_scaled), 0) AS cost_scaled,
-				COALESCE(MAX(message.cost_scale_factor), 1000000) AS cost_scale_factor,
-				COALESCE(SUM(message.credits_scaled), 0) AS credits_scaled,
-				COALESCE(MAX(message.credits_scale_factor), 1000000) AS credits_scale_factor
+				COALESCE(SUM(` + sqlRescaleCostExpr + `), 0) AS cost_scaled,
+				1000000 AS cost_scale_factor,
+				COALESCE(SUM(` + sqlRescaleCreditsExpr + `), 0) AS credits_scaled,
+				1000000 AS credits_scale_factor
 			FROM stale
 			JOIN orc_llm_usage_turns turn_row ON turn_row.id = stale.id
 			LEFT JOIN orc_llm_usage_message_effective message
@@ -232,29 +240,19 @@ func (r *Repository) FinalizeTurn(ctx context.Context, in output.FinalizeTurnInp
 			cache_read_tokens = $8,
 			cache_creation_tokens = $9,
 			cost_scaled = COALESCE((
-				SELECT SUM(message.cost_scaled)
+				SELECT SUM(` + sqlRescaleCostExpr + `)
 				FROM orc_llm_usage_message_effective message
 				WHERE message.turn_id = $1
 					AND message.currency_code = $11
 			), $10),
-			cost_scale_factor = COALESCE((
-				SELECT MAX(message.cost_scale_factor)
+			cost_scale_factor = 1000000,
+			credits_scaled = COALESCE((
+				SELECT SUM(` + sqlRescaleCreditsExpr + `)
 				FROM orc_llm_usage_message_effective message
 				WHERE message.turn_id = $1
 					AND message.currency_code = $11
 			), $13),
-			credits_scaled = COALESCE((
-				SELECT SUM(message.credits_scaled)
-				FROM orc_llm_usage_message_effective message
-				WHERE message.turn_id = $1
-					AND message.currency_code = $11
-			), $14),
-			credits_scale_factor = COALESCE((
-				SELECT MAX(message.credits_scale_factor)
-				FROM orc_llm_usage_message_effective message
-				WHERE message.turn_id = $1
-					AND message.currency_code = $11
-			), $15),
+			credits_scale_factor = 1000000,
 			currency_code = $11,
 			completed_at = $12,
 			updated_at = now()
@@ -262,9 +260,10 @@ func (r *Repository) FinalizeTurn(ctx context.Context, in output.FinalizeTurnInp
 		RETURNING `+turnColumns,
 		turnID, patch.Model, patch.StopReason, patch.IterationCount,
 		patch.PromptTokens, patch.CompletionTokens, patch.TotalTokens,
-		patch.CacheReadTokens, patch.CacheCreationTokens, patch.CostScaled,
-		attr.CurrencyCode, completedAt, normalizeScaleFactor(patch.CostScaleFactor),
-		patch.CreditsScaled, normalizeCreditsScaleFactor(patch.CreditsScaleFactor),
+		patch.CacheReadTokens, patch.CacheCreationTokens,
+		llmusage.CanonicalCost(patch.CostScaled, patch.CostScaleFactor),
+		attr.CurrencyCode, completedAt,
+		llmusage.CanonicalCredits(patch.CreditsScaled, patch.CreditsScaleFactor),
 	))
 	if errors.Is(err, sql.ErrNoRows) {
 		existing, loadErr := scanTurn(tx.QueryRowContext(ctx, `
@@ -417,7 +416,11 @@ func (r *Repository) SumOrganization(ctx context.Context, organizationID, curren
 	}
 	err := r.pg.DB.QueryRowContext(ctx, sumOrganizationSQL,
 		organizationID, currencyCode, nullableTime(from), nullableTime(to),
-	).Scan(&out.TurnCount, &out.PromptTokens, &out.CompletionTokens, &out.TotalTokens, &out.CostScaled, &out.UnpricedMessages)
+	).Scan(
+		&out.TurnCount, &out.PromptTokens, &out.CompletionTokens, &out.TotalTokens,
+		&out.CostScaled, &out.CostScaleFactor, &out.CreditsScaled, &out.CreditsScaleFactor,
+		&out.UnpricedMessages,
+	)
 	if err != nil {
 		return llmusage.PeriodTotals{}, fmt.Errorf("sum organization usage: %w", err)
 	}
@@ -578,15 +581,9 @@ func scanTurn(row interface {
 }
 
 func normalizeScaleFactor(scaleFactor int64) int64 {
-	if scaleFactor <= 0 {
-		return llmusage.DefaultScaleFactor
-	}
-	return scaleFactor
+	return llmusage.NormalizeFactor(scaleFactor)
 }
 
 func normalizeCreditsScaleFactor(scaleFactor int64) int64 {
-	if scaleFactor <= 0 {
-		return llmusage.DefaultCreditsScaleFactor
-	}
-	return scaleFactor
+	return llmusage.NormalizeCreditsFactor(scaleFactor)
 }

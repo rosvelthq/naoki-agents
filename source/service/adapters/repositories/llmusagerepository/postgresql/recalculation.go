@@ -66,14 +66,17 @@ func (r *Repository) AppendMessageCalculation(ctx context.Context, messageID str
 	); err != nil {
 		return fmt.Errorf("lock llm usage message: %w", err)
 	}
-	var currentCost, currentCredits int64
+	var currentCost, currentCostFactor, currentCredits, currentCreditsFactor int64
 	var currentCurrency sql.NullString
 	err = tx.QueryRowContext(ctx, `
-		SELECT computed_usd_cost_scaled, computed_credits_scaled, currency
+		SELECT computed_usd_cost_scaled, computed_cost_scale_factor,
+			computed_credits_scaled, computed_credits_scale_factor, currency
 		FROM orc_llm_usage_message_calculations
 		WHERE message_id = $1::uuid
 		ORDER BY created_at DESC, id DESC
-		LIMIT 1`, messageID).Scan(&currentCost, &currentCredits, &currentCurrency)
+		LIMIT 1`, messageID).Scan(
+		&currentCost, &currentCostFactor, &currentCredits, &currentCreditsFactor, &currentCurrency,
+	)
 	if err != nil && err != sql.ErrNoRows {
 		return fmt.Errorf("load current llm usage calculation: %w", err)
 	}
@@ -115,13 +118,23 @@ func (r *Repository) AppendMessageCalculation(ctx context.Context, messageID str
 		WHERE id = $1::uuid`, messageID); err != nil {
 		return fmt.Errorf("mark llm usage message priced: %w", err)
 	}
+	deltaCost := llmusage.DeltaCanonicalCost(
+		llmusage.Money{Scaled: quote.CostScaled, Factor: quote.CostScaleFactor},
+		llmusage.Money{Scaled: currentCost, Factor: currentCostFactor},
+	)
+	deltaCredits := llmusage.DeltaCanonicalCredits(
+		llmusage.Money{Scaled: quote.CreditsScaled, Factor: quote.CreditsScaleFactor},
+		llmusage.Money{Scaled: currentCredits, Factor: currentCreditsFactor},
+	)
 	if turnCompleted {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE orc_llm_usage_turns
 			SET cost_scaled = cost_scaled + $2,
+				cost_scale_factor = 1000000,
 				credits_scaled = credits_scaled + $3,
+				credits_scale_factor = 1000000,
 				updated_at = now()
-			WHERE id = $1::uuid`, turnID, quote.CostScaled-currentCost, quote.CreditsScaled-currentCredits); err != nil {
+			WHERE id = $1::uuid`, turnID, deltaCost, deltaCredits); err != nil {
 			return fmt.Errorf("apply llm usage turn correction delta: %w", err)
 		}
 	}
@@ -133,13 +146,15 @@ func (r *Repository) AppendMessageCalculation(ctx context.Context, messageID str
 		result, updateErr := tx.ExecContext(ctx, `
 			UPDATE orc_llm_usage_plates
 			SET cost_scaled = cost_scaled + $5,
+				cost_scale_factor = 1000000,
 				credits_scaled = credits_scaled + $7,
+				credits_scale_factor = 1000000,
 				unpriced_messages = unpriced_messages - $6,
 				updated_at = now()
 			WHERE organization_id = $1::uuid AND plate_kind = $2
 				AND plate_id = $3 AND currency_code = $4`,
 			organizationID.String, plateKind, plateID.String, quote.CurrencyCode,
-			quote.CostScaled-currentCost, unpricedReduction, quote.CreditsScaled-currentCredits,
+			deltaCost, unpricedReduction, deltaCredits,
 		)
 		if updateErr != nil {
 			return fmt.Errorf("apply llm usage plate correction delta: %w", updateErr)

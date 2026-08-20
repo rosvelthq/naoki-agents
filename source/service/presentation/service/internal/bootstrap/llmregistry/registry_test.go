@@ -48,6 +48,16 @@ func TestStrictRoutingClient_PreflightModel_UnknownProvider(t *testing.T) {
 	}
 }
 
+func TestStrictRoutingClient_PreflightModel_UnprefixedJobModel(t *testing.T) {
+	r := NewFromEnv()
+	r.mu.Lock()
+	r.byName = map[string]output.LLMClient{"openai": r.mock}
+	r.mu.Unlock()
+	if err := r.StrictRoutingClient().PreflightModel("gpt-4o"); err != nil {
+		t.Fatalf("unprefixed job model should route: %v", err)
+	}
+}
+
 func TestStrictRoutingClient_PreflightModel_ProviderNotConfigured(t *testing.T) {
 	r := NewFromEnv()
 	err := r.StrictRoutingClient().PreflightModel("openai/gpt-4o")

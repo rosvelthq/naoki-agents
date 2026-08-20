@@ -1,6 +1,11 @@
 package llmregistry
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+
+	"naokiagents/service/core/ports/output"
+)
 
 var knownProviders = map[string]struct{}{
 	"anthropic": {},
@@ -43,6 +48,20 @@ func StrictProviderForModel(model string) (string, bool) {
 		return "", false
 	}
 	return provider, ok
+}
+
+// RouteProviderForModel resolves the adapter for a model id.
+// Prefixed ids (openai/gpt-4o) stay strict; bare job env ids (gpt-4o,
+// claude-sonnet-4-6) fall back to the vendor heuristic used by ClientForModel.
+func RouteProviderForModel(model string) (string, error) {
+	if provider, ok := StrictProviderForModel(model); ok {
+		return provider, nil
+	}
+	m := strings.ToLower(strings.TrimSpace(model))
+	if idx := strings.IndexAny(m, "/:"); idx > 0 {
+		return "", fmt.Errorf("%w: unknown model provider", output.ErrLLMUnknownProvider)
+	}
+	return ProviderForModel(model), nil
 }
 
 // APIModelID strips a strict provider prefix (deepseek/, openai:, …) and an

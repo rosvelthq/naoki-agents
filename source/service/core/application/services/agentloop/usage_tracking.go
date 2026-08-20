@@ -67,8 +67,7 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		msgs                           []llmusage.Message
 		promptTokens, completionTokens int
 		cacheRead, cacheCreate         int
-		costScaled, creditsScaled      int64
-		costScaleFactor, creditsScaleFactor int64
+		costParts, creditParts         []llmusage.Money
 		pricedMessages                 int
 	)
 
@@ -125,12 +124,6 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 						msg.PricingStatus = llmusage.PricingStatusPriced
 						msg.PricingError = ""
 						attr.CurrencyCode = quote.CurrencyCode
-						if quote.CostScaleFactor > 0 {
-							costScaleFactor = quote.CostScaleFactor
-						}
-						if quote.CreditsScaleFactor > 0 {
-							creditsScaleFactor = quote.CreditsScaleFactor
-						}
 						pricedMessages++
 					} else if errors.Is(pricingErr, appvars.ErrCatalogAmbiguous) {
 						msg.PricingError = llmusage.PricingErrorAmbiguous
@@ -141,8 +134,8 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 				completionTokens += u.CompletionTokens
 				cacheRead += u.CacheReadTokens
 				cacheCreate += u.CacheCreationTokens
-				costScaled += msg.CostScaled
-				creditsScaled += msg.CreditsScaled
+				costParts = append(costParts, llmusage.Money{Scaled: msg.CostScaled, Factor: msg.CostScaleFactor})
+				creditParts = append(creditParts, llmusage.Money{Scaled: msg.CreditsScaled, Factor: msg.CreditsScaleFactor})
 			}
 			msg.TurnID = turnID
 			msgs = append(msgs, msg)
@@ -167,6 +160,9 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		}
 	}
 
+	costMoney := llmusage.SumCanonicalCosts(costParts...)
+	creditMoney := llmusage.SumCanonicalCredits(creditParts...)
+
 	patch := llmusage.Turn{
 		Model:               attr.Model,
 		StopReason:          string(result.StopReason),
@@ -176,10 +172,10 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		TotalTokens:         result.TokensUsed,
 		CacheReadTokens:     cacheRead,
 		CacheCreationTokens: cacheCreate,
-		CostScaled:          costScaled,
-		CostScaleFactor:     costScaleFactor,
-		CreditsScaled:       creditsScaled,
-		CreditsScaleFactor:  creditsScaleFactor,
+		CostScaled:          costMoney.Scaled,
+		CostScaleFactor:     costMoney.Factor,
+		CreditsScaled:       creditMoney.Scaled,
+		CreditsScaleFactor:  creditMoney.Factor,
 		CurrencyCode:        attr.CurrencyCode,
 	}
 
@@ -192,18 +188,12 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		Messages: msgs,
 		Patch:    patch,
 	})
-	if costScaleFactor <= 0 {
-		costScaleFactor = llmusage.DefaultScaleFactor
-	}
-	if creditsScaleFactor <= 0 {
-		creditsScaleFactor = llmusage.DefaultCreditsScaleFactor
-	}
-	result.CostScaled = costScaled
+	result.CostScaled = costMoney.Scaled
 	result.Currency = llmusage.NormalizeCurrencyCode(attr.CurrencyCode)
-	result.CreditsScaled = creditsScaled
-	result.CreditsScaleFactor = creditsScaleFactor
+	result.CreditsScaled = creditMoney.Scaled
+	result.CreditsScaleFactor = creditMoney.Factor
 	if pricedMessages > 0 {
-		result.CostUSD = llmusage.ScaledToMajor(costScaled)
+		result.CostUSD = llmusage.ScaledToMajor(costMoney.Scaled)
 	}
 
 	if finalizeErr != nil {
@@ -217,10 +207,10 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 				"currency_code", attr.CurrencyCode,
 				"iteration_count", result.IterationCount,
 				"total_tokens", result.TokensUsed,
-				"cost_scaled", costScaled,
-				"cost_scale_factor", costScaleFactor,
-				"credits_scaled", creditsScaled,
-				"credits_scale_factor", creditsScaleFactor,
+				"cost_scaled", costMoney.Scaled,
+				"cost_scale_factor", costMoney.Factor,
+				"credits_scaled", creditMoney.Scaled,
+				"credits_scale_factor", creditMoney.Factor,
 				"message_count", len(msgs),
 				"err", finalizeErr.Error(),
 			)))

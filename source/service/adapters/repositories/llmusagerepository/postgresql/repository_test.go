@@ -290,14 +290,15 @@ func TestSumOrganization_CompletedTurnsInPeriod(t *testing.T) {
 	mock.ExpectQuery("FROM orc_llm_usage_turns").
 		WithArgs("org-1", "USD", from, to).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"count", "prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "unpriced_messages",
-		}).AddRow(4, 100, 50, 150, int64(80_000), 2))
+			"count", "prompt_tokens", "completion_tokens", "total_tokens",
+			"cost_scaled", "cost_scale_factor", "credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow(4, 100, 50, 150, int64(80_000), int64(1_000_000), int64(800_000), int64(1_000_000), 2))
 
 	got, err := r.SumOrganization(context.Background(), "org-1", "usd", from, to)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.TurnCount != 4 || got.CostScaled != 80_000 || got.CurrencyCode != "USD" || got.TotalTokens != 150 || got.UnpricedMessages != 2 {
+	if got.TurnCount != 4 || got.CostScaled != 80_000 || got.CreditsScaled != 800_000 || got.CurrencyCode != "USD" || got.TotalTokens != 150 || got.UnpricedMessages != 2 {
 		t.Fatalf("got %+v", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -489,8 +490,9 @@ func TestSumOrganization_TokenSumsStayBigint(t *testing.T) {
 	mock.ExpectQuery("FROM orc_llm_usage_turns").
 		WithArgs("org-1", "USD", nil, nil).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"count", "prompt_tokens", "completion_tokens", "total_tokens", "cost_scaled", "unpriced_messages",
-		}).AddRow(int64(2), overflow, overflow, overflow, int64(1), int64(0)))
+			"count", "prompt_tokens", "completion_tokens", "total_tokens",
+			"cost_scaled", "cost_scale_factor", "credits_scaled", "credits_scale_factor", "unpriced_messages",
+		}).AddRow(int64(2), overflow, overflow, overflow, int64(1), int64(1_000_000), int64(10), int64(1_000_000), int64(0)))
 
 	got, err := r.SumOrganization(context.Background(), "org-1", "USD", time.Time{}, time.Time{})
 	if err != nil {

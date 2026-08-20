@@ -236,9 +236,9 @@ func (c strictRoutingClient) ModelLimits(model string) output.ModelLimits {
 }
 
 func (c strictRoutingClient) clientForModel(model string) (output.LLMClient, error) {
-	provider, ok := StrictProviderForModel(model)
-	if !ok {
-		return nil, fmt.Errorf("%w: unknown model provider", output.ErrLLMUnknownProvider)
+	provider, err := RouteProviderForModel(model)
+	if err != nil {
+		return nil, err
 	}
 	client, ok := c.registry.ClientIfConfigured(provider)
 	if !ok {

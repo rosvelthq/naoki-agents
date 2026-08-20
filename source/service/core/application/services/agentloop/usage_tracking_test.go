@@ -204,6 +204,81 @@ func TestTrackUsage_BuffersThenFinalizesOnce(t *testing.T) {
 	}
 }
 
+func TestTrackUsage_CanonicalizesMixedOddScaleFactors(t *testing.T) {
+	repo := &fakeUsageRepo{totals: llmusage.PlateTotals{TotalTokens: 0, CurrencyCode: llmusage.CurrencyUSD}}
+	quotes := []appvars.PriceQuote{
+		{ModelPricingID: "p1", ConversionID: "fx", USDCreditID: "c", CostScaled: 2, CostScaleFactor: 3, CreditsScaled: 2, CreditsScaleFactor: 3, CurrencyCode: "USD", PricedAt: time.Now().UTC()},
+		{ModelPricingID: "p2", ConversionID: "fx", USDCreditID: "c", CostScaled: 4, CostScaleFactor: 7, CreditsScaled: 4, CreditsScaleFactor: 7, CurrencyCode: "USD", PricedAt: time.Now().UTC()},
+		{ModelPricingID: "p3", ConversionID: "fx", USDCreditID: "c", CostScaled: 5, CostScaleFactor: 11, CreditsScaled: 5, CreditsScaleFactor: 11, CurrencyCode: "USD", PricedAt: time.Now().UTC()},
+	}
+	var n atomic.Int32
+	pricing := seqPricingCatalog{quotes: quotes, n: &n}
+	inner := stubLoop{
+		result: agentloop.RunResult{StopReason: agentloop.StopDone, IterationCount: 3, TokensUsed: 9},
+		onTurns: []agentloop.TurnEvent{
+			{Iteration: 1, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}}},
+			{Iteration: 2, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}}},
+			{Iteration: 3, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}}},
+		},
+	}
+	loop := agentloop.TrackUsage(inner, repo, pricing, output.Discard)
+	got, err := loop.Run(context.Background(), agentloop.RunInput{
+		Options: agentloop.RunOptions{Model: "deepseek/deepseek-chat"},
+		Usage:   llmusage.Attribution{OrganizationID: "org-1", TurnKind: llmusage.TurnKindChat, PlateKind: llmusage.PlateThread, PlateID: "t1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCost := llmusage.SumCanonicalCosts(
+		llmusage.Money{Scaled: 2, Factor: 3},
+		llmusage.Money{Scaled: 4, Factor: 7},
+		llmusage.Money{Scaled: 5, Factor: 11},
+	)
+	wantCredits := llmusage.SumCanonicalCredits(
+		llmusage.Money{Scaled: 2, Factor: 3},
+		llmusage.Money{Scaled: 4, Factor: 7},
+		llmusage.Money{Scaled: 5, Factor: 11},
+	)
+	if got.CostScaled != wantCost.Scaled || got.CreditsScaled != wantCredits.Scaled {
+		t.Fatalf("got cost=%d credits=%d want cost=%d credits=%d", got.CostScaled, got.CreditsScaled, wantCost.Scaled, wantCredits.Scaled)
+	}
+	if got.CreditsScaleFactor != llmusage.DefaultCreditsScaleFactor {
+		t.Fatalf("credits factor=%d", got.CreditsScaleFactor)
+	}
+	naive := int64(2 + 4 + 5)
+	if got.CostScaled == naive {
+		t.Fatalf("canonical sum must not equal naive %d", naive)
+	}
+	if len(repo.msgs) != 3 {
+		t.Fatalf("msgs=%d", len(repo.msgs))
+	}
+	// Message rows keep catalog-native factors.
+	if repo.msgs[0].CostScaleFactor != 3 || repo.msgs[1].CostScaleFactor != 7 || repo.msgs[2].CostScaleFactor != 11 {
+		t.Fatalf("native factors lost: %+v", repo.msgs)
+	}
+	patch := repo.turns[len(repo.turns)-1]
+	if patch.CostScaled != wantCost.Scaled || patch.CostScaleFactor != llmusage.DefaultScaleFactor {
+		t.Fatalf("turn patch=%+v", patch)
+	}
+}
+
+type seqPricingCatalog struct {
+	quotes []appvars.PriceQuote
+	n      *atomic.Int32
+}
+
+func (s seqPricingCatalog) QuoteLLMUsage(appvars.PriceInput) (appvars.PriceQuote, error) {
+	i := int(s.n.Add(1) - 1)
+	if i >= len(s.quotes) {
+		return appvars.PriceQuote{}, appvars.ErrCatalogMiss
+	}
+	return s.quotes[i], nil
+}
+
+func (seqPricingCatalog) ModelLimits(string, time.Time) (int, error) {
+	return 0, appvars.ErrCatalogMiss
+}
+
 func TestTrackUsage_PersistsCatalogQuoteProvenance(t *testing.T) {
 	repo := &fakeUsageRepo{}
 	pricedAt := time.Date(2026, 8, 17, 7, 0, 0, 0, time.UTC)

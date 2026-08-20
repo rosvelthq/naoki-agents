@@ -212,11 +212,18 @@ func MajorToScaled(major float64) int64 {
 
 // ScaledToMajor converts fixed-point cost_scaled units to a display float in major units.
 // Prefer CostScaled for billing math; use this only at API/SSE edges.
+// scaled is interpreted at DefaultScaleFactor (canonical aggregate / turn totals).
 func ScaledToMajor(scaled int64) float64 {
+	return ScaledToMajorWithFactor(scaled, DefaultScaleFactor)
+}
+
+// ScaledToMajorWithFactor converts fixed-point units using an explicit divisor.
+func ScaledToMajorWithFactor(scaled, scaleFactor int64) float64 {
 	if scaled <= 0 {
 		return 0
 	}
-	return float64(scaled) / float64(DefaultScaleFactor)
+	scaleFactor = NormalizeFactor(scaleFactor)
+	return float64(scaled) / float64(scaleFactor)
 }
 
 // CreditsToMajor converts fixed-point credits_scaled units to a display float.
@@ -224,8 +231,6 @@ func CreditsToMajor(creditsScaled int64, creditsScaleFactor int64) float64 {
 	if creditsScaled <= 0 {
 		return 0
 	}
-	if creditsScaleFactor <= 0 {
-		creditsScaleFactor = DefaultCreditsScaleFactor
-	}
+	creditsScaleFactor = NormalizeCreditsFactor(creditsScaleFactor)
 	return float64(creditsScaled) / float64(creditsScaleFactor)
 }

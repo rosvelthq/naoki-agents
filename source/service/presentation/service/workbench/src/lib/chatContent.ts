@@ -1,4 +1,8 @@
 import type { ChatMessageRole } from "@/app/types";
+import {
+  parseMessageAttachmentsFromContent,
+  type MessageAttachmentView,
+} from "@/lib/threadAttachments";
 
 function record(v: unknown): Record<string, unknown> | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) {
@@ -47,4 +51,12 @@ export function chatMessagePreview(content: unknown, role: ChatMessageRole): str
   } catch {
     return "";
   }
+}
+
+/** Image attachments stored in persisted user `content` JSON. */
+export function chatMessageAttachments(content: unknown, role: ChatMessageRole): MessageAttachmentView[] {
+  if (role !== "user") {
+    return [];
+  }
+  return parseMessageAttachmentsFromContent(content);
 }

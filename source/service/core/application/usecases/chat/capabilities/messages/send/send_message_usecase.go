@@ -27,6 +27,7 @@ type UseCase struct {
 	mcpProvider      output.MCPProvider                // optional; paired with mcpServers
 	mcpServers       interfaces.MCPServersService      // optional; nil disables the MCP meta-tools
 	entitlements     interfaces.EntitlementsService    // optional; nil skips over-quota freeze
+	attachments      interfaces.MessageAttachmentsService
 	defaultModel     string
 	leaseTimeout     time.Duration
 	maxMessages      int
@@ -56,6 +57,11 @@ type Options struct {
 	MaxHistoryTokens int
 }
 
+func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsService) *UseCase {
+	u.attachments = attachments
+	return u
+}
+
 func NewUseCase(
 	chats output.ChatRepository,
 	loop agentloop.AgentLoop,
@@ -64,6 +70,7 @@ func NewUseCase(
 	assistantWrites interfaces.AssistantWritesService,
 	assistantPlan interfaces.AssistantPlanService,
 	webSearch output.WebSearchProvider,
+	attachments interfaces.MessageAttachmentsService,
 	opts Options,
 ) *UseCase {
 	if chats == nil {
@@ -92,6 +99,7 @@ func NewUseCase(
 		assistantWrites:  assistantWrites,
 		assistantPlan:    assistantPlan,
 		webSearch:        webSearch,
+		attachments:      attachments,
 		defaultModel:     opts.DefaultModel,
 		leaseTimeout:     opts.LeaseTimeout,
 		maxMessages:      opts.MaxMessages,

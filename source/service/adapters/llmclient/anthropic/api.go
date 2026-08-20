@@ -30,14 +30,22 @@ type msg struct {
 }
 
 type contentBlock struct {
-	Type         string          `json:"type"` // text | tool_use | tool_result | thinking
+	Type         string          `json:"type"` // text | image | tool_use | tool_result | thinking
 	Text         string          `json:"text,omitempty"`
+	Source       *imageSource    `json:"source,omitempty"`
 	ID           string          `json:"id,omitempty"`          // tool_use
 	Name         string          `json:"name,omitempty"`        // tool_use
 	Input        json.RawMessage `json:"input,omitempty"`       // tool_use (object, not string)
 	ToolUseID    string          `json:"tool_use_id,omitempty"` // tool_result
 	Content      string          `json:"content,omitempty"`     // tool_result
-	CacheControl *cacheControl   `json:"cache_control,omitempty"` // only for Anthropic 
+	CacheControl *cacheControl   `json:"cache_control,omitempty"` // only for Anthropic
+}
+
+type imageSource struct {
+	Type      string `json:"type"` // base64 | url
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 type tool struct {

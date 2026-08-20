@@ -7,11 +7,12 @@ import (
 )
 
 type UseCase struct {
-	tickets output.TicketRepository
+	tickets     output.TicketRepository
+	attachments interfaces.MessageAttachmentsService
 }
 
-func NewUseCase(tickets output.TicketRepository) *UseCase {
-	return &UseCase{tickets: tickets}
+func NewUseCase(tickets output.TicketRepository, attachments interfaces.MessageAttachmentsService) *UseCase {
+	return &UseCase{tickets: tickets, attachments: attachments}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

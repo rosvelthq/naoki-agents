@@ -16,8 +16,14 @@ type content struct {
 
 type part struct {
 	Text             string        `json:"text,omitempty"`
+	InlineData       *inlineData   `json:"inlineData,omitempty"`
 	FunctionCall     *functionCall `json:"functionCall,omitempty"`
 	FunctionResponse *functionResp `json:"functionResponse,omitempty"`
+}
+
+type inlineData struct {
+	MimeType string `json:"mimeType"`
+	Data     string `json:"data"`
 }
 
 type functionCall struct {

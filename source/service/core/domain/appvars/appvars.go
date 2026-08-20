@@ -39,6 +39,7 @@ type LLMModel struct {
 	Release                     string
 	MaxTokenCapacity            int
 	SoftCapacityLimitPercentage int
+	SupportsVision              bool
 	PublishedAt                 time.Time
 	RetiredAt                   *time.Time
 }
@@ -285,9 +286,27 @@ func (r *Registry) QuoteLLMUsage(input PriceInput) (PriceQuote, error) {
 }
 
 func (r *Registry) ModelLimits(model string, at time.Time) (int, error) {
+	current, err := r.selectActiveModel(model, at)
+	if err != nil {
+		return 0, fmt.Errorf("model limits for %q: %w", model, err)
+	}
+	return current.MaxTokenCapacity * current.SoftCapacityLimitPercentage / 100, nil
+}
+
+// SupportsVision reports whether the active catalog revision for model accepts
+// image input. Unknown or inactive models return false without error.
+func (r *Registry) SupportsVision(model string, at time.Time) bool {
+	current, err := r.selectActiveModel(model, at)
+	if err != nil {
+		return false
+	}
+	return current.SupportsVision
+}
+
+func (r *Registry) selectActiveModel(model string, at time.Time) (LLMModel, error) {
 	s := r.value.Load()
 	if s == nil {
-		return 0, ErrCatalogMiss
+		return LLMModel{}, ErrCatalogMiss
 	}
 	if at.IsZero() {
 		at = time.Now().UTC()
@@ -298,9 +317,9 @@ func (r *Registry) ModelLimits(model string, at time.Time) (int, error) {
 		err = ErrCatalogInactive
 	}
 	if err != nil {
-		return 0, fmt.Errorf("model limits for %q: %w", model, err)
+		return LLMModel{}, err
 	}
-	return current.MaxTokenCapacity * current.SoftCapacityLimitPercentage / 100, nil
+	return current, nil
 }
 
 func CanonicalKey(name string) string {

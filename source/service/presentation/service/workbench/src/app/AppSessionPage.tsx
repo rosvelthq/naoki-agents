@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { Callout } from "@/components/workbench/Callout";
+import { ComposerAttachments } from "@/components/workbench/ComposerAttachments";
 import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
 import { GuidedBreadcrumb } from "@/components/workbench/GuidedBreadcrumb";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
@@ -21,7 +22,7 @@ import {
   parseEnvironmentEndpoints,
   pickEntryEndpoint,
 } from "@/lib/environmentSession";
-import { parseSessionThreadItems, findPendingAskFromSessionItems, type SessionThreadItem } from "@/lib/sessionContent";
+import { parseSessionThreadItems, findPendingAskFromSessionItems, parseSessionMessageRows, type SessionThreadItem } from "@/lib/sessionContent";
 import { sendSessionMessage, answerSessionAsk } from "@/lib/sessionSse";
 import {
   emptySessionStream,
@@ -29,6 +30,7 @@ import {
   sessionStreamVisible,
   type SessionStreamState,
 } from "@/lib/sessionStreamState";
+import type { PendingAttachment } from "@/lib/threadAttachments";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 
 function turnFinishedLabel(stopReason: string, message?: string): string {
@@ -93,38 +95,7 @@ function parsePreviewFromEnvsJSON(json: unknown): PreviewTarget | null {
 }
 
 function parseMessageItems(json: unknown): SessionThreadItem[] {
-  if (!json || typeof json !== "object") {
-    return [];
-  }
-  const body = json as Record<string, unknown>;
-  const rawItems = Array.isArray(body.items) ? body.items : [];
-  const rows: Array<{
-    id: string;
-    author: string;
-    message: string;
-    createdAt: string;
-    kind?: string;
-    toolCallId?: string;
-    toolName?: string;
-    toolCalls?: unknown;
-  }> = [];
-  for (const raw of rawItems) {
-    if (!raw || typeof raw !== "object") continue;
-    const m = raw as Record<string, unknown>;
-    if (typeof m.id === "string" && typeof m.message === "string") {
-      rows.push({
-        id: m.id,
-        author: typeof m.author === "string" ? m.author : "AGENT",
-        message: m.message,
-        createdAt: typeof m.createdAt === "string" ? m.createdAt : "",
-        kind: typeof m.kind === "string" ? m.kind : undefined,
-        toolCallId: typeof m.toolCallId === "string" ? m.toolCallId : undefined,
-        toolName: typeof m.toolName === "string" ? m.toolName : undefined,
-        toolCalls: m.toolCalls,
-      });
-    }
-  }
-  return parseSessionThreadItems(rows);
+  return parseSessionThreadItems(parseSessionMessageRows(json));
 }
 
 export function AppSessionPage() {
@@ -141,8 +112,12 @@ export function AppSessionPage() {
   const [activity, setActivity] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingUser, setPendingUser] = useState<string | null>(null);
+  const [pendingUserAttachments, setPendingUserAttachments] = useState<PendingAttachment[]>([]);
   const [turnNote, setTurnNote] = useState<string | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<AskUserQuestion | null>(null);
+  const [chatThreadId, setChatThreadId] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const busyRef = useRef(false);
@@ -150,9 +125,9 @@ export function AppSessionPage() {
 
   const canLoad = signedIn && orgReady && Boolean(ticketId);
 
-  const refreshSessionMeta = useCallback(async () => {
+  const refreshSessionMeta = useCallback(async (): Promise<string | undefined> => {
     if (!canLoad) {
-      return;
+      return undefined;
     }
     const sess = await apiFetch({
       useProxy,
@@ -165,7 +140,7 @@ export function AppSessionPage() {
     });
     if (!sess.ok) {
       setError(apiErrorMessage(sess));
-      return;
+      return undefined;
     }
     const s = sess.json && typeof sess.json === "object" ? (sess.json as Record<string, unknown>) : {};
     if (typeof s.name === "string") {
@@ -174,6 +149,10 @@ export function AppSessionPage() {
     if (typeof s.status === "string") {
       setStatus(s.status);
     }
+    const threadId = typeof s.chatThreadId === "string" ? s.chatThreadId : "";
+    if (threadId) {
+      setChatThreadId(threadId);
+    }
     if (s.sendInProgress === true) {
       if (!busyRef.current) {
         serverBusyRef.current = true;
@@ -181,7 +160,7 @@ export function AppSessionPage() {
         busyRef.current = true;
         setActivity("Agent turn in progress (reconnecting…)");
       }
-      return;
+      return threadId || undefined;
     }
     if (serverBusyRef.current) {
       serverBusyRef.current = false;
@@ -189,11 +168,12 @@ export function AppSessionPage() {
       setBusy(false);
       setActivity(null);
       setTurnNote("Turn finished — Naoki is idle. Send another message when ready.");
-      return;
+      return threadId || undefined;
     }
     if (!busyRef.current) {
       setTurnNote((prev) => prev ?? "Naoki is idle. Send a message when ready.");
     }
+    return threadId || undefined;
   }, [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId]);
 
   const refreshPreview = useCallback(async () => {
@@ -215,37 +195,44 @@ export function AppSessionPage() {
     setPreview(parsePreviewFromEnvsJSON(envs.json));
   }, [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId]);
 
-  const refreshMessages = useCallback(async () => {
-    if (!canLoad) {
-      return;
-    }
-    const msgs = await apiFetch({
-      useProxy,
-      apiBaseUrl,
-      method: "GET",
-      path: `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=200`,
-      bearerToken,
-      organizationId,
-      withOrgHeader: true,
-    });
-    if (!msgs.ok) {
-      return;
-    }
-    // Never replace the thread with server rows while the live turn is on screen.
-    if (busyRef.current) {
-      return;
-    }
-    const next = parseMessageItems(msgs.json);
-    setItems(next);
-    setPendingQuestion(findPendingAskFromSessionItems(next));
-  }, [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId]);
+  const refreshMessages = useCallback(
+    async (threadId?: string) => {
+      if (!canLoad) {
+        return;
+      }
+      const resolvedThreadId = threadId?.trim() || chatThreadId.trim();
+      const path = resolvedThreadId
+        ? `/v1/threads/${encodeURIComponent(resolvedThreadId)}/messages?limit=200`
+        : `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=200`;
+      const msgs = await apiFetch({
+        useProxy,
+        apiBaseUrl,
+        method: "GET",
+        path,
+        bearerToken,
+        organizationId,
+        withOrgHeader: true,
+      });
+      if (!msgs.ok) {
+        return;
+      }
+      if (busyRef.current) {
+        return;
+      }
+      const next = parseMessageItems(msgs.json);
+      setItems(next);
+      setPendingQuestion(findPendingAskFromSessionItems(next));
+    },
+    [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId, chatThreadId],
+  );
 
   const refresh = useCallback(async () => {
     if (!canLoad) {
       return;
     }
     setError(null);
-    await Promise.all([refreshSessionMeta(), refreshMessages(), refreshPreview()]);
+    const threadId = await refreshSessionMeta();
+    await Promise.all([refreshMessages(threadId), refreshPreview()]);
   }, [canLoad, refreshSessionMeta, refreshMessages, refreshPreview]);
 
   useEffect(() => {
@@ -275,7 +262,7 @@ export function AppSessionPage() {
   async function onSend(e: React.FormEvent) {
     e.preventDefault();
     const content = draft.trim();
-    if (!content || busy || !canLoad || pendingQuestion) {
+    if ((!content && pendingAttachments.length === 0) || busy || !canLoad || pendingQuestion) {
       return;
     }
     await submitSession(content);
@@ -336,9 +323,10 @@ export function AppSessionPage() {
   }
 
   async function submitSession(content: string) {
-    if (!content.trim() || busy || !canLoad) {
+    if ((!content.trim() && pendingAttachments.length === 0) || busy || !canLoad) {
       return;
     }
+    const attachmentIds = pendingAttachments.map((a) => a.objectId);
     busyRef.current = true;
     setBaselineItems(items);
     setBusy(true);
@@ -348,7 +336,10 @@ export function AppSessionPage() {
     setTurnNote(null);
     setPendingQuestion(null);
     setPendingUser(content);
+    setPendingUserAttachments([...pendingAttachments]);
     setDraft("");
+    setPendingAttachments([]);
+    setAttachmentError(null);
 
     const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as AskUserQuestion | null };
     const result = await sendSessionMessage({
@@ -358,10 +349,12 @@ export function AppSessionPage() {
       bearerToken,
       organizationId,
       content,
+      attachmentIds: attachmentIds.length ? attachmentIds : undefined,
       onFrame: (frame) => handleSessionFrame(frame, state),
     });
 
     setPendingUser(null);
+    setPendingUserAttachments([]);
     setStream(emptySessionStream);
     setActivity(null);
     busyRef.current = false;
@@ -413,6 +406,7 @@ export function AppSessionPage() {
     });
 
     setPendingUser(null);
+    setPendingUserAttachments([]);
     setStream(emptySessionStream);
     setActivity(null);
     busyRef.current = false;
@@ -542,6 +536,7 @@ export function AppSessionPage() {
                   role={item.role === "system" ? "system" : item.role}
                   text={item.text}
                   createdAt={item.createdAt}
+                  attachments={item.attachments}
                 />
               );
             }
@@ -564,7 +559,13 @@ export function AppSessionPage() {
             return <SessionToolResultRow key={item.id} item={item} />;
           })}
 
-          {pendingUser ? <SessionProseBubble role="user" text={pendingUser} /> : null}
+          {pendingUser !== null || pendingUserAttachments.length > 0 ? (
+            <SessionProseBubble
+              role="user"
+              text={pendingUser ?? ""}
+              attachments={pendingUserAttachments}
+            />
+          ) : null}
 
           {activity ? (
             <div className="wb-session-activity" role="status">
@@ -616,6 +617,14 @@ export function AppSessionPage() {
         </div>
 
         <form className="mt-4 space-y-3" onSubmit={(e) => void onSend(e)}>
+          <ComposerAttachments
+            session={{ useProxy, apiBaseUrl, bearerToken, organizationId, withOrgHeader: true }}
+            threadId={chatThreadId}
+            attachments={pendingAttachments}
+            onChange={setPendingAttachments}
+            onError={setAttachmentError}
+            disabled={busy || terminal || Boolean(pendingQuestion)}
+          />
           <WbTextarea
             rows={3}
             value={draft}
@@ -627,7 +636,12 @@ export function AppSessionPage() {
             <WbButton
               type="submit"
               variant="primary"
-              disabled={busy || terminal || !draft.trim() || Boolean(pendingQuestion)}
+              disabled={
+                busy ||
+                terminal ||
+                (draft.trim() === "" && pendingAttachments.length === 0) ||
+                Boolean(pendingQuestion)
+              }
             >
               {busy ? (stream.done ? "Finishing…" : "Working…") : "Send"}
             </WbButton>
@@ -641,6 +655,11 @@ export function AppSessionPage() {
               </span>
             )}
           </div>
+          {attachmentError ? (
+            <p className="text-sm text-red-800" role="alert">
+              {attachmentError}
+            </p>
+          ) : null}
         </form>
       </GuidedSection>
     </div>

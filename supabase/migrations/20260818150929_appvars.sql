@@ -42,6 +42,7 @@ CREATE TABLE apv_llm_models (
     release TEXT NOT NULL,
     max_token_capacity INTEGER NOT NULL,
     soft_capacity_limit_percentage INTEGER NOT NULL,
+    supports_vision BOOLEAN NOT NULL DEFAULT false,
     published_at TIMESTAMPTZ NOT NULL,
     retired_at TIMESTAMPTZ
 );

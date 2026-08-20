@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ComposerAttachments } from "@/components/workbench/ComposerAttachments";
+import { MessageAttachmentGallery } from "@/components/workbench/AttachmentGallery";
 import { GuidedSection } from "@/components/workbench/GuidedSection";
 import { ChatAskPanel } from "@/components/workbench/ChatAskPanel";
 import { WbInput, WbSelect, WbTextarea } from "@/components/workbench/FormField";
@@ -14,6 +16,7 @@ import {
 } from "@/lib/broadcastEvents";
 import type { AskUserQuestion } from "@/lib/chatAsk";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
+import type { PendingAttachment } from "@/lib/threadAttachments";
 import { useOrgAgents } from "@/lib/useOrgAgents";
 import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 
@@ -346,6 +349,9 @@ function MessageRow({
           }}
         />
       ) : null}
+      {message.attachments?.length ? (
+        <MessageAttachmentGallery attachments={message.attachments} />
+      ) : null}
       {message.kind === "tool_result" ? (
         <p className="mt-1 text-[10px] text-ink-muted">
           tool {message.toolName || message.toolCallId || "result"}
@@ -444,6 +450,8 @@ export function TicketDiscussionSection({
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
   const [composer, setComposer] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyToId, setReplyToId] = useState<string | null>(null);
   const [sendMode, setSendMode] = useState<SendMode>("auto");
   const [threadsError, setThreadsError] = useState<string | null>(null);
@@ -646,17 +654,23 @@ export function TicketDiscussionSection({
   async function postMessage(overrideText?: string) {
     const text = (overrideText ?? composer).trim();
     const threadId = selectedThreadId;
-    if (!authed || !text || !threadId) {
+    if (!authed || (!text && pendingAttachments.length === 0) || !threadId) {
       return;
     }
+    const attachmentIds = pendingAttachments.map((a) => a.objectId);
     const parentMessageId = replyToId?.trim() || undefined;
     const agentic = shouldUseAgentic(sendMode, text);
     setPostBusy(true);
     setMessagesError(null);
     setActionMsg(null);
-    const body: { message: string; parentMessageId?: string } = { message: text };
+    const body: { message: string; parentMessageId?: string; attachmentIds?: string[] } = {
+      message: text,
+    };
     if (parentMessageId) {
       body.parentMessageId = parentMessageId;
+    }
+    if (attachmentIds.length) {
+      body.attachmentIds = attachmentIds;
     }
     const mRes = await apiFetch({
       useProxy,
@@ -676,6 +690,8 @@ export function TicketDiscussionSection({
       return;
     }
     setComposer("");
+    setPendingAttachments([]);
+    setAttachmentError(null);
     setReplyToId(null);
     if (agentic) {
       if (!isAgenticSendResponse(mRes.json)) {
@@ -932,6 +948,16 @@ export function TicketDiscussionSection({
               </button>
             </div>
           ) : null}
+          {selectedThreadId ? (
+            <ComposerAttachments
+              session={{ useProxy, apiBaseUrl, bearerToken, organizationId, withOrgHeader: true }}
+              threadId={selectedThreadId}
+              attachments={pendingAttachments}
+              onChange={setPendingAttachments}
+              onError={setAttachmentError}
+              disabled={postBusy || !selectedThreadId}
+            />
+          ) : null}
           <WbTextarea
             id="ticket-thread-composer"
             className="mt-2 min-h-[6rem] resize-y"
@@ -959,7 +985,12 @@ export function TicketDiscussionSection({
             </p>
             <WbButton
               type="button"
-              disabled={postBusy || threadsLoading || !selectedThreadId || !composer.trim()}
+              disabled={
+                postBusy ||
+                threadsLoading ||
+                !selectedThreadId ||
+                (composer.trim() === "" && pendingAttachments.length === 0)
+              }
               onClick={() => void postMessage()}
               variant="primary"
             >
@@ -976,6 +1007,11 @@ export function TicketDiscussionSection({
                     : "Post message"}
             </WbButton>
           </div>
+          {attachmentError ? (
+            <p className="mt-2 text-sm text-red-800" role="alert">
+              {attachmentError}
+            </p>
+          ) : null}
         </div>
       </GuidedSection>
 

@@ -407,6 +407,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		orgProtected.HandleFunc("DELETE /v1/environments/{environmentId}", environmentsH.DestroyEnvironment)
 	}
 
+	if orgStorageH != nil {
+		orgProtected.HandleFunc("POST /v1/threads/{threadId}/attachments", ticketsH.UploadAttachment)
+	}
+
 	// Messages
 	orgProtected.HandleFunc("POST /v1/threads/{threadId}/messages", ticketsH.CreateMessage)
 	orgProtected.HandleFunc("GET /v1/threads/{threadId}/messages", ticketsH.ListMessages)

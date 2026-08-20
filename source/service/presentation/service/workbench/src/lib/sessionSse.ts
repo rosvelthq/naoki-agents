@@ -8,6 +8,7 @@ export type SendSessionMessageInput = {
   bearerToken: string;
   organizationId: string;
   content: string;
+  attachmentIds?: string[];
   model?: string;
   signal?: AbortSignal;
   onFrame: (frame: ChatSseFrame) => void;
@@ -97,7 +98,11 @@ export async function sendSessionMessage(input: SendSessionMessageInput): Promis
     path: `/v1/sessions/${encodeURIComponent(input.ticketId)}/messages`,
     bearerToken: input.bearerToken,
     organizationId: input.organizationId,
-    body: { content: input.content, model: input.model },
+    body: {
+      content: input.content,
+      model: input.model,
+      attachmentIds: input.attachmentIds?.length ? input.attachmentIds : undefined,
+    },
     signal: input.signal,
     onFrame: input.onFrame,
   });

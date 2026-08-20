@@ -6,6 +6,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/askuser"
 	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
 	"naokiagents/service/core/domain/ticket"
@@ -47,6 +48,28 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
+	var attByMsg map[string][]MessageAttachmentDTO
+	if atts, err := di.Get[interfaces.MessageAttachmentsService](scope); err == nil && atts != nil && len(rows) > 0 {
+		ids := make([]string, len(rows))
+		for i, m := range rows {
+			ids[i] = m.ID
+		}
+		if listed, lerr := atts.ListForMessages(r.Context(), ids); lerr == nil {
+			attByMsg = make(map[string][]MessageAttachmentDTO, len(listed))
+			for msgID, items := range listed {
+				out := make([]MessageAttachmentDTO, len(items))
+				for i, a := range items {
+					out[i] = MessageAttachmentDTO{
+						ObjectID:    a.ObjectID,
+						ContentType: a.ContentType,
+						Purpose:     a.Purpose,
+						SignedURL:   a.SignedURL,
+					}
+				}
+				attByMsg[msgID] = out
+			}
+		}
+	}
 	items := make([]MessageDTO, 0, len(rows))
 	for _, m := range rows {
 		kind := string(m.Kind)
@@ -82,6 +105,9 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			dto.ToolCalls = append(dto.ToolCalls, call)
+		}
+		if attByMsg != nil {
+			dto.Attachments = attByMsg[m.ID]
 		}
 		items = append(items, dto)
 	}

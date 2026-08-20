@@ -27,10 +27,17 @@ type UseCase struct {
 	leases       output.AgenticThreadLeaseRepository
 	llm          LLMClient
 	entitlements interfaces.EntitlementsService
+	attachments  interfaces.MessageAttachmentsService
 	defaultModel string
 	maxMessages  int
 	leaseTimeout time.Duration
 	runtime      agenticlib.Runtime
+}
+
+func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsService) *UseCase {
+	u.attachments = attachments
+	u.runtime.Attachments = attachments
+	return u
 }
 
 func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {

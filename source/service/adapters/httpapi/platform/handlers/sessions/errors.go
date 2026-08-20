@@ -11,8 +11,9 @@ import (
 )
 
 type sendMessageRequest struct {
-	Content string `json:"content"`
-	Model   string `json:"model,omitempty"`
+	Content       string   `json:"content"`
+	AttachmentIDs []string `json:"attachmentIds,omitempty"`
+	Model         string   `json:"model,omitempty"`
 }
 
 type transitionRequest struct {
@@ -35,14 +36,22 @@ type SessionDTO struct {
 }
 
 type MessageDTO struct {
-	ID         string               `json:"id"`
-	Author     string               `json:"author"`
-	Message    string               `json:"message"`
-	Kind       string               `json:"kind,omitempty"`
-	ToolCallID *string              `json:"toolCallId,omitempty"`
-	ToolName   *string              `json:"toolName,omitempty"`
-	ToolCalls  []MessageToolCallDTO `json:"toolCalls,omitempty"`
-	CreatedAt  time.Time            `json:"createdAt"`
+	ID          string                  `json:"id"`
+	Author      string                  `json:"author"`
+	Message     string                  `json:"message"`
+	Kind        string                  `json:"kind,omitempty"`
+	ToolCallID  *string                 `json:"toolCallId,omitempty"`
+	ToolName    *string                 `json:"toolName,omitempty"`
+	ToolCalls   []MessageToolCallDTO    `json:"toolCalls,omitempty"`
+	Attachments []MessageAttachmentDTO  `json:"attachments,omitempty"`
+	CreatedAt   time.Time               `json:"createdAt"`
+}
+
+type MessageAttachmentDTO struct {
+	ObjectID    string `json:"objectId"`
+	ContentType string `json:"contentType"`
+	Purpose     string `json:"purpose,omitempty"`
+	SignedURL   string `json:"signedUrl,omitempty"`
 }
 
 type MessageToolCallDTO struct {

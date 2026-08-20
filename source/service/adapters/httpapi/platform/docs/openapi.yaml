@@ -3528,6 +3528,54 @@ paths:
         "502":
           description: Environment not running or endpoints not ready.
 
+  # ── Thread attachments ─────────────────────────────────────────────
+  /v1/threads/{threadId}/attachments:
+    post:
+      operationId: uploadThreadAttachment
+      summary: Upload an image attachment for a thread message
+      description: >
+        Org-scoped. Raw image body; `Content-Type` selects the format
+        (`image/jpeg`, `image/png`, `image/webp`). Max 5 MiB. Returns an
+        `objectId` to pass as `attachmentIds` on create/send message.
+        Assistant threads require `chat:use` and ownership; ticket threads
+        require project `tickets:update`.
+      tags: [Messages, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Attachment stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoredImageResponse"
+        "400":
+          description: Request body is not a decodable JPEG, PNG, or WebP image.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          description: Image exceeds the 5 MiB maximum.
+        "415":
+          description: Unsupported image content type.
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   # ── Messages ────────────────────────────────────────────────────────
   /v1/threads/{threadId}/messages:
     post:
@@ -5051,7 +5099,7 @@ components:
 
     StoredImageResponse:
       type: object
-      description: Result of storing an image (avatar or logo).
+      description: Result of storing an image (avatar, logo, or thread attachment).
       required: [objectId]
       properties:
         objectId:
@@ -6679,16 +6727,42 @@ components:
 
     CreateMessageRequest:
       type: object
-      required: [message]
+      description: >
+        At least one of `message` (non-empty) or `attachmentIds` is required.
       properties:
         message:
           type: string
+        attachmentIds:
+          type: array
+          description: Object ids from `POST /v1/threads/{threadId}/attachments`.
+          items:
+            type: string
+            format: uuid
         parentMessageId:
           type: string
           format: uuid
           description: |
             Optional parent for a one-level reply. Allowed only on DISCUSSION threads
             (422 on CHAT / ASSISTANT / other types).
+
+    MessageAttachment:
+      type: object
+      required: [objectId, contentType]
+      properties:
+        objectId:
+          type: string
+          format: uuid
+        contentType:
+          type: string
+          description: Sniffed image MIME type (e.g. image/png).
+        purpose:
+          type: string
+          enum: [context, asset]
+          description: Defaults to `context` when omitted.
+        signedUrl:
+          type: string
+          format: uri
+          description: Short-lived signed URL for reading the image.
 
     Message:
       type: object
@@ -6723,6 +6797,11 @@ components:
           description: Public tool-call summaries for assistant rows (no LLM arguments).
           items:
             $ref: "#/components/schemas/MessageToolCall"
+        attachments:
+          type: array
+          description: Image attachments linked to this message.
+          items:
+            $ref: "#/components/schemas/MessageAttachment"
         significance:
           type: string
           enum: [TURN, LOOP]
@@ -6773,10 +6852,20 @@ components:
     SendAgenticMessageRequest:
       type: object
       required: [message]
+      description: >
+        `message` must include an `@agent-slug` mention of an ACTIVE org agent.
+        Optional `attachmentIds` add images to that mention turn.
       properties:
         message:
           type: string
+          minLength: 1
           description: User text including an `@agent-slug` mention of an ACTIVE org agent.
+        attachmentIds:
+          type: array
+          description: Object ids from `POST /v1/threads/{threadId}/attachments`.
+          items:
+            type: string
+            format: uuid
         parentMessageId:
           type: string
           format: uuid
@@ -6924,6 +7013,10 @@ components:
                       type: string
                   allowCustom:
                     type: boolean
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/MessageAttachment"
         createdAt:
           type: string
           format: date-time
@@ -6942,12 +7035,18 @@ components:
 
     SendInteractiveSessionMessageRequest:
       type: object
-      required: [content]
+      description: >
+        At least one of `content` (non-empty) or `attachmentIds` is required.
       additionalProperties: false
       properties:
         content:
           type: string
-          minLength: 1
+        attachmentIds:
+          type: array
+          description: Object ids from `POST /v1/threads/{threadId}/attachments` for the session chat thread.
+          items:
+            type: string
+            format: uuid
         model:
           type: string
 
@@ -7075,10 +7174,17 @@ components:
 
     SendChatMessageRequest:
       type: object
-      required: [content]
+      description: >
+        At least one of `content` (non-empty) or `attachmentIds` is required.
       properties:
         content:
           type: string
+        attachmentIds:
+          type: array
+          description: Object ids from `POST /v1/threads/{threadId}/attachments` (assistant thread id).
+          items:
+            type: string
+            format: uuid
         model:
           type: string
           description: Provider-prefixed model id, e.g. `openai/gpt-4o`.

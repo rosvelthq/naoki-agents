@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/askuser"
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/domain/thread"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
@@ -69,7 +71,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	prepared, err := u.runtime.PrepareTurn(ctx, tk, agent, cmd.ThreadID)
+	prepared, err := u.runtime.PrepareTurn(ctx, tk, agent, cmd.ThreadID, model)
 	if err != nil {
 		return Response{}, err
 	}
@@ -90,17 +92,56 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	default:
 		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidAgenticSend)
 	}
+	var validated []interfaces.ValidatedAttachment
+	if u.attachments != nil && len(cmd.AttachmentIDs) > 0 {
+		validated, err = u.attachments.ValidatePending(ctx, tk.OrganizationID, cmd.ThreadID, cmd.AccountID, cmd.AttachmentIDs)
+		if err != nil {
+			_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
+			return Response{}, err
+		}
+	}
+
 	accountID := cmd.AccountID
 	userMsg := ticket.Message{ThreadID: cmd.ThreadID, ParentMessageID: parentID, AccountID: &accountID,
 		Author: ticket.AuthorUser, Kind: ticket.MessageKindProse, Message: content, Significance: ticket.SignificanceTurn}
-	userMsgID, userCreatedAt, err := u.tickets.CreateMessage(ctx, userMsg)
+	var userCreatedAt time.Time
+	create := func(c context.Context) (string, error) {
+		id, at, err := u.tickets.CreateMessage(c, userMsg)
+		if err != nil {
+			return "", fmt.Errorf("create message: %w", err)
+		}
+		userCreatedAt = at
+		return id, nil
+	}
+	var userMsgID string
+	if u.attachments != nil {
+		userMsgID, err = u.attachments.CreateLinked(ctx, tk.OrganizationID, validated, create)
+	} else {
+		userMsgID, err = create(ctx)
+	}
 	if err != nil {
 		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
-		return Response{}, fmt.Errorf("create message: %w", err)
+		return Response{}, err
 	}
 	userMsg.ID, userMsg.CreatedAt = userMsgID, userCreatedAt
 	u.runtime.Publish(ctx, th.TicketID, userMsg)
-	prepared.History = append(prepared.History, output.LLMMessage{Role: output.LLMRoleUser, Content: content})
+	userLLM := output.LLMMessage{Role: output.LLMRoleUser, Content: content}
+	if u.attachments != nil && len(validated) > 0 {
+		threadAtts := make([]thread.MessageAttachment, len(validated))
+		for i, v := range validated {
+			threadAtts[i] = thread.MessageAttachment{
+				ObjectID:    v.ObjectID,
+				ContentType: v.ContentType,
+				Purpose:     v.Purpose,
+				Position:    v.Position,
+			}
+		}
+		if err := u.attachments.ApplyToUserMessage(ctx, &userLLM, threadAtts, model); err != nil {
+			_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
+			return Response{}, err
+		}
+	}
+	prepared.History = append(prepared.History, userLLM)
 	replyParent := userMsgID
 	if parentID != nil {
 		replyParent = *parentID

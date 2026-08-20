@@ -3,11 +3,14 @@ package create
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	messagebroadcast "naokiagents/service/core/application/usecases/tickets/resources/messages/create/library"
 
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/service/core/ports/input"
 )
 
 func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -46,6 +49,20 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}
 	}
 
+	if strings.TrimSpace(cmd.Message) == "" && len(cmd.AttachmentIDs) == 0 {
+		return Response{}, fmt.Errorf("message or attachments required")
+	}
+
+	orgID := input.OrganizationIDFromContext(ctx)
+	var validated []interfaces.ValidatedAttachment
+	if h.attachments != nil && len(cmd.AttachmentIDs) > 0 {
+		pending, verr := h.attachments.ValidatePending(ctx, orgID, cmd.ThreadID, cmd.AccountID, cmd.AttachmentIDs)
+		if verr != nil {
+			return Response{}, verr
+		}
+		validated = pending
+	}
+
 	msg := ticket.Message{
 		ThreadID:        cmd.ThreadID,
 		ParentMessageID: parentID,
@@ -54,9 +71,24 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Kind:            ticket.MessageKindProse,
 		Message:         cmd.Message,
 	}
-	id, createdAt, err := h.tickets.CreateMessage(ctx, msg)
-	if err != nil {
-		return Response{}, fmt.Errorf("create message: %w", err)
+	var createdAt time.Time
+	create := func(c context.Context) (string, error) {
+		newID, at, cerr := h.tickets.CreateMessage(c, msg)
+		if cerr != nil {
+			return "", fmt.Errorf("create message: %w", cerr)
+		}
+		createdAt = at
+		return newID, nil
+	}
+	var id string
+	var linkErr error
+	if h.attachments != nil {
+		id, linkErr = h.attachments.CreateLinked(ctx, orgID, validated, create)
+	} else {
+		id, linkErr = create(ctx)
+	}
+	if linkErr != nil {
+		return Response{}, linkErr
 	}
 
 	author := string(ticket.AuthorUser)

@@ -20,6 +20,15 @@ func ResolveModel(requested, defaultModel string) (string, error) {
 
 func estimateTokens(msg output.LLMMessage) int {
 	n := (len(msg.Content) + len(msg.ReasoningContent)) / 4
+	for _, part := range msg.ContentParts {
+		switch part.Type {
+		case "image":
+			// Truncation heuristic only — billing uses provider-reported usage tokens.
+			n += (len(part.ImageB64) + len(part.ImageURL) + len(part.MediaType)) / 4
+		default:
+			n += len(part.Text) / 4
+		}
+	}
 	for _, call := range msg.ToolCalls {
 		n += (len(call.ID) + len(call.Name) + len(call.Arguments)) / 4
 	}

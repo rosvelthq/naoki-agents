@@ -145,7 +145,7 @@ func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMC
 	if llm == nil {
 		llm = fakeLLM{}
 	}
-	return sendmessage.NewUseCase(repo, loop, llm, stubAssistantReads{}, nil, nil, nil, sendmessage.Options{
+	return sendmessage.NewUseCase(repo, loop, llm, stubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -348,7 +348,7 @@ func TestSend_AllModesExposeWebSearchWhenConfigured(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
 			loop := &recordingLoop{}
-			uc := sendmessage.NewUseCase(repo, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, stubWebSearch{}, sendmessage.Options{
+			uc := sendmessage.NewUseCase(repo, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, stubWebSearch{}, nil, sendmessage.Options{
 				DefaultModel: "deepseek/deepseek-v4-flash",
 				LeaseTimeout: 10 * time.Minute,
 				MaxMessages:  50,

@@ -1,4 +1,6 @@
 import type { ChatMessageRole } from "@/app/types";
+import type { MessageAttachmentView } from "@/lib/threadAttachments";
+import { parseMessageAttachmentsFromApi } from "@/lib/threadAttachments";
 
 export type SessionToolCall = {
   id: string;
@@ -15,7 +17,14 @@ export type SessionToolCall = {
 };
 
 export type SessionThreadItem =
-  | { type: "prose"; id: string; role: "user" | "assistant" | "system"; text: string; createdAt: string }
+  | {
+      type: "prose";
+      id: string;
+      role: "user" | "assistant" | "system";
+      text: string;
+      createdAt: string;
+      attachments?: MessageAttachmentView[];
+    }
   | {
       type: "assistant_tools";
       id: string;
@@ -201,9 +210,10 @@ type SessionMessageRow = {
   toolCallId?: string;
   toolName?: string;
   toolCalls?: unknown;
+  attachments?: MessageAttachmentView[];
 };
 
-/** Map API session messages into UI thread items (typed columns preferred; legacy JSON fallback). */
+/** Map API session or thread messages into UI thread items. */
 export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThreadItem[] {
   const items: SessionThreadItem[] = [];
   for (const row of rows) {
@@ -261,6 +271,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
         role: role === "user" ? "user" : role === "system" ? "system" : "assistant",
         text: row.message,
         createdAt: row.createdAt,
+        attachments: role === "user" ? row.attachments : undefined,
       });
       continue;
     }
@@ -291,6 +302,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
           role: role === "user" ? "user" : "assistant",
           text: row.message,
           createdAt: row.createdAt,
+          attachments: role === "user" ? row.attachments : undefined,
         });
       }
       continue;
@@ -352,6 +364,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
       role: role === "user" ? "user" : role === "system" ? "system" : "assistant",
       text,
       createdAt: row.createdAt,
+      attachments: role === "user" ? row.attachments : undefined,
     });
   }
   return coalesceToolResultsIntoGroups(items);
@@ -408,6 +421,36 @@ function coalesceToolResultsIntoGroups(items: SessionThreadItem[]): SessionThrea
     out.push(item);
   }
   return out;
+}
+
+export function parseSessionMessageRows(json: unknown): SessionMessageRow[] {
+  if (!json || typeof json !== "object") {
+    return [];
+  }
+  const body = json as Record<string, unknown>;
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const rows: SessionMessageRow[] = [];
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== "object") {
+      continue;
+    }
+    const m = raw as Record<string, unknown>;
+    if (typeof m.id !== "string" || typeof m.message !== "string") {
+      continue;
+    }
+    rows.push({
+      id: m.id,
+      author: typeof m.author === "string" ? m.author : "AGENT",
+      message: m.message,
+      createdAt: typeof m.createdAt === "string" ? m.createdAt : "",
+      kind: typeof m.kind === "string" ? m.kind : undefined,
+      toolCallId: typeof m.toolCallId === "string" ? m.toolCallId : undefined,
+      toolName: typeof m.toolName === "string" ? m.toolName : undefined,
+      toolCalls: m.toolCalls,
+      attachments: parseMessageAttachmentsFromApi(m.attachments),
+    });
+  }
+  return rows;
 }
 
 /** Truncate tool output for collapsed preview. */

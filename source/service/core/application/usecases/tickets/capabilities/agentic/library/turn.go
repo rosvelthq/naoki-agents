@@ -31,6 +31,7 @@ type Runtime struct {
 	Agent            interfaces.AgenticAgentService
 	Leases           output.AgenticThreadLeaseRepository
 	Broadcast        interfaces.BroadcastService
+	Attachments      interfaces.MessageAttachmentsService
 	LLM              output.LLMClient
 	Logger           output.Logger
 	MaxMessages      int
@@ -53,7 +54,7 @@ type RunTurnInput struct {
 	LeaseID     string
 }
 
-func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *organization.Agent, threadID string) (PreparedTurn, error) {
+func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *organization.Agent, threadID, model string) (PreparedTurn, error) {
 	projectID := ""
 	var repoLinkIDs []string
 	if tracker, err := r.Trackers.GetByID(ctx, tk.TicketTrackerID); err == nil && tracker != nil {
@@ -74,11 +75,9 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 	if err != nil {
 		return PreparedTurn{}, fmt.Errorf("list messages: %w", err)
 	}
-	history := make([]output.LLMMessage, 0, len(rows)+2)
-	for _, row := range rows {
-		if msg, ok := sessionlib.DecodeMessage(row); ok {
-			history = append(history, msg)
-		}
+	history, err := sessionlib.MessagesToLLM(ctx, rows, r.Attachments, model)
+	if err != nil {
+		return PreparedTurn{}, fmt.Errorf("build history: %w", err)
 	}
 	history = sessionlib.RepairToolHistory(sessionlib.TruncateByTokens(history, r.MaxHistoryTokens))
 	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: system}}, history...)

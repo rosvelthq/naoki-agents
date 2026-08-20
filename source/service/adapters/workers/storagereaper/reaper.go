@@ -45,7 +45,7 @@ var managedBucketPrefixes = []string{"plt_", "org_"}
 // knownObjectPrefixes are the virtual folders images live under (D-12):
 // avatars/{account}, logo/{org}, agents/{agent}. Entry 2 walks these so an
 // unexpected top-level key is left alone (logged) rather than deleted.
-var knownObjectPrefixes = []string{"avatars/", "logo/", "agents/"}
+var knownObjectPrefixes = []string{"avatars/", "logo/", "agents/", "attachments/", "assets/"}
 
 type Config struct {
 	Interval  time.Duration

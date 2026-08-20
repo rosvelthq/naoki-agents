@@ -643,8 +643,9 @@ func TestExecute_NoHostBindMount(t *testing.T) {
 
 func TestExecute_AllOrNone_CloneFails(t *testing.T) {
 	f := newFixture(t)
-	// ensureVCSToolInstalled succeeds; ls-remote finds no exec branch; git clone fails.
+	// ensureVCSToolInstalled; clear workspace mount; ls-remote finds no exec branch; git clone fails.
 	f.rt.execResultSeq = []output.ExecResult{
+		{ExitCode: 0},
 		{ExitCode: 0},
 		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 128, Stderr: "fatal: repository not found"},

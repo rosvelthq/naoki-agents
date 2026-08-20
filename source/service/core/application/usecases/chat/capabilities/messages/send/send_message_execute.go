@@ -28,7 +28,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := u.llm.PreflightModel(model); err != nil {
 		return Response{}, mapLLMRoutingErr(err)
 	}
-	if strings.TrimSpace(cmd.Content) == "" {
+	if strings.TrimSpace(cmd.Content) == "" && len(cmd.AttachmentIDs) == 0 {
 		return Response{}, fmt.Errorf("%w: content required", chat.ErrInvalid)
 	}
 	if err := checkWithinQuota(ctx, u.entitlements); err != nil {
@@ -65,7 +65,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: unknown lease result %q", chat.ErrInvalid, acquired)
 	}
 
-	prepared, err := u.prepareRun(ctx, cmd, model)
+	prepared, err := u.prepareRun(ctx, cmd, model, conv.OrganizationID)
 	if err != nil {
 		u.releaseLease(cmd.ConversationID, leaseID, false)
 		return Response{}, err
@@ -81,18 +81,49 @@ type preparedRun struct {
 	orgID   string
 }
 
-func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string) (preparedRun, error) {
-	userContent, err := json.Marshal(chat.UserContent{Text: strings.TrimSpace(cmd.Content)})
+func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, orgID string) (preparedRun, error) {
+	var validated []interfaces.ValidatedAttachment
+	if u.attachments != nil && len(cmd.AttachmentIDs) > 0 {
+		var err error
+		validated, err = u.attachments.ValidatePending(ctx, orgID, cmd.ConversationID, cmd.AccountID, cmd.AttachmentIDs)
+		if err != nil {
+			return preparedRun{}, err
+		}
+	}
+
+	chatAttachments := make([]chat.MessageAttachment, len(validated))
+	for i, v := range validated {
+		chatAttachments[i] = chat.MessageAttachment{
+			ObjectID:    v.ObjectID,
+			ContentType: v.ContentType,
+			Purpose:     v.Purpose,
+		}
+	}
+	userContent, err := json.Marshal(chat.UserContent{
+		Text:        strings.TrimSpace(cmd.Content),
+		Attachments: chatAttachments,
+	})
 	if err != nil {
 		return preparedRun{}, err
 	}
 	accountID := cmd.AccountID
-	if _, err := u.chats.AppendMessage(ctx, chat.Message{
-		ConversationID: cmd.ConversationID,
-		Role:           chat.RoleUser,
-		AccountID:      &accountID,
-		Content:        userContent,
-	}); err != nil {
+	create := func(c context.Context) (string, error) {
+		appended, err := u.chats.AppendMessage(c, chat.Message{
+			ConversationID: cmd.ConversationID,
+			Role:           chat.RoleUser,
+			AccountID:      &accountID,
+			Content:        userContent,
+		})
+		if err != nil {
+			return "", err
+		}
+		return appended.ID, nil
+	}
+	if u.attachments != nil {
+		if _, err := u.attachments.CreateLinked(ctx, orgID, validated, create); err != nil {
+			return preparedRun{}, err
+		}
+	} else if _, err := create(ctx); err != nil {
 		return preparedRun{}, err
 	}
 
@@ -100,7 +131,7 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string) (pr
 	if err != nil {
 		return preparedRun{}, err
 	}
-	history, err := sendlib.MessagesToLLM(rows)
+	history, err := sendlib.MessagesToLLM(ctx, rows, u.attachments, model)
 	if err != nil {
 		return preparedRun{}, err
 	}

@@ -32,12 +32,23 @@ const (
 	LLMRoleAssistant LLMMessageRole = "assistant"
 )
 
+// LLMContentPart is one segment of a multimodal message. When ContentParts is
+// empty, adapters use Content (legacy text-only path).
+type LLMContentPart struct {
+	Type      string // "text" | "image"
+	Text      string
+	ImageURL  string
+	ImageB64  string
+	MediaType string
+}
+
 // LLMMessage is one turn in a conversation. ToolCalls is non-empty only on
 // assistant turns where the model paused to invoke tools. Tool-result turns
 // use Role "tool:<call_id>" (see adapters/llmclient/deepseek ToolResultRole).
 type LLMMessage struct {
 	Role             LLMMessageRole
 	Content          string
+	ContentParts     []LLMContentPart
 	ToolCalls        []LLMToolCall
 	ReasoningContent string
 }

@@ -13,6 +13,30 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}
+	var attByMsg map[string][]AttachmentItem
+	if h.attachments != nil && len(msgs) > 0 {
+		ids := make([]string, len(msgs))
+		for i, m := range msgs {
+			ids[i] = m.ID
+		}
+		m, err := h.attachments.ListForMessages(ctx, ids)
+		if err != nil {
+			return Response{}, fmt.Errorf("list attachments: %w", err)
+		}
+		attByMsg = make(map[string][]AttachmentItem, len(m))
+		for msgID, items := range m {
+			atts := make([]AttachmentItem, len(items))
+			for i, a := range items {
+				atts[i] = AttachmentItem{
+					ObjectID:    a.ObjectID,
+					ContentType: a.ContentType,
+					Purpose:     a.Purpose,
+					SignedURL:   a.SignedURL,
+				}
+			}
+			attByMsg[msgID] = atts
+		}
+	}
 	out := make([]MessageItem, len(msgs))
 	for i, m := range msgs {
 		kind := string(m.Kind)
@@ -51,6 +75,9 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 				}
 			}
 			item.ToolCalls = append(item.ToolCalls, call)
+		}
+		if attByMsg != nil {
+			item.Attachments = attByMsg[m.ID]
 		}
 		out[i] = item
 	}

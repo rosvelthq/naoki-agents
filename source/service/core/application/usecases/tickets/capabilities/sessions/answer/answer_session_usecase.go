@@ -34,6 +34,11 @@ type UseCase struct {
 	runtime      sessionlib.Runtime
 }
 
+func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsService) *UseCase {
+	u.runtime.Attachments = attachments
+	return u
+}
+
 func NewUseCase(
 	tickets output.TicketRepository,
 	ticketMembers output.TicketMemberRepository,

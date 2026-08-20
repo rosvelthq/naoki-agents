@@ -2,7 +2,6 @@ package library
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"naokiagents/service/core/domain/ticket"
@@ -215,9 +214,16 @@ func parseEnvelope(raw string) (MessageEnvelope, bool) {
 
 // EncodeUserProse stores the user turn as typed prose (no JSON).
 func EncodeUserProse(text string) (ticket.Message, error) {
-	text = strings.TrimSpace(text)
+	return encodeUserTurn(strings.TrimSpace(text))
+}
+
+func encodeUserTurn(text string) (ticket.Message, error) {
 	if text == "" {
-		return ticket.Message{}, fmt.Errorf("encode user prose: empty")
+		return ticket.Message{
+			Author:  ticket.AuthorUser,
+			Kind:    ticket.MessageKindProse,
+			Message: "",
+		}, nil
 	}
 	return ticket.Message{
 		Author:  ticket.AuthorUser,

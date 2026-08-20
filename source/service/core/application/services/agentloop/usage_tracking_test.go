@@ -101,6 +101,8 @@ func (fakePricingCatalog) ModelLimits(string, time.Time) (int, error) {
 	return 0, appvars.ErrCatalogMiss
 }
 
+func (fakePricingCatalog) SupportsVision(string, time.Time) bool { return false }
+
 func (f *fakeUsageRepo) SumPlate(_ context.Context, organizationID, plateKind, plateID, currencyCode string) (llmusage.PlateTotals, error) {
 	f.totals.OrganizationID = organizationID
 	f.totals.PlateKind = plateKind
@@ -278,6 +280,8 @@ func (s seqPricingCatalog) QuoteLLMUsage(appvars.PriceInput) (appvars.PriceQuote
 func (seqPricingCatalog) ModelLimits(string, time.Time) (int, error) {
 	return 0, appvars.ErrCatalogMiss
 }
+
+func (seqPricingCatalog) SupportsVision(string, time.Time) bool { return false }
 
 func TestTrackUsage_PersistsCatalogQuoteProvenance(t *testing.T) {
 	repo := &fakeUsageRepo{}

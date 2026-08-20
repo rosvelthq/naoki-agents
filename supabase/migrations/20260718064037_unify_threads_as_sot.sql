@@ -347,6 +347,50 @@ ON thr_message_tool_calls ("organization_id", "message_id", "position");
 ALTER TABLE thr_message_tool_calls ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
+-- thr_message_attachments
+-- Image objects linked to a message (bytes in stg_objects / Storage).
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE thr_message_attachments (
+    "id"
+        UUID PRIMARY KEY
+        DEFAULT uuidv7(),
+    "organization_id"
+        UUID NOT NULL
+        REFERENCES org_organizations (id)
+        ON DELETE CASCADE,
+    "message_id"
+        UUID NOT NULL,
+    "object_id"
+        UUID NOT NULL,
+    "purpose"
+        TEXT NOT NULL
+        DEFAULT 'context'
+        CHECK ("purpose" IN ('context', 'asset')),
+    "position"
+        INTEGER NOT NULL
+        DEFAULT 0,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+    FOREIGN KEY ("organization_id", "message_id")
+        REFERENCES thr_messages ("organization_id", "id")
+        ON DELETE CASCADE,
+    FOREIGN KEY ("organization_id", "object_id")
+        REFERENCES stg_objects ("organization_id", "id")
+        ON DELETE RESTRICT
+);
+
+CREATE INDEX thr_message_attachments_message_idx
+ON thr_message_attachments ("organization_id", "message_id", "position");
+
+-- One storage object may be linked to at most one message (single-use uploads).
+CREATE UNIQUE INDEX thr_message_attachments_object_uidx
+ON thr_message_attachments ("object_id");
+
+ALTER TABLE thr_message_attachments ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
 -- Migrate ticket-bound threads (tkt_threads) → thr_* + link
 -- ---------------------------------------------------------------------------
 

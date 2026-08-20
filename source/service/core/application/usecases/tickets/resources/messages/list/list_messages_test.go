@@ -28,7 +28,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := listmessages.NewUseCase(tickets)
+	uc := listmessages.NewUseCase(tickets, nil)
 	resp, err := uc.Execute(context.Background(), listmessages.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",
@@ -62,7 +62,7 @@ func TestExecute_RepoError(t *testing.T) {
 		},
 	}
 
-	uc := listmessages.NewUseCase(tickets)
+	uc := listmessages.NewUseCase(tickets, nil)
 	_, err := uc.Execute(context.Background(), listmessages.Command{
 		AccountID: "a-1",
 		ThreadID:  "thread-1",

@@ -133,6 +133,7 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 | `PRESENTATION__WORKERS__EXECUTION__PER_ORGANIZATION_WORKERS` | `1` | Per-org cap; clamped to `WORKERS` at boot. |
 | `PRESENTATION__WORKERS__EXECUTION__MAX_TOKENS` | `10000000` | |
 | `PRESENTATION__WORKERS__EXECUTION__MAX_ITERATIONS` | `200` | |
+| `PRESENTATION__WORKERS__EXECUTION__MAX_WALLCLOCK` | `1h` | Execution agent wall-clock watchdog. Overridable via `apv_entries`. |
 | `INTERNAL__JOBS__REAPER_STALE_AGE` | `1h` | Container reaper stale age. |
 | `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED` | `true` | Master switch for automated code review. When `false`, no CODE_REVIEW workers spawn and no jobs are enqueued (`PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` is not read, so any value is safe); opened PRs leave the ticket `IN_REVIEW` for a manual accept. |
 | `PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` | `2` | CODE_REVIEW pool size. Only read when `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED=true`; `0` also disables review. |
@@ -180,9 +181,9 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 | `INTERNAL__SESSIONS__DEFAULT_MODEL` | empty | Provider-prefixed id when the request omits `model`. |
 | `INTERNAL__SESSIONS__MAX_HISTORY_TOKENS` | `64000` | Token budget for session history. |
 | `INTERNAL__SESSIONS__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded per turn. |
-| `INTERNAL__SESSIONS__MAX_MINUTES_LEASE` | `390` | Send lease expiry (minutes). Must cover the turn (≥ wall-clock). |
+| `INTERNAL__SESSIONS__MAX_MINUTES_LEASE` | `65` | Send lease expiry (minutes). Must cover the turn (≥ wall-clock). Overridable via `apv_entries`. |
 | `INTERNAL__SESSIONS__MAX_ITERATIONS` | `200` | Principal agent-loop iterations cap. |
-| `INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT` | `360` | Agent wall-clock cap per turn (6h, aligned with default env TTL). Safety ceiling — not a chat-lease copy. |
+| `INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT` | `60` | Agent wall-clock cap per turn (1h watchdog). Chat stays at 10m. Rewrite via `apv_entries` + reload. |
 | `INTERNAL__SESSIONS__ENV_TTL_HOURS` | `6` | Environment TTL for session workspaces. |
 | `INTERNAL__SESSIONS__PERSIST_AGENT_MODEL` | empty | Optional persist sub-agent model; empty → turn model → `DEFAULT_MODEL`. |
 | `INTERNAL__SESSIONS__PERSIST_AGENT_TIMEOUT_MINS` | `5` | Persist sub-agent wall-clock cap. |
@@ -198,8 +199,8 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 | `INTERNAL__AGENTIC__MAX_HISTORY_TOKENS` | `64000` | Token budget for thread history fed to the loop. |
 | `INTERNAL__AGENTIC__MAX_HISTORY_MESSAGES` | `200` | DB messages loaded from the thread. |
 | `INTERNAL__AGENTIC__MAX_ITERATIONS` | `100` | Agent-loop iterations cap. |
-| `INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT` | `360` | Agent wall-clock cap per turn (6h; same agent-first ceiling as sessions). |
-| `INTERNAL__AGENTIC__MAX_MINUTES_LEASE` | `390` | Turn lease expiry (minutes). Must cover the turn (≥ wall-clock). |
+| `INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT` | `60` | Agent wall-clock cap per turn (1h; same watchdog as sessions). Overridable via `apv_entries`. |
+| `INTERNAL__AGENTIC__MAX_MINUTES_LEASE` | `65` | Turn lease expiry (minutes). Must cover the turn (≥ wall-clock). |
 
 ## Project encryption (`wsp_variables` sensitive + MCP headers)
 

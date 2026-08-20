@@ -30,14 +30,13 @@ func loadSessions() (SessionsConfig, error) {
 	if err != nil {
 		return SessionsConfig{}, err
 	}
-	// Agent-first safety ceiling: aligned with default env TTL (6h), not chat.
-	// Lease must cover the turn. Durable turn / client-independent runtime is a
-	// follow-up; this only stops killing long autonomous work at 10–30 minutes.
-	maxMinutesTimeout, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_TIMEOUT").PositiveDefault(360)
+	// Coding-turn watchdog default 1h (not chat's 10m). Overridable via process
+	// env or apv_entries (see LiveSessionsBudgets). Lease must cover the turn.
+	maxMinutesTimeout, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_TIMEOUT").PositiveDefault(60)
 	if err != nil {
 		return SessionsConfig{}, err
 	}
-	maxMinutesLease, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_LEASE").PositiveDefault(390)
+	maxMinutesLease, err := env.GetInt("INTERNAL:SESSIONS:MAX_MINUTES_LEASE").PositiveDefault(65)
 	if err != nil {
 		return SessionsConfig{}, err
 	}

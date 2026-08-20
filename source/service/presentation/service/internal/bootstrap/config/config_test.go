@@ -186,8 +186,8 @@ func TestLoad_ExecutionMaxWallClockDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Jobs.Execution.MaxWallClock != 30*time.Minute {
-		t.Fatalf("MaxWallClock = %s, want 30m", cfg.Jobs.Execution.MaxWallClock)
+	if cfg.Jobs.Execution.MaxWallClock != time.Hour {
+		t.Fatalf("MaxWallClock = %s, want 1h", cfg.Jobs.Execution.MaxWallClock)
 	}
 }
 
@@ -286,11 +286,11 @@ func TestLoad_SessionsCodingBudgetsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Sessions.MaxMinutesTimeout != 360 {
-		t.Fatalf("Sessions.MaxMinutesTimeout = %d, want 360", cfg.Sessions.MaxMinutesTimeout)
+	if cfg.Sessions.MaxMinutesTimeout != 60 {
+		t.Fatalf("Sessions.MaxMinutesTimeout = %d, want 60", cfg.Sessions.MaxMinutesTimeout)
 	}
-	if cfg.Sessions.MaxMinutesLease != 390 {
-		t.Fatalf("Sessions.MaxMinutesLease = %d, want 390", cfg.Sessions.MaxMinutesLease)
+	if cfg.Sessions.MaxMinutesLease != 65 {
+		t.Fatalf("Sessions.MaxMinutesLease = %d, want 65", cfg.Sessions.MaxMinutesLease)
 	}
 }
 
@@ -302,11 +302,11 @@ func TestLoad_AgenticCodingBudgetsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Agentic.MaxMinutesTimeout != 360 {
-		t.Fatalf("Agentic.MaxMinutesTimeout = %d, want 360", cfg.Agentic.MaxMinutesTimeout)
+	if cfg.Agentic.MaxMinutesTimeout != 60 {
+		t.Fatalf("Agentic.MaxMinutesTimeout = %d, want 60", cfg.Agentic.MaxMinutesTimeout)
 	}
-	if cfg.Agentic.MaxMinutesLease != 390 {
-		t.Fatalf("Agentic.MaxMinutesLease = %d, want 390", cfg.Agentic.MaxMinutesLease)
+	if cfg.Agentic.MaxMinutesLease != 65 {
+		t.Fatalf("Agentic.MaxMinutesLease = %d, want 65", cfg.Agentic.MaxMinutesLease)
 	}
 }
 

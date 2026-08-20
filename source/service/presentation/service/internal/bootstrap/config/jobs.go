@@ -159,7 +159,7 @@ func loadExecutionJobs() (ExecutionJobsConfig, error) {
 }
 
 func loadExecutionMaxWallClock() (time.Duration, error) {
-	raw := env.GetString("PRESENTATION:WORKERS:EXECUTION:MAX_WALLCLOCK").Default("30m")
+	raw := env.GetString("PRESENTATION:WORKERS:EXECUTION:MAX_WALLCLOCK").Default("1h")
 	d, err := time.ParseDuration(raw)
 	if err != nil || d <= 0 {
 		return 0, fmt.Errorf("%s: invalid duration %q", env.ResolveKey("PRESENTATION:WORKERS:EXECUTION:MAX_WALLCLOCK"), raw)

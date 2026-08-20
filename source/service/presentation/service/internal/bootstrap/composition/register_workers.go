@@ -277,11 +277,15 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 
 	execModel := deps.Jobs.ModelFor(job.KindExecution)
 	AddScoped(app, func(r di.Resolver) (*processexecution.UseCase, error) {
+		wallClock, err := config.LiveExecutionWallClock()
+		if err != nil {
+			return nil, err
+		}
 		loop := newTrackedAgentLoop(agentloophatsu.Config{
 			Model:                    execModel,
 			MaxTokens:                deps.Jobs.Execution.MaxTokens,
 			MaxIterations:            deps.Jobs.Execution.MaxIterations,
-			MaxWallClock:             deps.Jobs.Execution.MaxWallClock,
+			MaxWallClock:             wallClock,
 			ReusablePrefix:           true,
 			CompactionThresholdBytes: 200_000,
 			KeepRecentToolResults:    8,

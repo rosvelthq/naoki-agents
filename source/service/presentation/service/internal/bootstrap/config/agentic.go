@@ -29,12 +29,12 @@ func loadAgentic() (AgenticConfig, error) {
 	if err != nil {
 		return AgenticConfig{}, err
 	}
-	// Same agent-first ceiling as sessions (6h / env TTL). Lease covers the turn.
-	maxMinutesTimeout, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_TIMEOUT").PositiveDefault(360)
+	// Same 1h watchdog as sessions. Lease covers the turn. Overridable via env / apv_entries.
+	maxMinutesTimeout, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_TIMEOUT").PositiveDefault(60)
 	if err != nil {
 		return AgenticConfig{}, err
 	}
-	maxMinutesLease, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_LEASE").PositiveDefault(390)
+	maxMinutesLease, err := env.GetInt("INTERNAL:AGENTIC:MAX_MINUTES_LEASE").PositiveDefault(65)
 	if err != nil {
 		return AgenticConfig{}, err
 	}

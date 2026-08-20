@@ -177,6 +177,7 @@ import (
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
+	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 )
 
@@ -1276,11 +1277,15 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			mcpProvider = deps.MCPProvider
 			mcpServers = di.MustGet[interfaces.MCPServersService](r)
 		}
+		wallClock, lease, err := config.LiveChatBudgets()
+		if err != nil {
+			return nil, err
+		}
 		return sendchatmessage.NewUseCase(
 			di.MustGet[output.ChatRepository](r),
 			newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Chat.MaxIterations,
-				MaxWallClock:  time.Duration(deps.Chat.MaxMinutesTimeout) * time.Minute,
+				MaxWallClock:  wallClock,
 			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
 			deps.LLMRegistry.StrictRoutingClient(),
 			di.MustGet[interfaces.AssistantReadsService](r),
@@ -1290,7 +1295,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.MessageAttachmentsService](r),
 			sendchatmessage.Options{
 				DefaultModel:     deps.Chat.DefaultModel,
-				LeaseTimeout:     time.Duration(deps.Chat.MaxMinutesLease) * time.Minute,
+				LeaseTimeout:     lease,
 				MaxMessages:      deps.Chat.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Chat.MaxHistoryTokens,
 			},
@@ -1337,6 +1342,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Timeout:      persistTimeout,
 			Logger:       deps.Logger,
 		})
+		wallClock, _, err := config.LiveSessionsBudgets()
+		if err != nil {
+			return nil, err
+		}
 		return sessionagent.NewService(sessionagent.Deps{
 			Writes:        writes,
 			Lifecycle:     lifecycle,
@@ -1352,7 +1361,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			LLM:           deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Sessions.MaxIterations,
-				MaxWallClock:  time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
+				MaxWallClock:  wallClock,
 			}, deps.Logger, usage, deps.PricingCatalog),
 			NaokifileParser:   deps.Parser,
 			NaokifileBuild:    naokifileBuild,
@@ -1401,6 +1410,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if repo, err := di.Get[output.EnvironmentRepository](r); err == nil {
 			envs = repo
 		}
+		_, lease, err := config.LiveSessionsBudgets()
+		if err != nil {
+			return nil, err
+		}
 		return transitionsession.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketMemberRepository](r),
@@ -1408,13 +1421,17 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			envs,
 			lifecycle,
 			deps.Broadcast,
-			time.Duration(deps.Sessions.MaxMinutesLease)*time.Minute,
+			lease,
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*sendsessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
 		if repo, err := di.Get[output.EnvironmentRepository](r); err == nil {
 			envs = repo
+		}
+		_, lease, err := config.LiveSessionsBudgets()
+		if err != nil {
+			return nil, err
 		}
 		return sendsessionmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
@@ -1427,7 +1444,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			deps.LLMRegistry.StrictRoutingClient(),
 			sendsessionmessage.Options{
 				DefaultModel:      deps.Sessions.DefaultModel,
-				LeaseTimeout:      time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				LeaseTimeout:      lease,
 				MaxMessages:       deps.Sessions.MaxHistoryMessages,
 				MaxHistoryTokens:  deps.Sessions.MaxHistoryTokens,
 				EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
@@ -1441,6 +1458,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if repo, err := di.Get[output.EnvironmentRepository](r); err == nil {
 			envs = repo
 		}
+		_, lease, err := config.LiveSessionsBudgets()
+		if err != nil {
+			return nil, err
+		}
 		return answersessionmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketMemberRepository](r),
@@ -1452,7 +1473,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			deps.LLMRegistry.StrictRoutingClient(),
 			answersessionmessage.Options{
 				DefaultModel:      deps.Sessions.DefaultModel,
-				LeaseTimeout:      time.Duration(deps.Sessions.MaxMinutesLease) * time.Minute,
+				LeaseTimeout:      lease,
 				MaxMessages:       deps.Sessions.MaxHistoryMessages,
 				MaxHistoryTokens:  deps.Sessions.MaxHistoryTokens,
 				EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
@@ -1469,6 +1490,10 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		if deps.JobsEnabled {
 			dispatch = deps.JobDispatch
 		}
+		wallClock, _, err := config.LiveAgenticBudgets()
+		if err != nil {
+			return nil, err
+		}
 		return agenticagent.NewService(agenticagent.Deps{
 			Reads:    di.MustGet[interfaces.AssistantReadsService](r),
 			Writes:   di.MustGet[interfaces.AssistantWritesService](r),
@@ -1478,7 +1503,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			LLM:      deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Agentic.MaxIterations,
-				MaxWallClock:  time.Duration(deps.Agentic.MaxMinutesTimeout) * time.Minute,
+				MaxWallClock:  wallClock,
 			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
 		}), nil
 	})
@@ -1493,6 +1518,10 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				JobKind:     agenticprompt.JobKind,
 				Ticket:      tk,
 			})
+		}
+		_, lease, err := config.LiveAgenticBudgets()
+		if err != nil {
+			return nil, err
 		}
 		return sendagenticmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
@@ -1509,7 +1538,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				DefaultModel:     deps.Agentic.DefaultModel,
 				MaxMessages:      deps.Agentic.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
-				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesLease) * time.Minute,
+				LeaseTimeout:     lease,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
 	})
@@ -1523,6 +1552,10 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				JobKind:     agenticprompt.JobKind,
 				Ticket:      tk,
 			})
+		}
+		_, lease, err := config.LiveAgenticBudgets()
+		if err != nil {
+			return nil, err
 		}
 		return answeragenticmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
@@ -1539,7 +1572,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				DefaultModel:     deps.Agentic.DefaultModel,
 				MaxMessages:      deps.Agentic.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
-				LeaseTimeout:     time.Duration(deps.Agentic.MaxMinutesLease) * time.Minute,
+				LeaseTimeout:     lease,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)), nil
 	})

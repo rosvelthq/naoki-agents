@@ -3892,13 +3892,17 @@ paths:
       operationId: sendInteractiveSessionMessage
       summary: Send a message and stream the agent turn (SSE)
       description: |
-        Acquires a send lease when idle, runs the session agent loop, and streams SSE
-        (`text_delta`, `tool_call_*`, `environment_*`, `done`, `error`). Returns **409 Conflict**
-        when a turn is already running (`sendInProgress`). Mid-turn steering and queueing use the
-        inbound APIs (`POST /v1/sessions/{ticketId}/inbound`, `…/inbound/pressure`).
+        Acquires a send lease when idle and runs the session agent loop. With
+        `Accept: text/event-stream`, the response is an SSE stream (`text_delta`, `tool_call_*`,
+        `environment_*`, `done`, `error`). Without that Accept value, returns **202 Accepted** and
+        the turn continues server-side (send lease + `MESSAGE_UPSERT` realtime).
 
-        `done` includes turn `tokens`, `credits_scaled`, `credits_scale_factor`, plus plate rollups
-        (`plate_tokens`, `plate_credits_scaled`). USD cost fields are server-side only.
+        Returns **409 Conflict** when a turn is already running (`sendInProgress`). Mid-turn
+        steering and queueing use the inbound APIs (`POST /v1/sessions/{ticketId}/inbound`,
+        `…/inbound/pressure`).
+
+        SSE `done` includes turn `tokens`, `credits_scaled`, `credits_scale_factor`, plus plate
+        rollups (`plate_tokens`, `plate_credits_scaled`). USD cost fields are server-side only.
         `credits_scale_factor` 1_000_000 = 1.00 credit.
       tags: [Interactive Sessions]
       security:
@@ -3908,10 +3912,13 @@ paths:
         - $ref: "#/components/parameters/TicketId"
         - name: Accept
           in: header
-          required: true
+          required: false
+          description: >
+            Include `text/event-stream` for the live SSE turn. When omitted or without that value,
+            the turn runs detached server-side and the API returns **202**.
           schema:
             type: string
-            enum: [text/event-stream]
+            example: text/event-stream
       requestBody:
         required: true
         content:
@@ -3925,12 +3932,14 @@ paths:
             text/event-stream:
               schema:
                 type: string
-        "400":
-          description: "Invalid body or missing `Accept: text/event-stream`."
+        "202":
+          description: Turn accepted; agent loop running server-side (no SSE body).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/AcceptInteractiveSessionTurnResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -4154,8 +4163,10 @@ paths:
       summary: Answer a pending naoki_ask_user and resume the session turn (SSE)
       description: |
         Records the user's reply as the `tool_result` for the pending `naoki_ask_user`
-        tool call (same `tool_call_id`), then resumes the session agent loop and streams
-        SSE events (same contract as send message). Does not create a USER prose message.
+        tool call (same `tool_call_id`), then resumes the session agent loop. With
+        `Accept: text/event-stream`, streams SSE events (same contract as send message).
+        Without that Accept value, returns **202 Accepted** and the turn continues
+        server-side. Does not create a USER prose message.
       tags: [Interactive Sessions]
       security:
         - bearerAuth: []
@@ -4164,10 +4175,13 @@ paths:
         - $ref: "#/components/parameters/TicketId"
         - name: Accept
           in: header
-          required: true
+          required: false
+          description: >
+            Include `text/event-stream` for the live SSE turn. When omitted or without that value,
+            the turn runs detached server-side and the API returns **202**.
           schema:
             type: string
-            enum: [text/event-stream]
+            example: text/event-stream
       requestBody:
         required: true
         content:
@@ -4181,12 +4195,14 @@ paths:
             text/event-stream:
               schema:
                 type: string
-        "400":
-          description: "Invalid body or missing `Accept: text/event-stream`."
+        "202":
+          description: Answer accepted; agent turn resumed server-side (no SSE body).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/AcceptInteractiveSessionTurnResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7411,6 +7427,18 @@ components:
           type: boolean
         leaseHeld:
           type: boolean
+
+    AcceptInteractiveSessionTurnResponse:
+      type: object
+      required: [accepted, sendInProgress]
+      additionalProperties: false
+      properties:
+        accepted:
+          type: boolean
+          description: Turn started or resumed server-side.
+        sendInProgress:
+          type: boolean
+          description: True while the send lease is held; follow via GET session and realtime.
 
     AnswerInteractiveSessionAskRequest:
       type: object

@@ -14,7 +14,7 @@ func TestTeardown_RemovesContainersAndMarksStopped(t *testing.T) {
 	repo.rows["env-1"] = &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning}
 	provider := &fakeEnvironmentsProvider{listed: []output.ListedEnvironment{{ID: "ctr-1"}, {ID: "ctr-2"}}}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, provider, &fakeJobDispatch{}, broadcast)
+	svc := NewService(repo, provider, &fakeJobDispatch{}, broadcast, nil, nil)
 
 	res, err := svc.Teardown(context.Background(), "env-1")
 	if err != nil {
@@ -48,7 +48,7 @@ func TestTeardown_MarksStoppedWhenRemoveErrsButNothingRemains(t *testing.T) {
 		removeErr:   errors.New("destroy not confirmed yet"),
 		reListEmpty: true,
 	}
-	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{})
+	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.Teardown(context.Background(), "env-1")
 	if err != nil {
@@ -69,7 +69,7 @@ func TestTeardown_FailsWhenContainersSurviveRemoveError(t *testing.T) {
 		listed:    []output.ListedEnvironment{{ID: "ctr-1"}},
 		removeErr: errors.New("boom"),
 	}
-	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{})
+	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 
 	if _, err := svc.Teardown(context.Background(), "env-1"); err == nil {
 		t.Fatal("expected error while containers remain")
@@ -80,7 +80,7 @@ func TestTeardown_FailsWhenContainersSurviveRemoveError(t *testing.T) {
 }
 
 func TestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{})
+	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 	res, err := svc.Teardown(context.Background(), "missing")
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
 }
 
 func TestTeardown_RequiresID(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{})
+	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 	if _, err := svc.Teardown(context.Background(), ""); err == nil {
 		t.Fatal("expected error")
 	}

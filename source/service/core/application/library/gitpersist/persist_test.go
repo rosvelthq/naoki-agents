@@ -133,6 +133,47 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 	}
 }
 
+func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
+	env := &scriptedEnv{responses: map[string]output.ExecResult{
+		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
+		"git -C /workspace add -A":             {ExitCode: 0},
+		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
+		"git -C /workspace remote set-url origin https://x-access-token:fresh@github.com/o/r.git": {ExitCode: 0},
+		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":                  {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD": {ExitCode: 0, Stdout: "def\n"},
+	}}
+	var refreshCalls int
+	res, err := Persist(context.Background(), env, Options{
+		Message: DefaultEmergencyMessage,
+		Force:   true,
+		RefreshRemoteURL: func(context.Context) (string, error) {
+			refreshCalls++
+			return "https://x-access-token:fresh@github.com/o/r.git", nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshCalls != 1 {
+		t.Fatalf("refreshCalls=%d", refreshCalls)
+	}
+	if !res.Pushed {
+		t.Fatalf("res = %+v", res)
+	}
+	var sawSetURL bool
+	for _, c := range env.calls {
+		joined := strings.Join(c, " ")
+		if strings.Contains(joined, "remote set-url origin") && strings.Contains(joined, "fresh@") {
+			sawSetURL = true
+		}
+	}
+	if !sawSetURL {
+		t.Fatalf("expected remote set-url before push; calls=%v", env.calls)
+	}
+}
+
+
 // A commit must be pushed even when the snapshot was taken before it existed.
 func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]output.ExecResult{

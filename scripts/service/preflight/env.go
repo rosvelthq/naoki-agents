@@ -79,7 +79,7 @@ func requireDotenvFile(path string) error {
 
 func loadDotenvJSON(repoRoot, dotenvPath string) (map[string]string, error) {
 	dir := filepath.Join(repoRoot, "scripts", "service", "dotenv")
-	cmd := exec.Command("go", "run", "-C", dir, ".", "-file", dotenvPath, "json")
+	cmd := exec.Command("go", "run", "-C", dir, ".", "--file", dotenvPath, "json")
 	out, err := runQuiet(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse .env: %w", err)

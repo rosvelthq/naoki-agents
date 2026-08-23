@@ -16,6 +16,11 @@ import {
 import { WbButton } from "@/components/workbench/WbButton";
 import { WbTextarea } from "@/components/workbench/FormField";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
+import {
+  BROADCAST_KIND_ENVIRONMENT_CHANGED,
+  BROADCAST_KIND_MESSAGE_UPSERT,
+  type MessageUpsertBroadcastData,
+} from "@/lib/broadcastEvents";
 import { parseAskUserFrame, type AskUserQuestion } from "@/lib/chatAsk";
 import {
   openEnvironment,
@@ -25,12 +30,34 @@ import {
 import { parseSessionThreadItems, findPendingAskFromSessionItems, parseSessionMessageRows, type SessionThreadItem } from "@/lib/sessionContent";
 import { sendSessionMessage, answerSessionAsk } from "@/lib/sessionSse";
 import {
+  deleteSessionInbound,
+  enqueueSessionInbound,
+  interruptSession,
+  listSessionInbound,
+  pressureSessionInbound,
+  updateSessionInbound,
+  type SessionInboundItem,
+} from "@/lib/sessionInbound";
+import {
   emptySessionStream,
   reduceSessionStream,
+  sessionStreamHasContent,
   sessionStreamVisible,
   type SessionStreamState,
 } from "@/lib/sessionStreamState";
+import { isSupabaseRealtimeConfigured } from "@/lib/supabaseWorkbench";
 import type { PendingAttachment } from "@/lib/threadAttachments";
+import {
+  inboundStateLabel,
+  patchMessagePublishedAt,
+  sortByPublishedAt,
+  splitItemsForLiveTurn,
+} from "@/lib/sessionThreadModel";
+import {
+  formatSessionTurnActivity,
+  type SessionTurnActivityPhase,
+} from "@/lib/sessionTurnActivity";
+import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
 
 function turnFinishedLabel(stopReason: string, message?: string): string {
@@ -104,26 +131,128 @@ export function AppSessionPage() {
   const [name, setName] = useState("Session");
   const [status, setStatus] = useState("");
   const [items, setItems] = useState<SessionThreadItem[]>([]);
-  /** Frozen history for the in-flight turn — never merge mid-stream persisted rows into this. */
-  const [baselineItems, setBaselineItems] = useState<SessionThreadItem[]>([]);
+  /**
+   * Message ids present when this tab started the SSE turn. While set, hide mid-turn
+   * assistant/tool rows from realtime (stream paints them). USER rows claimed mid-turn
+   * paint after sealed/live stream so they never jump above content already on screen.
+   */
+  const [turnBaselineIds, setTurnBaselineIds] = useState<Set<string> | null>(null);
+  /** Prior stream segments sealed when inbound is claimed mid-SSE (after_turn / pressure). */
+  const [sealedStreams, setSealedStreams] = useState<SessionStreamState[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [stream, setStream] = useState<SessionStreamState>(emptySessionStream);
   const [activity, setActivity] = useState<string | null>(null);
+  const activityPhaseRef = useRef<SessionTurnActivityPhase | null>(null);
+  const activityToolRef = useRef("");
+  const turnStartedAtRef = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingUser, setPendingUser] = useState<string | null>(null);
+  const [pendingUserAt, setPendingUserAt] = useState<string | null>(null);
   const [pendingUserAttachments, setPendingUserAttachments] = useState<PendingAttachment[]>([]);
   const [turnNote, setTurnNote] = useState<string | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<AskUserQuestion | null>(null);
   const [chatThreadId, setChatThreadId] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [inboundPending, setInboundPending] = useState<SessionInboundItem[]>([]);
+  const [editingInboundId, setEditingInboundId] = useState<string | null>(null);
+  const [editingInboundDraft, setEditingInboundDraft] = useState("");
+  const [inboundBusy, setInboundBusy] = useState(false);
+  /** Brief highlight when queued inbound is claimed (realtime or SSE). */
+  const [highlightMessageIds, setHighlightMessageIds] = useState<Set<string>>(() => new Set());
+  const pendingInboundMessageIdsRef = useRef<Set<string>>(new Set());
+  const thinkingAfterAcceptRef = useRef(false);
+  /** After text_delta, ignore thinking keepalives so the chip does not flap mid-stream. */
+  const activityPausedForStreamRef = useRef(false);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const busyRef = useRef(false);
   const serverBusyRef = useRef(false);
+  /** True only while this tab owns the live SSE turn (freeze baseline). Lease-watch after refresh is busy without this. */
+  const localTurnRef = useRef(false);
+  const [leaseWatching, setLeaseWatching] = useState(false);
 
   const canLoad = signedIn && orgReady && Boolean(ticketId);
+
+  const paintTurnActivity = useCallback(() => {
+    const phase = activityPhaseRef.current;
+    if (!phase || turnStartedAtRef.current == null) {
+      return;
+    }
+    const elapsedSec = Math.floor((Date.now() - turnStartedAtRef.current) / 1000);
+    setActivity(formatSessionTurnActivity(phase, elapsedSec, activityToolRef.current));
+  }, []);
+
+  /** Start or update phase. Clock anchors once per turn unless resetClock is true. */
+  const beginTurnActivity = useCallback(
+    (phase: SessionTurnActivityPhase, toolName = "", resetClock = false) => {
+      activityPausedForStreamRef.current = false;
+      activityPhaseRef.current = phase;
+      activityToolRef.current = toolName;
+      if (resetClock || turnStartedAtRef.current == null) {
+        turnStartedAtRef.current = Date.now();
+      }
+      paintTurnActivity();
+    },
+    [paintTurnActivity],
+  );
+
+  /** Hide the chip without resetting the turn clock (e.g. while tokens stream). */
+  const hideTurnActivity = useCallback(() => {
+    activityPausedForStreamRef.current = true;
+    activityPhaseRef.current = null;
+    activityToolRef.current = "";
+    setActivity(null);
+  }, []);
+
+  /** End of turn / error — clear chip and clock. */
+  const clearTurnActivity = useCallback(() => {
+    activityPausedForStreamRef.current = false;
+    activityPhaseRef.current = null;
+    activityToolRef.current = "";
+    turnStartedAtRef.current = null;
+    setActivity(null);
+  }, []);
+
+  useEffect(() => {
+    if (!busy && !leaseWatching) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      if (!activityPhaseRef.current) {
+        return;
+      }
+      paintTurnActivity();
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [busy, leaseWatching, paintTurnActivity]);
+
+  const markMessageAccepted = useCallback(
+    (messageId: string) => {
+      if (!messageId) {
+        return;
+      }
+      setHighlightMessageIds((prev) => new Set(prev).add(messageId));
+      beginTurnActivity("queued_next", "", false);
+      thinkingAfterAcceptRef.current = true;
+      window.setTimeout(() => {
+        setHighlightMessageIds((prev) => {
+          const next = new Set(prev);
+          next.delete(messageId);
+          return next;
+        });
+      }, 5000);
+    },
+    [beginTurnActivity],
+  );
+
+  useEffect(() => {
+    pendingInboundMessageIdsRef.current = new Set(
+      inboundPending.map((row) => row.messageId).filter((id): id is string => Boolean(id)),
+    );
+  }, [inboundPending]);
 
   const refreshSessionMeta = useCallback(async (): Promise<string | undefined> => {
     if (!canLoad) {
@@ -154,20 +283,24 @@ export function AppSessionPage() {
       setChatThreadId(threadId);
     }
     if (s.sendInProgress === true) {
-      if (!busyRef.current) {
+      if (!localTurnRef.current) {
         serverBusyRef.current = true;
+        setLeaseWatching(true);
         setBusy(true);
         busyRef.current = true;
-        setActivity("Agent turn in progress (reconnecting…)");
+        beginTurnActivity("remote", "", true);
       }
       return threadId || undefined;
     }
     if (serverBusyRef.current) {
       serverBusyRef.current = false;
-      busyRef.current = false;
-      setBusy(false);
-      setActivity(null);
-      setTurnNote("Turn finished — Naoki is idle. Send another message when ready.");
+      setLeaseWatching(false);
+      if (!localTurnRef.current) {
+        busyRef.current = false;
+        setBusy(false);
+        clearTurnActivity();
+        setTurnNote("Turn finished — Naoki is idle. Send another message when ready.");
+      }
       return threadId || undefined;
     }
     if (!busyRef.current) {
@@ -196,14 +329,12 @@ export function AppSessionPage() {
   }, [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId]);
 
   const refreshMessages = useCallback(
-    async (threadId?: string) => {
+    async (_opts?: { whileBusy?: boolean }) => {
       if (!canLoad) {
         return;
       }
-      const resolvedThreadId = threadId?.trim() || chatThreadId.trim();
-      const path = resolvedThreadId
-        ? `/v1/threads/${encodeURIComponent(resolvedThreadId)}/messages?limit=200`
-        : `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=200`;
+      // Prefer session messages endpoint so retracted inbound USER rows are filtered.
+      const path = `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=200`;
       const msgs = await apiFetch({
         useProxy,
         apiBaseUrl,
@@ -216,56 +347,156 @@ export function AppSessionPage() {
       if (!msgs.ok) {
         return;
       }
-      if (busyRef.current) {
-        return;
-      }
       const next = parseMessageItems(msgs.json);
       setItems(next);
-      setPendingQuestion(findPendingAskFromSessionItems(next));
+      if (!busyRef.current) {
+        setPendingQuestion(findPendingAskFromSessionItems(next));
+      }
+      // Drop optimistic bubble once the server USER row is in history.
+      setPendingUser((prev) => {
+        if (prev === null) {
+          return prev;
+        }
+        const matched = next.some(
+          (item) => item.type === "prose" && item.role === "user" && item.text.trim() === prev.trim(),
+        );
+        if (matched) {
+          setPendingUserAttachments([]);
+          setPendingUserAt(null);
+          return null;
+        }
+        return prev;
+      });
     },
-    [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId, chatThreadId],
+    [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId],
   );
+
+  const refreshInbound = useCallback(async () => {
+    if (!canLoad) {
+      return;
+    }
+    const res = await listSessionInbound({
+      useProxy,
+      apiBaseUrl,
+      bearerToken,
+      organizationId,
+      ticketId,
+    });
+    if (!res.ok) {
+      return;
+    }
+    setInboundPending(res.items);
+  }, [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId]);
 
   const refresh = useCallback(async () => {
     if (!canLoad) {
       return;
     }
     setError(null);
-    const threadId = await refreshSessionMeta();
-    await Promise.all([refreshMessages(threadId), refreshPreview()]);
-  }, [canLoad, refreshSessionMeta, refreshMessages, refreshPreview]);
+    await refreshSessionMeta();
+    await Promise.all([refreshMessages(), refreshPreview(), refreshInbound()]);
+  }, [canLoad, refreshSessionMeta, refreshMessages, refreshPreview, refreshInbound]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  // While a server-side send lease is held (e.g. after SSE disconnect), poll until idle.
+  // Watch lease after refresh / other tab: poll until sendInProgress clears.
   useEffect(() => {
-    if (!canLoad || !serverBusyRef.current) {
+    if (!canLoad || !leaseWatching) {
       return;
     }
     const id = window.setInterval(() => {
       void (async () => {
         await refreshSessionMeta();
-        if (!serverBusyRef.current) {
-          await refreshMessages();
-        }
+        await refreshInbound();
+        await refreshMessages();
       })();
     }, 3000);
     return () => window.clearInterval(id);
-  }, [canLoad, busy, refreshSessionMeta, refreshMessages]);
+  }, [canLoad, leaseWatching, refreshSessionMeta, refreshInbound, refreshMessages]);
 
-  useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [items, baselineItems, stream, activity, pendingUser, turnNote, busy]);
+  // Realtime: committed messages + inbound queue sync (works with or without local SSE).
+  useTicketBroadcastChannel({
+    ticketId,
+    accessToken: bearerToken,
+    enabled: canLoad && isSupabaseRealtimeConfigured(),
+    onBroadcast: (kind, data) => {
+      if (kind === BROADCAST_KIND_ENVIRONMENT_CHANGED) {
+        void refreshPreview();
+        return;
+      }
+      if (kind !== BROADCAST_KIND_MESSAGE_UPSERT) {
+        return;
+      }
+      const msg = data as MessageUpsertBroadcastData;
+      if (chatThreadId && msg.thread_id && msg.thread_id !== chatThreadId) {
+        return;
+      }
+      if (msg.message_id && pendingInboundMessageIdsRef.current.has(msg.message_id)) {
+        markMessageAccepted(msg.message_id);
+      }
+      if (msg.message_id && msg.message_created_at) {
+        setItems((prev) => patchMessagePublishedAt(prev, msg.message_id, msg.message_created_at));
+      }
+      void (async () => {
+        await refreshInbound();
+        await refreshMessages({ whileBusy: true });
+        await refreshSessionMeta();
+      })();
+    },
+  });
+
+  function scrollThreadToEnd() {
+    const el = threadScrollRef.current;
+    if (!el) {
+      return;
+    }
+    // Scroll the thread pane only — never window.scrollIntoView (that jumps to the composer/queue).
+    el.scrollTop = el.scrollHeight;
+  }
 
   async function onSend(e: React.FormEvent) {
     e.preventDefault();
     const content = draft.trim();
-    if ((!content && pendingAttachments.length === 0) || busy || !canLoad || pendingQuestion) {
+    if ((!content && pendingAttachments.length === 0) || !canLoad || pendingQuestion || inboundBusy) {
+      return;
+    }
+    scrollThreadToEnd();
+    if (busy) {
+      await enqueueWhileBusy(content);
       return;
     }
     await submitSession(content);
+  }
+
+  async function enqueueWhileBusy(content: string) {
+    if ((!content.trim() && pendingAttachments.length === 0) || !canLoad) {
+      return;
+    }
+    setInboundBusy(true);
+    setError(null);
+    const attachmentIds = pendingAttachments.map((a) => a.objectId);
+    const res = await enqueueSessionInbound({
+      useProxy,
+      apiBaseUrl,
+      bearerToken,
+      organizationId,
+      ticketId,
+      content,
+      attachmentIds: attachmentIds.length ? attachmentIds : undefined,
+    });
+    if (!res.ok) {
+      setInboundBusy(false);
+      setError(res.message);
+      return;
+    }
+    setInboundBusy(false);
+    setDraft("");
+    setPendingAttachments([]);
+    setAttachmentError(null);
+    setTurnNote("Queued for after this turn — use Pressure (next iteration) to steer sooner.");
+    await Promise.all([refreshInbound(), refreshMessages({ whileBusy: true })]);
   }
 
   function handleSessionFrame(
@@ -278,18 +509,57 @@ export function AppSessionPage() {
       state.lastAsk = question;
       setPendingQuestion(question);
     }
+    if (frame.event === "thinking") {
+      if (activityPausedForStreamRef.current) {
+        return;
+      }
+      const phase = activityPhaseRef.current;
+      if (phase === "queued_next" || phase === "checking_queue" || phase === "workspace" || phase === "tool") {
+        paintTurnActivity();
+        return;
+      }
+      beginTurnActivity("thinking", "", false);
+    }
+    if (frame.event === "inbound_injected" && frame.data && typeof frame.data === "object") {
+      const data = frame.data as {
+        inbound_id?: string;
+        message_id?: string;
+        content?: string;
+        delivery?: string;
+      };
+      // Seal whatever the user already saw so the claimed USER paints *after* it,
+      // not above the still-live stream block at the bottom.
+      setStream((prev) => {
+        if (sessionStreamHasContent(prev)) {
+          setSealedStreams((sealed) => [...sealed, { ...prev, text: prev.text, done: prev.done }]);
+        }
+        return emptySessionStream;
+      });
+      if (data.message_id) {
+        markMessageAccepted(data.message_id);
+        setItems((prev) => patchMessagePublishedAt(prev, data.message_id!, new Date().toISOString()));
+      }
+      if (data.inbound_id) {
+        setInboundPending((prev) => prev.filter((row) => row.id !== data.inbound_id));
+      }
+      beginTurnActivity("queued_next", "", false);
+      thinkingAfterAcceptRef.current = true;
+      scrollThreadToEnd();
+      void refreshMessages({ whileBusy: true });
+      void refreshInbound();
+    }
     if (frame.event === "environment_booting") {
-      setActivity("Preparing workspace…");
+      beginTurnActivity("workspace");
     }
     if (frame.event === "environment_ready") {
-      setActivity(null);
+      beginTurnActivity("thinking");
       void refreshPreview();
       void refreshSessionMeta();
     }
     if (frame.event === "environment_failed" && frame.data && typeof frame.data === "object") {
       const msg = (frame.data as { message?: string }).message;
       setError(msg || "Workspace failed");
-      setActivity(null);
+      clearTurnActivity();
     }
     if (frame.event === "session_summary_updated" && frame.data && typeof frame.data === "object") {
       const data = frame.data as { name?: string; description?: string };
@@ -297,18 +567,30 @@ export function AppSessionPage() {
         setName(data.name.trim());
       }
     }
+    if (frame.event === "text_delta") {
+      if (thinkingAfterAcceptRef.current) {
+        thinkingAfterAcceptRef.current = false;
+      }
+      // Tokens are visible — hide chip but keep the turn clock for the next gap.
+      hideTurnActivity();
+    }
     if (frame.event === "tool_call_started") {
-      setActivity(null);
+      const data = frame.data && typeof frame.data === "object" ? (frame.data as { name?: string }) : null;
+      const toolName = typeof data?.name === "string" ? data.name : "tool";
+      beginTurnActivity("tool", toolName);
+    }
+    if (frame.event === "tool_call_finished") {
+      beginTurnActivity("thinking");
     }
     if (frame.event === "error" && frame.data && typeof frame.data === "object") {
       const msg = (frame.data as { message?: string }).message;
       if (msg) {
         setError(msg);
       }
-      setActivity(null);
+      clearTurnActivity();
     }
     if (frame.event === "done") {
-      setActivity(null);
+      // Intermediate done can fire before after_turn chain / PrepareHistory — do not mark idle yet.
       if (frame.data && typeof frame.data === "object") {
         const data = frame.data as { stop_reason?: string; message?: string };
         if (typeof data.stop_reason === "string" && data.stop_reason) {
@@ -318,7 +600,13 @@ export function AppSessionPage() {
           state.stopMessage = data.message.trim();
         }
       }
-      setTurnNote(turnFinishedLabel(state.stopReason, state.stopMessage));
+      if (state.stopReason === "DONE") {
+        beginTurnActivity("checking_queue");
+      } else if (state.stopReason === "CANCELLED") {
+        clearTurnActivity();
+      } else {
+        clearTurnActivity();
+      }
     }
   }
 
@@ -327,15 +615,20 @@ export function AppSessionPage() {
       return;
     }
     const attachmentIds = pendingAttachments.map((a) => a.objectId);
+    localTurnRef.current = true;
+    setLeaseWatching(false);
+    serverBusyRef.current = false;
     busyRef.current = true;
-    setBaselineItems(items);
+    setTurnBaselineIds(new Set(items.map((i) => i.id)));
     setBusy(true);
+    setSealedStreams([]);
     setStream(emptySessionStream);
-    setActivity(null);
+    beginTurnActivity("thinking", "", true);
     setError(null);
     setTurnNote(null);
     setPendingQuestion(null);
     setPendingUser(content);
+    setPendingUserAt(new Date().toISOString());
     setPendingUserAttachments([...pendingAttachments]);
     setDraft("");
     setPendingAttachments([]);
@@ -354,16 +647,19 @@ export function AppSessionPage() {
     });
 
     setPendingUser(null);
+    setPendingUserAt(null);
     setPendingUserAttachments([]);
     setStream(emptySessionStream);
-    setActivity(null);
+    setSealedStreams([]);
+    clearTurnActivity();
+    localTurnRef.current = false;
     busyRef.current = false;
     setBusy(false);
 
     if (!result.ok) {
       setError(result.message);
       setTurnNote(null);
-      setBaselineItems([]);
+      setTurnBaselineIds(null);
       return;
     }
     setTurnNote(turnFinishedLabel(state.stopReason, state.stopMessage));
@@ -371,7 +667,7 @@ export function AppSessionPage() {
       setError(state.stopMessage);
     }
     await refresh();
-    setBaselineItems([]);
+    setTurnBaselineIds(null);
     if (state.stopReason === "AWAITING_USER") {
       setPendingQuestion((prev) => prev ?? state.lastAsk);
     }
@@ -383,15 +679,21 @@ export function AppSessionPage() {
     if (!answer || busy || !canLoad || !ask) {
       return;
     }
+    scrollThreadToEnd();
+    localTurnRef.current = true;
+    setLeaseWatching(false);
+    serverBusyRef.current = false;
     busyRef.current = true;
-    setBaselineItems(items);
+    setTurnBaselineIds(new Set(items.map((i) => i.id)));
     setBusy(true);
+    setSealedStreams([]);
     setStream(emptySessionStream);
-    setActivity(null);
+    beginTurnActivity("thinking", "", true);
     setError(null);
     setTurnNote(null);
     setPendingQuestion(null);
     setPendingUser(null);
+    setPendingUserAt(null);
 
     const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as AskUserQuestion | null };
     const result = await answerSessionAsk({
@@ -406,16 +708,19 @@ export function AppSessionPage() {
     });
 
     setPendingUser(null);
+    setPendingUserAt(null);
     setPendingUserAttachments([]);
     setStream(emptySessionStream);
-    setActivity(null);
+    setSealedStreams([]);
+    clearTurnActivity();
+    localTurnRef.current = false;
     busyRef.current = false;
     setBusy(false);
 
     if (!result.ok) {
       setError(result.message);
       setTurnNote(null);
-      setBaselineItems([]);
+      setTurnBaselineIds(null);
       setPendingQuestion(ask);
       return;
     }
@@ -424,10 +729,121 @@ export function AppSessionPage() {
       setError(state.stopMessage);
     }
     await refresh();
-    setBaselineItems([]);
+    setTurnBaselineIds(null);
     if (state.stopReason === "AWAITING_USER") {
       setPendingQuestion((prev) => prev ?? state.lastAsk);
     }
+  }
+
+  async function onInterrupt() {
+    if (!canLoad || !busy || inboundBusy) {
+      return;
+    }
+    setInboundBusy(true);
+    setError(null);
+    const res = await interruptSession({
+      useProxy,
+      apiBaseUrl,
+      bearerToken,
+      organizationId,
+      ticketId,
+    });
+    setInboundBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    clearTurnActivity();
+    setActivity(res.interrupted ? "Interrupt signalled…" : "No local turn to cancel (lease may still clear)");
+    await Promise.all([refreshSessionMeta(), refreshInbound(), refreshMessages()]);
+  }
+
+  async function onPressure(mode: "next_iteration" | "after_turn") {
+    if (!canLoad || inboundPending.length === 0) {
+      return;
+    }
+    setError(null);
+    const res = await pressureSessionInbound({
+      useProxy,
+      apiBaseUrl,
+      bearerToken,
+      organizationId,
+      ticketId,
+      mode,
+    });
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setTurnNote(
+      mode === "next_iteration"
+        ? "Armed next iteration — queued bubbles updated in thread."
+        : "Relaxed to after turn — queued bubbles updated in thread.",
+    );
+    await Promise.all([refreshInbound(), refreshMessages({ whileBusy: true })]);
+  }
+
+  async function onSaveInboundEdit() {
+    if (!editingInboundId || inboundBusy) {
+      return;
+    }
+    const content = editingInboundDraft.trim();
+    if (!content) {
+      setError("Queued message content required");
+      return;
+    }
+    setInboundBusy(true);
+    setError(null);
+    const res = await updateSessionInbound({
+      useProxy,
+      apiBaseUrl,
+      bearerToken,
+      organizationId,
+      ticketId,
+      inboundId: editingInboundId,
+      content,
+    });
+    setInboundBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setEditingInboundId(null);
+    setEditingInboundDraft("");
+    await refreshInbound();
+  }
+
+  async function onDeleteInbound(inboundId: string) {
+    if (!canLoad || inboundBusy) {
+      return;
+    }
+    const row = inboundPending.find((i) => i.id === inboundId);
+    setInboundBusy(true);
+    setError(null);
+    setInboundPending((prev) => prev.filter((i) => i.id !== inboundId));
+    if (row?.messageId) {
+      const drop = (list: SessionThreadItem[]) => list.filter((i) => i.id !== row.messageId);
+      setItems(drop);
+    }
+    const res = await deleteSessionInbound({
+      useProxy,
+      apiBaseUrl,
+      bearerToken,
+      organizationId,
+      ticketId,
+      inboundId,
+    });
+    setInboundBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      await Promise.all([refreshInbound(), refreshMessages({ whileBusy: true })]);
+      return;
+    }
+    if (editingInboundId === inboundId) {
+      setEditingInboundId(null);
+      setEditingInboundDraft("");
+    }
+    await Promise.all([refreshInbound(), refreshMessages({ whileBusy: true })]);
   }
 
   async function onTransition(next: string) {
@@ -474,6 +890,31 @@ export function AppSessionPage() {
     }
   }
 
+  const localTurn = busy && !leaseWatching;
+  const { beforeStream, claimedUsers } = splitItemsForLiveTurn(
+    items,
+    localTurn ? turnBaselineIds : null,
+  );
+  const threadBefore = sortByPublishedAt(beforeStream);
+  const threadClaimedUsers = sortByPublishedAt(claimedUsers);
+  const threadItemCount = threadBefore.length + threadClaimedUsers.length + sealedStreams.length;
+
+  useEffect(() => {
+    if (!localTurn && !leaseWatching) {
+      return;
+    }
+    scrollThreadToEnd();
+  }, [
+    localTurn,
+    leaseWatching,
+    threadItemCount,
+    stream.blocks.length,
+    stream.text,
+    pendingUser,
+    activity,
+    sealedStreams.length,
+  ]);
+
   if (!signedIn) {
     return <SessionGate requirement="bearer" />;
   }
@@ -483,8 +924,80 @@ export function AppSessionPage() {
 
   const trackerBase = `/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(trackerId)}`;
   const terminal = status === "DONE" || status === "CANCELLED";
-  const showStream = sessionStreamVisible(stream, busy);
-  const threadItems = busy ? baselineItems : items;
+  const showStream = sessionStreamVisible(stream, localTurn);
+  const pendingUserPainted =
+    pendingUser !== null &&
+    [...threadBefore, ...threadClaimedUsers].some(
+      (item) => item.type === "prose" && item.role === "user" && item.text.trim() === pendingUser.trim(),
+    );
+
+  function renderThreadItem(item: SessionThreadItem) {
+    if (item.type === "prose") {
+      return (
+        <SessionProseBubble
+          key={item.id}
+          role={item.role === "system" ? "system" : item.role}
+          text={item.text}
+          displayAt={item.publishedAt || item.createdAt}
+          attachments={item.attachments}
+          highlight={highlightMessageIds.has(item.id)}
+        />
+      );
+    }
+    if (item.type === "assistant_tools") {
+      return (
+        <SessionToolGroup
+          key={item.id}
+          text={item.text}
+          createdAt={item.publishedAt || item.createdAt}
+          toolCalls={item.toolCalls.map((tc) => ({
+            id: tc.id,
+            name: tc.name,
+            arguments: tc.arguments,
+            status: tc.status || "ok",
+            preview: tc.preview,
+          }))}
+        />
+      );
+    }
+    return <SessionToolResultRow key={item.id} item={item} />;
+  }
+
+  function renderStreamPaint(s: SessionStreamState, keyPrefix: string, streaming: boolean) {
+    return (
+      <>
+        {s.blocks.map((block) => {
+          if (block.type === "prose") {
+            return (
+              <SessionProseBubble
+                key={`${keyPrefix}-${block.id}`}
+                role="assistant"
+                text={block.text}
+                displayAt={block.at}
+              />
+            );
+          }
+          return (
+            <SessionLiveTools
+              key={`${keyPrefix}-${block.id}`}
+              live={streaming}
+              createdAt={block.at}
+              toolCalls={block.toolCalls}
+            />
+          );
+        })}
+        {(s.text || (streaming && !s.done && s.blocks.length === 0 && !activity)) && (
+          <SessionProseBubble
+            key={`${keyPrefix}-tail`}
+            role="assistant-stream"
+            text={s.text}
+            displayAt={s.textAt ?? undefined}
+            streaming={streaming && !s.done}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="wb-stack-sm">
@@ -513,7 +1026,19 @@ export function AppSessionPage() {
         <WbButton type="button" disabled={busy || terminal} onClick={() => void onTransition("DONE")}>
           Mark done
         </WbButton>
+        {busy || leaseWatching ? (
+          <WbButton type="button" disabled={inboundBusy || terminal} onClick={() => void onInterrupt()}>
+            Stop
+          </WbButton>
+        ) : null}
       </div>
+
+      {leaseWatching ? (
+        <Callout tone="warning" title="Turn running elsewhere">
+          This tab is not attached to the live agent stream. History still loads; use Interrupt to stop the
+          server turn, or wait until it finishes.
+        </Callout>
+      ) : null}
 
       {preview ? (
         <p className="wb-session-preview-hint text-sm text-ink-muted">
@@ -527,71 +1052,32 @@ export function AppSessionPage() {
             {error}
           </Callout>
         ) : null}
-        <div className="wb-session-thread space-y-3">
-          {threadItems.map((item) => {
-            if (item.type === "prose") {
-              return (
-                <SessionProseBubble
-                  key={item.id}
-                  role={item.role === "system" ? "system" : item.role}
-                  text={item.text}
-                  createdAt={item.createdAt}
-                  attachments={item.attachments}
-                />
-              );
-            }
-            if (item.type === "assistant_tools") {
-              return (
-                <SessionToolGroup
-                  key={item.id}
-                  text={item.text}
-                  createdAt={item.createdAt}
-                  toolCalls={item.toolCalls.map((tc) => ({
-                    id: tc.id,
-                    name: tc.name,
-                    arguments: tc.arguments,
-                    status: tc.status || "ok",
-                    preview: tc.preview,
-                  }))}
-                />
-              );
-            }
-            return <SessionToolResultRow key={item.id} item={item} />;
-          })}
+        <div ref={threadScrollRef} className="wb-session-thread space-y-3">
+          {threadBefore.map((item) => renderThreadItem(item))}
 
-          {pendingUser !== null || pendingUserAttachments.length > 0 ? (
+          {(pendingUser !== null && !pendingUserPainted) || pendingUserAttachments.length > 0 ? (
             <SessionProseBubble
               role="user"
               text={pendingUser ?? ""}
+              displayAt={pendingUserAt ?? undefined}
               attachments={pendingUserAttachments}
             />
           ) : null}
 
+          {sealedStreams.map((sealed, idx) => (
+            <div key={`sealed-${idx}`}>{renderStreamPaint(sealed, `sealed-${idx}`, false)}</div>
+          ))}
+
+          {threadClaimedUsers.map((item) => renderThreadItem(item))}
+
           {activity ? (
-            <div className="wb-session-activity" role="status">
+            <div className="wb-session-activity" role="status" aria-label={`Elapsed ${activity}`}>
               <span className="wb-chat-streaming-dot" aria-hidden />
               <span>{activity}</span>
             </div>
           ) : null}
 
-          {showStream ? (
-            <>
-              {stream.blocks.map((block) => {
-                if (block.type === "prose") {
-                  return <SessionProseBubble key={block.id} role="assistant" text={block.text} />;
-                }
-                return <SessionLiveTools key={block.id} toolCalls={block.toolCalls} />;
-              })}
-              {(stream.text ||
-                (busy && !stream.done && stream.blocks.length === 0 && !activity)) && (
-                <SessionProseBubble
-                  role="assistant-stream"
-                  text={stream.text}
-                  streaming={busy && !stream.done}
-                />
-              )}
-            </>
-          ) : null}
+          {showStream ? renderStreamPaint(stream, "live", localTurn) : null}
 
           {stream.error ? (
             <p className="text-sm text-red-800" role="alert">
@@ -616,6 +1102,99 @@ export function AppSessionPage() {
           <div ref={threadEndRef} />
         </div>
 
+        {inboundPending.length > 0 ? (
+          <div className="wb-inbound-holder" role="region" aria-label="Queued messages">
+            <div className="wb-inbound-toolbar">
+              <span className="text-sm font-medium">
+                Holding {inboundPending.length} — not in chat until Naoki reads{" "}
+                {busy || leaseWatching ? "them" : "them (send another message to start a turn)"}
+              </span>
+              <WbButton
+                type="button"
+                disabled={inboundBusy || terminal || inboundPending.length === 0}
+                onClick={() => void onPressure("next_iteration")}
+              >
+                Pressure (next iteration)
+              </WbButton>
+              <WbButton
+                type="button"
+                disabled={inboundBusy || terminal || inboundPending.length === 0}
+                onClick={() => void onPressure("after_turn")}
+              >
+                Relax (after turn)
+              </WbButton>
+            </div>
+            <ul className="wb-inbound-holder-list">
+              {inboundPending.map((row) => (
+                <li key={row.id} className="wb-inbound-holder-item">
+                  {editingInboundId === row.id ? (
+                    <div className="space-y-2">
+                      <WbTextarea
+                        rows={2}
+                        value={editingInboundDraft}
+                        onChange={(e) => setEditingInboundDraft(e.target.value)}
+                        disabled={inboundBusy}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <WbButton
+                          type="button"
+                          variant="primary"
+                          disabled={inboundBusy}
+                          onClick={() => void onSaveInboundEdit()}
+                        >
+                          Save
+                        </WbButton>
+                        <WbButton
+                          type="button"
+                          disabled={inboundBusy}
+                          onClick={() => {
+                            setEditingInboundId(null);
+                            setEditingInboundDraft("");
+                          }}
+                        >
+                          Cancel
+                        </WbButton>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <p
+                        className={
+                          row.delivery === "next_iteration"
+                            ? "wb-inbound-badge wb-inbound-badge-armed"
+                            : "wb-inbound-badge wb-inbound-badge-queued"
+                        }
+                      >
+                        {inboundStateLabel(row)}
+                      </p>
+                      <p className="whitespace-pre-wrap text-sm">{row.content || "(attachment)"}</p>
+                      <div className="wb-inbound-actions">
+                        <button
+                          type="button"
+                          disabled={inboundBusy || terminal}
+                          onClick={() => {
+                            setEditingInboundId(row.id);
+                            setEditingInboundDraft(row.content);
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={inboundBusy || terminal}
+                          onClick={() => void onDeleteInbound(row.id)}
+                        >
+                          Retract
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <form className="mt-4 space-y-3" onSubmit={(e) => void onSend(e)}>
           <ComposerAttachments
             session={{ useProxy, apiBaseUrl, bearerToken, organizationId, withOrgHeader: true }}
@@ -623,31 +1202,50 @@ export function AppSessionPage() {
             attachments={pendingAttachments}
             onChange={setPendingAttachments}
             onError={setAttachmentError}
-            disabled={busy || terminal || Boolean(pendingQuestion)}
+            disabled={terminal || Boolean(pendingQuestion) || inboundBusy || Boolean(localTurn && stream.done)}
           />
           <WbTextarea
             rows={3}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={pendingQuestion ? "Answer the question above…" : "Message Naoki…"}
-            disabled={busy || terminal || Boolean(pendingQuestion)}
+            placeholder={
+              pendingQuestion
+                ? "Answer the question above…"
+                : busy
+                  ? "Queue a message for this turn…"
+                  : "Message Naoki…"
+            }
+            disabled={terminal || Boolean(pendingQuestion) || inboundBusy}
           />
           <div className="flex flex-wrap items-center gap-3">
             <WbButton
               type="submit"
               variant="primary"
               disabled={
-                busy ||
                 terminal ||
+                inboundBusy ||
                 (draft.trim() === "" && pendingAttachments.length === 0) ||
                 Boolean(pendingQuestion)
               }
             >
-              {busy ? (stream.done ? "Finishing…" : "Working…") : "Send"}
+              {busy ? (inboundBusy ? "Queuing…" : "Queue") : "Send"}
             </WbButton>
-            {busy ? (
+            {busy || leaseWatching ? (
+              <WbButton
+                type="button"
+                disabled={inboundBusy || terminal}
+                onClick={() => void onInterrupt()}
+              >
+                Stop
+              </WbButton>
+            ) : null}
+            {leaseWatching ? (
               <span className="text-sm text-ink-muted" role="status">
-                Agent turn in progress
+                Watching server lease — Queue still works; live tokens won&apos;t stream here
+              </span>
+            ) : busy ? (
+              <span className="text-sm text-ink-muted" role="status">
+                Agent turn in progress — Queue holds outside the chat until Naoki reads it
               </span>
             ) : (
               <span className="text-sm text-ink-muted" role="status">

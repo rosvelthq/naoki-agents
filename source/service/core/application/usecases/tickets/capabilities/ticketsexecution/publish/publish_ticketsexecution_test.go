@@ -84,6 +84,9 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { panic("unused") }
+func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { panic("unused") }
+func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { panic("unused") }
 
 // Unused TicketRepository methods.
 func (*fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { panic("unused") }
@@ -300,6 +303,10 @@ func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, erro
 func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error {
 	panic("unused")
 }
+func (*fakeQueue) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (*fakeQueue) DeleteUserMessage(context.Context, string) error                { return nil }
+func (*fakeQueue) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+
 func (*fakeQueue) TouchActivityBatch(context.Context, []string) error { return nil }
 
 func seedWithQueue(ticketMove ticketmove.TicketMoveService) (*fakeTickets, *fakeProvider, *fakeRegistry, *fakeQueue, *UseCase) {

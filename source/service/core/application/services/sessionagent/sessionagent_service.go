@@ -25,6 +25,7 @@ type service struct {
 	tickets           output.TicketRepository
 	trackers          output.TicketTrackerRepository
 	links             output.VCSRepositoryLinkRepository
+	repos             output.VCSRepositoryRepository
 	installations     output.VCSInstallationRepository
 	vcs               output.VCSProviderRegistry
 	envs              output.EnvironmentRepository
@@ -49,6 +50,7 @@ type Deps struct {
 	Tickets           output.TicketRepository
 	Trackers          output.TicketTrackerRepository
 	Links             output.VCSRepositoryLinkRepository
+	Repositories      output.VCSRepositoryRepository
 	Installations     output.VCSInstallationRepository
 	VCS               output.VCSProviderRegistry
 	Envs              output.EnvironmentRepository
@@ -87,6 +89,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		tickets:           d.Tickets,
 		trackers:          d.Trackers,
 		links:             d.Links,
+		repos:             d.Repositories,
 		installations:     d.Installations,
 		vcs:               d.VCS,
 		envs:              d.Envs,
@@ -128,7 +131,8 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	}
 
 	events := &agentloopsvc.RunEvents{
-		OnContentDelta: req.Events.OnContentDelta,
+		OnContentDelta:      req.Events.OnContentDelta,
+		PullInboundMessages: req.Events.PullInboundMessages,
 	}
 	toolIndex := make(map[string]messageappend.ToolPreviewer, len(tools))
 	for _, t := range tools {
@@ -144,6 +148,9 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	}
 	if req.Events.OnToolCallStarted != nil {
 		onStarted := req.Events.OnToolCallStarted
+		// Do not SSE-announce tools while argument tokens are still streaming —
+		// that paints act→speak. Speak (content flush) must land first; chips
+		// appear when execution starts via OnToolCall.
 		events.OnToolCall = func(c context.Context, ev agentloopsvc.ToolCallEvent) {
 			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments))
 		}

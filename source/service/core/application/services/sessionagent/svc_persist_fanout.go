@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/gitcloneurl"
 	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
@@ -26,7 +27,11 @@ func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgent
 		return ""
 	}
 	if s.persistAgent == nil {
-		return persistOutcomeNote(s.emergencyPersistAll(ctx, envs))
+		ticketID := ""
+		if req.Ticket != nil {
+			ticketID = req.Ticket.ID
+		}
+		return persistOutcomeNote(s.emergencyPersistAll(ctx, envs, ticketID))
 	}
 
 	model := strings.TrimSpace(req.Model)
@@ -44,20 +49,21 @@ func (s *service) persistOne(ctx context.Context, name string, env output.Enviro
 		ticketID = req.Ticket.ID
 	}
 	result, err := s.persistAgent.Run(ctx, interfaces.PersistAgentInput{
-		Environment:    env,
-		WorkspacePath:  agentlooptools.WorkspacePath,
-		Model:          model,
-		OrganizationID: req.OrgID,
-		ProjectID:      req.ProjectID,
-		AccountID:      req.AccountID,
-		TicketID:       ticketID,
-		ThreadID:       req.ThreadID,
+		Environment:      env,
+		WorkspacePath:    agentlooptools.WorkspacePath,
+		Model:            model,
+		OrganizationID:   req.OrgID,
+		ProjectID:        req.ProjectID,
+		AccountID:        req.AccountID,
+		TicketID:         ticketID,
+		ThreadID:         req.ThreadID,
+		RefreshRemoteURL: s.refreshRemoteURLForTicket(ticketID),
 	})
 	if err != nil {
 		out.Action = "failed"
 		out.Error = err.Error()
 		slog.Warn("session persist agent error; emergency fallback", "workspace", name, "err", err)
-		s.emergencyFallback(ctx, name, env, &out)
+		s.emergencyFallback(ctx, name, env, ticketID, &out)
 		return out
 	}
 	switch result.Action {
@@ -78,19 +84,20 @@ func (s *service) persistOne(ctx context.Context, name string, env output.Enviro
 		out.Error = result.Failure
 		slog.Warn("session persist agent failed; emergency fallback",
 			"workspace", name, "failure", result.Failure)
-		s.emergencyFallback(ctx, name, env, &out)
+		s.emergencyFallback(ctx, name, env, ticketID, &out)
 	default:
 		out.Action = "failed"
 		out.Error = "unknown persist action"
-		s.emergencyFallback(ctx, name, env, &out)
+		s.emergencyFallback(ctx, name, env, ticketID, &out)
 	}
 	return out
 }
 
-func (s *service) emergencyFallback(ctx context.Context, name string, env output.Environment, out *workspacePersistOutcome) {
+func (s *service) emergencyFallback(ctx context.Context, name string, env output.Environment, ticketID string, out *workspacePersistOutcome) {
 	res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
-		Message: gitpersist.DefaultEmergencyMessage,
-		Force:   true,
+		Message:          gitpersist.DefaultEmergencyMessage,
+		Force:            true,
+		RefreshRemoteURL: s.refreshRemoteURLForTicket(ticketID),
 	})
 	if err != nil {
 		slog.Warn("session persist emergency fallback failed", "workspace", name, "err", err)
@@ -102,13 +109,14 @@ func (s *service) emergencyFallback(ctx context.Context, name string, env output
 	}
 }
 
-func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]output.Environment) []workspacePersistOutcome {
+func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]output.Environment, ticketID string) []workspacePersistOutcome {
 	out := make([]workspacePersistOutcome, 0, len(envs))
 	for name, env := range envs {
 		o := workspacePersistOutcome{Name: name}
 		res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
-			Message: gitpersist.DefaultEmergencyMessage,
-			Force:   true,
+			Message:          gitpersist.DefaultEmergencyMessage,
+			Force:            true,
+			RefreshRemoteURL: s.refreshRemoteURLForTicket(ticketID),
 		})
 		if err != nil {
 			o.Action = "failed"
@@ -128,6 +136,25 @@ func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]outpu
 		out = append(out, o)
 	}
 	return out
+}
+
+// refreshRemoteURLForTicket returns a closure that mints a fresh clone URL for
+// the ticket's active environment repository. Nil when wiring is incomplete.
+func (s *service) refreshRemoteURLForTicket(ticketID string) func(context.Context) (string, error) {
+	ticketID = strings.TrimSpace(ticketID)
+	if ticketID == "" || s.envs == nil || s.repos == nil || s.vcs == nil {
+		return nil
+	}
+	return func(ctx context.Context) (string, error) {
+		row, err := s.envs.GetActiveByTicketID(ctx, ticketID)
+		if err != nil {
+			return "", err
+		}
+		if row == nil {
+			return "", fmt.Errorf("no active environment for ticket %s", ticketID)
+		}
+		return gitcloneurl.ForRepository(ctx, s.repos, s.vcs, row.RepositoryID)
+	}
 }
 
 // applyEmergencyResult maps a gated emergency Persist result onto out.

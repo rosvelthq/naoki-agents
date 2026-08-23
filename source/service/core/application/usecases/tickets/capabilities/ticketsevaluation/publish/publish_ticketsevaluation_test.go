@@ -88,6 +88,10 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { return nil }
+func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+
 
 // Unused methods panic to catch accidental coupling.
 func (f *fakeTickets) Create(context.Context, ticket.Ticket) (string, error) { panic("unused") }

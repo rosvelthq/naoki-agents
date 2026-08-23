@@ -105,12 +105,7 @@ func TestHTTPAPI_Sessions_L1_CreateListGetMessagesTransition(t *testing.T) {
 		t.Fatalf("expected empty messages on new session, got %+v", msgs)
 	}
 
-	resSendNoAccept := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/sessions/"+sessionID+"/messages", strings.NewReader(`{"content":"hi"}`), sess.AccessToken, orgID)
-	bodySend := httpclient.ReadBody(t, resSendNoAccept)
-	if resSendNoAccept.StatusCode != http.StatusBadRequest {
-		t.Fatalf("POST messages without Accept status = %d, want 400, body = %s", resSendNoAccept.StatusCode, bodySend)
-	}
-
+	// Transition while idle (send lease would block CANCELLED/DONE).
 	transBody := `{"status":"CANCELLED"}`
 	resTrans := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/sessions/"+sessionID+"/transition", strings.NewReader(transBody), sess.AccessToken, orgID)
 	bodyTrans := httpclient.ReadBody(t, resTrans)
@@ -123,5 +118,25 @@ func TestHTTPAPI_Sessions_L1_CreateListGetMessagesTransition(t *testing.T) {
 	}](t, bodyTrans)
 	if trans.ID != sessionID || trans.Status != "CANCELLED" {
 		t.Fatalf("transition response = %+v, want CANCELLED", trans)
+	}
+
+	// Non-SSE clients get 202 and the turn runs detached (workbench / fire-and-forget).
+	resCreate2 := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/projects/"+projectID+"/sessions", strings.NewReader("{}"), sess.AccessToken, orgID)
+	bodyCreate2 := httpclient.ReadBody(t, resCreate2)
+	if resCreate2.StatusCode != http.StatusCreated {
+		t.Fatalf("POST sessions (2) status = %d, body = %s", resCreate2.StatusCode, bodyCreate2)
+	}
+	created2 := httpclient.DecodeJSON[sessionDTO](t, bodyCreate2)
+	resSendNoAccept := httpclient.JSONRequest(t, http.MethodPost, srv.URL+"/v1/sessions/"+created2.ID+"/messages", strings.NewReader(`{"content":"hi"}`), sess.AccessToken, orgID)
+	bodySend := httpclient.ReadBody(t, resSendNoAccept)
+	if resSendNoAccept.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST messages without Accept status = %d, want 202, body = %s", resSendNoAccept.StatusCode, bodySend)
+	}
+	ack := httpclient.DecodeJSON[struct {
+		Accepted       bool `json:"accepted"`
+		SendInProgress bool `json:"sendInProgress"`
+	}](t, bodySend)
+	if !ack.Accepted || !ack.SendInProgress {
+		t.Fatalf("POST messages ack = %+v", ack)
 	}
 }

@@ -227,6 +227,15 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 | 79 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
 | 80 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
 
+### interactive sessions — interrupt and inbound (cross-cutting)
+
+| Method | Path | Flow |
+|--------|------|------|
+| POST | `/v1/sessions/{ticketId}/interrupt` | [session-interrupt-and-inbound](tickets/session-interrupt-and-inbound.md) |
+| POST | `/v1/sessions/{ticketId}/inbound` | [session-interrupt-and-inbound](tickets/session-interrupt-and-inbound.md) |
+| POST | `/v1/sessions/{ticketId}/inbound/pressure` | [session-interrupt-and-inbound](tickets/session-interrupt-and-inbound.md) |
+| GET / PATCH / DELETE | `/v1/sessions/{ticketId}/inbound[/{inboundId}]` | [session-interrupt-and-inbound](tickets/session-interrupt-and-inbound.md) |
+
 ---
 
 ## Background entry points — 10

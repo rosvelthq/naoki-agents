@@ -178,7 +178,7 @@ func loadPresentationConfigFile(path string) (map[string]string, error) {
 		return nil, fmt.Errorf("git top-level: %w", err)
 	}
 	dotenvDir := filepath.Join(root, "scripts", "service", "dotenv")
-	out, err := exec.Command("go", "run", "-C", dotenvDir, ".", "-file", path, "json").Output()
+	out, err := exec.Command("go", "run", "-C", dotenvDir, ".", "--file", path, "json").Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {

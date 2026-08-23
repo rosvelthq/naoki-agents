@@ -53,7 +53,7 @@ func runE2E(root string) error {
 	dotenvPath := filepath.Join(root, "source", "service", "presentation", "service", ".env")
 	dotenvPath = filepath.Clean(dotenvPath)
 	dotenvDir := filepath.Join(root, "scripts", "service", "dotenv")
-	out, err := exec.Command("go", "run", "-C", dotenvDir, ".", "-file", dotenvPath, "json").Output()
+	out, err := exec.Command("go", "run", "-C", dotenvDir, ".", "--file", dotenvPath, "json").Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {

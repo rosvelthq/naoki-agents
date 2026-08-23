@@ -28,7 +28,7 @@ func TestCreateMessage_PersistsParentAndAgent(t *testing.T) {
 
 	// No tool_calls → single insert on Conn (no BeginTx).
 	mock.ExpectQuery(`INSERT INTO thr_messages`).
-		WithArgs(testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hello from agent", "assistant", nil, nil, nil, "LOOP", nil).
+		WithArgs(testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hello from agent", "assistant", nil, nil, nil, "LOOP", nil, false, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-1", now))
 
 	id, createdAt, err := r.CreateMessage(context.Background(), ticket.Message{
@@ -66,7 +66,7 @@ func TestCreateMessage_WithToolCalls_UsesLocalTx(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO thr_messages`).
-		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil).
+		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil, false, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-2", now))
 	mock.ExpectExec(`INSERT INTO thr_message_tool_calls`).
 		WithArgs(testOrgID, "msg-2", "c1", "naoki_get_ticket", `{"ticket_id":"t"}`, "naoki_get_ticket", 0).
@@ -113,8 +113,8 @@ func TestListMessages_ReadsParentAndAgent(t *testing.T) {
 		WithArgs(testOrgID, "th-1", 0, 20).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "thread_id", "parent_message_id", "account_id", "agent_id",
-			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "total",
-		}).AddRow("msg-1", testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hi", "assistant", nil, nil, nil, "LOOP", now, 1))
+			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "published_at", "total",
+		}).AddRow("msg-1", testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hi", "assistant", nil, nil, nil, "LOOP", now, now, 1))
 	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position`).
 		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -154,8 +154,8 @@ func TestGetMessageByID_Found(t *testing.T) {
 		WithArgs(testOrgID, "msg-1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "organization_id", "thread_id", "parent_message_id", "account_id", "agent_id",
-			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at",
-		}).AddRow("msg-1", testOrgID, "th-1", nil, "acc-1", nil, "USER", "hi", "prose", nil, nil, nil, "TURN", now))
+			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "published_at",
+		}).AddRow("msg-1", testOrgID, "th-1", nil, "acc-1", nil, "USER", "hi", "prose", nil, nil, nil, "TURN", now, now))
 	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position`).
 		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
 		WillReturnRows(sqlmock.NewRows([]string{

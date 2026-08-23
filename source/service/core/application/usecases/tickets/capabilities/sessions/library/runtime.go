@@ -28,6 +28,8 @@ type Runtime struct {
 	SessionAgent      interfaces.SessionAgentService
 	Attachments       interfaces.MessageAttachmentsService
 	LLM               output.LLMClient
+	TurnGate          interfaces.TurngateService
+	Broadcast         interfaces.BroadcastService
 	MaxMessages       int
 	MaxHistoryTokens  int
 	EnvironmentDomain string
@@ -51,6 +53,9 @@ type PreparedRun struct {
 	OrgID        string
 	ChatThreadID string
 	TurnCount    int
+	// PreclaimedInbound was claimed+published before PrepareRun so history/UI
+	// order stays enqueue-before-new-send. RunSessionTurn only emits SSE for these.
+	PreclaimedInbound []ticket.SessionInbound
 }
 
 // LoadSession prepares a ticket's session for a write turn (send / answer),
@@ -89,9 +94,15 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 	}
 	userMsg.ThreadID = *state.ChatThreadID
 	userMsg.AccountID = &accountID
+	var createdID string
+	var createdAt time.Time
 	create := func(c context.Context) (string, error) {
-		msgID, _, err := r.Tickets.CreateMessage(c, userMsg)
-		return msgID, err
+		msgID, at, err := r.Tickets.CreateMessage(c, userMsg)
+		if err != nil {
+			return "", err
+		}
+		createdID, createdAt = msgID, at
+		return msgID, nil
 	}
 	if r.Attachments != nil {
 		if _, err := r.Attachments.CreateLinked(ctx, tk.OrganizationID, validated, create); err != nil {
@@ -100,6 +111,11 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 	} else if _, err := create(ctx); err != nil {
 		return PreparedRun{}, err
 	}
+	if createdID != "" {
+		userMsg.ID = createdID
+		userMsg.CreatedAt = createdAt
+		r.PublishMessage(ctx, tk.ID, userMsg)
+	}
 	return r.PrepareHistory(ctx, model, tk, state)
 }
 
@@ -107,6 +123,13 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 	rows, _, err := r.Tickets.ListMessages(ctx, *state.ChatThreadID, 0, r.MaxMessages)
 	if err != nil {
 		return PreparedRun{}, err
+	}
+	if r.SessionState != nil {
+		hidden, herr := HiddenInboundMessageIDs(ctx, r.SessionState, tk.ID)
+		if herr != nil {
+			return PreparedRun{}, herr
+		}
+		rows = FilterOutMessageIDs(rows, hidden)
 	}
 	projectID := ""
 	if r.Trackers != nil {
@@ -208,14 +231,38 @@ func (r Runtime) StreamAgentRun(ctx context.Context, in TurnInput, leaseID strin
 	}
 }
 
+const maxAfterTurnChains = 5
+
 func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID string, prepared PreparedRun, events chan<- StreamEvent) {
 	defer close(events)
 	defer func() {
 		_ = r.SessionState.ReleaseSendLease(context.Background(), in.TicketID, leaseID)
 	}()
 
+	turnCtx := ctx
+	endGate := func() {}
+	armGate := func(parent context.Context) {
+		endGate()
+		if r.TurnGate != nil {
+			turnCtx, endGate = r.TurnGate.Begin(parent, in.TicketID)
+		} else {
+			turnCtx = parent
+			endGate = func() {}
+		}
+		ctx = turnCtx
+	}
+	armGate(ctx)
+	defer func() { endGate() }()
+
 	emit := func(ev StreamEvent) {
 		events <- ev
+	}
+	emit(StreamEvent{Kind: EventKeepalive})
+
+	// Inbound stranded before this turn is drained in send/answer (PreclaimedInbound).
+	// Do not claim pending rows here — mid-turn after_turn must wait for DONE.
+	if len(prepared.PreclaimedInbound) > 0 {
+		emitInboundInjected(emit, prepared.PreclaimedInbound)
 	}
 
 	// Keep SSE and the send lease alive for the whole turn (LLM waits + tools).
@@ -224,13 +271,14 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	heartbeatDone.Add(1)
 	go func() {
 		defer heartbeatDone.Done()
-		ticker := time.NewTicker(15 * time.Second)
+		// Immediate pulse so the UI gets a thinking event before the first long LLM wait.
+		emit(StreamEvent{Kind: EventKeepalive})
+		_ = r.SessionState.TouchSendLease(context.Background(), in.TicketID, leaseID)
+		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-heartbeatStop:
-				return
-			case <-ctx.Done():
 				return
 			case <-ticker.C:
 				emit(StreamEvent{Kind: EventKeepalive})
@@ -266,6 +314,81 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		}
 	}
 
+	for chain := 0; chain < maxAfterTurnChains; chain++ {
+		stopReason, err := r.runOneAgentTurn(ctx, in, &prepared, emit)
+		if err != nil {
+			emit(ErrorStreamEvent(err))
+			return
+		}
+		if stopReason == "AWAITING_USER" || stopReason == "CANCELLED" {
+			// Interrupt / HITL: leave after_turn pending for the user to edit or resume.
+			return
+		}
+		if stopReason != "DONE" {
+			return
+		}
+		// No more turns allowed — leave remaining inbound pending (do not claim
+		// without a following agent turn).
+		if chain == maxAfterTurnChains-1 {
+			return
+		}
+		// General drain: any pending inbound (next_iteration leftovers + after_turn),
+		// oldest first — FinishStop must not strand armed rows in the holder.
+		claimed, claimErr := r.SessionState.ClaimAllInboundPending(ctx, in.TicketID)
+		if claimErr != nil {
+			emit(ErrorStreamEvent(fmt.Errorf("claim pending inbound on done: %w", claimErr)))
+			return
+		}
+		if len(claimed) == 0 {
+			return
+		}
+		if _, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model); promErr != nil {
+			emit(ErrorStreamEvent(promErr))
+			return
+		}
+		emitInboundInjected(emit, claimed)
+		// Fast path: keep prepared.History warm (synced during the turn) and
+		// append claimed text. Fall back to PrepareHistory when attachments need
+		// hydration — that path re-lists the thread and is the slow gap.
+		if InboundRowsHaveAttachments(claimed) {
+			emit(StreamEvent{Kind: EventKeepalive})
+			next, prepErr := r.PrepareHistory(ctx, prepared.Model, prepared.Ticket, &ticket.SessionState{
+				OrganizationID: prepared.OrgID,
+				TicketID:       in.TicketID,
+				ChatThreadID:   &prepared.ChatThreadID,
+				TurnCount:      prepared.TurnCount,
+			})
+			if prepErr != nil {
+				emit(ErrorStreamEvent(fmt.Errorf("prepare after_turn history: %w", prepErr)))
+				return
+			}
+			prepared = next
+			continue
+		}
+		prepared.History = ExtendPreparedHistoryForAfterTurn(prepared.History, claimed)
+		prepared.History = CompactPreparedHistory(prepared.History, r.MaxHistoryTokens)
+	}
+}
+
+func (r Runtime) runOneAgentTurn(
+	ctx context.Context,
+	in TurnInput,
+	prepared *PreparedRun,
+	emit func(StreamEvent),
+) (stopReason string, err error) {
+	claimed, claimErr := r.SessionState.ClaimInboundPending(ctx, in.TicketID, ticket.SessionInboundNextIteration)
+	if claimErr != nil {
+		return "", fmt.Errorf("consume pre-turn next_iteration inbound: %w", claimErr)
+	}
+	if len(claimed) > 0 {
+		injected, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model)
+		if promErr != nil {
+			return "", promErr
+		}
+		emitInboundInjected(emit, claimed)
+		prepared.History = append(prepared.History, injected...)
+	}
+
 	var streamedContent strings.Builder
 	journal := &ToolRoundJournal{}
 	var appendMeta interfaces.MessageAppendMeta
@@ -276,7 +399,6 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		if msg.Role == output.LLMRoleAssistant {
 			streamedContent.Reset()
 		}
-		// tool_result: full Content → llm_content; human body = coarse status (L-MSG-04).
 		human := appendMeta.ResultHuman
 		if strings.HasPrefix(string(msg.Role), "tool:") && human == "" {
 			human = "ok"
@@ -290,8 +412,16 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 			return err
 		}
 		row.ThreadID = prepared.ChatThreadID
-		_, _, err = r.Tickets.CreateMessage(context.Background(), row)
-		return err
+		id, at, err := r.Tickets.CreateMessage(context.Background(), row)
+		if err != nil {
+			return err
+		}
+		row.ID = id
+		row.CreatedAt = at
+		r.PublishMessage(context.Background(), prepared.Ticket.ID, row)
+		// Mirror DB append so after_turn chaining can skip full PrepareHistory.
+		prepared.History = append(prepared.History, msg)
+		return nil
 	}
 	flushJournal := func(msgs []output.LLMMessage) error {
 		for _, msg := range msgs {
@@ -317,10 +447,23 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		History:   prepared.History,
 		LLM:       r.LLM,
 		Events: interfaces.SessionAgentTurnEvents{
+			PullInboundMessages: func(c context.Context) ([]output.LLMMessage, error) {
+				rows, claimErr := r.SessionState.ClaimInboundPending(c, in.TicketID, ticket.SessionInboundNextIteration)
+				if claimErr != nil {
+					return nil, claimErr
+				}
+				msgs, promErr := promoteClaimedInbound(c, r.Tickets, r.Broadcast, in.TicketID, rows, r.Attachments, prepared.Model)
+				if promErr != nil {
+					return nil, promErr
+				}
+				emitInboundInjected(emit, rows)
+				if len(msgs) > 0 {
+					prepared.History = append(prepared.History, msgs...)
+				}
+				return msgs, nil
+			},
 			OnConversationAppend: func(_ context.Context, msg output.LLMMessage, meta interfaces.MessageAppendMeta) error {
 				appendMeta = meta
-				// Some providers stream prose via deltas but leave Content empty when
-				// tool_calls are present — keep what the user already saw.
 				if msg.Role == output.LLMRoleAssistant && strings.TrimSpace(msg.Content) == "" && streamedContent.Len() > 0 {
 					msg.Content = streamedContent.String()
 				}
@@ -410,19 +553,16 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		}
 	}
 	if err != nil {
-		emit(ErrorStreamEvent(err))
-		return
+		return "", err
 	}
 
 	if err := r.SessionState.IncrementTurnCount(context.Background(), in.TicketID); err != nil {
-		emit(ErrorStreamEvent(fmt.Errorf("increment turn count: %w", err)))
-		return
+		return "", fmt.Errorf("increment turn count: %w", err)
 	}
 	prepared.TurnCount++
 
 	doneMsg := result.FinalMessage
 	if result.StopReason == "AWAITING_USER" {
-		// Ask text belongs in tool_call_started / ChatAskPanel — not the done banner.
 		doneMsg = ""
 	}
 	emit(StreamEvent{
@@ -438,6 +578,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 			PlateCreditsScaled: result.PlateCreditsScaled,
 		},
 	})
+	return result.StopReason, nil
 }
 
 // HealToolHistory persists any missing tool results so the thread stays
@@ -465,8 +606,13 @@ func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ti
 		if !h.CreatedAt.IsZero() {
 			row.CreatedAt = h.CreatedAt
 		}
-		if _, _, err := r.Tickets.CreateMessage(ctx, row); err != nil {
+		if id, at, err := r.Tickets.CreateMessage(ctx, row); err != nil {
 			continue
+		} else {
+			row.ID = id
+			row.CreatedAt = at
+			// ticketID unknown here — heal is thread-scoped; skip broadcast (rare path).
+			_ = row
 		}
 	}
 	reloaded, _, err := r.Tickets.ListMessages(ctx, threadID, 0, r.MaxMessages)
@@ -487,6 +633,11 @@ func ContainsID(ids []string, id string) bool {
 		}
 	}
 	return false
+}
+
+// PublishMessage emits MESSAGE_UPSERT so clients can project session turns without owning SSE.
+func (r Runtime) PublishMessage(ctx context.Context, ticketID string, m ticket.Message) {
+	publishSessionMessage(ctx, r.Broadcast, ticketID, m)
 }
 
 func NewLeaseID() (string, error) {

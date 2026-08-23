@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/application/services/agentloop"
 	domainlog "naokiagents/service/core/domain/log"
@@ -21,6 +22,10 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 
 		if _, hit := s.budgetGuard(); hit {
 			return s.result(agentloop.StopBudgetIterations), nil
+		}
+
+		if err := s.injectInbound(ctx); err != nil {
+			return s.result(agentloop.StopPersistenceError), err
 		}
 
 		if err := s.nudgeIfNeeded(ctx); err != nil {
@@ -78,6 +83,11 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 		if resp.Content != "" {
 			s.lastContent = resp.Content
 		}
+
+		// Some providers stream only tool-call argument chunks and withhold the
+		// parallel assistant text until the end. Flush that text before tools so
+		// the UI paints speak → execute (not tools, then a late bubble).
+		s.flushUnstreamedContent(ctx, resp.Content)
 
 		results := s.executeBatch(ctx, resp.ToolCalls)
 		for i, tc := range resp.ToolCalls {
@@ -155,11 +165,33 @@ func (s *loopState) callLLM(ctx context.Context) (output.LLMSendResponse, error)
 		Temperature:    s.cfg.Temperature,
 		ReusablePrefix: s.cfg.ReusablePrefix,
 	}
+	s.streamedContent.Reset()
 	if s.events != nil && s.events.OnContentDelta != nil {
 		onDelta := s.events.OnContentDelta
 		opts.OnContentDelta = func(delta string) {
+			s.streamedContent.WriteString(delta)
 			onDelta(ctx, delta)
 		}
 	}
+	if s.events != nil && s.events.OnToolCallAnnounced != nil {
+		onAnnounced := s.events.OnToolCallAnnounced
+		opts.OnToolCallStarted = func(id, name string) {
+			onAnnounced(ctx, id, name)
+		}
+	}
 	return s.llm.SendMessage(ctx, s.messages, toolSchemas(s.tools), opts)
+}
+
+// flushUnstreamedContent emits assistant text that arrived only in the final
+// response (never as deltas) so clients see it before OnToolCall.
+func (s *loopState) flushUnstreamedContent(ctx context.Context, content string) {
+	content = strings.TrimSpace(content)
+	if content == "" || s.events == nil || s.events.OnContentDelta == nil {
+		return
+	}
+	if strings.TrimSpace(s.streamedContent.String()) != "" {
+		return
+	}
+	s.streamedContent.WriteString(content)
+	s.events.OnContentDelta(ctx, content)
 }

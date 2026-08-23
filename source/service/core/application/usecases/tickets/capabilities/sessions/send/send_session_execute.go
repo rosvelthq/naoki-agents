@@ -61,11 +61,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidSession)
 	}
 
+	preclaimed, err := sessionlib.DrainStrandedInboundPending(ctx, u.sessionState, u.tickets, u.runtime.Broadcast, cmd.TicketID)
+	if err != nil {
+		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
+		return Response{}, fmt.Errorf("drain stranded inbound: %w", err)
+	}
+
 	prepared, err := u.runtime.PrepareRun(ctx, cmd.AccountID, cmd.Content, model, cmd.AttachmentIDs, tk, state)
 	if err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, err
 	}
+	prepared.PreclaimedInbound = preclaimed
 
 	return Response{Events: u.runtime.StreamAgentRun(ctx, sessionlib.TurnInput{
 		AccountID: cmd.AccountID,

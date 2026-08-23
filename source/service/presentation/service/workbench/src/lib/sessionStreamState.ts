@@ -2,14 +2,16 @@ import type { ChatSseFrame } from "@/lib/chatSse";
 import type { StreamToolCall } from "@/lib/chatStreamState";
 
 export type SessionStreamBlock =
-  | { id: string; type: "prose"; text: string }
-  | { id: string; type: "tools"; toolCalls: StreamToolCall[] };
+  | { id: string; type: "prose"; text: string; at: string }
+  | { id: string; type: "tools"; toolCalls: StreamToolCall[]; at: string };
 
 export type SessionStreamState = {
   /** Chronological prose/tool blocks for the live turn. */
   blocks: SessionStreamBlock[];
   /** In-flight assistant text for the current LLM segment. */
   text: string;
+  /** Wall clock when the in-flight text segment started (stable while streaming). */
+  textAt: string | null;
   error: string | null;
   done: string | null;
 };
@@ -17,6 +19,7 @@ export type SessionStreamState = {
 export const emptySessionStream: SessionStreamState = {
   blocks: [],
   text: "",
+  textAt: null,
   error: null,
   done: null,
 };
@@ -41,8 +44,17 @@ function commitText(prev: SessionStreamState): SessionStreamState {
   }
   return {
     ...prev,
-    blocks: [...prev.blocks, { id: nextBlockID("prose"), type: "prose", text: prev.text }],
+    blocks: [
+      ...prev.blocks,
+      {
+        id: nextBlockID("prose"),
+        type: "prose",
+        text: prev.text,
+        at: prev.textAt ?? new Date().toISOString(),
+      },
+    ],
     text: "",
+    textAt: null,
   };
 }
 
@@ -54,7 +66,11 @@ export function reduceSessionStream(prev: SessionStreamState, frame: ChatSseFram
     if (!delta) {
       return prev;
     }
-    return { ...prev, text: prev.text + delta };
+    return {
+      ...prev,
+      text: prev.text + delta,
+      textAt: prev.textAt ?? new Date().toISOString(),
+    };
   }
 
   if (frame.event === "tool_call_started") {
@@ -67,6 +83,21 @@ export function reduceSessionStream(prev: SessionStreamState, frame: ChatSseFram
     let next = commitText(prev);
     const tool: StreamToolCall = { callId, name, status: "running" };
     const blocks = [...next.blocks];
+    // Upsert by callId — stream may announce the tool early (name known) and
+    // re-emit tool_call_started when execution begins with full args.
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const block = blocks[bi];
+      if (block.type !== "tools") {
+        continue;
+      }
+      const idx = block.toolCalls.findIndex((tc) => tc.callId === callId);
+      if (idx >= 0) {
+        const toolCalls = [...block.toolCalls];
+        toolCalls[idx] = { ...toolCalls[idx], name, status: "running" };
+        blocks[bi] = { ...block, toolCalls };
+        return { ...next, blocks };
+      }
+    }
     const last = blocks[blocks.length - 1];
     if (last && last.type === "tools") {
       blocks[blocks.length - 1] = {
@@ -74,7 +105,12 @@ export function reduceSessionStream(prev: SessionStreamState, frame: ChatSseFram
         toolCalls: [...last.toolCalls, tool],
       };
     } else {
-      blocks.push({ id: nextBlockID("tools"), type: "tools", toolCalls: [tool] });
+      blocks.push({
+        id: nextBlockID("tools"),
+        type: "tools",
+        toolCalls: [tool],
+        at: new Date().toISOString(),
+      });
     }
     return { ...next, blocks };
   }
@@ -150,4 +186,9 @@ export function sessionStreamVisible(stream: SessionStreamState, streaming: bool
     return true;
   }
   return Boolean(stream.blocks.length || stream.text || stream.error);
+}
+
+/** True when the stream has assistant content worth sealing before a claimed inbound. */
+export function sessionStreamHasContent(stream: SessionStreamState): boolean {
+  return stream.blocks.length > 0 || stream.text.trim().length > 0;
 }

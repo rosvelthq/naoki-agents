@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/gitcloneurl"
 	"naokiagents/service/core/application/library/gitpersist"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
@@ -37,7 +39,7 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 	if err != nil {
 		return interfaces.EnvironmentTeardownResult{}, fmt.Errorf("list containers: %w", err)
 	}
-	s.emergencyPersist(ctx, p.ID, rows)
+	s.emergencyPersist(ctx, p, rows)
 	var removeErr error
 	for _, row := range rows {
 		if err := s.envProvider.Remove(ctx, row.ID); err != nil {
@@ -75,15 +77,27 @@ func (s *EnvironmentLifecycleService) containersGone(ctx context.Context, enviro
 	return err == nil && len(rows) == 0
 }
 
-func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, environmentID string, rows []output.ListedEnvironment) {
+func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *domainenvironment.Environment, rows []output.ListedEnvironment) {
+	var refresh func(context.Context) (string, error)
+	if p != nil && s.repos != nil && s.vcs != nil && strings.TrimSpace(p.RepositoryID) != "" {
+		repoID := p.RepositoryID
+		refresh = func(ctx context.Context) (string, error) {
+			return gitcloneurl.ForRepository(ctx, s.repos, s.vcs, repoID)
+		}
+	}
+	envID := ""
+	if p != nil {
+		envID = p.ID
+	}
 	for _, row := range rows {
 		res, err := gitpersist.PersistContainer(ctx, s.envProvider, row.ID, gitpersist.Options{
-			Message: gitpersist.DefaultEmergencyMessage,
-			Force:   true,
+			Message:          gitpersist.DefaultEmergencyMessage,
+			Force:            true,
+			RefreshRemoteURL: refresh,
 		})
 		if err != nil {
 			slog.Warn("environment teardown: emergency git persist failed",
-				"environment_id", environmentID,
+				"environment_id", envID,
 				"container_id", row.ID,
 				"err", err,
 				"push_stderr", res.PushStderr,
@@ -92,7 +106,7 @@ func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, envi
 		}
 		if res.Committed || res.Pushed {
 			slog.Info("environment teardown: emergency git persist ok",
-				"environment_id", environmentID,
+				"environment_id", envID,
 				"container_id", row.ID,
 				"branch", res.Branch,
 				"committed", res.Committed,

@@ -27,9 +27,9 @@ type Options struct {
 type UseCase struct {
 	tickets      output.TicketRepository
 	sessionState output.SessionStateRepository
+	attachments  interfaces.MessageAttachmentsService
 	llm          LLMClient
 	entitlements interfaces.EntitlementsService
-	attachments  interfaces.MessageAttachmentsService
 	defaultModel string
 	leaseTimeout time.Duration
 	maxMessages  int
@@ -47,6 +47,11 @@ func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) 
 	return u
 }
 
+func (u *UseCase) WithBroadcast(broadcast interfaces.BroadcastService) *UseCase {
+	u.runtime.Broadcast = broadcast
+	return u
+}
+
 func NewUseCase(
 	tickets output.TicketRepository,
 	ticketMembers output.TicketMemberRepository,
@@ -56,6 +61,7 @@ func NewUseCase(
 	environments output.EnvironmentRepository,
 	sessionAgent interfaces.SessionAgentService,
 	llm LLMClient,
+	turnGate interfaces.TurngateService,
 	opts Options,
 ) *UseCase {
 	if tickets == nil || ticketMembers == nil || sessionState == nil || sessionAgent == nil || llm == nil {
@@ -83,6 +89,7 @@ func NewUseCase(
 			Environments:      environments,
 			SessionAgent:      sessionAgent,
 			LLM:               llm,
+			TurnGate:          turnGate,
 			MaxMessages:       opts.MaxMessages,
 			MaxHistoryTokens:  opts.MaxHistoryTokens,
 			EnvironmentDomain: opts.EnvironmentDomain,

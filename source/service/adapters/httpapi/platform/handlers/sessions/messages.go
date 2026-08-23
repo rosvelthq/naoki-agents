@@ -8,6 +8,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/askuser"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -22,13 +23,15 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	getUC := di.MustGet[*getsession.UseCase](scope)
 	tickets := di.MustGet[output.TicketRepository](scope)
+	sessionState := di.MustGet[output.SessionStateRepository](scope)
 	accountID, ok := accountIDOrError(w, h, r)
 	if !ok {
 		return
 	}
+	ticketID := r.PathValue("ticketId")
 	sess, err := getUC.Execute(r.Context(), getsession.Command{
 		AccountID: accountID,
-		TicketID:  r.PathValue("ticketId"),
+		TicketID:  ticketID,
 	})
 	if err != nil {
 		writeSessionError(w, err)
@@ -47,6 +50,27 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeSessionError(w, err)
 		return
+	}
+	if hidden, herr := sessionlib.HiddenInboundMessageIDs(r.Context(), sessionState, ticketID); herr == nil && len(hidden) > 0 {
+		skip := make(map[string]struct{}, len(hidden))
+		for _, id := range hidden {
+			skip[id] = struct{}{}
+		}
+		filtered := rows[:0]
+		for _, m := range rows {
+			if _, hide := skip[m.ID]; hide {
+				continue
+			}
+			filtered = append(filtered, m)
+		}
+		rows = filtered
+		if n := len(skip); n > 0 {
+			if total > n {
+				total -= n
+			} else {
+				total = 0
+			}
+		}
 	}
 	var attByMsg map[string][]MessageAttachmentDTO
 	if atts, err := di.Get[interfaces.MessageAttachmentsService](scope); err == nil && atts != nil && len(rows) > 0 {
@@ -77,13 +101,14 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 			kind = string(ticket.MessageKindProse)
 		}
 		dto := MessageDTO{
-			ID:         m.ID,
-			Author:     string(m.Author),
-			Message:    m.Message,
-			Kind:       kind,
-			ToolCallID: m.ToolCallID,
-			ToolName:   m.ToolName,
-			CreatedAt:  m.CreatedAt,
+			ID:          m.ID,
+			Author:      string(m.Author),
+			Message:     m.Message,
+			Kind:        kind,
+			ToolCallID:  m.ToolCallID,
+			ToolName:    m.ToolName,
+			CreatedAt:   m.CreatedAt,
+			PublishedAt: m.PublishedAt,
 		}
 		for _, tc := range m.ToolCalls {
 			preview := tc.HumanPreview

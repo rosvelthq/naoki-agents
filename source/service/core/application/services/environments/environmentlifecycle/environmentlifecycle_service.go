@@ -11,6 +11,8 @@ type EnvironmentLifecycleService struct {
 	envProvider  output.EnvironmentsProvider
 	dispatch     interfaces.JobDispatchService
 	broadcast    interfaces.BroadcastService
+	repos        output.VCSRepositoryRepository
+	vcs          output.VCSProviderRegistry
 }
 
 var _ interfaces.EnvironmentLifecycleService = (*EnvironmentLifecycleService)(nil)
@@ -18,11 +20,15 @@ var _ interfaces.EnvironmentLifecycleService = (*EnvironmentLifecycleService)(ni
 // NewService wires the environment lifecycle. Repository and environments provider
 // are required. dispatch is optional: Provision fails with an explicit error when it
 // is absent. broadcast is optional: status broadcasts are skipped when it is absent.
+// repos+vcs are optional: when both are set, emergency persist refreshes the git
+// remote URL before push so long-lived environments keep a valid install token.
 func NewService(
 	environments output.EnvironmentRepository,
 	envProvider output.EnvironmentsProvider,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
+	repos output.VCSRepositoryRepository,
+	vcs output.VCSProviderRegistry,
 ) interfaces.EnvironmentLifecycleService {
 	if environments == nil {
 		panic("environmentlifecycle: environment repository is required")
@@ -35,5 +41,7 @@ func NewService(
 		envProvider:  envProvider,
 		dispatch:     dispatch,
 		broadcast:    broadcast,
+		repos:        repos,
+		vcs:          vcs,
 	}
 }

@@ -77,11 +77,19 @@ type toolCallAcc struct {
 	typ       string
 	name      string
 	arguments strings.Builder
+	announced bool
 }
 
-// ParseChatCompletionStream reads SSE chunks from r, invokes onDelta for each
-// content delta, and returns the aggregated completion response.
-func ParseChatCompletionStream(r io.Reader, onDelta func(delta string) error) (ChatResponse, error) {
+// StreamCallbacks are optional hooks while parsing a chat completion stream.
+type StreamCallbacks struct {
+	OnContentDelta    func(delta string) error
+	OnToolCallStarted func(id, name string) error
+}
+
+// ParseChatCompletionStream reads SSE chunks from r, invokes callbacks for
+// content deltas and the first sighting of each tool call id+name, and returns
+// the aggregated completion response.
+func ParseChatCompletionStream(r io.Reader, cb StreamCallbacks) (ChatResponse, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 
@@ -133,8 +141,8 @@ func ParseChatCompletionStream(r io.Reader, onDelta func(delta string) error) (C
 		}
 		if choice.Delta.Content != "" {
 			content.WriteString(choice.Delta.Content)
-			if onDelta != nil {
-				if err := onDelta(choice.Delta.Content); err != nil {
+			if cb.OnContentDelta != nil {
+				if err := cb.OnContentDelta(choice.Delta.Content); err != nil {
 					return ChatResponse{}, err
 				}
 			}
@@ -156,6 +164,12 @@ func ParseChatCompletionStream(r io.Reader, onDelta func(delta string) error) (C
 			}
 			if tc.Function.Arguments != "" {
 				acc.arguments.WriteString(tc.Function.Arguments)
+			}
+			if !acc.announced && acc.id != "" && acc.name != "" && cb.OnToolCallStarted != nil {
+				acc.announced = true
+				if err := cb.OnToolCallStarted(acc.id, acc.name); err != nil {
+					return ChatResponse{}, err
+				}
 			}
 		}
 	}
@@ -207,6 +221,6 @@ func ParseChatCompletionStream(r io.Reader, onDelta func(delta string) error) (C
 }
 
 // ParseChatCompletionStreamBytes is a test helper around ParseChatCompletionStream.
-func ParseChatCompletionStreamBytes(body []byte, onDelta func(delta string) error) (ChatResponse, error) {
-	return ParseChatCompletionStream(bytes.NewReader(body), onDelta)
+func ParseChatCompletionStreamBytes(body []byte, cb StreamCallbacks) (ChatResponse, error) {
+	return ParseChatCompletionStream(bytes.NewReader(body), cb)
 }

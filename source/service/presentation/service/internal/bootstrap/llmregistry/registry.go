@@ -218,12 +218,14 @@ func (c strictRoutingClient) SendMessage(ctx context.Context, msgs []output.LLMM
 	}
 	opts.Model = APIModelID(opts.Model)
 	onDelta := opts.OnContentDelta
+	onToolStart := opts.OnToolCallStarted
 	return client.SendMessage(ctx, msgs, tools, output.LLMSendOptions{
-		Model:          opts.Model,
-		Temperature:    opts.Temperature,
-		MaxTokens:      opts.MaxTokens,
-		ReusablePrefix: opts.ReusablePrefix,
-		OnContentDelta: onDelta,
+		Model:             opts.Model,
+		Temperature:       opts.Temperature,
+		MaxTokens:         opts.MaxTokens,
+		ReusablePrefix:    opts.ReusablePrefix,
+		OnContentDelta:    onDelta,
+		OnToolCallStarted: onToolStart,
 	})
 }
 

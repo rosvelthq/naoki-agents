@@ -93,7 +93,7 @@ func (c *Client) SendMessage(
 	opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
 	model := c.resolveModel(opts.Model)
-	streaming := opts.OnContentDelta != nil
+	streaming := opts.OnContentDelta != nil || opts.OnToolCallStarted != nil
 	req := chatRequest{
 		Model:    model,
 		Messages: toAPIMessages(msgs),
@@ -117,7 +117,7 @@ func (c *Client) SendMessage(
 	var resp chatResponse
 	if streaming {
 		resp, err = retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
-			return c.doStreamHTTPCall(ctx, body, opts.OnContentDelta)
+			return c.doStreamHTTPCall(ctx, body, opts.OnContentDelta, opts.OnToolCallStarted)
 		})
 	} else {
 		resp, err = retry.WithRetry(ctx, c.retryCfg, classifyErr, func(ctx context.Context) (chatResponse, error) {
@@ -195,7 +195,7 @@ func (c *Client) doHTTPCall(ctx context.Context, body []byte) (chatResponse, err
 	return result, nil
 }
 
-func (c *Client) doStreamHTTPCall(ctx context.Context, body []byte, onDelta func(string)) (chatResponse, error) {
+func (c *Client) doStreamHTTPCall(ctx context.Context, body []byte, onDelta func(string), onToolStart func(id, name string)) (chatResponse, error) {
 	url := c.cfg.BaseURL + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
@@ -236,11 +236,19 @@ func (c *Client) doStreamHTTPCall(ctx context.Context, body []byte, onDelta func
 		}
 	}
 
-	wrapped := func(delta string) error {
-		if onDelta != nil {
-			onDelta(delta)
-		}
-		return nil
+	wrapped := openaicompat.StreamCallbacks{
+		OnContentDelta: func(delta string) error {
+			if onDelta != nil {
+				onDelta(delta)
+			}
+			return nil
+		},
+		OnToolCallStarted: func(id, name string) error {
+			if onToolStart != nil {
+				onToolStart(id, name)
+			}
+			return nil
+		},
 	}
 	parsed, err := openaicompat.ParseChatCompletionStream(httpResp.Body, wrapped)
 	if err != nil {

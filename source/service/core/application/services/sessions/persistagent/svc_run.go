@@ -58,7 +58,7 @@ func (s *service) Run(ctx context.Context, in interfaces.PersistAgentInput) (int
 	}
 
 	state := &runState{}
-	tools := s.tools(in.Environment, ws, state)
+	tools := s.tools(in.Environment, ws, state, in.RefreshRemoteURL)
 
 	result, err := s.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: []output.LLMMessage{

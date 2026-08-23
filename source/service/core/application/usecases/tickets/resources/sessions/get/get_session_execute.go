@@ -3,10 +3,14 @@ package get
 import (
 	"context"
 	"fmt"
+	"time"
 
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 )
+
+// Default lease TTL for reporting sendInProgress (matches send/answer default).
+const sendLeaseTTL = 10 * time.Minute
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.AccountID == "" {
@@ -36,6 +40,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("list session members: %w", err)
 	}
 
+	sendInProgress := state.CurrentSendID != nil && *state.CurrentSendID != ""
+	if sendInProgress && state.CurrentSendStartedAt != nil && time.Since(*state.CurrentSendStartedAt) > sendLeaseTTL {
+		// Stale lease (process died without release): do not block the UI forever.
+		sendInProgress = false
+	}
+
 	return Response{
 		ID:                t.ID,
 		ProjectID:         tracker.ProjectID,
@@ -45,7 +55,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Substatus:         t.Substatus,
 		ChatThreadID:      derefString(state.ChatThreadID),
 		TurnCount:         state.TurnCount,
-		SendInProgress:    state.CurrentSendID != nil && *state.CurrentSendID != "",
+		SendInProgress:    sendInProgress,
 		AssignedMemberIDs: memberIDs,
 		CreatedAt:         t.CreatedAt,
 		UpdatedAt:         t.UpdatedAt,

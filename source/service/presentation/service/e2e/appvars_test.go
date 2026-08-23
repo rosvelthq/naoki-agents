@@ -66,7 +66,7 @@ func TestAppvars_RealLoadersAndDomainSnapshotStayInParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSnapshotValue(t, "INTERNALS:LLM_CREDITS:ENUM", creditEnum)
-	assertSnapshotValue(t, "INTERNALS:LLM_CREDITS:"+baseCreditID+":USD_PER_CREDIT_SCALED", "100000000")
+	assertSnapshotValue(t, "INTERNALS:LLM_CREDITS:"+baseCreditID+":USD_PER_CREDIT_SCALED", "100000")
 	if _, ok := env.OverlaySnapshot()[env.ResolveKey("INTERNALS:LLM_CREDITS:"+baseCreditID+":EFFECTIVE_TO")]; ok {
 		t.Fatal("SQL NULL must remain absent from the dotenv snapshot")
 	}

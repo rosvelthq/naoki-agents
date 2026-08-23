@@ -27,11 +27,8 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
-	if !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
-		httputil.WriteError(w, http.StatusBadRequest, "Accept: text/event-stream required")
-		return
-	}
 
+	wantSSE := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	resp, err := uc.Execute(r.Context(), sendsession.Command{
 		AccountID:     accountID,
 		TicketID:      r.PathValue("ticketId"),
@@ -41,6 +38,17 @@ func (h *Handler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		writeSessionError(w, err)
+		return
+	}
+
+	if !wantSSE {
+		// Turn already runs detached from HTTP cancel inside StreamAgentRun.
+		// Drain events so the goroutine can finish; client follows via realtime + lease.
+		go sendlib.Drain(resp.Events)
+		httputil.WriteJSON(w, http.StatusAccepted, map[string]any{
+			"accepted":       true,
+			"sendInProgress": true,
+		})
 		return
 	}
 

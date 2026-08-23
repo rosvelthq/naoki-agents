@@ -18,7 +18,8 @@ type answerAskRequest struct {
 }
 
 // AnswerAsk records the user's reply as the pending naoki_ask_user tool_result
-// and streams the resumed session turn (SSE).
+// and resumes the session turn. Prefer SSE for live tokens; without Accept stream
+// returns 202 and the turn continues server-side (realtime + lease).
 func (h *Handler) AnswerAsk(w http.ResponseWriter, r *http.Request) {
 	scope, err := requestscope.Get(r.Context())
 	if err != nil {
@@ -39,11 +40,8 @@ func (h *Handler) AnswerAsk(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "answer is required")
 		return
 	}
-	if !strings.Contains(r.Header.Get("Accept"), "text/event-stream") {
-		httputil.WriteError(w, http.StatusBadRequest, "Accept: text/event-stream required")
-		return
-	}
 
+	wantSSE := strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	resp, err := uc.Execute(r.Context(), answersession.Command{
 		AccountID:  accountID,
 		TicketID:   r.PathValue("ticketId"),
@@ -53,6 +51,15 @@ func (h *Handler) AnswerAsk(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		writeSessionError(w, err)
+		return
+	}
+
+	if !wantSSE {
+		go sendlib.Drain(resp.Events)
+		httputil.WriteJSON(w, http.StatusAccepted, map[string]any{
+			"accepted":       true,
+			"sendInProgress": true,
+		})
 		return
 	}
 

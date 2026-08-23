@@ -45,6 +45,8 @@ type SessionAgentTurnEvents struct {
 	OnEnvironmentFailed     func(ctx context.Context, code, message string)
 	OnSessionSummaryUpdated func(ctx context.Context, name, description string)
 	OnKeepalive             func(ctx context.Context)
+	// PullInboundMessages injects queued next_iteration user messages between loop iterations.
+	PullInboundMessages func(ctx context.Context) ([]output.LLMMessage, error)
 }
 
 // SessionAgentTurnResult is the terminal outcome of a session agent turn.

@@ -12,6 +12,7 @@ import (
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpconnectionstore "naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
+	messageattachmentrepo "naokiagents/service/adapters/repositories/messageattachmentrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
 	orgdirectiverepo "naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql"
 	orgskillrepo "naokiagents/service/adapters/repositories/orgskillrepository/postgresql"
@@ -26,11 +27,8 @@ import (
 	trackerrepo "naokiagents/service/adapters/repositories/tickettrackerrepository/postgresql"
 	ticketoverlaysrepo "naokiagents/service/adapters/repositories/ticketvariableoverlays/postgresql"
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
-	messageattachmentrepo "naokiagents/service/adapters/repositories/messageattachmentrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
 	agenticprompt "naokiagents/service/core/application/library/agenticprompt"
-	"naokiagents/service/core/application/services/llmcapabilities"
-	"naokiagents/service/core/application/services/messageattachments"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agenticagent "naokiagents/service/core/application/services/agenticagent"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
@@ -40,12 +38,15 @@ import (
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
+	"naokiagents/service/core/application/services/llmcapabilities"
 	mcpserverssvc "naokiagents/service/core/application/services/mcp/servers"
+	"naokiagents/service/core/application/services/messageattachments"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	sessionagent "naokiagents/service/core/application/services/sessionagent"
 	persistagent "naokiagents/service/core/application/services/sessions/persistagent"
+	"naokiagents/service/core/application/services/sessions/turngate"
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	ticketeventappendsvc "naokiagents/service/core/application/services/tickets/ticketeventappend"
@@ -127,8 +128,12 @@ import (
 	setrunmode "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setrunmode"
 	setvaluetarget "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setvaluetarget"
 	answersessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/answer"
+	enqueuesession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/enqueue"
+	interruptsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/interrupt"
+	pressuresession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/pressure"
 	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
+	uploadattachment "naokiagents/service/core/application/usecases/tickets/resources/attachments/upload"
 	createcommentpinmessage "naokiagents/service/core/application/usecases/tickets/resources/commentpinmessages/create"
 	createcommentpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/create"
 	deletecommentpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/delete"
@@ -142,7 +147,6 @@ import (
 	listmembers "naokiagents/service/core/application/usecases/tickets/resources/members/list"
 	unassignmember "naokiagents/service/core/application/usecases/tickets/resources/members/unassign"
 	createmessage "naokiagents/service/core/application/usecases/tickets/resources/messages/create"
-	uploadattachment "naokiagents/service/core/application/usecases/tickets/resources/attachments/upload"
 	listmessages "naokiagents/service/core/application/usecases/tickets/resources/messages/list"
 	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
 	listrelations "naokiagents/service/core/application/usecases/tickets/resources/relations/list"
@@ -150,6 +154,9 @@ import (
 	createsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/create"
 	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
 	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
+	deletesessioninbound "naokiagents/service/core/application/usecases/tickets/resources/sessioninbounds/delete"
+	listsessioninbounds "naokiagents/service/core/application/usecases/tickets/resources/sessioninbounds/list"
+	updatesessioninbound "naokiagents/service/core/application/usecases/tickets/resources/sessioninbounds/update"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
 	deletethread "naokiagents/service/core/application/usecases/tickets/resources/threads/delete"
 	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
@@ -1354,6 +1361,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Tickets:       di.MustGet[output.TicketRepository](r),
 			Trackers:      di.MustGet[output.TicketTrackerRepository](r),
 			Links:         di.MustGet[output.VCSRepositoryLinkRepository](r),
+			Repositories:  deps.Platform.VCSRepository,
 			Installations: deps.Platform.VCSInstallation,
 			VCS:           deps.VCSRegistry,
 			Envs:          envs,
@@ -1363,9 +1371,9 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				MaxIterations: deps.Sessions.MaxIterations,
 				MaxWallClock:  wallClock,
 			}, deps.Logger, usage, deps.PricingCatalog),
-			NaokifileParser:   deps.Parser,
-			NaokifileBuild:    naokifileBuild,
-			EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
+			NaokifileParser: deps.Parser,
+			NaokifileBuild:  naokifileBuild,
+			EnvTTL:          time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 			// BootWait must NOT track agent wall clock (that is hours). Zero →
 			// sessionagent default 15m for environment readiness only.
 			BootWait:          0,
@@ -1373,6 +1381,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			PersistAgent:      persistAgent,
 		}), nil
+	})
+
+	AddSingleton(app, func(di.Resolver) (interfaces.TurngateService, error) {
+		return turngate.NewService(), nil
 	})
 
 	AddScoped(app, func(r di.Resolver) (*createsession.UseCase, error) {
@@ -1442,6 +1454,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			envs,
 			di.MustGet[interfaces.SessionAgentService](r),
 			deps.LLMRegistry.StrictRoutingClient(),
+			di.MustGet[interfaces.TurngateService](r),
 			sendsessionmessage.Options{
 				DefaultModel:      deps.Sessions.DefaultModel,
 				LeaseTimeout:      lease,
@@ -1451,7 +1464,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
@@ -1471,6 +1484,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			envs,
 			di.MustGet[interfaces.SessionAgentService](r),
 			deps.LLMRegistry.StrictRoutingClient(),
+			di.MustGet[interfaces.TurngateService](r),
 			answersessionmessage.Options{
 				DefaultModel:      deps.Sessions.DefaultModel,
 				LeaseTimeout:      lease,
@@ -1480,7 +1494,51 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithBroadcast(deps.Broadcast), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*interruptsession.UseCase, error) {
+		return interruptsession.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+			di.MustGet[interfaces.TurngateService](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*enqueuesession.UseCase, error) {
+		return enqueuesession.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+			deps.Sessions.DefaultModel,
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*pressuresession.UseCase, error) {
+		return pressuresession.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listsessioninbounds.UseCase, error) {
+		return listsessioninbounds.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*updatesessioninbound.UseCase, error) {
+		return updatesessioninbound.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*deletesessioninbound.UseCase, error) {
+		return deletesessioninbound.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+		), nil
 	})
 }
 

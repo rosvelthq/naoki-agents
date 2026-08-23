@@ -499,3 +499,7 @@ func (*cascadeTestRepo) RemoveThreadMember(context.Context, string, string) erro
 func (*cascadeTestRepo) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
 	panic("unused")
 }
+func (*cascadeTestRepo) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (*cascadeTestRepo) DeleteUserMessage(context.Context, string) error                { return nil }
+func (*cascadeTestRepo) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+

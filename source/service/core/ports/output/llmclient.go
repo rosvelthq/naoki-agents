@@ -68,8 +68,13 @@ type LLMSendOptions struct {
 	MaxTokens      int
 	ReusablePrefix bool
 	// OnContentDelta, when set, requests provider streaming and invokes the
-	// callback for each incremental text chunk. Nil keeps the non-streaming path.
+	// callback for each incremental text chunk. Nil keeps the non-streaming path
+	// unless OnToolCallStarted is also set.
 	OnContentDelta func(delta string)
+	// OnToolCallStarted fires once per tool call as soon as the stream exposes
+	// both id and name — before argument tokens finish. Lets UIs show the tool
+	// chip while large write/edit payloads are still generating.
+	OnToolCallStarted func(id, name string)
 }
 
 // LLMCompleteResult is the successful response to Complete.

@@ -58,7 +58,7 @@ func run(cmdArgv []string, dotenvFlag string, skipPreflight, minimal bool) error
 	}
 
 	loadDir := filepath.Join(root, "scripts", "service", "dotenv")
-	out, err := exec.Command("go", "run", "-C", loadDir, ".", "-file", path, "json").Output()
+	out, err := exec.Command("go", "run", "-C", loadDir, ".", "--file", path, "json").Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {

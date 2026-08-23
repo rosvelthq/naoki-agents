@@ -28,6 +28,7 @@ func MergeRunEvents(parts ...agentloopsvc.RunEvents) *agentloopsvc.RunEvents {
 		OnConversationAppend: chainConversationAppend(active),
 		OnContentDelta:       chainContentDelta(active),
 		OnTurn:               chainTurn(active),
+		OnToolCallAnnounced:  chainToolCallAnnounced(active),
 		OnToolCall:           chainToolCall(active),
 		OnToolResult:         chainToolResult(active),
 		OnFinished:           chainFinished(active),
@@ -89,6 +90,23 @@ func chainTurn(parts []agentloopsvc.RunEvents) func(context.Context, agentloopsv
 	}
 }
 
+func chainToolCallAnnounced(parts []agentloopsvc.RunEvents) func(context.Context, string, string) {
+	var fns []func(context.Context, string, string)
+	for _, p := range parts {
+		if p.OnToolCallAnnounced != nil {
+			fns = append(fns, p.OnToolCallAnnounced)
+		}
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	return func(ctx context.Context, callID, name string) {
+		for _, fn := range fns {
+			fn(ctx, callID, name)
+		}
+	}
+}
+
 func chainToolCall(parts []agentloopsvc.RunEvents) func(context.Context, agentloopsvc.ToolCallEvent) {
 	var fns []func(context.Context, agentloopsvc.ToolCallEvent)
 	for _, p := range parts {
@@ -144,6 +162,7 @@ func runEventsEmpty(ev agentloopsvc.RunEvents) bool {
 	return ev.OnConversationAppend == nil &&
 		ev.OnContentDelta == nil &&
 		ev.OnTurn == nil &&
+		ev.OnToolCallAnnounced == nil &&
 		ev.OnToolCall == nil &&
 		ev.OnToolResult == nil &&
 		ev.OnFinished == nil

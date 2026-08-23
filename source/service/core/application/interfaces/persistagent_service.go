@@ -30,6 +30,9 @@ type PersistAgentInput struct {
 	// ThreadID is optional context from the session turn; metering uses TicketID
 	// (plate=ticket), not the chat thread plate, so persist cost does not inflate chat.
 	ThreadID string
+	// RefreshRemoteURL mints a fresh clone URL before push. Required for sessions
+	// longer than the GitHub installation token TTL (~1h).
+	RefreshRemoteURL func(ctx context.Context) (cloneURL string, err error)
 }
 
 // PersistAgentAction is the terminal decision of one persist run.

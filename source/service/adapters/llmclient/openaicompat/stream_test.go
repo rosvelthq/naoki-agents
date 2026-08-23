@@ -20,9 +20,11 @@ func TestParseChatCompletionStream_TextDeltas(t *testing.T) {
 	}, "\n")
 
 	var deltas []string
-	resp, err := openaicompat.ParseChatCompletionStreamBytes([]byte(body), func(d string) error {
-		deltas = append(deltas, d)
-		return nil
+	resp, err := openaicompat.ParseChatCompletionStreamBytes([]byte(body), openaicompat.StreamCallbacks{
+		OnContentDelta: func(d string) error {
+			deltas = append(deltas, d)
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("ParseChatCompletionStream: %v", err)
@@ -41,7 +43,7 @@ func TestParseChatCompletionStream_TextDeltas(t *testing.T) {
 	}
 }
 
-func TestParseChatCompletionStream_ToolCalls(t *testing.T) {
+func TestParseChatCompletionStream_ToolCallsAnnounceEarly(t *testing.T) {
 	body := strings.Join([]string{
 		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"naoki_get_ticket","arguments":""}}]}}]}`,
 		``,
@@ -53,9 +55,18 @@ func TestParseChatCompletionStream_ToolCalls(t *testing.T) {
 		``,
 	}, "\n")
 
-	resp, err := openaicompat.ParseChatCompletionStreamBytes([]byte(body), nil)
+	var announced []string
+	resp, err := openaicompat.ParseChatCompletionStreamBytes([]byte(body), openaicompat.StreamCallbacks{
+		OnToolCallStarted: func(id, name string) error {
+			announced = append(announced, id+":"+name)
+			return nil
+		},
+	})
 	if err != nil {
 		t.Fatalf("ParseChatCompletionStream: %v", err)
+	}
+	if len(announced) != 1 || announced[0] != "call_1:naoki_get_ticket" {
+		t.Fatalf("announced = %#v, want early id+name once", announced)
 	}
 	calls := resp.Choices[0].Message.ToolCalls
 	if len(calls) != 1 {

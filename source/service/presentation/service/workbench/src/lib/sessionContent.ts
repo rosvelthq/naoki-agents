@@ -22,7 +22,10 @@ export type SessionThreadItem =
       id: string;
       role: "user" | "assistant" | "system";
       text: string;
+      /** Row insert time (enqueue for deferred inbound). */
       createdAt: string;
+      /** Agent reading order; set when inbound is claimed or row is published. */
+      publishedAt?: string;
       attachments?: MessageAttachmentView[];
     }
   | {
@@ -31,6 +34,7 @@ export type SessionThreadItem =
       text: string;
       toolCalls: SessionToolCall[];
       createdAt: string;
+      publishedAt?: string;
     }
   | {
       type: "tool_result";
@@ -40,6 +44,7 @@ export type SessionThreadItem =
       content: string;
       error?: string;
       createdAt: string;
+      publishedAt?: string;
     };
 
 type ApiToolCall = {
@@ -206,12 +211,17 @@ type SessionMessageRow = {
   author: string;
   message: string;
   createdAt: string;
+  publishedAt?: string;
   kind?: string;
   toolCallId?: string;
   toolName?: string;
   toolCalls?: unknown;
   attachments?: MessageAttachmentView[];
 };
+
+function rowPublishedAt(row: SessionMessageRow): string | undefined {
+  return row.publishedAt || undefined;
+}
 
 /** Map API session or thread messages into UI thread items. */
 export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThreadItem[] {
@@ -226,28 +236,32 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
         toolName: row.toolName?.trim() || "tool",
         content: row.message,
         createdAt: row.createdAt,
+        publishedAt: rowPublishedAt(row),
       });
       continue;
     }
     if (kind === "assistant") {
       const toolCalls = apiToolCalls(row.toolCalls);
       const text = row.message ?? "";
+      // Prose keeps row id; tools get a suffix so same published_at sorts speak→tools.
       if (text.trim()) {
         items.push({
           type: "prose",
-          id: `${row.id}-prose`,
+          id: row.id,
           role: "assistant",
           text,
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
       }
       if (toolCalls.length > 0) {
         items.push({
           type: "assistant_tools",
-          id: row.id,
+          id: `${row.id}-tools`,
           text: "",
           toolCalls,
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
       } else if (!text.trim()) {
         items.push({
@@ -256,6 +270,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
           role: "assistant",
           text: "",
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
       }
       continue;
@@ -271,6 +286,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
         role: role === "user" ? "user" : role === "system" ? "system" : "assistant",
         text: row.message,
         createdAt: row.createdAt,
+        publishedAt: rowPublishedAt(row),
         attachments: role === "user" ? row.attachments : undefined,
       });
       continue;
@@ -286,6 +302,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
           text: "",
           toolCalls: [{ id: row.id, name: "tool", arguments: row.message }],
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
         continue;
       }
@@ -294,7 +311,14 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
         if (isLegacyLoopSnapshot(row.message)) {
           continue;
         }
-        items.push({ type: "prose", id: row.id, role: "system", text: row.message, createdAt: row.createdAt });
+        items.push({
+          type: "prose",
+          id: row.id,
+          role: "system",
+          text: row.message,
+          createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
+        });
       } else {
         items.push({
           type: "prose",
@@ -302,6 +326,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
           role: role === "user" ? "user" : "assistant",
           text: row.message,
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
           attachments: role === "user" ? row.attachments : undefined,
         });
       }
@@ -317,6 +342,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
         content: typeof env.content === "string" ? env.content : "",
         error: typeof env.error === "string" ? env.error : undefined,
         createdAt: row.createdAt,
+        publishedAt: rowPublishedAt(row),
       });
       continue;
     }
@@ -327,19 +353,21 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
       if (text.trim()) {
         items.push({
           type: "prose",
-          id: `${row.id}-prose`,
+          id: row.id,
           role: "assistant",
           text,
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
       }
       if (toolCalls.length > 0) {
         items.push({
           type: "assistant_tools",
-          id: row.id,
+          id: `${row.id}-tools`,
           text: "",
           toolCalls,
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
       } else if (!text.trim()) {
         items.push({
@@ -348,6 +376,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
           role: "assistant",
           text: "",
           createdAt: row.createdAt,
+          publishedAt: rowPublishedAt(row),
         });
       }
       continue;
@@ -364,6 +393,7 @@ export function parseSessionThreadItems(rows: SessionMessageRow[]): SessionThrea
       role: role === "user" ? "user" : role === "system" ? "system" : "assistant",
       text,
       createdAt: row.createdAt,
+      publishedAt: rowPublishedAt(row),
       attachments: role === "user" ? row.attachments : undefined,
     });
   }
@@ -443,6 +473,10 @@ export function parseSessionMessageRows(json: unknown): SessionMessageRow[] {
       author: typeof m.author === "string" ? m.author : "AGENT",
       message: m.message,
       createdAt: typeof m.createdAt === "string" ? m.createdAt : "",
+      publishedAt:
+        typeof m.publishedAt === "string" && m.publishedAt
+          ? m.publishedAt
+          : undefined,
       kind: typeof m.kind === "string" ? m.kind : undefined,
       toolCallId: typeof m.toolCallId === "string" ? m.toolCallId : undefined,
       toolName: typeof m.toolName === "string" ? m.toolName : undefined,

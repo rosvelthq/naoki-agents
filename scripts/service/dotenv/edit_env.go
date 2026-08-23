@@ -256,10 +256,7 @@ func renderEnvValue(value string) string {
 	if value == "" {
 		return `""`
 	}
-	needsQuote := false
-	if strings.ContainsAny(value, " \t\n\r\"'#\\") {
-		needsQuote = true
-	}
+	needsQuote := strings.ContainsAny(value, " \t\n\r\"'#\\")
 	for _, r := range value {
 		if !unicode.IsPrint(r) && r != '\n' && r != '\t' {
 			needsQuote = true

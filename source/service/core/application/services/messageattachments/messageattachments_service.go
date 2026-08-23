@@ -147,6 +147,23 @@ func (s *Service) CreateLinked(
 	return id, nil
 }
 
+func (s *Service) ReplaceLinked(ctx context.Context, orgID, threadID, actorID, messageID string, objectIDs []string) error {
+	if s.attachments == nil {
+		return nil
+	}
+	if err := s.attachments.DeleteByMessageID(ctx, orgID, messageID); err != nil {
+		return err
+	}
+	if len(objectIDs) == 0 {
+		return nil
+	}
+	validated, err := s.ValidatePending(ctx, orgID, threadID, actorID, objectIDs)
+	if err != nil {
+		return err
+	}
+	return s.LinkAfterMessage(ctx, orgID, messageID, validated)
+}
+
 func (s *Service) ListForMessages(ctx context.Context, messageIDs []string) (map[string][]thread.MessageAttachment, error) {
 	m, err := s.attachments.ListByMessageIDs(ctx, messageIDs)
 	if err != nil {

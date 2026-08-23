@@ -69,6 +69,10 @@ func (*scopeTickets) CreateMessage(context.Context, ticket.Message) (string, tim
 func (*scopeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*scopeTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (*scopeTickets) DeleteUserMessage(context.Context, string) error                { return nil }
+func (*scopeTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+
 func (*scopeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }

@@ -29,9 +29,15 @@ type RunEvents struct {
 	OnConversationAppend func(ctx context.Context, msg output.LLMMessage) error
 	OnContentDelta       func(ctx context.Context, delta string)
 	OnTurn               func(ctx context.Context, ev TurnEvent)
-	OnToolCall           func(ctx context.Context, ev ToolCallEvent)
-	OnToolResult         func(ctx context.Context, ev ToolResultEvent)
-	OnFinished           func(ctx context.Context, result RunResult)
+	// OnToolCallAnnounced fires when the LLM stream first exposes a tool id+name,
+	// before argument tokens finish (so UIs can show the chip during long writes).
+	OnToolCallAnnounced func(ctx context.Context, callID, name string)
+	OnToolCall          func(ctx context.Context, ev ToolCallEvent)
+	OnToolResult        func(ctx context.Context, ev ToolResultEvent)
+	OnFinished          func(ctx context.Context, result RunResult)
+	// PullInboundMessages returns user messages to inject before the next LLM
+	// call (session steering). Called once per iteration after cancel/budget checks.
+	PullInboundMessages func(ctx context.Context) ([]output.LLMMessage, error)
 }
 
 // TurnEvent is one LLM SendMessage attempt (success or failure).

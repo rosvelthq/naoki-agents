@@ -72,6 +72,10 @@ func (ticketRepoStub) CreateMessage(context.Context, ticket.Message) (string, ti
 func (ticketRepoStub) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (ticketRepoStub) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (ticketRepoStub) DeleteUserMessage(context.Context, string) error                { return nil }
+func (ticketRepoStub) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+
 func (ticketRepoStub) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	return nil, 0, nil
 }

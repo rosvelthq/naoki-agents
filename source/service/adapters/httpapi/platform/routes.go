@@ -459,6 +459,18 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("session", "use")(sessionsH.ListMessages))
 		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/messages",
 			requirePerm("session", "use")(sessionsH.SendMessage))
+		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/inbound/pressure",
+			requirePerm("session", "use")(sessionsH.PressureInbound))
+		orgProtected.HandleFunc("GET /v1/sessions/{ticketId}/inbound",
+			requirePerm("session", "use")(sessionsH.ListInbound))
+		orgProtected.HandleFunc("PATCH /v1/sessions/{ticketId}/inbound/{inboundId}",
+			requirePerm("session", "use")(sessionsH.UpdateInbound))
+		orgProtected.HandleFunc("DELETE /v1/sessions/{ticketId}/inbound/{inboundId}",
+			requirePerm("session", "use")(sessionsH.DeleteInbound))
+		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/inbound",
+			requirePerm("session", "use")(sessionsH.EnqueueInbound))
+		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/interrupt",
+			requirePerm("session", "use")(sessionsH.Interrupt))
 		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/answer",
 			requirePerm("session", "use")(sessionsH.AnswerAsk))
 		orgProtected.HandleFunc("POST /v1/sessions/{ticketId}/transition",

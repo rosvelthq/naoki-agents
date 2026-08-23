@@ -26,7 +26,12 @@ func beginSSE(w http.ResponseWriter) (http.Flusher, error) {
 
 func writeSSEFrame(w http.ResponseWriter, flusher http.Flusher, ev sendlib.StreamEvent) error {
 	if ev.Kind == sendlib.EventKeepalive {
+		// Comment keeps proxies alive; named event drives the workbench "Thinking…" UI
+		// (EventSource ignores SSE comments).
 		if _, err := fmt.Fprintf(w, ": keepalive\n\n"); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: thinking\ndata: {}\n\n"); err != nil {
 			return err
 		}
 		flusher.Flush()
@@ -111,8 +116,15 @@ func sseEventData(ev sendlib.StreamEvent) (string, map[string]any, error) {
 			"name":        ev.SessionSummaryUpdated.Name,
 			"description": ev.SessionSummaryUpdated.Description,
 		}, nil
+	case sendlib.EventInboundInjected:
+		return "inbound_injected", map[string]any{
+			"inbound_id": ev.InboundInjected.InboundID,
+			"message_id": ev.InboundInjected.MessageID,
+			"content":    ev.InboundInjected.Content,
+			"delivery":   ev.InboundInjected.Delivery,
+		}, nil
 	case sendlib.EventKeepalive:
-		return "keepalive", map[string]any{}, nil
+		return "thinking", map[string]any{}, nil
 	default:
 		return "", nil, fmt.Errorf("unknown stream event kind %d", ev.Kind)
 	}

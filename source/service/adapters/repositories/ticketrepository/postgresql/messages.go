@@ -49,10 +49,22 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	if m.ToolName != nil {
 		toolName = *m.ToolName
 	}
+	var publishedAtArg any
+	switch {
+	case m.DeferPublish:
+		publishedAtArg = nil
+	case m.PublishedAt != nil && !m.PublishedAt.IsZero():
+		publishedAtArg = m.PublishedAt.UTC()
+	case !m.CreatedAt.IsZero():
+		publishedAtArg = m.CreatedAt.UTC()
+	default:
+		publishedAtArg = nil // COALESCE with created_at/now in SQL
+	}
 
 	args := []any{
 		r.org.ID(), m.ThreadID, parent, account, agent, string(m.Author), m.Message,
 		string(kind), llm, toolCallID, toolName, string(significance), createdAtArg,
+		m.DeferPublish, publishedAtArg,
 	}
 
 	// Prefer ambient tx from ctx (TxManager / WithTx). Otherwise open a local
@@ -88,10 +100,70 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	return id, createdAt, nil
 }
 
+func (r *Repository) UpdateUserMessageContent(ctx context.Context, messageID, content string) error {
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_messages
+		SET message = $3
+		WHERE organization_id = $1
+		  AND id = $2
+		  AND author = $4
+	`, r.org.ID(), messageID, content, string(ticket.AuthorUser))
+	if err != nil {
+		return fmt.Errorf("update user message content: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("update user message content: not found or not user author")
+	}
+	return nil
+}
+
+func (r *Repository) DeleteUserMessage(ctx context.Context, messageID string) error {
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		DELETE FROM thr_messages
+		WHERE organization_id = $1
+		  AND id = $2
+		  AND author = $3
+	`, r.org.ID(), messageID, string(ticket.AuthorUser))
+	if err != nil {
+		return fmt.Errorf("delete user message: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("delete user message: not found or not user author")
+	}
+	return nil
+}
+
+func (r *Repository) PublishMessages(ctx context.Context, messageIDs []string, at time.Time) error {
+	if len(messageIDs) == 0 {
+		return nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	if _, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_messages
+		SET published_at = $3
+		WHERE organization_id = $1
+		  AND id = ANY($2::uuid[])
+	`, r.org.ID(), pq.Array(messageIDs), at.UTC()); err != nil {
+		return fmt.Errorf("publish messages: %w", err)
+	}
+	return nil
+}
+
 const insertMessageSQL = `INSERT INTO thr_messages (
 	organization_id, thread_id, parent_message_id, account_id, agent_id,
-	author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13::timestamptz, now()))
+	author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at, published_at
+) VALUES (
+	$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+	COALESCE($13::timestamptz, now()),
+	CASE
+		WHEN $14::boolean THEN NULL
+		ELSE COALESCE($15::timestamptz, COALESCE($13::timestamptz, now()))
+	END
+)
  RETURNING id, created_at`
 
 func (r *Repository) insertMessageWithCalls(
@@ -134,16 +206,17 @@ func (r *Repository) GetMessageByID(ctx context.Context, id string) (*ticket.Mes
 		toolCallID   sql.NullString
 		toolName     sql.NullString
 		significance string
+		published    sql.NullTime
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, organization_id, thread_id, parent_message_id, account_id, agent_id,
-		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at
+		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at, published_at
 		 FROM thr_messages
 		 WHERE organization_id = $1 AND id = $2`,
 		r.org.ID(), id,
 	).Scan(
 		&msg.ID, &msg.OrganizationID, &msg.ThreadID, &parent, &account, &agent,
-		&author, &msg.Message, &kind, &llm, &toolCallID, &toolName, &significance, &msg.CreatedAt,
+		&author, &msg.Message, &kind, &llm, &toolCallID, &toolName, &significance, &msg.CreatedAt, &published,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -154,6 +227,10 @@ func (r *Repository) GetMessageByID(ctx context.Context, id string) (*ticket.Mes
 	msg.Author = ticket.Author(author)
 	msg.Kind = ticket.MessageKind(kind)
 	msg.Significance = ticket.Significance(significance)
+	if published.Valid {
+		t := published.Time.UTC()
+		msg.PublishedAt = &t
+	}
 	scanMessageOptionals(&msg, parent, account, agent, llm, toolCallID, toolName)
 	calls, err := r.listToolCalls(ctx, []string{msg.ID})
 	if err != nil {
@@ -166,11 +243,11 @@ func (r *Repository) GetMessageByID(ctx context.Context, id string) (*ticket.Mes
 func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
 		`SELECT id, organization_id, thread_id, parent_message_id, account_id, agent_id,
-		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at,
+		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at, published_at,
 		        count(*) OVER() AS total
 		 FROM thr_messages
 		 WHERE organization_id = $1 AND thread_id = $2
-		 ORDER BY created_at ASC, id
+		 ORDER BY published_at ASC NULLS LAST, id ASC
 		 OFFSET $3 LIMIT NULLIF($4, 0)`,
 		r.org.ID(), threadID, offset, limit,
 	)
@@ -194,16 +271,21 @@ func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, 
 			toolCallID   sql.NullString
 			toolName     sql.NullString
 			significance string
+			published    sql.NullTime
 		)
 		if err := rows.Scan(
 			&msg.ID, &msg.OrganizationID, &msg.ThreadID, &parent, &account, &agent,
-			&author, &msg.Message, &kind, &llm, &toolCallID, &toolName, &significance, &msg.CreatedAt, &total,
+			&author, &msg.Message, &kind, &llm, &toolCallID, &toolName, &significance, &msg.CreatedAt, &published, &total,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan message: %w", err)
 		}
 		msg.Author = ticket.Author(author)
 		msg.Kind = ticket.MessageKind(kind)
 		msg.Significance = ticket.Significance(significance)
+		if published.Valid {
+			t := published.Time.UTC()
+			msg.PublishedAt = &t
+		}
 		scanMessageOptionals(&msg, parent, account, agent, llm, toolCallID, toolName)
 		items = append(items, msg)
 		ids = append(ids, msg.ID)

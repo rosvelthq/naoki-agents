@@ -32,6 +32,7 @@ const (
 	EventEnvironmentSleeping
 	EventSessionSummaryUpdated
 	EventKeepalive
+	EventInboundInjected
 )
 
 type StreamEvent struct {
@@ -46,6 +47,14 @@ type StreamEvent struct {
 	EnvironmentFailed     EnvironmentFailedPayload
 	EnvironmentSleeping   EnvironmentSleepingPayload
 	SessionSummaryUpdated SessionSummaryPayload
+	InboundInjected       InboundInjectedPayload
+}
+
+type InboundInjectedPayload struct {
+	InboundID string
+	MessageID string
+	Content   string
+	Delivery  string
 }
 
 type ToolCallStartedPayload struct {

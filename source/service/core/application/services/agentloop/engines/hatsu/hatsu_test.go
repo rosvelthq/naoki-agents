@@ -35,7 +35,7 @@ func TestEmitSiteCount(t *testing.T) {
 		emits += strings.Count(src, "emitAppend(ctx,")
 	}
 
-	const expectedAppendSites = 5
+	const expectedAppendSites = 6 // includes injectInbound (memory-only; already persisted at enqueue)
 	const expectedSeedSites = 1
 	const expectedEmitSites = 5
 	if productiveAppends != expectedAppendSites || seedAppends != expectedSeedSites || emits != expectedEmitSites {

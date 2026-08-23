@@ -39,13 +39,13 @@ type rejectResult struct {
 	Reason string
 }
 
-func (s *service) tools(env output.Environment, ws string, state *runState) []agentloopsvc.Tool {
+func (s *service) tools(env output.Environment, ws string, state *runState, refreshRemoteURL func(context.Context) (string, error)) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{
 		&gitStatusTool{env: env, ws: ws},
 		&gitDiffTool{env: env, ws: ws},
 		&readFileTool{env: env, ws: ws},
 		&editGitignoreTool{env: env, ws: ws, state: state},
-		&commitAndPushTool{env: env, ws: ws, state: state},
+		&commitAndPushTool{env: env, ws: ws, state: state, refreshRemoteURL: refreshRemoteURL},
 		&rejectTool{state: state},
 	}
 }
@@ -271,9 +271,10 @@ func (t *editGitignoreTool) Execute(ctx context.Context, call output.LLMToolCall
 }
 
 type commitAndPushTool struct {
-	env   output.Environment
-	ws    string
-	state *runState
+	env              output.Environment
+	ws               string
+	state            *runState
+	refreshRemoteURL func(context.Context) (string, error)
 }
 
 func (t *commitAndPushTool) Schema() output.ToolSchema {
@@ -338,10 +339,10 @@ func (t *commitAndPushTool) Execute(ctx context.Context, call output.LLMToolCall
 		runErr  error
 	)
 	if t.state.protectedIgnoreConfirmed {
-		res, e := gitpersisttool.RunAllowingProtectedIgnore(ctx, t.env, payload)
+		res, e := gitpersisttool.RunAllowingProtectedIgnoreWithRemoteRefresh(ctx, t.env, payload, t.refreshRemoteURL)
 		content, runErr = strings.TrimSpace(res.Content), e
 	} else {
-		res, e := gitpersisttool.Run(ctx, t.env, payload)
+		res, e := gitpersisttool.RunWithRemoteRefresh(ctx, t.env, payload, t.refreshRemoteURL)
 		content, runErr = strings.TrimSpace(res.Content), e
 	}
 	if runErr != nil {

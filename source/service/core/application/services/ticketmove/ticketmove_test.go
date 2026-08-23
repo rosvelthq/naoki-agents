@@ -45,6 +45,10 @@ func (stubJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, er
 func (stubJobQueue) Snooze(context.Context, string, string, time.Time) error {
 	panic("unused")
 }
+func (*stubJobQueue) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (*stubJobQueue) DeleteUserMessage(context.Context, string) error                { return nil }
+func (*stubJobQueue) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+
 func (stubJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }
 
 func moveStatus(sm ticketmove.TicketMoveService, orgID, ticketID string, next ticket.Status) (*ticketmove.MoveResult, error) {

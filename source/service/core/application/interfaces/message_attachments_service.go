@@ -18,6 +18,10 @@ type MessageAttachmentsService interface {
 	// LinkAfterMessage persists attachment rows for a created message.
 	LinkAfterMessage(ctx context.Context, orgID, messageID string, validated []ValidatedAttachment) error
 
+	// ReplaceLinked clears existing links for the message, validates pending uploads,
+	// and links the new set (pending inbound edit).
+	ReplaceLinked(ctx context.Context, orgID, threadID, actorID, messageID string, objectIDs []string) error
+
 	// CreateLinked runs create then LinkAfterMessage in one DB transaction when
 	// validated is non-empty (requires a TxManager on the service).
 	CreateLinked(ctx context.Context, orgID string, validated []ValidatedAttachment, create func(context.Context) (messageID string, err error)) (messageID string, err error)

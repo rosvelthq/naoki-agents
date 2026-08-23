@@ -71,6 +71,10 @@ func (*blockerTickets) CreateMessage(context.Context, ticket.Message) (string, t
 func (*blockerTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*blockerTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
+func (*blockerTickets) DeleteUserMessage(context.Context, string) error                { return nil }
+func (*blockerTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+
 func (*blockerTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
 	panic("unused")
 }

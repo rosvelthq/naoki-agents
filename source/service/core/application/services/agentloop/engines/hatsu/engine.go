@@ -89,9 +89,31 @@ type loopState struct {
 	lastContent string
 	nudgeFired  bool
 
+	// streamedContent tracks OnContentDelta bytes for the in-flight LLM call so
+	// we can flush final Content that never arrived as deltas before tools run.
+	streamedContent strings.Builder
+
 	// latestUpdatePlanCallID pins the most recent update_plan tool result so
 	// compaction never elides the agent's active checklist.
 	latestUpdatePlanCallID string
+}
+
+func (s *loopState) injectInbound(ctx context.Context) error {
+	if s.events == nil || s.events.PullInboundMessages == nil {
+		return nil
+	}
+	msgs, err := s.events.PullInboundMessages(ctx)
+	if err != nil {
+		return err
+	}
+	for _, msg := range msgs {
+		if msg.Role == "" {
+			msg.Role = output.LLMRoleUser
+		}
+		// Already persisted at enqueue time — inject into the live transcript only.
+		s.messages = append(s.messages, msg)
+	}
+	return nil
 }
 
 func (s *loopState) iterate() { s.iterations++ }

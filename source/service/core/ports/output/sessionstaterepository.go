@@ -9,14 +9,29 @@ import (
 
 // SessionStateRepository persists lease and thread metadata for INTERACTIVE tickets.
 type SessionStateRepository interface {
-	// Ensure inserts session state when missing for the ticket.
 	Ensure(ctx context.Context, ticketID, chatThreadID string) error
 	GetByTicketID(ctx context.Context, ticketID string) (*ticket.SessionState, error)
 	AcquireSendLease(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
-	// TouchSendLease refreshes current_send_started_at while the lease is held so
-	// crash recovery can expire leases that are no longer heartbeating.
 	TouchSendLease(ctx context.Context, ticketID, leaseID string) error
 	ReleaseSendLease(ctx context.Context, ticketID, leaseID string) error
 	IncrementTurnCount(ctx context.Context, ticketID string) error
 	SetThreadIDs(ctx context.Context, ticketID, chatThreadID string) error
+
+	EnqueueInbound(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error)
+	GetInboundByID(ctx context.Context, inboundID string) (*ticket.SessionInbound, error)
+	ClaimInboundPending(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) ([]ticket.SessionInbound, error)
+	// ClaimAllInboundPending consumes every pending inbound row (any delivery), oldest first.
+	// Used on turn DONE so next_iteration leftovers cannot strand after FinishStop.
+	ClaimAllInboundPending(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
+	ListInboundPending(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
+	// SetPendingInboundDelivery updates delivery for all pending rows (pressure / relax).
+	SetPendingInboundDelivery(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) (int, error)
+	// UpdateInboundPending patches a pending row. attachmentIDs nil leaves attachment_ids unchanged.
+	UpdateInboundPending(ctx context.Context, inboundID, content string, attachmentIDs *[]string) (*ticket.SessionInbound, error)
+	CancelInboundPending(ctx context.Context, inboundID string) error
+	// ListCancelledInboundMessageIDs returns thr_messages ids linked to cancelled inbound rows.
+	ListCancelledInboundMessageIDs(ctx context.Context, ticketID string) ([]string, error)
+	// ListPendingInboundMessageIDs returns thr_messages ids still waiting in the inbound queue.
+	// Those rows must stay out of the painted thread until ClaimInboundPending (consume).
+	ListPendingInboundMessageIDs(ctx context.Context, ticketID string) ([]string, error)
 }

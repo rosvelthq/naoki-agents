@@ -36,15 +36,16 @@ type SessionDTO struct {
 }
 
 type MessageDTO struct {
-	ID          string                  `json:"id"`
-	Author      string                  `json:"author"`
-	Message     string                  `json:"message"`
-	Kind        string                  `json:"kind,omitempty"`
-	ToolCallID  *string                 `json:"toolCallId,omitempty"`
-	ToolName    *string                 `json:"toolName,omitempty"`
-	ToolCalls   []MessageToolCallDTO    `json:"toolCalls,omitempty"`
-	Attachments []MessageAttachmentDTO  `json:"attachments,omitempty"`
-	CreatedAt   time.Time               `json:"createdAt"`
+	ID          string                 `json:"id"`
+	Author      string                 `json:"author"`
+	Message     string                 `json:"message"`
+	Kind        string                 `json:"kind,omitempty"`
+	ToolCallID  *string                `json:"toolCallId,omitempty"`
+	ToolName    *string                `json:"toolName,omitempty"`
+	ToolCalls   []MessageToolCallDTO   `json:"toolCalls,omitempty"`
+	Attachments []MessageAttachmentDTO `json:"attachments,omitempty"`
+	CreatedAt   time.Time              `json:"createdAt"`
+	PublishedAt *time.Time             `json:"publishedAt,omitempty"`
 }
 
 type MessageAttachmentDTO struct {
@@ -79,13 +80,14 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &invalidTransition):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, ticket.ErrNotFound):
+	case errors.Is(err, ticket.ErrNotFound), errors.Is(err, ticket.ErrInboundNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, ticket.ErrNotMember):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, ticket.ErrBusy),
 		errors.Is(err, ticket.ErrSessionAwaitingUser),
-		errors.Is(err, ticket.ErrNoPendingAskUser):
+		errors.Is(err, ticket.ErrNoPendingAskUser),
+		errors.Is(err, ticket.ErrInboundNotPending):
 		httputil.WriteError(w, http.StatusConflict, err.Error())
 	default:
 		httputil.WriteError(w, http.StatusInternalServerError, "internal server error")

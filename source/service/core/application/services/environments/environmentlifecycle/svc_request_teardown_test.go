@@ -18,7 +18,7 @@ func TestRequestTeardown_EnqueuesWithoutTouchingProvider(t *testing.T) {
 	provider := &fakeEnvironmentsProvider{}
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, provider, dispatch, broadcast)
+	svc := NewService(repo, provider, dispatch, broadcast, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "env-1"})
 	if err != nil {
@@ -58,7 +58,7 @@ func TestRequestTeardown_AlreadyStoppedDoesNotReviveRow(t *testing.T) {
 		ID: "env-1", OrganizationID: "org-1", TicketID: "tkt-1", Status: domainenvironment.StatusStopped,
 	}
 	dispatch := &fakeJobDispatch{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, &fakeBroadcast{})
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "env-1"})
 	if err != nil {
@@ -79,7 +79,7 @@ func TestRequestTeardown_RestoresStatusWhenEnqueueFails(t *testing.T) {
 	repo.rows["env-1"] = &domainenvironment.Environment{
 		ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning,
 	}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{})
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{}, nil, nil)
 
 	if _, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1",
@@ -99,7 +99,7 @@ func TestRequestTeardown_RebootMarksRebootingAndFlagsJob(t *testing.T) {
 	}
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast)
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1", Reboot: true, CreatedBy: "acct-1",
@@ -127,7 +127,7 @@ func TestRequestTeardown_RebootRestoresStatusWhenEnqueueFails(t *testing.T) {
 	repo.rows["env-1"] = &domainenvironment.Environment{
 		ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning,
 	}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{})
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{}, nil, nil)
 
 	if _, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1", Reboot: true,
@@ -150,7 +150,7 @@ func TestRequestTeardown_SameIntentDoesNotRebroadcast(t *testing.T) {
 	}
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast)
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "env-1"})
 	if err != nil {
@@ -176,7 +176,7 @@ func TestRequestTeardown_RebootOverStoppingSwitchesIntent(t *testing.T) {
 		ID: "env-1", OrganizationID: "org-1", TicketID: "tkt-1", Status: domainenvironment.StatusStopping,
 	}
 	dispatch := &fakeJobDispatch{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, &fakeBroadcast{})
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1", Reboot: true,
@@ -201,7 +201,7 @@ func TestRequestTeardown_RebootOverStoppingSwitchesIntent(t *testing.T) {
 
 func TestRequestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
 	dispatch := &fakeJobDispatch{}
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, dispatch, &fakeBroadcast{})
+	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, dispatch, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "gone"})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestRequestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
 }
 
 func TestRequestTeardown_RequiresID(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{})
+	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 	if _, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{}); err == nil {
 		t.Fatal("expected error")
 	}

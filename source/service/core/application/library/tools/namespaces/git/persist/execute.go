@@ -24,16 +24,42 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 }
 
 func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
-	return run(ctx, env, raw, false)
+	return run(ctx, env, raw, false, nil)
 }
 
 // RunAllowingProtectedIgnore is for the persist sub-agent after an explicit
 // edit_gitignore confirm — not exposed as a tool argument.
 func RunAllowingProtectedIgnore(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
-	return run(ctx, env, raw, true)
+	return run(ctx, env, raw, true, nil)
 }
 
-func run(ctx context.Context, env output.Environment, raw json.RawMessage, allowProtectedIgnore bool) (core.Result, error) {
+// RunWithRemoteRefresh is Run plus a pre-push origin URL refresh (fresh install token).
+func RunWithRemoteRefresh(
+	ctx context.Context,
+	env output.Environment,
+	raw json.RawMessage,
+	refreshRemoteURL func(context.Context) (string, error),
+) (core.Result, error) {
+	return run(ctx, env, raw, false, refreshRemoteURL)
+}
+
+// RunAllowingProtectedIgnoreWithRemoteRefresh is RunAllowingProtectedIgnore plus pre-push refresh.
+func RunAllowingProtectedIgnoreWithRemoteRefresh(
+	ctx context.Context,
+	env output.Environment,
+	raw json.RawMessage,
+	refreshRemoteURL func(context.Context) (string, error),
+) (core.Result, error) {
+	return run(ctx, env, raw, true, refreshRemoteURL)
+}
+
+func run(
+	ctx context.Context,
+	env output.Environment,
+	raw json.RawMessage,
+	allowProtectedIgnore bool,
+	refreshRemoteURL func(context.Context) (string, error),
+) (core.Result, error) {
 	var a struct {
 		Message string   `json:"message"`
 		Paths   []string `json:"paths"`
@@ -225,6 +251,15 @@ func run(ctx context.Context, env output.Environment, raw json.RawMessage, allow
 	}
 
 	force := strings.HasPrefix(branch, "naoki/")
+	if refreshRemoteURL != nil {
+		url, rerr := refreshRemoteURL(ctx)
+		if rerr != nil {
+			return core.Feedback("%s: refresh remote URL failed: %v", Name, rerr)
+		}
+		if err := gitpersist.SetOriginURL(ctx, env, ws, url); err != nil {
+			return core.Feedback("%s: set origin URL failed: %v", Name, err)
+		}
+	}
 	if err := gitPush(ctx, env, ws, branch, force); err != nil {
 		return core.Feedback("%s: push failed: %v", Name, err)
 	}

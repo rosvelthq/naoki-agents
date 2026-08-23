@@ -59,6 +59,18 @@ func (r *Repository) Link(ctx context.Context, organizationID, messageID string,
 	return nil
 }
 
+func (r *Repository) DeleteByMessageID(ctx context.Context, organizationID, messageID string) error {
+	_, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		DELETE FROM thr_message_attachments
+		WHERE organization_id = $1 AND message_id = $2`,
+		organizationID, messageID,
+	)
+	if err != nil {
+		return fmt.Errorf("delete message attachments: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) ListByMessageIDs(ctx context.Context, messageIDs []string) (map[string][]thread.MessageAttachment, error) {
 	if len(messageIDs) == 0 {
 		return map[string][]thread.MessageAttachment{}, nil

@@ -3892,12 +3892,14 @@ paths:
       operationId: sendInteractiveSessionMessage
       summary: Send a message and stream the agent turn (SSE)
       description: |
-        Acquires a send lease, runs the session agent loop, and streams SSE events
-        (`text_delta`, `tool_call_*`, `environment_*`, `done`, `error`).
+        Acquires a send lease when idle, runs the session agent loop, and streams SSE
+        (`text_delta`, `tool_call_*`, `environment_*`, `done`, `error`). Returns **409 Conflict**
+        when a turn is already running (`sendInProgress`). Mid-turn steering and queueing use the
+        inbound APIs (`POST /v1/sessions/{ticketId}/inbound`, `…/inbound/pressure`).
 
         `done` includes turn `tokens`, `credits_scaled`, `credits_scale_factor`, plus plate rollups
         (`plate_tokens`, `plate_credits_scaled`). USD cost fields are server-side only.
-        `credits_scale_factor` 1_000_000 = 1.00 credit. Concurrent sends return **409 Conflict**.
+        `credits_scale_factor` 1_000_000 = 1.00 credit.
       tags: [Interactive Sessions]
       security:
         - bearerAuth: []
@@ -3934,11 +3936,217 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          description: Session busy (lease held by another send).
+          description: Session busy (lease held by another send) or awaiting user answer.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/sessions/{ticketId}/inbound:
+    post:
+      operationId: enqueueInteractiveSessionInbound
+      summary: Enqueue a user message for mid-turn delivery
+      description: |
+        Persists a user chat message and queues it in `tkt_session_inbound` with delivery
+        `after_turn`. Does not acquire a send lease or start SSE — use `POST …/messages` when idle
+        to run a turn. Call `POST …/inbound/pressure` first to retarget existing pending rows to
+        `next_iteration` for mid-loop steering.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnqueueInteractiveSessionInboundRequest"
+      responses:
+        "202":
+          description: Message persisted and queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnqueueInteractiveSessionInboundResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      operationId: listInteractiveSessionInbounds
+      summary: List pending inbound messages for a session
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Pending inbound queue items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListInteractiveSessionInboundsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/sessions/{ticketId}/inbound/pressure:
+    post:
+      operationId: pressureInteractiveSessionInbound
+      summary: Retarget pending inbound delivery (one-shot pressure)
+      description: |
+        Updates delivery on all pending inbound rows only. Defaults to `next_iteration` when `mode`
+        is omitted. Use `{ "mode": "after_turn" }` to relax pending rows back to after_turn.
+        Does not set a persistent session preference; each enqueue still uses `after_turn`.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PressureInteractiveSessionInboundRequest"
+      responses:
+        "200":
+          description: Mode updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PressureInteractiveSessionInboundResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/sessions/{ticketId}/inbound/{inboundId}:
+    patch:
+      operationId: updateInteractiveSessionInbound
+      summary: Update a pending inbound message
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/InboundId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInteractiveSessionInboundRequest"
+      responses:
+        "200":
+          description: Updated inbound row.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInteractiveSessionInboundResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Session or inbound not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Inbound is not pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteInteractiveSessionInbound
+      summary: Delete a pending inbound message
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+        - $ref: "#/components/parameters/InboundId"
+      responses:
+        "204":
+          description: Inbound removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Session or inbound not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Inbound is not pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/sessions/{ticketId}/interrupt:
+    post:
+      operationId: interruptInteractiveSession
+      summary: Interrupt the in-progress session turn (kill only)
+      description: |
+        Cooperative cancel of the agent loop on the API replica holding the turn. Optional empty body `{}`.
+        Does not enqueue follow-up messages — use `POST …/inbound` to queue steering input after interrupt.
+
+        `interrupted=true` means this process signalled cancel. `leaseHeld=true` means a send
+        lease is still recorded (may be another replica until heartbeat expires).
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "200":
+          description: Interrupt attempted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InterruptInteractiveSessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/sessions/{ticketId}/answer:
     post:
@@ -4488,6 +4696,15 @@ components:
       schema:
         type: string
       description: Ticket identifier.
+
+    InboundId:
+      name: inboundId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Pending session inbound row identifier.
 
     EnvironmentId:
       name: environmentId
@@ -7020,6 +7237,14 @@ components:
         createdAt:
           type: string
           format: date-time
+          description: When the message row was persisted (enqueue or send).
+        publishedAt:
+          type: string
+          format: date-time
+          description: >
+            Agent reading / transcript order time. Omitted or null while queued
+            inbound is pending; set on claim. Clients should prefer this over
+            createdAt for display order when present.
 
     ListInteractiveSessionMessagesResponse:
       type: object
@@ -7049,6 +7274,143 @@ components:
             format: uuid
         model:
           type: string
+
+    EnqueueInteractiveSessionInboundRequest:
+      type: object
+      description: >
+        At least one of `content` (non-empty) or `attachmentIds` is required.
+      additionalProperties: false
+      properties:
+        content:
+          type: string
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        model:
+          type: string
+
+    EnqueueInteractiveSessionInboundResponse:
+      type: object
+      required: [inboundId, messageId, delivery]
+      additionalProperties: false
+      properties:
+        inboundId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        delivery:
+          type: string
+          enum: [next_iteration, after_turn]
+          description: Always `after_turn` for new enqueues.
+
+    PressureInteractiveSessionInboundRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          description: Defaults to `next_iteration` when omitted.
+          enum: [after_turn, next_iteration]
+
+    PressureInteractiveSessionInboundResponse:
+      type: object
+      required: [delivery, updatedCount]
+      additionalProperties: false
+      properties:
+        delivery:
+          type: string
+          enum: [after_turn, next_iteration]
+          description: Delivery applied to all pending rows.
+        updatedCount:
+          type: integer
+          minimum: 0
+
+    ListInteractiveSessionInboundsResponse:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InteractiveSessionInbound"
+
+    InteractiveSessionInbound:
+      type: object
+      required: [id, accountId, delivery, content, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        delivery:
+          type: string
+          enum: [next_iteration, after_turn]
+        content:
+          type: string
+        model:
+          type: string
+          nullable: true
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        messageId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    UpdateInteractiveSessionInboundRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        content:
+          type: string
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    UpdateInteractiveSessionInboundResponse:
+      type: object
+      required: [id, content, delivery]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        content:
+          type: string
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        delivery:
+          type: string
+          enum: [next_iteration, after_turn]
+
+    InterruptInteractiveSessionResponse:
+      type: object
+      required: [interrupted, leaseHeld]
+      additionalProperties: false
+      properties:
+        interrupted:
+          type: boolean
+        leaseHeld:
+          type: boolean
 
     AnswerInteractiveSessionAskRequest:
       type: object

@@ -34,6 +34,8 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.EnvironmentsProvider,
 			deps.JobDispatch,
 			deps.Broadcast,
+			deps.Platform.VCSRepository,
+			deps.VCSRegistry,
 		), nil
 	})
 	if deps.VCSRegistry != nil {

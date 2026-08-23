@@ -1089,6 +1089,11 @@ body {
 
 .wb-session-thread {
   width: 100%;
+  max-height: min(62vh, 36rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
+  padding-right: 0.25rem;
 }
 
 .wb-session-activity {
@@ -1098,9 +1103,102 @@ body {
   padding: 0.375rem 0.625rem;
   border-radius: 9999px;
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
   color: var(--color-ink-secondary);
   background: color-mix(in srgb, var(--color-surface-secondary) 90%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-border) 70%, transparent);
+}
+
+.wb-chat-bubble-inbound {
+  border-style: dashed;
+  opacity: 0.92;
+}
+
+.wb-chat-bubble-accepted {
+  animation: wb-inbound-accepted 0.6s ease-out;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+
+@keyframes wb-inbound-accepted {
+  from {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent);
+  }
+}
+
+.wb-inbound-badge {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding: 0.125rem 0.375rem;
+  border-radius: 9999px;
+}
+
+.wb-inbound-badge-queued {
+  color: var(--color-ink-muted);
+  background: color-mix(in srgb, var(--color-surface-secondary) 80%, transparent);
+}
+
+.wb-inbound-badge-armed {
+  color: color-mix(in srgb, var(--color-accent) 85%, black);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.wb-inbound-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.wb-inbound-actions button {
+  font-size: 0.75rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.375rem;
+  border: 1px solid color-mix(in srgb, var(--color-border) 80%, transparent);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.wb-inbound-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wb-inbound-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.wb-inbound-holder {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--color-surface-secondary) 70%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--color-border) 80%, transparent);
+}
+
+.wb-inbound-holder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.wb-inbound-holder-item {
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
 }
 
 .wb-session-turn-done {

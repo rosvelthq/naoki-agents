@@ -29,6 +29,10 @@ type Options struct {
 	// Force uses git push --force (not --force-with-lease). Rejects lose work
 	// when the environment is about to disappear.
 	Force bool
+	// RefreshRemoteURL, when set, is called immediately before push to mint a
+	// fresh HTTPS clone URL (installation token). Tokens embedded at boot expire
+	// in ~1h; without this, long sessions commit locally but fail to push.
+	RefreshRemoteURL func(ctx context.Context) (cloneURL string, err error)
 }
 
 // Result summarizes what Persist did.
@@ -135,6 +139,10 @@ func Persist(ctx context.Context, env output.Environment, opt Options) (Result, 
 		return out, nil
 	}
 
+	if err := refreshOrigin(ctx, env, ws, opt); err != nil {
+		out.PushStderr = err.Error()
+		return out, err
+	}
 	if err := gitPush(ctx, env, ws, out.Branch, opt.Force); err != nil {
 		out.PushStderr = err.Error()
 		return out, err

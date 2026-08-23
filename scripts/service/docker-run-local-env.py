@@ -23,9 +23,10 @@ PORT = os.environ.get("NAOKI_API_PORT", "8080")
 
 def load_env() -> dict[str, str]:
     dotenv_file = os.environ.get("NAOKI_DOTENV", "").strip()
-    cmd = ["go", "run", ".", "json"]
+    cmd = ["go", "run", "."]
     if dotenv_file:
-        cmd.extend(["-file", dotenv_file])
+        cmd.extend(["--file", dotenv_file])
+    cmd.append("json")
     out = subprocess.check_output(
         cmd,
         cwd=DOTENV_DIR,

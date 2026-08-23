@@ -18,19 +18,32 @@ function formatWhen(iso: string): string {
 export function SessionProseBubble({
   role,
   text,
-  createdAt,
+  displayAt,
   streaming,
   attachments,
+  inboundMeta,
+  highlight,
+  inboundActions,
 }: {
   role: "user" | "assistant" | "system" | "assistant-stream";
   text: string;
-  createdAt?: string;
+  /** When the agent reads / publishes the row (not enqueue time). */
+  displayAt?: string;
   streaming?: boolean;
   attachments?: MessageAttachmentView[];
+  inboundMeta?: { delivery: string; state: "queued" | "armed" };
+  highlight?: boolean;
+  inboundActions?: { onEdit: () => void; onRetract: () => void; disabled?: boolean };
 }) {
   const isUser = role === "user";
   const rowClass = isUser ? "wb-chat-row wb-chat-row-user" : "wb-chat-row wb-chat-row-agent";
-  const bubbleClass = isUser ? "wb-chat-bubble wb-chat-bubble-user" : "wb-chat-bubble wb-chat-bubble-assistant";
+  const bubbleClass = [
+    isUser ? "wb-chat-bubble wb-chat-bubble-user" : "wb-chat-bubble wb-chat-bubble-assistant",
+    inboundMeta ? "wb-chat-bubble-inbound" : "",
+    highlight ? "wb-chat-bubble-accepted" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const label = role === "user" ? "You" : role === "system" ? "System" : "Naoki";
 
   return (
@@ -38,10 +51,15 @@ export function SessionProseBubble({
       <div className={bubbleClass}>
         <div className="wb-chat-bubble-meta">
           <span className="wb-chat-bubble-author">{label}</span>
+          {inboundMeta ? (
+            <span className={`wb-inbound-badge wb-inbound-badge-${inboundMeta.state}`}>
+              {inboundMeta.state === "armed" ? "armed · next iteration" : "queued · after turn"}
+            </span>
+          ) : null}
           {streaming ? <span className="wb-chat-streaming-dot" aria-hidden /> : null}
-          {createdAt ? (
-            <time className="wb-chat-bubble-time" dateTime={createdAt}>
-              {formatWhen(createdAt)}
+          {displayAt && !inboundMeta ? (
+            <time className="wb-chat-bubble-time" dateTime={displayAt}>
+              {formatWhen(displayAt)}
             </time>
           ) : null}
         </div>
@@ -54,6 +72,16 @@ export function SessionProseBubble({
           <p className="wb-chat-thinking">Thinking…</p>
         ) : null}
         {attachments?.length ? <MessageAttachmentGallery attachments={attachments} /> : null}
+        {inboundActions ? (
+          <div className="wb-inbound-actions">
+            <button type="button" disabled={inboundActions.disabled} onClick={inboundActions.onEdit}>
+              Edit
+            </button>
+            <button type="button" disabled={inboundActions.disabled} onClick={inboundActions.onRetract}>
+              Retract
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -91,6 +119,12 @@ function ToolChip({
   );
 }
 
+function toolGroupStillRunning(
+  toolCalls: Array<{ status?: string }>,
+): boolean {
+  return toolCalls.some((tc) => !tc.status || tc.status === "running");
+}
+
 export function SessionToolGroup({
   text,
   toolCalls,
@@ -100,14 +134,16 @@ export function SessionToolGroup({
   text?: string;
   toolCalls: Array<{ id: string; name: string; arguments?: string; status?: string; preview?: string }>;
   createdAt?: string;
+  /** When true, may show Working — only while a tool is still running. */
   live?: boolean;
 }) {
+  const working = Boolean(live) && toolGroupStillRunning(toolCalls);
   return (
     <div className="wb-chat-row wb-chat-row-agent">
       <div className="wb-session-tool-group">
         <div className="wb-chat-bubble-meta">
-          <span className="wb-chat-bubble-author">{live ? "Working" : "Tools"}</span>
-          {live ? <span className="wb-chat-streaming-dot" aria-hidden /> : null}
+          <span className="wb-chat-bubble-author">{working ? "Working" : "Tools"}</span>
+          {working ? <span className="wb-chat-streaming-dot" aria-hidden /> : null}
           {createdAt ? (
             <time className="wb-chat-bubble-time" dateTime={createdAt}>
               {formatWhen(createdAt)}
@@ -153,13 +189,23 @@ export function SessionToolResultRow({ item }: { item: Extract<SessionThreadItem
   );
 }
 
-export function SessionLiveTools({ toolCalls }: { toolCalls: StreamToolCall[] }) {
+export function SessionLiveTools({
+  toolCalls,
+  live = true,
+  createdAt,
+}: {
+  toolCalls: StreamToolCall[];
+  /** False for sealed/past stream segments — never label them Working. */
+  live?: boolean;
+  createdAt?: string;
+}) {
   if (toolCalls.length === 0) {
     return null;
   }
   return (
     <SessionToolGroup
-      live
+      live={live}
+      createdAt={createdAt}
       toolCalls={toolCalls.map((tc) => ({
         id: tc.callId,
         name: tc.name,

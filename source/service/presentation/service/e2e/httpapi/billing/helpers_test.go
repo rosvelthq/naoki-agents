@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stripe/stripe-go/v82"
 	"github.com/stripe/stripe-go/v82/webhook"
 
 	"naokiagents/service/presentation/service/e2e/internal/httpclient"
@@ -78,11 +79,12 @@ func stripeEventJSON(id, eventType string, object map[string]any) []byte {
 
 func stripeEventJSONAt(id, eventType string, created time.Time, object map[string]any) []byte {
 	raw, err := json.Marshal(map[string]any{
-		"id":      id,
-		"object":  "event",
-		"type":    eventType,
-		"created": created.Unix(),
-		"data":    map[string]any{"object": object},
+		"id":          id,
+		"object":      "event",
+		"type":        eventType,
+		"api_version": stripe.APIVersion,
+		"created":     created.Unix(),
+		"data":        map[string]any{"object": object},
 	})
 	if err != nil {
 		panic(err)

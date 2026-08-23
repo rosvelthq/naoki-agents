@@ -49,6 +49,11 @@ type Message struct {
 	ToolCalls       []MessageToolCall
 	Significance    Significance
 	CreatedAt       time.Time
+	// PublishedAt is when the message enters agent-visible / UI transcript order.
+	// Nil means not yet published (e.g. queued session inbound still pending).
+	PublishedAt *time.Time
+	// DeferPublish leaves published_at NULL on insert (inbound queue until claim).
+	DeferPublish bool
 }
 
 func (m Message) RehydrateContent() string {

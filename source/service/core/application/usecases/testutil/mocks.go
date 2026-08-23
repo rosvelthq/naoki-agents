@@ -307,6 +307,10 @@ type MockTicketRepository struct {
 	SetCommentPinResolvedFn      func(ctx context.Context, id string, resolved bool) error
 	DeleteCommentPinFn           func(ctx context.Context, id string) error
 	CreateCommentPinMessageFn    func(ctx context.Context, m commentpin.Message) (string, time.Time, error)
+	UpdateUserMessageContentFn   func(ctx context.Context, messageID, content string) error
+	DeleteUserMessageFn          func(ctx context.Context, messageID string) error
+	BumpMessagesCreatedAtFn      func(ctx context.Context, messageIDs []string, at time.Time) error
+	PublishMessagesFn            func(ctx context.Context, messageIDs []string, at time.Time) error
 }
 
 func (m *MockTicketRepository) Create(ctx context.Context, t ticket.Ticket) (string, error) {
@@ -480,14 +484,55 @@ func (m *MockTicketRepository) CreateCommentPinMessage(ctx context.Context, msg 
 	}
 	return m.CreateCommentPinMessageFn(ctx, msg)
 }
+func (m *MockTicketRepository) UpdateUserMessageContent(ctx context.Context, messageID, content string) error {
+	if m.UpdateUserMessageContentFn == nil {
+		return nil
+	}
+	return m.UpdateUserMessageContentFn(ctx, messageID, content)
+}
+
+func (m *MockTicketRepository) DeleteUserMessage(ctx context.Context, messageID string) error {
+	if m.DeleteUserMessageFn == nil {
+		return nil
+	}
+	return m.DeleteUserMessageFn(ctx, messageID)
+}
+
+func (m *MockTicketRepository) BumpMessagesCreatedAt(ctx context.Context, messageIDs []string, at time.Time) error {
+	if m.BumpMessagesCreatedAtFn == nil {
+		return nil
+	}
+	return m.BumpMessagesCreatedAtFn(ctx, messageIDs, at)
+}
+
+func (m *MockTicketRepository) PublishMessages(ctx context.Context, messageIDs []string, at time.Time) error {
+	if m.PublishMessagesFn != nil {
+		return m.PublishMessagesFn(ctx, messageIDs, at)
+	}
+	// Compat for older tests that only stubbed BumpMessagesCreatedAt.
+	if m.BumpMessagesCreatedAtFn != nil {
+		return m.BumpMessagesCreatedAtFn(ctx, messageIDs, at)
+	}
+	return nil
+}
 
 type MockSessionStateRepository struct {
-	EnsureFn             func(ctx context.Context, ticketID, chatThreadID string) error
-	GetByTicketIDFn      func(ctx context.Context, ticketID string) (*ticket.SessionState, error)
-	AcquireSendLeaseFn   func(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
-	ReleaseSendLeaseFn   func(ctx context.Context, ticketID, leaseID string) error
-	IncrementTurnCountFn func(ctx context.Context, ticketID string) error
-	SetThreadIDsFn       func(ctx context.Context, ticketID, chatThreadID string) error
+	EnsureFn                    func(ctx context.Context, ticketID, chatThreadID string) error
+	GetByTicketIDFn             func(ctx context.Context, ticketID string) (*ticket.SessionState, error)
+	AcquireSendLeaseFn          func(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
+	ReleaseSendLeaseFn          func(ctx context.Context, ticketID, leaseID string) error
+	IncrementTurnCountFn        func(ctx context.Context, ticketID string) error
+	SetThreadIDsFn              func(ctx context.Context, ticketID, chatThreadID string) error
+	EnqueueInboundFn            func(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error)
+	GetInboundByIDFn            func(ctx context.Context, inboundID string) (*ticket.SessionInbound, error)
+	ClaimInboundPendingFn       func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) ([]ticket.SessionInbound, error)
+	ClaimAllInboundPendingFn    func(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
+	ListInboundPendingFn        func(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
+	SetPendingInboundDeliveryFn func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) (int, error)
+	UpdateInboundPendingFn      func(ctx context.Context, inboundID, content string, attachmentIDs *[]string) (*ticket.SessionInbound, error)
+	CancelInboundPendingFn           func(ctx context.Context, inboundID string) error
+	ListCancelledInboundMessageIDsFn func(ctx context.Context, ticketID string) ([]string, error)
+	ListPendingInboundMessageIDsFn   func(ctx context.Context, ticketID string) ([]string, error)
 }
 
 func (m *MockSessionStateRepository) Ensure(ctx context.Context, ticketID, chatThreadID string) error {
@@ -534,6 +579,80 @@ func (m *MockSessionStateRepository) SetThreadIDs(ctx context.Context, ticketID,
 		return nil
 	}
 	return m.SetThreadIDsFn(ctx, ticketID, chatThreadID)
+}
+
+func (m *MockSessionStateRepository) EnqueueInbound(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error) {
+	if m.EnqueueInboundFn == nil {
+		return &ticket.SessionInbound{ID: "inbound-1", TicketID: in.TicketID, Delivery: in.Delivery, Content: in.Content, Status: ticket.SessionInboundPending}, nil
+	}
+	return m.EnqueueInboundFn(ctx, in)
+}
+
+func (m *MockSessionStateRepository) GetInboundByID(ctx context.Context, inboundID string) (*ticket.SessionInbound, error) {
+	if m.GetInboundByIDFn == nil {
+		return nil, nil
+	}
+	return m.GetInboundByIDFn(ctx, inboundID)
+}
+
+func (m *MockSessionStateRepository) ClaimInboundPending(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) ([]ticket.SessionInbound, error) {
+	if m.ClaimInboundPendingFn == nil {
+		return nil, nil
+	}
+	return m.ClaimInboundPendingFn(ctx, ticketID, delivery)
+}
+
+func (m *MockSessionStateRepository) ClaimAllInboundPending(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error) {
+	if m.ClaimAllInboundPendingFn == nil {
+		return nil, nil
+	}
+	return m.ClaimAllInboundPendingFn(ctx, ticketID)
+}
+
+func (m *MockSessionStateRepository) ListInboundPending(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error) {
+	if m.ListInboundPendingFn == nil {
+		return nil, nil
+	}
+	return m.ListInboundPendingFn(ctx, ticketID)
+}
+
+func (m *MockSessionStateRepository) SetPendingInboundDelivery(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) (int, error) {
+	if m.SetPendingInboundDeliveryFn == nil {
+		return 0, nil
+	}
+	return m.SetPendingInboundDeliveryFn(ctx, ticketID, delivery)
+}
+
+func (m *MockSessionStateRepository) UpdateInboundPending(ctx context.Context, inboundID, content string, attachmentIDs *[]string) (*ticket.SessionInbound, error) {
+	if m.UpdateInboundPendingFn == nil {
+		ids := []string{}
+		if attachmentIDs != nil {
+			ids = *attachmentIDs
+		}
+		return &ticket.SessionInbound{ID: inboundID, Content: content, AttachmentIDs: ids, Status: ticket.SessionInboundPending}, nil
+	}
+	return m.UpdateInboundPendingFn(ctx, inboundID, content, attachmentIDs)
+}
+
+func (m *MockSessionStateRepository) CancelInboundPending(ctx context.Context, inboundID string) error {
+	if m.CancelInboundPendingFn == nil {
+		return nil
+	}
+	return m.CancelInboundPendingFn(ctx, inboundID)
+}
+
+func (m *MockSessionStateRepository) ListCancelledInboundMessageIDs(ctx context.Context, ticketID string) ([]string, error) {
+	if m.ListCancelledInboundMessageIDsFn == nil {
+		return nil, nil
+	}
+	return m.ListCancelledInboundMessageIDsFn(ctx, ticketID)
+}
+
+func (m *MockSessionStateRepository) ListPendingInboundMessageIDs(ctx context.Context, ticketID string) ([]string, error) {
+	if m.ListPendingInboundMessageIDsFn == nil {
+		return nil, nil
+	}
+	return m.ListPendingInboundMessageIDsFn(ctx, ticketID)
 }
 
 var _ output.SessionStateRepository = (*MockSessionStateRepository)(nil)

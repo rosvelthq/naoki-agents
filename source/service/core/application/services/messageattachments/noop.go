@@ -22,6 +22,10 @@ func (NoopService) LinkAfterMessage(context.Context, string, string, []interface
 	return errDisabled
 }
 
+func (NoopService) ReplaceLinked(context.Context, string, string, string, string, []string) error {
+	return errDisabled
+}
+
 func (NoopService) CreateLinked(ctx context.Context, _ string, _ []interfaces.ValidatedAttachment, create func(context.Context) (string, error)) (string, error) {
 	return create(ctx)
 }

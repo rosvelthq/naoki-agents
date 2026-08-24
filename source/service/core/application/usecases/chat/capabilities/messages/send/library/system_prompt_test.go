@@ -58,18 +58,33 @@ func TestBuildPrompt_SkipsInterviewAndAlwaysCreates(t *testing.T) {
 	}
 }
 
-func TestPlanPrompt_InterviewsThenAlwaysCreates(t *testing.T) {
+// PLAN ends at the canvas: naoki_plan_backlog opens it, the user approves and
+// creates from there. The prompt must not send the assistant past that point,
+// and must not let it substitute a plan written as chat text for the tool call.
+func TestPlanPrompt_InterviewsThenOpensPlanCanvas(t *testing.T) {
 	prompt := sendlib.SystemPromptForMode(sendlib.ModePlan)
 	for _, want := range []string{
 		"Mode: PLAN (strict)",
-		"ALWAYS create the full package",
-		"you do NOT stop at naoki_plan_backlog",
+		"ALWAYS end the turn by calling naoki_plan_backlog",
+		"The plan canvas IS the deliverable",
+		"do NOT create the project yourself",
+		"instead of calling naoki_plan_backlog",
 		"3 high-signal questions",
 		"naoki_choose_design_style",
 		"product surface",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("plan prompt missing %q", want)
+		}
+	}
+	// The old contract sent PLAN straight to creation, which is why the canvas
+	// never opened. It must not come back.
+	for _, banned := range []string{
+		"you do NOT stop at naoki_plan_backlog",
+		"ALWAYS create the full package",
+	} {
+		if strings.Contains(prompt, banned) {
+			t.Errorf("plan prompt still carries %q", banned)
 		}
 	}
 }

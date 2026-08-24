@@ -396,6 +396,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		SMTPOutboundFrom:               cfg.SMTP.OutboundNotifyFrom,
 		VCSRegistry:                    d.Infra.VCSRegistry,
 		WebSearch:                      d.Infra.WebSearch,
+		WebFetch:                       d.Infra.WebFetch,
 		MCPProvider:                    mcpProvider,
 		MCPEnabled:                     cfg.MCP.Enabled,
 		MCPOAuthClient:                 mcpOAuthClient,

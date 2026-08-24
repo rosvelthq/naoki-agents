@@ -403,3 +403,35 @@ func TestCreateProjectFromPlan_LinksConnectedMCPServers(t *testing.T) {
 		t.Errorf("result should report linked MCP connections\n--- got ---\n%s", out.Content)
 	}
 }
+
+// Both plan tools concatenate description + clarifications into one field the
+// backlog generator caps at 2000 characters, and going over fails the call
+// outright. The budget only holds if the schema states it, so pin that here.
+func TestToolDescriptions_StateTheLengthBudget(t *testing.T) {
+	svc, _, _ := newSvc()
+	tools := svc.Tools("acc-1")
+
+	for _, name := range []string{"naoki_plan_backlog", "naoki_create_project_from_plan"} {
+		var schema struct {
+			Properties map[string]struct {
+				Description string `json:"description"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(find(t, tools, name).Schema().Schema, &schema); err != nil {
+			t.Fatalf("%s: decode schema: %v", name, err)
+		}
+		props := schema.Properties
+		desc := props["description"].Description
+		for _, want := range []string{"1000 characters", "2000 characters", "fail"} {
+			if !strings.Contains(desc, want) {
+				t.Errorf("%s `description` missing %q\n--- got ---\n%s", name, want, desc)
+			}
+		}
+		clar := props["clarifications"].Description
+		for _, want := range []string{"150 characters", "2000-character budget"} {
+			if !strings.Contains(clar, want) {
+				t.Errorf("%s `clarifications` missing %q\n--- got ---\n%s", name, want, clar)
+			}
+		}
+	}
+}

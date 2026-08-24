@@ -34,6 +34,10 @@ type service struct {
 	loop              agentloopsvc.AgentLoop
 	naokifilePars     output.NaokifileParser
 	naokifileBuild    nfworkspace.BuildFunc
+	webSearch         output.WebSearchProvider
+	webFetch          output.WebFetchProvider
+	mcpProvider       output.MCPProvider
+	mcpServers        interfaces.MCPServersService
 	envTTL            time.Duration
 	bootWait          time.Duration
 	environmentDomain string
@@ -59,6 +63,14 @@ type Deps struct {
 	Loop              agentloopsvc.AgentLoop
 	NaokifileParser   output.NaokifileParser
 	NaokifileBuild    nfworkspace.BuildFunc
+	// WebSearch/WebFetch let a session look things up while it works. Both are
+	// optional: nil drops the tool rather than failing the turn.
+	WebSearch output.WebSearchProvider
+	WebFetch  output.WebFetchProvider
+	// MCPProvider/MCPServers wire the organization MCP catalog. Both nil (the
+	// kill-switch) drops the meta-tools; the catalog tools ride on Writes.
+	MCPProvider       output.MCPProvider
+	MCPServers        interfaces.MCPServersService
 	EnvTTL            time.Duration
 	BootWait          time.Duration
 	EnvironmentDomain string
@@ -98,6 +110,10 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		loop:              d.Loop,
 		naokifilePars:     d.NaokifileParser,
 		naokifileBuild:    d.NaokifileBuild,
+		webSearch:         d.WebSearch,
+		webFetch:          d.WebFetch,
+		mcpProvider:       d.MCPProvider,
+		mcpServers:        d.MCPServers,
 		envTTL:            d.EnvTTL,
 		bootWait:          d.BootWait,
 		environmentDomain: d.EnvironmentDomain,

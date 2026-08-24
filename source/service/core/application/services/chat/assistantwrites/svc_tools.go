@@ -124,3 +124,36 @@ func (s *service) TicketTools(accountID string) []agentloopsvc.Tool {
 		&updateTicketTool{b},
 	}
 }
+
+// MCPTools is the organization MCP catalog surface. Chat already carries it
+// inside Tools; session and agentic take it here because their base surfaces
+// are narrower and they still need to reach the same org catalog.
+func (s *service) MCPTools(accountID string) []agentloopsvc.Tool {
+	if accountID == "" {
+		panic("assistant writes: account id is required")
+	}
+	b := toolBinding{svc: s, accountID: accountID}
+	return []agentloopsvc.Tool{
+		&listMCPServersTool{b},
+		&configureMCPServerTool{b},
+		&deleteMCPServerTool{b},
+		&linkMCPServerTool{b},
+		&unlinkMCPServerTool{b},
+		&connectMCPServerTool{b},
+	}
+}
+
+// GitHubTools is the hosted-VCS connection surface: start a connection and read
+// back the installations and repositories it exposes. Creating a project from a
+// repository is not here — that stays org-level PM work, in Tools.
+func (s *service) GitHubTools(accountID string) []agentloopsvc.Tool {
+	if accountID == "" {
+		panic("assistant writes: account id is required")
+	}
+	b := toolBinding{svc: s, accountID: accountID}
+	return []agentloopsvc.Tool{
+		&connectGitHubTool{b},
+		&listGitHubInstallationsTool{b},
+		&listGitHubRepositoriesTool{b},
+	}
+}

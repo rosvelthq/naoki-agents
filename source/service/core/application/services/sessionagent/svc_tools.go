@@ -26,13 +26,16 @@ import (
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
+	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
-	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
 	shellprocesslist "naokiagents/service/core/application/library/tools/namespaces/shell/processlist"
 	shellprocesslogs "naokiagents/service/core/application/library/tools/namespaces/shell/processlogs"
 	shellprocessstart "naokiagents/service/core/application/library/tools/namespaces/shell/processstart"
 	shellprocessstop "naokiagents/service/core/application/library/tools/namespaces/shell/processstop"
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
+	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
+	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
+	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/ticket"
@@ -43,6 +46,9 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 	if req.Ticket == nil {
 		return nil, fmt.Errorf("sessionagent: ticket is required")
 	}
+	// Resolved once: it costs a tracker lookup and both the ticket scope and the
+	// MCP meta-tools need the same answer.
+	projectID := s.projectID(ctx, req)
 	var tools []agentloopsvc.Tool
 	if s.writes != nil && req.AccountID != "" {
 		// A session owns a ticket in a project, so it authors inside that scope:
@@ -50,13 +56,28 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 		// on. The scope is what keeps it out of the rest of the organization.
 		tools = append(tools, s.writes.SessionTools(req.AccountID, interfaces.SessionToolScope{
 			TicketID:  req.Ticket.ID,
-			ProjectID: s.projectID(ctx, req),
+			ProjectID: projectID,
 		})...)
+		// The MCP catalog is organization-wide, so it is not scoped like the
+		// ticket tools: a session wires the same servers chat does, and then
+		// reaches them through the meta-tools below.
+		tools = append(tools, s.writes.MCPTools(req.AccountID)...)
 	}
 	tools = append(tools,
 		&enableWorkspaceTool{svc: s, ticket: req.Ticket, accountID: req.AccountID, projectID: req.ProjectID, orgID: req.OrgID, events: req.Events},
 		&refreshSummaryTool{svc: s, ticket: req.Ticket, events: req.Events},
 	)
+	// Reading the web is not workspace work: a session scoping a change needs
+	// docs before it has a checkout, so these register regardless of boot state.
+	if s.webSearch != nil {
+		tools = append(tools, websearch.New(s.webSearch))
+	}
+	if s.webFetch != nil {
+		tools = append(tools, webfetch.New(s.webFetch))
+	}
+	if s.mcpProvider != nil && s.mcpServers != nil {
+		tools = append(tools, mcp.Tools(s.mcpProvider, s.mcpServers, req.OrgID, projectID)...)
+	}
 
 	// Live host: workspace tools stay registered when the provider is wired so
 	// the same turn can use write_file after naoki_enable_workspace returns

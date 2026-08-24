@@ -38,6 +38,12 @@ func (stubWrites) TicketTools(string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{namedTool{name: "naoki_transition_ticket"}, namedTool{name: "naoki_update_ticket"}}
 }
 func (stubWrites) SessionTools(string, interfaces.SessionToolScope) []agentloopsvc.Tool { return nil }
+func (stubWrites) MCPTools(string) []agentloopsvc.Tool {
+	return []agentloopsvc.Tool{namedTool{name: "naoki_list_mcp_servers"}}
+}
+func (stubWrites) GitHubTools(string) []agentloopsvc.Tool {
+	return []agentloopsvc.Tool{namedTool{name: "naoki_connect_github"}}
+}
 
 type stubDispatch struct{}
 
@@ -95,6 +101,8 @@ func TestRunTurn_ToolsetComposition(t *testing.T) {
 		"naoki_transition_ticket": false,
 		"naoki_update_ticket":     false,
 		"naoki_trigger_execution": false,
+		"naoki_list_mcp_servers":  false,
+		"naoki_connect_github":    false,
 	}
 	for _, name := range loop.toolNames {
 		if _, ok := want[name]; ok {
@@ -138,5 +146,69 @@ func TestRunTurn_AcceptsInteractiveTicket(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("RunTurn: %v", err)
+	}
+}
+
+// Web and MCP meta-tools are optional wiring: with no providers the turn still
+// runs, just without them. The kill-switch must not cost the agent its base
+// surface.
+func TestRunTurn_WebAndMCPOptional(t *testing.T) {
+	loop := &recordingLoop{}
+	svc := newTestService(loop, stubDispatch{})
+
+	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{
+		AccountID: "acc-1",
+		Ticket:    &ticket.Ticket{ID: "tk-1", Kind: ticket.KindStandard},
+		LLM:       stubLLM{},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	for _, name := range loop.toolNames {
+		switch name {
+		case "web_search", "web_fetch", "mcp_list_servers", "mcp_list_tools", "mcp_call_tool":
+			t.Errorf("unwired provider still registered %s", name)
+		}
+	}
+}
+
+// Git is read-only here: a mention-triggered turn inspects an environment
+// somebody else booted, and must never gain a way to write to the checkout.
+func TestRunTurn_GitReadOnlyNoCommit(t *testing.T) {
+	loop := &recordingLoop{}
+	svc := NewService(Deps{
+		Reads:    stubReads{},
+		Writes:   stubWrites{},
+		Tickets:  &testutil.MockTicketRepository{},
+		Trackers: &testutil.MockTicketTrackerRepository{},
+		Dispatch: stubDispatch{},
+		Loop:     loop,
+		Envs:     &testutil.MockEnvironmentRepository{},
+		Provider: &testutil.MockEnvironmentsProvider{},
+	})
+
+	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{
+		AccountID: "acc-1",
+		Ticket:    &ticket.Ticket{ID: "tk-1", Kind: ticket.KindStandard},
+		LLM:       stubLLM{},
+	})
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	want := map[string]bool{"git_status": false, "git_diff": false, "git_log": false}
+	for _, name := range loop.toolNames {
+		if _, ok := want[name]; ok {
+			want[name] = true
+		}
+		switch name {
+		case "git_commit", "write_file", "edit_file", "apply_patch", "shell_run":
+			t.Errorf("agentic must not get write tool %s", name)
+		}
+	}
+	for name, seen := range want {
+		if !seen {
+			t.Errorf("toolset missing %s (got %v)", name, loop.toolNames)
+		}
 	}
 }

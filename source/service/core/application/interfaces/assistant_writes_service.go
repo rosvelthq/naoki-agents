@@ -17,6 +17,13 @@ type AssistantWritesService interface {
 	// and skill catalog. The scope confines every ticket write to the session's
 	// project — org resources stay confined by the resolving scope itself.
 	SessionTools(accountID string, scope SessionToolScope) []agentloopsvc.Tool
+	// MCPTools returns the organization MCP catalog surface: list, configure,
+	// delete, link, unlink and connect. Chat gets it inside Tools; session and
+	// agentic ask for it on its own because their base surfaces are narrower.
+	MCPTools(accountID string) []agentloopsvc.Tool
+	// GitHubTools returns the hosted-VCS connection surface: connect and the
+	// installation/repository listings behind it.
+	GitHubTools(accountID string) []agentloopsvc.Tool
 }
 
 // SessionToolScope names the interactive ticket a session runs on and the

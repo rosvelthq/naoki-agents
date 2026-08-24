@@ -59,3 +59,32 @@ func TestBuildSystemPrompt_IncludesReposAndEnvironment(t *testing.T) {
 		t.Fatalf("missing environment block: %s", p)
 	}
 }
+
+// A request to change something is the go-ahead. The planning section used to
+// read as the default posture, so plain work requests came back as plans; these
+// assertions pin the bias toward acting in the turn the user asked.
+func TestSystemPrompt_ActsOnRequestsInsteadOfPlanningThem(t *testing.T) {
+	p := sendlib.SystemPrompt
+	for _, want := range []string{
+		"Do what was asked, in the turn it was asked",
+		"A request to change something IS the go-ahead",
+		"Do not answer with a plan and wait",
+		"Ask only what actually blocks the edit",
+		"is a failure",
+		// Planning must stay opt-in.
+		"Planning is the exception, not the default posture",
+		"Enter it only when the user explicitly asks for it",
+		"A request phrased as work to do is not a request to plan it",
+		// A bare "ok" after a plan resumes the work, it does not restart the interview.
+		`including a plain "ok"`,
+		"do not ask them to confirm a second time",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("SystemPrompt missing %q", want)
+		}
+	}
+	// The old wording made any mention of design or scope open planning mode.
+	if strings.Contains(p, `When the user asks to plan, design, scope, estimate, or "think first"`) {
+		t.Error("SystemPrompt still opens planning mode on any design/scope mention")
+	}
+}

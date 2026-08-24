@@ -24,6 +24,16 @@ type service struct {
 	dispatch interfaces.JobDispatchService // nil when jobs are disabled
 	llm      output.LLMClient
 	loop     agentloopsvc.AgentLoop
+
+	webSearch   output.WebSearchProvider
+	webFetch    output.WebFetchProvider
+	mcpProvider output.MCPProvider
+	mcpServers  interfaces.MCPServersService
+	// envs/provider expose the ticket's already-running environment read-only.
+	// A turn never provisions one: when the ticket has no RUNNING environment
+	// the git tools answer with the workspace-missing hint.
+	envs     output.EnvironmentRepository
+	provider output.EnvironmentsProvider
 }
 
 // Deps wires agentic turn tool and loop dependencies.
@@ -35,6 +45,15 @@ type Deps struct {
 	Dispatch interfaces.JobDispatchService
 	LLM      output.LLMClient
 	Loop     agentloopsvc.AgentLoop
+	// WebSearch/WebFetch/MCP are optional: nil drops the tool, it never fails
+	// the turn.
+	WebSearch   output.WebSearchProvider
+	WebFetch    output.WebFetchProvider
+	MCPProvider output.MCPProvider
+	MCPServers  interfaces.MCPServersService
+	// Envs/Provider are read-only here — see the service field comment.
+	Envs     output.EnvironmentRepository
+	Provider output.EnvironmentsProvider
 }
 
 func NewService(d Deps) interfaces.AgenticAgentService {
@@ -55,6 +74,13 @@ func NewService(d Deps) interfaces.AgenticAgentService {
 		dispatch: d.Dispatch,
 		llm:      d.LLM,
 		loop:     d.Loop,
+
+		webSearch:   d.WebSearch,
+		webFetch:    d.WebFetch,
+		mcpProvider: d.MCPProvider,
+		mcpServers:  d.MCPServers,
+		envs:        d.Envs,
+		provider:    d.Provider,
 	}
 }
 

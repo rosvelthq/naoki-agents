@@ -288,6 +288,7 @@ type RegisterDeps struct {
 
 	VCSRegistry output.VCSProviderRegistry
 	WebSearch   output.WebSearchProvider
+	WebFetch    output.WebFetchProvider
 
 	// MCPProvider is nil when the MCP kill-switch is off; MCPEnabled gates
 	// injection of the meta-tools into the ticket agent loops.
@@ -1349,6 +1350,14 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Timeout:      persistTimeout,
 			Logger:       deps.Logger,
 		})
+		var (
+			sessionMCPProvider output.MCPProvider
+			sessionMCPServers  interfaces.MCPServersService
+		)
+		if deps.MCPEnabled {
+			sessionMCPProvider = deps.MCPProvider
+			sessionMCPServers = di.MustGet[interfaces.MCPServersService](r)
+		}
 		wallClock, _, err := config.LiveSessionsBudgets()
 		if err != nil {
 			return nil, err
@@ -1373,6 +1382,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			}, deps.Logger, usage, deps.PricingCatalog),
 			NaokifileParser: deps.Parser,
 			NaokifileBuild:  naokifileBuild,
+			WebSearch:       deps.WebSearch,
+			WebFetch:        deps.WebFetch,
+			MCPProvider:     sessionMCPProvider,
+			MCPServers:      sessionMCPServers,
 			EnvTTL:          time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 			// BootWait must NOT track agent wall clock (that is hours). Zero →
 			// sessionagent default 15m for environment readiness only.
@@ -1548,17 +1561,37 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		if deps.JobsEnabled {
 			dispatch = deps.JobDispatch
 		}
+		var (
+			agenticMCPProvider output.MCPProvider
+			agenticMCPServers  interfaces.MCPServersService
+		)
+		if deps.MCPEnabled {
+			agenticMCPProvider = deps.MCPProvider
+			agenticMCPServers = di.MustGet[interfaces.MCPServersService](r)
+		}
+		// Read-only: agentic inspects an environment a session or an execution
+		// job already booted, and never provisions one of its own.
+		var agenticEnvs output.EnvironmentRepository
+		if deps.EnvironmentsProvider != nil {
+			agenticEnvs = di.MustGet[output.EnvironmentRepository](r)
+		}
 		wallClock, _, err := config.LiveAgenticBudgets()
 		if err != nil {
 			return nil, err
 		}
 		return agenticagent.NewService(agenticagent.Deps{
-			Reads:    di.MustGet[interfaces.AssistantReadsService](r),
-			Writes:   di.MustGet[interfaces.AssistantWritesService](r),
-			Tickets:  di.MustGet[output.TicketRepository](r),
-			Trackers: di.MustGet[output.TicketTrackerRepository](r),
-			Dispatch: dispatch,
-			LLM:      deps.LLMRegistry.StrictRoutingClient(),
+			Reads:       di.MustGet[interfaces.AssistantReadsService](r),
+			Writes:      di.MustGet[interfaces.AssistantWritesService](r),
+			Tickets:     di.MustGet[output.TicketRepository](r),
+			Trackers:    di.MustGet[output.TicketTrackerRepository](r),
+			Dispatch:    dispatch,
+			LLM:         deps.LLMRegistry.StrictRoutingClient(),
+			WebSearch:   deps.WebSearch,
+			WebFetch:    deps.WebFetch,
+			MCPProvider: agenticMCPProvider,
+			MCPServers:  agenticMCPServers,
+			Envs:        agenticEnvs,
+			Provider:    deps.EnvironmentsProvider,
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Agentic.MaxIterations,
 				MaxWallClock:  wallClock,

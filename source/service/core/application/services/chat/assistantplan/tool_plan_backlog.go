@@ -26,7 +26,7 @@ func (t *planBacklogTool) Schema() output.ToolSchema {
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
 				"name":        {Type: definition.SchemaString, Description: "Short product/feature name."},
-				"description": {Type: definition.SchemaString, Description: "What the product/feature should do. The more detail, the better the plan."},
+				"description": {Type: definition.SchemaString, Description: "What the product/feature should do, in at most 1000 characters (~150 words). HARD LIMIT: this text and the clarifications below are concatenated into one field capped at 2000 characters, and going over makes the call fail outright — you do not get a partial plan. Write the product intent densely: target user, core job, must-have v1 outcome, explicit non-goals. Do not restate the conversation, do not repeat the clarifications here, and do not pad for thoroughness — the planner reads intent, not transcript."},
 				"product_type": {
 					Type:        definition.SchemaString,
 					Description: "One of web, mobile, ios, android, api, fullstack, desktop. Defaults to web.",
@@ -34,7 +34,7 @@ func (t *planBacklogTool) Schema() output.ToolSchema {
 				},
 				"clarifications": {
 					Type:        definition.SchemaArray,
-					Description: fmt.Sprintf("The at least %d adaptive, user-friendly clarifying questions you asked via naoki_ask_user and the user's answers. Required -- do not invent answers; gather them from the user first.", minClarifications),
+					Description: fmt.Sprintf("The at least %d adaptive, user-friendly clarifying questions you asked via naoki_ask_user and the user's answers. Required -- do not invent answers; gather them from the user first. Keep each question plus its answer under 150 characters: summarize what the user chose, never paste their full message. These count against the same 2000-character budget as `description`.", minClarifications),
 					MinItems:    definition.Ptr(minClarifications),
 					Items: &definition.ToolSchema{
 						Type: definition.SchemaObject,

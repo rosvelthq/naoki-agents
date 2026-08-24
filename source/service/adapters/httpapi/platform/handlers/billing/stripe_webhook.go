@@ -31,7 +31,13 @@ func (h *Handler) Stripe(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusUnauthorized, "invalid webhook signature")
 		return
 	}
-	event, err := webhook.ConstructEvent(payload, sig, h.stripeWebhookSecret)
+	// Account-default Stripe API versions (e.g. clover) may differ from
+	// stripe-go's pinned train (basil). Signature check still runs; ignore
+	// version mismatch so deliveries are not rejected as "invalid signature".
+	// Prefer creating the WebhookEndpoint with api_version matching stripe-go.
+	event, err := webhook.ConstructEventWithOptions(payload, sig, h.stripeWebhookSecret, webhook.ConstructEventOptions{
+		IgnoreAPIVersionMismatch: true,
+	})
 	if err != nil {
 		httputil.WriteError(w, http.StatusUnauthorized, "invalid webhook signature")
 		return

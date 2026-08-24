@@ -40,6 +40,10 @@ Checkout rejects Free, private, inactive, and plans with an empty `price_rid`.
 
 Endpoint: `POST /v1/webhooks/stripe`. Public; `Stripe-Signature` required; no JWT.
 
+Create the Stripe WebhookEndpoint with `api_version` matching the app’s `stripe-go` pin (currently `2025-03-31.basil`). If the endpoint uses the account default (e.g. `2026-02-25.clover`), `ConstructEvent` rejects every delivery; the handler also sets `IgnoreAPIVersionMismatch` as a safety net.
+
+Never store `EXTERNALS__STRIPE__WEBHOOK_SECRET` with a trailing newline — Secrets Manager + CLI `echo` often add one and every Stripe delivery then returns 401.
+
 Enable exactly these four events:
 
 - `checkout.session.completed`

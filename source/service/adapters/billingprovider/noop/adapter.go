@@ -30,3 +30,7 @@ func (Adapter) CreatePortalSession(context.Context, output.BillingPortalRequest)
 func (Adapter) UpdateSubscriptionQuantity(context.Context, string, int64) error {
 	return ErrDisabled
 }
+
+func (Adapter) GetSubscription(context.Context, string) (output.BillingProviderSubscription, error) {
+	return output.BillingProviderSubscription{}, ErrDisabled
+}

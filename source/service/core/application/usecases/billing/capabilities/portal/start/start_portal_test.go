@@ -40,6 +40,7 @@ func (f *fakeSubs) GetByOrganization(context.Context, string) (*billing.Subscrip
 	return f.sub, nil
 }
 func (f *fakeSubs) SetCustomerRID(context.Context, string, string) error { return nil }
+func (f *fakeSubs) ClearCustomerRID(context.Context, string) error       { return nil }
 func (f *fakeSubs) BindCheckout(context.Context, billing.CheckoutState) error {
 	return nil
 }
@@ -63,3 +64,6 @@ func (fakeProvider) CreatePortalSession(context.Context, output.BillingPortalReq
 	return output.BillingSession{URL: "https://billing.stripe.com/p"}, nil
 }
 func (fakeProvider) UpdateSubscriptionQuantity(context.Context, string, int64) error { return nil }
+func (fakeProvider) GetSubscription(context.Context, string) (output.BillingProviderSubscription, error) {
+	return output.BillingProviderSubscription{}, nil
+}

@@ -88,6 +88,31 @@ func TestExecute_PersistsCustomerBeforeSession(t *testing.T) {
 	}
 }
 
+func TestExecute_RecoversGhostCustomer(t *testing.T) {
+	plans, subs, provider := paidFakes()
+	provider.checkoutErrOnce = output.ErrBillingCustomerMissing
+	uc := startcheckout.NewUseCase(currentorganization.New("org-1"), orgRepo(1), plans, subs, provider, successURL, cancelURL)
+	resp, err := uc.Execute(context.Background(), startcheckout.Command{PlanCode: "pro", Interval: billing.IntervalMonth})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.CheckoutURL == "" {
+		t.Fatal("missing url")
+	}
+	if !subs.customerCleared {
+		t.Fatal("ghost customer_rid must be cleared")
+	}
+	if !provider.ensureForceNew {
+		t.Fatal("replacement customer must use ForceNew")
+	}
+	if provider.checkout.CustomerRID != "cus_recreated" {
+		t.Fatalf("checkout customer = %s", provider.checkout.CustomerRID)
+	}
+	if provider.checkoutCalls != 2 {
+		t.Fatalf("checkout calls = %d", provider.checkoutCalls)
+	}
+}
+
 func orgRepo(n int64) *testutil.MockOrganizationRepository {
 	return &testutil.MockOrganizationRepository{
 		GetByIDFn: func(context.Context, string) (*organization.Organization, error) {
@@ -117,8 +142,9 @@ func (f *fakePlans) GetByCodeAndInterval(context.Context, string, billing.Interv
 func (f *fakePlans) GetByPriceRID(context.Context, string) (*billing.Package, error) { return f.pkg, nil }
 
 type fakeSubs struct {
-	sub         *billing.Subscription
-	customerSet bool
+	sub             *billing.Subscription
+	customerSet     bool
+	customerCleared bool
 }
 
 func (f *fakeSubs) EnsureFree(context.Context, string, string) (billing.Subscription, error) {
@@ -132,6 +158,11 @@ func (f *fakeSubs) SetCustomerRID(context.Context, string, string) error {
 	f.sub.CustomerRID = "cus_new"
 	return nil
 }
+func (f *fakeSubs) ClearCustomerRID(_ context.Context, _ string) error {
+	f.customerCleared = true
+	f.sub.CustomerRID = ""
+	return nil
+}
 func (f *fakeSubs) BindCheckout(context.Context, billing.CheckoutState) error { return nil }
 func (f *fakeSubs) ApplyProviderState(context.Context, billing.ProviderSubscriptionState, billing.Package) error {
 	return nil
@@ -142,18 +173,38 @@ func (f *fakeSubs) GetBySubscriptionRID(context.Context, string) (*billing.Subsc
 }
 
 type fakeProvider struct {
-	customerRID string
-	checkout    output.BillingCheckoutRequest
+	customerRID     string
+	checkout        output.BillingCheckoutRequest
+	checkoutErr     error
+	checkoutErrOnce error
+	ensureForceNew  bool
+	checkoutCalls   int
 }
 
-func (f *fakeProvider) EnsureCustomer(context.Context, output.BillingCustomerRequest) (string, error) {
+func (f *fakeProvider) EnsureCustomer(_ context.Context, req output.BillingCustomerRequest) (string, error) {
+	f.ensureForceNew = req.ForceNew
+	if req.ForceNew {
+		return "cus_recreated", nil
+	}
 	return f.customerRID, nil
 }
 func (f *fakeProvider) CreateCheckoutSession(_ context.Context, req output.BillingCheckoutRequest) (output.BillingSession, error) {
+	f.checkoutCalls++
 	f.checkout = req
+	if f.checkoutErrOnce != nil {
+		err := f.checkoutErrOnce
+		f.checkoutErrOnce = nil
+		return output.BillingSession{}, err
+	}
+	if f.checkoutErr != nil {
+		return output.BillingSession{}, f.checkoutErr
+	}
 	return output.BillingSession{URL: "https://checkout.stripe.com/c"}, nil
 }
 func (f *fakeProvider) CreatePortalSession(context.Context, output.BillingPortalRequest) (output.BillingSession, error) {
 	return output.BillingSession{}, nil
 }
 func (f *fakeProvider) UpdateSubscriptionQuantity(context.Context, string, int64) error { return nil }
+func (f *fakeProvider) GetSubscription(context.Context, string) (output.BillingProviderSubscription, error) {
+	return output.BillingProviderSubscription{}, nil
+}

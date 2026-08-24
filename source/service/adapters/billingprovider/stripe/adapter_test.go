@@ -16,7 +16,7 @@ func TestIdempotencyKeys(t *testing.T) {
 	if got := stripeadapter.CustomerIdempotencyKey("org-1"); got != "billing:customer:org-1" {
 		t.Fatalf("customer key = %q", got)
 	}
-	if got := stripeadapter.CheckoutIdempotencyKey("org-1", "price_1", 3); got != "billing:checkout:org-1:price_1:3" {
+	if got := stripeadapter.CheckoutIdempotencyKey("org-1", "cus_1", "price_1", 3); got != "billing:checkout:org-1:cus_1:price_1:3" {
 		t.Fatalf("checkout key = %q", got)
 	}
 }
@@ -46,5 +46,13 @@ func TestMapProviderError(t *testing.T) {
 	err = stripeadapter.MapProviderError(context.DeadlineExceeded)
 	if !errors.Is(err, output.ErrInfrastructure) {
 		t.Fatalf("timeout err = %v", err)
+	}
+	err = stripeadapter.MapProviderError(&stripe.Error{
+		Code:  stripe.ErrorCodeResourceMissing,
+		Param: "customer",
+		Msg:   "No such customer: 'cus_x'",
+	})
+	if !errors.Is(err, output.ErrBillingCustomerMissing) {
+		t.Fatalf("missing customer err = %v", err)
 	}
 }

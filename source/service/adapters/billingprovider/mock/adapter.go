@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"sync"
+	"time"
 
 	"naokiagents/service/core/ports/output"
 )
@@ -15,13 +16,15 @@ type Call struct {
 type Adapter struct {
 	mu sync.Mutex
 
-	CustomerRID string
-	CheckoutURL string
-	PortalURL   string
-	EnsureErr   error
-	CheckoutErr error
-	PortalErr   error
-	QuantityErr error
+	CustomerRID  string
+	CheckoutURL  string
+	PortalURL    string
+	Subscription output.BillingProviderSubscription
+	EnsureErr    error
+	CheckoutErr  error
+	PortalErr    error
+	QuantityErr  error
+	GetSubErr    error
 
 	Calls []Call
 }
@@ -74,4 +77,25 @@ func (a *Adapter) CreatePortalSession(_ context.Context, req output.BillingPorta
 func (a *Adapter) UpdateSubscriptionQuantity(_ context.Context, subscriptionRID string, quantity int64) error {
 	a.record("UpdateSubscriptionQuantity", subscriptionRID, quantity)
 	return a.QuantityErr
+}
+
+func (a *Adapter) GetSubscription(_ context.Context, subscriptionRID string) (output.BillingProviderSubscription, error) {
+	a.record("GetSubscription", subscriptionRID)
+	if a.GetSubErr != nil {
+		return output.BillingProviderSubscription{}, a.GetSubErr
+	}
+	if a.Subscription.SubscriptionRID != "" {
+		return a.Subscription, nil
+	}
+	now := time.Now().UTC()
+	return output.BillingProviderSubscription{
+		OrganizationID:     "org_mock",
+		CustomerRID:        "cus_mock",
+		SubscriptionRID:    subscriptionRID,
+		PriceRID:           "price_mock",
+		Status:             "active",
+		Seats:              1,
+		CurrentPeriodStart: now,
+		CurrentPeriodEnd:   now.Add(24 * time.Hour),
+	}, nil
 }

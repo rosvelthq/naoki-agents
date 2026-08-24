@@ -82,7 +82,6 @@ func writeStripeWebhookExecuteError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, billing.ErrCustomerConflict),
 		errors.Is(err, billing.ErrSubscriptionConflict),
-		errors.Is(err, billing.ErrPlanNotFound),
 		errors.Is(err, billing.ErrInvalidSyncState),
 		errors.Is(err, billing.ErrUnknownProviderStatus),
 		errors.Is(err, billing.ErrSubscriptionMissing),
@@ -90,6 +89,8 @@ func writeStripeWebhookExecuteError(w http.ResponseWriter, err error) {
 		errors.Is(err, billingcommand.ErrInvalidWebhookPayload):
 		httputil.WriteError(w, http.StatusBadRequest, "invalid webhook payload")
 	default:
+		// Includes ErrPlanNotFound: catalog misconfig must be retryable so Stripe
+		// redelivers after bil_plans.price_rid is fixed.
 		httputil.WriteError(w, http.StatusInternalServerError, "dispatch failed")
 	}
 }
@@ -145,13 +146,13 @@ func subscriptionStateFromEvent(event stripe.Event) (billing.ProviderSubscriptio
 		return billing.ProviderSubscriptionState{}, errors.New("missing subscription fields")
 	}
 	deleted := event.Type == "customer.subscription.deleted"
-	if !deleted && item.CurrentPeriodEnd == 0 {
-		return billing.ProviderSubscriptionState{}, errors.New("missing current period end")
+	periodStart, periodEnd, err := subscriptionPeriod(item, event.Data.Raw, sub.StartDate)
+	if err != nil && !deleted {
+		return billing.ProviderSubscriptionState{}, err
 	}
-	periodStart := time.Unix(item.CurrentPeriodStart, 0).UTC()
-	periodEnd := time.Unix(item.CurrentPeriodEnd, 0).UTC()
-	if item.CurrentPeriodStart == 0 {
-		periodStart = time.Unix(sub.StartDate, 0).UTC()
+	seats := item.Quantity
+	if seats < 1 {
+		seats = 1
 	}
 	return billing.ProviderSubscriptionState{
 		EventRID:           event.ID,
@@ -161,10 +162,43 @@ func subscriptionStateFromEvent(event stripe.Event) (billing.ProviderSubscriptio
 		SubscriptionRID:    sub.ID,
 		PriceRID:           item.Price.ID,
 		Status:             status,
-		Seats:              item.Quantity,
+		Seats:              seats,
 		CurrentPeriodStart: periodStart,
 		CurrentPeriodEnd:   periodEnd,
 		CancelAtPeriodEnd:  sub.CancelAtPeriodEnd,
 		Deleted:            deleted,
 	}, nil
+}
+
+// subscriptionPeriod reads billing-cycle timestamps from the subscription item
+// (Stripe API 2025-03+ / basil). Older webhook API versions still put them on
+// the subscription object; fall back to that raw JSON so paid events are not
+// rejected as "missing current period end".
+func subscriptionPeriod(item *stripe.SubscriptionItem, raw []byte, startDate int64) (time.Time, time.Time, error) {
+	start := int64(0)
+	end := int64(0)
+	if item != nil {
+		start = item.CurrentPeriodStart
+		end = item.CurrentPeriodEnd
+	}
+	if start == 0 || end == 0 {
+		var legacy struct {
+			CurrentPeriodStart int64 `json:"current_period_start"`
+			CurrentPeriodEnd   int64 `json:"current_period_end"`
+		}
+		_ = json.Unmarshal(raw, &legacy)
+		if start == 0 {
+			start = legacy.CurrentPeriodStart
+		}
+		if end == 0 {
+			end = legacy.CurrentPeriodEnd
+		}
+	}
+	if start == 0 {
+		start = startDate
+	}
+	if end == 0 {
+		return time.Time{}, time.Time{}, errors.New("missing current period end")
+	}
+	return time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC(), nil
 }

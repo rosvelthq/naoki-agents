@@ -7,20 +7,37 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/billing"
+	"naokiagents/service/core/ports/output"
 )
 
-func TestApplyCheckoutState_Binds(t *testing.T) {
+func TestApplyCheckoutState_BindsAndApplies(t *testing.T) {
+	pro := proPerSeat()
+	now := time.Now().UTC()
 	subs := &fakeSubs{ensured: billing.Subscription{OrganizationID: "org-1", Status: billing.SubscriptionActive}}
-	svc := newTestService(true, fakePlans{pkg: ptr(freePkg())}, subs, nil, nil, nil)
+	provider := &fakeProvider{snap: output.BillingProviderSubscription{
+		OrganizationID: "org-1", CustomerRID: "cus_1", SubscriptionRID: "sub_1",
+		PriceRID: "price_pro", Status: "active", Seats: 3,
+		CurrentPeriodStart: now, CurrentPeriodEnd: now.Add(24 * time.Hour),
+	}}
+	svc := newTestService(true, fakePlans{
+		pkg:     ptr(pro),
+		byPrice: map[string]*billing.Package{"price_pro": &pro},
+	}, subs, nil, provider, nil)
 	state := billing.CheckoutState{
-		EventRID: "evt_1", OccurredAt: time.Now().UTC(), OrganizationID: "org-1",
+		EventRID: "evt_1", OccurredAt: now, OrganizationID: "org-1",
 		CustomerRID: "cus_1", SubscriptionRID: "sub_1",
 	}
 	if err := svc.ApplyCheckoutState(context.Background(), state); err != nil {
 		t.Fatal(err)
 	}
 	if subs.bound == nil || subs.bound.SubscriptionRID != "sub_1" {
-		t.Fatalf("%+v", subs.bound)
+		t.Fatalf("bound=%+v", subs.bound)
+	}
+	if subs.applied == nil || subs.applied.PriceRID != "price_pro" || subs.applied.Seats != 3 {
+		t.Fatalf("applied=%+v", subs.applied)
+	}
+	if subs.appliedPkg == nil || subs.appliedPkg.Code != "pro" {
+		t.Fatalf("pkg=%+v", subs.appliedPkg)
 	}
 }
 

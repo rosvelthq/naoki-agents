@@ -2,6 +2,7 @@ package start
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -64,30 +65,59 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	customerRID := sub.CustomerRID
 	if customerRID == "" {
-		customerRID, err = uc.provider.EnsureCustomer(ctx, output.BillingCustomerRequest{
-			OrganizationID:   orgID,
-			OrganizationName: org.Name,
-		})
+		customerRID, err = uc.ensureCustomer(ctx, orgID, org.Name, false)
 		if err != nil {
 			return Response{}, err
 		}
-		if err := uc.subs.SetCustomerRID(ctx, orgID, customerRID); err != nil {
-			return Response{}, fmt.Errorf("persist customer: %w", err)
-		}
 	}
 
-	sess, err := uc.provider.CreateCheckoutSession(ctx, output.BillingCheckoutRequest{
-		OrganizationID: orgID,
-		CustomerRID:    customerRID,
-		PriceRID:       pkg.PriceRID,
-		Quantity:       quantity,
-		SuccessURL:     uc.successURL,
-		CancelURL:      uc.cancelURL,
-	})
+	sess, err := uc.createCheckout(ctx, orgID, customerRID, pkg.PriceRID, quantity)
+	if err == nil {
+		return Response{CheckoutURL: sess.URL}, nil
+	}
+	if !errors.Is(err, output.ErrBillingCustomerMissing) {
+		return Response{}, err
+	}
+
+	// Ghost/deleted Stripe customer: clear local id, create a replacement, retry once.
+	if clearErr := uc.subs.ClearCustomerRID(ctx, orgID); clearErr != nil {
+		return Response{}, fmt.Errorf("clear ghost customer: %w", clearErr)
+	}
+	customerRID, err = uc.ensureCustomer(ctx, orgID, org.Name, true)
+	if err != nil {
+		return Response{}, err
+	}
+	sess, err = uc.createCheckout(ctx, orgID, customerRID, pkg.PriceRID, quantity)
 	if err != nil {
 		return Response{}, err
 	}
 	return Response{CheckoutURL: sess.URL}, nil
+}
+
+func (uc *UseCase) ensureCustomer(ctx context.Context, orgID, orgName string, forceNew bool) (string, error) {
+	customerRID, err := uc.provider.EnsureCustomer(ctx, output.BillingCustomerRequest{
+		OrganizationID:   orgID,
+		OrganizationName: orgName,
+		ForceNew:         forceNew,
+	})
+	if err != nil {
+		return "", err
+	}
+	if err := uc.subs.SetCustomerRID(ctx, orgID, customerRID); err != nil {
+		return "", fmt.Errorf("persist customer: %w", err)
+	}
+	return customerRID, nil
+}
+
+func (uc *UseCase) createCheckout(ctx context.Context, orgID, customerRID, priceRID string, quantity int64) (output.BillingSession, error) {
+	return uc.provider.CreateCheckoutSession(ctx, output.BillingCheckoutRequest{
+		OrganizationID: orgID,
+		CustomerRID:    customerRID,
+		PriceRID:       priceRID,
+		Quantity:       quantity,
+		SuccessURL:     uc.successURL,
+		CancelURL:      uc.cancelURL,
+	})
 }
 
 func requireHTTPSURL(raw string) error {

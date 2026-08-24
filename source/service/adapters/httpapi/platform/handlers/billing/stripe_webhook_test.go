@@ -155,6 +155,27 @@ func TestStripeWebhook_ZeroPeriodEnd(t *testing.T) {
 	}
 }
 
+func TestStripeWebhook_LegacySubscriptionPeriod(t *testing.T) {
+	// Pre-basil webhook payloads keep periods on the subscription, not the item.
+	now := time.Now().Unix()
+	obj := subscriptionObject(1)
+	items := obj["items"].(map[string]any)["data"].([]map[string]any)
+	items[0]["current_period_start"] = 0
+	items[0]["current_period_end"] = 0
+	obj["current_period_start"] = now
+	obj["current_period_end"] = now + 86400
+	obj["start_date"] = now
+	rec := &webhookRecorder{claim: true}
+	h := newStripeHandler(t, rec)
+	rr := postSigned(t, h, stripeEvent("evt_legacy_period", "customer.subscription.updated", obj))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
+	}
+	if !rec.subscriptionApplied {
+		t.Fatal("expected subscription apply with legacy periods")
+	}
+}
+
 func TestStripeWebhook_PermanentErrorIs400(t *testing.T) {
 	rec := &webhookRecorder{claim: true, applyErr: billing.ErrCustomerConflict}
 	h := newStripeHandler(t, rec)
@@ -165,6 +186,15 @@ func TestStripeWebhook_PermanentErrorIs400(t *testing.T) {
 		"metadata":     map[string]string{"organization_id": "org-1"},
 	}))
 	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestStripeWebhook_PlanNotFoundIs500(t *testing.T) {
+	rec := &webhookRecorder{claim: true, applyErr: billing.ErrPlanNotFound}
+	h := newStripeHandler(t, rec)
+	rr := postSigned(t, h, stripeEvent("evt_plan", "customer.subscription.updated", subscriptionObject(1)))
+	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
 	}
 }

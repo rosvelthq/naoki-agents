@@ -96,6 +96,7 @@ func (f fakeSubs) GetByOrganization(context.Context, string) (*billing.Subscript
 	return f.sub, nil
 }
 func (f fakeSubs) SetCustomerRID(context.Context, string, string) error { return nil }
+func (f fakeSubs) ClearCustomerRID(context.Context, string) error       { return nil }
 func (f fakeSubs) BindCheckout(context.Context, billing.CheckoutState) error {
 	return nil
 }

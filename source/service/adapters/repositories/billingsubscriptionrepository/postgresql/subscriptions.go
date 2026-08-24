@@ -76,12 +76,26 @@ func (r *Repository) SetCustomerRID(ctx context.Context, organizationID, custome
 	return nil
 }
 
+func (r *Repository) ClearCustomerRID(ctx context.Context, organizationID string) error {
+	if organizationID == "" {
+		return fmt.Errorf("organization_id is required")
+	}
+	_, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE bil_subscriptions SET customer_rid = NULL WHERE organization_id = $1`,
+		organizationID,
+	)
+	if err != nil {
+		return fmt.Errorf("clear customer_rid: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) BindCheckout(ctx context.Context, state billing.CheckoutState) error {
 	if err := state.Validate(); err != nil {
 		return err
 	}
-	// Bind remote ids only. Do not stamp synced_at — checkout.session.completed
-	// is newer than customer.subscription.created and would drop the plan apply.
+	// Bind remote ids only. Plan/status/synced_at are applied separately via
+	// GetSubscription + ApplyProviderState on the same checkout webhook.
 	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
 		UPDATE bil_subscriptions
 		SET customer_rid = $2, subscription_rid = $3

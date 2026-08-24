@@ -23,4 +23,7 @@ func TestAdapter_Disabled(t *testing.T) {
 	if err := a.UpdateSubscriptionQuantity(context.Background(), "sub_1", 2); !errors.Is(err, noop.ErrDisabled) {
 		t.Fatalf("err = %v", err)
 	}
+	if _, err := a.GetSubscription(context.Background(), "sub_1"); !errors.Is(err, noop.ErrDisabled) {
+		t.Fatalf("err = %v", err)
+	}
 }

@@ -83,6 +83,29 @@ Do not select `customer_rid` or `subscription_rid` in shared logs. HTTP `GET /v1
 
 Use Dashboard → Developers → Events → Resend. The handler is idempotent on `event_rid`. Out-of-order subscription updates are ignored when the stored `synced_at` is newer than the event.
 
+### Paid but org still shows Free
+
+Checkout binds remote ids and applies the paid package from a live Stripe subscription retrieve (same event). Subscription webhooks remain the ongoing sync path via `bil_plans.price_rid`.
+
+1. Confirm catalog prices match Stripe live Price IDs:
+
+```sql
+SELECT code, interval, price_rid, active FROM bil_plans ORDER BY sort;
+```
+
+2. Orgs stuck after payment (bound Stripe ids, still Free plan):
+
+```sql
+SELECT s.organization_id, p.code, s.status, s.subscription_rid, s.customer_rid, s.synced_at
+FROM bil_subscriptions s
+JOIN bil_plans p ON p.id = s.plan_id
+WHERE s.subscription_rid IS NOT NULL AND p.code = 'free';
+```
+
+3. If `price_rid` is wrong/null for starter/pro, `UPDATE bil_plans SET price_rid = 'price_…' WHERE code = '…' AND interval = 'month'`, then Resend the failed `customer.subscription.*` events in Stripe (or wait for 500 retries after deploy).
+
+4. Webhook failures: Dashboard → Developers → Webhooks → failed deliveries for `/v1/webhooks/stripe`.
+
 ## 8. Enqueue `BILLING_SEAT_SYNC`
 
 There is no jobsgen kind for seat sync. The existing path is membership mutation on a **per-seat** org with `subscription_rid` set:
@@ -99,8 +122,8 @@ Both call `SubscriptionsService.QueueSeatSync` after the membership write, befor
 | 200, no local change, `bil_webhook_events` already has `event_rid` | Duplicate; claim lost |
 | 200, subscription unchanged | Event `created` older than `synced_at` |
 | 401 | Missing/invalid `Stripe-Signature` (JWT is not a substitute) |
-| 400 | Permanent domain error (conflict, unknown plan, invalid payload); Stripe will not retry |
-| 500 | Transient; Stripe retries |
+| 400 | Permanent domain error (conflict, invalid payload); Stripe will not retry |
+| 500 | Transient (incl. unknown `price_rid`); Stripe retries |
 
 ## 10. Rollback
 

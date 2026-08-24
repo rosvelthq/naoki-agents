@@ -3,6 +3,7 @@ package subscriptions
 import (
 	"context"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -83,6 +84,7 @@ func (f *fakeSubs) GetByOrganization(context.Context, string) (*billing.Subscrip
 	return &s, nil
 }
 func (f *fakeSubs) SetCustomerRID(context.Context, string, string) error { return nil }
+func (f *fakeSubs) ClearCustomerRID(context.Context, string) error       { return nil }
 func (f *fakeSubs) BindCheckout(_ context.Context, state billing.CheckoutState) error {
 	f.bound = &state
 	return f.bindErr
@@ -105,6 +107,8 @@ type fakeProvider struct {
 	quantity    int64
 	quantityRID string
 	err         error
+	snap        output.BillingProviderSubscription
+	getSubErr   error
 }
 
 func (f *fakeProvider) EnsureCustomer(context.Context, output.BillingCustomerRequest) (string, error) {
@@ -120,6 +124,25 @@ func (f *fakeProvider) UpdateSubscriptionQuantity(_ context.Context, subscriptio
 	f.quantityRID = subscriptionRID
 	f.quantity = quantity
 	return f.err
+}
+func (f *fakeProvider) GetSubscription(context.Context, string) (output.BillingProviderSubscription, error) {
+	if f.getSubErr != nil {
+		return output.BillingProviderSubscription{}, f.getSubErr
+	}
+	if f.snap.SubscriptionRID != "" {
+		return f.snap, nil
+	}
+	now := time.Now().UTC()
+	return output.BillingProviderSubscription{
+		OrganizationID:     "org-1",
+		CustomerRID:        "cus_1",
+		SubscriptionRID:    "sub_1",
+		PriceRID:           "price_pro",
+		Status:             "active",
+		Seats:              1,
+		CurrentPeriodStart: now,
+		CurrentPeriodEnd:   now.Add(24 * time.Hour),
+	}, nil
 }
 
 type fakeDispatch struct {

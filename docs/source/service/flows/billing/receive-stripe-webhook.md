@@ -22,15 +22,15 @@ Missing/invalid signature → `401` generic, zero writes. Malformed supported pa
 
 | Event | Use case |
 |-------|----------|
-| `checkout.session.completed` | `checkout_webhook` — bind `customer_rid` / `subscription_rid` |
+| `checkout.session.completed` | `checkout_webhook` — bind remote ids, retrieve subscription from Stripe, apply plan/status/seats/period |
 | `customer.subscription.created` / `.updated` / `.deleted` | `subscription_webhook` — apply plan, status, seats, period |
 | other | `200`, no persist |
 
 Subscription events require exactly one item plus `price.id`, quantity, timestamps, status, and `metadata.organization_id`.
 
 3. Duplicate `event_rid` → `200` without reapplying (monotonic `synced_at`).
-4. Permanent domain errors (customer/subscription conflict, unknown plan, invalid sync state) → `400`.
-5. Transient errors → `500` so Stripe retries.
+4. Permanent domain errors (customer/subscription conflict, invalid sync state) → `400`.
+5. Transient errors (including unknown `price_rid` / plan not found) → `500` so Stripe retries after the catalog is fixed.
 6. Success → `200` `{ "status": "accepted" }`.
 
 Deleted subscription: local row returns to Free, status `CANCELED`, `subscription_rid` cleared, `customer_rid` kept, seats = active members (min 1).

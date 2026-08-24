@@ -48,10 +48,11 @@ func (a *Adapter) EnsureCustomer(ctx context.Context, req output.BillingCustomer
 
 func (a *Adapter) CreateCheckoutSession(ctx context.Context, req output.BillingCheckoutRequest) (output.BillingSession, error) {
 	params := &stripe.CheckoutSessionCreateParams{
-		Mode:      stripe.String(string(stripe.CheckoutSessionModeSubscription)),
-		Customer:  stripe.String(req.CustomerRID),
-		SuccessURL: stripe.String(req.SuccessURL),
-		CancelURL:  stripe.String(req.CancelURL),
+		Mode:                 stripe.String(string(stripe.CheckoutSessionModeSubscription)),
+		Customer:             stripe.String(req.CustomerRID),
+		SuccessURL:           stripe.String(req.SuccessURL),
+		CancelURL:            stripe.String(req.CancelURL),
+		AllowPromotionCodes:  stripe.Bool(true),
 		LineItems: []*stripe.CheckoutSessionCreateLineItemParams{
 			{Price: stripe.String(req.PriceRID), Quantity: stripe.Int64(req.Quantity)},
 		},

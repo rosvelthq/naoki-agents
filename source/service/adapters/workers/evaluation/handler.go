@@ -95,12 +95,18 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 
 	result, err := h.process.Execute(ctx, processevaluation.Command{JobID: j.ID, TicketIDs: payload.Tickets})
 	if err != nil {
+		if len(payload.Tickets) > 0 {
+			h.process.ClearEvaluatingOnFailure(ctx, payload.Tickets[0], j.Attempt, j.MaxAttempts, err)
+		}
 		return interfaces.WorkerHandlerResult{}, err
 	}
 
 	applyResp, applyErr := h.apply.Execute(ctx, applyevaluation.Command{
 		JobID: j.ID, Tickets: result.Tickets, RepoKeys: result.RepoKeys,
 	})
+	if applyErr != nil && len(payload.Tickets) > 0 {
+		h.process.ClearEvaluatingOnFailure(ctx, payload.Tickets[0], j.Attempt, j.MaxAttempts, applyErr)
+	}
 	status, note := workers.FromEvaluationErrors(applyErr)
 	return interfaces.WorkerHandlerResult{
 		Status: status,

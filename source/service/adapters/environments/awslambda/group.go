@@ -60,13 +60,16 @@ func (g *environmentsGroup) Boot(
 	if key == "" {
 		return nil, fmt.Errorf("environment key is required")
 	}
+	cfg.JobID = strings.TrimSpace(cfg.JobID)
+	if cfg.JobID != "" {
+		key = sanitizeEnvironmentName(cfg.JobID, key)
+	}
 	if err := cfg.NetworkMode.Validate(); err != nil {
 		return nil, err
 	}
 	if cfg.NetworkMode != output.NetworkBridge {
 		return nil, fmt.Errorf("aws-lambda provider requires bridge network mode")
 	}
-	cfg.JobID = strings.TrimSpace(cfg.JobID)
 	if cfg.JobID == "" {
 		return nil, output.ErrJobIDRequiredForBridge
 	}

@@ -66,7 +66,9 @@ func (t *gitStatusTool) Schema() output.ToolSchema {
 func (t *gitStatusTool) ToHumanString(_ output.LLMToolCall) string { return "git_status" }
 
 func (t *gitStatusTool) Execute(ctx context.Context, _ output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	res, err := t.env.Exec(ctx, []string{"git", "-C", t.ws, "status", "--porcelain"}, t.ws)
+	// -uall lists every untracked file (not just the parent directory) so the
+	// agent can inspect nested paths without a separate directory walker.
+	res, err := t.env.Exec(ctx, []string{"git", "-C", t.ws, "status", "--porcelain", "-uall"}, t.ws)
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err
 	}
@@ -280,17 +282,13 @@ type commitAndPushTool struct {
 func (t *commitAndPushTool) Schema() output.ToolSchema {
 	return output.ToolSchema{
 		Name: "commit_and_push",
-		Description: "Commit safe changes as naoki[bot] and push the exec branch. " +
-			"Applies deterministic gates (refuses secrets; ignores known junk dirs; refuses new .gitignore lines that hide .naoki/ unless confirmed via edit_gitignore). Prefer explicit files when only some paths should ship.",
+		Description: "Commit all safe workspace changes as naoki[bot] and push the exec branch. " +
+			"Applies deterministic gates (refuses secrets; ignores known junk dirs; refuses new .gitignore lines that hide .naoki/ unless confirmed via edit_gitignore). " +
+			"Always stages the full dirty tree that passes gates — do not omit turn work. Reject the whole tree instead of committing a subset.",
 		Schema: json.RawMessage(`{
 			"type":"object",
 			"properties":{
-				"message":{"type":"string","description":"Semantic commit message"},
-				"files":{
-					"type":"array",
-					"items":{"type":"string"},
-					"description":"Optional paths to stage; omit to stage everything that passes gates"
-				}
+				"message":{"type":"string","description":"Semantic commit message"}
 			},
 			"required":["message"]
 		}`),
@@ -310,8 +308,7 @@ func (t *commitAndPushTool) ToHumanString(call output.LLMToolCall) string {
 
 func (t *commitAndPushTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	var a struct {
-		Message string   `json:"message"`
-		Files   []string `json:"files"`
+		Message string `json:"message"`
 	}
 	if err := json.Unmarshal(callArgs(call), &a); err != nil {
 		return agentloopsvc.ToolOutput{Content: "invalid arguments: " + err.Error()}, nil
@@ -327,9 +324,10 @@ func (t *commitAndPushTool) Execute(ctx context.Context, call output.LLMToolCall
 		return agentloopsvc.ToolOutput{Content: blocked}, nil
 	}
 
+	// Always stage the full gated dirty tree. Partial path lists left turn work
+	// untracked (commits "succeeded" while agent files never reached the remote).
 	payload, err := json.Marshal(map[string]any{
 		"message": msg,
-		"paths":   a.Files,
 	})
 	if err != nil {
 		return agentloopsvc.ToolOutput{Content: "marshal args: " + err.Error()}, nil

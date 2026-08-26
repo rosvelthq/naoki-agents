@@ -57,7 +57,7 @@ func (s *service) persistOne(ctx context.Context, name string, env output.Enviro
 		AccountID:        req.AccountID,
 		TicketID:         ticketID,
 		ThreadID:         req.ThreadID,
-		RefreshRemoteURL: s.refreshRemoteURLForTicket(ticketID),
+		RefreshRemoteURL: s.refreshRemoteURLForEnv(ticketID, env),
 	})
 	if err != nil {
 		out.Action = "failed"
@@ -97,7 +97,7 @@ func (s *service) emergencyFallback(ctx context.Context, name string, env output
 	res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
 		Message:          gitpersist.DefaultEmergencyMessage,
 		Force:            true,
-		RefreshRemoteURL: s.refreshRemoteURLForTicket(ticketID),
+		RefreshRemoteURL: s.refreshRemoteURLForEnv(ticketID, env),
 	})
 	if err != nil {
 		slog.Warn("session persist emergency fallback failed", "workspace", name, "err", err)
@@ -116,7 +116,7 @@ func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]outpu
 		res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
 			Message:          gitpersist.DefaultEmergencyMessage,
 			Force:            true,
-			RefreshRemoteURL: s.refreshRemoteURLForTicket(ticketID),
+			RefreshRemoteURL: s.refreshRemoteURLForEnv(ticketID, env),
 		})
 		if err != nil {
 			o.Action = "failed"
@@ -138,23 +138,64 @@ func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]outpu
 	return out
 }
 
-// refreshRemoteURLForTicket returns a closure that mints a fresh clone URL for
-// the ticket's active environment repository. Nil when wiring is incomplete.
-func (s *service) refreshRemoteURLForTicket(ticketID string) func(context.Context) (string, error) {
+// refreshRemoteURLForEnv mints a fresh clone URL for the workspace's current
+// origin owner/repo. Multi-repo sessions share one environment row, so using
+// only that row's RepositoryID would rewrite every workspace remote to the
+// same repo and break push ("index-pack" / missing objects).
+func (s *service) refreshRemoteURLForEnv(ticketID string, env output.Environment) func(context.Context) (string, error) {
 	ticketID = strings.TrimSpace(ticketID)
-	if ticketID == "" || s.envs == nil || s.repos == nil || s.vcs == nil {
+	if ticketID == "" || env == nil || s.envs == nil || s.repos == nil || s.vcs == nil {
 		return nil
 	}
 	return func(ctx context.Context) (string, error) {
-		row, err := s.envs.GetActiveByTicketID(ctx, ticketID)
+		owner, repo, err := originOwnerRepo(ctx, env)
 		if err != nil {
 			return "", err
 		}
-		if row == nil {
-			return "", fmt.Errorf("no active environment for ticket %s", ticketID)
+		instRID, err := s.installationRIDForTicket(ctx, ticketID)
+		if err != nil {
+			return "", err
 		}
-		return gitcloneurl.ForRepository(ctx, s.repos, s.vcs, row.RepositoryID)
+		return gitcloneurl.ForOwnerRepo(ctx, s.vcs, instRID, owner, repo)
 	}
+}
+
+func (s *service) installationRIDForTicket(ctx context.Context, ticketID string) (string, error) {
+	row, err := s.envs.GetActiveByTicketID(ctx, ticketID)
+	if err != nil {
+		return "", err
+	}
+	if row == nil {
+		return "", fmt.Errorf("no active environment for ticket %s", ticketID)
+	}
+	repo, err := s.repos.GetByID(ctx, row.RepositoryID)
+	if err != nil {
+		return "", err
+	}
+	if repo == nil {
+		return "", fmt.Errorf("repository %s not found", row.RepositoryID)
+	}
+	rid := strings.TrimSpace(repo.InstallationRID)
+	if rid == "" {
+		return "", fmt.Errorf("repository %s has no installation rid", row.RepositoryID)
+	}
+	return rid, nil
+}
+
+func originOwnerRepo(ctx context.Context, env output.Environment) (owner, repo string, err error) {
+	ws := agentlooptools.WorkspacePath
+	res, err := env.Exec(ctx, []string{"git", "-C", ws, "remote", "get-url", "origin"}, ws)
+	if err != nil {
+		return "", "", err
+	}
+	if res.ExitCode != 0 {
+		errText := strings.TrimSpace(res.Stderr)
+		if errText == "" {
+			errText = strings.TrimSpace(res.Stdout)
+		}
+		return "", "", fmt.Errorf("git remote get-url: exit %d: %s", res.ExitCode, errText)
+	}
+	return gitcloneurl.OwnerRepoFromRemoteURL(strings.TrimSpace(res.Stdout))
 }
 
 // applyEmergencyResult maps a gated emergency Persist result onto out.

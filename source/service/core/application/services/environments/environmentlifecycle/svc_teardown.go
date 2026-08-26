@@ -11,6 +11,7 @@ import (
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/gitcloneurl"
 	"naokiagents/service/core/application/library/gitpersist"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
 )
@@ -78,13 +79,6 @@ func (s *EnvironmentLifecycleService) containersGone(ctx context.Context, enviro
 }
 
 func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *domainenvironment.Environment, rows []output.ListedEnvironment) {
-	var refresh func(context.Context) (string, error)
-	if p != nil && s.repos != nil && s.vcs != nil && strings.TrimSpace(p.RepositoryID) != "" {
-		repoID := p.RepositoryID
-		refresh = func(ctx context.Context) (string, error) {
-			return gitcloneurl.ForRepository(ctx, s.repos, s.vcs, repoID)
-		}
-	}
 	envID := ""
 	if p != nil {
 		envID = p.ID
@@ -93,7 +87,7 @@ func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *d
 		res, err := gitpersist.PersistContainer(ctx, s.envProvider, row.ID, gitpersist.Options{
 			Message:          gitpersist.DefaultEmergencyMessage,
 			Force:            true,
-			RefreshRemoteURL: refresh,
+			RefreshRemoteURL: s.refreshRemoteURLForContainer(p, row.ID),
 		})
 		if err != nil {
 			slog.Warn("environment teardown: emergency git persist failed",
@@ -114,5 +108,53 @@ func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *d
 				"head", res.HeadSHA,
 			)
 		}
+	}
+}
+
+// refreshRemoteURLForContainer mints a fresh clone URL for the container's
+// current origin owner/repo. Multi-service environments share one Environment
+// row (one RepositoryID), so using only that id would rewrite every container
+// remote to the same repo before force-push.
+func (s *EnvironmentLifecycleService) refreshRemoteURLForContainer(
+	p *domainenvironment.Environment,
+	containerID string,
+) func(context.Context) (string, error) {
+	if p == nil || s.envProvider == nil || s.repos == nil || s.vcs == nil {
+		return nil
+	}
+	if strings.TrimSpace(p.RepositoryID) == "" || strings.TrimSpace(containerID) == "" {
+		return nil
+	}
+	repoID := p.RepositoryID
+	return func(ctx context.Context) (string, error) {
+		ws := agentlooptools.WorkspacePath
+		res, err := s.envProvider.ExecContainer(ctx, containerID,
+			[]string{"git", "-C", ws, "remote", "get-url", "origin"}, ws)
+		if err != nil {
+			return "", err
+		}
+		if res.ExitCode != 0 {
+			errText := strings.TrimSpace(res.Stderr)
+			if errText == "" {
+				errText = strings.TrimSpace(res.Stdout)
+			}
+			return "", fmt.Errorf("git remote get-url: exit %d: %s", res.ExitCode, errText)
+		}
+		owner, repo, err := gitcloneurl.OwnerRepoFromRemoteURL(strings.TrimSpace(res.Stdout))
+		if err != nil {
+			return "", err
+		}
+		row, err := s.repos.GetByID(ctx, repoID)
+		if err != nil {
+			return "", err
+		}
+		if row == nil {
+			return "", fmt.Errorf("repository %s not found", repoID)
+		}
+		rid := strings.TrimSpace(row.InstallationRID)
+		if rid == "" {
+			return "", fmt.Errorf("repository %s has no installation rid", repoID)
+		}
+		return gitcloneurl.ForOwnerRepo(ctx, s.vcs, rid, owner, repo)
 	}
 }

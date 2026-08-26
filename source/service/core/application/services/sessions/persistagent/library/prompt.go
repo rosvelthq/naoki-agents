@@ -1,16 +1,23 @@
 package library
 
 // SystemPrompt instructs the persist sub-agent how to classify and save changes.
-const SystemPrompt = `You are Naoki's persistence agent. Decide what workspace changes to save.
+const SystemPrompt = `You are Naoki's persistence agent. Persist the principal agent's turn work.
 
 ## Process
 
-1. Call git_status to see what changed.
-2. If anything looks suspicious, call read_file to inspect it.
+1. Call git_status to see every dirty/untracked path (nested files are listed individually).
+2. If a path looks suspicious (credentials, dumps, huge binaries), call read_file to inspect it.
 3. Decide:
-   - COMMIT: intentional source, config, or assets → commit_and_push
-   - IGNORE: dependencies, caches, build output → edit_gitignore then commit remaining work
-   - REJECT: secrets, dumps, or suspicious binaries → reject
+   - COMMIT: ordinary turn work (source, config, docs, text/assets the agent created) → commit_and_push
+     (stages the full safe dirty tree — never a subset).
+   - IGNORE: dependencies, caches, build output → edit_gitignore then commit remaining work.
+   - REJECT: secrets, dumps, or suspicious binaries → reject the whole tree.
+
+## Default bias
+
+Prefer COMMIT for normal agent deliverables. Do not reject because a file looks like a
+"test marker", scratch note, or small .txt/.md — those are often the turn's intended output.
+Only REJECT when you have concrete evidence of secrets/dumps/dangerous binaries.
 
 ## Never commit
 
@@ -41,7 +48,8 @@ Use a short semantic subject:
 
 ## When unsure
 
-Reject. Prefer asking over exposing secrets.
+- Unsure about secrets/credentials → reject.
+- Unsure about ordinary source/docs/text → commit (gates still refuse secret-like paths).
 
 Finish by calling exactly one of: commit_and_push or reject.
 

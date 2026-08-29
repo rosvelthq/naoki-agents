@@ -262,6 +262,16 @@ export type RepoLinkRow = {
   default_branch: string;
   created_by_user_id: string;
   created_at: string;
+  naokifile_status?: string;
+  naokifile_error?: string | null;
+  naokifile_evaluated_at?: string | null;
+};
+
+export type ProjectActiveJobRow = {
+  job_id: string;
+  kind: string;
+  status: string;
+  created_at: string;
 };
 
 /** Assistant thread (`thr_threads` type ASSISTANT). */

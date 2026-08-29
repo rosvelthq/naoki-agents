@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	"naokiagents/service/infrastructure/di"
@@ -13,6 +14,8 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
+
+	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 
 	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
@@ -40,6 +43,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 	jobQueue := output.JobQueue(s.jobQueueAll)
 	d.Infra.JobQueue = jobQueue
+	if jq, ok := s.jobQueueAll.(*jobqueuepg.Repository); ok {
+		staleBefore := time.Now().Add(-2 * time.Minute)
+		if n, err := jq.ReclaimStaleRunning(context.Background(), staleBefore, "stale RUNNING job reclaimed on worker startup"); err != nil {
+			fmt.Fprintf(os.Stderr, "bootstrap: reclaim stale running jobs: %v\n", err)
+		} else if n > 0 {
+			fmt.Fprintf(os.Stderr, "bootstrap: reclaimed %d stale RUNNING job(s)\n", n)
+		}
+	}
 	workerActivity := workeractivitysvc.NewService(workerCtx, jobQueue, logger)
 	d.Infra.WorkerActivity = workerActivity
 	pool := pkgworkers.NewPool(jobQueue, pkgworkers.PoolConfig{
@@ -192,7 +203,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	var reaperW *evaluationworker.Reaper
 	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil {
 		pool.Register(&scopedRepoInitWorker{app: d.App, broadcast: d.Services.Broadcast}, 1)
-		pool.Register(&scopedNaokifileEvalWorker{app: d.App}, 5)
+		pool.Register(&scopedNaokifileEvalWorker{app: d.App, broadcast: d.Services.Broadcast}, 5)
 	}
 
 	if cfg.Jobs.Enabled {

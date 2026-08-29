@@ -17,6 +17,9 @@ type Link struct {
 	DefaultBranch   string
 	CreatedByUserID string
 	CreatedAt       time.Time
+	NaokifileStatus string
+	NaokifileError  string
+	NaokifileEvaluatedAt *time.Time
 }
 
 type Response struct {

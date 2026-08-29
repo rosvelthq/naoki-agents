@@ -228,13 +228,19 @@ func (w *scopedRepoInitWorker) Handle(ctx context.Context, j job.Job) (interface
 }
 
 type scopedNaokifileEvalWorker struct {
-	app *composition.App
+	app       *composition.App
+	broadcast interfaces.BroadcastService
 }
 
 func (w *scopedNaokifileEvalWorker) Kind() job.Kind { return job.KindNaokifileEvaluation }
 
 func (w *scopedNaokifileEvalWorker) naokifileEvalHandler(scope *di.Scope) *naokifileevalworker.Handler {
-	return naokifileevalworker.New(di.MustGet[*naokifileeval.UseCase](scope))
+	return naokifileevalworker.New(
+		di.MustGet[*naokifileeval.UseCase](scope),
+		di.MustGet[output.NaokifileRepository](scope),
+		di.MustGet[output.VCSRepositoryLinkRepository](scope),
+		w.broadcast,
+	)
 }
 
 func (w *scopedNaokifileEvalWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {

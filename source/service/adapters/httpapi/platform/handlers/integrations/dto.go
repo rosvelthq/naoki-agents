@@ -89,6 +89,9 @@ type RepositoryLinkDTO struct {
 	DefaultBranch   string `json:"default_branch"`
 	CreatedByUserID string `json:"created_by_user_id"`
 	CreatedAt       string `json:"created_at"`
+	NaokifileStatus string  `json:"naokifile_status"`
+	NaokifileError  *string `json:"naokifile_error,omitempty"`
+	NaokifileEvaluatedAt *string `json:"naokifile_evaluated_at,omitempty"`
 }
 
 type ListRepositoryLinksResponse struct {

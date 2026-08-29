@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -27,6 +31,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// installation_id seen in the link list, so listing N links over M
 	// installations costs M extra queries — not N.
 	providerByInstallation := make(map[string]vcs.ProviderKind, 2)
+	repoIDs := make([]string, 0, len(raw))
+	for _, row := range raw {
+		repoIDs = append(repoIDs, row.Repository.ID)
+	}
+	workspaces, err := u.naokifiles.ListWorkspacesByRepoIDs(ctx, repoIDs)
+	if err != nil {
+		return Response{}, fmt.Errorf("list naokifile workspaces: %w", err)
+	}
 	for _, row := range raw {
 		l, repo := row.Link, row.Repository
 		provider, ok := providerByInstallation[repo.InstallationID]
@@ -52,7 +64,25 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			DefaultBranch:   l.DefaultBranch,
 			CreatedByUserID: l.CreatedByUserID,
 			CreatedAt:       l.CreatedAt,
+			NaokifileStatus: naokifileStatus(workspaces[repo.ID]),
+			NaokifileError:  naokifileError(workspaces[repo.ID]),
+			NaokifileEvaluatedAt: naokifileEvaluatedAt(workspaces[repo.ID]),
 		})
 	}
 	return Response{Links: out}, nil
+}
+
+func naokifileStatus(ws output.NaokifileWorkspace) string {
+	if ws.RepoID == "" {
+		return string(naokifile.WorkspaceStatusUnconfigured)
+	}
+	return string(ws.Status)
+}
+
+func naokifileError(ws output.NaokifileWorkspace) string {
+	return ws.LastError
+}
+
+func naokifileEvaluatedAt(ws output.NaokifileWorkspace) *time.Time {
+	return ws.EvaluatedAt
 }

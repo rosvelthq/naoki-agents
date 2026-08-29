@@ -183,6 +183,9 @@ func (stubLinks) GetProjectIDByRepositoryID(context.Context, string) (string, er
 }
 func (stubLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
 func (stubLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
+func (stubLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 
 type stubImageBuilds struct {
 	byRepo map[string]*repoimagebuild.Build

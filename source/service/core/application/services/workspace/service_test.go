@@ -201,3 +201,15 @@ func (f *fakeVirtuals) Upsert(context.Context, string, []byte) (output.VirtualNa
 }
 func (f *fakeVirtuals) MarkSuperseded(context.Context, string) error { panic("unused") }
 func (f *fakeVirtuals) Delete(context.Context, string) error         { panic("unused") }
+func (f *fakeVirtuals) EnsureUnconfigured(context.Context, string) error {
+	return nil
+}
+func (f *fakeVirtuals) SetWorkspaceStatus(context.Context, string, naokifile.WorkspaceStatus, string, bool) error {
+	return nil
+}
+func (f *fakeVirtuals) GetWorkspace(context.Context, string) (output.NaokifileWorkspace, error) {
+	return output.NaokifileWorkspace{}, output.ErrNaokifileWorkspaceNotFound
+}
+func (f *fakeVirtuals) ListWorkspacesByRepoIDs(context.Context, []string) (map[string]output.NaokifileWorkspace, error) {
+	return map[string]output.NaokifileWorkspace{}, nil
+}

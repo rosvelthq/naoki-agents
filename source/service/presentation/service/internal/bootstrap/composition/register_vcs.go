@@ -50,6 +50,7 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 				deps.JobDispatch,
 				deps.Broadcast,
 				di.MustGet[interfaces.EntitlementsService](r),
+				deps.Platform.Naokifile,
 			), nil
 		})
 		AddScoped(app, func(r di.Resolver) (*deletelink.UseCase, error) {
@@ -64,6 +65,7 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 				di.MustGet[output.ProjectRepository](r),
 				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.VCSInstallation,
+				deps.Platform.Naokifile,
 			), nil
 		})
 		AddScoped(app, func(r di.Resolver) (*listbranches.UseCase, error) {

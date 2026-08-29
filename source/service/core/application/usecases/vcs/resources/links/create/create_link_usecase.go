@@ -31,6 +31,7 @@ type UseCase struct {
 	jobDispatch   interfaces.JobDispatchService
 	broadcast     interfaces.BroadcastService
 	entitlements  interfaces.EntitlementsService
+	naokifiles    output.NaokifileRepository
 }
 
 func NewUseCase(
@@ -44,9 +45,13 @@ func NewUseCase(
 	jobDispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	entitlements interfaces.EntitlementsService,
+	naokifiles output.NaokifileRepository,
 ) *UseCase {
 	if entitlements == nil {
 		panic("create: entitlements service is required")
+	}
+	if naokifiles == nil {
+		panic("create: naokifile repository is required")
 	}
 	return &UseCase{
 		identities:    identities,
@@ -59,6 +64,7 @@ func NewUseCase(
 		jobDispatch:   jobDispatch,
 		broadcast:     broadcast,
 		entitlements:  entitlements,
+		naokifiles:    naokifiles,
 	}
 }
 

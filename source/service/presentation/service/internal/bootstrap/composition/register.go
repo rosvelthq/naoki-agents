@@ -411,6 +411,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	AddSingleton(app, func(r di.Resolver) (output.LLMUsageRepository, error) {
 		return llmusagerepo.NewRepository(deps.PG), nil
 	})
+	AddSingleton(app, func(di.Resolver) (output.NaokifileRepository, error) {
+		return deps.Platform.Naokifile, nil
+	})
 	AddScoped(app, func(r di.Resolver) (output.SessionStateRepository, error) {
 		return sessionstaterepo.NewRepository(deps.PG, org(r)), nil
 	})

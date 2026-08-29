@@ -216,6 +216,19 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 
 	logger.Log(domainlog.NewInfo("job claimed"))
 
+	defer func() {
+		if r := recover(); r != nil {
+			panicErr := fmt.Errorf("worker panic: %v", r)
+			logger.Log(domainlog.NewError("worker panic; requeueing job",
+				domainlog.Field("err", panicErr.Error())))
+			writeCtx, cancel := terminalWriteCtx()
+			defer cancel()
+			if err := p.queue.Fail(writeCtx, j.ID, panicErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
+				logTerminalWriteErr(logger, "queue.Fail after panic returned error", writeCtx, err)
+			}
+		}
+	}()
+
 	// Pre-check: check readiness before Handle.
 	rr, err := h.IsHandleable(ctx, j)
 	if err != nil {

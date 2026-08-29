@@ -345,13 +345,14 @@ func newTestApp(t *testing.T) *testorgscope.Factory {
 		return createlink.NewUseCase(
 			oauth.idents, oauth.userClient, oauth.insts, oauth.projs, oauth.repos, oauth.links,
 			newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast, &testutil.MockEntitlementsService{},
+			&testutil.MockNaokifileRepository{},
 		), nil
 	})
 	di.AddScoped(c, func(r di.Resolver) (*deletelink.UseCase, error) {
 		return deletelink.NewUseCase(oauth.projs, oauth.links, broadcastutil.NoopBroadcast), nil
 	})
 	di.AddScoped(c, func(r di.Resolver) (*listrepolinks.UseCase, error) {
-		return listrepolinks.NewUseCase(oauth.projs, oauth.links, oauth.insts), nil
+		return listrepolinks.NewUseCase(oauth.projs, oauth.links, oauth.insts, &testutil.MockNaokifileRepository{}), nil
 	})
 	return app
 }

@@ -105,6 +105,12 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 				JobDispatch:    d.Services.JobDispatch,
 				Broadcast:      d.Services.Broadcast,
 				PricingCatalog: d.Infra.LLMPricing,
+				Platform: composition.PlatformRepos{
+					Naokifile:       r.Naokifile,
+					VCSInstallation: r.VCSInstallation,
+					VCSRepository:   r.VCSRepository,
+					Template:        r.Template,
+				},
 			},
 			VCSUserIdentity:       r.VCSUserIdentity,
 			VCSInstallation:       r.VCSInstallation,

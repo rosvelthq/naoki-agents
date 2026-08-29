@@ -76,7 +76,7 @@ type WorkerRegisterDeps struct {
 func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 	registerWorkerOutboundUseCases(app, deps)
 
-	if !deps.JobsEnabled || deps.VCSRegistry == nil || deps.EnvironmentsProvider == nil {
+	if deps.VCSRegistry == nil || deps.EnvironmentsProvider == nil {
 		return
 	}
 
@@ -98,6 +98,11 @@ func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 	})
 
 	registerWorkerWorkspaceUseCases(app, deps)
+
+	if !deps.JobsEnabled {
+		return
+	}
+
 	registerWorkerTicketPipelineUseCases(app, deps)
 
 }
@@ -201,6 +206,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[*wsshellsteps.UseCase](r),
 			deps.Platform.VCSRepository,
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.Platform.Naokifile,
 			deps.TxMgr,
 			deps.JobDispatch,
 			deps.Logger,

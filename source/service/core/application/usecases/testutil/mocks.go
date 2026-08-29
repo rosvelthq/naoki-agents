@@ -761,7 +761,8 @@ type MockVCSRepositoryLinkRepository struct {
 	RemoveFn                       func(ctx context.Context, id string) error
 	GetByIDFn                      func(ctx context.Context, id string) (*vcs.RepositoryLink, error)
 	ExistsByProjectAndRepositoryFn func(ctx context.Context, projectID, repositoryID string) (bool, error)
-	GetProjectIDByRepositoryIDFn   func(ctx context.Context, repositoryID string) (string, error)
+	GetProjectIDByRepositoryIDFn      func(ctx context.Context, repositoryID string) (string, error)
+	ListProjectIDsByRepositoryIDFn    func(ctx context.Context, repositoryID string) ([]string, error)
 	CountByOrganizationFn          func(ctx context.Context, organizationID string) (int64, error)
 }
 
@@ -791,6 +792,12 @@ func (m *MockVCSRepositoryLinkRepository) GetProjectIDByRepositoryID(ctx context
 		return "", nil
 	}
 	return m.GetProjectIDByRepositoryIDFn(ctx, repositoryID)
+}
+func (m *MockVCSRepositoryLinkRepository) ListProjectIDsByRepositoryID(ctx context.Context, repositoryID string) ([]string, error) {
+	if m.ListProjectIDsByRepositoryIDFn == nil {
+		return nil, nil
+	}
+	return m.ListProjectIDsByRepositoryIDFn(ctx, repositoryID)
 }
 func (m *MockVCSRepositoryLinkRepository) UpdateDefaultBranch(_ context.Context, _, _ string) error {
 	return nil
@@ -1577,6 +1584,68 @@ func (m *MockNaokifileParser) Parse(ctx context.Context, text []byte) (naokifile
 func (m *MockNaokifileParser) Marshal(naokifile.Naokifile) ([]byte, error) { return nil, nil }
 
 var _ output.NaokifileParser = (*MockNaokifileParser)(nil)
+
+type MockNaokifileRepository struct {
+	GetByRepoIDFn              func(ctx context.Context, repoID string) (output.VirtualNaokifile, error)
+	UpsertFn                   func(ctx context.Context, repoID string, content []byte) (output.VirtualNaokifile, error)
+	EnsureUnconfiguredFn       func(ctx context.Context, repoID string) error
+	SetWorkspaceStatusFn       func(ctx context.Context, repoID string, status naokifile.WorkspaceStatus, lastError string, markEvaluated bool) error
+	GetWorkspaceFn             func(ctx context.Context, repoID string) (output.NaokifileWorkspace, error)
+	ListWorkspacesByRepoIDsFn  func(ctx context.Context, repoIDs []string) (map[string]output.NaokifileWorkspace, error)
+	MarkSupersededFn           func(ctx context.Context, repoID string) error
+	DeleteFn                   func(ctx context.Context, repoID string) error
+}
+
+func (m *MockNaokifileRepository) GetByRepoID(ctx context.Context, repoID string) (output.VirtualNaokifile, error) {
+	if m.GetByRepoIDFn == nil {
+		return output.VirtualNaokifile{}, output.ErrNaokifileNotFound
+	}
+	return m.GetByRepoIDFn(ctx, repoID)
+}
+func (m *MockNaokifileRepository) Upsert(ctx context.Context, repoID string, content []byte) (output.VirtualNaokifile, error) {
+	if m.UpsertFn == nil {
+		return output.VirtualNaokifile{RepoID: repoID, Content: content}, nil
+	}
+	return m.UpsertFn(ctx, repoID, content)
+}
+func (m *MockNaokifileRepository) EnsureUnconfigured(ctx context.Context, repoID string) error {
+	if m.EnsureUnconfiguredFn == nil {
+		return nil
+	}
+	return m.EnsureUnconfiguredFn(ctx, repoID)
+}
+func (m *MockNaokifileRepository) SetWorkspaceStatus(ctx context.Context, repoID string, status naokifile.WorkspaceStatus, lastError string, markEvaluated bool) error {
+	if m.SetWorkspaceStatusFn == nil {
+		return nil
+	}
+	return m.SetWorkspaceStatusFn(ctx, repoID, status, lastError, markEvaluated)
+}
+func (m *MockNaokifileRepository) GetWorkspace(ctx context.Context, repoID string) (output.NaokifileWorkspace, error) {
+	if m.GetWorkspaceFn == nil {
+		return output.NaokifileWorkspace{}, output.ErrNaokifileWorkspaceNotFound
+	}
+	return m.GetWorkspaceFn(ctx, repoID)
+}
+func (m *MockNaokifileRepository) ListWorkspacesByRepoIDs(ctx context.Context, repoIDs []string) (map[string]output.NaokifileWorkspace, error) {
+	if m.ListWorkspacesByRepoIDsFn == nil {
+		return map[string]output.NaokifileWorkspace{}, nil
+	}
+	return m.ListWorkspacesByRepoIDsFn(ctx, repoIDs)
+}
+func (m *MockNaokifileRepository) MarkSuperseded(ctx context.Context, repoID string) error {
+	if m.MarkSupersededFn == nil {
+		return nil
+	}
+	return m.MarkSupersededFn(ctx, repoID)
+}
+func (m *MockNaokifileRepository) Delete(ctx context.Context, repoID string) error {
+	if m.DeleteFn == nil {
+		return nil
+	}
+	return m.DeleteFn(ctx, repoID)
+}
+
+var _ output.NaokifileRepository = (*MockNaokifileRepository)(nil)
 
 type MockEnvironmentsProvider struct {
 	NewGroupFn func() output.EnvironmentsGroup

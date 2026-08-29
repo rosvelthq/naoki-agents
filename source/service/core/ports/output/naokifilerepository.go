@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"naokiagents/service/core/domain/naokifile"
 )
 
 // NaokifileRepository persists "virtual" NAOKIFILEs — drafts or overrides
@@ -16,17 +18,34 @@ import (
 // repo blob takes precedence, the row is marked superseded (not deleted)
 // so the UI can prompt cleanup.
 //
+// Each row also carries workspace lifecycle status (UNCONFIGURED → RUNNABLE)
+// so clients can show progress from link time even before content exists.
+//
 // Spec: .context/plan/IP-184/07-virtual-naokifile-and-per-repo-eval.md
 type NaokifileRepository interface {
-	// GetByRepoID returns the virtual NAOKIFILE for repoID, or
-	// [ErrNaokifileNotFound] if none is stored. The raw bytes are
-	// returned; the caller is responsible for parsing.
+	// GetByRepoID returns the virtual NAOKIFILE for repoID when persisted
+	// content exists, or [ErrNaokifileNotFound] when none is stored. Placeholder
+	// rows (status-only, null content) are not returned here.
 	GetByRepoID(ctx context.Context, repoID string) (VirtualNaokifile, error)
 
 	// Upsert stores or replaces the virtual NAOKIFILE for repoID. The
 	// repository does not validate the content; callers must invoke
 	// naokifile.Validate before persisting.
 	Upsert(ctx context.Context, repoID string, content []byte) (VirtualNaokifile, error)
+
+	// EnsureUnconfigured inserts or resets a placeholder row for repoID inside
+	// the same transaction as repository link creation.
+	EnsureUnconfigured(ctx context.Context, repoID string) error
+
+	// SetWorkspaceStatus updates lifecycle fields for repoID.
+	SetWorkspaceStatus(ctx context.Context, repoID string, status naokifile.WorkspaceStatus, lastError string, markEvaluated bool) error
+
+	// GetWorkspace returns lifecycle metadata for repoID, or
+	// [ErrNaokifileWorkspaceNotFound] when no row exists.
+	GetWorkspace(ctx context.Context, repoID string) (NaokifileWorkspace, error)
+
+	// ListWorkspacesByRepoIDs returns workspace rows for the given repositories.
+	ListWorkspacesByRepoIDs(ctx context.Context, repoIDs []string) (map[string]NaokifileWorkspace, error)
 
 	// MarkSuperseded flags the virtual record as overridden by a real
 	// committed NAOKIFILE. Idempotent: calling it on an already-superseded
@@ -49,6 +68,18 @@ type VirtualNaokifile struct {
 	SupersededAt *time.Time
 }
 
+// NaokifileWorkspace is lifecycle metadata for a repository's NAOKIFILE.
+type NaokifileWorkspace struct {
+	RepoID      string
+	Status      naokifile.WorkspaceStatus
+	LastError   string
+	EvaluatedAt *time.Time
+	UpdatedAt   time.Time
+}
+
 // ErrNaokifileNotFound is returned by [NaokifileRepository.GetByRepoID]
 // when no virtual record exists for the given repository.
 var ErrNaokifileNotFound = errors.New("naokifile not found")
+
+// ErrNaokifileWorkspaceNotFound is returned when no workspace row exists.
+var ErrNaokifileWorkspaceNotFound = errors.New("naokifile workspace not found")

@@ -466,6 +466,9 @@ func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, e
 }
 func (*fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
 func (*fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
+func (*fakeLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 
 type fakeInstallations struct{ byID map[string]*vcs.Installation }
 

@@ -65,6 +65,9 @@ func (f *fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string,
 }
 func (f *fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { return nil }
 func (f *fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
+func (f *fakeLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 
 type fakeFiles struct {
 	byRepo map[string]output.VirtualNaokifile
@@ -82,6 +85,18 @@ func (f *fakeFiles) Upsert(context.Context, string, []byte) (output.VirtualNaoki
 }
 func (f *fakeFiles) MarkSuperseded(context.Context, string) error { return nil }
 func (f *fakeFiles) Delete(context.Context, string) error         { return nil }
+func (f *fakeFiles) EnsureUnconfigured(context.Context, string) error {
+	return nil
+}
+func (f *fakeFiles) SetWorkspaceStatus(context.Context, string, naokifile.WorkspaceStatus, string, bool) error {
+	return nil
+}
+func (f *fakeFiles) GetWorkspace(context.Context, string) (output.NaokifileWorkspace, error) {
+	return output.NaokifileWorkspace{}, output.ErrNaokifileWorkspaceNotFound
+}
+func (f *fakeFiles) ListWorkspacesByRepoIDs(context.Context, []string) (map[string]output.NaokifileWorkspace, error) {
+	return map[string]output.NaokifileWorkspace{}, nil
+}
 
 type fakeParser struct {
 	byBytes map[string]naokifile.Naokifile

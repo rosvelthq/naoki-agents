@@ -26,6 +26,7 @@ type UseCase struct {
 	shellSteps       *shellsteps.UseCase
 	repos            output.VCSRepositoryRepository
 	links            output.VCSRepositoryLinkRepository
+	naokifiles       output.NaokifileRepository
 	txMgr            output.TxManager
 	jobDispatch      interfaces.JobDispatchService
 	log              output.Logger
@@ -46,6 +47,7 @@ func NewUseCase(
 	shellSteps *shellsteps.UseCase,
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
+	naokifiles output.NaokifileRepository,
 	txMgr output.TxManager,
 	jobDispatch interfaces.JobDispatchService,
 	log output.Logger,
@@ -63,6 +65,7 @@ func NewUseCase(
 		shellSteps:       shellSteps,
 		repos:            repos,
 		links:            links,
+		naokifiles:       naokifiles,
 		txMgr:            txMgr,
 		jobDispatch:      jobDispatch,
 		log:              log,

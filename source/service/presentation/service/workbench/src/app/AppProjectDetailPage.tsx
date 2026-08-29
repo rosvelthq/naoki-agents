@@ -8,8 +8,9 @@ import { WbInput, WbSelect } from "@/components/workbench/FormField";
 import { RefreshButton } from "@/components/workbench/RefreshButton";
 import { WbButton } from "@/components/workbench/WbButton";
 import { apiFetch, apiErrorMessage } from "@/lib/api";
+import { naokifileStatusLabel, naokifileStatusPending } from "@/lib/naokifileStatus";
 import { useProjectBroadcastChannel } from "@/lib/useProjectBroadcastChannel";
-import type { Chunk, GetProjectPayload, InstallationRow, RepoLinkRow, TemplateRow, TrackerRow } from "@/app/types";
+import type { Chunk, GetProjectPayload, InstallationRow, ProjectActiveJobRow, RepoLinkRow, TemplateRow, TrackerRow } from "@/app/types";
 import { useWorkbenchStore } from "@/store/workbenchStore";
 import { ProjectVariablesSection } from "@/app/ProjectVariablesSection";
 
@@ -52,6 +53,21 @@ function asTrackerChunk(json: unknown): Chunk<TrackerRow> | null {
   };
 }
 
+function naokifileStatusClass(status: string | undefined): string {
+  switch ((status ?? "UNCONFIGURED").toUpperCase()) {
+    case "RUNNABLE":
+      return "bg-mint-200/80 text-mint-900";
+    case "EVALUATING":
+      return "bg-amber-100 text-amber-900";
+    case "FAILED":
+      return "bg-red-100 text-red-900";
+    case "DISABLED":
+      return "bg-zinc-200 text-zinc-700";
+    default:
+      return "bg-zinc-100 text-zinc-700";
+  }
+}
+
 export function AppProjectDetailPage() {
   const { projectId = "" } = useParams();
   const useProxy = useWorkbenchStore((s) => s.useProxy);
@@ -67,6 +83,7 @@ export function AppProjectDetailPage() {
   // Repository creation state.
   const [repoLinks, setRepoLinks] = useState<RepoLinkRow[]>([]);
   const [repoLinksBusy, setRepoLinksBusy] = useState(false);
+  const [activeJobs, setActiveJobs] = useState<ProjectActiveJobRow[]>([]);
   const [branchesByLink, setBranchesByLink] = useState<Record<string, string[]>>({});
   const [branchBusy, setBranchBusy] = useState<string | null>(null);
   const [installations, setInstallations] = useState<InstallationRow[]>([]);
@@ -112,12 +129,59 @@ export function AppProjectDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
 
+  const loadActiveJobs = useCallback(async () => {
+    if (!projectId.trim()) {
+      return;
+    }
+    try {
+      const res = await apiFetch({
+        ...env,
+        method: "GET",
+        path: `/v1/projects/${encodeURIComponent(projectId)}/jobs/active`,
+        withOrgHeader: true,
+      });
+      if (res.ok) {
+        const o = res.json as { jobs?: ProjectActiveJobRow[] } | undefined;
+        setActiveJobs(o?.jobs ?? []);
+      }
+    } catch {
+      // Best-effort polling; ignore transient errors.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId]);
+
+  const needsNaokifilePoll =
+    repoLinks.some((link) => naokifileStatusPending(link.naokifile_status)) ||
+    activeJobs.some(
+      (job) =>
+        job.kind === "NAOKIFILE_EVALUATION" || job.kind === "REPOSITORY_INITIALIZATION",
+    );
+
+  const hasActiveNaokifileEval = activeJobs.some(
+    (j) =>
+      j.kind === "NAOKIFILE_EVALUATION" &&
+      (j.status === "RUNNING" || j.status === "QUEUED"),
+  );
+
+  useEffect(() => {
+    if (!needsNaokifilePoll) {
+      return;
+    }
+    void loadActiveJobs();
+    const id = window.setInterval(() => {
+      void loadRepoLinks({ quiet: true });
+      void loadActiveJobs();
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [needsNaokifilePoll, loadRepoLinks, loadActiveJobs]);
+
   useProjectBroadcastChannel({
     projectId,
     accessToken: bearerToken,
     enabled: Boolean(bearerToken.trim() && organizationId.trim() && projectId.trim()),
     onBroadcast: () => {
       void loadRepoLinks({ quiet: true });
+      void loadActiveJobs();
     },
   });
 
@@ -306,6 +370,7 @@ export function AppProjectDetailPage() {
       // Load repo links in parallel.
       if (!cancelled) {
         void loadRepoLinks();
+        void loadActiveJobs();
         void loadInstallations();
         void loadTemplates();
       }
@@ -315,7 +380,7 @@ export function AppProjectDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId, loadRepoLinks, loadInstallations, loadTemplates]);
+  }, [projectId, useProxy, apiBaseUrl, bearerToken, organizationId, loadRepoLinks, loadActiveJobs, loadInstallations, loadTemplates]);
 
   if (loading) {
     return <p className="text-sm text-ink-secondary">Loading project…</p>;
@@ -395,6 +460,13 @@ export function AppProjectDetailPage() {
               const branches = branchesByLink[link.id];
               const loadingBranches = branchBusy === `load:${link.id}`;
               const savingBranch = branchBusy === `set:${link.id}`;
+              const nfStatusRaw = link.naokifile_status ?? "UNCONFIGURED";
+              const displayNaokifileStatus =
+                naokifileStatusPending(nfStatusRaw) && hasActiveNaokifileEval
+                  ? "EVALUATING"
+                  : nfStatusRaw;
+              const nfStatus = displayNaokifileStatus.toUpperCase();
+              const nfPending = naokifileStatusPending(displayNaokifileStatus);
               return (
                 <li key={link.id} className="wb-list-row flex-wrap gap-y-2">
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -403,6 +475,20 @@ export function AppProjectDetailPage() {
                     <span className="rounded bg-mint-200/80 px-1.5 py-0.5 text-[10px] font-medium uppercase text-mint-900">
                       {link.provider}
                     </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${naokifileStatusClass(displayNaokifileStatus)}`}
+                      title={link.naokifile_error ?? undefined}
+                    >
+                      {nfPending ? (
+                        <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-current opacity-70" />
+                      ) : null}
+                      {naokifileStatusLabel(displayNaokifileStatus)}
+                    </span>
+                    {nfStatus === "FAILED" && link.naokifile_error ? (
+                      <span className="max-w-xs truncate text-xs text-red-700" title={link.naokifile_error}>
+                        {link.naokifile_error}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     {branches ? (

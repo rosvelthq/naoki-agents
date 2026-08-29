@@ -4,16 +4,28 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
+	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	evalpayload "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload"
 	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/naokifile"
+	"naokiagents/service/core/ports/output"
 )
 
 type Handler struct {
-	eval *naokifileeval.UseCase
+	eval        *naokifileeval.UseCase
+	naokifiles  output.NaokifileRepository
+	links       output.VCSRepositoryLinkRepository
+	broadcast   interfaces.BroadcastService
 }
 
-func New(eval *naokifileeval.UseCase) *Handler {
-	return &Handler{eval: eval}
+func New(
+	eval *naokifileeval.UseCase,
+	naokifiles output.NaokifileRepository,
+	links output.VCSRepositoryLinkRepository,
+	broadcast interfaces.BroadcastService,
+) *Handler {
+	return &Handler{eval: eval, naokifiles: naokifiles, links: links, broadcast: broadcast}
 }
 
 var _ interfaces.WorkerHandler = (*Handler)(nil)
@@ -25,9 +37,68 @@ func (h *Handler) IsHandleable(ctx context.Context, j job.Job) (interfaces.Worke
 }
 
 func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	p, err := evalpayload.DecodePayload(j.Payload)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: "payload: " + err.Error()}, nil
+	}
+
+	_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusEvaluating, "", false)
+	h.publishJobClaimed(ctx, p.RepositoryID, j.ID)
+
 	resp, err := h.eval.Execute(ctx, naokifileeval.Command{JobID: j.ID, Attempt: j.Attempt, Payload: j.Payload})
 	if err != nil {
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, err.Error(), false)
+		h.publishJobFinished(ctx, p.RepositoryID, j.ID, string(job.LogStatusFailed))
 		return interfaces.WorkerHandlerResult{}, err
 	}
+
+	switch resp.Status {
+	case job.LogStatusSucceeded:
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusRunnable, "", true)
+	case job.LogStatusFailed, job.LogStatusUnworkable:
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, resp.Note, false)
+	default:
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, resp.Note, false)
+	}
+	h.publishJobFinished(ctx, p.RepositoryID, j.ID, string(resp.Status))
+
 	return interfaces.WorkerHandlerResult{Status: resp.Status, Note: resp.Note}, nil
+}
+
+func (h *Handler) publishJobClaimed(ctx context.Context, repositoryID, jobID string) {
+	if h.broadcast == nil || h.links == nil {
+		return
+	}
+	for _, projectID := range h.projectIDs(ctx, repositoryID) {
+		_ = h.broadcast.Publish(ctx, broadcastutil.ProjectJobClaimed{
+			ProjectID: projectID,
+			JobID:     jobID,
+			JobKind:   string(job.KindNaokifileEvaluation),
+		})
+	}
+}
+
+func (h *Handler) publishJobFinished(ctx context.Context, repositoryID, jobID, result string) {
+	if h.broadcast == nil || h.links == nil {
+		return
+	}
+	for _, projectID := range h.projectIDs(ctx, repositoryID) {
+		_ = h.broadcast.Publish(ctx, broadcastutil.ProjectJobFinished{
+			ProjectID: projectID,
+			JobID:     jobID,
+			JobKind:   string(job.KindNaokifileEvaluation),
+			Result:    result,
+		})
+	}
+}
+
+func (h *Handler) projectIDs(ctx context.Context, repositoryID string) []string {
+	ids, err := h.links.ListProjectIDsByRepositoryID(ctx, repositoryID)
+	if err != nil || len(ids) == 0 {
+		if pid, err := h.links.GetProjectIDByRepositoryID(ctx, repositoryID); err == nil && pid != "" {
+			return []string{pid}
+		}
+		return nil
+	}
+	return ids
 }

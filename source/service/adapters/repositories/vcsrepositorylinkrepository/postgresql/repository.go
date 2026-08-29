@@ -167,6 +167,34 @@ func (r *Repository) GetProjectIDByRepositoryID(ctx context.Context, repositoryI
 	return projectID, nil
 }
 
+func (r *Repository) ListProjectIDsByRepositoryID(ctx context.Context, repositoryID string) ([]string, error) {
+	if repositoryID == "" {
+		return nil, errors.New("repository_id is required")
+	}
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
+		`SELECT DISTINCT project_id FROM vcs_links
+		 WHERE organization_id = $1 AND repository_id = $2
+		 ORDER BY project_id`,
+		r.org.ID(), repositoryID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list project ids by repository id: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var projectID string
+		if err := rows.Scan(&projectID); err != nil {
+			return nil, fmt.Errorf("scan project id: %w", err)
+		}
+		out = append(out, projectID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list project ids by repository id: rows: %w", err)
+	}
+	return out, nil
+}
+
 func (r *Repository) UpdateDefaultBranch(ctx context.Context, id, branch string) error {
 	if id == "" || branch == "" {
 		return errors.New("id and branch are required")

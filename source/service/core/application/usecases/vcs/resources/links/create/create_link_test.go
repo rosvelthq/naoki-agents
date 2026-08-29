@@ -44,6 +44,7 @@ type fixture struct {
 	txMgr         *testutil.MockTxManager
 	enqueue       *fakeJobDispatch
 	entitlements  *testutil.MockEntitlementsService
+	naokifiles    *testutil.MockNaokifileRepository
 	useCase       *create.UseCase
 }
 
@@ -114,7 +115,8 @@ func newFixture() *fixture {
 	}
 	f.enqueue = &fakeJobDispatch{}
 	f.entitlements = &testutil.MockEntitlementsService{}
-	f.useCase = create.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast, f.entitlements)
+	f.naokifiles = &testutil.MockNaokifileRepository{}
+	f.useCase = create.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast, f.entitlements, f.naokifiles)
 	return f
 }
 
@@ -260,7 +262,7 @@ func TestNewUseCase_PanicsWithoutEntitlements(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	create.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, broadcastutil.NoopBroadcast, nil)
+	create.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, broadcastutil.NoopBroadcast, nil, nil)
 }
 
 func TestExecute_ChecksRepositoriesBeforeWrite(t *testing.T) {

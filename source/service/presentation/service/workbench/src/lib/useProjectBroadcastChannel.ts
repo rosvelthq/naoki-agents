@@ -1,4 +1,6 @@
 import {
+  BROADCAST_KIND_PROJECT_JOB_CLAIMED,
+  BROADCAST_KIND_PROJECT_JOB_FINISHED,
   BROADCAST_KIND_REPOSITORY_LINK_CREATED,
   BROADCAST_KIND_REPOSITORY_LINK_DELETED,
   parseBroadcastEnvelope,
@@ -6,9 +8,15 @@ import {
 } from "@/lib/broadcastEvents";
 import { useBroadcastChannel } from "@/lib/useBroadcastChannel";
 
+export type ProjectBroadcastKind =
+  | typeof BROADCAST_KIND_REPOSITORY_LINK_CREATED
+  | typeof BROADCAST_KIND_REPOSITORY_LINK_DELETED
+  | typeof BROADCAST_KIND_PROJECT_JOB_CLAIMED
+  | typeof BROADCAST_KIND_PROJECT_JOB_FINISHED;
+
 export type ProjectBroadcastHandler = (
-  kind: typeof BROADCAST_KIND_REPOSITORY_LINK_CREATED | typeof BROADCAST_KIND_REPOSITORY_LINK_DELETED,
-  data: RepositoryLinkBroadcastData,
+  kind: ProjectBroadcastKind,
+  data: RepositoryLinkBroadcastData | null,
   broadcastId: string,
 ) => void;
 
@@ -22,6 +30,8 @@ export type UseProjectBroadcastChannelOptions = {
 const PROJECT_BROADCAST_KINDS = [
   BROADCAST_KIND_REPOSITORY_LINK_CREATED,
   BROADCAST_KIND_REPOSITORY_LINK_DELETED,
+  BROADCAST_KIND_PROJECT_JOB_CLAIMED,
+  BROADCAST_KIND_PROJECT_JOB_FINISHED,
 ] as const;
 
 export function useProjectBroadcastChannel({
@@ -36,17 +46,20 @@ export function useProjectBroadcastChannel({
     enabled,
     kinds: PROJECT_BROADCAST_KINDS,
     onBroadcast: (kind, raw) => {
-      const parsed = parseBroadcastEnvelope<RepositoryLinkBroadcastData>(raw, kind);
-      if (!parsed) {
-        return;
-      }
       if (
-        kind !== BROADCAST_KIND_REPOSITORY_LINK_CREATED &&
-        kind !== BROADCAST_KIND_REPOSITORY_LINK_DELETED
+        kind === BROADCAST_KIND_REPOSITORY_LINK_CREATED ||
+        kind === BROADCAST_KIND_REPOSITORY_LINK_DELETED
       ) {
+        const parsed = parseBroadcastEnvelope<RepositoryLinkBroadcastData>(raw, kind);
+        if (!parsed) {
+          return;
+        }
+        onBroadcast(kind, parsed.data, parsed.broadcastId);
         return;
       }
-      onBroadcast(kind, parsed.data, parsed.broadcastId);
+      if (kind === BROADCAST_KIND_PROJECT_JOB_CLAIMED || kind === BROADCAST_KIND_PROJECT_JOB_FINISHED) {
+        onBroadcast(kind, null, "");
+      }
     },
   });
 }

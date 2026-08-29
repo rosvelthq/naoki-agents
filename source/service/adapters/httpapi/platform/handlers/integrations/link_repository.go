@@ -99,7 +99,7 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 		Links: make([]RepositoryLinkDTO, 0, len(resp.Links)),
 	}
 	for _, l := range resp.Links {
-		out.Links = append(out.Links, RepositoryLinkDTO{
+		dto := RepositoryLinkDTO{
 			ID:              l.ID,
 			ProjectID:       l.ProjectID,
 			InstallationID:  l.InstallationID,
@@ -110,7 +110,17 @@ func (h *Handler) ListRepositoryLinks(w http.ResponseWriter, r *http.Request) {
 			DefaultBranch:   l.DefaultBranch,
 			CreatedByUserID: l.CreatedByUserID,
 			CreatedAt:       l.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		})
+			NaokifileStatus: l.NaokifileStatus,
+		}
+		if l.NaokifileError != "" {
+			errText := l.NaokifileError
+			dto.NaokifileError = &errText
+		}
+		if l.NaokifileEvaluatedAt != nil {
+			evalAt := l.NaokifileEvaluatedAt.UTC().Format("2006-01-02T15:04:05Z")
+			dto.NaokifileEvaluatedAt = &evalAt
+		}
+		out.Links = append(out.Links, dto)
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, out)

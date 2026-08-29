@@ -126,6 +126,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("create link: %w", err)
 	}
 
+	if err := u.naokifiles.EnsureUnconfigured(txCtx, repo.ID); err != nil {
+		return Response{}, fmt.Errorf("ensure naokifile workspace: %w", err)
+	}
+
 	if _, err := u.jobDispatch.Enqueue(txCtx, naokifileenqueue.JobRequest{
 		JobConfiguration: jobenqueue.JobConfiguration{OrgID: proj.OrganizationID},
 		RepositoryID:     repo.ID,

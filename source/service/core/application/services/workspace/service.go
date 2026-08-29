@@ -94,6 +94,9 @@ func (s *service) Resolve(ctx context.Context, repoID string) (*ResolvedFile, er
 		}
 		return nil, fmt.Errorf("get virtual: %w", err)
 	}
+	if len(v.Content) == 0 {
+		return nil, ErrNotFound
+	}
 	return &ResolvedFile{Content: v.Content, Origin: naokifile.OriginDatabase}, nil
 }
 

@@ -65,6 +65,9 @@ func (f *FakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string,
 }
 func (f *FakeLinks) UpdateDefaultBranch(context.Context, string, string) error { return nil }
 func (f *FakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
+func (f *FakeLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 
 type FakeVars struct {
 	ListFn   func(ctx context.Context, projectID, repositoryID string) ([]variable.Variable, error)

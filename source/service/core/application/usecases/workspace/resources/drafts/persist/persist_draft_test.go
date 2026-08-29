@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -25,6 +26,18 @@ func (m *memVirtuals) Upsert(_ context.Context, repoID string, content []byte) (
 }
 func (m *memVirtuals) MarkSuperseded(context.Context, string) error { return nil }
 func (m *memVirtuals) Delete(context.Context, string) error         { return nil }
+func (m *memVirtuals) EnsureUnconfigured(context.Context, string) error {
+	return nil
+}
+func (m *memVirtuals) SetWorkspaceStatus(context.Context, string, naokifile.WorkspaceStatus, string, bool) error {
+	return nil
+}
+func (m *memVirtuals) GetWorkspace(context.Context, string) (output.NaokifileWorkspace, error) {
+	return output.NaokifileWorkspace{}, output.ErrNaokifileWorkspaceNotFound
+}
+func (m *memVirtuals) ListWorkspacesByRepoIDs(context.Context, []string) (map[string]output.NaokifileWorkspace, error) {
+	return map[string]output.NaokifileWorkspace{}, nil
+}
 
 func TestExecute_Upserts(t *testing.T) {
 	mv := &memVirtuals{}

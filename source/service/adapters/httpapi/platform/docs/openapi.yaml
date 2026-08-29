@@ -6516,6 +6516,16 @@ components:
         created_at:
           type: string
           format: date-time
+        naokifile_status:
+          type: string
+          enum: [UNCONFIGURED, EVALUATING, RUNNABLE, FAILED, DISABLED]
+        naokifile_error:
+          type: string
+          nullable: true
+        naokifile_evaluated_at:
+          type: string
+          format: date-time
+          nullable: true
 
     # ── Trackers & tickets ──────────────────────────────────────────
     TrackerIntegration:

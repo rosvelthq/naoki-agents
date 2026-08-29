@@ -16,6 +16,7 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 
 	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
+	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 
 	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	imagesmokerruntime "naokiagents/service/adapters/imagesmoker/runtime"
@@ -44,11 +45,16 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	jobQueue := output.JobQueue(s.jobQueueAll)
 	d.Infra.JobQueue = jobQueue
 	if jq, ok := s.jobQueueAll.(*jobqueuepg.Repository); ok {
+		staleNote := "stale RUNNING job reclaimed on worker startup"
 		staleBefore := time.Now().Add(-2 * time.Minute)
-		if n, err := jq.ReclaimStaleRunning(context.Background(), staleBefore, "stale RUNNING job reclaimed on worker startup"); err != nil {
+		reclaimed, err := jq.ReclaimStaleRunning(context.Background(), staleBefore, staleNote)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "bootstrap: reclaim stale running jobs: %v\n", err)
-		} else if n > 0 {
-			fmt.Fprintf(os.Stderr, "bootstrap: reclaimed %d stale RUNNING job(s)\n", n)
+		} else if len(reclaimed) > 0 {
+			fmt.Fprintf(os.Stderr, "bootstrap: reclaimed %d stale RUNNING job(s)\n", len(reclaimed))
+			for _, j := range reclaimed {
+				naokifileevalworker.ReleaseInterrupted(context.Background(), r.Naokifile, nil, nil, j, staleNote)
+			}
 		}
 	}
 	workerActivity := workeractivitysvc.NewService(workerCtx, jobQueue, logger)

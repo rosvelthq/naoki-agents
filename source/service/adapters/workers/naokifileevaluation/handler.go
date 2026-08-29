@@ -2,6 +2,7 @@ package naokifileevaluation
 
 import (
 	"context"
+	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
@@ -42,16 +43,29 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: "payload: " + err.Error()}, nil
 	}
 
+	evaluating := false
+	defer func() {
+		if r := recover(); r != nil {
+			if evaluating {
+				ReleaseInterrupted(ctx, h.naokifiles, h.links, h.broadcast, j, fmt.Sprintf("worker panic: %v", r))
+			}
+			panic(r)
+		}
+	}()
+
 	_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusEvaluating, "", false)
+	evaluating = true
 	h.publishJobClaimed(ctx, p.RepositoryID, j.ID)
 
 	resp, err := h.eval.Execute(ctx, naokifileeval.Command{JobID: j.ID, Attempt: j.Attempt, Payload: j.Payload})
 	if err != nil {
+		evaluating = false
 		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, err.Error(), false)
 		h.publishJobFinished(ctx, p.RepositoryID, j.ID, string(job.LogStatusFailed))
 		return interfaces.WorkerHandlerResult{}, err
 	}
 
+	evaluating = false
 	switch resp.Status {
 	case job.LogStatusSucceeded:
 		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusRunnable, "", true)

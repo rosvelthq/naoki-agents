@@ -88,7 +88,7 @@ type apiError struct {
 }
 
 func (e *apiError) Error() string {
-	return fmt.Sprintf("node-agent returned HTTP %d: %s", e.StatusCode, e.Message)
+	return fmt.Sprintf("nknode returned HTTP %d: %s", e.StatusCode, e.Message)
 }
 
 func (c *client) create(ctx context.Context, projectID string, req createRequest) (projectResponse, error) {
@@ -159,14 +159,14 @@ func (c *client) doEndpoint(
 	if requestBody != nil {
 		encoded, err := json.Marshal(requestBody)
 		if err != nil {
-			return fmt.Errorf("encode node-agent request: %w", err)
+			return fmt.Errorf("encode nknode request: %w", err)
 		}
 		body = bytes.NewReader(encoded)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return fmt.Errorf("build node-agent request: %w", err)
+		return fmt.Errorf("build nknode request: %w", err)
 	}
 	if requestBody != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -188,7 +188,7 @@ func (c *client) doEndpoint(
 
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return fmt.Errorf("read node-agent response: %w", err)
+		return fmt.Errorf("read nknode response: %w", err)
 	}
 	if resp.StatusCode >= 400 {
 		msg := strings.TrimSpace(string(payload))
@@ -199,7 +199,7 @@ func (c *client) doEndpoint(
 	}
 	if responseBody != nil && len(payload) > 0 {
 		if err := json.Unmarshal(payload, responseBody); err != nil {
-			return fmt.Errorf("decode node-agent response: %w", err)
+			return fmt.Errorf("decode nknode response: %w", err)
 		}
 	}
 	return nil

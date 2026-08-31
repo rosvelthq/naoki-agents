@@ -203,7 +203,7 @@ func (g *environmentsGroup) flushPending(ctx context.Context) {
 		response, ok := responses[item.key]
 		if !ok {
 			item.result <- bootOutcome{err: fmt.Errorf(
-				"boot environment %q: missing from node-agent response",
+				"boot environment %q: missing from nknode response",
 				item.key,
 			)}
 			continue
@@ -283,7 +283,7 @@ func responsesFromCreate(
 		for _, key := range keys {
 			if _, ok := found[key]; !ok {
 				return nil, fmt.Errorf(
-					"boot environment %q: missing from node-agent response",
+					"boot environment %q: missing from nknode response",
 					key,
 				)
 			}

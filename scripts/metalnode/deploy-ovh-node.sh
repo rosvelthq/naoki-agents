@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Clean deploy: metalnode + naokipod → OVH Rise; install nknode/nkpod; drop legacy paths.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+HOST="${NAOKI_OVH_HOST:-ubuntu@node.example.com}"
+SSH_KEY="${NAOKI_OVH_SSH_KEY:-$HOME/.ssh/id_ed25519_example_stage_ca}"
+REMOTE_BASE="${NAOKI_OVH_REMOTE_BASE:-/opt/naoki}"
+MODE="${1:-cloud}" # cloud | spike
+
+RSYNC_SSH="ssh -i ${SSH_KEY} -o StrictHostKeyChecking=accept-new"
+
+ssh -i "$SSH_KEY" -o StrictHostKeyChecking=accept-new "$HOST" \
+  'sudo mkdir -p /opt/naoki && sudo chown ubuntu:ubuntu /opt/naoki'
+
+echo "==> rsync metalnode / naokipod / metalnode-scripts"
+rsync -az --delete -e "$RSYNC_SSH" \
+  --exclude '*.test' \
+  "$ROOT/source/metalnode/" "$HOST:$REMOTE_BASE/metalnode/"
+rsync -az --delete -e "$RSYNC_SSH" \
+  "$ROOT/source/naokipod/" "$HOST:$REMOTE_BASE/naokipod/"
+rsync -az --delete -e "$RSYNC_SSH" \
+  "$ROOT/scripts/metalnode/" "$HOST:$REMOTE_BASE/metalnode-scripts/"
+
+echo "==> remote build + cutover (mode=$MODE)"
+ssh -i "$SSH_KEY" "$HOST" env MODE="$MODE" bash -s <<'EOF'
+set -euo pipefail
+MODE="${MODE:-cloud}"
+
+# Stop anything on 8090 / legacy units.
+for old in naoki-node-agent wspnode nknode; do
+  sudo systemctl stop "$old" 2>/dev/null || true
+  sudo systemctl disable "$old" 2>/dev/null || true
+done
+sudo fuser -k 8090/tcp 2>/dev/null || true
+sleep 1
+for pidf in /var/lib/naoki/node-agent.pid /var/lib/naoki/wspnode.pid /var/lib/naoki/nknode.pid; do
+  if [[ -f "$pidf" ]]; then
+    sudo kill "$(cat "$pidf")" 2>/dev/null || true
+    sudo rm -f "$pidf"
+  fi
+done
+
+# Drop legacy trees (product now lives under metalnode/naokipod).
+sudo rm -rf /opt/naoki/microvm /opt/naoki/wsp
+# Old binaries
+sudo rm -f /usr/local/bin/naoki-node-agent /usr/local/bin/wspnode /usr/local/bin/wsppod
+sudo rm -f /var/lib/naoki/guest-agent /var/lib/naoki/wsppod
+
+cd /opt/naoki/metalnode
+go build -o /tmp/nknode .
+sudo install -m 755 /tmp/nknode /usr/local/bin/nknode
+
+sudo mkdir -p /var/lib/naoki /etc/naoki
+sudo env CGO_ENABLED=0 GOOS=linux \
+  HOME=/var/lib/naoki/go \
+  GOPATH=/var/lib/naoki/go/gopath \
+  GOMODCACHE=/var/lib/naoki/go/pkg/mod \
+  GOCACHE=/var/lib/naoki/go/cache \
+  go build -C /opt/naoki/naokipod -o /var/lib/naoki/nkpod .
+sudo chmod 755 /var/lib/naoki/nkpod
+
+# Env: migrate legacy → nknode.env, then refresh paths from example keys we care about.
+if [[ -f /etc/naoki/node-agent.env && ! -f /etc/naoki/nknode.env ]]; then
+  sudo mv /etc/naoki/node-agent.env /etc/naoki/nknode.env
+fi
+if [[ ! -f /etc/naoki/nknode.env ]]; then
+  sudo cp /opt/naoki/metalnode/systemd/nknode.env.example /etc/naoki/nknode.env
+  sudo chmod 640 /etc/naoki/nknode.env
+fi
+# Ensure rootfs / naokipod src paths point at new layout (idempotent).
+sudo sed -i \
+  -e 's|^NAOKI_MICROVM_SCRIPTS=.*|NAOKI_METALNODE_ROOTFS=/opt/naoki/metalnode/rootfs|' \
+  -e 's|^NAOKI_WSPNODE_ROOTFS=.*|NAOKI_METALNODE_ROOTFS=/opt/naoki/metalnode/rootfs|' \
+  -e 's|^NAOKI_METALNODE_ROOTFS=.*|NAOKI_METALNODE_ROOTFS=/opt/naoki/metalnode/rootfs|' \
+  -e 's|^NAOKI_WSPPOD_SRC=.*|NAOKI_NAOKIPOD_SRC=/opt/naoki/naokipod|' \
+  -e 's|^NAOKI_NAOKIPOD_SRC=.*|NAOKI_NAOKIPOD_SRC=/opt/naoki/naokipod|' \
+  -e 's|^NAOKI_NODE_AGENT_ADDR=|NAOKI_METALNODE_ADDR=|' \
+  -e 's|^NAOKI_WSPNODE_ADDR=|NAOKI_METALNODE_ADDR=|' \
+  /etc/naoki/nknode.env
+grep -q '^NAOKI_METALNODE_ROOTFS=' /etc/naoki/nknode.env || \
+  echo 'NAOKI_METALNODE_ROOTFS=/opt/naoki/metalnode/rootfs' | sudo tee -a /etc/naoki/nknode.env >/dev/null
+grep -q '^NAOKI_NAOKIPOD_SRC=' /etc/naoki/nknode.env || \
+  echo 'NAOKI_NAOKIPOD_SRC=/opt/naoki/naokipod' | sudo tee -a /etc/naoki/nknode.env >/dev/null
+
+if [[ "$MODE" == "cloud" ]]; then
+  TS_IP="$(tailscale ip -4 2>/dev/null || true)"
+  if [[ -z "$TS_IP" ]]; then
+    echo "warn: no Tailscale IPv4 — leaving NAOKI_METALNODE_ADDR as in env file" >&2
+  else
+    if grep -q '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env; then
+      sudo sed -i "s|^NAOKI_METALNODE_ADDR=.*|NAOKI_METALNODE_ADDR=${TS_IP}:8090|" /etc/naoki/nknode.env
+    else
+      echo "NAOKI_METALNODE_ADDR=${TS_IP}:8090" | sudo tee -a /etc/naoki/nknode.env >/dev/null
+    fi
+    if grep -q '^NAOKI_NODE_PUBLISH_HOST=' /etc/naoki/nknode.env; then
+      sudo sed -i "s|^NAOKI_NODE_PUBLISH_HOST=.*|NAOKI_NODE_PUBLISH_HOST=${TS_IP}|" /etc/naoki/nknode.env
+    else
+      echo "NAOKI_NODE_PUBLISH_HOST=${TS_IP}" | sudo tee -a /etc/naoki/nknode.env >/dev/null
+    fi
+    echo "cloud: nknode on ${TS_IP}:8090"
+  fi
+fi
+
+sudo install -m 644 /opt/naoki/metalnode/systemd/nknode.service /etc/systemd/system/nknode.service
+# Point EnvironmentFile correctly (already in unit); remove legacy unit files if present.
+sudo rm -f /etc/systemd/system/naoki-node-agent.service /etc/systemd/system/wspnode.service
+sudo systemctl daemon-reload
+sudo systemctl enable nknode
+sudo systemctl restart nknode
+sleep 1
+sudo systemctl --no-pager --full status nknode | head -25
+
+echo "--- env ---"
+sudo grep -E '^(NAOKI_METALNODE_|NAOKI_NAOKIPOD_|NAOKI_NODE_PUBLISH)' /etc/naoki/nknode.env || true
+echo "--- healthz ---"
+ADDR="$(sudo grep '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env | cut -d= -f2-)"
+curl -fsS --connect-timeout 3 "http://${ADDR}/healthz" || curl -fsS --connect-timeout 3 http://127.0.0.1:8090/healthz
+echo
+echo "--- layout ---"
+ls -la /opt/naoki/
+command -v nknode; ls -la /usr/local/bin/nknode /var/lib/naoki/nkpod
+EOF
+
+echo "Deploy OK → $HOST ($MODE)"

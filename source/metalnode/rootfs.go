@@ -1,0 +1,242 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	defaultTemplateMaxCount = 8
+	defaultTemplateMaxBytes = 32 << 30 // 32 GiB
+)
+
+// templateRootfsPath is the pristine, shared cache object for an OCI image.
+// Guests must never mount this path; boot clones a per-VM disk from it.
+func templateRootfsPath(image string) string {
+	return filepath.Join(templatesDir(), templateBaseName(image)+".ext4")
+}
+
+func templatesDir() string {
+	return filepath.Join(dataDir, "rootfs", "templates")
+}
+
+func templateBaseName(image string) string {
+	return strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(image)
+}
+
+func ensureTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string) (string, error) {
+	template := templateRootfsPath(image)
+	if err := os.MkdirAll(filepath.Dir(template), 0o755); err != nil {
+		return "", err
+	}
+	if err := runScript(ctx, filepath.Join(scripts, "build-rootfs-from-oci.sh"), image, template, nkpodBin); err != nil {
+		return "", fmt.Errorf("rootfs template: %w", err)
+	}
+	touchTemplateLRU(template)
+	if err := enforceTemplateCacheBudget(template); err != nil {
+		// Budget enforcement must not fail the boot; log via stderr from caller if needed.
+		fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
+	}
+	return template, nil
+}
+
+func touchTemplateLRU(template string) {
+	now := time.Now()
+	_ = os.Chtimes(template, now, now)
+	stamp := strings.TrimSuffix(template, ".ext4") + ".stamp"
+	if _, err := os.Stat(stamp); err == nil {
+		_ = os.Chtimes(stamp, now, now)
+	}
+}
+
+type templateEntry struct {
+	path  string
+	size  int64
+	atime time.Time
+}
+
+func templateCacheLimits() (maxCount int, maxBytes int64) {
+	maxCount = defaultTemplateMaxCount
+	maxBytes = int64(defaultTemplateMaxBytes)
+	if v := strings.TrimSpace(os.Getenv("NAOKI_ROOTFS_TEMPLATE_MAX_COUNT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			maxCount = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("NAOKI_ROOTFS_TEMPLATE_MAX_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			maxBytes = n
+		}
+	}
+	return maxCount, maxBytes
+}
+
+// enforceTemplateCacheBudget deletes least-recently-used templates until under
+// count and byte budgets. keep is never deleted (the template just used).
+func enforceTemplateCacheBudget(keep string) error {
+	maxCount, maxBytes := templateCacheLimits()
+	entries, err := listTemplateEntries(templatesDir())
+	if err != nil {
+		return err
+	}
+	keep = filepath.Clean(keep)
+
+	var total int64
+	for _, e := range entries {
+		total += e.size
+	}
+
+	// LRU first: oldest atime first.
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].atime.Before(entries[j].atime)
+	})
+
+	for len(entries) > maxCount || total > maxBytes {
+		victims := entries
+		progress := false
+		for len(victims) > 0 && (len(entries) > maxCount || total > maxBytes) {
+			v := victims[0]
+			victims = victims[1:]
+			if filepath.Clean(v.path) == keep {
+				continue
+			}
+			if err := removeTemplateArtifacts(v.path); err != nil {
+				return err
+			}
+			total -= v.size
+			entries = filterOut(entries, v.path)
+			progress = true
+			break
+		}
+		if !progress {
+			break // only keep remains and still over budget
+		}
+	}
+	return nil
+}
+
+func listTemplateEntries(dir string) ([]templateEntry, error) {
+	matches, err := filepath.Glob(filepath.Join(dir, "*.ext4"))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]templateEntry, 0, len(matches))
+	for _, path := range matches {
+		fi, err := os.Stat(path)
+		if err != nil {
+			continue
+		}
+		out = append(out, templateEntry{
+			path:  path,
+			size:  fi.Size(),
+			atime: fi.ModTime(), // chtimes updates mtime on hit
+		})
+	}
+	return out, nil
+}
+
+func filterOut(in []templateEntry, path string) []templateEntry {
+	path = filepath.Clean(path)
+	out := in[:0]
+	for _, e := range in {
+		if filepath.Clean(e.path) != path {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func removeTemplateArtifacts(ext4Path string) error {
+	base := strings.TrimSuffix(ext4Path, ".ext4")
+	for _, p := range []string{ext4Path, base + ".stamp", base + ".work"} {
+		if err := os.RemoveAll(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	// Legacy stamp/work next to rootfs/ (pre-templates/ layout).
+	name := filepath.Base(base)
+	legacy := filepath.Join(dataDir, "rootfs")
+	for _, p := range []string{
+		filepath.Join(legacy, name+".stamp"),
+		filepath.Join(legacy, name+".work"),
+		filepath.Join(legacy, name+".ext4"),
+	} {
+		_ = os.RemoveAll(p)
+	}
+	return nil
+}
+
+// cloneRootfsForVM copies the pristine template into a writable per-VM disk.
+// Prefers cp --reflink=auto (COW on supporting FS; full copy otherwise).
+// Falls back to a Go copy when cp lacks those flags (e.g. busybox).
+func cloneRootfsForVM(template, dest string) error {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	_ = os.Remove(dest)
+
+	cmd := exec.Command("cp", "--reflink=auto", "--sparse=always", template, dest)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if err2 := copyFile(template, dest); err2 != nil {
+			return fmt.Errorf("clone rootfs: cp: %w: %s; fallback: %v", err, strings.TrimSpace(string(out)), err2)
+		}
+	}
+	return nil
+}
+
+// growRootfs expands an offline ext4 disk to at least sizeMB (sparse-friendly).
+func growRootfs(path string, sizeMB int) error {
+	if sizeMB <= 0 {
+		return nil
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	want := int64(sizeMB) * 1024 * 1024
+	if fi.Size() >= want {
+		return nil
+	}
+	if err := os.Truncate(path, want); err != nil {
+		return fmt.Errorf("truncate: %w", err)
+	}
+	// Offline resize; e2fsck -f required by resize2fs after truncate growth.
+	if out, err := exec.Command("e2fsck", "-y", "-f", path).CombinedOutput(); err != nil {
+		// e2fsck returns 1 when it fixed errors; still OK to resize.
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() > 1 {
+			return fmt.Errorf("e2fsck: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	if out, err := exec.Command("resize2fs", path).CombinedOutput(); err != nil {
+		return fmt.Errorf("resize2fs: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func copyFile(src, dest string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = out.Close() }()
+
+	if _, err := io.Copy(out, in); err != nil {
+		_ = os.Remove(dest)
+		return err
+	}
+	return out.Close()
+}

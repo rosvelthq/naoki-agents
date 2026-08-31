@@ -1,0 +1,17 @@
+[Unit]
+Description=Naoki nknode (Firecracker Pod runtime)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/naoki/nknode.env
+ExecStart=/usr/local/bin/nknode
+# Keep Firecracker Pods alive across agent restarts/deploys.
+KillMode=process
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

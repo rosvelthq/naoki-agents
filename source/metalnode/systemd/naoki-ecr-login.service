@@ -1,0 +1,9 @@
+[Unit]
+Description=Naoki OVH ECR docker login refresh
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/naoki/ecr.env
+ExecStart=/opt/naoki/metalnode-scripts/ecr-login-ovh.sh

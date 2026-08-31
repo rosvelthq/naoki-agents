@@ -1,5 +1,5 @@
 // Package microvm implements [output.ImageBuilder] by booting a microVM from
-// IMAGE.BASE on the node-agent, running IMAGE.BUILD steps inside the guest,
+// IMAGE.BASE on the nknode, running IMAGE.BUILD steps inside the Pod,
 // capturing the rootfs to OCI, and pushing from the Node (Lima/OVH).
 //
 // This is the generalist path: build is the same lifecycle as an environment,
@@ -30,7 +30,7 @@ const manifestAccept = "application/vnd.oci.image.index.v1+json, " +
 
 var _ output.ImageBuilder = (*Builder)(nil)
 
-// Config wires node-agent + registry layout.
+// Config wires nknode + registry layout.
 type Config struct {
 	NodeURL string
 	// RegistryHost is probed by Exists for plain HTTP registries.
@@ -49,7 +49,7 @@ type Config struct {
 	RequestTimeout time.Duration
 }
 
-// Builder calls node-agent image-build endpoints; Exists hits the registry HTTP API
+// Builder calls nknode image-build endpoints; Exists hits the registry HTTP API
 // or ECR DescribeImages when UseECR is set.
 type Builder struct {
 	cfg  Config
@@ -131,7 +131,7 @@ func fingerprintTag(fp string) (string, error) {
 	return "naoki-" + fp, nil
 }
 
-// fingerprintPath is the node-agent path key (full sha256:… or hex).
+// fingerprintPath is the nknode path key (full sha256:… or hex).
 func fingerprintPath(fp string) string {
 	return strings.TrimSpace(fp)
 }
@@ -332,7 +332,7 @@ func (b *Builder) postJSON(ctx context.Context, path string, body any, timeout t
 		if json.Unmarshal(payload, &er) == nil && er.Error != "" {
 			msg = er.Error
 		}
-		return fmt.Errorf("node-agent HTTP %d: %s", resp.StatusCode, msg)
+		return fmt.Errorf("nknode HTTP %d: %s", resp.StatusCode, msg)
 	}
 	if out != nil && len(payload) > 0 {
 		if err := json.Unmarshal(payload, out); err != nil {

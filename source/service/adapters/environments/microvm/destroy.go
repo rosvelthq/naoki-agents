@@ -10,7 +10,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-var ErrDestroyPending = errors.New("node-agent destroy not confirmed yet")
+var ErrDestroyPending = errors.New("nknode destroy not confirmed yet")
 
 func waitUntilDestroyed(
 	ctx context.Context,

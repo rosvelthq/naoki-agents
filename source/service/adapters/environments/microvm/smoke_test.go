@@ -13,7 +13,7 @@ import (
 
 func TestSmokeLocalNodeAgent(t *testing.T) {
 	if os.Getenv("NAOKI_MICROVM_SMOKE") != "1" {
-		t.Skip("set NAOKI_MICROVM_SMOKE=1 to run against the local node-agent")
+		t.Skip("set NAOKI_MICROVM_SMOKE=1 to run against the local nknode")
 	}
 	nodeURL := os.Getenv("NAOKI_MICROVM_NODE_URL")
 	if nodeURL == "" {

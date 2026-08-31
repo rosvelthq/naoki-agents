@@ -1,4 +1,4 @@
-// Package microvm implements EnvironmentsProvider via the Naoki node-agent on bare metal.
+// Package microvm implements EnvironmentsProvider via the Naoki nknode on bare metal.
 package microvm
 
 import (
@@ -16,7 +16,7 @@ import (
 // ErrUnsupported marks port operations deferred beyond v0.
 var ErrUnsupported = errors.New("operation unsupported by microvm environments provider v0")
 
-// Provider implements environment up/down through the node-agent HTTP API.
+// Provider implements environment up/down through the nknode HTTP API.
 type Provider struct {
 	cfg    Config
 	client *client
@@ -156,7 +156,7 @@ func (p *Provider) PruneOrphanJobNetworks(context.Context) error {
 
 func (p *Provider) Close() error { return nil }
 
-// EnvironmentExists reports whether the node-agent still owns the project group.
+// EnvironmentExists reports whether the nknode still owns the project group.
 func (p *Provider) EnvironmentExists(ctx context.Context, environmentID string) (bool, error) {
 	_, err := p.client.get(ctx, environmentID)
 	if err != nil {

@@ -15,7 +15,7 @@ const (
 	defaultDeleteTime     = 3 * time.Minute
 )
 
-// Config configures the HTTP adapter for the node-agent.
+// Config configures the HTTP adapter for the nknode.
 type Config struct {
 	NodeURL          string
 	RequestTimeout   time.Duration

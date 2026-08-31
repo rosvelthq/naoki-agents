@@ -2,7 +2,7 @@ package microvm
 
 import "strings"
 
-// resolvePullRef qualifies a boot image for node-agent docker pull. Bare
+// resolvePullRef qualifies a boot image for nknode docker pull. Bare
 // sha256:… digests become host/repo@sha256:… when registry settings are set.
 // Already-qualified refs (containing @) and tags pass through unchanged.
 func resolvePullRef(host, repository, ref string) string {

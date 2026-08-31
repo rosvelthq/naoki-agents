@@ -7,6 +7,7 @@ import (
 
 	awslambda "naokiagents/service/adapters/environments/awslambda"
 	dockerruntime "naokiagents/service/adapters/environments/docker"
+	environmentmicrovm "naokiagents/service/adapters/environments/microvm"
 	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 )
@@ -52,6 +53,30 @@ func TestBuildEnvironmentsProvider_AWSLambdaRequiresEndpoint(t *testing.T) {
 	}, "", "localhost")
 	if err == nil {
 		t.Fatal("expected missing endpoint error")
+	}
+}
+
+func TestBuildEnvironmentsProvider_MicroVM(t *testing.T) {
+	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+		ProviderMode: "microvm",
+		MicroVM: config.MicroVMConfig{
+			NodeURL: "http://127.0.0.1:8090",
+		},
+	}, "", "localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rt.(*environmentmicrovm.Provider); !ok {
+		t.Fatalf("got %T", rt)
+	}
+}
+
+func TestBuildEnvironmentsProvider_MicroVMRequiresNodeURL(t *testing.T) {
+	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+		ProviderMode: "microvm",
+	}, "", "localhost")
+	if err == nil {
+		t.Fatal("expected missing node URL error")
 	}
 }
 

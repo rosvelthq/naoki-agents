@@ -12,6 +12,7 @@ import (
 
 	awslambda "naokiagents/service/adapters/environments/awslambda"
 	dockerruntime "naokiagents/service/adapters/environments/docker"
+	environmentmicrovm "naokiagents/service/adapters/environments/microvm"
 	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuildercodebuild "naokiagents/service/adapters/imagebuilder/codebuild"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
@@ -55,8 +56,21 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 			return nil, fmt.Errorf("aws-lambda environments provider: %w", err)
 		}
 		return provider, nil
+	case "microvm":
+		provider, err := environmentmicrovm.NewProvider(environmentmicrovm.Config{
+			NodeURL:          envCfg.MicroVM.NodeURL,
+			RequestTimeout:   envCfg.MicroVM.RequestTimeout,
+			PollInterval:     envCfg.MicroVM.PollInterval,
+			ProvisionTimeout: envCfg.MicroVM.ProvisionTimeout,
+			DeleteTimeout:    envCfg.MicroVM.DeleteTimeout,
+			TTLMinutes:       envCfg.MicroVM.TTLMinutes,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("microvm environments provider: %w", err)
+		}
+		return provider, nil
 	default:
-		return nil, fmt.Errorf("unsupported INTERNAL__ENVIRONMENT__PROVIDER %q (want aws-lambda, docker, mock, or empty)", envCfg.ProviderMode)
+		return nil, fmt.Errorf("unsupported INTERNAL__ENVIRONMENT__PROVIDER %q (want aws-lambda, docker, microvm, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 

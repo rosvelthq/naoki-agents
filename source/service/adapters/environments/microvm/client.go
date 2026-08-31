@@ -1,0 +1,172 @@
+package microvm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"naokiagents/service/core/ports/output"
+)
+
+type client struct {
+	baseURL string
+	http    *http.Client
+}
+
+type portRequest struct {
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol,omitempty"`
+}
+
+type environmentRequest struct {
+	Name       string            `json:"name"`
+	Image      string            `json:"image"`
+	Ports      []portRequest     `json:"ports"`
+	CPU        int               `json:"cpu,omitempty"`
+	Memory     int               `json:"memory,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	Command    []string          `json:"command,omitempty"`
+	WorkingDir string            `json:"workingDir,omitempty"`
+}
+
+type createRequest struct {
+	Environments []environmentRequest `json:"environments"`
+	TTLMinutes   int                  `json:"ttlMinutes"`
+}
+
+type projectResponse struct {
+	ProjectID    string                `json:"projectId"`
+	Namespace    string                `json:"namespace"`
+	Status       string                `json:"status"`
+	Error        string                `json:"error"`
+	Environments []environmentResponse `json:"environments"`
+}
+
+type environmentResponse struct {
+	Name     string `json:"name"`
+	Host     string `json:"host"`
+	Ports    []int  `json:"ports"`
+	Endpoint string `json:"endpoint"`
+	Status   string `json:"status"`
+	Error    string `json:"error"`
+}
+
+type execRequest struct {
+	Command        []string `json:"command"`
+	WorkingDir     string   `json:"workDir,omitempty"`
+	TimeoutSeconds int      `json:"timeoutSeconds"`
+}
+
+type execResponse struct {
+	ExitCode int    `json:"exitCode"`
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
+	Error    string `json:"error"`
+}
+
+type apiError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("node-agent returned HTTP %d: %s", e.StatusCode, e.Message)
+}
+
+func (c *client) create(ctx context.Context, projectID string, req createRequest) (projectResponse, error) {
+	var response projectResponse
+	err := c.do(ctx, http.MethodPost, projectID, req, &response)
+	return response, err
+}
+
+func (c *client) get(ctx context.Context, projectID string) (projectResponse, error) {
+	var response projectResponse
+	err := c.do(ctx, http.MethodGet, projectID, nil, &response)
+	return response, err
+}
+
+func (c *client) destroy(ctx context.Context, projectID string) error {
+	return c.do(ctx, http.MethodDelete, projectID, nil, nil)
+}
+
+func (c *client) exec(
+	ctx context.Context,
+	projectID string,
+	environmentName string,
+	req execRequest,
+) (execResponse, error) {
+	var response execResponse
+	endpoint := c.baseURL + "/v1/projects/" + url.PathEscape(projectID) +
+		"/environments/" + url.PathEscape(environmentName) + "/exec"
+	err := c.doEndpoint(ctx, http.MethodPost, endpoint, req, &response)
+	return response, err
+}
+
+func (c *client) do(
+	ctx context.Context,
+	method string,
+	projectID string,
+	requestBody any,
+	responseBody any,
+) error {
+	endpoint := c.baseURL + "/v1/projects/" + url.PathEscape(projectID) + "/environments"
+	return c.doEndpoint(ctx, method, endpoint, requestBody, responseBody)
+}
+
+func (c *client) doEndpoint(
+	ctx context.Context,
+	method string,
+	endpoint string,
+	requestBody any,
+	responseBody any,
+) error {
+	var body io.Reader
+	if requestBody != nil {
+		encoded, err := json.Marshal(requestBody)
+		if err != nil {
+			return fmt.Errorf("encode node-agent request: %w", err)
+		}
+		body = bytes.NewReader(encoded)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	if err != nil {
+		return fmt.Errorf("build node-agent request: %w", err)
+	}
+	if requestBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", output.ErrRuntimeUnavailable, err)
+	}
+	defer resp.Body.Close()
+
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return fmt.Errorf("read node-agent response: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		msg := strings.TrimSpace(string(payload))
+		if msg == "" {
+			msg = resp.Status
+		}
+		return &apiError{StatusCode: resp.StatusCode, Message: msg}
+	}
+	if responseBody != nil && len(payload) > 0 {
+		if err := json.Unmarshal(payload, responseBody); err != nil {
+			return fmt.Errorf("decode node-agent response: %w", err)
+		}
+	}
+	return nil
+}

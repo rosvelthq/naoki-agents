@@ -1,0 +1,182 @@
+// Package microvm implements EnvironmentsProvider via the Naoki node-agent on bare metal.
+package microvm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+
+	"naokiagents/service/core/ports/output"
+)
+
+// ErrUnsupported marks port operations deferred beyond v0.
+var ErrUnsupported = errors.New("operation unsupported by microvm environments provider v0")
+
+// Provider implements environment up/down through the node-agent HTTP API.
+type Provider struct {
+	cfg    Config
+	client *client
+}
+
+var _ output.EnvironmentsProvider = (*Provider)(nil)
+var _ output.EnvironmentExistenceReader = (*Provider)(nil)
+
+// NewProvider constructs a provider with a bounded HTTP client.
+func NewProvider(cfg Config) (*Provider, error) {
+	resolved, err := cfg.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+	return &Provider{
+		cfg: resolved,
+		client: &client{
+			baseURL: resolved.NodeURL,
+			http:    &http.Client{Timeout: resolved.RequestTimeout},
+		},
+	}, nil
+}
+
+func (p *Provider) NewGroup() output.EnvironmentsGroup {
+	return newEnvironmentsGroup(p)
+}
+
+func (p *Provider) List(
+	ctx context.Context,
+	labelSelector map[string]string,
+) ([]output.ListedEnvironment, error) {
+	projectID := strings.TrimSpace(labelSelector["naoki.environment_id"])
+	if projectID == "" {
+		if strings.TrimSpace(labelSelector["naoki.phase"]) != "" {
+			return []output.ListedEnvironment{}, nil
+		}
+		return nil, fmt.Errorf(
+			"list: naoki.environment_id selector is required: %w",
+			ErrUnsupported,
+		)
+	}
+	project, err := p.client.get(ctx, projectID)
+	if err != nil {
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return []output.ListedEnvironment{}, nil
+		}
+		return nil, fmt.Errorf("list project %q: %w", projectID, err)
+	}
+	if len(project.Environments) == 0 {
+		return []output.ListedEnvironment{}, nil
+	}
+	return []output.ListedEnvironment{{
+		ID:     projectID,
+		Labels: labelSelector,
+	}}, nil
+}
+
+func (p *Provider) Remove(ctx context.Context, id string) error {
+	if err := p.client.destroy(ctx, id); err != nil {
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+func (p *Provider) ExecContainer(
+	ctx context.Context,
+	containerID string,
+	command []string,
+	workdir string,
+) (output.ExecResult, error) {
+	return output.ExecResult{}, ErrUnsupported
+}
+
+func (p *Provider) CopyPath(context.Context, string, string, string) error {
+	return ErrUnsupported
+}
+
+func (p *Provider) ContainerReachableAddr(
+	ctx context.Context,
+	containerID, jobID string,
+	port int,
+) (string, error) {
+	project, err := p.client.get(ctx, jobID)
+	if err != nil {
+		return "", err
+	}
+	for _, env := range project.Environments {
+		if env.Name == containerID || strings.HasSuffix(containerID, env.Name) {
+			if port <= 0 && len(env.Ports) > 0 {
+				port = env.Ports[0]
+			}
+			host := strings.TrimSpace(env.Host)
+			if host == "" {
+				host = strings.Split(env.Endpoint, ":")[0]
+			}
+			if host == "" || port <= 0 {
+				break
+			}
+			return fmt.Sprintf("%s:%d", host, port), nil
+		}
+	}
+	return "", output.ErrEnvironmentNotFound
+}
+
+func (p *Provider) PruneOrphanJobNetworks(context.Context) error {
+	return nil
+}
+
+func (p *Provider) Close() error { return nil }
+
+// EnvironmentExists reports whether the node-agent still owns the project group.
+func (p *Provider) EnvironmentExists(ctx context.Context, environmentID string) (bool, error) {
+	_, err := p.client.get(ctx, environmentID)
+	if err != nil {
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (p *Provider) exec(
+	ctx context.Context,
+	projectID string,
+	environmentName string,
+	command []string,
+	workdir string,
+) (output.ExecResult, error) {
+	timeoutSeconds := 120
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return output.ExecResult{}, context.DeadlineExceeded
+		}
+		timeoutSeconds = int(math.Ceil(remaining.Seconds()))
+		if timeoutSeconds > 900 {
+			timeoutSeconds = 900
+		}
+	}
+	resp, err := p.client.exec(ctx, projectID, environmentName, execRequest{
+		Command:        command,
+		WorkingDir:     workdir,
+		TimeoutSeconds: timeoutSeconds,
+	})
+	if err != nil {
+		return output.ExecResult{}, fmt.Errorf("exec: %w", err)
+	}
+	if msg := strings.TrimSpace(resp.Error); msg != "" {
+		return output.ExecResult{}, fmt.Errorf("exec: %w: %s", output.ErrInfrastructure, msg)
+	}
+	return output.ExecResult{
+		ExitCode: resp.ExitCode,
+		Stdout:   resp.Stdout,
+		Stderr:   resp.Stderr,
+	}, nil
+}

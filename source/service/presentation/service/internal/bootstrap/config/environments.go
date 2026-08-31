@@ -13,6 +13,16 @@ type EnvironmentsConfig struct {
 	ProviderMode string
 	OCI          OCIConfig
 	AWSLambda    AWSLambdaConfig
+	MicroVM      MicroVMConfig
+}
+
+type MicroVMConfig struct {
+	NodeURL          string
+	RequestTimeout   time.Duration
+	PollInterval     time.Duration
+	ProvisionTimeout time.Duration
+	DeleteTimeout    time.Duration
+	TTLMinutes       int
 }
 
 type AWSLambdaConfig struct {
@@ -79,6 +89,41 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 		return EnvironmentsConfig{}, err
 	}
 
+	microvmRequestTimeout, err := environmentDuration(
+		"INTERNAL:ENVIRONMENT:MICROVM:REQUEST_TIMEOUT",
+		"15s",
+	)
+	if err != nil {
+		return EnvironmentsConfig{}, err
+	}
+	microvmPollInterval, err := environmentDuration(
+		"INTERNAL:ENVIRONMENT:MICROVM:POLL_INTERVAL",
+		"2s",
+	)
+	if err != nil {
+		return EnvironmentsConfig{}, err
+	}
+	microvmProvisionTimeout, err := environmentDuration(
+		"INTERNAL:ENVIRONMENT:MICROVM:PROVISION_TIMEOUT",
+		"10m",
+	)
+	if err != nil {
+		return EnvironmentsConfig{}, err
+	}
+	microvmDeleteTimeout, err := environmentDuration(
+		"INTERNAL:ENVIRONMENT:MICROVM:DELETE_TIMEOUT",
+		"3m",
+	)
+	if err != nil {
+		return EnvironmentsConfig{}, err
+	}
+	microvmTTL, err := env.GetInt(
+		"INTERNAL:ENVIRONMENT:MICROVM:TTL_MINUTES",
+	).PositiveDefault(120)
+	if err != nil {
+		return EnvironmentsConfig{}, err
+	}
+
 	return EnvironmentsConfig{
 		ProviderMode: strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:ENVIRONMENT:PROVIDER").Default(""))),
 		OCI:          loadOCI(),
@@ -92,6 +137,14 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 			DeleteTimeout:     deleteTimeout,
 			DefaultPort:       defaultPort,
 			TTLMinutes:        ttlMinutes,
+		},
+		MicroVM: MicroVMConfig{
+			NodeURL:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:MICROVM:NODE_URL").Default("")),
+			RequestTimeout:   microvmRequestTimeout,
+			PollInterval:     microvmPollInterval,
+			ProvisionTimeout: microvmProvisionTimeout,
+			DeleteTimeout:    microvmDeleteTimeout,
+			TTLMinutes:       microvmTTL,
 		},
 	}, nil
 }

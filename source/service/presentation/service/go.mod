@@ -13,6 +13,7 @@ require (
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
 	naokiagents/service/adapters/environments/awslambda v0.0.0
 	naokiagents/service/adapters/environments/docker v0.0.0
+	naokiagents/service/adapters/environments/microvm v0.0.0
 	naokiagents/service/adapters/environments/mock v0.0.0
 	naokiagents/service/adapters/httpapi/platform v0.0.0
 	naokiagents/service/adapters/imagebuilder/codebuild v0.0.0
@@ -171,6 +172,7 @@ replace (
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
 	naokiagents/service/adapters/environments/awslambda => ../../adapters/environments/awslambda
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
+	naokiagents/service/adapters/environments/microvm => ../../adapters/environments/microvm
 	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
 	naokiagents/service/adapters/imagebuilder/codebuild => ../../adapters/imagebuilder/codebuild

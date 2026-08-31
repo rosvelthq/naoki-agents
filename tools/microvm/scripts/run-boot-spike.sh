@@ -53,10 +53,10 @@ limactl shell "$LIMA" -- bash -lc '
 '
 
 echo "==> 5) boot group smoke (phases + git clone + supervisor)"
-cd "$ROOT/source/service/core/application"
+cd "$ROOT/tools/microvm/boot-smoke"
 NAOKI_MICROVM_BOOT_SMOKE=1 \
 NAOKI_MICROVM_NODE_URL="$NODE_URL" \
 NAOKI_MICROVM_BOOT_IMAGE="host.lima.internal:11032/naoki/dev/naoki-boot:spike" \
-go test -count=1 -v ./library/environments -run TestBootGroupSmokeMicroVM
+go test -count=1 -v -run TestBootGroupSmokeMicroVM
 
 echo "==> OK — boot group spike passed"

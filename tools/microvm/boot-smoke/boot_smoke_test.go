@@ -1,4 +1,4 @@
-package environments_test
+package bootsmoke_test
 
 import (
 	"context"

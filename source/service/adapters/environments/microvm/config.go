@@ -23,6 +23,10 @@ type Config struct {
 	ProvisionTimeout time.Duration
 	DeleteTimeout    time.Duration
 	TTLMinutes       int
+	// OCIPullRegistryHost and OCIPullRepository qualify bare sha256:… digests
+	// the same way the docker adapter does (session boot stores digest only).
+	OCIPullRegistryHost string
+	OCIPullRepository   string
 }
 
 func (c Config) withDefaults() (Config, error) {

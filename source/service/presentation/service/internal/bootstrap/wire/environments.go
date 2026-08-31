@@ -57,13 +57,21 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 		}
 		return provider, nil
 	case "microvm":
+		host, repo := ociImageRefBase(
+			envCfg.OCI.ImageBuildImpl,
+			envCfg.OCI.Registry,
+			envCfg.OCI.AdvertisedRegistry,
+			envCfg.OCI.RepositoryPrefix,
+		)
 		provider, err := environmentmicrovm.NewProvider(environmentmicrovm.Config{
-			NodeURL:          envCfg.MicroVM.NodeURL,
-			RequestTimeout:   envCfg.MicroVM.RequestTimeout,
-			PollInterval:     envCfg.MicroVM.PollInterval,
-			ProvisionTimeout: envCfg.MicroVM.ProvisionTimeout,
-			DeleteTimeout:    envCfg.MicroVM.DeleteTimeout,
-			TTLMinutes:       envCfg.MicroVM.TTLMinutes,
+			NodeURL:             envCfg.MicroVM.NodeURL,
+			RequestTimeout:      envCfg.MicroVM.RequestTimeout,
+			PollInterval:        envCfg.MicroVM.PollInterval,
+			ProvisionTimeout:    envCfg.MicroVM.ProvisionTimeout,
+			DeleteTimeout:       envCfg.MicroVM.DeleteTimeout,
+			TTLMinutes:          envCfg.MicroVM.TTLMinutes,
+			OCIPullRegistryHost: host,
+			OCIPullRepository:   repo,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("microvm environments provider: %w", err)

@@ -28,6 +28,22 @@ func TestPublishedHostPort(t *testing.T) {
 	}
 }
 
+func TestResolvePullRef_QualifiesDigest(t *testing.T) {
+	t.Parallel()
+	got := resolvePullRef("127.0.0.1:11032", "naoki/dev/naoki-build", "sha256:abc")
+	want := "127.0.0.1:11032/naoki/dev/naoki-build@sha256:abc"
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	if resolvePullRef("", "naoki/dev/naoki-build", "sha256:abc") != "sha256:abc" {
+		t.Fatal("expected passthrough without host")
+	}
+	qualified := "127.0.0.1:11032/naoki/dev/naoki-build@sha256:abc"
+	if resolvePullRef("127.0.0.1:11032", "naoki/dev/naoki-build", qualified) != qualified {
+		t.Fatal("expected qualified ref unchanged")
+	}
+}
+
 func TestParseContainerRef_Invalid(t *testing.T) {
 	t.Parallel()
 	if _, _, err := parseContainerRef("no-colon"); err == nil {

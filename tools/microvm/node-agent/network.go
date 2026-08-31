@@ -145,7 +145,9 @@ func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
 	}
 	for _, args := range forwardRules {
 		if err := runCmd(ctx, "sudo", args...); err != nil {
-			_ = runCmd(ctx, "sudo", append([]string{"iptables", "-A"}, args[1:]...)...)
+			// Insert near head so UFW's DROP policy does not shadow these.
+			insert := append([]string{"iptables", "-I", "FORWARD", "1"}, args[2:]...)
+			_ = runCmd(ctx, "sudo", insert...)
 		}
 	}
 	return nil
@@ -200,13 +202,18 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	}
 	stopJobDNS(p)
 	_ = runCmd(ctx, "sudo", "systemctl", "stop", "dnsmasq")
+	// Forward unknown names to upstream DNS so guests can reach package registries
+	// (npm, etc.). Service names still win via --address= below. Inbound stays on
+	// the job bridge only — this is egress resolution, not opening the host.
 	args := []string{
 		"dnsmasq",
 		"--keep-in-foreground",
 		"--bind-interfaces",
 		"--interface=" + p.bridge,
 		"--listen-address=" + p.gateway,
-		"--no-resolv",
+		"--resolv-file=/etc/resolv.conf",
+		"--server=1.1.1.1",
+		"--server=8.8.8.8",
 		"--port=53",
 	}
 	for name, vm := range p.vms {
@@ -243,7 +250,10 @@ func configureJobHosts(ctx context.Context, p *project) {
 		}
 		fmt.Fprintf(&hosts, "%s %s\n", vm.guestIP, key)
 	}
-	resolv := fmt.Sprintf("nameserver %s\n", p.gateway)
+	// Point guests at public resolvers over NATed egress. Service discovery stays
+	// in /etc/hosts (above). Avoid depending on host dnsmasq + UFW INPUT to the
+	// bridge gateway — that path dropped guest queries under UFW DROP policy.
+	resolv := "nameserver 1.1.1.1\nnameserver 8.8.8.8\n"
 	script := fmt.Sprintf(
 		"cat > /etc/hosts <<'EOF'\n%sEOF\ncat > /etc/resolv.conf <<'EOF'\n%sEOF\n",
 		hosts.String(),

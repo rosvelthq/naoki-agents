@@ -1,0 +1,15 @@
+[Unit]
+Description=Naoki microVM node-agent (Firecracker)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/naoki/node-agent.env
+ExecStart=/usr/local/bin/naoki-node-agent
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

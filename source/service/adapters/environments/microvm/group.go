@@ -150,7 +150,13 @@ func (g *environmentsGroup) flushPending(ctx context.Context) {
 
 	requests := make([]environmentRequest, 0, len(pending))
 	for _, item := range pending {
-		requests = append(requests, environmentRequestFromConfig(item.key, item.cfg))
+		req := environmentRequestFromConfig(item.key, item.cfg)
+		req.Image = resolvePullRef(
+			g.provider.cfg.OCIPullRegistryHost,
+			g.provider.cfg.OCIPullRepository,
+			req.Image,
+		)
+		requests = append(requests, req)
 	}
 
 	created, createErr := g.provider.client.create(ctx, projectID, createRequest{

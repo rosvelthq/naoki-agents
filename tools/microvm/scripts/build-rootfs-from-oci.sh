@@ -84,7 +84,7 @@ pull "$IMAGE"
 CID="$(create_container "$IMAGE")"
 trap 'remove_container "$CID" >/dev/null 2>&1 || true' EXIT
 
-SIZE_MB="${NAOKI_ROOTFS_SIZE_MB:-512}"
+SIZE_MB="${NAOKI_ROOTFS_SIZE_MB:-4096}"
 truncate -s "${SIZE_MB}M" "$OUT"
 mkfs.ext4 -F "$OUT" >/dev/null
 

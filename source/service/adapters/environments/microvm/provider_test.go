@@ -16,6 +16,18 @@ func TestParseContainerRef(t *testing.T) {
 	}
 }
 
+func TestPublishedHostPort(t *testing.T) {
+	t.Parallel()
+	host, port, ok := publishedHostPort(environmentResponse{
+		PublishedHost:  "127.0.0.1",
+		ContainerPorts: []int{3000, 8080},
+		PublishedPorts: []int{18001, 18002},
+	}, 8080)
+	if !ok || host != "127.0.0.1" || port != 18002 {
+		t.Fatalf("got %q:%d ok=%v", host, port, ok)
+	}
+}
+
 func TestParseContainerRef_Invalid(t *testing.T) {
 	t.Parallel()
 	if _, _, err := parseContainerRef("no-colon"); err == nil {

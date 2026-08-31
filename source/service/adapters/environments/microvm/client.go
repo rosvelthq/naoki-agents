@@ -10,13 +10,15 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/ports/output"
 )
 
 type client struct {
-	baseURL string
-	http    *http.Client
+	baseURL           string
+	http              *http.Client
+	provisionTimeout  time.Duration
 }
 
 type portRequest struct {
@@ -49,12 +51,15 @@ type projectResponse struct {
 }
 
 type environmentResponse struct {
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	Ports    []int  `json:"ports"`
-	Endpoint string `json:"endpoint"`
-	Status   string `json:"status"`
-	Error    string `json:"error"`
+	Name           string `json:"name"`
+	Host           string `json:"host"`
+	Ports          []int  `json:"ports"`
+	ContainerPorts []int  `json:"containerPorts,omitempty"`
+	PublishedHost  string `json:"publishedHost,omitempty"`
+	PublishedPorts []int  `json:"publishedPorts,omitempty"`
+	Endpoint       string `json:"endpoint"`
+	Status         string `json:"status"`
+	Error          string `json:"error"`
 }
 
 type execRequest struct {
@@ -81,7 +86,7 @@ func (e *apiError) Error() string {
 
 func (c *client) create(ctx context.Context, projectID string, req createRequest) (projectResponse, error) {
 	var response projectResponse
-	err := c.do(ctx, http.MethodPost, projectID, req, &response)
+	err := c.doWithTimeout(ctx, http.MethodPost, projectID, req, &response, c.provisionTimeout)
 	return response, err
 }
 
@@ -104,7 +109,11 @@ func (c *client) exec(
 	var response execResponse
 	endpoint := c.baseURL + "/v1/projects/" + url.PathEscape(projectID) +
 		"/environments/" + url.PathEscape(environmentName) + "/exec"
-	err := c.doEndpoint(ctx, http.MethodPost, endpoint, req, &response)
+	timeout := time.Duration(req.TimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	err := c.doEndpoint(ctx, http.MethodPost, endpoint, req, &response, timeout)
 	return response, err
 }
 
@@ -116,7 +125,19 @@ func (c *client) do(
 	responseBody any,
 ) error {
 	endpoint := c.baseURL + "/v1/projects/" + url.PathEscape(projectID) + "/environments"
-	return c.doEndpoint(ctx, method, endpoint, requestBody, responseBody)
+	return c.doEndpoint(ctx, method, endpoint, requestBody, responseBody, 0)
+}
+
+func (c *client) doWithTimeout(
+	ctx context.Context,
+	method string,
+	projectID string,
+	requestBody any,
+	responseBody any,
+	timeout time.Duration,
+) error {
+	endpoint := c.baseURL + "/v1/projects/" + url.PathEscape(projectID) + "/environments"
+	return c.doEndpoint(ctx, method, endpoint, requestBody, responseBody, timeout)
 }
 
 func (c *client) doEndpoint(
@@ -125,6 +146,7 @@ func (c *client) doEndpoint(
 	endpoint string,
 	requestBody any,
 	responseBody any,
+	timeout time.Duration,
 ) error {
 	var body io.Reader
 	if requestBody != nil {
@@ -143,7 +165,12 @@ func (c *client) doEndpoint(
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := c.http.Do(req)
+	httpClient := c.http
+	if timeout > 0 {
+		httpClient = &http.Client{Timeout: timeout}
+	}
+
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err

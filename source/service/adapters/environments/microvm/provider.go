@@ -34,8 +34,9 @@ func NewProvider(cfg Config) (*Provider, error) {
 	return &Provider{
 		cfg: resolved,
 		client: &client{
-			baseURL: resolved.NodeURL,
-			http:    &http.Client{Timeout: resolved.RequestTimeout},
+			baseURL:          resolved.NodeURL,
+			http:             &http.Client{Timeout: resolved.RequestTimeout},
+			provisionTimeout: resolved.ProvisionTimeout,
 		},
 	}, nil
 }
@@ -125,6 +126,7 @@ func (p *Provider) ContainerReachableAddr(
 	if port <= 0 {
 		return "", fmt.Errorf("container reachable address: invalid port %d", port)
 	}
+
 	project, err := p.client.get(ctx, projectID)
 	if err != nil {
 		return "", err
@@ -132,6 +134,9 @@ func (p *Provider) ContainerReachableAddr(
 	for _, env := range project.Environments {
 		if env.Name != environmentName {
 			continue
+		}
+		if host, hostPort, ok := publishedHostPort(env, port); ok {
+			return fmt.Sprintf("%s:%d", host, hostPort), nil
 		}
 		host := strings.TrimSpace(env.Host)
 		if host == "" {

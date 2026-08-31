@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +22,6 @@ import (
 )
 
 const (
-	hostCIDR    = "172.16.0.1/30"
 	guestAgentP = 9090
 	dataDir     = "/var/lib/naoki"
 )
@@ -33,20 +33,27 @@ type server struct {
 }
 
 type project struct {
-	jobID      string
-	vms        map[string]*vm
-	status     string
-	statusEnvs []envResp
+	jobID         string
+	vms           map[string]*vm
+	status        string
+	statusEnvs    []envResp
+	bridge        string
+	gateway       string
+	subnetOctet   int
+	nextGuestHost int
+	dnsmasqPID    int
 }
 
 type vm struct {
-	name    string
-	tap     string
-	guestIP string
-	fcPID   int
-	rootfs  string
-	image   string
-	ports   []int
+	name           string
+	tap            string
+	guestIP        string
+	fcPID          int
+	rootfs         string
+	image          string
+	containerPorts []int
+	publishedPorts []int
+	forwards       []*exec.Cmd
 }
 
 type portReq struct {
@@ -71,12 +78,15 @@ type createReq struct {
 }
 
 type envResp struct {
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	Ports    []int  `json:"ports"`
-	Endpoint string `json:"endpoint"`
-	Status   string `json:"status"`
-	Error    string `json:"error,omitempty"`
+	Name           string `json:"name"`
+	Host           string `json:"host"`
+	Ports          []int  `json:"ports"`
+	ContainerPorts []int  `json:"containerPorts,omitempty"`
+	PublishedHost  string `json:"publishedHost,omitempty"`
+	PublishedPorts []int  `json:"publishedPorts,omitempty"`
+	Endpoint       string `json:"endpoint"`
+	Status         string `json:"status"`
+	Error          string `json:"error,omitempty"`
 }
 
 type projectResp struct {
@@ -101,6 +111,7 @@ type execResp struct {
 }
 
 func main() {
+	initNetworkConfig()
 	scripts := os.Getenv("NAOKI_MICROVM_SCRIPTS")
 	if scripts == "" {
 		scripts = "/naoki/ovh-investigation/tools/microvm/scripts"
@@ -170,6 +181,17 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
+	if err := ensureJobBridge(ctx, p); err != nil {
+		_ = s.destroyProject(context.Background(), projectID)
+		writeJSON(w, http.StatusAccepted, projectResp{
+			ProjectID: projectID,
+			Namespace: projectID + ".naoki.local",
+			Status:    "failed",
+			Error:     err.Error(),
+		})
+		return
+	}
+
 	responses := make([]envResp, 0, len(req.Environments))
 	status := "running"
 	for _, env := range req.Environments {
@@ -184,7 +206,35 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		responses = append(responses, resp)
 	}
+	if status == "running" {
+		if err := refreshJobDNS(ctx, p); err != nil {
+			status = "failed"
+			for i := range responses {
+				if responses[i].Status == "running" {
+					responses[i].Status = "failed"
+					responses[i].Error = err.Error()
+				}
+			}
+		} else {
+			configureGuestResolvers(ctx, p)
+		}
+	}
 	if status == "failed" {
+		for _, resp := range responses {
+			if msg := strings.TrimSpace(resp.Error); msg != "" {
+				p.status = status
+				p.statusEnvs = responses
+				writeJSON(w, http.StatusAccepted, projectResp{
+					ProjectID:    projectID,
+					Namespace:    projectID + ".naoki.local",
+					Status:       status,
+					Error:        msg,
+					Environments: responses,
+				})
+				_ = s.destroyProject(context.Background(), projectID)
+				return
+			}
+		}
 		_ = s.destroyProject(context.Background(), projectID)
 	}
 
@@ -257,18 +307,7 @@ func (s *server) projectResp(p *project) projectResp {
 	}
 	envs := make([]envResp, 0, len(p.vms))
 	for name, v := range p.vms {
-		port := 8022
-		if len(v.ports) > 0 {
-			port = v.ports[0]
-		}
-		envs = append(envs, envResp{
-			Name:     name,
-			Host:     v.guestIP,
-			Ports:    []int{port},
-			Endpoint: fmt.Sprintf("%s:%d", v.guestIP, port),
-			Status:   "running",
-		})
-		_ = name
+		envs = append(envs, vmEnvResp(name, v))
 	}
 	return projectResp{
 		ProjectID:    p.jobID,
@@ -311,17 +350,10 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		return envResp{}, fmt.Errorf("rootfs: %w", err)
 	}
 
-	tap := fmt.Sprintf("naoki-%s-%s", sanitizeID(p.jobID), sanitizeID(name))
-	if len(tap) > 15 {
-		tap = tap[:15]
-	}
-	guestIP := "172.16.0.2"
-	if err := setupTap(ctx, tap, hostCIDR); err != nil {
+	tap := tapName(p.jobID, name)
+	guestIP := p.allocGuestIP()
+	if err := attachTapToBridge(ctx, tap, p.bridge); err != nil {
 		return envResp{}, fmt.Errorf("network: %w", err)
-	}
-	if err := enableGuestEgress(ctx, tap); err != nil {
-		_ = teardownTap(tap)
-		return envResp{}, fmt.Errorf("guest egress: %w", err)
 	}
 
 	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
@@ -331,7 +363,11 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	}
 	fcSock := filepath.Join(vmDir, "firecracker.sock")
 	cfgPath := filepath.Join(vmDir, "config.json")
-	bootArgs := "console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init ip=172.16.0.2::172.16.0.1:255.255.255.252"
+	bootArgs := fmt.Sprintf(
+		"console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init ip=%s::%s:255.255.255.0",
+		guestIP,
+		p.gateway,
+	)
 	if runtime.GOARCH == "arm64" {
 		bootArgs = "keep_bootcon " + bootArgs
 	}
@@ -351,7 +387,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		"network-interfaces": []any{
 			map[string]any{
 				"iface_id":      "eth0",
-				"guest_mac":     "AA:FC:00:00:01:01",
+				"guest_mac":     guestMAC(p.jobID, name),
 				"host_dev_name": tap,
 			},
 		},
@@ -377,27 +413,76 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		return envResp{}, err
 	}
 
-	port := 8022
-	if len(env.Ports) > 0 {
-		port = env.Ports[0].Port
+	containerPorts := containerPortsFromReq(env)
+	publishedPorts := make([]int, 0, len(containerPorts))
+	forwards := make([]*exec.Cmd, 0, len(containerPorts))
+	for _, containerPort := range containerPorts {
+		hostPort, err := allocateHostPort()
+		if err != nil {
+			for i, hp := range publishedPorts {
+				stopPortForward(hp, forwards[i])
+			}
+			_ = stopFirecracker(pid)
+			_ = teardownTap(tap)
+			return envResp{}, fmt.Errorf("publish port: %w", err)
+		}
+		fwd, err := startPortForward(hostPort, guestIP, containerPort)
+		if err != nil {
+			releaseHostPort(hostPort)
+			for i, hp := range publishedPorts {
+				stopPortForward(hp, forwards[i])
+			}
+			_ = stopFirecracker(pid)
+			_ = teardownTap(tap)
+			return envResp{}, fmt.Errorf("publish port %d: %w", containerPort, err)
+		}
+		publishedPorts = append(publishedPorts, hostPort)
+		forwards = append(forwards, fwd)
 	}
-	p.vms[name] = &vm{
-		name:    name,
-		tap:     tap,
-		guestIP: guestIP,
-		fcPID:   pid,
-		rootfs:  rootfs,
-		image:   image,
-		ports:   []int{port},
+	vm := &vm{
+		name:           name,
+		tap:            tap,
+		guestIP:        guestIP,
+		fcPID:          pid,
+		rootfs:         rootfs,
+		image:          image,
+		containerPorts: containerPorts,
+		publishedPorts: publishedPorts,
+		forwards:       forwards,
 	}
+	p.vms[name] = vm
+	return vmEnvResp(name, vm), nil
+}
 
-	return envResp{
-		Name:     name,
-		Host:     guestIP,
-		Ports:    []int{port},
-		Endpoint: fmt.Sprintf("%s:%d", guestIP, port),
-		Status:   "running",
-	}, nil
+func containerPortsFromReq(env envReq) []int {
+	ports := make([]int, 0, len(env.Ports))
+	for _, p := range env.Ports {
+		if p.Port > 0 {
+			ports = append(ports, p.Port)
+		}
+	}
+	if len(ports) == 0 {
+		ports = []int{8022}
+	}
+	return ports
+}
+
+func vmEnvResp(name string, v *vm) envResp {
+	resp := envResp{
+		Name:           name,
+		Host:           v.guestIP,
+		Ports:          append([]int(nil), v.containerPorts...),
+		ContainerPorts: append([]int(nil), v.containerPorts...),
+		PublishedHost:  publishHost,
+		PublishedPorts: append([]int(nil), v.publishedPorts...),
+		Status:         "running",
+	}
+	if len(v.publishedPorts) > 0 {
+		resp.Endpoint = fmt.Sprintf("%s:%d", publishHost, v.publishedPorts[0])
+	} else if len(v.containerPorts) > 0 {
+		resp.Endpoint = fmt.Sprintf("%s:%d", v.guestIP, v.containerPorts[0])
+	}
+	return resp
 }
 
 func (s *server) destroyProject(_ context.Context, projectID string) error {
@@ -409,10 +494,12 @@ func (s *server) destroyProject(_ context.Context, projectID string) error {
 	}
 	delete(s.projects, projectID)
 	s.mu.Unlock()
+	stopJobDNS(p)
 	for _, v := range p.vms {
 		_ = stopFirecracker(v.fcPID)
-		_ = teardownTap(v.tap)
+		teardownVMNetwork(v)
 	}
+	teardownJobBridge(p.bridge)
 	return nil
 }
 
@@ -448,75 +535,6 @@ func runScript(ctx context.Context, script string, args ...string) error {
 		return fmt.Errorf("%s: %w: %s", script, err, out)
 	}
 	return nil
-}
-
-func setupTap(ctx context.Context, tap, cidr string) error {
-	steps := [][]string{
-		{"ip", "tuntap", "add", tap, "mode", "tap"},
-		{"ip", "addr", "add", cidr, "dev", tap},
-		{"ip", "link", "set", tap, "up"},
-	}
-	for _, args := range steps {
-		if err := runCmd(ctx, "sudo", args...); err != nil {
-			if strings.Contains(err.Error(), "File exists") {
-				continue
-			}
-			return err
-		}
-	}
-	return nil
-}
-
-func enableGuestEgress(ctx context.Context, tap string) error {
-	if os.Getenv("NAOKI_MICROVM_DISABLE_GUEST_EGRESS") == "1" {
-		return nil
-	}
-	out, err := exec.CommandContext(ctx, "ip", "route", "show", "default").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("default route: %w: %s", err, out)
-	}
-	fields := strings.Fields(string(out))
-	var uplink string
-	for i, f := range fields {
-		if f == "dev" && i+1 < len(fields) {
-			uplink = fields[i+1]
-			break
-		}
-	}
-	if uplink == "" {
-		return errors.New("default route uplink not found")
-	}
-	guestNet := strings.Split(hostCIDR, "/")[0]
-	if idx := strings.LastIndex(guestNet, "."); idx > 0 {
-		guestNet = guestNet[:idx] + ".0/30"
-	}
-	rules := [][]string{
-		{"iptables", "-t", "nat", "-C", "POSTROUTING", "-s", guestNet, "-o", uplink, "-j", "MASQUERADE"},
-	}
-	for _, args := range rules {
-		if err := runCmd(ctx, "sudo", args...); err == nil {
-			return enableTapForward(ctx, tap, uplink)
-		}
-	}
-	if err := runCmd(ctx, "sudo", "iptables", "-t", "nat", "-A", "POSTROUTING", "-s", guestNet, "-o", uplink, "-j", "MASQUERADE"); err != nil {
-		return err
-	}
-	return enableTapForward(ctx, tap, uplink)
-}
-
-func enableTapForward(ctx context.Context, tap, uplink string) error {
-	forwardRules := [][]string{
-		{"iptables", "-C", "FORWARD", "-i", tap, "-o", uplink, "-j", "ACCEPT"},
-	}
-	for _, args := range forwardRules {
-		if err := runCmd(ctx, "sudo", args...); err == nil {
-			return nil
-		}
-	}
-	if err := runCmd(ctx, "sudo", "iptables", "-A", "FORWARD", "-i", tap, "-o", uplink, "-j", "ACCEPT"); err != nil {
-		return err
-	}
-	return runCmd(ctx, "sudo", "iptables", "-A", "FORWARD", "-i", uplink, "-o", tap, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT")
 }
 
 func teardownTap(tap string) error {
@@ -612,6 +630,20 @@ func runCmd(ctx context.Context, name string, args ...string) error {
 		return fmt.Errorf("%s %v: %w: %s", name, args, err, out)
 	}
 	return nil
+}
+
+func tapName(jobID, envName string) string {
+	sum := sha256.Sum256([]byte(jobID + ":" + envName))
+	name := fmt.Sprintf("nt%x", sum[:4])
+	if len(name) > 15 {
+		name = name[:15]
+	}
+	return name
+}
+
+func guestMAC(jobID, envName string) string {
+	sum := sha256.Sum256([]byte(jobID + ":" + envName))
+	return fmt.Sprintf("AA:FC:%02X:%02X:%02X:%02X", sum[0], sum[1], sum[2], sum[3])
 }
 
 func sanitizeID(s string) string {

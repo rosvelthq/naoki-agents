@@ -33,6 +33,8 @@ fi
 echo "==> 4) Start node-agent inside Lima"
 limactl shell "$LIMA" -- bash -lc '
   set -euo pipefail
+  sudo apt-get install -y dnsmasq socat iproute2 iptables 2>/dev/null || true
+  sudo systemctl disable --now dnsmasq 2>/dev/null || true
   cd /naoki/ovh-investigation/tools/microvm/node-agent
   go build -o /tmp/naoki-node-agent .
   sudo install -m 755 /tmp/naoki-node-agent /usr/local/bin/naoki-node-agent

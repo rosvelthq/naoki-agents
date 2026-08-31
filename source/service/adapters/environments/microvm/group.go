@@ -2,7 +2,9 @@ package microvm
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -10,28 +12,31 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+const bootCoalesceWindow = 50 * time.Millisecond
+
 type environmentsGroup struct {
 	provider     *Provider
 	mu           sync.Mutex
 	envs         map[string]*environment
 	projectID    string
-	created      bool
 	disconnected bool
+
+	pending    []pendingBoot
+	coalescing bool
 }
 
-type environment struct {
-	group     *environmentsGroup
-	projectID string
-	key       string
-	host      string
-	ports     []int
-	cfg       output.EnvironmentConfig
-	mu        sync.RWMutex
-	active    bool
+type pendingBoot struct {
+	key    string
+	cfg    output.EnvironmentConfig
+	result chan bootOutcome
+}
+
+type bootOutcome struct {
+	env output.Environment
+	err error
 }
 
 var _ output.EnvironmentsGroup = (*environmentsGroup)(nil)
-var _ output.Environment = (*environment)(nil)
 
 func newEnvironmentsGroup(provider *Provider) *environmentsGroup {
 	return &environmentsGroup{
@@ -65,6 +70,8 @@ func (g *environmentsGroup) Boot(
 		return nil, fmt.Errorf("environment image is required")
 	}
 
+	outcome := make(chan bootOutcome, 1)
+
 	g.mu.Lock()
 	if g.disconnected {
 		g.mu.Unlock()
@@ -74,144 +81,276 @@ func (g *environmentsGroup) Boot(
 		g.mu.Unlock()
 		return nil, fmt.Errorf("environment %q already booted", key)
 	}
+	for _, pending := range g.pending {
+		if pending.key == key {
+			g.mu.Unlock()
+			return nil, fmt.Errorf("environment %q already booted", key)
+		}
+	}
 	if g.projectID == "" {
 		g.projectID = cfg.JobID
 	} else if cfg.JobID != g.projectID {
 		g.mu.Unlock()
-		return nil, fmt.Errorf("environment JobID %q does not match group JobID %q", cfg.JobID, g.projectID)
+		return nil, fmt.Errorf(
+			"environment JobID %q does not match group JobID %q",
+			cfg.JobID,
+			g.projectID,
+		)
 	}
-	if g.created && len(g.envs) > 0 {
-		g.mu.Unlock()
-		return nil, fmt.Errorf("microvm v0 supports one environment per group")
+
+	g.pending = append(g.pending, pendingBoot{key: key, cfg: cfg, result: outcome})
+	leader := !g.coalescing
+	if leader {
+		g.coalescing = true
 	}
 	g.mu.Unlock()
 
-	bootCtx, cancel := context.WithTimeout(ctx, g.provider.cfg.ProvisionTimeout)
-	defer cancel()
-
-	project, err := g.provider.client.create(bootCtx, g.projectID, buildCreateRequest(key, cfg, g.provider.cfg.TTLMinutes))
-	if err != nil {
-		return nil, fmt.Errorf("create project: %w", err)
-	}
-	g.mu.Lock()
-	g.created = true
-	g.mu.Unlock()
-
-	if project.Status != "running" {
-		if project.Status == "failed" || project.Status == "destroy_failed" {
-			reason := strings.TrimSpace(project.Error)
-			if reason == "" {
-				for i := range project.Environments {
-					if errMsg := strings.TrimSpace(project.Environments[i].Error); errMsg != "" {
-						reason = errMsg
-						break
-					}
-				}
-			}
-			if reason == "" {
-				reason = "project failed to start"
-			}
-			return nil, fmt.Errorf("boot environment %q: %s", key, reason)
+	if leader {
+		timer := time.NewTimer(bootCoalesceWindow)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			g.abortPending(ctx.Err())
+			return nil, ctx.Err()
 		}
-		project, err = waitUntilRunning(bootCtx, g.provider.client, g.projectID, g.provider.cfg.PollInterval)
-		if err != nil {
-			return nil, err
-		}
+		g.flushPending(ctx)
 	}
 
-	var matched *environmentResponse
-	for i := range project.Environments {
-		if project.Environments[i].Name == key {
-			matched = &project.Environments[i]
-			break
-		}
-	}
-	if matched == nil {
-		return nil, fmt.Errorf("boot environment %q: missing from node-agent response", key)
-	}
-	if matched.Status != "running" {
-		reason := strings.TrimSpace(matched.Error)
-		if reason == "" {
-			reason = "environment failed to start"
-		}
-		return nil, fmt.Errorf("boot environment %q: %s", key, reason)
-	}
-
-	env := &environment{
-		group:     g,
-		projectID: g.projectID,
-		key:       key,
-		host:      matched.Host,
-		ports:     matched.Ports,
-		cfg:       cfg,
-		active:    true,
-	}
-	g.mu.Lock()
-	g.envs[key] = env
-	g.mu.Unlock()
-	return env, nil
-}
-
-func buildCreateRequest(key string, cfg output.EnvironmentConfig, ttl int) createRequest {
-	port := 8022
-	if len(cfg.Ports) > 0 {
-		port = int(cfg.Ports[0].EnvironmentPort)
-		if port == 0 {
-			port = int(cfg.Ports[0].HostPort)
-		}
-	}
-	mem := int(cfg.Resources.MemoryBytes)
-	if mem <= 0 {
-		mem = 512 * 1024 * 1024
-	}
-	cpu := int(cfg.Resources.CPUCores)
-	if cpu <= 0 {
-		cpu = 1
-	}
-	return createRequest{
-		TTLMinutes: ttl,
-		Environments: []environmentRequest{{
-			Name:       key,
-			Image:      cfg.Image,
-			Ports:      []portRequest{{Port: port, Protocol: "tcp"}},
-			CPU:        cpu,
-			Memory:     mem,
-			Env:        cfg.Env,
-			Command:    cfg.Command,
-			WorkingDir: cfg.WorkingDir,
-		}},
+	select {
+	case out := <-outcome:
+		return out.env, out.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 
-func waitUntilRunning(
+func (g *environmentsGroup) abortPending(err error) {
+	g.mu.Lock()
+	pending := g.pending
+	g.pending = nil
+	g.coalescing = false
+	g.mu.Unlock()
+	for _, item := range pending {
+		item.result <- bootOutcome{err: err}
+	}
+}
+
+func (g *environmentsGroup) flushPending(ctx context.Context) {
+	g.mu.Lock()
+	pending := g.pending
+	g.pending = nil
+	g.coalescing = false
+	projectID := g.projectID
+	g.mu.Unlock()
+
+	if len(pending) == 0 {
+		return
+	}
+
+	requests := make([]environmentRequest, 0, len(pending))
+	for _, item := range pending {
+		requests = append(requests, environmentRequestFromConfig(item.key, item.cfg))
+	}
+
+	created, createErr := g.provider.client.create(ctx, projectID, createRequest{
+		Environments: requests,
+		TTLMinutes:   g.provider.cfg.TTLMinutes,
+	})
+	if createErr != nil {
+		accepted := make(map[string]bool, len(pending))
+		for _, item := range pending {
+			if g.environmentAlreadyAccepted(ctx, item.key, createErr) {
+				accepted[item.key] = true
+			}
+		}
+		if len(accepted) != len(pending) {
+			for _, item := range pending {
+				item.result <- bootOutcome{err: fmt.Errorf(
+					"boot environment %q: %w",
+					item.key,
+					createErr,
+				)}
+			}
+			return
+		}
+	}
+
+	responses, waitErr := responsesFromCreate(ctx, g, created, keysOf(pending), createErr)
+	if waitErr != nil {
+		for _, item := range pending {
+			item.result <- bootOutcome{err: waitErr}
+		}
+		return
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.disconnected {
+		for _, item := range pending {
+			item.result <- bootOutcome{err: output.ErrEnvironmentGroupDisconnected}
+		}
+		return
+	}
+
+	for _, item := range pending {
+		response, ok := responses[item.key]
+		if !ok {
+			item.result <- bootOutcome{err: fmt.Errorf(
+				"boot environment %q: missing from node-agent response",
+				item.key,
+			)}
+			continue
+		}
+		env := &environment{
+			group:          g,
+			projectID:      projectID,
+			key:            item.key,
+			host:           response.Host,
+			containerPorts: append([]int(nil), response.ContainerPorts...),
+			publishedHost:  strings.TrimSpace(response.PublishedHost),
+			publishedPorts: append([]int(nil), response.PublishedPorts...),
+			cfg:            item.cfg,
+			active:         true,
+		}
+		if len(env.containerPorts) == 0 {
+			env.containerPorts = append([]int(nil), response.Ports...)
+		}
+		g.envs[item.key] = env
+		item.result <- bootOutcome{env: env}
+	}
+}
+
+func keysOf(pending []pendingBoot) []string {
+	keys := make([]string, len(pending))
+	for i, item := range pending {
+		keys[i] = item.key
+	}
+	return keys
+}
+
+func (g *environmentsGroup) environmentAlreadyAccepted(
 	ctx context.Context,
-	c *client,
-	projectID string,
-	interval time.Duration,
-) (projectResponse, error) {
-	if interval <= 0 {
-		interval = defaultPollInterval
+	key string,
+	createErr error,
+) bool {
+	var apiErr *apiError
+	if !errors.As(createErr, &apiErr) || apiErr.StatusCode != http.StatusConflict {
+		return false
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		project, err := c.get(ctx, projectID)
-		if err != nil {
-			return projectResponse{}, err
+	project, err := g.provider.client.get(ctx, g.projectID)
+	if err != nil {
+		return false
+	}
+	for _, env := range project.Environments {
+		if env.Name == key {
+			return true
 		}
-		switch project.Status {
-		case "running":
-			return project, nil
-		case "failed", "destroy_failed":
+	}
+	return false
+}
+
+func responsesFromCreate(
+	ctx context.Context,
+	g *environmentsGroup,
+	created projectResponse,
+	keys []string,
+	createErr error,
+) (map[string]environmentResponse, error) {
+	if createErr == nil && created.Status == "running" {
+		found := make(map[string]environmentResponse, len(keys))
+		for _, env := range created.Environments {
+			if env.Status != "running" {
+				reason := strings.TrimSpace(env.Error)
+				if reason == "" {
+					reason = "environment failed to start"
+				}
+				return nil, fmt.Errorf(
+					"boot environment %q: %w: %s",
+					env.Name,
+					output.ErrInfrastructure,
+					reason,
+				)
+			}
+			found[env.Name] = env
+		}
+		for _, key := range keys {
+			if _, ok := found[key]; !ok {
+				return nil, fmt.Errorf(
+					"boot environment %q: missing from node-agent response",
+					key,
+				)
+			}
+		}
+		return found, nil
+	}
+
+	if createErr == nil {
+		reason := strings.TrimSpace(created.Error)
+		if reason == "" {
+			reason = "project failed to start"
+		}
+		return nil, fmt.Errorf("boot environments: %w: %s", output.ErrInfrastructure, reason)
+	}
+
+	pollCtx, cancel := boundedContext(ctx, g.provider.cfg.ProvisionTimeout)
+	defer cancel()
+	return g.waitForEnvironments(pollCtx, keys)
+}
+
+func (g *environmentsGroup) waitForEnvironments(
+	ctx context.Context,
+	keys []string,
+) (map[string]environmentResponse, error) {
+	want := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		want[key] = struct{}{}
+	}
+
+	ticker := time.NewTicker(g.provider.cfg.PollInterval)
+	defer ticker.Stop()
+
+	for {
+		project, err := g.provider.client.get(ctx, g.projectID)
+		if err != nil {
+			return nil, fmt.Errorf("poll environments: %w", err)
+		}
+		if project.Status == "failed" || project.Status == "destroy_failed" {
 			reason := strings.TrimSpace(project.Error)
 			if reason == "" {
 				reason = "project failed"
 			}
-			return projectResponse{}, fmt.Errorf("%w: %s", output.ErrInfrastructure, reason)
+			return nil, fmt.Errorf("boot environments: %w: %s", output.ErrInfrastructure, reason)
 		}
+
+		found := make(map[string]environmentResponse, len(want))
+		for _, env := range project.Environments {
+			if _, ok := want[env.Name]; !ok {
+				continue
+			}
+			switch env.Status {
+			case "running":
+				found[env.Name] = env
+			case "failed":
+				reason := strings.TrimSpace(env.Error)
+				if reason == "" {
+					reason = "environment failed"
+				}
+				return nil, fmt.Errorf(
+					"boot environment %q: %w: %s",
+					env.Name,
+					output.ErrInfrastructure,
+					reason,
+				)
+			}
+		}
+		if len(found) == len(want) {
+			return found, nil
+		}
+
 		select {
 		case <-ctx.Done():
-			return projectResponse{}, ctx.Err()
+			return nil, ctx.Err()
 		case <-ticker.C:
 		}
 	}
@@ -240,10 +379,12 @@ func (g *environmentsGroup) Environments() map[string]output.Environment {
 func (g *environmentsGroup) Release(key string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if _, ok := g.envs[key]; !ok {
+	env, ok := g.envs[key]
+	if !ok {
 		return fmt.Errorf("environment %q not found", key)
 	}
 	delete(g.envs, key)
+	env.setActive(false)
 	return nil
 }
 
@@ -256,9 +397,7 @@ func (g *environmentsGroup) Disconnect() error {
 	projectID := g.projectID
 	g.disconnected = true
 	for _, env := range g.envs {
-		env.mu.Lock()
-		env.active = false
-		env.mu.Unlock()
+		env.setActive(false)
 	}
 	g.mu.Unlock()
 
@@ -267,8 +406,30 @@ func (g *environmentsGroup) Disconnect() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), g.provider.cfg.DeleteTimeout)
 	defer cancel()
-	return g.provider.client.destroy(ctx, projectID)
+	if err := g.provider.client.destroy(ctx, projectID); err != nil {
+		var apiErr *apiError
+		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+			return fmt.Errorf("destroy project %q: %w", projectID, err)
+		}
+		return nil
+	}
+	return waitUntilDestroyed(ctx, g.provider.client, projectID, g.provider.cfg.PollInterval)
 }
+
+type environment struct {
+	group          *environmentsGroup
+	projectID      string
+	key            string
+	host           string
+	containerPorts []int
+	publishedHost  string
+	publishedPorts []int
+	cfg            output.EnvironmentConfig
+	mu             sync.RWMutex
+	active         bool
+}
+
+var _ output.Environment = (*environment)(nil)
 
 func (e *environment) Name() string { return e.projectID + ":" + e.key }
 
@@ -301,8 +462,112 @@ func (e *environment) Status() output.EnvironmentStatus {
 }
 
 func (e *environment) Disconnect() error {
+	return e.group.Disconnect()
+}
+
+func (e *environment) setActive(active bool) {
 	e.mu.Lock()
-	e.active = false
+	e.active = active
 	e.mu.Unlock()
-	return nil
+}
+
+func environmentRequestFromConfig(key string, cfg output.EnvironmentConfig) environmentRequest {
+	ports := portsFromConfig(cfg)
+	mem := int(cfg.Resources.MemoryBytes)
+	if mem <= 0 {
+		mem = 512 * 1024 * 1024
+	}
+	cpu := int(cfg.Resources.CPUCores)
+	if cpu <= 0 {
+		cpu = 1
+	}
+	command := cfg.Command
+	if len(command) == 0 {
+		command = []string{"/bin/sh", "-c", "trap : TERM INT; tail -f /dev/null & wait"}
+	}
+	return environmentRequest{
+		Name:       key,
+		Image:      cfg.Image,
+		Ports:      ports,
+		CPU:        cpu,
+		Memory:     mem,
+		Env:        cfg.Env,
+		Command:    command,
+		WorkingDir: cfg.WorkingDir,
+	}
+}
+
+func portsFromConfig(cfg output.EnvironmentConfig) []portRequest {
+	ports := make([]portRequest, 0, len(cfg.Ports))
+	for _, mapping := range cfg.Ports {
+		port := int(mapping.EnvironmentPort)
+		if port <= 0 {
+			port = int(mapping.HostPort)
+		}
+		if port <= 0 {
+			continue
+		}
+		protocol := strings.ToLower(strings.TrimSpace(mapping.Protocol))
+		req := portRequest{Port: port}
+		if protocol != "" && protocol != "tcp" {
+			req.Protocol = protocol
+		}
+		ports = append(ports, req)
+	}
+	if len(ports) == 0 {
+		ports = []portRequest{{Port: 8022}}
+	}
+	return ports
+}
+
+func boundedContext(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	if deadline, ok := parent.Deadline(); ok && time.Until(deadline) <= limit {
+		return context.WithCancel(parent)
+	}
+	return context.WithTimeout(parent, limit)
+}
+
+func publishedHostPort(env environmentResponse, containerPort int) (host string, hostPort int, ok bool) {
+	host = strings.TrimSpace(env.PublishedHost)
+	if host == "" {
+		host = publishHostDefault
+	}
+	containerPorts := env.ContainerPorts
+	if len(containerPorts) == 0 {
+		containerPorts = env.Ports
+	}
+	published := env.PublishedPorts
+	for i, cp := range containerPorts {
+		if cp != containerPort {
+			continue
+		}
+		if i < len(published) && published[i] > 0 {
+			return host, published[i], true
+		}
+	}
+	if len(published) == 1 && containerPort > 0 {
+		return host, published[0], true
+	}
+	return "", 0, false
+}
+
+const publishHostDefault = "127.0.0.1"
+
+func (e *environment) publishedAddr(containerPort int) (string, bool) {
+	host := strings.TrimSpace(e.publishedHost)
+	if host == "" {
+		host = publishHostDefault
+	}
+	for i, cp := range e.containerPorts {
+		if cp != containerPort {
+			continue
+		}
+		if i < len(e.publishedPorts) && e.publishedPorts[i] > 0 {
+			return fmt.Sprintf("%s:%d", host, e.publishedPorts[i]), true
+		}
+	}
+	if len(e.publishedPorts) == 1 && containerPort > 0 {
+		return fmt.Sprintf("%s:%d", host, e.publishedPorts[0]), true
+	}
+	return "", false
 }

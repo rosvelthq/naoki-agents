@@ -20,6 +20,8 @@ mounts:
 portForwards:
 - guestPort: 8090
   hostPort: 8090
+- guestPortRange: [18000, 18100]
+  hostPortRange: [18000, 18100]
 
 provision:
 - mode: system
@@ -28,7 +30,8 @@ provision:
     set -eux -o pipefail
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y cpu-checker curl ca-certificates iproute2 iptables e2fsprogs golang-go docker.io
+    apt-get install -y cpu-checker curl ca-certificates iproute2 iptables e2fsprogs golang-go docker.io dnsmasq socat
+    systemctl disable --now dnsmasq 2>/dev/null || true
     if ! [ -e /dev/kvm ]; then
       echo "ERROR: /dev/kvm missing — nested virt not available on this Mac" >&2
       exit 1
@@ -63,4 +66,5 @@ message: |
   Naoki Firecracker dev VM (ovh-investigation spike)
   Worktree mount: /naoki/ovh-investigation
   node-agent port forward: localhost:8090 -> guest:8090
+  published preview ports: localhost:18000-18100 -> guest:18000-18100
   Shell: limactl shell firecracker-naoki

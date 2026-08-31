@@ -119,7 +119,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		ResourceLimits: resourceLimitsFromEnvironment(in.Scheduler),
 		NetworkMode:    s.networkMode,
 		// JobID is embedded in Docker network/container names (<prefix><jobID>-<key>).
-	// Prefix defaults to njob-; presentation layers may override ResourceNamePrefix.
+		// Prefix defaults to njob-; presentation layers may override ResourceNamePrefix.
 		// Colons are invalid — use a hyphenated prefix, not "smoke:".
 		JobID: "smoke-" + sanitizeJobID(labelDigest),
 		Labels: map[string]string{

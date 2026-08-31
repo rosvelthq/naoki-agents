@@ -52,11 +52,11 @@ type Config struct {
 // Builder calls nknode image-build endpoints; Exists hits the registry HTTP API
 // or ECR DescribeImages when UseECR is set.
 type Builder struct {
-	cfg  Config
-	http *http.Client
-	ecr  ecrAPI
-	mu   sync.Mutex
-	byFP map[string]output.Digest
+	cfg   Config
+	http  *http.Client
+	ecr   ecrAPI
+	mu    sync.Mutex
+	byFP  map[string]output.Digest
 	byDig map[string]string // digest → fingerprint
 }
 

@@ -16,9 +16,9 @@ import (
 )
 
 type client struct {
-	baseURL           string
-	http              *http.Client
-	provisionTimeout  time.Duration
+	baseURL          string
+	http             *http.Client
+	provisionTimeout time.Duration
 }
 
 type portRequest struct {

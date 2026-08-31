@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	imageBuildEnvName   = "build"
+	imageBuildEnvName    = "build"
 	defaultBuildMemMiB   = 8192 // supabase local stack is heavy
 	defaultBuildVCPU     = 2
 	defaultBuildRootfsMB = 32768 // 4GiB templates fill up pulling supabase images
@@ -244,18 +244,14 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		workdir = "/"
 	}
 
-	s.mu.Lock()
-	if _, exists := s.projects[projectID]; exists {
-		s.mu.Unlock()
-		_ = s.destroyProject(context.Background(), projectID)
-		s.mu.Lock()
+	p, _, err := s.lockProjectForCreate(projectID)
+	if err != nil {
+		return imageBuildResponse{}, err
 	}
-	p := &project{jobID: projectID, vms: make(map[string]*vm)}
-	s.projects[projectID] = p
-	s.mu.Unlock()
+	defer p.opMu.Unlock()
 
 	fail := func(err error) (imageBuildResponse, error) {
-		_ = s.destroyProject(context.Background(), projectID)
+		_ = s.destroyProjectLocked(projectID, p)
 		return imageBuildResponse{}, err
 	}
 
@@ -280,9 +276,9 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	}
 	configureJobHosts(ctx, p)
 
-	s.mu.Lock()
+	p.mu.RLock()
 	v := p.vms[imageBuildEnvName]
-	s.mu.Unlock()
+	p.mu.RUnlock()
 	if v == nil {
 		return fail(errors.New("build vm missing after boot"))
 	}
@@ -366,7 +362,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		return fail(err)
 	}
 
-	_ = s.destroyProject(context.Background(), projectID)
+	_ = s.destroyProjectLocked(projectID, p)
 
 	s.mu.Lock()
 	if prev := s.imageBuilds[fp]; prev != nil && prev.localRef != "" && prev.localRef != localRef {

@@ -36,14 +36,6 @@ POD_AGENT_HASH=""
 if [[ -n "$NKPOD_BIN" && -f "$NKPOD_BIN" ]]; then
   POD_AGENT_HASH="$(sha256sum "$NKPOD_BIN" | awk '{print $1}')"
 fi
-STAMP_PAYLOAD="pod-runtime:${POD_RUNTIME_CONTRACT} pod-agent:${POD_AGENT_HASH}"
-
-if [[ -f "$STAMP" && -f "$OUT" && "$(cat "$STAMP" 2>/dev/null || true)" == "$STAMP_PAYLOAD" ]]; then
-  echo "rootfs template cache hit: $OUT"
-  touch "$STAMP" "$OUT"
-  exit 0
-fi
-
 command -v docker >/dev/null 2>&1 || command -v nerdctl >/dev/null 2>&1 || { echo "docker or nerdctl required" >&2; exit 1; }
 command -v mkfs.ext4 >/dev/null 2>&1 || { echo "mkfs.ext4 required (e2fsprogs)" >&2; exit 1; }
 
@@ -57,6 +49,18 @@ pull() {
     return
   fi
   nerdctl pull "$1"
+}
+
+image_id() {
+  if command -v docker >/dev/null 2>&1; then
+    if docker info >/dev/null 2>&1; then
+      docker image inspect --format '{{.Id}}' "$1"
+    else
+      sudo docker image inspect --format '{{.Id}}' "$1"
+    fi
+    return
+  fi
+  nerdctl image inspect --format '{{.Id}}' "$1"
 }
 
 create_container() {
@@ -289,11 +293,19 @@ EOF
   rm -f "$root/etc/systemd/system/multi-user.target.wants/naoki-pod-agent.service"
 }
 
-rm -rf "$WORKDIR"
-mkdir -p "$WORKDIR/mnt"
-
 echo "pulling $IMAGE"
 pull "$IMAGE"
+IMAGE_ID="$(image_id "$IMAGE")"
+STAMP_PAYLOAD="pod-runtime:${POD_RUNTIME_CONTRACT} pod-agent:${POD_AGENT_HASH} image:${IMAGE_ID}"
+
+if [[ -f "$STAMP" && -f "$OUT" && "$(cat "$STAMP" 2>/dev/null || true)" == "$STAMP_PAYLOAD" ]]; then
+  echo "rootfs template cache hit: $OUT"
+  touch "$STAMP" "$OUT"
+  exit 0
+fi
+
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR/mnt"
 
 CID="$(create_container "$IMAGE")"
 TAR="$WORKDIR/rootfs.tar"

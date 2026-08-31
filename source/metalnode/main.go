@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -22,19 +23,26 @@ import (
 )
 
 const (
-	nkpodPort = 9090
+	nkpodPort                = 9090
+	defaultProjectTTLMinutes = 120
+	maximumProjectTTLMinutes = 24 * 60
 )
 
 var dataDir = "/var/lib/naoki"
 
 type server struct {
-	mu          sync.Mutex
-	projects    map[string]*project
-	imageBuilds map[string]*pendingImageBuild
-	scripts     string
+	mu                 sync.Mutex
+	projects           map[string]*project
+	imageBuilds        map[string]*pendingImageBuild
+	scripts            string
+	bootEnvironment    func(context.Context, *project, envReq) (envResp, error)
+	refreshNetwork     func(context.Context, *project) error
+	configureHostFiles func(context.Context, *project)
 }
 
 type project struct {
+	mu            sync.RWMutex
+	opMu          sync.Mutex
 	jobID         string
 	vms           map[string]*vm
 	status        string
@@ -42,14 +50,16 @@ type project struct {
 	bridge        string
 	gateway       string
 	subnetOctet   int
-	nextPodHost int
+	nextPodHost   int
 	dnsmasqPID    int
+	ttlTimer      *time.Timer
+	ttlGeneration uint64
 }
 
 type vm struct {
 	name           string
 	tap            string
-	podIP        string
+	podIP          string
 	fcPID          int
 	vmDir          string
 	rootfs         string // per-VM writable clone; never the shared template
@@ -106,9 +116,9 @@ type projectResp struct {
 }
 
 type execReq struct {
-	Command        []string          `json:"command"`
-	Workdir        string            `json:"workDir,omitempty"`
-	TimeoutSeconds int               `json:"timeoutSeconds"`
+	Command        []string `json:"command"`
+	Workdir        string   `json:"workDir,omitempty"`
+	TimeoutSeconds int      `json:"timeoutSeconds"`
 	// Env is set by nknode from the VM boot snapshot before podExec.
 	// Callers of /exec must not rely on supplying secrets here.
 	Env map[string]string `json:"env,omitempty"`
@@ -123,7 +133,7 @@ type execResp struct {
 
 func main() {
 	initNetworkConfig()
-	reclaimPublishPortRange()
+	cleanupStaleRuntime()
 	scripts := os.Getenv("NAOKI_METALNODE_ROOTFS")
 	if scripts == "" {
 		scripts = "/naoki/ovh-investigation/source/metalnode/rootfs"
@@ -151,9 +161,25 @@ func main() {
 	if addr == "" {
 		addr = ":8090"
 	}
-	log.Printf("nknode listening on %s scripts=%s", addr, scripts)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Fatal(err)
+	httpServer := &http.Server{Addr: addr, Handler: mux}
+	serverErr := make(chan error, 1)
+	go func() {
+		log.Printf("nknode listening on %s scripts=%s", addr, scripts)
+		serverErr <- httpServer.ListenAndServe()
+	}()
+
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	case <-shutdownCtx.Done():
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(ctx)
+		s.destroyAll()
 	}
 }
 
@@ -185,90 +211,115 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	if _, exists := s.projects[projectID]; exists {
-		s.mu.Unlock()
-		// Same JobID/environment retry (or leaked project): replace, don't 409.
-		_ = s.destroyProject(context.Background(), projectID)
-		s.mu.Lock()
-		if _, exists := s.projects[projectID]; exists {
-			s.mu.Unlock()
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "project already exists"})
-			return
-		}
+	p, created, err := s.lockProjectForCreate(projectID)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
 	}
-	p := &project{jobID: projectID, vms: make(map[string]*vm)}
-	s.projects[projectID] = p
-	s.mu.Unlock()
+	defer p.opMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
-	if err := ensureJobBridge(ctx, p); err != nil {
-		_ = s.destroyProject(context.Background(), projectID)
-		writeJSON(w, http.StatusAccepted, projectResp{
-			ProjectID: projectID,
-			Namespace: projectID + ".naoki.local",
-			Status:    "failed",
-			Error:     err.Error(),
-		})
+	if created {
+		if err := ensureJobBridge(ctx, p); err != nil {
+			_ = s.destroyProjectLocked(projectID, p)
+			writeJSON(w, http.StatusAccepted, projectResp{
+				ProjectID: projectID,
+				Namespace: projectID + ".naoki.local",
+				Status:    "failed",
+				Error:     err.Error(),
+			})
+			return
+		}
+	}
+
+	existing := p.environmentNames()
+	wanted := make(map[string]struct{}, len(req.Environments))
+	pending := make([]envReq, 0, len(req.Environments))
+	for _, env := range req.Environments {
+		name := strings.TrimSpace(env.Name)
+		if name == "" {
+			s.rollbackCreate(projectID, p, created, nil)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "environment name required"})
+			return
+		}
+		if _, duplicate := wanted[name]; duplicate {
+			s.rollbackCreate(projectID, p, created, nil)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "duplicate environment " + name})
+			return
+		}
+		wanted[name] = struct{}{}
+		if _, alreadyRunning := existing[name]; alreadyRunning {
+			continue
+		}
+		pending = append(pending, env)
+	}
+
+	if len(pending) == 0 {
+		s.resetProjectTTL(projectID, p, req.TTLMinutes)
+		writeJSON(w, http.StatusOK, s.projectResp(p))
 		return
 	}
 
-	responses := make([]envResp, 0, len(req.Environments))
-	status := "running"
-	for _, env := range req.Environments {
-		resp, err := s.bootEnv(ctx, p, env)
-		if err != nil {
-			resp = envResp{
-				Name:   env.Name,
-				Status: "failed",
-				Error:  err.Error(),
-			}
-			status = "failed"
+	responses := make([]envResp, 0, len(pending))
+	added := make([]string, 0, len(pending))
+	for _, env := range pending {
+		resp, bootErr := s.bootEnvironmentForCreate(ctx, p, env)
+		if bootErr != nil {
+			resp = envResp{Name: env.Name, Status: "failed", Error: bootErr.Error()}
+			responses = append(responses, resp)
+			s.rollbackCreate(projectID, p, created, added)
+			writeJSON(w, http.StatusAccepted, projectResp{
+				ProjectID:    projectID,
+				Namespace:    projectID + ".naoki.local",
+				Status:       "failed",
+				Error:        bootErr.Error(),
+				Environments: responses,
+			})
+			return
 		}
 		responses = append(responses, resp)
-	}
-	if status == "running" {
-		if err := refreshJobDNS(ctx, p); err != nil {
-			status = "failed"
-			for i := range responses {
-				if responses[i].Status == "running" {
-					responses[i].Status = "failed"
-					responses[i].Error = err.Error()
-				}
-			}
-		} else {
-			configureJobHosts(ctx, p)
-		}
-	}
-	if status == "failed" {
-		for _, resp := range responses {
-			if msg := strings.TrimSpace(resp.Error); msg != "" {
-				p.status = status
-				p.statusEnvs = responses
-				writeJSON(w, http.StatusAccepted, projectResp{
-					ProjectID:    projectID,
-					Namespace:    projectID + ".naoki.local",
-					Status:       status,
-					Error:        msg,
-					Environments: responses,
-				})
-				_ = s.destroyProject(context.Background(), projectID)
-				return
-			}
-		}
-		_ = s.destroyProject(context.Background(), projectID)
+		added = append(added, strings.TrimSpace(env.Name))
 	}
 
-	p.status = status
-	p.statusEnvs = responses
-	writeJSON(w, http.StatusAccepted, projectResp{
-		ProjectID:    projectID,
-		Namespace:    projectID + ".naoki.local",
-		Status:       status,
-		Environments: responses,
-	})
+	if err := s.refreshProjectNetwork(ctx, p); err != nil {
+		s.rollbackCreate(projectID, p, created, added)
+		writeJSON(w, http.StatusAccepted, projectResp{
+			ProjectID:    projectID,
+			Namespace:    projectID + ".naoki.local",
+			Status:       "failed",
+			Error:        err.Error(),
+			Environments: responses,
+		})
+		return
+	}
+	s.configureProjectHosts(ctx, p)
+	p.refreshRunningStatus()
+	s.resetProjectTTL(projectID, p, req.TTLMinutes)
+	writeJSON(w, http.StatusAccepted, s.projectResp(p))
+}
+
+func (s *server) bootEnvironmentForCreate(ctx context.Context, p *project, env envReq) (envResp, error) {
+	if s.bootEnvironment != nil {
+		return s.bootEnvironment(ctx, p, env)
+	}
+	return s.bootEnv(ctx, p, env)
+}
+
+func (s *server) refreshProjectNetwork(ctx context.Context, p *project) error {
+	if s.refreshNetwork != nil {
+		return s.refreshNetwork(ctx, p)
+	}
+	return refreshJobDNS(ctx, p)
+}
+
+func (s *server) configureProjectHosts(ctx context.Context, p *project) {
+	if s.configureHostFiles != nil {
+		s.configureHostFiles(ctx, p)
+		return
+	}
+	configureJobHosts(ctx, p)
 }
 
 func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +329,111 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) lockProjectForCreate(projectID string) (*project, bool, error) {
+	for {
+		s.mu.Lock()
+		p, exists := s.projects[projectID]
+		if !exists {
+			octet, err := s.allocateSubnetOctetLocked(projectID)
+			if err != nil {
+				s.mu.Unlock()
+				return nil, false, err
+			}
+			p = &project{
+				jobID:       projectID,
+				vms:         make(map[string]*vm),
+				subnetOctet: octet,
+			}
+			// Lock before publishing the project. Otherwise a concurrent create
+			// can acquire opMu first and observe the project before its bridge is
+			// initialized by the request that created it.
+			p.opMu.Lock()
+			s.projects[projectID] = p
+			s.mu.Unlock()
+			return p, true, nil
+		}
+		s.mu.Unlock()
+
+		p.opMu.Lock()
+		s.mu.Lock()
+		current := s.projects[projectID]
+		s.mu.Unlock()
+		if current == p {
+			p.mu.Lock()
+			p.ttlGeneration++
+			if p.ttlTimer != nil {
+				p.ttlTimer.Stop()
+				p.ttlTimer = nil
+			}
+			p.mu.Unlock()
+			return p, false, nil
+		}
+		p.opMu.Unlock()
+	}
+}
+
+func (s *server) allocateSubnetOctetLocked(projectID string) (int, error) {
+	used := make(map[int]struct{}, len(s.projects))
+	for _, p := range s.projects {
+		if p.subnetOctet > 0 {
+			used[p.subnetOctet] = struct{}{}
+		}
+	}
+	preferred := jobSubnetOctet(projectID)
+	for offset := 0; offset < 250; offset++ {
+		candidate := ((preferred - 1 + offset) % 250) + 1
+		if _, exists := used[candidate]; !exists {
+			return candidate, nil
+		}
+	}
+	return 0, errors.New("no microvm job subnets available")
+}
+
+func (s *server) rollbackCreate(projectID string, p *project, created bool, added []string) {
+	if created {
+		_ = s.destroyProjectLocked(projectID, p)
+		return
+	}
+	for _, name := range added {
+		s.removeEnvironment(p, name)
+	}
+	p.refreshRunningStatus()
+}
+
+func (s *server) resetProjectTTL(projectID string, p *project, ttlMinutes int) {
+	if ttlMinutes <= 0 {
+		ttlMinutes = defaultProjectTTLMinutes
+	}
+	if ttlMinutes > maximumProjectTTLMinutes {
+		ttlMinutes = maximumProjectTTLMinutes
+	}
+	d := time.Duration(ttlMinutes) * time.Minute
+	p.mu.Lock()
+	p.ttlGeneration++
+	generation := p.ttlGeneration
+	if p.ttlTimer != nil {
+		p.ttlTimer.Stop()
+	}
+	p.ttlTimer = time.AfterFunc(d, func() {
+		if err := s.expireProject(projectID, p, generation); err != nil && err.Error() != "not found" {
+			log.Printf("expire project %s: %v", projectID, err)
+		}
+	})
+	p.mu.Unlock()
+}
+
+func (s *server) expireProject(projectID string, p *project, generation uint64) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
+	p.mu.RLock()
+	current := p.ttlGeneration == generation
+	p.mu.RUnlock()
+	if !current {
+		return nil
+	}
+	return s.destroyProjectLocked(projectID, p)
 }
 
 func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
@@ -295,8 +451,10 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
 		return
 	}
-	v, ok := p.vms[name]
 	s.mu.Unlock()
+	p.mu.RLock()
+	v, ok := p.vms[name]
+	p.mu.RUnlock()
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "environment not found"})
 		return
@@ -318,6 +476,8 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) projectResp(p *project) projectResp {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	if len(p.statusEnvs) > 0 {
 		st := p.status
 		if st == "" {
@@ -340,6 +500,27 @@ func (s *server) projectResp(p *project) projectResp {
 		Status:       "running",
 		Environments: envs,
 	}
+}
+
+func (p *project) environmentNames() map[string]struct{} {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	out := make(map[string]struct{}, len(p.vms))
+	for name := range p.vms {
+		out[name] = struct{}{}
+	}
+	return out
+}
+
+func (p *project) refreshRunningStatus() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	envs := make([]envResp, 0, len(p.vms))
+	for name, v := range p.vms {
+		envs = append(envs, vmEnvResp(name, v))
+	}
+	p.status = "running"
+	p.statusEnvs = envs
 }
 
 func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, error) {
@@ -499,7 +680,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	vm := &vm{
 		name:           name,
 		tap:            tap,
-		podIP:        podIP,
+		podIP:          podIP,
 		fcPID:          pid,
 		vmDir:          vmDir,
 		rootfs:         rootfs,
@@ -509,7 +690,9 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		publishedPorts: publishedPorts,
 		forwards:       forwards,
 	}
+	p.mu.Lock()
 	p.vms[name] = vm
+	p.mu.Unlock()
 	return vmEnvResp(name, vm), nil
 }
 
@@ -551,20 +734,76 @@ func (s *server) destroyProject(_ context.Context, projectID string) error {
 		s.mu.Unlock()
 		return errors.New("not found")
 	}
+	s.mu.Unlock()
+
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
+	return s.destroyProjectLocked(projectID, p)
+}
+
+// destroyProjectLocked tears a project down while the caller holds p.opMu.
+func (s *server) destroyProjectLocked(projectID string, p *project) error {
+	s.mu.Lock()
+	if s.projects[projectID] != p {
+		s.mu.Unlock()
+		return errors.New("not found")
+	}
 	delete(s.projects, projectID)
 	s.mu.Unlock()
-	stopJobDNS(p)
+
+	p.mu.Lock()
+	p.ttlGeneration++
+	if p.ttlTimer != nil {
+		p.ttlTimer.Stop()
+		p.ttlTimer = nil
+	}
+	vms := make([]*vm, 0, len(p.vms))
 	for _, v := range p.vms {
-		_ = stopFirecracker(v.fcPID)
-		teardownVMNetwork(v)
-		if v.vmDir != "" {
-			_ = os.RemoveAll(v.vmDir)
-		}
+		vms = append(vms, v)
+	}
+	p.vms = make(map[string]*vm)
+	p.statusEnvs = nil
+	p.mu.Unlock()
+
+	stopJobDNS(p)
+	for _, v := range vms {
+		cleanupVM(v)
 	}
 	// Drop any leftover per-VM disks for this job (failed boots, races).
 	_ = os.RemoveAll(filepath.Join(dataDir, "vms", sanitizeID(projectID)))
 	teardownJobBridge(p.bridge)
 	return nil
+}
+
+func (s *server) removeEnvironment(p *project, name string) {
+	p.mu.Lock()
+	v := p.vms[name]
+	delete(p.vms, name)
+	p.mu.Unlock()
+	cleanupVM(v)
+}
+
+func cleanupVM(v *vm) {
+	if v == nil {
+		return
+	}
+	_ = stopFirecracker(v.fcPID)
+	teardownVMNetwork(v)
+	if v.vmDir != "" {
+		_ = os.RemoveAll(v.vmDir)
+	}
+}
+
+func (s *server) destroyAll() {
+	s.mu.Lock()
+	ids := make([]string, 0, len(s.projects))
+	for id := range s.projects {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	for _, id := range ids {
+		_ = s.destroyProject(context.Background(), id)
+	}
 }
 
 func (s *server) buildNkpod(ctx context.Context, dest string) error {

@@ -61,3 +61,11 @@ func TestCloneRootfsForVM_DoesNotMutateTemplate(t *testing.T) {
 		t.Fatalf("second clone not pristine: %q", gotDest2)
 	}
 }
+
+func TestTemplateBaseNameDoesNotCollapseOCISeparators(t *testing.T) {
+	a := templateBaseName("registry.example/team_api/web:latest")
+	b := templateBaseName("registry.example/team/api/web:latest")
+	if a == b {
+		t.Fatalf("distinct OCI refs share cache key %q", a)
+	}
+}

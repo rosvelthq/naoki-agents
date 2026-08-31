@@ -12,8 +12,8 @@ import (
 )
 
 type execRequest struct {
-	Command []string          `json:"command"`
-	Workdir string            `json:"workDir"`
+	Command []string `json:"command"`
+	Workdir string   `json:"workDir"`
 	// Env is applied only to this exec's process (and its children).
 	// Never persisted by nkpod.
 	Env map[string]string `json:"env,omitempty"`

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,11 +31,18 @@ func templatesDir() string {
 }
 
 func templateBaseName(image string) string {
-	return strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(image)
+	sum := sha256.Sum256([]byte(strings.TrimSpace(image)))
+	return fmt.Sprintf("image-%x", sum[:16])
 }
+
+var templateBuildLocks sync.Map
 
 func ensureTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string) (string, error) {
 	template := templateRootfsPath(image)
+	lockValue, _ := templateBuildLocks.LoadOrStore(template, &sync.Mutex{})
+	lock := lockValue.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
 	if err := os.MkdirAll(filepath.Dir(template), 0o755); err != nil {
 		return "", err
 	}

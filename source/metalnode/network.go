@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,22 +49,17 @@ func jobSubnetOctet(jobID string) int {
 }
 
 func bridgeName(jobID string) string {
-	id := sanitizeID(jobID)
-	if len(id) > 8 {
-		id = id[:8]
-	}
-	name := "br-n" + id
-	if len(name) > 15 {
-		name = name[:15]
-	}
-	return name
+	sum := sha256.Sum256([]byte(strings.TrimSpace(jobID)))
+	return fmt.Sprintf("br-n%x", sum[:5])
 }
 
 func ensureJobBridge(ctx context.Context, p *project) error {
 	if p.bridge != "" {
 		return nil
 	}
-	p.subnetOctet = jobSubnetOctet(p.jobID)
+	if p.subnetOctet <= 0 || p.subnetOctet > 250 {
+		return fmt.Errorf("job subnet not allocated")
+	}
 	p.gateway = fmt.Sprintf("10.57.%d.1", p.subnetOctet)
 	p.bridge = bridgeName(p.jobID)
 	p.nextPodHost = 2
@@ -90,6 +86,8 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 }
 
 func (p *project) allocPodIP() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	ip := fmt.Sprintf("10.57.%d.%d", p.subnetOctet, p.nextPodHost)
 	p.nextPodHost++
 	return ip
@@ -248,8 +246,50 @@ func reclaimPublishPortRange() {
 	portMu.Unlock()
 }
 
+// cleanupStaleRuntime removes resources from a previous nknode process. The
+// daemon does not persist project state, so keeping those children would make
+// them unreachable and impossible to delete through the API.
+func cleanupStaleRuntime() {
+	reclaimPublishPortRange()
+	vmRoot := filepath.Join(dataDir, "vms")
+	_ = exec.Command("pkill", "-f", "firecracker.*"+vmRoot).Run()
+
+	out, err := exec.Command("ip", "-o", "link", "show").Output()
+	if err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			name := strings.TrimSuffix(strings.Split(fields[1], "@")[0], ":")
+			if strings.HasPrefix(name, "br-n") || isNaokiTap(name) {
+				_ = runCmd(context.Background(), "sudo", "ip", "link", "delete", name)
+			}
+		}
+	}
+	_ = os.RemoveAll(vmRoot)
+}
+
+func isNaokiTap(name string) bool {
+	if len(name) != 10 || !strings.HasPrefix(name, "nt") {
+		return false
+	}
+	for _, r := range name[2:] {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func refreshJobDNS(ctx context.Context, p *project) error {
-	if p.bridge == "" || len(p.vms) == 0 {
+	p.mu.RLock()
+	vms := make(map[string]*vm, len(p.vms))
+	for name, v := range p.vms {
+		vms[name] = v
+	}
+	p.mu.RUnlock()
+	if p.bridge == "" || len(vms) == 0 {
 		return nil
 	}
 	stopJobDNS(p)
@@ -269,7 +309,7 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 		"--server=8.8.8.8",
 		"--port=53",
 	}
-	for name, vm := range p.vms {
+	for name, vm := range vms {
 		key := strings.TrimSpace(name)
 		if key == "" {
 			continue
@@ -282,17 +322,25 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dnsmasq: %w", err)
 	}
+	p.mu.Lock()
 	p.dnsmasqPID = cmd.Process.Pid
+	p.mu.Unlock()
 	return nil
 }
 
 func configureJobHosts(ctx context.Context, p *project) {
-	if len(p.vms) == 0 {
+	p.mu.RLock()
+	vms := make(map[string]*vm, len(p.vms))
+	for name, v := range p.vms {
+		vms[name] = v
+	}
+	p.mu.RUnlock()
+	if len(vms) == 0 {
 		return
 	}
 	var hosts strings.Builder
 	fmt.Fprintf(&hosts, "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
-	for name, vm := range p.vms {
+	for name, vm := range vms {
 		key := strings.TrimSpace(name)
 		if key == "" {
 			continue
@@ -308,7 +356,7 @@ func configureJobHosts(ctx context.Context, p *project) {
 		hosts.String(),
 		resolv,
 	)
-	for _, vm := range p.vms {
+	for _, vm := range vms {
 		_, _ = podExec(ctx, vm.podIP, execReq{
 			Command:        []string{"/bin/sh", "-c", script},
 			TimeoutSeconds: 30,
@@ -317,14 +365,20 @@ func configureJobHosts(ctx context.Context, p *project) {
 }
 
 func stopJobDNS(p *project) {
-	if p == nil || p.dnsmasqPID <= 0 {
+	if p == nil {
 		return
 	}
-	proc, err := os.FindProcess(p.dnsmasqPID)
+	p.mu.Lock()
+	pid := p.dnsmasqPID
+	p.dnsmasqPID = 0
+	p.mu.Unlock()
+	if pid <= 0 {
+		return
+	}
+	proc, err := os.FindProcess(pid)
 	if err == nil {
 		_ = proc.Kill()
 	}
-	p.dnsmasqPID = 0
 }
 
 func teardownVMNetwork(v *vm) {
@@ -337,7 +391,9 @@ func teardownVMNetwork(v *vm) {
 	}
 	v.publishedPorts = nil
 	v.forwards = nil
-	_ = teardownTap(v.tap)
+	if strings.TrimSpace(v.tap) != "" {
+		_ = teardownTap(v.tap)
+	}
 }
 
 func teardownJobBridge(bridge string) {

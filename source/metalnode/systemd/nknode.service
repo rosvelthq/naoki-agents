@@ -7,8 +7,9 @@ Wants=network-online.target
 Type=simple
 EnvironmentFile=-/etc/naoki/nknode.env
 ExecStart=/usr/local/bin/nknode
-# Keep Firecracker Pods alive across agent restarts/deploys.
-KillMode=process
+# nknode state is in-memory. Stop every child on restart so Firecracker,
+# dnsmasq, and socat cannot outlive the control-plane state that owns them.
+KillMode=control-group
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536

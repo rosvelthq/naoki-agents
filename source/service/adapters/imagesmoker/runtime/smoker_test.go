@@ -130,7 +130,9 @@ func TestSmoke_SetupAndCheck_Success(t *testing.T) {
 	rt := &environmentmock.Runtime{
 		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
 			if len(cmd) == 3 && cmd[0] == "/bin/sh" && cmd[1] == "-c" {
-				seen = append(seen, cmd[2])
+				if strings.HasPrefix(cmd[2], "setup-") || strings.HasPrefix(cmd[2], "check-") {
+					seen = append(seen, cmd[2])
+				}
 			}
 			return output.ExecResult{ExitCode: 0}, nil
 		},

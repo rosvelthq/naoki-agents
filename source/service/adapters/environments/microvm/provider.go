@@ -92,7 +92,14 @@ func (p *Provider) ExecContainer(
 	command []string,
 	workdir string,
 ) (output.ExecResult, error) {
-	return output.ExecResult{}, ErrUnsupported
+	projectID, environmentName, err := parseContainerRef(containerID)
+	if err != nil {
+		return output.ExecResult{}, fmt.Errorf("exec container: %w", err)
+	}
+	if len(command) == 0 {
+		return output.ExecResult{}, fmt.Errorf("exec command is required")
+	}
+	return p.exec(ctx, projectID, environmentName, command, workdir)
 }
 
 func (p *Provider) CopyPath(context.Context, string, string, string) error {
@@ -104,24 +111,36 @@ func (p *Provider) ContainerReachableAddr(
 	containerID, jobID string,
 	port int,
 ) (string, error) {
-	project, err := p.client.get(ctx, jobID)
+	projectID, environmentName, err := parseContainerRef(containerID)
+	if err != nil {
+		return "", fmt.Errorf("container reachable address: %w", err)
+	}
+	if jobID != "" && jobID != projectID {
+		return "", fmt.Errorf(
+			"container reachable address: job id %q does not match environment id %q",
+			jobID,
+			projectID,
+		)
+	}
+	if port <= 0 {
+		return "", fmt.Errorf("container reachable address: invalid port %d", port)
+	}
+	project, err := p.client.get(ctx, projectID)
 	if err != nil {
 		return "", err
 	}
 	for _, env := range project.Environments {
-		if env.Name == containerID || strings.HasSuffix(containerID, env.Name) {
-			if port <= 0 && len(env.Ports) > 0 {
-				port = env.Ports[0]
-			}
-			host := strings.TrimSpace(env.Host)
-			if host == "" {
-				host = strings.Split(env.Endpoint, ":")[0]
-			}
-			if host == "" || port <= 0 {
-				break
-			}
-			return fmt.Sprintf("%s:%d", host, port), nil
+		if env.Name != environmentName {
+			continue
 		}
+		host := strings.TrimSpace(env.Host)
+		if host == "" {
+			host = strings.Split(env.Endpoint, ":")[0]
+		}
+		if host == "" {
+			break
+		}
+		return fmt.Sprintf("%s:%d", host, port), nil
 	}
 	return "", output.ErrEnvironmentNotFound
 }
@@ -179,4 +198,12 @@ func (p *Provider) exec(
 		Stdout:   resp.Stdout,
 		Stderr:   resp.Stderr,
 	}, nil
+}
+
+func parseContainerRef(containerID string) (projectID, environmentName string, err error) {
+	projectID, environmentName, ok := strings.Cut(containerID, ":")
+	if !ok || strings.TrimSpace(projectID) == "" || strings.TrimSpace(environmentName) == "" {
+		return "", "", fmt.Errorf("invalid microvm environment id %q", containerID)
+	}
+	return projectID, environmentName, nil
 }

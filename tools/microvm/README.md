@@ -20,6 +20,12 @@ chmod +x tools/microvm/scripts/*.sh
 
 Requires: Docker (host registry), Lima VM `firecracker-naoki`, Go 1.25+.
 
+Boot-path spike (1 workspace, Linux guest):
+
+```bash
+./tools/microvm/scripts/run-boot-spike.sh
+```
+
 ## Adapter
 
 Set in `.env`:

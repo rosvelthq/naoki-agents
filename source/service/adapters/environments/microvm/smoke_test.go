@@ -58,9 +58,11 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 	if env.Status() != output.EnvironmentActive {
 		t.Fatalf("environment status = %s", env.Status())
 	}
+	containerRef := env.Name()
 	execCtx, cancelExec := context.WithTimeout(context.Background(), time.Minute)
-	result, err := env.Exec(
+	result, err := provider.ExecContainer(
 		execCtx,
+		containerRef,
 		[]string{
 			"sh",
 			"-c",
@@ -75,8 +77,19 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 	if result.ExitCode != 7 ||
 		result.Stdout != "naoki-real-stdout" ||
 		result.Stderr != "naoki-real-stderr" {
-		t.Fatalf("exec result = %+v", result)
+		t.Fatalf("ExecContainer result = %+v", result)
 	}
+	execCtx2, cancelExec2 := context.WithTimeout(context.Background(), time.Minute)
+	result, err = env.Exec(
+		execCtx2,
+		[]string{
+			"sh",
+			"-c",
+			"printf naoki-real-stdout; printf naoki-real-stderr >&2; exit 7",
+		},
+		"/",
+	)
+	cancelExec2()
 	if err := group.Disconnect(); err != nil {
 		t.Fatal(err)
 	}

@@ -105,6 +105,9 @@ cat >"$WORKDIR/mnt/etc/init.d/naoki-guest" <<'EOF'
 #!/bin/sh
 mount -t proc proc /proc 2>/dev/null || true
 mount -t sysfs sys /sys 2>/dev/null || true
+if [ ! -s /etc/resolv.conf ]; then
+  printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > /etc/resolv.conf
+fi
 if command -v ip >/dev/null 2>&1; then
   ip link set lo up 2>/dev/null || true
   ip link set eth0 up 2>/dev/null || true

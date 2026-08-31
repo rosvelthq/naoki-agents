@@ -319,6 +319,10 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	if err := setupTap(ctx, tap, hostCIDR); err != nil {
 		return envResp{}, fmt.Errorf("network: %w", err)
 	}
+	if err := enableGuestEgress(ctx, tap); err != nil {
+		_ = teardownTap(tap)
+		return envResp{}, fmt.Errorf("guest egress: %w", err)
+	}
 
 	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
@@ -461,6 +465,58 @@ func setupTap(ctx context.Context, tap, cidr string) error {
 		}
 	}
 	return nil
+}
+
+func enableGuestEgress(ctx context.Context, tap string) error {
+	if os.Getenv("NAOKI_MICROVM_DISABLE_GUEST_EGRESS") == "1" {
+		return nil
+	}
+	out, err := exec.CommandContext(ctx, "ip", "route", "show", "default").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("default route: %w: %s", err, out)
+	}
+	fields := strings.Fields(string(out))
+	var uplink string
+	for i, f := range fields {
+		if f == "dev" && i+1 < len(fields) {
+			uplink = fields[i+1]
+			break
+		}
+	}
+	if uplink == "" {
+		return errors.New("default route uplink not found")
+	}
+	guestNet := strings.Split(hostCIDR, "/")[0]
+	if idx := strings.LastIndex(guestNet, "."); idx > 0 {
+		guestNet = guestNet[:idx] + ".0/30"
+	}
+	rules := [][]string{
+		{"iptables", "-t", "nat", "-C", "POSTROUTING", "-s", guestNet, "-o", uplink, "-j", "MASQUERADE"},
+	}
+	for _, args := range rules {
+		if err := runCmd(ctx, "sudo", args...); err == nil {
+			return enableTapForward(ctx, tap, uplink)
+		}
+	}
+	if err := runCmd(ctx, "sudo", "iptables", "-t", "nat", "-A", "POSTROUTING", "-s", guestNet, "-o", uplink, "-j", "MASQUERADE"); err != nil {
+		return err
+	}
+	return enableTapForward(ctx, tap, uplink)
+}
+
+func enableTapForward(ctx context.Context, tap, uplink string) error {
+	forwardRules := [][]string{
+		{"iptables", "-C", "FORWARD", "-i", tap, "-o", uplink, "-j", "ACCEPT"},
+	}
+	for _, args := range forwardRules {
+		if err := runCmd(ctx, "sudo", args...); err == nil {
+			return nil
+		}
+	}
+	if err := runCmd(ctx, "sudo", "iptables", "-A", "FORWARD", "-i", tap, "-o", uplink, "-j", "ACCEPT"); err != nil {
+		return err
+	}
+	return runCmd(ctx, "sudo", "iptables", "-A", "FORWARD", "-i", uplink, "-o", tap, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT")
 }
 
 func teardownTap(tap string) error {

@@ -23,13 +23,15 @@ import (
 
 const (
 	guestAgentP = 9090
-	dataDir     = "/var/lib/naoki"
 )
 
+var dataDir = "/var/lib/naoki"
+
 type server struct {
-	mu       sync.Mutex
-	projects map[string]*project
-	scripts  string
+	mu          sync.Mutex
+	projects    map[string]*project
+	imageBuilds map[string]*pendingImageBuild
+	scripts     string
 }
 
 type project struct {
@@ -49,8 +51,10 @@ type vm struct {
 	tap            string
 	guestIP        string
 	fcPID          int
-	rootfs         string
+	vmDir          string
+	rootfs         string // per-VM writable clone; never the shared template
 	image          string
+	env            map[string]string // boot-time snapshot; RAM only; not in status/template
 	containerPorts []int
 	publishedPorts []int
 	forwards       []*exec.Cmd
@@ -70,6 +74,10 @@ type envReq struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Command    []string          `json:"command,omitempty"`
 	WorkingDir string            `json:"workingDir,omitempty"`
+	Mounts     []mountReq        `json:"mounts,omitempty"`
+	// RootfsSizeMB grows the per-VM disk after cloning the template (image builds
+	// that pull docker layers need far more than the 4GiB template).
+	RootfsSizeMB int `json:"rootfsSizeMB,omitempty"`
 }
 
 type createReq struct {
@@ -98,9 +106,12 @@ type projectResp struct {
 }
 
 type execReq struct {
-	Command        []string `json:"command"`
-	Workdir        string   `json:"workDir,omitempty"`
-	TimeoutSeconds int      `json:"timeoutSeconds"`
+	Command        []string          `json:"command"`
+	Workdir        string            `json:"workDir,omitempty"`
+	TimeoutSeconds int               `json:"timeoutSeconds"`
+	// Env is set by node-agent from the VM boot snapshot before guestExec.
+	// Callers of /exec must not rely on supplying secrets here.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 type execResp struct {
@@ -112,13 +123,15 @@ type execResp struct {
 
 func main() {
 	initNetworkConfig()
+	reclaimPublishPortRange()
 	scripts := os.Getenv("NAOKI_MICROVM_SCRIPTS")
 	if scripts == "" {
 		scripts = "/naoki/ovh-investigation/tools/microvm/scripts"
 	}
 	s := &server{
-		projects: make(map[string]*project),
-		scripts:  scripts,
+		projects:    make(map[string]*project),
+		imageBuilds: make(map[string]*pendingImageBuild),
+		scripts:     scripts,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -129,6 +142,10 @@ func main() {
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments", s.handleCreate)
 	mux.HandleFunc("DELETE /v1/projects/{projectId}/environments", s.handleDelete)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", s.handleExec)
+	// Image build = same microVM lifecycle, then capture rootfs → OCI (no CodeBuild/DinD path).
+	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/build", s.handleImageBuild)
+	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/verify", s.handleImageVerify)
+	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/publish", s.handleImagePublish)
 
 	addr := os.Getenv("NAOKI_NODE_AGENT_ADDR")
 	if addr == "" {
@@ -171,8 +188,14 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	if _, exists := s.projects[projectID]; exists {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "project already exists"})
-		return
+		// Same JobID/environment retry (or leaked project): replace, don't 409.
+		_ = s.destroyProject(context.Background(), projectID)
+		s.mu.Lock()
+		if _, exists := s.projects[projectID]; exists {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "project already exists"})
+			return
+		}
 	}
 	p := &project{jobID: projectID, vms: make(map[string]*vm)}
 	s.projects[projectID] = p
@@ -284,7 +307,9 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	result, err := guestExec(ctx, v.guestIP, req)
+	// Workload execs get the boot-time env snapshot; mounts/DNS helpers do not
+	// call handleExec and therefore never see project/ticket secrets.
+	result, err := guestExec(ctx, v.guestIP, attachBootEnv(req, v.env))
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, execResp{Error: err.Error()})
 		return
@@ -341,13 +366,9 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		return envResp{}, err
 	}
 
-	safeImage := strings.NewReplacer("/", "_", ":", "_", "@", "_").Replace(image)
-	rootfs := filepath.Join(dataDir, "rootfs", safeImage+".ext4")
-	if err := os.MkdirAll(filepath.Dir(rootfs), 0o755); err != nil {
+	template, err := ensureTemplateRootfs(ctx, s.scripts, image, guestBin)
+	if err != nil {
 		return envResp{}, err
-	}
-	if err := runScript(ctx, filepath.Join(s.scripts, "build-rootfs-from-oci.sh"), image, rootfs, guestBin); err != nil {
-		return envResp{}, fmt.Errorf("rootfs: %w", err)
 	}
 
 	tap := tapName(p.jobID, name)
@@ -357,14 +378,54 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	}
 
 	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
+	rootfs := filepath.Join(vmDir, "rootfs.ext4")
+	abortNet := func() {
+		_ = teardownTap(tap)
+		_ = os.RemoveAll(vmDir)
+	}
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		_ = teardownTap(tap)
 		return envResp{}, err
 	}
+	if err := cloneRootfsForVM(template, rootfs); err != nil {
+		abortNet()
+		return envResp{}, fmt.Errorf("rootfs clone: %w", err)
+	}
+	if env.RootfsSizeMB > 0 {
+		if err := growRootfs(rootfs, env.RootfsSizeMB); err != nil {
+			abortNet()
+			return envResp{}, fmt.Errorf("rootfs grow: %w", err)
+		}
+	}
+
+	ephemeralMounts := resolveEphemeralMounts(env.Mounts)
+	drives := []any{
+		map[string]any{
+			"drive_id":       "rootfs",
+			"path_on_host":   rootfs,
+			"is_root_device": true,
+			"is_read_only":   false,
+		},
+	}
+	sizeMB := ephemeralSizeMB()
+	for i, m := range ephemeralMounts {
+		volPath := filepath.Join(vmDir, fmt.Sprintf("ephemeral-%d.ext4", i))
+		if err := createEmptyExt4(volPath, sizeMB); err != nil {
+			abortNet()
+			return envResp{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
+		}
+		drives = append(drives, map[string]any{
+			"drive_id":       fmt.Sprintf("ephemeral%d", i),
+			"path_on_host":   volPath,
+			"is_root_device": false,
+			"is_read_only":   false,
+		})
+	}
+
 	fcSock := filepath.Join(vmDir, "firecracker.sock")
 	cfgPath := filepath.Join(vmDir, "config.json")
 	bootArgs := fmt.Sprintf(
-		"console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init ip=%s::%s:255.255.255.0",
+		"console=ttyS0 reboot=k panic=1 pci=off systemd.unified_cgroup_hierarchy=0 init=/sbin/init ip=%s::%s:255.255.255.0",
 		guestIP,
 		p.gateway,
 	)
@@ -376,14 +437,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 			"kernel_image_path": filepath.Join(dataDir, "vmlinux"),
 			"boot_args":         bootArgs,
 		},
-		"drives": []any{
-			map[string]any{
-				"drive_id":       "rootfs",
-				"path_on_host":   rootfs,
-				"is_root_device": true,
-				"is_read_only":   false,
-			},
-		},
+		"drives": drives,
 		"network-interfaces": []any{
 			map[string]any{
 				"iface_id":      "eth0",
@@ -397,20 +451,27 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		},
 	}
 	if err := writeJSONFile(cfgPath, cfg); err != nil {
-		_ = teardownTap(tap)
+		abortNet()
 		return envResp{}, err
 	}
 
 	pid, err := startFirecracker(fcSock, cfgPath)
 	if err != nil {
+		abortNet()
+		return envResp{}, err
+	}
+	fail := func(err error) (envResp, error) {
+		_ = stopFirecracker(pid)
 		_ = teardownTap(tap)
+		_ = os.RemoveAll(vmDir)
 		return envResp{}, err
 	}
 
 	if err := waitGuestAgent(ctx, guestIP); err != nil {
-		_ = stopFirecracker(pid)
-		_ = teardownTap(tap)
-		return envResp{}, err
+		return fail(err)
+	}
+	if err := mountEphemeralInGuest(ctx, guestIP, ephemeralMounts); err != nil {
+		return fail(fmt.Errorf("ephemeral mounts: %w", err))
 	}
 
 	containerPorts := containerPortsFromReq(env)
@@ -422,9 +483,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 			for i, hp := range publishedPorts {
 				stopPortForward(hp, forwards[i])
 			}
-			_ = stopFirecracker(pid)
-			_ = teardownTap(tap)
-			return envResp{}, fmt.Errorf("publish port: %w", err)
+			return fail(fmt.Errorf("publish port: %w", err))
 		}
 		fwd, err := startPortForward(hostPort, guestIP, containerPort)
 		if err != nil {
@@ -432,9 +491,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 			for i, hp := range publishedPorts {
 				stopPortForward(hp, forwards[i])
 			}
-			_ = stopFirecracker(pid)
-			_ = teardownTap(tap)
-			return envResp{}, fmt.Errorf("publish port %d: %w", containerPort, err)
+			return fail(fmt.Errorf("publish port %d: %w", containerPort, err))
 		}
 		publishedPorts = append(publishedPorts, hostPort)
 		forwards = append(forwards, fwd)
@@ -444,8 +501,10 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		tap:            tap,
 		guestIP:        guestIP,
 		fcPID:          pid,
+		vmDir:          vmDir,
 		rootfs:         rootfs,
 		image:          image,
+		env:            cloneEnvMap(env.Env),
 		containerPorts: containerPorts,
 		publishedPorts: publishedPorts,
 		forwards:       forwards,
@@ -498,24 +557,59 @@ func (s *server) destroyProject(_ context.Context, projectID string) error {
 	for _, v := range p.vms {
 		_ = stopFirecracker(v.fcPID)
 		teardownVMNetwork(v)
+		if v.vmDir != "" {
+			_ = os.RemoveAll(v.vmDir)
+		}
 	}
+	// Drop any leftover per-VM disks for this job (failed boots, races).
+	_ = os.RemoveAll(filepath.Join(dataDir, "vms", sanitizeID(projectID)))
 	teardownJobBridge(p.bridge)
 	return nil
 }
 
 func (s *server) buildGuestAgent(ctx context.Context, dest string) error {
-	if _, err := os.Stat(dest); err == nil {
+	src := filepath.Join(filepath.Dir(s.scripts), "guest-agent")
+	if !guestAgentNeedsBuild(src, dest) {
 		return nil
 	}
-	src := filepath.Join(filepath.Dir(s.scripts), "guest-agent")
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	// systemd units often lack HOME/GOPATH; keep Go caches under dataDir.
+	goHome := filepath.Join(dataDir, "go")
 	cmd := exec.CommandContext(ctx, "go", "build", "-o", dest, ".")
 	cmd.Dir = src
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+goArch())
+	cmd.Env = append(os.Environ(),
+		"CGO_ENABLED=0",
+		"GOOS=linux",
+		"GOARCH="+goArch(),
+		"HOME="+goHome,
+		"GOPATH="+filepath.Join(goHome, "gopath"),
+		"GOMODCACHE="+filepath.Join(goHome, "pkg", "mod"),
+		"GOCACHE="+filepath.Join(goHome, "cache"),
+	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("build guest-agent: %w: %s", err, out)
 	}
 	return nil
+}
+
+func guestAgentNeedsBuild(src, dest string) bool {
+	di, err := os.Stat(dest)
+	if err != nil {
+		return true
+	}
+	for _, name := range []string{"main.go", "env.go", "go.mod"} {
+		si, err := os.Stat(filepath.Join(src, name))
+		if err != nil {
+			continue
+		}
+		if si.ModTime().After(di.ModTime()) {
+			return true
+		}
+	}
+	return false
 }
 
 func goArch() string {
@@ -532,9 +626,19 @@ func runScript(ctx context.Context, script string, args ...string) error {
 	cmd.Env = os.Environ()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s: %w: %s", script, err, out)
+		// Keep the tail: tar/docker failures can dump multi-MB logs. Embedding
+		// that whole buffer in JSON blows past the API client's 2MiB read limit
+		// and surfaces as "unexpected end of JSON input".
+		return fmt.Errorf("%s: %w: %s", script, err, trimRunOutput(out, 8<<10))
 	}
 	return nil
+}
+
+func trimRunOutput(out []byte, max int) string {
+	if max <= 0 || len(out) <= max {
+		return string(out)
+	}
+	return "…\n" + string(out[len(out)-max:])
 }
 
 func teardownTap(tap string) error {
@@ -559,7 +663,10 @@ func stopFirecracker(pid int) error {
 	if err != nil {
 		return nil
 	}
-	return proc.Kill()
+	_ = proc.Kill()
+	// Reap so Firecracker does not linger as a zombie on the Node.
+	_, _ = proc.Wait()
+	return nil
 }
 
 func waitGuestAgent(ctx context.Context, guestIP string) error {

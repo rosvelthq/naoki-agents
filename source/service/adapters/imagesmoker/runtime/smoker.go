@@ -252,7 +252,7 @@ rm -f "$tmp"
 		shellSingleQuote(mount),
 		shellSingleQuote(archiveURL),
 	)
-	res, err := env.Exec(ctx, []string{"sh", "-c", script}, "/")
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
 	if err != nil {
 		return err
 	}
@@ -342,7 +342,7 @@ func injectCommandArgBytes(path string, chunkLen int, truncate bool) int {
 	// Match encoding length without allocating the payload.
 	b64Len := ((chunkLen + 2) / 3) * 4
 	script := injectChunkScript(path, strings.Repeat("A", b64Len), truncate)
-	return len("sh") + len("-c") + len(script)
+	return len("/bin/sh") + len("-c") + len(script)
 }
 
 func injectChunkScript(path, b64 string, truncate bool) string {
@@ -367,7 +367,7 @@ func gzipBytes(p []byte) ([]byte, error) {
 
 func writeBase64Tar(ctx context.Context, env output.Environment, mount string, archive []byte) error {
 	mkdir := fmt.Sprintf("mkdir -p %s", mount)
-	if res, err := env.Exec(ctx, []string{"sh", "-c", mkdir}, "/"); err != nil {
+	if res, err := env.Exec(ctx, []string{"/bin/sh", "-c", mkdir}, "/"); err != nil {
 		return fmt.Errorf("mkdir workspace: %w", err)
 	} else if res.ExitCode != 0 {
 		return fmt.Errorf("mkdir workspace exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
@@ -377,7 +377,7 @@ func writeBase64Tar(ctx context.Context, env output.Environment, mount string, a
 		return err
 	}
 	extract := fmt.Sprintf("tar -xzf '%s' -C '%s' && rm -f '%s'", tarPath, mount, tarPath)
-	res, err := env.Exec(ctx, []string{"sh", "-c", extract}, "/")
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", extract}, "/")
 	if err != nil {
 		return fmt.Errorf("extract tar: %w", err)
 	}
@@ -409,7 +409,7 @@ func writeBytesChunked(ctx context.Context, env output.Environment, path string,
 func writeBase64Chunk(ctx context.Context, env output.Environment, path string, chunk []byte, truncate bool) error {
 	enc := base64.StdEncoding.EncodeToString(chunk)
 	script := injectChunkScript(path, enc, truncate)
-	res, err := env.Exec(ctx, []string{"sh", "-c", script}, "/")
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
 	if err != nil {
 		return err
 	}

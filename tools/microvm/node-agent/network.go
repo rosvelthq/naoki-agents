@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"strconv"
@@ -139,18 +140,33 @@ func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
 			return err
 		}
 	}
-	forwardRules := [][]string{
-		{"iptables", "-C", "FORWARD", "-i", bridge, "-o", uplink, "-j", "ACCEPT"},
-		{"iptables", "-C", "FORWARD", "-i", uplink, "-o", bridge, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
+	// Docker installs a jump to DOCKER-USER/DOCKER-FORWARD at the head of
+	// FORWARD. Rules only in FORWARD after that jump never see guest traffic
+	// when Docker is installed (Lima/OVH nodes). Prefer DOCKER-USER when present.
+	chains := []string{"FORWARD"}
+	if iptablesChainExists(ctx, "DOCKER-USER") {
+		chains = []string{"DOCKER-USER", "FORWARD"}
 	}
-	for _, args := range forwardRules {
-		if err := runCmd(ctx, "sudo", args...); err != nil {
-			// Insert near head so UFW's DROP policy does not shadow these.
-			insert := append([]string{"iptables", "-I", "FORWARD", "1"}, args[2:]...)
-			_ = runCmd(ctx, "sudo", insert...)
+	for _, chain := range chains {
+		forwardRules := [][]string{
+			{"iptables", "-C", chain, "-i", bridge, "-o", uplink, "-j", "ACCEPT"},
+			{"iptables", "-C", chain, "-i", uplink, "-o", bridge, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
+		}
+		for _, args := range forwardRules {
+			if err := runCmd(ctx, "sudo", args...); err != nil {
+				// args is: iptables -C <chain> <rule...>; skip the chain name on insert.
+				insert := append([]string{"iptables", "-I", chain, "1"}, args[3:]...)
+				if err := runCmd(ctx, "sudo", insert...); err != nil {
+					return fmt.Errorf("guest egress %s: %w", chain, err)
+				}
+			}
 		}
 	}
 	return nil
+}
+
+func iptablesChainExists(ctx context.Context, chain string) bool {
+	return runCmd(ctx, "sudo", "iptables", "-L", chain, "-n") == nil
 }
 
 func allocateHostPort() (int, error) {
@@ -160,10 +176,22 @@ func allocateHostPort() (int, error) {
 		if usedPorts[port] {
 			continue
 		}
+		if !hostPortFree(port) {
+			continue
+		}
 		usedPorts[port] = true
 		return port, nil
 	}
 	return 0, fmt.Errorf("no host ports available in range %d-%d", portMin, portMax)
+}
+
+func hostPortFree(port int) bool {
+	ln, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
 }
 
 func releaseHostPort(port int) {
@@ -176,6 +204,8 @@ func releaseHostPort(port int) {
 }
 
 func startPortForward(hostPort int, guestIP string, guestPort int) (*exec.Cmd, error) {
+	// Kill any orphan listener left by a previous agent process (reuseaddr).
+	killListenersOnPort(hostPort)
 	cmd := exec.Command(
 		"socat",
 		fmt.Sprintf("TCP-LISTEN:%d,fork,reuseaddr,bind=0.0.0.0", hostPort),
@@ -191,9 +221,31 @@ func startPortForward(hostPort int, guestIP string, guestPort int) (*exec.Cmd, e
 
 func stopPortForward(hostPort int, cmd *exec.Cmd) {
 	if cmd != nil && cmd.Process != nil {
+		// Setsid: kill the whole session (socat + forked children).
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Process.Kill()
 	}
+	killListenersOnPort(hostPort)
 	releaseHostPort(hostPort)
+}
+
+func killListenersOnPort(port int) {
+	if port <= 0 {
+		return
+	}
+	_ = exec.Command("fuser", "-k", fmt.Sprintf("%d/tcp", port)).Run()
+}
+
+// reclaimPublishPortRange drops orphan socat/forwards after agent restart.
+func reclaimPublishPortRange() {
+	for port := portMin; port <= portMax; port++ {
+		if !hostPortFree(port) {
+			killListenersOnPort(port)
+		}
+	}
+	portMu.Lock()
+	usedPorts = map[int]bool{}
+	portMu.Unlock()
 }
 
 func refreshJobDNS(ctx context.Context, p *project) error {
@@ -209,6 +261,7 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 		"dnsmasq",
 		"--keep-in-foreground",
 		"--bind-interfaces",
+		"--except-interface=lo",
 		"--interface=" + p.bridge,
 		"--listen-address=" + p.gateway,
 		"--resolv-file=/etc/resolv.conf",

@@ -52,7 +52,7 @@ ssh -i ~/.ssh/id_ed25519_example_stage_ca ubuntu@node.example.com \
 - [ ] Stage `.env`: `INTERNAL__ENVIRONMENT__PROVIDER=microvm`, `MICROVM__NODE_URL=http://100.x.x.x:8090`
 - [ ] UFW Rise: allow `8090` + `18000-18100` solo en `tailscale0` (no internet público)
 - [ ] Preview E2E **sin** `ssh-tunnel-mac-spike.sh`
-- [ ] Registry en Rise o ECR/GHCR — quitar `-R 11032` al Mac
+- [x] Registry ECR en Rise — IAM `naoki-ovh-ecr-pull` + timer `naoki-ecr-login` (6h)
 - [ ] `aws login` / deploy stage cuando toque
 
 **Env plantilla cloud** (copiar a `.env` stage):

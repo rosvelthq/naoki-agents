@@ -77,3 +77,22 @@ NAOKI_MICROVM_SMOKE=1 go test -v -run TestSmokeLocalNodeAgent
 5. **Hardening** — nftables egress allowlist, rootfs RO, node-agent auth
 
 Planning: `workspace/scoped/ovh-investigation/planning-nodes-pods-ovh.md`
+
+## Pod runtime contract v2
+
+Rootfs templates from `build-rootfs-from-oci.sh` stamp `pod-runtime:v2`. Every Pod must boot as **Linux with systemd**:
+
+| Layer | Responsibility |
+|-------|----------------|
+| **systemd (PID1)** | Boot, tmpfs, registered `.service` units |
+| **naoki-pod-prep.service** | Link up `eth0`, optional docker prerequisites (iptables-legacy, daemon.json) |
+| **docker.service** | Enabled when present in rootfs (e.g. supabase / compose stacks) |
+| **naoki-pod-agent.service** | HTTP exec API on `:9090` (`guest-agent` binary) |
+| **SETUP / NAOKIFILE** | Dev only — same role as `check-service-e2e` on `ubuntu-latest` |
+
+OCI images **must include systemd** (Debian/Ubuntu base). Alpine-only images fail template build with a clear error.
+
+Kernel boot args include `systemd.unified_cgroup_hierarchy=0` for docker.io on Debian in Firecracker.
+
+Log: `workspace/scoped/ovh-investigation/log-202608311633-architecture-reset.md`
+

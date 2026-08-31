@@ -54,6 +54,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if errors.Is(err, output.ErrRuntimeUnavailable) || errors.Is(err, output.ErrInfrastructure) {
 			return Response{}, err
 		}
+		// CodeBuild/image failures are not fixed by the authoring agent loop
+		// (DinD, registry, bad IMAGE.BUILD RUNs). Fail the job instead of
+		// burning LLM iterations rewriting the NAOKIFILE.
+		if errors.Is(err, evaluate.ErrBuildImage) {
+			pipe.Log(domainlog.NewWarn("naokifile_eval: fast path build failed; not entering agent loop",
+				domainlog.Fields("err", err, "duration_ms", msSince(tFast)),
+			))
+			return Response{Status: job.LogStatusFailed, Note: err.Error()}, nil
+		}
 		if !naokifileEvalFastPathRepairable(err) {
 			return Response{}, err
 		}
@@ -138,8 +147,10 @@ func msSince(start time.Time) int64 {
 }
 
 func naokifileEvalFastPathRepairable(err error) bool {
+	// Missing or unparseable NAOKIFILE → authoring agent. Image build failures
+	// are handled above as terminal FAILED (not repairable here).
 	if errors.Is(err, workspace.ErrNotFound) {
 		return true
 	}
-	return errors.Is(err, evaluate.ErrParseNaokifile) || errors.Is(err, evaluate.ErrBuildImage)
+	return errors.Is(err, evaluate.ErrParseNaokifile)
 }

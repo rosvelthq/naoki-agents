@@ -500,7 +500,24 @@ func environmentRequestFromConfig(key string, cfg output.EnvironmentConfig) envi
 		Env:        cfg.Env,
 		Command:    command,
 		WorkingDir: cfg.WorkingDir,
+		Mounts:     mountsFromConfig(cfg),
 	}
+}
+
+func mountsFromConfig(cfg output.EnvironmentConfig) []mountRequest {
+	out := make([]mountRequest, 0, len(cfg.Mounts))
+	for _, m := range cfg.Mounts {
+		path := strings.TrimSpace(m.Path)
+		if path == "" {
+			continue
+		}
+		out = append(out, mountRequest{
+			Path:      path,
+			Ephemeral: m.Ephemeral,
+			ReadOnly:  m.ReadOnly,
+		})
+	}
+	return out
 }
 
 func portsFromConfig(cfg output.EnvironmentConfig) []portRequest {

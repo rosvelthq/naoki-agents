@@ -255,7 +255,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.Services.ObjectStorage = objectStorageSvc
 
 	parser := yamlparser.New()
-	imgBuilder, err := buildImageBuilder(context.Background(), cfg.Environments.OCI)
+	imgBuilder, err := buildImageBuilder(context.Background(), cfg.Environments)
 	if err != nil {
 		return nil, err
 	}

@@ -111,6 +111,26 @@ func TestExecute_ParseError_FallsThroughToAgent(t *testing.T) {
 	}
 }
 
+func TestExecute_BuildImageError_FailsWithoutAgentLoop(t *testing.T) {
+	buildErr := fmt.Errorf("%w: codebuild build: docker build failed", evaluate.ErrBuildImage)
+	eval := &fakeEvaluator{queue: []evalReturn{{err: buildErr}}}
+	agent := &fakeAgent{}
+	resp, err := testUseCase(eval, &fakeFinalizer{}, agent).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-build")))
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if resp.Status != job.LogStatusFailed {
+		t.Fatalf("status=%s want FAILED", resp.Status)
+	}
+	if agent.calls != 0 {
+		t.Fatalf("agent calls=%d want 0", agent.calls)
+	}
+	if !strings.Contains(resp.Note, "docker build failed") {
+		t.Fatalf("note=%q", resp.Note)
+	}
+}
+
 func TestExecute_BuildInfrastructureError_DoesNotEnterAgentLoop(t *testing.T) {
 	buildErr := fmt.Errorf("%w: %w: registry unavailable", evaluate.ErrBuildImage, output.ErrInfrastructure)
 	eval := &fakeEvaluator{queue: []evalReturn{{err: buildErr}}}

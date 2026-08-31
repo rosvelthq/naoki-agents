@@ -19,6 +19,7 @@ require (
 	naokiagents/service/adapters/imagebuilder/codebuild v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
 	naokiagents/service/adapters/imagebuilder/localregistry v0.0.0
+	naokiagents/service/adapters/imagebuilder/microvm v0.0.0
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
 	naokiagents/service/adapters/jobqueue/postgresql v0.0.0
@@ -178,6 +179,7 @@ replace (
 	naokiagents/service/adapters/imagebuilder/codebuild => ../../adapters/imagebuilder/codebuild
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
+	naokiagents/service/adapters/imagebuilder/microvm => ../../adapters/imagebuilder/microvm
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
 	naokiagents/service/adapters/jobqueue/postgresql => ../../adapters/jobqueue/postgresql

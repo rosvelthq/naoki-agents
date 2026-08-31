@@ -40,6 +40,7 @@ type AWSLambdaConfig struct {
 type OCIConfig struct {
 	Registry               string
 	AdvertisedRegistry     string
+	PushRegistry           string
 	RepositoryPrefix       string
 	ImageBuildImpl         string
 	CodeBuildProject       string
@@ -153,6 +154,7 @@ func loadOCI() OCIConfig {
 	return OCIConfig{
 		Registry:               strings.TrimSpace(env.GetString("INTERNAL:OCI:REGISTRY").Default("")),
 		AdvertisedRegistry:     strings.TrimSpace(env.GetString("INTERNAL:OCI:ADVERTISED_HOST").Default("")),
+		PushRegistry:           strings.TrimSpace(env.GetString("INTERNAL:OCI:PUSH_REGISTRY").Default("")),
 		RepositoryPrefix:       strings.TrimSpace(env.GetString("INTERNAL:OCI:REPOSITORY_PREFIX").Default("")),
 		ImageBuildImpl:         strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:OCI:IMAGE_BUILD_IMPL").Default(""))),
 		CodeBuildProject:       strings.TrimSpace(env.GetString("INTERNAL:OCI:CODEBUILD:PROJECT").Default("")),

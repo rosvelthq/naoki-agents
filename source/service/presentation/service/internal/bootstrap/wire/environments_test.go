@@ -111,7 +111,7 @@ func TestDockerProviderConfig_DaemonSocketMount(t *testing.T) {
 }
 
 func TestBuildImageBuilder_ECSStub(t *testing.T) {
-	b, err := buildImageBuilder(t.Context(), config.OCIConfig{})
+	b, err := buildImageBuilder(t.Context(), config.EnvironmentsConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +121,23 @@ func TestBuildImageBuilder_ECSStub(t *testing.T) {
 }
 
 func TestBuildImageBuilder_LocalRequiresRegistry(t *testing.T) {
-	_, err := buildImageBuilder(t.Context(), config.OCIConfig{ImageBuildImpl: "localregistry"})
+	_, err := buildImageBuilder(t.Context(), config.EnvironmentsConfig{
+		OCI: config.OCIConfig{ImageBuildImpl: "localregistry"},
+	})
 	if err == nil {
 		t.Fatal("expected error when registry missing")
+	}
+}
+
+func TestBuildImageBuilder_MicroVMRequiresNodeURL(t *testing.T) {
+	_, err := buildImageBuilder(t.Context(), config.EnvironmentsConfig{
+		OCI: config.OCIConfig{
+			ImageBuildImpl: "microvm",
+			Registry:       "127.0.0.1:11032",
+		},
+	})
+	if err == nil {
+		t.Fatal("expected error when node URL missing")
 	}
 }
 
@@ -179,6 +193,18 @@ func TestExecutionImageRefBase_ECSUnset(t *testing.T) {
 	host, repo := ociImageRefBase("", "", "", "")
 	if host != "" || repo != "" {
 		t.Fatalf("host=%q repo=%q", host, repo)
+	}
+}
+
+func TestMicrovmPullRefBase_CodeBuildECR(t *testing.T) {
+	host, repo := microvmPullRefBase(config.OCIConfig{
+		ImageBuildImpl:         "codebuild",
+		CodeBuildRepositoryURL: "111111111111.dkr.ecr.us-east-1.amazonaws.com/naoki-stage/environments",
+	})
+	wantHost := "111111111111.dkr.ecr.us-east-1.amazonaws.com"
+	wantRepo := "naoki-stage/environments"
+	if host != wantHost || repo != wantRepo {
+		t.Fatalf("host=%q repo=%q want %q %q", host, repo, wantHost, wantRepo)
 	}
 }
 

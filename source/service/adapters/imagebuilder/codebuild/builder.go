@@ -131,11 +131,13 @@ func (b *Builder) Build(ctx context.Context, img naokifile.Image, fingerprint st
 		return "", err
 	}
 	pendingTag := "pending-" + strings.TrimPrefix(tag, "naoki-")
+	// Use %%%% so fmt.Sprintf emits bash ${VAR%%/*} (longest suffix strip).
+	// A single %% becomes % and breaks ECR registry host to ".../naoki-stage".
 	buildspec := fmt.Sprintf(`version: 0.2
 phases:
   pre_build:
     commands:
-      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "${REPOSITORY_URL%%/*}"
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "${REPOSITORY_URL%%%%/*}"
       - echo %s | base64 -d > Dockerfile
   build:
     commands:
@@ -190,7 +192,7 @@ func (b *Builder) Verify(ctx context.Context, digest output.Digest, script naoki
 phases:
   pre_build:
     commands:
-      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "${REPOSITORY_URL%%/*}"
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "${REPOSITORY_URL%%%%/*}"
       - docker pull "$IMAGE_REF"
       - echo %s | base64 -d > /tmp/verify.sh
   build:

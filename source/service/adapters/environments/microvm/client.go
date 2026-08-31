@@ -35,6 +35,13 @@ type environmentRequest struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Command    []string          `json:"command,omitempty"`
 	WorkingDir string            `json:"workingDir,omitempty"`
+	Mounts     []mountRequest    `json:"mounts,omitempty"`
+}
+
+type mountRequest struct {
+	Path      string `json:"path"`
+	Ephemeral bool   `json:"ephemeral"`
+	ReadOnly  bool   `json:"readOnly,omitempty"`
 }
 
 type createRequest struct {

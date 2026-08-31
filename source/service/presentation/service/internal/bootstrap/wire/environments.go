@@ -17,6 +17,7 @@ import (
 	imagebuildercodebuild "naokiagents/service/adapters/imagebuilder/codebuild"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
+	imagebuildermicrovm "naokiagents/service/adapters/imagebuilder/microvm"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -57,12 +58,7 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 		}
 		return provider, nil
 	case "microvm":
-		host, repo := ociImageRefBase(
-			envCfg.OCI.ImageBuildImpl,
-			envCfg.OCI.Registry,
-			envCfg.OCI.AdvertisedRegistry,
-			envCfg.OCI.RepositoryPrefix,
-		)
+		host, repo := microvmPullRefBase(envCfg.OCI)
 		provider, err := environmentmicrovm.NewProvider(environmentmicrovm.Config{
 			NodeURL:             envCfg.MicroVM.NodeURL,
 			RequestTimeout:      envCfg.MicroVM.RequestTimeout,
@@ -131,7 +127,8 @@ func dockerProviderConfig(envCfg config.EnvironmentsConfig, defaultWorkspaceImag
 	return cfg
 }
 
-func buildImageBuilder(ctx context.Context, cfg config.OCIConfig) (output.ImageBuilder, error) {
+func buildImageBuilder(ctx context.Context, envCfg config.EnvironmentsConfig) (output.ImageBuilder, error) {
+	cfg := envCfg.OCI
 	switch strings.TrimSpace(strings.ToLower(cfg.ImageBuildImpl)) {
 	case "localregistry", "docker":
 		host := normalizeOCIRegistryHost(cfg.Registry)
@@ -152,6 +149,61 @@ func buildImageBuilder(ctx context.Context, cfg config.OCIConfig) (output.ImageB
 		}
 		fmt.Fprintf(os.Stderr, "bootstrap: image builder wired impl=%s registry_host=%s advertised_host=%s repo_prefix=%s plain_http=%v\n",
 			cfg.ImageBuildImpl, host, advHost, cfg.RepositoryPrefix, plain)
+		return b, nil
+	case "microvm":
+		nodeURL := strings.TrimSpace(envCfg.MicroVM.NodeURL)
+		if nodeURL == "" {
+			return nil, fmt.Errorf("INTERNAL__OCI__IMAGE_BUILD_IMPL=microvm requires INTERNAL__ENVIRONMENT__MICROVM__NODE_URL")
+		}
+		host := normalizeOCIRegistryHost(cfg.Registry)
+		advHost := normalizeOCIRegistryHost(cfg.AdvertisedRegistry)
+		pushHost := normalizeOCIRegistryHost(cfg.PushRegistry)
+		repo := ""
+		useECR := false
+		if u := strings.TrimSpace(cfg.CodeBuildRepositoryURL); u != "" {
+			u = strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
+			if slash := strings.IndexByte(u, '/'); slash > 0 {
+				ecrHost, ecrRepo := u[:slash], strings.Trim(u[slash+1:], "/")
+				if host == "" {
+					host = ecrHost
+				}
+				if pushHost == "" {
+					pushHost = ecrHost
+				}
+				if advHost == "" {
+					advHost = ecrHost
+				}
+				repo = ecrRepo
+				useECR = strings.Contains(ecrHost, ".dkr.ecr.")
+			}
+		}
+		if host == "" {
+			return nil, fmt.Errorf("INTERNAL__OCI__IMAGE_BUILD_IMPL=microvm requires INTERNAL__OCI__REGISTRY or INTERNAL__OCI__CODEBUILD__REPOSITORY_URL")
+		}
+		if pushHost == "" {
+			pushHost = advHost
+		}
+		if pushHost == "" {
+			pushHost = host
+		}
+		forcePlain := env.GetBool("INTERNAL:OCI:REGISTRY_PLAIN_HTTP").Default(false)
+		plain := forcePlain || ociRegistryPlainHTTP(host, false) || ociRegistryPlainHTTP(pushHost, false) || ociRegistryPlainHTTP(advHost, false)
+		b, err := imagebuildermicrovm.New(imagebuildermicrovm.Config{
+			NodeURL:          nodeURL,
+			RegistryHost:     host,
+			PushRegistryHost: pushHost,
+			AdvertisedHost:   advHost,
+			Repository:       repo,
+			RepositoryPrefix: cfg.RepositoryPrefix,
+			PlainHTTP:        plain,
+			UseECR:           useECR,
+			RequestTimeout:   envCfg.MicroVM.RequestTimeout,
+		})
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "bootstrap: image builder wired impl=microvm node=%s registry_host=%s push_host=%s advertised_host=%s repo=%s ecr=%v\n",
+			nodeURL, host, pushHost, advHost, repo, useECR)
 		return b, nil
 	case "codebuild":
 		builder, err := imagebuildercodebuild.New(ctx, imagebuildercodebuild.Config{
@@ -187,7 +239,7 @@ func sessionCORSExtraOrigins() []string {
 
 func usingLocalRegistry(impl string) bool {
 	switch strings.TrimSpace(strings.ToLower(impl)) {
-	case "localregistry", "docker":
+	case "localregistry", "docker", "microvm":
 		return true
 	default:
 		return false
@@ -211,7 +263,7 @@ func ociRegistryPlainHTTP(host string, forcePlain bool) bool {
 	h := strings.Split(strings.TrimSpace(host), ":")[0]
 	h = strings.ToLower(h)
 	switch h {
-	case "127.0.0.1", "localhost":
+	case "127.0.0.1", "localhost", "host.lima.internal":
 		return true
 	default:
 		return false
@@ -234,4 +286,33 @@ func ociImageRefBase(impl, registry, advertised, prefix string) (string, string)
 		prefix = "naoki"
 	}
 	return host, prefix + "/naoki-build"
+}
+
+// microvmPullRefBase resolves ECR host/repo for bare sha256 digests. Local
+// registry uses ociImageRefBase; stage microvm/codebuild uses CODEBUILD__REPOSITORY_URL.
+func microvmPullRefBase(cfg config.OCIConfig) (string, string) {
+	if host, repo := ociImageRefBase(
+		cfg.ImageBuildImpl,
+		cfg.Registry,
+		cfg.AdvertisedRegistry,
+		cfg.RepositoryPrefix,
+	); host != "" {
+		// Prefer explicit stage ECR repo when IMAGE_BUILD_IMPL=microvm.
+		if ref := strings.TrimSpace(cfg.CodeBuildRepositoryURL); ref != "" &&
+			strings.TrimSpace(strings.ToLower(cfg.ImageBuildImpl)) == "microvm" {
+			ref = strings.TrimPrefix(strings.TrimPrefix(ref, "https://"), "http://")
+			if slash := strings.IndexByte(ref, '/'); slash > 0 {
+				return ref[:slash], strings.Trim(ref[slash+1:], "/")
+			}
+		}
+		return host, repo
+	}
+	ref := strings.TrimSpace(cfg.CodeBuildRepositoryURL)
+	ref = strings.TrimPrefix(ref, "https://")
+	ref = strings.TrimPrefix(ref, "http://")
+	slash := strings.IndexByte(ref, '/')
+	if slash <= 0 {
+		return "", ""
+	}
+	return ref[:slash], strings.Trim(ref[slash+1:], "/")
 }

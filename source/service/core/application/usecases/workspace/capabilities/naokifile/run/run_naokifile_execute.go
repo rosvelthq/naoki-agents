@@ -85,6 +85,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := agenthelpers.EnsureGit(ctx, wsEnv); err != nil {
 		return Response{}, err
 	}
+	// Ephemeral /workspace can still have lost+found or image seed; match
+	// BootstrapWorkspace and clear before clone into the mount path.
+	if res, err := wsEnv.Exec(ctx, []string{"/bin/sh", "-c",
+		"rm -rf /workspace/* /workspace/.[!.]* /workspace/..?* 2>/dev/null || true"}, "/"); err != nil {
+		return Response{}, fmt.Errorf("naokifileagent: clear workspace: %w", err)
+	} else if res.ExitCode != 0 {
+		return Response{}, fmt.Errorf("naokifileagent: clear workspace exit %d", res.ExitCode)
+	}
 	cloneRes, err := wsEnv.Exec(ctx, []string{"git", "clone", "--depth=1", "--branch", branch, cloneURL, "/workspace"}, "/")
 	if err != nil {
 		return Response{}, fmt.Errorf("naokifileagent: clone exec: %w", err)

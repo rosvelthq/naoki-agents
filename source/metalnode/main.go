@@ -131,13 +131,22 @@ type execResp struct {
 	Error    string `json:"error,omitempty"`
 }
 
+func metalnodeRootfsDir() string {
+	scripts := strings.TrimSpace(os.Getenv("NAOKI_METALNODE_ROOTFS"))
+	if scripts == "" {
+		scripts = "/opt/naoki/metalnode/rootfs"
+	}
+	script := filepath.Join(scripts, "build-rootfs-from-oci.sh")
+	if _, err := os.Stat(script); err != nil {
+		log.Fatalf("invalid NAOKI_METALNODE_ROOTFS %q: %v", scripts, err)
+	}
+	return scripts
+}
+
 func main() {
 	initNetworkConfig()
 	cleanupStaleRuntime()
-	scripts := os.Getenv("NAOKI_METALNODE_ROOTFS")
-	if scripts == "" {
-		scripts = "/naoki/ovh-investigation/source/metalnode/rootfs"
-	}
+	scripts := metalnodeRootfsDir()
 	s := &server{
 		projects:    make(map[string]*project),
 		imageBuilds: make(map[string]*pendingImageBuild),

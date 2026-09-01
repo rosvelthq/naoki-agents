@@ -1,4 +1,5 @@
-// Command service-test runs Go unit tests for every module under source/service.
+// Command service-test runs Go unit tests for every module under source/service,
+// source/metalnode, and source/naokipod.
 // Presentation/service uses go list + e2e path exclusion (same behavior as legacy CI shell).
 //
 // Modules run in parallel (default: GOMAXPROCS). Override with SERVICE_TEST_JOBS.
@@ -43,10 +44,14 @@ func gitTopLevel() (string, error) {
 }
 
 func runAll(root string) error {
-	base := filepath.Join(root, "source", "service")
-	mods, err := findGoMods(base)
-	if err != nil {
-		return err
+	var mods []string
+	for _, rel := range []string{"source/service", "source/metalnode", "source/naokipod"} {
+		base := filepath.Join(root, filepath.FromSlash(rel))
+		found, err := findGoMods(base)
+		if err != nil {
+			return err
+		}
+		mods = append(mods, found...)
 	}
 	sort.Strings(mods)
 

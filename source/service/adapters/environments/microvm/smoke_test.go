@@ -90,6 +90,14 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 		"/",
 	)
 	cancelExec2()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ExitCode != 7 ||
+		result.Stdout != "naoki-real-stdout" ||
+		result.Stderr != "naoki-real-stderr" {
+		t.Fatalf("Exec result = %+v", result)
+	}
 	if err := group.Disconnect(); err != nil {
 		t.Fatal(err)
 	}

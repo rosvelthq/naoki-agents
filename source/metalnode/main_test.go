@@ -4,9 +4,22 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestMetalnodeRootfsDirUsesEnv(t *testing.T) {
+	t.Setenv("NAOKI_METALNODE_ROOTFS", t.TempDir())
+	script := filepath.Join(os.Getenv("NAOKI_METALNODE_ROOTFS"), "build-rootfs-from-oci.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := metalnodeRootfsDir(); got != os.Getenv("NAOKI_METALNODE_ROOTFS") {
+		t.Fatalf("got %q want %q", got, os.Getenv("NAOKI_METALNODE_ROOTFS"))
+	}
+}
 
 func TestHandleCreateAddsToExistingProject(t *testing.T) {
 	p := &project{

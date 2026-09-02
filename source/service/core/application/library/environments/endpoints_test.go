@@ -79,3 +79,37 @@ func TestOrderEndpointsEntryLast_movesEntryToEnd(t *testing.T) {
 		t.Fatalf("non-entry order changed unexpectedly: %+v", got)
 	}
 }
+
+func TestOrderEndpointsEntryLast_keepsSiblingFacesWhenNamedBySlug(t *testing.T) {
+	// Platform SoT: each ${nki.service.<slug>.port} face is its own endpoint row
+	// (UUID route). ContainerName must be the slug — using the Boot key for every
+	// face collapses siblings in OrderEndpointsEntryLast and breaks UNIQUE
+	// (environment_id, container_name, host_port) when they share one publish.
+	got := OrderEndpointsEntryLast([]domainenvironment.Endpoint{
+		{ID: "landing", ContainerName: "acme-site-landing", HostPort: 18001, ContainerPort: 8080},
+		{ID: "pro", ContainerName: "acme-site-pro", HostPort: 18001, ContainerPort: 8080},
+		{ID: "red", ContainerName: "acme-site-red", HostPort: 18001, ContainerPort: 8080},
+	}, "acme-site-landing")
+	if len(got) != 3 {
+		t.Fatalf("len=%d want 3", len(got))
+	}
+	if got[2].ID != "landing" || got[0].ID != "pro" || got[1].ID != "red" {
+		t.Fatalf("got %+v", got)
+	}
+	views := BuildEndpointViews("env", got, "stage.rosvelt.com", "https://app.rosvelt.com")
+	if len(views) != 3 {
+		t.Fatalf("views=%d", len(views))
+	}
+	entryCount := 0
+	for _, v := range views {
+		if v.IsEntry {
+			entryCount++
+		}
+		if v.URL == "" {
+			t.Fatalf("missing public URL for %+v", v)
+		}
+	}
+	if entryCount != 1 {
+		t.Fatalf("IsEntry count=%d want 1", entryCount)
+	}
+}

@@ -256,7 +256,9 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 				endpoints = append(endpoints, domainenvironment.Endpoint{
 					ID:            b.RouteID,
 					EnvironmentID: environmentID,
-					ContainerName: res.key,
+					// Face slug (not Boot key): multi-face shares one container/host
+					// port; distinct names are required to persist each public route.
+					ContainerName: slug,
 					HostPort:      pub.HostPort,
 					ContainerPort: pub.ContainerPort,
 					ContainerRef:  res.containerRef,

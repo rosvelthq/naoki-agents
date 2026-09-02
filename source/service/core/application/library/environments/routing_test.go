@@ -1,13 +1,19 @@
 package environments
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestPublicHostAndURL(t *testing.T) {
 	routeID := "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7a"
 	got := PublicURL(routeID, "localhost", "http://127.0.0.1:8080")
-	want := "http://" + routeID + ".environments.localhost:8080"
+	want := "http://" + RouteHostLabel(routeID) + ".environments.localhost:8080"
 	if got != want {
 		t.Fatalf("PublicURL() = %q, want %q", got, want)
+	}
+	if strings.Contains(got, routeID) {
+		t.Fatalf("public URL must not contain raw UUID: %q", got)
 	}
 }
 

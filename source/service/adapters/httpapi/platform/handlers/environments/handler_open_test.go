@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
 )
@@ -73,7 +74,7 @@ func TestOpenEnvironment_BootstrapHTMLIsNotCacheable(t *testing.T) {
 	if !strings.Contains(body, `id="naoki_entry"`) {
 		t.Fatal("expected entry session form")
 	}
-	if !strings.Contains(body, testRouteID+".environments.localhost") {
+	if !strings.Contains(body, envshared.PublicHost(testRouteID, "localhost")) {
 		t.Fatalf("expected entry route host in body: %s", body)
 	}
 	if !strings.Contains(body, "/_naoki/bootstrap-siblings") {

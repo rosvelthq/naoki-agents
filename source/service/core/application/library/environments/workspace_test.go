@@ -8,6 +8,21 @@ import (
 	"naokiagents/service/core/domain/naokifile"
 )
 
+func TestNewRouteID_isUUIDVersion7(t *testing.T) {
+	id, err := newRouteID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(id) != 36 || id[14] != '7' {
+		t.Fatalf("want UUID v7, got %q", id)
+	}
+	label := RouteHostLabel(id)
+	got, ok := parseRouteHostLabel(label)
+	if !ok || got != id {
+		t.Fatalf("crockford roundtrip %q -> %q ok=%v", label, got, ok)
+	}
+}
+
 func TestAssertHostPortBindingsUnique_conflict(t *testing.T) {
 	workspaces := []proclib.WorkspaceEnv{
 		{ShortName: "backend", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"8080:8080"}}}},

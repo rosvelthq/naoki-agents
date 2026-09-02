@@ -22,14 +22,14 @@ func newTestNki() *NkiResolver {
 func TestNkiResolver_FlattenPerGroup(t *testing.T) {
 	got := newTestNki().Flatten()
 	want := map[string]string{
-		"NKI__SERVICE__API__URL":            "https://" + nkiRouteAPI + ".environments.localhost:8080",
-		"NKI__SERVICE__API__HOST":           nkiRouteAPI + ".environments.localhost",
+		"NKI__SERVICE__API__URL":            PublicURL(nkiRouteAPI, "localhost", nkiBaseURL),
+		"NKI__SERVICE__API__HOST":           PublicHost(nkiRouteAPI, "localhost"),
 		"NKI__SERVICE__API__PORT":           "8080",
 		"NKI__SERVICE__API__NET_URL":        "http://api:8000",
 		"NKI__SERVICE__API__NET_HOST":       "api",
 		"NKI__SERVICE__API__NET_PORT":       "8000",
-		"NKI__SERVICE__WEB_ADMIN__URL":      "https://" + nkiRouteWeb + ".environments.localhost:8080",
-		"NKI__SERVICE__WEB_ADMIN__HOST":     nkiRouteWeb + ".environments.localhost",
+		"NKI__SERVICE__WEB_ADMIN__URL":      PublicURL(nkiRouteWeb, "localhost", nkiBaseURL),
+		"NKI__SERVICE__WEB_ADMIN__HOST":     PublicHost(nkiRouteWeb, "localhost"),
 		"NKI__SERVICE__WEB_ADMIN__PORT":     "8080",
 		"NKI__SERVICE__WEB_ADMIN__NET_URL":  "http://web-admin:3000",
 		"NKI__SERVICE__WEB_ADMIN__NET_HOST": "web-admin",
@@ -120,7 +120,7 @@ func TestNkiResolver_FlattenOmitsPortWithoutEdge(t *testing.T) {
 	if _, ok := got["NKI__SERVICE__API__PORT"]; ok {
 		t.Fatalf("PORT should be omitted when the base URL has no edge port: %v", got)
 	}
-	if got["NKI__SERVICE__API__URL"] != "https://"+nkiRouteAPI+".environments.localhost" {
+	if got["NKI__SERVICE__API__URL"] != "https://"+RouteHostLabel(nkiRouteAPI)+".environments.localhost" {
 		t.Fatalf("url without edge port = %q", got["NKI__SERVICE__API__URL"])
 	}
 }
@@ -149,7 +149,7 @@ func TestFlattenNkiSugar(t *testing.T) {
 func TestNkiResolver_ResolveValue(t *testing.T) {
 	r := newTestNki()
 	cases := []struct{ in, want string }{
-		{"${nki.service.api.url}", "https://" + nkiRouteAPI + ".environments.localhost:8080"},
+		{"${nki.service.api.url}", PublicURL(nkiRouteAPI, "localhost", nkiBaseURL)},
 		{"${nki.service.api.net_host}", "api"},
 		{"DB=${nki.service.web-admin.net_url}", "DB=http://web-admin:3000"},
 		{"${nki.service.api.port}", "8080"},
@@ -179,7 +179,7 @@ func TestApplyNkiEnv(t *testing.T) {
 		"EXPLICIT": "keep-me",
 	}
 	ApplyNkiEnv(env, r)
-	if env["API_URL"] != "https://"+nkiRouteAPI+".environments.localhost:8080" {
+	if env["API_URL"] != PublicURL(nkiRouteAPI, "localhost", nkiBaseURL) {
 		t.Errorf("API_URL = %q", env["API_URL"])
 	}
 	if env["DB_HOST"] != "web-admin" {

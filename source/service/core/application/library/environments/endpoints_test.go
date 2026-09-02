@@ -21,7 +21,7 @@ func TestBuildEndpointViews_allPublished(t *testing.T) {
 		if v.URL == "" {
 			t.Fatalf("missing url for %+v", v)
 		}
-		want := "http://" + endpoints[i].ID + ".environments.localhost:8080"
+		want := "http://" + RouteHostLabel(endpoints[i].ID) + ".environments.localhost:8080"
 		if v.URL != want {
 			t.Fatalf("url[%d] = %q, want %q", i, v.URL, want)
 		}

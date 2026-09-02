@@ -91,7 +91,7 @@ func TestSessionTokenSigner_tokenHasNoJWTShape(t *testing.T) {
 func TestPublicHost_singleLabelUnderWildcard(t *testing.T) {
 	id := "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7b"
 	got := PublicHost(id, "localhost")
-	want := id + ".environments.localhost"
+	want := RouteHostLabel(id) + ".environments.localhost"
 	if got != want {
 		t.Fatalf("PublicHost() = %q, want %q", got, want)
 	}

@@ -97,9 +97,9 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 			p.handleSession(w, r, row)
 			return
 		}
-		// Browser OIDC/XHR between sibling hosts (e.g. SPA → IdP) sends a CORS
-		// preflight without cookies; answer it without auth when Origin is a
-		// sibling endpoint of this same environment.
+		// Browser XHR between sibling hosts (SPA → API/IdP) sends CORS preflight
+		// without cookies; answer it without auth when Origin is a sibling endpoint
+		// of this same environment.
 		if r.Method == http.MethodOptions && p.allowSiblingEnvironmentCORS(w, r, row.ID) {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			if reqHeaders := strings.TrimSpace(r.Header.Get("Access-Control-Request-Headers")); reqHeaders != "" {
@@ -111,12 +111,11 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		// IdP routes (/auth/*) are public on the environment host: Keycloak must be
-		// reachable for browser OIDC (discovery/authorize/token) without a host-only
-		// session cookie on that sibling. App routes still require the cookie.
-		// Do NOT write CORS on w here — ReverseProxy + ModifyResponse owns ACAO;
-		// pre-setting it duplicates Access-Control-Allow-Origin and browsers reject.
-		if isPublicOIDCPath(r.URL.Path) {
+		// Cross-host sibling XHR cannot attach the destination host-only cookie
+		// (fetch credentials default is same-origin). Origin is browser-set; do not
+		// special-case paths. Navigation (no Origin) still requires the cookie.
+		// Do NOT write CORS on w here — ReverseProxy + ModifyResponse owns ACAO.
+		if p.isCrossHostSiblingOrigin(r.Context(), r.Header.Get("Origin"), row.ID, hostRoute.RouteID) {
 			p.servePublic(w, r, row, endpoint)
 			return
 		}
@@ -124,10 +123,6 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 			p.serve(w, r, row, endpoint)
 		}))
 	})
-}
-
-func isPublicOIDCPath(path string) bool {
-	return strings.HasPrefix(path, "/auth/")
 }
 
 func (p *Proxy) allowEnvironmentSessionCORS(w http.ResponseWriter, r *http.Request) {
@@ -154,19 +149,34 @@ func (p *Proxy) allowSiblingEnvironmentCORS(w http.ResponseWriter, r *http.Reque
 }
 
 func (p *Proxy) isSiblingEnvironmentOrigin(ctx context.Context, origin, environmentID string) bool {
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
+	_, row := p.resolveEnvironmentOrigin(ctx, origin)
+	return row != nil && row.ID == environmentID
+}
+
+// isCrossHostSiblingOrigin is true when Origin is another public endpoint of the
+// same environment (not this Host). Used to proxy credential-less browser XHR.
+func (p *Proxy) isCrossHostSiblingOrigin(ctx context.Context, origin, environmentID, currentRouteID string) bool {
+	ep, row := p.resolveEnvironmentOrigin(ctx, origin)
+	if ep == nil || row == nil || row.ID != environmentID {
 		return false
+	}
+	return ep.ID != "" && ep.ID != currentRouteID
+}
+
+func (p *Proxy) resolveEnvironmentOrigin(ctx context.Context, origin string) (*environment.Endpoint, *environment.Environment) {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return nil, nil
 	}
 	parsed, ok := envshared.ParseEnvironmentHost(u.Host, p.cfg.EnvironmentDomain)
 	if !ok {
-		return false
+		return nil, nil
 	}
 	ep, row, err := p.resolveRoute(ctx, parsed.RouteID)
 	if err != nil || ep == nil || row == nil {
-		return false
+		return nil, nil
 	}
-	return row.ID == environmentID
+	return ep, row
 }
 
 func (p *Proxy) isAllowedSessionOrigin(origin string) bool {
@@ -352,10 +362,10 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, row *environment.E
 	p.proxyUpstream(w, r, endpoint, upstream, row.ID)
 }
 
-// servePublic proxies without an environment session cookie. Used for IdP paths
-// under /auth/* so browser OIDC can reach Keycloak across sibling hosts.
-// Operational state is hidden from unauthenticated callers (uniform 404), matching
-// the RBAC opacity rule on authenticated routes.
+// servePublic proxies without an environment session cookie. Used for cross-host
+// sibling Origin (SPA on web → api/identity on another endpoint of the same
+// environment). Operational state is hidden from these callers (uniform 404)
+// when the environment is not running, matching the RBAC opacity rule.
 func (p *Proxy) servePublic(w http.ResponseWriter, r *http.Request, row *environment.Environment, endpoint *environment.Endpoint) {
 	if row.Status != environment.StatusRunning || endpoint == nil || p.env == nil {
 		http.Error(w, "not found", http.StatusNotFound)

@@ -38,16 +38,16 @@ func EnvironmentHostSuffix(environmentDomain string) string {
 	return ".environments." + NormalizeEnvironmentDomain(environmentDomain)
 }
 
-// PublicHost builds {routeID}.environments.{domain}.
+// PublicHost builds {crockford(routeID)}.environments.{domain}.
 //
-// One UUID label (36 chars) under the wildcard *.environments.{domain}. The
-// route id is the endpoint row id — not a service slug, not a host port.
+// One Crockford-Base32 label (26 chars, no hyphens) under the wildcard
+// *.environments.{domain}. The route id in the DB remains the endpoint UUID.
 func PublicHost(routeID, environmentDomain string) string {
-	return strings.TrimSpace(routeID) + EnvironmentHostSuffix(environmentDomain)
+	return RouteHostLabel(routeID) + EnvironmentHostSuffix(environmentDomain)
 }
 
 // PublicURL builds the browser-facing environment URL routed through the API edge
-// (e.g. https://{uuid}.environments.localhost:8080).
+// (e.g. https://{crockford}.environments.localhost:8080).
 func PublicURL(routeID, environmentDomain, publicBaseURL string) string {
 	host := PublicHost(routeID, environmentDomain)
 
@@ -90,7 +90,7 @@ func EnvironmentAccessCookieName() string { return environmentAccessCookie }
 
 // ParsedEnvironmentHost is the result of parsing a environment subdomain host.
 type ParsedEnvironmentHost struct {
-	RouteID string // endpoint id (UUID) — public hostname label
+	RouteID string // endpoint id (UUID), decoded from the public label
 }
 
 // ParseEnvironmentHost parses {routeID}.environments.{domain}.
@@ -104,10 +104,11 @@ func ParseEnvironmentHost(host, environmentDomain string) (ParsedEnvironmentHost
 	if rest == "" || strings.Contains(rest, ".") {
 		return ParsedEnvironmentHost{}, false
 	}
-	if !environmentHostUUID.MatchString(rest) {
+	routeID, ok := parseRouteHostLabel(rest)
+	if !ok {
 		return ParsedEnvironmentHost{}, false
 	}
-	return ParsedEnvironmentHost{RouteID: rest}, true
+	return ParsedEnvironmentHost{RouteID: routeID}, true
 }
 
 // SessionCORSOriginsFromBaseURL lists browser origins allowed to POST /_naoki/session with credentials.

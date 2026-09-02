@@ -101,7 +101,7 @@ func TestProxy_siblingEnvironmentCORS(t *testing.T) {
 	}
 }
 
-func TestProxy_publicAuthPathSkipsSessionCookie(t *testing.T) {
+func TestProxy_siblingOriginSkipsSessionCookie(t *testing.T) {
 	siblingRoute := "01932f4a-bbbb-4bbb-8ccc-2b3c4d5e6f7a"
 	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusRunning}
 	env := &fakeEnvProvider{addr: "127.0.0.1:1"}
@@ -109,8 +109,8 @@ func TestProxy_publicAuthPathSkipsSessionCookie(t *testing.T) {
 		ProxyConfig{EnvironmentDomain: "localhost"},
 		newRBACTestContainer(nil),
 		fakeRouting{row: row, endpoints: []environment.Endpoint{
-			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "identity", HostPort: 8080, ContainerPort: 3000, ContainerRef: "c1"},
-			{ID: siblingRoute, EnvironmentID: testEnvironmentID, ContainerName: "frontend", HostPort: 8081, ContainerPort: 8080},
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "api", HostPort: 8080, ContainerPort: 54321, ContainerRef: "c1"},
+			{ID: siblingRoute, EnvironmentID: testEnvironmentID, ContainerName: "web", HostPort: 8081, ContainerPort: 8080},
 		}},
 		env,
 		fakeAuth{},
@@ -122,21 +122,21 @@ func TestProxy_publicAuthPathSkipsSessionCookie(t *testing.T) {
 
 	siblingOrigin := "https://" + siblingRoute + ".environments.localhost:8080"
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/auth/realms/yasui/.well-known/openid-configuration", nil)
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/rest/v1/users", nil)
 	req.Host = testRouteID + ".environments.localhost:8080"
 	req.Header.Set("Origin", siblingOrigin)
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next should not run")
 	})).ServeHTTP(rec, req)
 	if rec.Code == http.StatusUnauthorized {
-		t.Fatalf("public /auth/ must not require session cookie, got 401")
+		t.Fatalf("sibling Origin must not require session cookie, got 401")
 	}
 	if !env.called {
-		t.Fatal("expected upstream resolve for public /auth/")
+		t.Fatal("expected upstream resolve for sibling Origin")
 	}
 }
 
-func TestProxy_publicAuthPathHidesNotRunning(t *testing.T) {
+func TestProxy_authPathWithoutOriginRequiresCookie(t *testing.T) {
 	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusBooting}
 	p, err := NewProxy(
 		ProxyConfig{EnvironmentDomain: "localhost"},
@@ -157,11 +157,71 @@ func TestProxy_publicAuthPathHidesNotRunning(t *testing.T) {
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next should not run")
 	})).ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("code = %d, want 404 (hide not-running)", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("code = %d, want 401 (no Origin is navigation; cookie required)", rec.Code)
 	}
 	if strings.Contains(rec.Body.String(), "not running") {
 		t.Fatalf("must not leak run state: %s", rec.Body.String())
+	}
+}
+
+func TestProxy_selfOriginRequiresCookie(t *testing.T) {
+	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusRunning}
+	env := &fakeEnvProvider{addr: "127.0.0.1:1"}
+	p, err := NewProxy(
+		ProxyConfig{EnvironmentDomain: "localhost"},
+		newRBACTestContainer(nil),
+		fakeRouting{row: row, endpoints: []environment.Endpoint{
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "api", HostPort: 8080, ContainerPort: 54321, ContainerRef: "c1"},
+		}},
+		env,
+		fakeAuth{},
+		"test-session-secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/rest/v1/users", nil)
+	req.Host = testRouteID + ".environments.localhost:8080"
+	req.Header.Set("Origin", "https://"+testRouteID+".environments.localhost:8080")
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next should not run")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("same-host Origin without cookie must 401, got %d", rec.Code)
+	}
+	if env.called {
+		t.Fatal("must not resolve upstream without cookie for self Origin")
+	}
+}
+
+func TestProxy_siblingOriginHidesNotRunning(t *testing.T) {
+	siblingRoute := "01932f4a-bbbb-4bbb-8ccc-2b3c4d5e6f7a"
+	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusBooting}
+	p, err := NewProxy(
+		ProxyConfig{EnvironmentDomain: "localhost"},
+		newRBACTestContainer(nil),
+		fakeRouting{row: row, endpoints: []environment.Endpoint{
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "api", HostPort: 8080, ContainerPort: 54321, ContainerRef: "c1"},
+			{ID: siblingRoute, EnvironmentID: testEnvironmentID, ContainerName: "web", HostPort: 8081, ContainerPort: 8080},
+		}},
+		&fakeEnvProvider{addr: "127.0.0.1:1"},
+		fakeAuth{},
+		"test-session-secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/rest/v1/users", nil)
+	req.Host = testRouteID + ".environments.localhost:8080"
+	req.Header.Set("Origin", "https://"+siblingRoute+".environments.localhost:8080")
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next should not run")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("code = %d, want 404 (hide not-running)", rec.Code)
 	}
 }
 

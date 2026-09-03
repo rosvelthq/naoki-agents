@@ -63,9 +63,10 @@ func TestComplete_HappyPath(t *testing.T) {
 	if res.Usage.TotalTokens != 15 {
 		t.Errorf("usage wrong: %+v", res.Usage)
 	}
-	// Model must be in the URL path.
-	if !strings.Contains(gotPath, "gemini-2.0-flash") {
-		t.Errorf("model not in URL path: %s", gotPath)
+	// Vertex Express path: /v1/publishers/google/models/{model}:generateContent
+	wantPath := "/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+	if gotPath != wantPath {
+		t.Errorf("path = %q, want %q", gotPath, wantPath)
 	}
 }
 
@@ -129,7 +130,7 @@ func newSendClient(t *testing.T, rt roundTripperFunc) *Client {
 	c, err := NewWithHTTPClient(Config{
 		APIKey:       "test-key",
 		BaseURL:      "https://example.invalid",
-		DefaultModel: "gemini-2.0-flash",
+		DefaultModel: "gemini-2.5-flash",
 	}, &http.Client{Transport: rt})
 	if err != nil {
 		t.Fatalf("new client: %v", err)
@@ -146,8 +147,9 @@ func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
 		]},"finishReason":"STOP"}],
 		"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":20,"totalTokenCount":120}}`
 	c := newSendClient(t, func(r *http.Request) (*http.Response, error) {
-		// Verify model is in the URL.
-		if !strings.Contains(r.URL.Path, "gemini-2.0-flash") {
+		want := "/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+		if r.URL.Path != want {
+			t.Errorf("path = %q, want %q", r.URL.Path, want)
 			return jsonResp(400, `{}`), nil
 		}
 		return jsonResp(200, body), nil
@@ -185,7 +187,20 @@ func TestSendMessage_PermanentError(t *testing.T) {
 
 func TestModelLimits(t *testing.T) {
 	c := newSendClient(t, func(r *http.Request) (*http.Response, error) { return nil, nil })
-	if got := c.ModelLimits("gemini-2.0-flash"); got.ContextWindow != 0 {
+	if got := c.ModelLimits("gemini-2.5-flash"); got.ContextWindow != 0 {
 		t.Errorf("adapter must not ship model config = %+v", got)
+	}
+}
+
+func TestDefaultConfig_VertexExpress(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.BaseURL != "https://aiplatform.googleapis.com" {
+		t.Errorf("BaseURL = %q", cfg.BaseURL)
+	}
+	if cfg.DefaultModel != "gemini-2.5-flash" {
+		t.Errorf("DefaultModel = %q", cfg.DefaultModel)
+	}
+	if p := generateContentPath("gemini-2.5-flash"); p != "/v1/publishers/google/models/gemini-2.5-flash:generateContent" {
+		t.Errorf("generateContentPath = %q", p)
 	}
 }

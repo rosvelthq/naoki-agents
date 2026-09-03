@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"naokiagents/service/infrastructure/retry"
@@ -27,10 +28,10 @@ func New(cfg Config) (*Client, error) {
 		return nil, errors.New("gemini: API key is required")
 	}
 	if cfg.BaseURL == "" {
-		cfg.BaseURL = "https://generativelanguage.googleapis.com"
+		cfg.BaseURL = DefaultConfig().BaseURL
 	}
 	if cfg.DefaultModel == "" {
-		cfg.DefaultModel = "gemini-2.0-flash"
+		cfg.DefaultModel = DefaultConfig().DefaultModel
 	}
 	return &Client{
 		cfg:  cfg,
@@ -142,15 +143,21 @@ func (c *Client) resolveModel(override string) string {
 	return c.cfg.DefaultModel
 }
 
-// doHTTPCall posts to the Gemini generateContent endpoint.
+// generateContentPath is the Vertex Express REST path for generateContent.
+// Docs: aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent
+func generateContentPath(model string) string {
+	return "/v1/publishers/google/models/" + model + ":generateContent"
+}
+
+// doHTTPCall posts to the Vertex Express generateContent endpoint.
 // The model is embedded in the URL path, not the request body.
 func (c *Client) doHTTPCall(ctx context.Context, model string, body []byte) (generateResponse, error) {
-	url := c.cfg.BaseURL + "/v1beta/models/" + model + ":generateContent"
+	url := strings.TrimRight(c.cfg.BaseURL, "/") + generateContentPath(model)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return generateResponse{}, fmt.Errorf("gemini: build request: %w", err)
 	}
-	// Use header auth to avoid leaking the key in request logs.
+	// Express API key auth — header avoids leaking the key in request logs/URLs.
 	httpReq.Header.Set("x-goog-api-key", c.cfg.APIKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 

@@ -19,8 +19,10 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		BaseURL:        "https://generativelanguage.googleapis.com",
-		DefaultModel:   "gemini-2.0-flash",
+		// Vertex Express (Gemini Enterprise Agent Platform express mode).
+		// AI Studio (generativelanguage.googleapis.com) is unsupported with Express keys.
+		BaseURL:        "https://aiplatform.googleapis.com",
+		DefaultModel:   "gemini-2.5-flash",
 		Timeout:        5 * time.Minute,
 		MaxRetries:     10,
 		RetryBaseDelay: 500 * time.Millisecond,

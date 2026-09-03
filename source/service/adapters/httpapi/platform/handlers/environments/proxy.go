@@ -25,7 +25,7 @@ type ProxyConfig struct {
 	AllowedSessionOrigins []string
 }
 
-// Proxy routes {routeID}.environments.<domain> to containers on the environment network.
+// Proxy routes {routeID}.naoki.<domain> to containers on the environment network.
 type Proxy struct {
 	cfg           ProxyConfig
 	container     *di.Container

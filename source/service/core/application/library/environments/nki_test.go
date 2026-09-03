@@ -120,7 +120,7 @@ func TestNkiResolver_FlattenOmitsPortWithoutEdge(t *testing.T) {
 	if _, ok := got["NKI__SERVICE__API__PORT"]; ok {
 		t.Fatalf("PORT should be omitted when the base URL has no edge port: %v", got)
 	}
-	if got["NKI__SERVICE__API__URL"] != "https://"+RouteHostLabel(nkiRouteAPI)+".environments.localhost" {
+	if got["NKI__SERVICE__API__URL"] != "https://"+RouteHostLabel(nkiRouteAPI)+".naoki.localhost" {
 		t.Fatalf("url without edge port = %q", got["NKI__SERVICE__API__URL"])
 	}
 }

@@ -42,7 +42,7 @@ Config structs: [`internal/bootstrap/config/`](../../../../../source/service/pre
 | `PRESENTATION__WORKBENCH__VITE__PROXY_TARGET` | `PRESENTATION__API__BASE_URL` or `http://127.0.0.1:8080` | Workbench Vite dev proxy target. |
 | `INTERNAL__ENVIRONMENT__SECURE_COOKIES` | `false` | When `true`, environment session cookies use `Secure` + CHIPS for HTTPS iframe embeds. |
 | `INTERNAL__ENVIRONMENT__SESSION_SECRET` | empty | **Required** when environment runtime is enabled (`openssl rand -hex 32`). |
-| `INTERNAL__ENVIRONMENT__DOMAIN` | `localhost` | Suffix for environment hosts. |
+| `INTERNAL__ENVIRONMENT__DOMAIN` | `localhost` | Parent domain after `.naoki.`. Hosts are `{id}.naoki.{DOMAIN}` (local `*.naoki.localhost`; stage `*.naoki.stg.rosvelt.com`; prod `*.naoki.rosvelt.com`). |
 | `INTERNAL__ENVIRONMENT__TTL_HOURS` | `24` | Environment expiry, in hours. |
 | `INTERNAL__ENVIRONMENT__MOUNT_DOCKER_SOCKET` | `false` | **Local dev only.** See `.env.example.yaml` comments. |
 | `INTERNAL__ENVIRONMENT__DOCKER_WORKSPACE_ROOT` | `/tmp/naoki-environment-workspaces` | Host workspace root with socket mount. |

@@ -22,7 +22,7 @@ import (
 // endpoints turns service bindings into NKI endpoints, choosing the public shape.
 //
 // Without a local proxy this is the platform shape: the endpoint carries RouteID
-// and the resolver renders {RouteID}.environments.{domain} from it. With one, the
+// and the resolver renders {RouteID}.naoki.{domain} from it. With one, the
 // endpoint carries a concrete host/port/URL instead, which the resolver prefers
 // over the domain — that is what PublicURL/PublicHost/PublicPort exist for.
 func endpoints(bindings map[string]environments.ServiceBinding, opts ResolveOptions) []environments.NkiEndpoint {
@@ -64,7 +64,7 @@ func endpoints(bindings map[string]environments.ServiceBinding, opts ResolveOpti
 // The zero value resolves an internal-only group: services still get their
 // NKI__SERVICE__*__NET_* wiring, but no public URLs.
 type ResolveOptions struct {
-	// EnvironmentDomain is the platform environments domain ({route}.environments.{domain}).
+	// EnvironmentDomain is the platform environments domain ({route}.naoki.{domain}).
 	EnvironmentDomain string
 
 	// PublicBaseURL is the public edge base URL.

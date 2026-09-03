@@ -12,7 +12,7 @@ func TestApplyPreviewRuntimeEnv(t *testing.T) {
 		EnvironmentDomain: "localhost",
 		PublicBaseURL:     "https://127.0.0.1:8080",
 	})
-	want := "https://" + RouteHostLabel(routeID) + ".environments.localhost:8080"
+	want := "https://" + RouteHostLabel(routeID) + ".naoki.localhost:8080"
 	if env["NAOKI_APP_URL"] != want {
 		t.Fatalf("NAOKI_APP_URL = %q, want %q", env["NAOKI_APP_URL"], want)
 	}

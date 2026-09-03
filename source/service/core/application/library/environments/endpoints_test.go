@@ -21,7 +21,7 @@ func TestBuildEndpointViews_allPublished(t *testing.T) {
 		if v.URL == "" {
 			t.Fatalf("missing url for %+v", v)
 		}
-		want := "http://" + RouteHostLabel(endpoints[i].ID) + ".environments.localhost:8080"
+		want := "http://" + RouteHostLabel(endpoints[i].ID) + ".naoki.localhost:8080"
 		if v.URL != want {
 			t.Fatalf("url[%d] = %q, want %q", i, v.URL, want)
 		}
@@ -96,7 +96,7 @@ func TestOrderEndpointsEntryLast_keepsSiblingFacesWhenNamedBySlug(t *testing.T) 
 	if got[2].ID != "landing" || got[0].ID != "pro" || got[1].ID != "red" {
 		t.Fatalf("got %+v", got)
 	}
-	views := BuildEndpointViews("env", got, "stage.rosvelt.com", "https://app.rosvelt.com")
+	views := BuildEndpointViews("env", got, "stg.rosvelt.com", "https://app.rosvelt.com")
 	if len(views) != 3 {
 		t.Fatalf("views=%d", len(views))
 	}

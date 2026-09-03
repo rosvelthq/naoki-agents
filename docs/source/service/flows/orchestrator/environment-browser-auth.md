@@ -1,6 +1,6 @@
 # Environment browser auth (workbench iframe)
 
-Ticket environments are shown in a workbench iframe at the **public environment host** (`{port}--{environmentId}.environments.<domain>` — a single DNS label under the shared suffix, so one wildcard certificate `*.environments.<domain>` covers every environment), with the app served at `/` (no path prefix).
+Ticket environments are shown in a workbench iframe at the **public environment host** (`{port}--{environmentId}.naoki.<domain>` — a single DNS label under the shared suffix, so one wildcard certificate `*.naoki.<domain>` covers every environment), with the app served at `/` (no path prefix).
 
 ## Supported model
 

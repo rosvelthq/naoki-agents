@@ -9,8 +9,11 @@ import (
 )
 
 const (
-	// DefaultEnvironmentDomain is the dev environment parent domain (*.environments.<domain>).
+	// DefaultEnvironmentDomain is the dev parent domain (*.naoki.<domain>).
 	DefaultEnvironmentDomain = "localhost"
+	// environmentHostZone is the DNS label under which preview hosts live:
+	// {crockford}.naoki.{domain} — stage: *.naoki.stg.rosvelt.com; prod: *.naoki.rosvelt.com.
+	environmentHostZone = "naoki"
 	// SessionPath establishes an HttpOnly environment session cookie (POST only).
 	SessionPath = "/_naoki/session"
 	// BootstrapSiblingsPath runs on the entry host after session mint: iframe-POSTs
@@ -33,21 +36,21 @@ func NormalizeEnvironmentDomain(environmentDomain string) string {
 	return strings.TrimPrefix(domain, ".")
 }
 
-// EnvironmentHostSuffix is the DNS suffix shared by all environment hosts (e.g. ".environments.localhost").
+// EnvironmentHostSuffix is the DNS suffix shared by all environment hosts (e.g. ".naoki.localhost").
 func EnvironmentHostSuffix(environmentDomain string) string {
-	return ".environments." + NormalizeEnvironmentDomain(environmentDomain)
+	return "." + environmentHostZone + "." + NormalizeEnvironmentDomain(environmentDomain)
 }
 
-// PublicHost builds {crockford(routeID)}.environments.{domain}.
+// PublicHost builds {crockford(routeID)}.naoki.{domain}.
 //
 // One Crockford-Base32 label (26 chars, no hyphens) under the wildcard
-// *.environments.{domain}. The route id in the DB remains the endpoint UUID.
+// *.naoki.{domain}. The route id in the DB remains the endpoint UUID.
 func PublicHost(routeID, environmentDomain string) string {
 	return RouteHostLabel(routeID) + EnvironmentHostSuffix(environmentDomain)
 }
 
 // PublicURL builds the browser-facing environment URL routed through the API edge
-// (e.g. https://{crockford}.environments.localhost:8080).
+// (e.g. https://{crockford}.naoki.localhost:8080).
 func PublicURL(routeID, environmentDomain, publicBaseURL string) string {
 	host := PublicHost(routeID, environmentDomain)
 
@@ -93,7 +96,7 @@ type ParsedEnvironmentHost struct {
 	RouteID string // endpoint id (UUID), decoded from the public label
 }
 
-// ParseEnvironmentHost parses {routeID}.environments.{domain}.
+// ParseEnvironmentHost parses {routeID}.naoki.{domain}.
 func ParseEnvironmentHost(host, environmentDomain string) (ParsedEnvironmentHost, bool) {
 	host = strings.TrimSpace(strings.Split(host, ":")[0])
 	suffix := EnvironmentHostSuffix(environmentDomain)

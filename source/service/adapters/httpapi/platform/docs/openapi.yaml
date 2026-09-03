@@ -5153,7 +5153,7 @@ components:
         url:
           type: string
           format: uri
-          description: Public host URL (`{endpoint_id}.environments.<domain>` via the API edge).
+          description: Public host URL (`{endpoint_id}.naoki.<domain>` via the API edge).
         is_entry:
           type: boolean
 
@@ -5180,7 +5180,7 @@ components:
         url:
           type: string
           format: uri
-          description: Entry endpoint URL (`{port}.{environmentId}.environments.<domain>`).
+          description: Entry endpoint URL (`{port}.{environmentId}.naoki.<domain>`).
         endpoints:
           type: array
           items:

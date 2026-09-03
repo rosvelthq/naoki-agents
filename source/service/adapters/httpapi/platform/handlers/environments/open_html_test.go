@@ -7,7 +7,7 @@ import (
 
 func TestRenderBootstrapSiblingsHTML_waitsForIframeLoad(t *testing.T) {
 	html := renderBootstrapSiblingsHTML(
-		[]string{"https://sib.environments.localhost:8080/_naoki/session"},
+		[]string{"https://sib.naoki.localhost:8080/_naoki/session"},
 		"tok",
 		"/app",
 	)

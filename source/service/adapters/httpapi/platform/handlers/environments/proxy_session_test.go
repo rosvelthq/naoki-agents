@@ -114,7 +114,7 @@ func postSession(t *testing.T, h http.Handler) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(
 		http.MethodPost,
-		"http://"+testRouteID+".environments.localhost"+envshared.SessionPath,
+		"http://"+testRouteID+".naoki.localhost"+envshared.SessionPath,
 		strings.NewReader("access_token=tok"),
 	)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

@@ -65,10 +65,10 @@ func TestProxy_siblingEnvironmentCORS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	siblingOrigin := "https://" + siblingRoute + ".environments.localhost:8080"
+	siblingOrigin := "https://" + siblingRoute + ".naoki.localhost:8080"
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodOptions, "https://"+testRouteID+".environments.localhost:8080/auth/realms/yasui/.well-known/openid-configuration", nil)
-	req.Host = testRouteID + ".environments.localhost:8080"
+	req := httptest.NewRequest(http.MethodOptions, "https://"+testRouteID+".naoki.localhost:8080/auth/realms/yasui/.well-known/openid-configuration", nil)
+	req.Host = testRouteID + ".naoki.localhost:8080"
 	req.Header.Set("Origin", siblingOrigin)
 	req.Header.Set("Access-Control-Request-Method", "GET")
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -84,10 +84,10 @@ func TestProxy_siblingEnvironmentCORS(t *testing.T) {
 		t.Fatalf("Allow-Credentials = %q", got)
 	}
 
-	foreign := "https://01932f4a-cccc-4bbb-8ccc-2b3c4d5e6f7a.environments.localhost:8080"
+	foreign := "https://01932f4a-cccc-4bbb-8ccc-2b3c4d5e6f7a.naoki.localhost:8080"
 	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodOptions, "https://"+testRouteID+".environments.localhost:8080/api/v1/me", nil)
-	req2.Host = testRouteID + ".environments.localhost:8080"
+	req2 := httptest.NewRequest(http.MethodOptions, "https://"+testRouteID+".naoki.localhost:8080/api/v1/me", nil)
+	req2.Host = testRouteID + ".naoki.localhost:8080"
 	req2.Header.Set("Origin", foreign)
 	req2.Header.Set("Access-Control-Request-Method", "GET")
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -120,10 +120,10 @@ func TestProxy_siblingOriginSkipsSessionCookie(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	siblingOrigin := "https://" + siblingRoute + ".environments.localhost:8080"
+	siblingOrigin := "https://" + siblingRoute + ".naoki.localhost:8080"
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/rest/v1/users", nil)
-	req.Host = testRouteID + ".environments.localhost:8080"
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".naoki.localhost:8080/rest/v1/users", nil)
+	req.Host = testRouteID + ".naoki.localhost:8080"
 	req.Header.Set("Origin", siblingOrigin)
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next should not run")
@@ -152,8 +152,8 @@ func TestProxy_authPathWithoutOriginRequiresCookie(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/auth/realms/x/.well-known/openid-configuration", nil)
-	req.Host = testRouteID + ".environments.localhost:8080"
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".naoki.localhost:8080/auth/realms/x/.well-known/openid-configuration", nil)
+	req.Host = testRouteID + ".naoki.localhost:8080"
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next should not run")
 	})).ServeHTTP(rec, req)
@@ -182,9 +182,9 @@ func TestProxy_selfOriginRequiresCookie(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/rest/v1/users", nil)
-	req.Host = testRouteID + ".environments.localhost:8080"
-	req.Header.Set("Origin", "https://"+testRouteID+".environments.localhost:8080")
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".naoki.localhost:8080/rest/v1/users", nil)
+	req.Host = testRouteID + ".naoki.localhost:8080"
+	req.Header.Set("Origin", "https://"+testRouteID+".naoki.localhost:8080")
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next should not run")
 	})).ServeHTTP(rec, req)
@@ -214,9 +214,9 @@ func TestProxy_siblingOriginHidesNotRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".environments.localhost:8080/rest/v1/users", nil)
-	req.Host = testRouteID + ".environments.localhost:8080"
-	req.Header.Set("Origin", "https://"+siblingRoute+".environments.localhost:8080")
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".naoki.localhost:8080/rest/v1/users", nil)
+	req.Host = testRouteID + ".naoki.localhost:8080"
+	req.Header.Set("Origin", "https://"+siblingRoute+".naoki.localhost:8080")
 	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("next should not run")
 	})).ServeHTTP(rec, req)

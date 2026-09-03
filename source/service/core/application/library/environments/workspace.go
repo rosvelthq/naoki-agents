@@ -91,7 +91,7 @@ type ServiceBinding struct {
 	Slug           string
 	EnvironmentKey string // Boot() key / primary network name (= ServiceName(ws))
 	ListenPort     int    // listen port for THIS slug
-	RouteID        string // endpoint id → {RouteID}.environments.{domain}; empty when not routed
+	RouteID        string // endpoint id → {RouteID}.naoki.{domain}; empty when not routed
 	PortSpec       []naokifile.PortSpec
 }
 

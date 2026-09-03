@@ -50,7 +50,7 @@ func TestSystemPrompt_ChatAsTicketNotAssistantPM(t *testing.T) {
 func TestBuildSystemPrompt_IncludesReposAndEnvironment(t *testing.T) {
 	p := sendlib.BuildSystemPrompt(
 		[]string{`acme/next-app (branch main, workspace name usually "next-app")`},
-		"entry_preview_url=http://8080--env.environments.localhost:8080",
+		"entry_preview_url=http://8080--env.naoki.localhost:8080",
 	)
 	if !strings.Contains(p, "acme/next-app") {
 		t.Fatalf("missing repo context: %s", p)

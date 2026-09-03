@@ -20,9 +20,9 @@ func TestIsWebSocketUpgrade(t *testing.T) {
 }
 
 func TestApplyEdgeForwardHeaders(t *testing.T) {
-	in := httptest.NewRequest(http.MethodPost, "https://10001--id.environments.localhost:8080/", nil)
-	in.Host = "10001--id.environments.localhost:8080"
-	in.Header.Set("Origin", "https://10001--id.environments.localhost:8080")
+	in := httptest.NewRequest(http.MethodPost, "https://10001--id.naoki.localhost:8080/", nil)
+	in.Host = "10001--id.naoki.localhost:8080"
+	in.Header.Set("Origin", "https://10001--id.naoki.localhost:8080")
 	out := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:10001/", nil)
 	applyEdgeForwardHeaders(in, out)
 

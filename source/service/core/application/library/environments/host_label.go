@@ -6,7 +6,7 @@ import (
 )
 
 // Crockford Base32 (lowercase) of a 128-bit UUID: 26 chars, no hyphens.
-// DNS labels stay one token under *.environments.{domain}.
+// DNS labels stay one token under *.naoki.{domain}.
 const crockfordAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
 
 // RouteHostLabel is the public DNS label for an endpoint id (UUID in DB).

@@ -11,7 +11,7 @@ import (
 //
 // Slug names the NKI__SERVICE__<X>__* variables AND is the container's alias on the
 // per-ticket Docker network (net_host). ContainerPort is the internal listen port,
-// always present. RouteID is the public hostname UUID ({RouteID}.environments.…) and
+// always present. RouteID is the public hostname UUID ({RouteID}.naoki.…) and
 // is set ONLY when the service declares an external `.port` token in IMAGE.PORTS; an
 // internal-only service (net_port) leaves it empty and gets net_* vars but no public
 // URL. PublicURL/PublicHost/PublicPort let an EnvironmentProvider supply its own

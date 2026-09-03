@@ -15,7 +15,7 @@ func TestParseEnvironmentHost_rejectsApiHost(t *testing.T) {
 
 func TestParseEnvironmentHost_acceptsRouteUUID(t *testing.T) {
 	id := "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7a"
-	host := id + ".environments.localhost:8080"
+	host := id + ".naoki.localhost:8080"
 	parsed, ok := envshared.ParseEnvironmentHost(host, "localhost")
 	if !ok {
 		t.Fatal("expected ok")
@@ -27,7 +27,7 @@ func TestParseEnvironmentHost_acceptsRouteUUID(t *testing.T) {
 
 func TestParseEnvironmentHost_rejectsLegacyDottedHost(t *testing.T) {
 	id := "01932f4a-8b2c-7d3e-9f1a-2b3c4d5e6f7a"
-	if _, ok := envshared.ParseEnvironmentHost("8080."+id+".environments.localhost:8080", "localhost"); ok {
+	if _, ok := envshared.ParseEnvironmentHost("8080."+id+".naoki.localhost:8080", "localhost"); ok {
 		t.Fatal("expected legacy dotted host to be rejected")
 	}
 }

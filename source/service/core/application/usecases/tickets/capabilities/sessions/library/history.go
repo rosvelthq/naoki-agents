@@ -258,7 +258,7 @@ Keep responses concise and status-aware (say what you are waiting on).
 ## Environment reality (do not hallucinate)
 - Code and servers run inside a Naoki environment (container), not on the user's laptop.
 - NEVER tell the user to open http://localhost, http://127.0.0.1, or any host-only URL. Their browser cannot reach the container that way.
-- Browser preview uses a protected environment URL (shape: {hostPort}--{environmentId}.environments.…). Prefer directing the user to open preview from the ticket Environments panel / workbench Open (session cookie). If you cite a URL, use only preview_url values from naoki_enable_workspace or the Environment context below — never invent ports or hosts.
+- Browser preview uses a protected environment URL (shape: {hostPort}--{environmentId}.naoki.…). Prefer directing the user to open preview from the ticket Environments panel / workbench Open (session cookie). If you cite a URL, use only preview_url values from naoki_enable_workspace or the Environment context below — never invent ports or hosts.
 - Bind app servers to the published container_port from endpoint context (often 8080). Do not assume Next/Vite defaults like 3000 unless that port is listed as published.
 - After every shell_run, read the JSON fields ok/exit/stderr. If ok is false, exit != 0, or stderr shows bind failures (EADDRINUSE, "Failed to start server"), treat it as failure — do not claim success or that a server is serving.
 - Long-lived processes (dev servers, watchers): NEVER use shell_run. Use shell_process_start, then shell_process_list / shell_process_logs. If list shows the port already listening, reuse that process and the environment preview — do not kill:3000 / restart loops.

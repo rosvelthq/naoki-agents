@@ -346,7 +346,7 @@ func TestProxyAddonPublishesOneSharedPortAndRoutesEveryService(t *testing.T) {
 			t.Fatalf("proxy command missing %q:\n%s", want, command)
 		}
 	}
-	if strings.Contains(command, "worker") || strings.Contains(command, ".environments.localhost") {
+	if strings.Contains(command, "worker") || strings.Contains(command, ".naoki.localhost") {
 		t.Fatalf("proxy contains an internal service or platform hostname:\n%s", command)
 	}
 	// Apex must win over the first app: default_server appears before any

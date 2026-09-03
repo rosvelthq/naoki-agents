@@ -10,7 +10,7 @@ import (
 
 // WriteEnvironmentHostAccessCookie stores an environment-only session token as a
 // host-only cookie (no Domain attribute): it is sent exclusively to the exact
-// {port}--{environmentId}.environments.{domain} host that minted it. Ports of the
+// {port}--{environmentId}.naoki.{domain} host that minted it. Ports of the
 // same environment share the platform session, not the cookie — the workbench
 // bootstraps each port host through POST /open, and a malicious preview can never
 // receive another host's cookie.

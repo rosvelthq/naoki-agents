@@ -22,38 +22,6 @@ const (
 	localImageBuildRepo  = "naoki-microvm-build"
 )
 
-// ensureDockerDaemonScript starts dockerd inside the build microVM. IMAGE.BUILD boots
-// from the pristine BASE template (no docker yet); apt install docker.io does not
-// enable docker.service when the unit appears after pod-runtime template stamping.
-const ensureDockerDaemonScript = `set -e
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-if ! command -v docker >/dev/null 2>&1 && ! command -v dockerd >/dev/null 2>&1; then
-  exit 0
-fi
-if [ -x /usr/local/lib/naoki/pod-prep.sh ]; then
-  /usr/local/lib/naoki/pod-prep.sh
-fi
-if command -v systemctl >/dev/null 2>&1; then
-  for unit in /lib/systemd/system/docker.service /usr/lib/systemd/system/docker.service /etc/systemd/system/docker.service; do
-    if [ -f "$unit" ]; then
-      systemctl enable docker.service 2>/dev/null || true
-      systemctl start docker.service 2>/dev/null || true
-      break
-    fi
-  done
-fi
-i=0
-while [ "$i" -lt 30 ]; do
-  if docker info >/dev/null 2>&1; then
-    exit 0
-  fi
-  i=$((i + 1))
-  sleep 1
-done
-echo "naoki: docker daemon not ready after install" >&2
-exit 1
-`
-
 // ensureGitScript matches localregistry/codebuild: inject git for worker tools.
 const ensureGitScript = `set -e; if command -v git >/dev/null 2>&1; then exit 0; fi; ` +
 	`if command -v apk >/dev/null 2>&1; then apk add --no-cache git; ` +
@@ -72,12 +40,14 @@ type pendingImageBuild struct {
 }
 
 type imageBuildRequest struct {
-	Base      string            `json:"base"`
-	Workdir   string            `json:"workdir,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Steps     []string          `json:"steps"`
-	MemoryMiB int               `json:"memoryMiB,omitempty"`
-	CPU       int               `json:"cpu,omitempty"`
+	Base               string            `json:"base"`
+	Workdir            string            `json:"workdir,omitempty"`
+	Env                map[string]string `json:"env,omitempty"`
+	Steps              []string          `json:"steps"`
+	Cmd                []string          `json:"cmd,omitempty"` // IMAGE.CMD — stamped into exported OCI Config.Cmd
+	MemoryMiB          int               `json:"memoryMiB,omitempty"`
+	CPU                int               `json:"cpu,omitempty"`
+	StepTimeoutMinutes int               `json:"stepTimeoutMinutes,omitempty"` // default 10; supabase start needs more
 }
 
 type imageBuildResponse struct {
@@ -118,7 +88,19 @@ func (s *server) handleImageBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
+	buildTimeout := 30 * time.Minute
+	if req.StepTimeoutMinutes > 0 {
+		// Allow long steps (supabase start) without the handler cutting the request first.
+		n := len(req.Steps) + 2 // ensureGit + buffer
+		if n < 1 {
+			n = 1
+		}
+		need := time.Duration(req.StepTimeoutMinutes*n)*time.Minute + 15*time.Minute
+		if need > buildTimeout {
+			buildTimeout = need
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), buildTimeout)
 	defer cancel()
 
 	resp, err := s.materializeImageBuild(ctx, fp, req)
@@ -311,10 +293,10 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		if step == "" {
 			continue
 		}
-		if err := ensureBuildGuestDocker(ctx, v, workdir); err != nil {
-			return fail(fmt.Errorf("build step %d: %w", i, err))
-		}
 		timeout := 10 * time.Minute
+		if req.StepTimeoutMinutes > 0 {
+			timeout = time.Duration(req.StepTimeoutMinutes) * time.Minute
+		}
 		stepCtx, cancel := context.WithTimeout(ctx, timeout)
 		result, err := podExec(stepCtx, v.podIP, attachBootEnv(execReq{
 			Command:        []string{"/bin/sh", "-c", step},
@@ -330,7 +312,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 			if msg == "" {
 				msg = result.Error
 			}
-			// Cap noise but keep the tail (docker/supabase put the real error last).
+			// Cap noise but keep the tail: build failures can dump multi-MB logs.
 			if len(msg) > 8000 {
 				msg = "…\n" + msg[len(msg)-8000:]
 			}
@@ -353,7 +335,15 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	time.Sleep(2 * time.Second)
 
 	localRef := localImageBuildRepo + ":" + tag
-	if err := runScript(ctx, filepath.Join(s.scripts, "export-rootfs-to-oci.sh"), rootfs, localRef); err != nil {
+	cmdJSON := `["/bin/bash"]`
+	if len(req.Cmd) > 0 {
+		encoded, err := json.Marshal(req.Cmd)
+		if err != nil {
+			return fail(fmt.Errorf("encode IMAGE.CMD: %w", err))
+		}
+		cmdJSON = string(encoded)
+	}
+	if err := runScript(ctx, filepath.Join(s.scripts, "export-rootfs-to-oci.sh"), rootfs, localRef, cmdJSON); err != nil {
 		return fail(fmt.Errorf("export rootfs: %w", err))
 	}
 
@@ -377,30 +367,6 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	s.mu.Unlock()
 
 	return imageBuildResponse{Digest: digest, LocalRef: localRef}, nil
-}
-
-func ensureBuildGuestDocker(ctx context.Context, v *vm, workdir string) error {
-	if v == nil || strings.TrimSpace(v.podIP) == "" {
-		return errors.New("build vm pod ip missing")
-	}
-	execCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	result, err := podExec(execCtx, v.podIP, attachBootEnv(execReq{
-		Command:        []string{"/bin/sh", "-c", ensureDockerDaemonScript},
-		Workdir:        workdir,
-		TimeoutSeconds: 120,
-	}, v.env))
-	if err != nil {
-		return fmt.Errorf("ensure docker: %w", err)
-	}
-	if result.ExitCode != 0 {
-		msg := strings.TrimSpace(strings.TrimSpace(result.Stderr) + "\n" + strings.TrimSpace(result.Stdout))
-		if msg == "" {
-			msg = result.Error
-		}
-		return fmt.Errorf("ensure docker exit %d: %s", result.ExitCode, msg)
-	}
-	return nil
 }
 
 func (s *server) purgeImageBuild(fp string) {

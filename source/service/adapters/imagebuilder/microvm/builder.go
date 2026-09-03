@@ -224,6 +224,9 @@ func (b *Builder) Build(ctx context.Context, img naokifile.Image, fingerprint st
 		"env":     envMap,
 		"steps":   runs,
 	}
+	if len(img.Cmd) > 0 {
+		body["cmd"] = img.Cmd
+	}
 	var resp struct {
 		Digest string `json:"digest"`
 		Error  string `json:"error"`

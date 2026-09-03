@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Export a stopped microVM rootfs.ext4 into a local OCI image via docker import.
 # Run on the Node (Lima/OVH), not on the Mac host.
+#
+# usage: $0 <rootfs.ext4> <local-image-ref> [cmd-json-array]
+#   cmd-json-array defaults to ["/bin/bash"] — pass IMAGE.CMD as JSON, e.g.
+#   '["/usr/bin/dockerd","--host=unix:///var/run/docker.sock"]'
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
-  echo "usage: $0 <rootfs.ext4> <local-image-ref>" >&2
+  echo "usage: $0 <rootfs.ext4> <local-image-ref> [cmd-json-array]" >&2
   exit 1
 fi
 
 ROOTFS="$1"
 LOCAL_REF="$2"
+CMD_JSON="${3:-["/bin/bash"]}"
 
 command -v docker >/dev/null 2>&1 || { echo "docker required" >&2; exit 1; }
 command -v mkfs.ext4 >/dev/null 2>&1 || true
@@ -49,8 +54,7 @@ docker_cmd() {
 
 # Flatten filesystem into an OCI image. Guest-agent/init stay in the layer;
 # later rootfs template builds re-inject the current nkpod binary.
-# CMD is required so consumers (`docker create` / build-rootfs-from-oci) can
-# materialize a container from docker-import images that otherwise have none.
+# CMD comes from IMAGE.CMD (or default) so the next boot's oci-start runs it.
 tar -C "$WORKDIR/mnt" \
   --exclude=./proc \
   --exclude=./sys \
@@ -58,6 +62,6 @@ tar -C "$WORKDIR/mnt" \
   --exclude=./run \
   --exclude=./tmp \
   --exclude=./lost+found \
-  -cf - . | docker_cmd import -c 'CMD ["/bin/bash"]' - "$LOCAL_REF"
+  -cf - . | docker_cmd import -c "CMD ${CMD_JSON}" - "$LOCAL_REF"
 
-echo "exported $ROOTFS -> $LOCAL_REF"
+echo "exported $ROOTFS -> $LOCAL_REF (CMD ${CMD_JSON})"

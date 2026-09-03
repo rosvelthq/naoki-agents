@@ -4,7 +4,7 @@
 |-----|---------|-----|
 | `source/metalnode/` | `nknode` | Node en metal (Firecracker) |
 | `source/naokipod/` | `nkpod` | Agent / futura CLI del Pod |
-| `source/metalnode/rootfs/` | — | OCI → ext4 (pod-runtime v2) |
+| `source/metalnode/rootfs/` | — | OCI → ext4 (pod-runtime v3: thin init, no systemd gate) |
 | `source/metalnode/systemd/` | — | Units Linux (Rise) |
 | `scripts/metalnode/` | — | Deploy / Tailscale / ECR |
 

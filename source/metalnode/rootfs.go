@@ -46,7 +46,12 @@ func ensureTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string) 
 	if err := os.MkdirAll(filepath.Dir(template), 0o755); err != nil {
 		return "", err
 	}
-	if err := runScript(ctx, filepath.Join(scripts, "build-rootfs-from-oci.sh"), image, template, nkpodBin); err != nil {
+	mountBin := filepath.Join(filepath.Dir(nkpodBin), "naoki-mount-ext4")
+	args := []string{image, template, nkpodBin}
+	if _, err := os.Stat(mountBin); err == nil {
+		args = append(args, mountBin)
+	}
+	if err := runScript(ctx, filepath.Join(scripts, "build-rootfs-from-oci.sh"), args...); err != nil {
 		return "", fmt.Errorf("rootfs template: %w", err)
 	}
 	touchTemplateLRU(template)
@@ -181,6 +186,41 @@ func removeTemplateArtifacts(ext4Path string) error {
 		_ = os.RemoveAll(p)
 	}
 	return nil
+}
+
+// injectGuestRuntimeEnv writes Docker-style -e vars into the cloned guest disk
+// so thin PID1 / oci-start can source them (image Config.Env is stamped separately).
+func injectGuestRuntimeEnv(rootfsPath string, env map[string]string) error {
+	if len(env) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	mnt, err := os.MkdirTemp("", "naoki-runtime-env-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(mnt) }()
+
+	mount := exec.Command("mount", rootfsPath, mnt)
+	if out, err := mount.CombinedOutput(); err != nil {
+		return fmt.Errorf("mount rootfs: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	defer func() { _ = exec.Command("umount", mnt).Run() }()
+
+	dir := filepath.Join(mnt, "usr", "local", "lib", "naoki")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var b strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&b, "%s=%s\n", k, env[k])
+	}
+	return os.WriteFile(filepath.Join(dir, "runtime.env"), []byte(b.String()), 0o644)
 }
 
 // cloneRootfsForVM copies the pristine template into a writable per-VM disk.

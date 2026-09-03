@@ -2,28 +2,31 @@
 # Build a pristine ext4 rootfs *template* from an OCI image.
 # Pods must never mount $OUT directly — nknode clones a per-VM disk from it.
 #
-# Pod runtime contract (v2) — every template MUST satisfy this after build:
+# Pod runtime contract (v3) — every template MUST satisfy this after build:
 #   - /bin/sh executable
 #   - /tmp and /var/tmp exist, mode 1777
 #   - /run and /dev/shm directories exist
-#   - systemd as PID1 (/sbin/init)
-#   - enabled systemd units: naoki-pod-prep, optional docker.service, naoki-pod-agent
+#   - thin Naoki PID1 at /sbin/init (starts nkpod + optional OCI CMD/ENTRYPOINT)
 #   - /usr/local/bin/nkpod (nkpod binary) when supplied
+#   - stamped OCI start config at /usr/local/lib/naoki/oci-start.sh when image has one
 #
+# Does NOT install or require systemd. Distro/init preference is the image's, not the runtime's.
 # OCI import round-trips drop proc/sys/dev/run/tmp; this script re-applies the contract.
 set -euo pipefail
 
-POD_RUNTIME_CONTRACT=v2
+POD_RUNTIME_CONTRACT=v3
+# Bump when thin-init layout repairs change (cache key).
+POD_LAYOUT_REV=11
 
 if [[ $# -lt 2 ]]; then
-  echo "usage: $0 <oci-image-ref> <output.ext4> [nkpod-binary]" >&2
+  echo "usage: $0 <oci-image-ref> <output.ext4> [nkpod-binary] [naoki-mount-ext4-binary]" >&2
   exit 1
 fi
 
 IMAGE="$1"
 OUT="$2"
 NKPOD_BIN="${3:-}"
-
+MOUNT_EXT4_BIN="${4:-}"
 
 OUT_DIR="$(dirname "$OUT")"
 mkdir -p "$OUT_DIR"
@@ -36,10 +39,19 @@ POD_AGENT_HASH=""
 if [[ -n "$NKPOD_BIN" && -f "$NKPOD_BIN" ]]; then
   POD_AGENT_HASH="$(sha256sum "$NKPOD_BIN" | awk '{print $1}')"
 fi
+MOUNT_HELPER_HASH=""
+if [[ -n "$MOUNT_EXT4_BIN" && -f "$MOUNT_EXT4_BIN" ]]; then
+  MOUNT_HELPER_HASH="$(sha256sum "$MOUNT_EXT4_BIN" | awk '{print $1}')"
+fi
 command -v docker >/dev/null 2>&1 || command -v nerdctl >/dev/null 2>&1 || { echo "docker or nerdctl required" >&2; exit 1; }
 command -v mkfs.ext4 >/dev/null 2>&1 || { echo "mkfs.ext4 required (e2fsprogs)" >&2; exit 1; }
 
 pull() {
+  # Prefer local cache (image-build localRef / already-pulled ECR digest).
+  if image_id "$1" >/dev/null 2>&1; then
+    echo "image already local: $1"
+    return 0
+  fi
   if command -v docker >/dev/null 2>&1; then
     if docker info >/dev/null 2>&1; then
       docker pull "$1"
@@ -61,6 +73,23 @@ image_id() {
     return
   fi
   nerdctl image inspect --format '{{.Id}}' "$1"
+}
+
+# Prints Entrypoint, ---, Cmd, ---, WorkingDir, ---, then Env lines (KEY=VAL).
+image_start_config() {
+  local fmt='{{range .Config.Entrypoint}}{{println .}}{{end}}---
+{{range .Config.Cmd}}{{println .}}{{end}}---
+{{println .Config.WorkingDir}}---
+{{range .Config.Env}}{{println .}}{{end}}'
+  if command -v docker >/dev/null 2>&1; then
+    if docker info >/dev/null 2>&1; then
+      docker image inspect --format "$fmt" "$1"
+    else
+      sudo docker image inspect --format "$fmt" "$1"
+    fi
+    return
+  fi
+  nerdctl image inspect --format "$fmt" "$1"
 }
 
 create_container() {
@@ -99,86 +128,70 @@ remove_container() {
   nerdctl rm -f "$1"
 }
 
-systemd_binary() {
+# write_oci_start captures image Entrypoint+Cmd+Env into a stamped launcher (no package mutation).
+write_oci_start() {
   local root="$1"
-  for p in \
-    "$root/usr/lib/systemd/systemd" \
-    "$root/lib/systemd/systemd"; do
-    if [[ -x "$p" ]]; then
-      echo "$p"
-      return 0
+  local config_file="$2"
+  local section=entrypoint
+  local -a entrypoint=() cmd=() envvars=()
+  local workdir="/" line
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == "---" ]]; then
+      case "$section" in
+        entrypoint) section=cmd ;;
+        cmd) section=workdir ;;
+        workdir) section=env ;;
+      esac
+      continue
     fi
-  done
-  return 1
-}
+    case "$section" in
+      entrypoint) entrypoint+=("$line") ;;
+      cmd) cmd+=("$line") ;;
+      workdir) workdir="$line" ;;
+      env) [[ -n "$line" ]] && envvars+=("$line") ;;
+    esac
+  done <"$config_file"
 
-enable_unit() {
-  local root="$1" unit="$2"
-  local wants="$root/etc/systemd/system/multi-user.target.wants"
-  local unit_path=""
-  if [[ -f "$root/etc/systemd/system/$unit" ]]; then
-    unit_path="/etc/systemd/system/$unit"
-  elif [[ -f "$root/lib/systemd/system/$unit" ]]; then
-    unit_path="/lib/systemd/system/$unit"
-  elif [[ -f "$root/usr/lib/systemd/system/$unit" ]]; then
-    unit_path="/usr/lib/systemd/system/$unit"
-  else
-    echo "pod-runtime contract: systemd unit not found: $unit" >&2
-    exit 1
-  fi
-  mkdir -p "$wants"
-  ln -sf "$unit_path" "$wants/$unit"
-}
-
-mask_unit() {
-  local root="$1" unit="$2"
-  mkdir -p "$root/etc/systemd/system"
-  ln -sf /dev/null "$root/etc/systemd/system/$unit"
-}
-
-run_chroot() {
-  local root="$1"
-  shift
-  chroot "$root" env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
-}
-
-# ensure_systemd installs PID1 on Debian/Ubuntu rootfs when IMAGE.BUILD did not.
-ensure_systemd() {
-  local root="$1"
-  if systemd_binary "$root" >/dev/null; then
+  if [[ ${#entrypoint[@]} -eq 0 && ${#cmd[@]} -eq 0 ]]; then
+    rm -f "$root/usr/local/lib/naoki/oci-start.sh"
     return 0
   fi
-  if [[ ! -f "$root/etc/debian_version" ]]; then
-    return 1
-  fi
-  if [[ ! -x "$root/usr/bin/apt-get" && ! -x "$root/bin/apt-get" ]]; then
-    return 1
-  fi
-  echo "pod-runtime v2: installing systemd into Debian rootfs for $IMAGE"
-  mkdir -p "$root/proc" "$root/sys" "$root/dev" "$root/run"
-  mount -t proc proc "$root/proc"
-  mount -t sysfs sys "$root/sys"
-  mount -o bind /dev "$root/dev"
-  mkdir -p "$root/dev/pts"
-  mount -t devpts devpts "$root/dev/pts" 2>/dev/null || true
-  if [[ -f /etc/resolv.conf ]]; then
-    cp /etc/resolv.conf "$root/etc/resolv.conf"
-  fi
-  run_chroot "$root" apt-get update -qq
-  run_chroot "$root" apt-get install -y -qq systemd systemd-sysv
-  umount "$root/dev/pts" 2>/dev/null || true
-  umount "$root/dev" "$root/sys" "$root/proc"
-  systemd_binary "$root" >/dev/null
+
+  {
+    echo '#!/bin/sh'
+    echo 'set -e'
+    echo "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    local ev key val
+    for ev in "${envvars[@]}"; do
+      key="${ev%%=*}"
+      val="${ev#*=}"
+      if [[ -n "$key" ]]; then
+        printf 'export %s=%q\n' "$key" "$val"
+      fi
+    done
+    echo '# Boot-time env from nknode (Docker -e equivalent), if present.'
+    echo 'if [ -f /usr/local/lib/naoki/runtime.env ]; then set -a; . /usr/local/lib/naoki/runtime.env; set +a; fi'
+    if [[ -n "$workdir" && "$workdir" != "/" ]]; then
+      printf 'cd %q 2>/dev/null || cd /\n' "$workdir"
+    fi
+    printf 'exec'
+    local arg
+    for arg in "${entrypoint[@]}" "${cmd[@]}"; do
+      printf ' %q' "$arg"
+    done
+    printf '\n'
+  } >"$root/usr/local/lib/naoki/oci-start.sh"
+  chmod 755 "$root/usr/local/lib/naoki/oci-start.sh"
 }
 
-# apply_pod_runtime_contract mutates the mounted rootfs at $1.
+# apply_pod_runtime_contract mutates the mounted rootfs at $1 (layout + Naoki control only).
 apply_pod_runtime_contract() {
   local root="$1"
-  local systemd_bin wants
+  local oci_config="$2"
 
   mkdir -p "$root/tmp" "$root/var/tmp" "$root/run" "$root/dev/shm" \
-    "$root/usr/local/bin" "$root/usr/local/lib/naoki" \
-    "$root/etc/systemd/system" "$root/etc/systemd/system/docker.service.d"
+    "$root/usr/local/bin" "$root/usr/local/lib/naoki" "$root/sbin"
 
   chmod 1777 "$root/tmp" "$root/var/tmp"
 
@@ -194,109 +207,132 @@ apply_pod_runtime_contract() {
     echo "pod-runtime contract: nkpod missing at $root/usr/local/bin/nkpod" >&2
     exit 1
   fi
-
-  if ! ensure_systemd "$root"; then
-    echo "pod-runtime v2 requires systemd in image $IMAGE (Debian/Ubuntu: apt install systemd)" >&2
-    exit 1
+  if [[ -n "$MOUNT_EXT4_BIN" && -f "$MOUNT_EXT4_BIN" ]]; then
+    install -m 755 "$MOUNT_EXT4_BIN" "$root/usr/local/lib/naoki/mount-ext4"
   fi
 
-  systemd_bin="$(systemd_binary "$root")"
-
-  ln -sf "${systemd_bin#"$root"}" "$root/sbin/init"
-  mask_unit "$root" systemd-networkd.service
-  mask_unit "$root" systemd-networkd.socket
+  write_oci_start "$root" "$oci_config"
 
   cat >"$root/usr/local/lib/naoki/pod-prep.sh" <<'EOF'
 #!/bin/sh
 set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+# Generic link bring-up only. No Docker/iptables preferentialism — the image owns that.
 if command -v ip >/dev/null 2>&1; then
   ip link set lo up 2>/dev/null || true
   ip link set eth0 up 2>/dev/null || true
 fi
-
-if ! command -v docker >/dev/null 2>&1 && ! command -v dockerd >/dev/null 2>&1; then
-  exit 0
-fi
-
-if command -v iptables-legacy >/dev/null 2>&1; then
-  update-alternatives --set iptables /usr/sbin/iptables-legacy >/dev/null 2>&1 || true
-  update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy >/dev/null 2>&1 || true
-fi
-
-mkdir -p /var/run /var/lib/docker /var/log /etc/docker /dev/shm
-modprobe overlay 2>/dev/null || true
-modprobe br_netfilter 2>/dev/null || true
-modprobe nf_conntrack 2>/dev/null || true
-modprobe iptable_nat 2>/dev/null || true
-modprobe iptable_filter 2>/dev/null || true
-echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true
-echo 1 > /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null || true
-printf '%s\n' '{"iptables":true,"ip-forward":true,"userland-proxy":true,"dns":["1.1.1.1","8.8.8.8"]}' > /etc/docker/daemon.json
-if ! mountpoint -q /dev/shm 2>/dev/null; then
-  mount -t tmpfs -o rw,nosuid,nodev,size=1g shm /dev/shm 2>/dev/null || true
-fi
 EOF
   chmod 755 "$root/usr/local/lib/naoki/pod-prep.sh"
 
-  cat >"$root/etc/systemd/system/naoki-pod-prep.service" <<'EOF'
-[Unit]
-Description=Naoki pod boot prep (network links, optional docker prerequisites)
-DefaultDependencies=no
-Before=network-pre.target
-After=local-fs.target
+  # Thin PID1: Naoki control + OCI workload. Never installs packages or picks a distro init.
+  cat >"$root/usr/local/lib/naoki/init" <<'EOF'
+#!/bin/sh
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/local/lib/naoki/pod-prep.sh
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /dev/shm /run /tmp /var/tmp
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+# Preserve image-seeded /run contents (e.g. /run/mysqld) across tmpfs remount.
+if [ -d /run ] && [ -n "$(ls -A /run 2>/dev/null)" ]; then
+  mkdir -p /run.naoki-save
+  cp -a /run/. /run.naoki-save/ 2>/dev/null || true
+fi
+mount -t tmpfs tmpfs /run 2>/dev/null || true
+if [ -d /run.naoki-save ]; then
+  cp -a /run.naoki-save/. /run/ 2>/dev/null || true
+  rm -rf /run.naoki-save
+fi
+mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp 2>/dev/null || true
+mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /var/tmp 2>/dev/null || true
+mount -t tmpfs -o rw,nosuid,nodev,size=1g shm /dev/shm 2>/dev/null || true
+# Container-like /dev/fd (postgres initdb and many entrypoints use process substitution).
+ln -sf /proc/self/fd /dev/fd 2>/dev/null || true
+ln -sf /proc/self/fd/0 /dev/stdin 2>/dev/null || true
+ln -sf /proc/self/fd/1 /dev/stdout 2>/dev/null || true
+ln -sf /proc/self/fd/2 /dev/stderr 2>/dev/null || true
 
-[Install]
-WantedBy=multi-user.target
-EOF
+# Empty modules dir so modprobe does not fail on missing /lib/modules (container runtimes probe optional fs drivers).
+mkdir -p /lib/modules
+uname_r=$(uname -r 2>/dev/null || true)
+[ -n "$uname_r" ] && mkdir -p /lib/modules/"$uname_r"
 
-  cat >"$root/etc/systemd/system/nkpod.service" <<'EOF'
-[Unit]
-Description=Naoki nkpod (Pod exec API)
-After=network.target naoki-pod-prep.service
-Wants=network.target
-# When docker.service exists it starts before nkpod.
-After=docker.service
-
-[Service]
-Type=simple
-Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/nkpod -listen 0.0.0.0:9090
-Restart=on-failure
-RestartSec=1
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-  if [[ -f "$root/lib/systemd/system/docker.service" || -f "$root/usr/lib/systemd/system/docker.service" ]]; then
-    cat >"$root/etc/systemd/system/docker.service.d/naoki.conf" <<'EOF'
-[Unit]
-After=naoki-pod-prep.service
-Requires=naoki-pod-prep.service
-EOF
-    enable_unit "$root" docker.service
+# cgroup mounts — required by many container runtimes (Devices / unified hierarchy).
+# Prefer cgroup2; fall back to classic v1 controllers when unified hierarchy is unavailable.
+if [ -d /sys/fs/cgroup ]; then
+  if ! mountpoint -q /sys/fs/cgroup 2>/dev/null; then
+    mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null \
+      || mount -t tmpfs -o mode=755 cgroup_root /sys/fs/cgroup 2>/dev/null \
+      || true
   fi
+  if ! mountpoint -q /sys/fs/cgroup 2>/dev/null || ! [ -e /sys/fs/cgroup/cgroup.controllers ]; then
+    # Ensure tmpfs root for v1 controllers when unified hierarchy is unavailable.
+    if ! mountpoint -q /sys/fs/cgroup 2>/dev/null; then
+      mount -t tmpfs -o mode=755 cgroup_root /sys/fs/cgroup 2>/dev/null || true
+    fi
+    for s in blkio cpu cpuacct cpuset devices freezer memory net_cls net_prio perf_event pids; do
+      mkdir -p /sys/fs/cgroup/$s
+      mountpoint -q /sys/fs/cgroup/$s 2>/dev/null && continue
+      mount -t cgroup -o "$s" cgroup /sys/fs/cgroup/$s 2>/dev/null || true
+    done
+  fi
+fi
 
-  enable_unit "$root" naoki-pod-prep.service
-  enable_unit "$root" nkpod.service
+/usr/local/lib/naoki/pod-prep.sh >/run/naoki-pod-prep.log 2>&1 || true
 
-  # Drop v1 custom init hooks if present from older templates.
+/usr/local/bin/nkpod -listen 0.0.0.0:9090 >/run/nkpod.log 2>&1 &
+echo $! >/run/nkpod.pid
+
+# Brief settle so cgroup/net are usable before any heavy IMAGE.CMD daemon.
+sleep 1
+
+# OCI workload: retry a few times if CMD exits early (cold-start races).
+# Generic — not tied to a specific daemon. setsid → clean session under thin PID1.
+if [ -x /usr/local/lib/naoki/oci-start.sh ]; then
+  (
+    n=0
+    while [ "$n" -lt 5 ]; do
+      setsid /usr/local/lib/naoki/oci-start.sh >>/run/oci-workload.log 2>&1
+      n=$((n + 1))
+      echo "naoki: oci-start exited (attempt $n)" >>/run/oci-workload.log
+      sleep 2
+    done
+  ) &
+  echo $! >/run/oci-workload.pid
+fi
+
+# Stay PID1; restart nkpod if it dies (control plane must stay up).
+while true; do
+  if [ -f /run/nkpod.pid ] && kill -0 "$(cat /run/nkpod.pid)" 2>/dev/null; then
+    sleep 2
+    continue
+  fi
+  /usr/local/bin/nkpod -listen 0.0.0.0:9090 >/run/nkpod.log 2>&1 &
+  echo $! >/run/nkpod.pid
+  sleep 1
+done
+EOF
+  chmod 755 "$root/usr/local/lib/naoki/init"
+  ln -sfn /usr/local/lib/naoki/init "$root/sbin/init"
+
+  # Drop v1/v2 hooks that forced systemd units onto every image.
   rm -f "$root/etc/init.d/naoki-guest"
   rm -f "$root/etc/systemd/system/naoki-pod-agent.service"
+  rm -f "$root/etc/systemd/system/naoki-pod-prep.service"
+  rm -f "$root/etc/systemd/system/nkpod.service"
   rm -f "$root/etc/systemd/system/multi-user.target.wants/naoki-pod-agent.service"
+  rm -f "$root/etc/systemd/system/multi-user.target.wants/naoki-pod-prep.service"
+  rm -f "$root/etc/systemd/system/multi-user.target.wants/nkpod.service"
+  rm -f "$root/etc/systemd/system/docker.service.d/naoki.conf"
 }
 
 echo "pulling $IMAGE"
 pull "$IMAGE"
 IMAGE_ID="$(image_id "$IMAGE")"
-STAMP_PAYLOAD="pod-runtime:${POD_RUNTIME_CONTRACT} pod-agent:${POD_AGENT_HASH} image:${IMAGE_ID}"
+STAMP_PAYLOAD="pod-runtime:${POD_RUNTIME_CONTRACT} layout:${POD_LAYOUT_REV} pod-agent:${POD_AGENT_HASH} mount:${MOUNT_HELPER_HASH} image:${IMAGE_ID}"
 
 if [[ -f "$STAMP" && -f "$OUT" && "$(cat "$STAMP" 2>/dev/null || true)" == "$STAMP_PAYLOAD" ]]; then
   echo "rootfs template cache hit: $OUT"
@@ -306,6 +342,9 @@ fi
 
 rm -rf "$WORKDIR"
 mkdir -p "$WORKDIR/mnt"
+
+OCI_CONFIG="$WORKDIR/oci-start.txt"
+image_start_config "$IMAGE" >"$OCI_CONFIG"
 
 CID="$(create_container "$IMAGE")"
 TAR="$WORKDIR/rootfs.tar"
@@ -335,7 +374,7 @@ if ! tar -C "$EXTRACT" -xf "$TAR" 2>"$WORKDIR/tar.err"; then
 fi
 rm -f "$WORKDIR/tar.err" "$TAR"
 
-apply_pod_runtime_contract "$EXTRACT"
+apply_pod_runtime_contract "$EXTRACT" "$OCI_CONFIG"
 
 est_bytes="$(du -sb --count-links "$EXTRACT" 2>/dev/null | awk '{print $1}')"
 if [[ -z "$est_bytes" || "$est_bytes" -eq 0 ]]; then

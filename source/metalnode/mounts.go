@@ -90,11 +90,18 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 0.2
 done
 [ -b %q ] || { echo "missing block device %s" >&2; exit 1; }
-mount -t ext4 %q %q
+if [ -x /usr/local/lib/naoki/mount-ext4 ]; then
+  /usr/local/lib/naoki/mount-ext4 %q %q
+elif command -v mount >/dev/null 2>&1; then
+  mount -t ext4 %q %q
+else
+  echo "no mount helper in image (need util-linux mount or naoki mount-ext4)" >&2
+  exit 127
+fi
 # Fresh ext4 has lost+found; git clone into the mount path requires empty dir.
 rm -rf %q/lost+found
 `,
-			m.Path, m.Path, dev, dev, dev, dev, m.Path, m.Path,
+			m.Path, m.Path, dev, dev, dev, dev, m.Path, dev, m.Path, m.Path,
 		)
 		res, err := podExec(ctx, podIP, execReq{
 			Command:        []string{"/bin/sh", "-c", script},

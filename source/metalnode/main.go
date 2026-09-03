@@ -555,6 +555,10 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	if err := s.buildNkpod(ctx, nkpodBin); err != nil {
 		return envResp{}, err
 	}
+	mountBin := filepath.Join(dataDir, "naoki-mount-ext4")
+	if err := s.buildNaokiMountExt4(ctx, mountBin); err != nil {
+		return envResp{}, err
+	}
 
 	template, err := ensureTemplateRootfs(ctx, s.scripts, image, nkpodBin)
 	if err != nil {
@@ -580,6 +584,10 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	if err := cloneRootfsForVM(template, rootfs); err != nil {
 		abortNet()
 		return envResp{}, fmt.Errorf("rootfs clone: %w", err)
+	}
+	if err := injectGuestRuntimeEnv(rootfs, env.Env); err != nil {
+		abortNet()
+		return envResp{}, fmt.Errorf("runtime env: %w", err)
 	}
 	if env.RootfsSizeMB > 0 {
 		if err := growRootfs(rootfs, env.RootfsSizeMB); err != nil {
@@ -843,6 +851,40 @@ func (s *server) buildNkpod(ctx context.Context, dest string) error {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("build nkpod: %w: %s", err, out)
+	}
+	return nil
+}
+
+func (s *server) buildNaokiMountExt4(ctx context.Context, dest string) error {
+	src := filepath.Join(s.scripts, "naoki-mount-ext4")
+	if !nkpodNeedsBuild(src, dest) {
+		// reuse timestamp check on main.go/go.mod
+		if _, err := os.Stat(dest); err == nil {
+			si, e1 := os.Stat(filepath.Join(src, "main.go"))
+			di, e2 := os.Stat(dest)
+			if e1 == nil && e2 == nil && !si.ModTime().After(di.ModTime()) {
+				return nil
+			}
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	goHome := filepath.Join(dataDir, "go")
+	cmd := exec.CommandContext(ctx, "go", "build", "-o", dest, ".")
+	cmd.Dir = src
+	cmd.Env = append(os.Environ(),
+		"CGO_ENABLED=0",
+		"GOOS=linux",
+		"GOARCH="+goArch(),
+		"HOME="+goHome,
+		"GOPATH="+filepath.Join(goHome, "gopath"),
+		"GOMODCACHE="+filepath.Join(goHome, "pkg", "mod"),
+		"GOCACHE="+filepath.Join(goHome, "cache"),
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("build naoki-mount-ext4: %w: %s", err, out)
 	}
 	return nil
 }

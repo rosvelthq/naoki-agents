@@ -14,6 +14,18 @@ esac
 DEST="${NAOKI_KERNEL:-/var/lib/naoki/vmlinux}"
 mkdir -p "$(dirname "$DEST")"
 
+# Prefer Naoki-built guest kernel (NF_TABLES) when present — engine owns kernel contract.
+NAOKI_BUILT="${NAOKI_KERNEL_BUILT:-/var/lib/naoki/kernel-build/vmlinux-naoki-6.1.102-nft}"
+if [[ -f "$NAOKI_BUILT" ]]; then
+  if [[ ! -f "$DEST" ]] || ! cmp -s "$NAOKI_BUILT" "$DEST"; then
+    cp -f "$NAOKI_BUILT" "$DEST.tmp"
+    chmod 644 "$DEST.tmp"
+    mv "$DEST.tmp" "$DEST"
+  fi
+  echo "kernel present (naoki-nft): $DEST"
+  exit 0
+fi
+
 if [[ -f "$DEST" ]]; then
   echo "kernel present: $DEST"
   exit 0

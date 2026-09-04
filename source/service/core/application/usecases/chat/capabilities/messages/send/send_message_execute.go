@@ -12,6 +12,7 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	"naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/chat/contextanalysis"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
 	"naokiagents/service/core/domain/chat"
@@ -136,7 +137,13 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 		return preparedRun{}, err
 	}
 	history = sendlib.RepairToolHistory(sendlib.TruncateByTokens(history, u.maxHistoryTokens))
-	systemPrompt := sendlib.SystemPromptForMode(sendlib.ParseMode(cmd.Mode))
+
+	// Analyze conversation history to build context about already-answered topics
+	convContext := contextanalysis.AnalyzeMessages(rows)
+	systemPrompt := sendlib.SystemPromptForModeWithContext(
+		sendlib.ParseMode(cmd.Mode),
+		convertToSendlibContext(convContext),
+	)
 	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, history...)
 
 	return preparedRun{
@@ -300,4 +307,21 @@ func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsS
 		return nil
 	}
 	return entitlements.CheckWithinQuota(ctx, orgID)
+}
+
+// convertToSendlibContext converts domain chat.ConversationContext to sendlib.ConversationContext.
+func convertToSendlibContext(domainCtx chat.ConversationContext) sendlib.ConversationContext {
+	answeredTopics := make(map[string]sendlib.AnsweredTopic, len(domainCtx.AnsweredTopics))
+	for k, v := range domainCtx.AnsweredTopics {
+		answeredTopics[k] = sendlib.AnsweredTopic{
+			Question: v.Question,
+			Answer:   v.Answer,
+			Source:   v.Source,
+		}
+	}
+	return sendlib.ConversationContext{
+		AnsweredTopics: answeredTopics,
+		ProductType:    domainCtx.ProductType,
+		DesignStyle:    domainCtx.DesignStyle,
+	}
 }

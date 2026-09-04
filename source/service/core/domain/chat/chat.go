@@ -107,3 +107,39 @@ const (
 	LeaseBusy     LeaseAcquireResult = "busy"
 	LeaseNotFound LeaseAcquireResult = "not_found"
 )
+
+// ConversationContext tracks information already collected from the user during
+// a conversation, avoiding redundant questions. It is built by analyzing the
+// conversation history and passed to the system prompt generator.
+type ConversationContext struct {
+	// AnsweredTopics maps topic identifiers to their collected answers.
+	// Keys: product_surface, target_user, design_style, core_job, runtime_framework, etc.
+	AnsweredTopics map[string]AnsweredTopic
+	// ProductType is the resolved product type (web, mobile, api, backend) if known.
+	ProductType string
+	// DesignStyle is the chosen visual style if already selected.
+	DesignStyle string
+}
+
+// AnsweredTopic represents a question topic that has already been answered.
+type AnsweredTopic struct {
+	// Question is the original question text asked to the user.
+	Question string
+	// Answer is the user's response.
+	Answer string
+	// Source indicates how this was collected: "ask_user", "inferred", "design_canvas".
+	Source string
+}
+
+// TopicKey constants for known question topics.
+const (
+	TopicProductSurface    = "product_surface"
+	TopicTargetUser        = "target_user"
+	TopicCoreJob           = "core_job"
+	TopicDesignStyle       = "design_style"
+	TopicRuntimeFramework  = "runtime_framework"
+	TopicMustHaveV1        = "must_have_v1"
+	TopicPrimaryWorkflow   = "primary_workflow"
+	TopicAuthMethod        = "auth_method"
+	TopicDataModel         = "data_model"
+)

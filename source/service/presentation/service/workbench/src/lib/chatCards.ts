@@ -52,6 +52,27 @@ export type PlanBacklogCard = {
   repositories: PlanRepository[];
 };
 
+// Action buttons for navigable actions (Lovable/Bolt style)
+export type ActionButtonAction =
+  | { type: "navigate"; page: string; params: Record<string, string> }
+  | { type: "open_url"; url: string }
+  | { type: "copy"; text: string }
+  | { type: "send_message"; message: string };
+
+export type ActionButton = {
+  label: string;
+  icon?: string;
+  variant?: "primary" | "secondary";
+  action: ActionButtonAction;
+};
+
+export type ActionButtonsCard = {
+  kind: "action_buttons";
+  title?: string;
+  description?: string;
+  buttons: ActionButton[];
+};
+
 export type ChatCard =
   | { kind: "github_connect"; url: string; label: string }
   | { kind: "mcp_connect"; url: string; label: string; authorizationServer: string }
@@ -63,7 +84,8 @@ export type ChatCard =
       tracker: string;
       repoFullName: string;
     }
-  | PlanBacklogCard;
+  | PlanBacklogCard
+  | ActionButtonsCard;
 
 function record(v: unknown): Record<string, unknown> | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) {
@@ -226,6 +248,87 @@ function parseRepos(v: unknown): RepoOption[] {
   return out;
 }
 
+function parseActionButtonAction(v: unknown): ActionButtonAction | null {
+  const o = record(v);
+  if (!o) {
+    return null;
+  }
+  const type = str(o.type);
+  switch (type) {
+    case "navigate": {
+      const page = str(o.page);
+      if (page === "") {
+        return null;
+      }
+      const params: Record<string, string> = {};
+      const rawParams = record(o.params);
+      if (rawParams) {
+        for (const [k, val] of Object.entries(rawParams)) {
+          if (typeof val === "string") {
+            params[k] = val;
+          }
+        }
+      }
+      return { type: "navigate", page, params };
+    }
+    case "open_url": {
+      const url = str(o.url);
+      if (url === "") {
+        return null;
+      }
+      return { type: "open_url", url };
+    }
+    case "copy": {
+      const text = str(o.text);
+      if (text === "") {
+        return null;
+      }
+      return { type: "copy", text };
+    }
+    case "send_message": {
+      const message = str(o.message);
+      if (message === "") {
+        return null;
+      }
+      return { type: "send_message", message };
+    }
+    default:
+      return null;
+  }
+}
+
+function parseActionButtons(v: unknown): ActionButton[] {
+  if (!Array.isArray(v)) {
+    return [];
+  }
+  const out: ActionButton[] = [];
+  for (const item of v) {
+    const o = record(item);
+    if (!o) {
+      continue;
+    }
+    const label = str(o.label);
+    if (label === "") {
+      continue;
+    }
+    const action = parseActionButtonAction(o.action);
+    if (!action) {
+      continue;
+    }
+    const btn: ActionButton = { label, action };
+    const icon = str(o.icon);
+    if (icon !== "") {
+      btn.icon = icon;
+    }
+    const variant = str(o.variant);
+    if (variant === "primary" || variant === "secondary") {
+      btn.variant = variant;
+    }
+    out.push(btn);
+  }
+  return out;
+}
+
 function toCard(payload: Record<string, unknown>): ChatCard | null {
   switch (payload.card) {
     case "github_connect": {
@@ -286,6 +389,22 @@ function toCard(payload: Record<string, unknown>): ChatCard | null {
         clarifications: parsePlanClarifications(payload.clarifications),
         repositories: parsePlanRepositories(payload.repositories),
       };
+    }
+    case "action_buttons": {
+      const buttons = parseActionButtons(payload.buttons);
+      if (buttons.length === 0) {
+        return null;
+      }
+      const card: ActionButtonsCard = { kind: "action_buttons", buttons };
+      const title = str(payload.title);
+      if (title !== "") {
+        card.title = title;
+      }
+      const description = str(payload.description);
+      if (description !== "") {
+        card.description = description;
+      }
+      return card;
     }
     default:
       return null;

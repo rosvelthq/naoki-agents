@@ -22,6 +22,7 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{
 		// Interaction
 		&askUserTool{b},
+		&suggestActionsTool{b},
 		// Tickets
 		&createTicketTool{b},
 		&updateTicketTool{b},

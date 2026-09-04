@@ -24,7 +24,7 @@ type askUserTool struct {
 func (t *askUserTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        askUserName,
-		Description: "Ask the user a question and pause for their answer. Use kind=\"confirm\" for a yes/no confirmation (e.g. before a destructive action) and kind=\"choice\" to offer options. The UI renders a confirm button or radio options; the user's reply is recorded as this tool's result and the turn resumes. Ask one question at a time; do not perform any other action in the same turn — wait for the answer.",
+		Description: "Ask the user a question and pause for their answer. Use kind=\"confirm\" for a yes/no confirmation (e.g. before a destructive action) and kind=\"choice\" to offer options. The UI renders a confirm button or radio options; the user's reply is recorded as this tool's result and the turn resumes. Ask one question at a time; do not perform any other action in the same turn — wait for the answer. Include the topic field so answered questions are tracked and not re-asked.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -33,6 +33,23 @@ func (t *askUserTool) Schema() output.ToolSchema {
 					Type:        definition.SchemaString,
 					Description: "\"confirm\" for yes/no, \"choice\" for a list of options. Defaults to confirm.",
 					Enum:        []any{"confirm", "choice"},
+				},
+				"topic": {
+					Type:        definition.SchemaString,
+					Description: "The topic category this question addresses. Used to track what has been asked and avoid re-asking. Required for interview questions.",
+					Enum: []any{
+						"product_surface",
+						"target_user",
+						"core_job",
+						"design_style",
+						"runtime_framework",
+						"must_have_v1",
+						"primary_workflow",
+						"auth_method",
+						"data_model",
+						"confirmation",
+						"other",
+					},
 				},
 				"options": {
 					Type:        definition.SchemaArray,

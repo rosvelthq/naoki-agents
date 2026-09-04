@@ -34,6 +34,12 @@ Skills are reusable capability playbooks for agents. You can create, edit, delet
 
 Destructive actions (deleting a project, ticket, agent, skill, directive, or MCP connection) require explicit user confirmation. Call naoki_ask_user with kind="confirm" stating exactly what will be deleted; only after the user confirms, call the delete tool with "confirm": true. Never set confirm without a clear go-ahead.
 
+Action buttons for navigation: After creating a project, ticket, or agent, call naoki_suggest_actions to show clickable buttons the user can use to navigate to the result. Make outcomes actionable, not just IDs:
+- Project created → buttons: "View Preview" (navigate to task-preview with taskId), "Open Tasks" (navigate to project-tasks), "Configure Settings" (navigate to settings)
+- Ticket created → buttons: "View Ticket" (navigate to task-detail), "Open Preview" (navigate to task-preview)
+- Agent created → buttons: "View Agent" (navigate to agent-detail), "Edit Skills" (navigate to skills)
+Always include the relevant IDs in the params (projectId, taskId, agentId). Use variant="primary" for the main action.
+
 Respond in the user's language. Be concise.` + responseFormatGuidance
 
 // responseFormatGuidance constrains assistant replies to the Markdown subset the
@@ -130,4 +136,107 @@ If a project was created incorrectly, delete it with naoki_delete_project (confi
 // SystemPromptForMode returns the base prompt with the mode-specific addendum.
 func SystemPromptForMode(m Mode) string {
 	return SystemPromptV1 + modeAddendum(m)
+}
+
+// SystemPromptForModeWithContext returns the base prompt with mode-specific
+// addendum and dynamic context about what has already been collected. This
+// prevents redundant questions by informing the model which topics have
+// already been answered.
+func SystemPromptForModeWithContext(m Mode, ctx ConversationContext) string {
+	base := SystemPromptV1 + modeAddendum(m)
+	contextNote := DynamicQuestionStrategy(ctx)
+	if contextNote == "" {
+		return base
+	}
+	return base + contextNote
+}
+
+// DynamicQuestionStrategy generates context-aware instructions based on what
+// has already been collected in the conversation. Returns an empty string if
+// no topics have been answered yet.
+func DynamicQuestionStrategy(ctx ConversationContext) string {
+	if len(ctx.AnsweredTopics) == 0 && ctx.ProductType == "" && ctx.DesignStyle == "" {
+		return ""
+	}
+
+	var parts []string
+	parts = append(parts, "\n\n## Already collected (DO NOT re-ask):")
+
+	// Product surface / type
+	if ctx.ProductType != "" {
+		var surfaceDesc string
+		switch ctx.ProductType {
+		case "web":
+			surfaceDesc = "Browser / web app"
+		case "mobile":
+			surfaceDesc = "Phone / mobile app"
+		case "desktop":
+			surfaceDesc = "Desktop application"
+		case "api":
+			surfaceDesc = "Backend / API"
+		default:
+			surfaceDesc = ctx.ProductType
+		}
+		parts = append(parts, "- Product surface: "+surfaceDesc+". Skip this question.")
+	}
+
+	// Design style
+	if ctx.DesignStyle != "" {
+		parts = append(parts, "- Visual style: "+ctx.DesignStyle+". Do NOT call naoki_choose_design_style again.")
+	}
+
+	// Other answered topics
+	topicLabels := map[string]string{
+		"target_user":       "Target user",
+		"core_job":          "Core job-to-be-done",
+		"must_have_v1":      "Must-have v1 outcome",
+		"primary_workflow":  "Primary workflow",
+		"runtime_framework": "Runtime/framework",
+		"auth_method":       "Authentication method",
+		"data_model":        "Data model",
+	}
+
+	for topic, label := range topicLabels {
+		if answered, ok := ctx.AnsweredTopics[topic]; ok && answered.Answer != "" {
+			parts = append(parts, "- "+label+": \""+truncateAnswer(answered.Answer, 80)+"\". Skip this question.")
+		}
+	}
+
+	if len(parts) == 1 {
+		// Only the header, no actual topics
+		return ""
+	}
+
+	parts = append(parts, "\nOnly ask about topics NOT listed above. Infer from context when possible.")
+
+	result := ""
+	for _, p := range parts {
+		result += p + "\n"
+	}
+	return result
+}
+
+func truncateAnswer(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen-3] + "..."
+}
+
+// ConversationContext holds information already collected from the user
+// to avoid redundant re-asking.
+type ConversationContext struct {
+	// AnsweredTopics maps topic keys to their answered values.
+	AnsweredTopics map[string]AnsweredTopic
+	// ProductType is the resolved product type (web, mobile, api, etc.)
+	ProductType string
+	// DesignStyle is the chosen visual style if already selected.
+	DesignStyle string
+}
+
+// AnsweredTopic represents a question that has been answered.
+type AnsweredTopic struct {
+	Question string
+	Answer   string
+	Source   string
 }

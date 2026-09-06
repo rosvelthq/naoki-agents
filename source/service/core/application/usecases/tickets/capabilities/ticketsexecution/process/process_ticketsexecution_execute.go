@@ -450,8 +450,9 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 			env, ok = attached[ws.ShortName]
 		}
 		if !ok && len(attached) == 1 {
-			for _, e := range attached {
+			for k, e := range attached {
 				env = e
+				key = k
 				ok = true
 				break
 			}
@@ -459,6 +460,10 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 		if !ok {
 			return nil, nil, fmt.Errorf("%s/%s: workspace %q not in environment", ws.Owner, ws.Name, key)
 		}
+		// Prompt catalog uses ShortName; endpoints are keyed by container/service
+		// name (e.g. "web"). Alias so tools accept either.
+		group.Alias(ws.ShortName, env.Name())
+		group.Alias(envshared.ServiceName(ws), env.Name())
 		if purpose != ticket.PurposeInvestigation {
 			if err := u.ensureExecutionPR(ctx, ws, branchName); err != nil {
 				return nil, nil, err

@@ -107,7 +107,7 @@ func BuildExecutionConversation(t *ticket.Ticket, evaluationSummary string, work
 	}
 	if len(workspaces) > 0 {
 		system.WriteString("\n## Workspaces\n")
-		system.WriteString("Use the short name (first column) as the `workspace` argument on every tool call.\n\n")
+		system.WriteString("Use the name (first column) as the `workspace` argument on every tool call.\n\n")
 		for _, w := range workspaces {
 			fmt.Fprintf(&system, "- `%s` — %s · default branch `%s`",
 				w.Name, w.FullName, w.DefaultBranch)

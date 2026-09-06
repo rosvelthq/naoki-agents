@@ -181,7 +181,7 @@ func appendExecutionContext(b *strings.Builder, t *ticket.Ticket, evaluationSumm
 	}
 	if len(workspaces) > 0 {
 		b.WriteString("\n## Workspaces\n")
-		b.WriteString("Use the short name (first column) as the `workspace` argument on every tool call.\n\n")
+		b.WriteString("Use the name (first column) as the `workspace` argument on every tool call.\n\n")
 		for _, w := range workspaces {
 			fmt.Fprintf(b, "- `%s` — %s · default branch `%s`",
 				w.Name, w.FullName, w.DefaultBranch)

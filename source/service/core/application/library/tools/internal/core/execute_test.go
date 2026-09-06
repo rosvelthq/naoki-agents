@@ -38,11 +38,11 @@ func TestExecuteWorkspace_MissingHintDoesNotForceEnableOnPlanning(t *testing.T) 
 	if payload.OK {
 		t.Fatal("expected ok=false")
 	}
-	if !strings.Contains(payload.Hint, "not while planning") {
-		t.Fatalf("hint must protect planning mode, got %q", payload.Hint)
+	if !strings.Contains(payload.Hint, "available") {
+		t.Fatalf("hint must point at available list, got %q", payload.Hint)
 	}
-	if strings.Contains(payload.Hint, "Call naoki_enable_workspace first") {
-		t.Fatalf("hint must not unconditionally force enable_workspace, got %q", payload.Hint)
+	if strings.Contains(payload.Hint, "naoki_enable_workspace") {
+		t.Fatalf("hint must not steer toward enable_workspace, got %q", payload.Hint)
 	}
 }
 
@@ -54,8 +54,8 @@ func TestExecuteWorkspace_UnknownWorkspaceSameHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.Content, "not while planning") {
-		t.Fatalf("content = %s", out.Content)
+	if strings.Contains(out.Content, "naoki_enable_workspace") {
+		t.Fatalf("content must not steer toward enable_workspace: %s", out.Content)
 	}
 	if !strings.Contains(out.Content, "unknown workspace") || !strings.Contains(out.Content, "ghost") {
 		t.Fatalf("content = %s", out.Content)

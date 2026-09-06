@@ -50,11 +50,19 @@ func OutcomesAtBase(attemptID string, sessions []*Session, branchName string) []
 }
 
 // WorkspaceCatalog builds prompt catalog entries from bootstrapped sessions.
+// Name is the tool `workspace` argument: prefer the live environment key
+// (endpoint container / service name), fall back to repo ShortName.
 func WorkspaceCatalog(sessions []*Session) []WorkspaceCatalogEntry {
 	catalog := make([]WorkspaceCatalogEntry, 0, len(sessions))
 	for _, s := range sessions {
+		name := strings.TrimSpace(s.Env.ShortName)
+		if s.Environment != nil {
+			if live := strings.TrimSpace(s.Environment.Name()); live != "" {
+				name = live
+			}
+		}
 		catalog = append(catalog, WorkspaceCatalogEntry{
-			Name:          s.Env.ShortName,
+			Name:          name,
 			FullName:      s.Env.Repo.FullName,
 			DefaultBranch: s.Env.Branch,
 			Workflows:     workflowNames(s.Env.Naoki),

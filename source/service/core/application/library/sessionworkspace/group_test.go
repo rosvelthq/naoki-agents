@@ -97,3 +97,31 @@ func TestGroup_EmptyWhenNotRunning(t *testing.T) {
 		t.Fatalf("len=%d want 0 while BOOTING", n)
 	}
 }
+
+func TestGroup_AliasResolvesToPrimary(t *testing.T) {
+	repo := &fakeEnvRepo{
+		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning},
+		endpoints: []domainenvironment.Endpoint{
+			{ContainerName: "web", ContainerRef: "ctr-web", HostPort: 3000, ContainerPort: 3000},
+		},
+	}
+	g := NewGroup("tkt-1", repo, &fakeProvider{})
+	g.Alias("Landing-Page", "web")
+	g.Alias("web", "web") // no-op
+
+	envs := g.Environments()
+	if _, ok := envs["web"]; !ok {
+		t.Fatal("missing primary web")
+	}
+	if _, ok := envs["Landing-Page"]; !ok {
+		t.Fatal("missing alias Landing-Page")
+	}
+	env, err := g.Get("Landing-Page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.Name() != "web" {
+		t.Fatalf("Name()=%q want web", env.Name())
+	}
+}
+

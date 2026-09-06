@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -102,7 +102,7 @@ type metaFile struct {
 }
 
 // Start launches command in a detached session inside env and registers it.
-func Start(ctx context.Context, env output.Environment, opts StartOpts) (StartResult, error) {
+func Start(ctx context.Context, env pod.Pod, opts StartOpts) (StartResult, error) {
 	cmd := strings.TrimSpace(opts.Command)
 	if cmd == "" {
 		return StartResult{OK: false, Error: "command is required"}, nil
@@ -208,7 +208,7 @@ cat %s/pid 2>/dev/null`,
 }
 
 // List returns tracked processes (refreshed) and current listeners.
-func List(ctx context.Context, env output.Environment) (ListResult, error) {
+func List(ctx context.Context, env pod.Pod) (ListResult, error) {
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(`ls -1 %s 2>/dev/null || true`, shQuote(RootDir))}, "/workspace")
 	if err != nil {
 		return ListResult{}, fmt.Errorf("shell_process_list: %w", err)
@@ -235,7 +235,7 @@ func List(ctx context.Context, env output.Environment) (ListResult, error) {
 }
 
 // Logs returns the last n lines of stdout/stderr for id.
-func Logs(ctx context.Context, env output.Environment, id string, lines int) (LogsResult, error) {
+func Logs(ctx context.Context, env pod.Pod, id string, lines int) (LogsResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return LogsResult{OK: false, Error: "id is required"}, nil
@@ -257,7 +257,7 @@ func Logs(ctx context.Context, env output.Environment, id string, lines int) (Lo
 }
 
 // Stop signals the process group (TERM then KILL).
-func Stop(ctx context.Context, env output.Environment, id string) (StopResult, error) {
+func Stop(ctx context.Context, env pod.Pod, id string) (StopResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return StopResult{OK: false, Error: "id is required"}, nil
@@ -280,7 +280,7 @@ func Stop(ctx context.Context, env output.Environment, id string) (StopResult, e
 	return StopResult{OK: true, ID: id, Status: status}, nil
 }
 
-func loadProcess(ctx context.Context, env output.Environment, id string) (Process, bool) {
+func loadProcess(ctx context.Context, env pod.Pod, id string) (Process, bool) {
 	dir := RootDir + "/" + id
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(`cat %s 2>/dev/null`, shQuote(dir+"/meta.json"))}, "/workspace")
 	if err != nil || strings.TrimSpace(res.Stdout) == "" {
@@ -309,7 +309,7 @@ func loadProcess(ctx context.Context, env output.Environment, id string) (Proces
 	}, true
 }
 
-func pidAlive(ctx context.Context, env output.Environment, pid int) bool {
+func pidAlive(ctx context.Context, env pod.Pod, pid int) bool {
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(`kill -0 %d 2>/dev/null && echo alive || echo dead`, pid)}, "/workspace")
 	if err != nil {
 		return false
@@ -317,7 +317,7 @@ func pidAlive(ctx context.Context, env output.Environment, pid int) bool {
 	return strings.Contains(res.Stdout, "alive")
 }
 
-func signalGroup(ctx context.Context, env output.Environment, pid int, kill bool) error {
+func signalGroup(ctx context.Context, env pod.Pod, pid int, kill bool) error {
 	script := fmt.Sprintf(`kill -TERM -%d 2>/dev/null; sleep 0.3; kill -0 %d 2>/dev/null && kill -KILL -%d 2>/dev/null; true`, pid, pid, pid)
 	if !kill {
 		script = fmt.Sprintf(`kill -TERM -%d 2>/dev/null; true`, pid)
@@ -326,7 +326,7 @@ func signalGroup(ctx context.Context, env output.Environment, pid int, kill bool
 	return err
 }
 
-func listListeners(ctx context.Context, env output.Environment) ([]Listener, error) {
+func listListeners(ctx context.Context, env pod.Pod) ([]Listener, error) {
 	// BusyBox-friendly: ss preferred, netstat fallback. Emit TSV then parse in Go.
 	script := `
 if command -v ss >/dev/null 2>&1; then
@@ -375,7 +375,7 @@ fi
 	return out, nil
 }
 
-func readTail(ctx context.Context, env output.Environment, path string, bytes int) string {
+func readTail(ctx context.Context, env pod.Pod, path string, bytes int) string {
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(`tail -c %d %s 2>/dev/null || true`, bytes, shQuote(path))}, "/workspace")
 	if err != nil {
 		return ""
@@ -383,7 +383,7 @@ func readTail(ctx context.Context, env output.Environment, path string, bytes in
 	return strings.TrimSpace(res.Stdout)
 }
 
-func readTailLines(ctx context.Context, env output.Environment, path string, lines int) string {
+func readTailLines(ctx context.Context, env pod.Pod, path string, lines int) string {
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(`tail -n %d %s 2>/dev/null || true`, lines, shQuote(path))}, "/workspace")
 	if err != nil {
 		return ""

@@ -8,15 +8,16 @@ import (
 
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type stubHost struct {
 	names []string
 }
 
-func (stubHost) Group() output.EnvironmentsGroup { return nil }
+func (stubHost) Group() pod.Ecosystem { return nil }
 func (h stubHost) WorkspaceNames() []string      { return h.names }
-func (stubHost) ResolveWorkspace(string) (output.Environment, bool) {
+func (stubHost) ResolveWorkspace(string) (pod.Pod, bool) {
 	return nil, false
 }
 

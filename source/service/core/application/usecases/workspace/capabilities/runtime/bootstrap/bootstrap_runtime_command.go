@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Command starts a workspace bootstrap environment.
@@ -24,8 +24,8 @@ type Command struct {
 	ReadOnly bool
 
 	Env            map[string]string
-	ResourceLimits output.ResourceLimits
-	NetworkMode    output.NetworkMode
+	ResourceLimits pod.Limits
+	NetworkMode    pod.NetMode
 
 	JobID  string
 	Labels map[string]string

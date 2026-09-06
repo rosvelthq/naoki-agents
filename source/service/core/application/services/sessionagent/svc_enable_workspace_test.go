@@ -82,7 +82,7 @@ func newEnableWorkspaceTool(life *countingLifecycle, sb *stubSupabase, jobs inte
 				return &environment.Environment{ID: "env-1", Status: environment.StatusRunning}, nil
 			},
 		},
-		Provider: &testutil.MockEnvironmentsProvider{},
+		Provider: &testutil.MockPodDriver{},
 		Loop:     stubLoop{},
 		BootWait: time.Nanosecond,
 	}).(*service)

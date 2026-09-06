@@ -4,7 +4,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/workspaces"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type (
@@ -19,7 +19,7 @@ const (
 )
 
 // NewHost routes workspace-bound tools through an environments group.
-func NewHost(group output.EnvironmentsGroup) *Host {
+func NewHost(group pod.Ecosystem) *Host {
 	return workspaces.New(group)
 }
 

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // RepoInventory pairs a resolved repo with inventory text for the agent prompt.
@@ -21,7 +21,7 @@ func SanitizeRepoKey(k string) string {
 
 // EnsureVCSToolInstalled checks whether git is present inside the environment
 // and installs it via the OS package manager when missing.
-func EnsureVCSToolInstalled(ctx context.Context, env output.Environment) error {
+func EnsureVCSToolInstalled(ctx context.Context, env pod.Pod) error {
 	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", VCSInstallScript}, "/")
 	if err != nil {
 		return fmt.Errorf("ensure vcs tool: %w", err)

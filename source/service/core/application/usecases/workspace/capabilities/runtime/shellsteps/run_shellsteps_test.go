@@ -10,6 +10,7 @@ import (
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type fakeEnv struct {
@@ -18,22 +19,22 @@ type fakeEnv struct {
 	fail  map[string]int // command -> exit code
 }
 
-func (f *fakeEnv) Name() string { return "fake" }
-func (f *fakeEnv) Config() output.EnvironmentConfig {
-	return output.EnvironmentConfig{}
+func (f *fakeEnv) Key() string { return "fake" }
+func (f *fakeEnv) Spec() pod.Spec {
+	return pod.Spec{}
 }
-func (f *fakeEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (f *fakeEnv) Status() pod.Status { return pod.StatusActive }
 func (f *fakeEnv) Disconnect() error                { return nil }
 
-func (f *fakeEnv) Exec(_ context.Context, command []string, _ string) (output.ExecResult, error) {
+func (f *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := command[len(command)-1]
 	f.calls = append(f.calls, cmd)
 	if code, ok := f.fail[cmd]; ok {
-		return output.ExecResult{ExitCode: code, Stderr: "fail"}, nil
+		return pod.ExecResult{ExitCode: code, Stderr: "fail"}, nil
 	}
-	return output.ExecResult{Stdout: cmd + "\n"}, nil
+	return pod.ExecResult{Stdout: cmd + "\n"}, nil
 }
 
 func TestExecute_SETAndRun(t *testing.T) {
@@ -44,7 +45,7 @@ func TestExecute_SETAndRun(t *testing.T) {
 		{Kind: naokifile.ActionRun, Run: "echo ${CI}"},
 	}
 	_, err := uc.Execute(context.Background(), Command{
-		Environment: env,
+		Pod: env,
 		WorkingDir:  "/w",
 		Script:      script,
 		EnvValues:   map[string]string{"CI": "ignored"},
@@ -61,7 +62,7 @@ func TestExecute_IntegrationSecretRemainsAnEnvironmentReference(t *testing.T) {
 	env := &fakeEnv{}
 	uc := &UseCase{}
 	_, err := uc.Execute(context.Background(), Command{
-		Environment:  env,
+		Pod:  env,
 		WorkingDir:   "/w",
 		Script:       naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo ${int.backend.secret-key}"}},
 		SecretValues: map[string]string{"INT__BACKEND__SECRET_KEY": "must-not-enter-command"},
@@ -84,7 +85,7 @@ func TestExecute_ParallelCancelOnFailure(t *testing.T) {
 		}},
 	}
 	resp, err := uc.Execute(context.Background(), Command{
-		Environment: env,
+		Pod: env,
 		WorkingDir:  "/w",
 		Script:      script,
 	})
@@ -101,7 +102,7 @@ func TestExecute_RedactsSecretsInLogs(t *testing.T) {
 	var logged string
 	uc := &UseCase{}
 	_, err := uc.Execute(context.Background(), Command{
-		Environment:  env,
+		Pod:  env,
 		WorkingDir:   "/w",
 		Script:       naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo secret-token"}},
 		SecretValues: map[string]string{"secret-token": "secret-token"},

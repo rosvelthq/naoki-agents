@@ -1,6 +1,6 @@
 package listdir
 
-// Exec fallback for list_dir. Prefer GuestToolRunner → nkpod when available.
+// Exec fallback for list_dir. Prefer pod.Tools → nkpod when available.
 // Keep semantics aligned with source/naokipod/tool_list_dir.go.
 
 import (
@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type omittedEntry struct {
@@ -80,7 +80,7 @@ type childEntry struct {
 	mtime   time.Time
 }
 
-func collect(ctx context.Context, env output.Environment, abs string, opts listOpts) (listResult, error) {
+func collect(ctx context.Context, env pod.Pod, abs string, opts listOpts) (listResult, error) {
 	gitRoot, gitOK := detectGitRoot(ctx, env)
 
 	base, omitted, err := listBase(ctx, env, abs, gitOK, gitRoot, opts)
@@ -145,7 +145,7 @@ func collect(ctx context.Context, env output.Environment, abs string, opts listO
 	}, nil
 }
 
-func toListed(ctx context.Context, env output.Environment, root string, c childEntry, opts listOpts, gitOK bool, gitRoot string) (listedEntry, error) {
+func toListed(ctx context.Context, env pod.Pod, root string, c childEntry, opts listOpts, gitOK bool, gitRoot string) (listedEntry, error) {
 	e := listedEntry{path: c.rel, kind: kindFile, childCount: 0}
 	if c.dir {
 		e.kind = kindDir
@@ -160,7 +160,7 @@ func toListed(ctx context.Context, env output.Environment, root string, c childE
 	return e, nil
 }
 
-func countVisibleChildren(ctx context.Context, env output.Environment, root, abs string, opts listOpts, gitOK bool, gitRoot string) (int, error) {
+func countVisibleChildren(ctx context.Context, env pod.Pod, root, abs string, opts listOpts, gitOK bool, gitRoot string) (int, error) {
 	meta, _, err := readChildren(ctx, env, root, abs, gitOK, gitRoot)
 	if err != nil {
 		return 0, err
@@ -168,7 +168,7 @@ func countVisibleChildren(ctx context.Context, env output.Environment, root, abs
 	return len(filterVisible(meta, opts)), nil
 }
 
-func listBase(ctx context.Context, env output.Environment, root string, gitOK bool, gitRoot string, opts listOpts) ([]childEntry, []omittedEntry, error) {
+func listBase(ctx context.Context, env pod.Pod, root string, gitOK bool, gitRoot string, opts listOpts) ([]childEntry, []omittedEntry, error) {
 	children, omitted, err := readChildren(ctx, env, root, root, gitOK, gitRoot)
 	if err != nil {
 		return nil, nil, err
@@ -178,7 +178,7 @@ func listBase(ctx context.Context, env output.Environment, root string, gitOK bo
 	return visible, omitted, nil
 }
 
-func readChildren(ctx context.Context, env output.Environment, root, abs string, gitOK bool, gitRoot string) ([]childEntry, []omittedEntry, error) {
+func readChildren(ctx context.Context, env pod.Pod, root, abs string, gitOK bool, gitRoot string) ([]childEntry, []omittedEntry, error) {
 	children, err := listImmediate(ctx, env, abs)
 	if err != nil {
 		return nil, nil, err
@@ -211,7 +211,7 @@ func readChildren(ctx context.Context, env output.Environment, root, abs string,
 
 func walkDescendants(
 	ctx context.Context,
-	env output.Environment,
+	env pod.Pod,
 	root, abs string,
 	currentLevel int,
 	opts listOpts,
@@ -490,7 +490,7 @@ func displayPath(root, abs string, isDir bool) string {
 	return rel
 }
 
-func listImmediate(ctx context.Context, env output.Environment, dir string) ([]childEntry, error) {
+func listImmediate(ctx context.Context, env pod.Pod, dir string) ([]childEntry, error) {
 	children, ok, err := listImmediateFind(ctx, env, dir)
 	if err != nil {
 		return nil, err
@@ -508,7 +508,7 @@ func listImmediate(ctx context.Context, env output.Environment, dir string) ([]c
 	return nil, fmt.Errorf("no usable directory lister (find/ls) for %s", dir)
 }
 
-func enrichMtimes(ctx context.Context, env output.Environment, children []childEntry) []childEntry {
+func enrichMtimes(ctx context.Context, env pod.Pod, children []childEntry) []childEntry {
 	if len(children) == 0 {
 		return children
 	}
@@ -544,7 +544,7 @@ func enrichMtimes(ctx context.Context, env output.Environment, children []childE
 	return children
 }
 
-func listImmediateFind(ctx context.Context, env output.Environment, dir string) ([]childEntry, bool, error) {
+func listImmediateFind(ctx context.Context, env pod.Pod, dir string) ([]childEntry, bool, error) {
 	dirRes, err := env.Exec(ctx, []string{"find", dir, "-mindepth", "1", "-maxdepth", "1", "-type", "d"}, core.WorkspacePath)
 	if err != nil {
 		return nil, false, err
@@ -595,7 +595,7 @@ func listImmediateFind(ctx context.Context, env output.Environment, dir string) 
 	return out, true, nil
 }
 
-func listImmediateLS(ctx context.Context, env output.Environment, dir string) ([]childEntry, bool, error) {
+func listImmediateLS(ctx context.Context, env pod.Pod, dir string) ([]childEntry, bool, error) {
 	res, err := env.Exec(ctx, []string{"ls", "-1A", dir}, core.WorkspacePath)
 	if err != nil {
 		return nil, false, err
@@ -671,7 +671,7 @@ func splitLines(stdout string) []string {
 	return out
 }
 
-func binaryMissing(res output.ExecResult) bool {
+func binaryMissing(res pod.ExecResult) bool {
 	if res.ExitCode == 0 {
 		return false
 	}
@@ -682,7 +682,7 @@ func binaryMissing(res output.ExecResult) bool {
 		res.ExitCode == 127
 }
 
-func detectGitRoot(ctx context.Context, env output.Environment) (string, bool) {
+func detectGitRoot(ctx context.Context, env pod.Pod) (string, bool) {
 	res, err := env.Exec(ctx, []string{"git", "-C", core.WorkspacePath, "rev-parse", "--show-toplevel"}, core.WorkspacePath)
 	if err != nil || res.ExitCode != 0 || binaryMissing(res) {
 		return "", false
@@ -694,7 +694,7 @@ func detectGitRoot(ctx context.Context, env output.Environment) (string, bool) {
 	return root, true
 }
 
-func checkIgnored(ctx context.Context, env output.Environment, gitRoot string, paths []string) map[string]bool {
+func checkIgnored(ctx context.Context, env pod.Pod, gitRoot string, paths []string) map[string]bool {
 	out := make(map[string]bool, len(paths))
 	if len(paths) == 0 || gitRoot == "" {
 		return out

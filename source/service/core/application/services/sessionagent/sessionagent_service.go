@@ -15,6 +15,7 @@ import (
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type service struct {
@@ -29,7 +30,7 @@ type service struct {
 	installations     output.VCSInstallationRepository
 	vcs               output.VCSProviderRegistry
 	envs              output.EnvironmentRepository
-	provider          output.EnvironmentsProvider
+	provider          pod.Driver
 	llm               output.LLMClient
 	loop              agentloopsvc.AgentLoop
 	naokifilePars     output.NaokifileParser
@@ -58,7 +59,7 @@ type Deps struct {
 	Installations     output.VCSInstallationRepository
 	VCS               output.VCSProviderRegistry
 	Envs              output.EnvironmentRepository
-	Provider          output.EnvironmentsProvider
+	Provider          pod.Driver
 	LLM               output.LLMClient
 	Loop              agentloopsvc.AgentLoop
 	NaokifileParser   output.NaokifileParser

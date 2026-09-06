@@ -1,10 +1,11 @@
 package core
 
-import "naokiagents/service/core/ports/output"
+import "naokiagents/service/core/ports/output/pod"
 
 // Host supplies workspace routing to workspace-bound tools.
 type Host interface {
-	Group() output.EnvironmentsGroup
-	ResolveWorkspace(name string) (output.Environment, bool)
+	Group() pod.Ecosystem
+	ResolveWorkspace(name string) (pod.Pod, bool)
 	WorkspaceNames() []string
 }
+

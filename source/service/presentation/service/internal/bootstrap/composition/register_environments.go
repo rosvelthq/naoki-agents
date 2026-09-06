@@ -21,7 +21,7 @@ import (
 )
 
 func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolver) input.CurrentOrganization) {
-	if deps.EnvironmentsProvider == nil {
+	if deps.PodDriver == nil {
 		return
 	}
 
@@ -31,7 +31,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 	AddScoped(app, func(r di.Resolver) (interfaces.EnvironmentLifecycleService, error) {
 		return environmentlifecycle.NewService(
 			di.MustGet[output.EnvironmentRepository](r),
-			deps.EnvironmentsProvider,
+			deps.PodDriver,
 			deps.JobDispatch,
 			deps.Broadcast,
 			deps.Platform.VCSRepository,
@@ -93,7 +93,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			di.MustGet[resolverepofile.Service](r),
 			deps.Parser,
 			di.MustGet[declaredreqs.Service](r),
-			deps.EnvironmentsProvider,
+			deps.PodDriver,
 			di.MustGet[interfaces.WorkspaceShellStepsService](r),
 			deps.Broadcast,
 		), nil
@@ -124,7 +124,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 				TTL:               deps.EnvironmentTTL,
 			},
 			di.MustGet[output.EnvironmentRepository](r),
-			deps.EnvironmentsProvider,
+			deps.PodDriver,
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			deps.Broadcast,
 		), nil

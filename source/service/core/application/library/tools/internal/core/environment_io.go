@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // maxShellPayload is the largest raw payload encoded into a single sh -c
@@ -15,7 +15,7 @@ import (
 const maxShellPayload = 48 * 1024
 
 // EnvPathBytes returns the byte size of one file in the environment.
-func EnvPathBytes(ctx context.Context, env output.Environment, absPath string) (int64, error) {
+func EnvPathBytes(ctx context.Context, env pod.Pod, absPath string) (int64, error) {
 	res, err := env.Exec(ctx, []string{"wc", "-c", absPath}, WorkspacePath)
 	if err != nil {
 		return 0, fmt.Errorf("wc -c: %w", err)
@@ -27,7 +27,7 @@ func EnvPathBytes(ctx context.Context, env output.Environment, absPath string) (
 }
 
 // EnvTreeBytes returns the total byte size of a file or directory tree.
-func EnvTreeBytes(ctx context.Context, env output.Environment, absPath string) (int64, error) {
+func EnvTreeBytes(ctx context.Context, env pod.Pod, absPath string) (int64, error) {
 	res, err := env.Exec(ctx, []string{"du", "-sb", absPath}, WorkspacePath)
 	if err != nil {
 		return 0, fmt.Errorf("du -sb: %w", err)
@@ -39,7 +39,7 @@ func EnvTreeBytes(ctx context.Context, env output.Environment, absPath string) (
 }
 
 // EnvReadFile reads a file from the environment via cat.
-func EnvReadFile(ctx context.Context, env output.Environment, absPath string) ([]byte, error) {
+func EnvReadFile(ctx context.Context, env pod.Pod, absPath string) ([]byte, error) {
 	res, err := env.Exec(ctx, []string{"cat", absPath}, WorkspacePath)
 	if err != nil {
 		return nil, fmt.Errorf("cat: %w", err)
@@ -51,12 +51,12 @@ func EnvReadFile(ctx context.Context, env output.Environment, absPath string) ([
 }
 
 // EnvWriteFile writes content to absPath using base64 decode inside the environment.
-func EnvWriteFile(ctx context.Context, env output.Environment, absPath, content string) error {
+func EnvWriteFile(ctx context.Context, env pod.Pod, absPath, content string) error {
 	return EnvWriteBytes(ctx, env, absPath, []byte(content))
 }
 
 // EnvWriteBytes writes raw bytes to absPath, chunking when the payload is large.
-func EnvWriteBytes(ctx context.Context, env output.Environment, absPath string, data []byte) error {
+func EnvWriteBytes(ctx context.Context, env pod.Pod, absPath string, data []byte) error {
 	if len(data) <= maxShellPayload {
 		return envWriteChunk(ctx, env, absPath, data, true)
 	}
@@ -75,7 +75,7 @@ func EnvWriteBytes(ctx context.Context, env output.Environment, absPath string, 
 	return nil
 }
 
-func envWriteChunk(ctx context.Context, env output.Environment, absPath string, chunk []byte, truncate bool) error {
+func envWriteChunk(ctx context.Context, env pod.Pod, absPath string, chunk []byte, truncate bool) error {
 	enc := base64.StdEncoding.EncodeToString(chunk)
 	var script string
 	if truncate {
@@ -94,7 +94,7 @@ func envWriteChunk(ctx context.Context, env output.Environment, absPath string, 
 }
 
 // EnvWriteTemp stages content at absPath (under workspace) for one-shot use.
-func EnvWriteTemp(ctx context.Context, env output.Environment, absPath, content string) error {
+func EnvWriteTemp(ctx context.Context, env pod.Pod, absPath, content string) error {
 	return EnvWriteFile(ctx, env, absPath, content)
 }
 

@@ -27,7 +27,7 @@ func sessionService(parser output.NaokifileParser) *service {
 		Trackers:        &testutil.MockTicketTrackerRepository{},
 		Links:           &testutil.MockVCSRepositoryLinkRepository{},
 		Envs:            &testutil.MockEnvironmentRepository{},
-		Provider:        &testutil.MockEnvironmentsProvider{},
+		Provider:        &testutil.MockPodDriver{},
 		Loop:            stubLoop{},
 		NaokifileParser: parser,
 	}).(*service)

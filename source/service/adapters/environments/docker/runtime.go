@@ -18,7 +18,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Runtime is a Docker-daemon-backed execution backend for [Provider].
@@ -27,7 +27,7 @@ type Runtime struct {
 	cfg Config
 }
 
-// New returns [output.ErrRuntimeUnavailable] (wrapped) when the daemon is unreachable.
+// New returns [pod.ErrDriverUnavailable] (wrapped) when the daemon is unreachable.
 func New(ctx context.Context, cfg Config) (*Runtime, error) {
 	cfg = cfg.withDefaults()
 	cli, err := dial(ctx, cfg)
@@ -65,13 +65,13 @@ func newContainerID() string {
 // Create pulls the image (if missing) and provisions a container.
 func (r *Runtime) Create(ctx context.Context, cfg containerConfig) (string, error) {
 	if cfg.Image == "" {
-		return "", fmt.Errorf("container image is required: %w", output.ErrImageNotFound)
+		return "", fmt.Errorf("container image is required: %w", pod.ErrImageNotFound)
 	}
 	if err := cfg.NetworkMode.Validate(); err != nil {
 		return "", err
 	}
-	if cfg.NetworkMode == output.NetworkBridge && cfg.JobID == "" {
-		return "", output.ErrJobIDRequiredForBridge
+	if cfg.NetworkMode == pod.NetBridge && cfg.JobID == "" {
+		return "", pod.ErrEcosystemIDRequiredForBridge
 	}
 
 	if err := r.pullImage(ctx, cfg.Image); err != nil {
@@ -112,7 +112,7 @@ func (r *Runtime) Create(ctx context.Context, cfg containerConfig) (string, erro
 	return resp.ID, nil
 }
 
-func translateMounts(in []output.Mount) []mount.Mount {
+func translateMounts(in []pod.Mount) []mount.Mount {
 	out := make([]mount.Mount, 0, len(in))
 	for _, m := range in {
 		if m.Ephemeral {
@@ -141,8 +141,8 @@ func translateMounts(in []output.Mount) []mount.Mount {
 	return out
 }
 
-func translatePorts(ports []output.PortMapping, mode output.NetworkMode) (nat.PortSet, nat.PortMap) {
-	if mode != output.NetworkBridge || len(ports) == 0 {
+func translatePorts(ports []pod.PortMapping, mode pod.NetMode) (nat.PortSet, nat.PortMap) {
+	if mode != pod.NetBridge || len(ports) == 0 {
 		return nil, nil
 	}
 	exposed := nat.PortSet{}
@@ -152,7 +152,7 @@ func translatePorts(ports []output.PortMapping, mode output.NetworkMode) (nat.Po
 		if proto == "" {
 			proto = "tcp"
 		}
-		port, err := nat.NewPort(proto, fmt.Sprintf("%d", p.EnvironmentPort))
+		port, err := nat.NewPort(proto, fmt.Sprintf("%d", p.PodPort))
 		if err != nil {
 			continue
 		}
@@ -186,7 +186,7 @@ func (r *Runtime) Stop(ctx context.Context, id string, timeout time.Duration) er
 	if err := r.cli.ContainerStop(ctx, id, container.StopOptions{Timeout: &secs}); err != nil {
 		// Idempotent on a container that's already gone.
 		te := translateError(err)
-		if errors.Is(te, output.ErrEnvironmentNotFound) {
+		if errors.Is(te, pod.ErrPodNotFound) {
 			return nil
 		}
 		return te
@@ -198,7 +198,7 @@ func (r *Runtime) Stop(ctx context.Context, id string, timeout time.Duration) er
 func (r *Runtime) Remove(ctx context.Context, id string) error {
 	if err := r.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true}); err != nil {
 		te := translateError(err)
-		if errors.Is(te, output.ErrEnvironmentNotFound) {
+		if errors.Is(te, pod.ErrPodNotFound) {
 			return nil
 		}
 		return te
@@ -207,7 +207,7 @@ func (r *Runtime) Remove(ctx context.Context, id string) error {
 }
 
 // Exec runs cmd inside an already-started container and buffers its output.
-func (r *Runtime) Exec(ctx context.Context, id string, cmd []string, workdir string) (output.ExecResult, error) {
+func (r *Runtime) Exec(ctx context.Context, id string, cmd []string, workdir string) (pod.ExecResult, error) {
 	cfg := container.ExecOptions{
 		Cmd:          cmd,
 		WorkingDir:   workdir,
@@ -216,24 +216,24 @@ func (r *Runtime) Exec(ctx context.Context, id string, cmd []string, workdir str
 	}
 	created, err := r.cli.ContainerExecCreate(ctx, id, cfg)
 	if err != nil {
-		return output.ExecResult{}, translateError(err)
+		return pod.ExecResult{}, translateError(err)
 	}
 	att, err := r.cli.ContainerExecAttach(ctx, created.ID, container.ExecAttachOptions{})
 	if err != nil {
-		return output.ExecResult{}, translateError(err)
+		return pod.ExecResult{}, translateError(err)
 	}
 	defer att.Close()
 
 	var stdout, stderr bytes.Buffer
 	if _, err := stdcopy.StdCopy(&stdout, &stderr, att.Reader); err != nil && !errors.Is(err, io.EOF) {
-		return output.ExecResult{}, err
+		return pod.ExecResult{}, err
 	}
 
 	insp, err := r.cli.ContainerExecInspect(ctx, created.ID)
 	if err != nil {
-		return output.ExecResult{}, translateError(err)
+		return pod.ExecResult{}, translateError(err)
 	}
-	return output.ExecResult{
+	return pod.ExecResult{
 		ExitCode: insp.ExitCode,
 		Stdout:   stdout.String(),
 		Stderr:   stderr.String(),

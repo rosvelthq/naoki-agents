@@ -7,20 +7,20 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type fakeProvider struct {
-	containers []output.ListedEnvironment
+	containers []pod.Listed
 	removed    []string
 	pruned     bool
 }
 
-func (f *fakeProvider) NewGroup() output.EnvironmentsGroup { panic("unused") }
+func (f *fakeProvider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { panic("unused") }
 func (f *fakeProvider) Close() error                       { return nil }
 
-func (f *fakeProvider) List(_ context.Context, sel map[string]string) ([]output.ListedEnvironment, error) {
-	var out []output.ListedEnvironment
+func (f *fakeProvider) List(_ context.Context, sel map[string]string) ([]pod.Listed, error) {
+	var out []pod.Listed
 	for _, c := range f.containers {
 		ok := true
 		for k, v := range sel {
@@ -47,17 +47,17 @@ func (f *fakeProvider) Remove(_ context.Context, id string) error {
 	return nil
 }
 
-func (*fakeProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
-	return output.ExecResult{}, nil
+func (*fakeProvider) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
+	return pod.ExecResult{}, nil
 }
 
 func (*fakeProvider) CopyPath(context.Context, string, string, string) error { return nil }
 
-func (*fakeProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+func (*fakeProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
 	return "127.0.0.1:8080", nil
 }
 
-func (f *fakeProvider) PruneOrphanJobNetworks(context.Context) error {
+func (f *fakeProvider) PruneOrphanNets(context.Context) error {
 	f.pruned = true
 	return nil
 }
@@ -101,7 +101,7 @@ func (f *fakeJobQueue) getByID(jobID string) (*job.Job, error) {
 
 func TestReaper_RemovesOldContainers(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{
 			ID:        "c-old",
 			Labels:    map[string]string{"naoki.phase": "evaluation", "naoki.job_id": "job-old"},
@@ -140,7 +140,7 @@ func TestReaper_RemovesOldContainers(t *testing.T) {
 
 func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
 	now := time.Now()
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{ID: "c-fresh", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: now},
 	}}
 	r := NewReaper(p, nil, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
@@ -156,7 +156,7 @@ func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
 
 func TestReaper_ReapsOldExecutionPhase(t *testing.T) {
 	now := time.Now()
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{ID: "c-exec", Labels: map[string]string{"naoki.phase": "execution"}, CreatedAt: now.Add(-time.Hour)},
 	}}
 	r := NewReaper(p, nil, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
@@ -172,7 +172,7 @@ func TestReaper_ReapsOldExecutionPhase(t *testing.T) {
 func TestReaper_KeepsRunningJobWithRecentActivity(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	recent := now.Add(-2 * time.Minute)
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{
 			ID:        "c-active",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-active"},
@@ -197,7 +197,7 @@ func TestReaper_KeepsRunningJobWithRecentActivity(t *testing.T) {
 func TestReaper_ReapsRunningJobWithStaleActivity(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-30 * time.Minute)
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{
 			ID:        "c-stale",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-stale"},
@@ -221,7 +221,7 @@ func TestReaper_ReapsRunningJobWithStaleActivity(t *testing.T) {
 
 func TestReaper_ReapsFinishedJobImmediately(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{
 			ID:        "c-leak",
 			Labels:    map[string]string{"naoki.phase": "evaluation", "naoki.job_id": "job-done"},
@@ -242,7 +242,7 @@ func TestReaper_ReapsFinishedJobImmediately(t *testing.T) {
 
 func TestReaper_KeepsQueuedJobContainer(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{
 			ID:        "c-queued",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-queued"},
@@ -264,7 +264,7 @@ func TestReaper_KeepsQueuedJobContainer(t *testing.T) {
 func TestReaper_SkipsReapWhenJobLookupFails(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-2 * time.Hour)
-	p := &fakeProvider{containers: []output.ListedEnvironment{
+	p := &fakeProvider{containers: []pod.Listed{
 		{
 			ID:        "c-stale",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-stale"},

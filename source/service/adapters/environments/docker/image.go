@@ -7,13 +7,13 @@ import (
 	"strings"
 
 	"github.com/docker/docker/api/types/image"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // pullImage ensures ref is available on the daemon. When the image is already
 // present locally (common for local tags like naoki/yasui-*:…), skip the pull.
 // Otherwise request a pull and drain the progress stream.
-// "no such image" / pull 404 maps to [output.ErrImageNotFound]; other
+// "no such image" / pull 404 maps to [pod.ErrImageNotFound]; other
 // failures bubble up unchanged.
 func (r *Runtime) pullImage(ctx context.Context, ref string) error {
 	ref = ResolvePullRef(r.cfg.OCIPullRegistryHost, r.cfg.OCIPullRepository, ref)
@@ -27,7 +27,7 @@ func (r *Runtime) pullImage(ctx context.Context, ref string) error {
 	rc, err := r.cli.ImagePull(ctx, ref, opts)
 	if err != nil {
 		if isImageNotFoundErr(err) {
-			return errors.Join(output.ErrImageNotFound, err)
+			return errors.Join(pod.ErrImageNotFound, err)
 		}
 		return translateError(err)
 	}

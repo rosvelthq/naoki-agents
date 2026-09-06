@@ -9,13 +9,14 @@ import (
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (*Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return core.ExecuteVirtual(ctx, call, Run)
 }
 
-func Run(_ context.Context, _ output.Environment, raw json.RawMessage) (core.Result, error) {
+func Run(_ context.Context, _ pod.Pod, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Description string `json:"description"`
 		Severity    string `json:"severity"`

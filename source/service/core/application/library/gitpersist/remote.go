@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // SetOriginURL replaces origin with cloneURL (typically a fresh InstallationCloneURL).
 // Installation tokens expire in ~1h; baking one into remote.origin.url at boot
 // causes silent push failures on long sessions unless refreshed before push.
-func SetOriginURL(ctx context.Context, env output.Environment, ws, cloneURL string) error {
+func SetOriginURL(ctx context.Context, env pod.Pod, ws, cloneURL string) error {
 	if env == nil {
 		return fmt.Errorf("gitpersist: environment is nil")
 	}
@@ -34,7 +34,7 @@ func SetOriginURL(ctx context.Context, env output.Environment, ws, cloneURL stri
 }
 
 // refreshOrigin runs Options.RefreshRemoteURL when set, then updates origin.
-func refreshOrigin(ctx context.Context, env output.Environment, ws string, opt Options) error {
+func refreshOrigin(ctx context.Context, env pod.Pod, ws string, opt Options) error {
 	if opt.RefreshRemoteURL == nil {
 		return nil
 	}

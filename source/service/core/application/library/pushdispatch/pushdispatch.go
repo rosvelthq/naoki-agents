@@ -6,7 +6,7 @@ import (
 	"log"
 
 	"naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // ErrPushQueueFull is returned when the buffered push queue cannot accept another event.
@@ -43,7 +43,7 @@ func (q *GitHubPushQueue) Dispatch(ctx context.Context, cmd push.Command) error 
 
 // StartPushWorker processes GitHub push commands until ctx is cancelled.
 // rt may be nil; real isolation work is added in later tickets.
-func StartPushWorker(ctx context.Context, provider output.EnvironmentsProvider, ch <-chan push.Command) {
+func StartPushWorker(ctx context.Context, provider pod.Driver, ch <-chan push.Command) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -57,7 +57,7 @@ func StartPushWorker(ctx context.Context, provider output.EnvironmentsProvider, 
 	}
 }
 
-func handlePush(ctx context.Context, provider output.EnvironmentsProvider, cmd push.Command) {
+func handlePush(ctx context.Context, provider pod.Driver, cmd push.Command) {
 	if err := ctx.Err(); err != nil {
 		return
 	}

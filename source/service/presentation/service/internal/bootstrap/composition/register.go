@@ -182,6 +182,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
@@ -301,7 +302,7 @@ type RegisterDeps struct {
 	MCPOAuthSigner      output.MCPOAuthStateSigner
 	MCPOAuthRedirectURI string
 
-	EnvironmentsProvider          output.EnvironmentsProvider
+	PodDriver          pod.Driver
 	EnvironmentDomain             string
 	EnvironmentPublicBaseURL      string
 	EnvironmentTTL                time.Duration
@@ -1377,7 +1378,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Installations: deps.Platform.VCSInstallation,
 			VCS:           deps.VCSRegistry,
 			Envs:          envs,
-			Provider:      deps.EnvironmentsProvider,
+			Provider:      deps.PodDriver,
 			LLM:           deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Sessions.MaxIterations,
@@ -1575,7 +1576,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		// Read-only: agentic inspects an environment a session or an execution
 		// job already booted, and never provisions one of its own.
 		var agenticEnvs output.EnvironmentRepository
-		if deps.EnvironmentsProvider != nil {
+		if deps.PodDriver != nil {
 			agenticEnvs = di.MustGet[output.EnvironmentRepository](r)
 		}
 		wallClock, _, err := config.LiveAgenticBudgets()
@@ -1594,7 +1595,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			MCPProvider: agenticMCPProvider,
 			MCPServers:  agenticMCPServers,
 			Envs:        agenticEnvs,
-			Provider:    deps.EnvironmentsProvider,
+			Provider:    deps.PodDriver,
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Agentic.MaxIterations,
 				MaxWallClock:  wallClock,

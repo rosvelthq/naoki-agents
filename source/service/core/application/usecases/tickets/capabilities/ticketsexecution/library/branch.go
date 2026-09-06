@@ -7,7 +7,7 @@ import (
 
 	"naokiagents/service/core/application/library/execbranch"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -25,7 +25,7 @@ func BranchName(ticketID string) string {
 // already exists on origin, the clone checks out that branch at its remote tip
 // so later commits fast-forward on push. Otherwise it clones defaultBranch and
 // creates a fresh local branchName.
-func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, defaultBranch, cloneURL, branchName, workspaceDir string) error {
+func BootstrapWorkspace(ctx context.Context, env pod.Pod, repoKey, defaultBranch, cloneURL, branchName, workspaceDir string) error {
 	ws := strings.TrimSpace(workspaceDir)
 	if ws == "" {
 		ws = agentlooptools.WorkspacePath
@@ -73,7 +73,7 @@ func BootstrapWorkspace(ctx context.Context, env output.Environment, repoKey, de
 // MaterializeRemoteBranch force-pushes branchName to origin so a PR can open.
 // When the remote branch is missing, seeds an empty commit so head ≠ base
 // (GitHub rejects PRs with identical tips).
-func MaterializeRemoteBranch(ctx context.Context, env output.Environment, repoKey, branchName, workspaceDir string) error {
+func MaterializeRemoteBranch(ctx context.Context, env pod.Pod, repoKey, branchName, workspaceDir string) error {
 	ws := strings.TrimSpace(workspaceDir)
 	if ws == "" {
 		ws = agentlooptools.WorkspacePath
@@ -102,7 +102,7 @@ func MaterializeRemoteBranch(ctx context.Context, env output.Environment, repoKe
 // clearWorkspaceMount removes image-seeded content from an ephemeral workspace
 // volume before git clone. Docker copies image layers into a fresh anonymous
 // volume at the mount path (e.g. /workspace/repo from NAOKIFILE templates).
-func clearWorkspaceMount(ctx context.Context, env output.Environment, repoKey, workspaceDir string) error {
+func clearWorkspaceMount(ctx context.Context, env pod.Pod, repoKey, workspaceDir string) error {
 	script := fmt.Sprintf(
 		"rm -rf %s/* %s/.[!.]* %s/..?* 2>/dev/null || true",
 		workspaceDir, workspaceDir, workspaceDir,
@@ -118,7 +118,7 @@ func clearWorkspaceMount(ctx context.Context, env output.Environment, repoKey, w
 	return nil
 }
 
-func remoteBranchExists(ctx context.Context, env output.Environment, cloneURL, branchName string) (bool, error) {
+func remoteBranchExists(ctx context.Context, env pod.Pod, cloneURL, branchName string) (bool, error) {
 	lsRes, err := env.Exec(ctx,
 		[]string{"git", "ls-remote", "--heads", cloneURL, branchName},
 		"/")
@@ -131,7 +131,7 @@ func remoteBranchExists(ctx context.Context, env output.Environment, cloneURL, b
 	return strings.TrimSpace(lsRes.Stdout) != "", nil
 }
 
-func originHasBranch(ctx context.Context, env output.Environment, ws, branchName string) (bool, error) {
+func originHasBranch(ctx context.Context, env pod.Pod, ws, branchName string) (bool, error) {
 	res, err := env.Exec(ctx,
 		[]string{"git", "-C", ws, "ls-remote", "--heads", "origin", branchName},
 		ws)
@@ -144,7 +144,7 @@ func originHasBranch(ctx context.Context, env output.Environment, ws, branchName
 	return strings.TrimSpace(res.Stdout) != "", nil
 }
 
-func emptyCommit(ctx context.Context, env output.Environment, ws, message string) error {
+func emptyCommit(ctx context.Context, env pod.Pod, ws, message string) error {
 	res, err := env.Exec(ctx, []string{
 		"git", "-C", ws,
 		"-c", "user.name=" + branchAuthorName,

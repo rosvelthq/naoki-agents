@@ -11,13 +11,13 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	environments "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Booted is one service's container after BootService.
 type Booted struct {
 	Key string
-	Env output.Environment
+	Pod pod.Pod
 
 	// WorkingDir is the effective workspace directory inside the container.
 	WorkingDir string
@@ -25,15 +25,15 @@ type Booted struct {
 
 // BootService starts one service's container in group.
 //
-// The caller supplies the fully-formed EnvironmentConfig — image, mounts, ports and
+// The caller supplies the fully-formed pod.Spec — image, mounts, ports and
 // labels differ per consumer (the platform mounts ephemeral storage and boots a
 // registry digest; the devtool bind-mounts the developer's working tree). What
 // BootService guarantees for everyone is that the group-scoped NKI__* wiring is
 // injected into the config env before the container starts, and that the effective
 // working directory is derived the same way afterwards.
-func BootService(ctx context.Context, group output.EnvironmentsGroup, key string, config output.EnvironmentConfig, nki *environments.NkiResolver) (Booted, error) {
+func BootService(ctx context.Context, group pod.Ecosystem, key string, config pod.Spec, nki *environments.NkiResolver) (Booted, error) {
 	if group == nil {
-		return Booted{}, fmt.Errorf("phases: nil environments group")
+		return Booted{}, fmt.Errorf("phases: nil ecosystem")
 	}
 	if strings.TrimSpace(key) == "" {
 		return Booted{}, fmt.Errorf("phases: empty service key")
@@ -41,16 +41,16 @@ func BootService(ctx context.Context, group output.EnvironmentsGroup, key string
 	// Resolve nki references (sugar or canonical) already present in the values and
 	// inject the group-scoped NKI__SERVICE__* / NKI__TARGET vars, so the app reads
 	// its wiring from env instead of sniffing Host.
-	environments.ApplyNkiEnv(config.Env, nki)
+	environments.ApplyNkiEnv(config.Variables, nki)
 
 	env, err := group.Boot(ctx, key, config)
 	if err != nil {
-		return Booted{}, fmt.Errorf("boot container: %w", err)
+		return Booted{}, fmt.Errorf("boot pod: %w", err)
 	}
 	return Booted{
 		Key:        key,
-		Env:        env,
-		WorkingDir: environments.EffectiveWorkspaceDir(env.Config()),
+		Pod:        env,
+		WorkingDir: environments.EffectiveWorkspaceDir(env.Spec()),
 	}, nil
 }
 
@@ -100,7 +100,7 @@ func RunNamedScript(
 	defer cancel()
 
 	res, err := runner.Execute(runCtx, interfaces.WorkspaceShellStepsRequest{
-		Environment:  booted.Env,
+		Pod:  booted.Pod,
 		WorkingDir:   booted.WorkingDir,
 		Script:       script,
 		EnvValues:    values.EnvValues,
@@ -117,7 +117,7 @@ func RunNamedScript(
 // nkfile contract stops after SETUP and never starts RUN/SERVE.
 func StartSupervisor(ctx context.Context, booted Booted, run naokifile.Script) error {
 	script := environments.RunSupervisorScript(run)
-	res, err := booted.Env.Exec(ctx, []string{"/bin/sh", "-c", environments.SupervisorInstallCommand(script)}, booted.WorkingDir)
+	res, err := booted.Pod.Exec(ctx, []string{"/bin/sh", "-c", environments.SupervisorInstallCommand(script)}, booted.WorkingDir)
 	if err != nil {
 		return fmt.Errorf("start supervisor: %w", err)
 	}
@@ -134,7 +134,7 @@ func StartSupervisor(ctx context.Context, booted Booted, run naokifile.Script) e
 // via ContainerReachableAddr.
 func PublishedPorts(
 	ctx context.Context,
-	provider output.EnvironmentsProvider,
+	provider pod.Driver,
 	booted Booted,
 	groupID string,
 	specs []naokifile.PortSpec,
@@ -147,7 +147,7 @@ func PublishedPorts(
 		}
 		hostPort := int(spec.HostPort)
 		if hostPort <= 0 {
-			addr, err := provider.ContainerReachableAddr(ctx, booted.Env.Name(), groupID, containerPort)
+			addr, err := provider.ReachableAddr(ctx, booted.Pod.Key(), pod.EcosystemID(groupID), containerPort)
 			if err != nil {
 				return nil, fmt.Errorf("resolve published port %d: %w", containerPort, err)
 			}
@@ -170,5 +170,5 @@ func PublishedPorts(
 
 // WaitReady blocks until the group's entry service reports ready or timeout elapses.
 func WaitReady(ctx context.Context, booted Booted, entry Entry, timeout time.Duration) error {
-	return environments.WaitEnvironmentReady(ctx, booted.Env, entry.Port, entry.HealthPath, timeout)
+	return environments.WaitEnvironmentReady(ctx, booted.Pod, entry.Port, entry.HealthPath, timeout)
 }

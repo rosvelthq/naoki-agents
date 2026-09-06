@@ -17,7 +17,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("plan environments: at least one service is required")
 	}
 
-	workspaces := make([]proclib.WorkspaceEnv, 0, len(cmd.Services))
+	workspaces := make([]proclib.Workspace, 0, len(cmd.Services))
 	for i, svc := range cmd.Services {
 		res, err := u.parser.Parse(ctx, []byte(svc.Naokifile))
 		if err != nil {
@@ -29,7 +29,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("service[%d]: %w", i, err)
 		}
 		name := strings.TrimSpace(svc.Name)
-		workspaces = append(workspaces, proclib.WorkspaceEnv{
+		workspaces = append(workspaces, proclib.Workspace{
 			ShortName: name,
 			Name:      name,
 			Owner:     localOwner,

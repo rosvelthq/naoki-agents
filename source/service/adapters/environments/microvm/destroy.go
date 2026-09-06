@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 var ErrDestroyPending = errors.New("nknode destroy not confirmed yet")
@@ -40,7 +40,7 @@ func waitUntilDestroyed(
 			return fmt.Errorf(
 				"destroy project %q: %w: %s",
 				projectID,
-				output.ErrInfrastructure,
+				pod.ErrInfrastructure,
 				reason,
 			)
 		}

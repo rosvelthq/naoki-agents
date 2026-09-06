@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestRuntime_StartUnknownContainer(t *testing.T) {
 	var r Runtime
 	err := r.Start(context.Background(), "nope")
-	if !errors.Is(err, output.ErrEnvironmentNotFound) {
+	if !errors.Is(err, pod.ErrPodNotFound) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -22,7 +22,7 @@ func TestRuntime_ExecWithoutStart(t *testing.T) {
 	var r Runtime
 	id, err := r.Create(context.Background(), createConfig{
 		Image:       "x",
-		NetworkMode: output.NetworkNone,
+		NetworkMode: pod.NetNone,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -44,9 +44,9 @@ func TestRuntime_CreateEmptyImage(t *testing.T) {
 	var r Runtime
 	_, err := r.Create(context.Background(), createConfig{
 		Image:       "",
-		NetworkMode: output.NetworkNone,
+		NetworkMode: pod.NetNone,
 	})
-	if !errors.Is(err, output.ErrImageNotFound) {
+	if !errors.Is(err, pod.ErrImageNotFound) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -56,7 +56,7 @@ func TestRuntime_FailOnCreate(t *testing.T) {
 	r := Runtime{FailOn: map[string]error{"Create": want}}
 	_, err := r.Create(context.Background(), createConfig{
 		Image:       "x",
-		NetworkMode: output.NetworkNone,
+		NetworkMode: pod.NetNone,
 	})
 	if !errors.Is(err, want) {
 		t.Fatalf("got %v", err)
@@ -65,13 +65,13 @@ func TestRuntime_FailOnCreate(t *testing.T) {
 
 func TestRuntime_LogsAfterRemove(t *testing.T) {
 	r := Runtime{
-		ExecFunc: func(string, []string) (output.ExecResult, error) {
-			return output.ExecResult{Stdout: "hi\n"}, nil
+		ExecFunc: func(string, []string) (pod.ExecResult, error) {
+			return pod.ExecResult{Stdout: "hi\n"}, nil
 		},
 	}
 	id, err := r.Create(context.Background(), createConfig{
 		Image:       "x",
-		NetworkMode: output.NetworkNone,
+		NetworkMode: pod.NetNone,
 	})
 	if err != nil {
 		t.Fatal(err)

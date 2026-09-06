@@ -9,13 +9,14 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, env output.Environment, _ json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env pod.Pod, _ json.RawMessage) (core.Result, error) {
 	res, err := env.Exec(ctx,
 		[]string{"git", "-C", core.WorkspacePath, "status", "--porcelain"}, core.WorkspacePath)
 	if err != nil {

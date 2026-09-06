@@ -43,6 +43,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/outbound"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 )
@@ -52,7 +53,7 @@ type WorkerRegisterDeps struct {
 	RegisterDeps
 
 	VCSRegistry          output.VCSProviderRegistry
-	EnvironmentsProvider output.EnvironmentsProvider
+	PodDriver pod.Driver
 	WorkerActivity       interfaces.WorkerActivityService
 	WebSearch            output.WebSearchProvider
 	WebFetch             output.WebFetchProvider
@@ -68,7 +69,7 @@ type WorkerRegisterDeps struct {
 	EmailSender          output.EmailSender
 	SlackIntegration     output.SlackIntegrationRepository
 
-	EnvironmentsProviderMode string
+	PodDriverMode string
 	OCIRegistry              string
 	ImageBuildImpl           string
 }
@@ -77,7 +78,7 @@ type WorkerRegisterDeps struct {
 func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 	registerWorkerOutboundUseCases(app, deps)
 
-	if deps.VCSRegistry == nil || deps.EnvironmentsProvider == nil {
+	if deps.VCSRegistry == nil || deps.PodDriver == nil {
 		return
 	}
 
@@ -156,7 +157,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (*naokifileagentuc.UseCase, error) {
 		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: naokiModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return naokifileagentuc.NewUseCase(
-			deps.EnvironmentsProvider,
+			deps.PodDriver,
 			deps.Platform.VCSRepository,
 			deps.VCSRegistry,
 			deps.Platform.Naokifile,
@@ -180,7 +181,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 	})
 
 	AddScoped(app, func(r di.Resolver) (*wsbootstrap.UseCase, error) {
-		return wsbootstrap.NewUseCase(deps.EnvironmentsProvider), nil
+		return wsbootstrap.NewUseCase(deps.PodDriver), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*wsshellsteps.UseCase, error) {
 		return wsshellsteps.NewUseCase(), nil
@@ -223,7 +224,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (*processevaluation.UseCase, error) {
 		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: evalModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processevaluation.NewUseCase(
-			deps.EnvironmentsProvider,
+			deps.PodDriver,
 			di.MustGet[output.EnvironmentRepository](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			di.MustGet[*bootenvironment.UseCase](r),
@@ -301,7 +302,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			KeepRecentToolResults:    8,
 		}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processexecution.NewUseCase(
-			deps.EnvironmentsProvider,
+			deps.PodDriver,
 			di.MustGet[output.EnvironmentRepository](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			di.MustGet[*bootenvironment.UseCase](r),

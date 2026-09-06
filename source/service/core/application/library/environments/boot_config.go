@@ -11,23 +11,23 @@ import (
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
-// BootConfig builds EnvironmentConfig for an environment workload.
+// BootConfig builds pod.Spec for a preview/environment workload.
 // portSpecs are platform publish bindings (HostPort 0 → Docker assigns);
 // IMAGE.PORTS only supplies the container listen side.
-func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (output.EnvironmentConfig, error) {
+func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (pod.Spec, error) {
 	if len(portSpecs) == 0 {
 		var err error
 		portSpecs, err = ws.Naoki.Image.ResolvedPorts()
 		if err != nil {
-			return output.EnvironmentConfig{}, fmt.Errorf("ports: %w", err)
+			return pod.Spec{}, fmt.Errorf("ports: %w", err)
 		}
 	}
 	primaryPort, err := ws.Naoki.Image.PrimaryPort()
 	if err != nil {
-		return output.EnvironmentConfig{}, err
+		return pod.Spec{}, err
 	}
 	if primaryPort <= 0 {
 		primaryPort = environment.DefaultPort
@@ -41,21 +41,21 @@ func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string
 	}
 
 	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
-	cfg := output.EnvironmentConfig{
+	cfg := pod.Spec{
 		Image:   ws.Build.Digest,
 		Command: []string{"/bin/sh", "-c", keepAliveUntilSupervisor()},
-		Mounts: []output.Mount{{
+		Mounts: []pod.Mount{{
 			Path:      agentlooptools.WorkspacePath,
 			Ephemeral: true,
 		}},
 		WorkingDir: agentlooptools.WorkspacePath,
-		Env:        env,
-		Resources: output.ResourceLimits{
+		Variables:        env,
+		Resources: pod.Limits{
 			CPUCores:    rtLim.CPUCores,
 			MemoryBytes: rtLim.MemoryBytes,
 		},
-		NetworkMode: output.NetworkBridge,
-		JobID:       environmentID,
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID(environmentID),
 		Ports:       portSpecsToBindings(portSpecs),
 		Labels: map[string]string{
 			"naoki.environment_id": environmentID,
@@ -70,20 +70,20 @@ func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string
 
 // EffectiveWorkspaceDir returns cfg.WorkingDir when set, otherwise the default
 // platform workspace mount (/workspace).
-func EffectiveWorkspaceDir(cfg output.EnvironmentConfig) string {
+func EffectiveWorkspaceDir(cfg pod.Spec) string {
 	if wd := strings.TrimSpace(cfg.WorkingDir); wd != "" {
 		return wd
 	}
 	return agentlooptools.WorkspacePath
 }
 
-func portSpecsToBindings(specs []naokifile.PortSpec) []output.PortMapping {
+func portSpecsToBindings(specs []naokifile.PortSpec) []pod.PortMapping {
 	specs = naokifile.UniquePublishPorts(specs)
-	out := make([]output.PortMapping, 0, len(specs))
+	out := make([]pod.PortMapping, 0, len(specs))
 	for _, s := range specs {
-		out = append(out, output.PortMapping{
+		out = append(out, pod.PortMapping{
 			HostPort:        s.HostPort,
-			EnvironmentPort: s.ContainerPort,
+			PodPort: s.ContainerPort,
 			Protocol:        s.Protocol,
 		})
 	}
@@ -142,7 +142,7 @@ func SupervisorInstallCommand(supervisorScript string) string {
 }
 
 // WaitEnvironmentReady blocks until the supervisor reports running or the HTTP health probe succeeds.
-func WaitEnvironmentReady(ctx context.Context, env output.Environment, port int, healthPath string, timeout time.Duration) error {
+func WaitEnvironmentReady(ctx context.Context, env pod.Pod, port int, healthPath string, timeout time.Duration) error {
 	if healthPath == "" {
 		healthPath = "/"
 	}

@@ -12,8 +12,8 @@ import (
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 )
 
-func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{}, "", "localhost")
+func TestBuildPodDriver_Empty(t *testing.T) {
+	rt, err := buildPodDriver(config.EnvironmentsConfig{}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,8 +22,8 @@ func TestBuildEnvironmentsProvider_Empty(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
+func TestBuildPodDriver_Mock(t *testing.T) {
+	rt, err := buildPodDriver(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,8 +32,8 @@ func TestBuildEnvironmentsProvider_Mock(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentsProvider_AWSLambda(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+func TestBuildPodDriver_AWSLambda(t *testing.T) {
+	rt, err := buildPodDriver(config.EnvironmentsConfig{
 		ProviderMode: "aws-lambda",
 		AWSLambda: config.AWSLambdaConfig{
 			Endpoint: "http://127.0.0.1:8088",
@@ -47,8 +47,8 @@ func TestBuildEnvironmentsProvider_AWSLambda(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentsProvider_AWSLambdaRequiresEndpoint(t *testing.T) {
-	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+func TestBuildPodDriver_AWSLambdaRequiresEndpoint(t *testing.T) {
+	_, err := buildPodDriver(config.EnvironmentsConfig{
 		ProviderMode: "aws-lambda",
 	}, "", "localhost")
 	if err == nil {
@@ -56,8 +56,8 @@ func TestBuildEnvironmentsProvider_AWSLambdaRequiresEndpoint(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentsProvider_MicroVM(t *testing.T) {
-	rt, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+func TestBuildPodDriver_MicroVM(t *testing.T) {
+	rt, err := buildPodDriver(config.EnvironmentsConfig{
 		ProviderMode: "microvm",
 		MicroVM: config.MicroVMConfig{
 			NodeURL: "http://127.0.0.1:8090",
@@ -71,8 +71,8 @@ func TestBuildEnvironmentsProvider_MicroVM(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentsProvider_MicroVMRequiresNodeURL(t *testing.T) {
-	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{
+func TestBuildPodDriver_MicroVMRequiresNodeURL(t *testing.T) {
+	_, err := buildPodDriver(config.EnvironmentsConfig{
 		ProviderMode: "microvm",
 	}, "", "localhost")
 	if err == nil {
@@ -80,8 +80,8 @@ func TestBuildEnvironmentsProvider_MicroVMRequiresNodeURL(t *testing.T) {
 	}
 }
 
-func TestBuildEnvironmentsProvider_Unsupported(t *testing.T) {
-	_, err := buildEnvironmentsProvider(config.EnvironmentsConfig{ProviderMode: "podman"}, "", "localhost")
+func TestBuildPodDriver_Unsupported(t *testing.T) {
+	_, err := buildPodDriver(config.EnvironmentsConfig{ProviderMode: "podman"}, "", "localhost")
 	if err == nil {
 		t.Fatal("expected error")
 	}

@@ -9,6 +9,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // service runs mention-triggered agentic turns (D-11): the turn itself is
@@ -33,7 +34,7 @@ type service struct {
 	// A turn never provisions one: when the ticket has no RUNNING environment
 	// the git tools answer with the workspace-missing hint.
 	envs     output.EnvironmentRepository
-	provider output.EnvironmentsProvider
+	provider pod.Driver
 }
 
 // Deps wires agentic turn tool and loop dependencies.
@@ -53,7 +54,7 @@ type Deps struct {
 	MCPServers  interfaces.MCPServersService
 	// Envs/Provider are read-only here — see the service field comment.
 	Envs     output.EnvironmentRepository
-	Provider output.EnvironmentsProvider
+	Provider pod.Driver
 }
 
 func NewService(d Deps) interfaces.AgenticAgentService {

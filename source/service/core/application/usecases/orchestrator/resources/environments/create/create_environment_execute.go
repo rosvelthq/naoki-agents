@@ -80,7 +80,7 @@ func (u *UseCase) resolveProjectScope(ctx context.Context, ticketID string) (str
 }
 
 // resolveWorkspaces mirrors boot.UseCase.resolveWorkspaces — keep both in sync.
-func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]proclib.WorkspaceEnv, string, string, error) {
+func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]proclib.Workspace, string, string, error) {
 	tk, err := u.tickets.GetByID(ctx, ticketID)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("get ticket: %w", err)
@@ -109,7 +109,7 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 		valueTarget = variable.ValueTargetDevelopment
 	}
 
-	workspaces := make([]proclib.WorkspaceEnv, 0, len(links))
+	workspaces := make([]proclib.Workspace, 0, len(links))
 	for _, row := range links {
 		ws, gate, err := u.resolveOne(ctx, tracker.ProjectID, row.Link, row.Repository, ticketID, valueTarget)
 		if err != nil {
@@ -123,12 +123,12 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 	return workspaces, tracker.ProjectID, tracker.OrganizationID, nil
 }
 
-func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.Workspace, *proclib.GateFailure, error) {
 	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
-		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
+		return proclib.Workspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
 	}
-	ws := proclib.WorkspaceEnv{
+	ws := proclib.Workspace{
 		Repo: repo, Owner: owner, Name: name, ShortName: name,
 		Branch: proclib.LinkDefaultBranch(link.DefaultBranch),
 	}

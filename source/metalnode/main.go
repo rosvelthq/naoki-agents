@@ -627,7 +627,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		abortNet()
 		return envResp{}, fmt.Errorf("rootfs clone: %w", err)
 	}
-	if err := injectGuestRuntimeEnv(rootfs, env.Env); err != nil {
+	if err := injectVariables(rootfs, env.Env); err != nil {
 		abortNet()
 		return envResp{}, fmt.Errorf("runtime env: %w", err)
 	}

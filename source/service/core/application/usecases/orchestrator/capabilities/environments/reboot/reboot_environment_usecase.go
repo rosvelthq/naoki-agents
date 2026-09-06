@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type Config struct {
@@ -16,7 +17,7 @@ type Config struct {
 type UseCase struct {
 	cfg          Config
 	environments output.EnvironmentRepository
-	envProvider  output.EnvironmentsProvider
+	envProvider  pod.Driver
 	lifecycle    interfaces.EnvironmentLifecycleService
 	broadcast    interfaces.BroadcastService
 }
@@ -24,7 +25,7 @@ type UseCase struct {
 func NewUseCase(
 	cfg Config,
 	environments output.EnvironmentRepository,
-	envProvider output.EnvironmentsProvider,
+	envProvider pod.Driver,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {

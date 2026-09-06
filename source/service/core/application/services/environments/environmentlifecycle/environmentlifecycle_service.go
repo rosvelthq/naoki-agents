@@ -4,11 +4,12 @@ package environmentlifecycle
 import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type EnvironmentLifecycleService struct {
 	environments output.EnvironmentRepository
-	envProvider  output.EnvironmentsProvider
+	envProvider  pod.Driver
 	dispatch     interfaces.JobDispatchService
 	broadcast    interfaces.BroadcastService
 	repos        output.VCSRepositoryRepository
@@ -24,7 +25,7 @@ var _ interfaces.EnvironmentLifecycleService = (*EnvironmentLifecycleService)(ni
 // remote URL before push so long-lived environments keep a valid install token.
 func NewService(
 	environments output.EnvironmentRepository,
-	envProvider output.EnvironmentsProvider,
+	envProvider pod.Driver,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	repos output.VCSRepositoryRepository,

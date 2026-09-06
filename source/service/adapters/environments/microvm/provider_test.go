@@ -57,7 +57,7 @@ func TestExecContainer_InvalidRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = provider.ExecContainer(context.Background(), "bad-ref", []string{"echo"}, "/")
+	_, err = provider.Exec(context.Background(), "bad-ref", []string{"echo"}, "/")
 	if err == nil {
 		t.Fatal("expected error")
 	}

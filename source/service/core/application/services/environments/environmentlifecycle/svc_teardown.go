@@ -13,7 +13,7 @@ import (
 	"naokiagents/service/core/application/library/gitpersist"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	domainenvironment "naokiagents/service/core/domain/environment"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Teardown removes an environment's containers, drops its endpoints, and marks the
@@ -78,7 +78,7 @@ func (s *EnvironmentLifecycleService) containersGone(ctx context.Context, enviro
 	return err == nil && len(rows) == 0
 }
 
-func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *domainenvironment.Environment, rows []output.ListedEnvironment) {
+func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *domainenvironment.Environment, rows []pod.Listed) {
 	envID := ""
 	if p != nil {
 		envID = p.ID
@@ -128,7 +128,7 @@ func (s *EnvironmentLifecycleService) refreshRemoteURLForContainer(
 	repoID := p.RepositoryID
 	return func(ctx context.Context) (string, error) {
 		ws := agentlooptools.WorkspacePath
-		res, err := s.envProvider.ExecContainer(ctx, containerID,
+		res, err := s.envProvider.Exec(ctx, containerID,
 			[]string{"git", "-C", ws, "remote", "get-url", "origin"}, ws)
 		if err != nil {
 			return "", err

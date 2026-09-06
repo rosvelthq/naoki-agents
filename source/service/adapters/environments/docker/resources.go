@@ -4,10 +4,10 @@ import (
 	"strconv"
 
 	"github.com/docker/docker/api/types/container"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
-func setResourceLimits(host *container.HostConfig, lim output.ResourceLimits) {
+func setResourceLimits(host *container.HostConfig, lim pod.Limits) {
 	if lim.CPUCores > 0 {
 		host.Resources.NanoCPUs = int64(lim.CPUCores * 1e9)
 	}

@@ -12,6 +12,7 @@ import (
 	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const maxToolResultBytes = 64 * 1024
@@ -39,7 +40,7 @@ type rejectResult struct {
 	Reason string
 }
 
-func (s *service) tools(env output.Environment, ws string, state *runState, refreshRemoteURL func(context.Context) (string, error)) []agentloopsvc.Tool {
+func (s *service) tools(env pod.Pod, ws string, state *runState, refreshRemoteURL func(context.Context) (string, error)) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{
 		&gitStatusTool{env: env, ws: ws},
 		&gitDiffTool{env: env, ws: ws},
@@ -51,7 +52,7 @@ func (s *service) tools(env output.Environment, ws string, state *runState, refr
 }
 
 type gitStatusTool struct {
-	env output.Environment
+	env pod.Pod
 	ws  string
 }
 
@@ -83,7 +84,7 @@ func (t *gitStatusTool) Execute(ctx context.Context, _ output.LLMToolCall) (agen
 }
 
 type gitDiffTool struct {
-	env output.Environment
+	env pod.Pod
 	ws  string
 }
 
@@ -113,7 +114,7 @@ func (t *gitDiffTool) Execute(ctx context.Context, _ output.LLMToolCall) (agentl
 }
 
 type readFileTool struct {
-	env output.Environment
+	env pod.Pod
 	ws  string
 }
 
@@ -161,7 +162,7 @@ func (t *readFileTool) Execute(ctx context.Context, call output.LLMToolCall) (ag
 }
 
 type editGitignoreTool struct {
-	env   output.Environment
+	env   pod.Pod
 	ws    string
 	state *runState
 }
@@ -273,7 +274,7 @@ func (t *editGitignoreTool) Execute(ctx context.Context, call output.LLMToolCall
 }
 
 type commitAndPushTool struct {
-	env              output.Environment
+	env              pod.Pod
 	ws               string
 	state            *runState
 	refreshRemoteURL func(context.Context) (string, error)
@@ -494,7 +495,7 @@ func truncateToolContent(s string) string {
 	return s[:maxToolResultBytes-len(sentinel)] + sentinel
 }
 
-func envReadFile(ctx context.Context, env output.Environment, workdir, absPath string) ([]byte, error) {
+func envReadFile(ctx context.Context, env pod.Pod, workdir, absPath string) ([]byte, error) {
 	res, err := env.Exec(ctx, []string{"cat", absPath}, workdir)
 	if err != nil {
 		return nil, fmt.Errorf("cat: %w", err)
@@ -505,7 +506,7 @@ func envReadFile(ctx context.Context, env output.Environment, workdir, absPath s
 	return []byte(res.Stdout), nil
 }
 
-func envWriteFile(ctx context.Context, env output.Environment, workdir, absPath, content string) error {
+func envWriteFile(ctx context.Context, env pod.Pod, workdir, absPath, content string) error {
 	enc := base64.StdEncoding.EncodeToString([]byte(content))
 	quoted := strings.ReplaceAll(absPath, "'", "'\\''")
 	script := fmt.Sprintf("printf '%%s' '%s' | base64 -d > '%s'", enc, quoted)

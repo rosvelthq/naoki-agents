@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"naokiagents/service/core/domain/environment"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestProxy_isAllowedSessionOrigin(t *testing.T) {
@@ -226,12 +226,12 @@ func TestProxy_siblingOriginHidesNotRunning(t *testing.T) {
 }
 
 type fakeEnvProvider struct {
-	output.EnvironmentsProvider
+	pod.Driver
 	addr   string
 	called bool
 }
 
-func (f *fakeEnvProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+func (f *fakeEnvProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
 	f.called = true
 	return f.addr, nil
 }

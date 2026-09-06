@@ -7,10 +7,11 @@ import (
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // RunFunc executes a workspace-bound tool after the workspace is resolved.
-type RunFunc func(ctx context.Context, env output.Environment, args json.RawMessage) (Result, error)
+type RunFunc func(ctx context.Context, env pod.Pod, args json.RawMessage) (Result, error)
 
 // workspaceMissingHint is returned when no live workspace can be resolved.
 // Keep this provider-agnostic: interactive sessions have their own prompt for

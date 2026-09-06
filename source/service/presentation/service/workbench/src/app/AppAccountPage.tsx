@@ -105,7 +105,7 @@ export function AppAccountPage() {
             </div>
             <div className="space-y-1">
               <dt className="text-xs text-ink-muted">Slot</dt>
-              <dd className="font-mono text-xs">{activeAccountId === "guest" ? "guest" : activeAccountId}</dd>
+              <dd className="font-mono text-xs">{activeAccountId === "anonymous" ? "anonymous" : activeAccountId}</dd>
             </div>
             <div className="space-y-1 sm:col-span-2">
               <dt className="text-xs text-ink-muted">Organization</dt>

@@ -6,6 +6,7 @@ import (
 
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type fakeEnvRepo struct {
@@ -42,22 +43,22 @@ type fakeProvider struct {
 	lastCmd []string
 }
 
-func (p *fakeProvider) NewGroup() output.EnvironmentsGroup { return nil }
-func (p *fakeProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+func (p *fakeProvider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { return nil }
+func (p *fakeProvider) List(context.Context, map[string]string) ([]pod.Listed, error) {
 	return nil, nil
 }
 func (p *fakeProvider) Remove(context.Context, string) error { return nil }
-func (p *fakeProvider) ExecContainer(_ context.Context, id string, cmd []string, _ string) (output.ExecResult, error) {
+func (p *fakeProvider) Exec(_ context.Context, id string, cmd []string, _ string) (pod.ExecResult, error) {
 	p.lastID = id
 	p.lastCmd = cmd
-	return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+	return pod.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
 }
 func (p *fakeProvider) CopyPath(context.Context, string, string, string) error { return nil }
 
-func (p *fakeProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+func (p *fakeProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
 	return "", nil
 }
-func (p *fakeProvider) PruneOrphanJobNetworks(context.Context) error { return nil }
+func (p *fakeProvider) PruneOrphanNets(context.Context) error { return nil }
 func (p *fakeProvider) Close() error                                 { return nil }
 
 func TestGroup_SnapshotRunningEndpoints(t *testing.T) {
@@ -71,7 +72,7 @@ func TestGroup_SnapshotRunningEndpoints(t *testing.T) {
 	provider := &fakeProvider{}
 	g := NewGroup("tkt-1", repo, provider)
 
-	envs := g.Environments()
+	envs := g.Pods()
 	if len(envs) != 1 {
 		t.Fatalf("len=%d want 1", len(envs))
 	}
@@ -93,7 +94,7 @@ func TestGroup_EmptyWhenNotRunning(t *testing.T) {
 		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusBooting},
 	}
 	g := NewGroup("tkt-1", repo, &fakeProvider{})
-	if n := len(g.Environments()); n != 0 {
+	if n := len(g.Pods()); n != 0 {
 		t.Fatalf("len=%d want 0 while BOOTING", n)
 	}
 }
@@ -109,7 +110,7 @@ func TestGroup_AliasResolvesToPrimary(t *testing.T) {
 	g.Alias("Landing-Page", "web")
 	g.Alias("web", "web") // no-op
 
-	envs := g.Environments()
+	envs := g.Pods()
 	if _, ok := envs["web"]; !ok {
 		t.Fatal("missing primary web")
 	}
@@ -120,8 +121,8 @@ func TestGroup_AliasResolvesToPrimary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.Name() != "web" {
-		t.Fatalf("Name()=%q want web", env.Name())
+	if env.Key() != "web" {
+		t.Fatalf("Key()=%q want web", env.Key())
 	}
 }
 

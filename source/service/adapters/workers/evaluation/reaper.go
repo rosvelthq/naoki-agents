@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -42,7 +43,7 @@ func (c ReaperConfig) withDefaults() ReaperConfig {
 
 // Reaper sweeps leaked worker environments and orphan job networks.
 type Reaper struct {
-	provider output.EnvironmentsProvider
+	provider pod.Driver
 	jobs     jobLookup
 	cfg      ReaperConfig
 	logger   output.Logger
@@ -52,7 +53,7 @@ type Reaper struct {
 
 // NewReaper returns a Reaper backed by provider. jobs may be nil (CreatedAt-only
 // fallback for containers with naoki.job_id). A nil logger discards output.
-func NewReaper(provider output.EnvironmentsProvider, jobs jobLookup, cfg ReaperConfig, logger output.Logger) *Reaper {
+func NewReaper(provider pod.Driver, jobs jobLookup, cfg ReaperConfig, logger output.Logger) *Reaper {
 	if logger == nil {
 		logger = output.Discard
 	}
@@ -90,7 +91,7 @@ var reaperPhases = []string{
 
 type listedEnv struct {
 	phase string
-	env   output.ListedEnvironment
+	env   pod.Listed
 }
 
 func (r *Reaper) sweepOnce(ctx context.Context) error {
@@ -135,12 +136,12 @@ func (r *Reaper) sweepOnce(ctx context.Context) error {
 		}
 		r.logger.Log(domainlog.NewWarn("reaping leaked environment",
 			domainlog.Fields("environment_id", c.ID, "job_id", jobID, "phase", item.phase)))
-		if err := r.provider.Remove(ctx, c.ID); err != nil && !errors.Is(err, output.ErrEnvironmentNotFound) {
+		if err := r.provider.Remove(ctx, c.ID); err != nil && !errors.Is(err, pod.ErrPodNotFound) {
 			r.logger.Log(domainlog.NewError("remove failed",
 				domainlog.Fields("environment_id", c.ID, "phase", item.phase, "err", err)))
 		}
 	}
-	if err := r.provider.PruneOrphanJobNetworks(ctx); err != nil {
+	if err := r.provider.PruneOrphanNets(ctx); err != nil {
 		r.logger.Log(domainlog.NewError("reaper network prune failed", domainlog.Field("err", err)))
 	}
 	return nil
@@ -159,7 +160,7 @@ func (r *Reaper) loadJobs(ctx context.Context, jobIDs []string) (map[string]*job
 	return m, true
 }
 
-func (r *Reaper) shouldReap(c output.ListedEnvironment, now time.Time, jobs map[string]*job.Job, lookupOK bool) (reap, watch bool) {
+func (r *Reaper) shouldReap(c pod.Listed, now time.Time, jobs map[string]*job.Job, lookupOK bool) (reap, watch bool) {
 	jobID := strings.TrimSpace(c.Labels["naoki.job_id"])
 	if jobID == "" {
 		return now.Sub(c.CreatedAt) >= r.cfg.ReapAge, false
@@ -188,7 +189,7 @@ func (r *Reaper) shouldReap(c output.ListedEnvironment, now time.Time, jobs map[
 	}
 }
 
-func (r *Reaper) inactivityAge(j *job.Job, c output.ListedEnvironment, now time.Time) time.Duration {
+func (r *Reaper) inactivityAge(j *job.Job, c pod.Listed, now time.Time) time.Duration {
 	if j.LastActivityAt != nil {
 		return now.Sub(*j.LastActivityAt)
 	}

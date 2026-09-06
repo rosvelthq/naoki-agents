@@ -1,2 +1,2 @@
-// Package docker implements [output.EnvironmentsProvider] against the Docker daemon.
+// Package docker implements [pod.Driver] against the Docker daemon.
 package docker

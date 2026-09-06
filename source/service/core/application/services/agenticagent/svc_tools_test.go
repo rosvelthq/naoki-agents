@@ -184,7 +184,7 @@ func TestRunTurn_GitReadOnlyNoCommit(t *testing.T) {
 		Dispatch: stubDispatch{},
 		Loop:     loop,
 		Envs:     &testutil.MockEnvironmentRepository{},
-		Provider: &testutil.MockEnvironmentsProvider{},
+		Provider: &testutil.MockPodDriver{},
 	})
 
 	_, err := svc.RunTurn(context.Background(), interfaces.AgenticAgentTurnRequest{

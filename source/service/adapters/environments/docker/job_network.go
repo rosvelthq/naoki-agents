@@ -11,7 +11,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/strslice"
 	dockererr "github.com/docker/docker/errdefs"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // DefaultResourceNamePrefix is the Docker network/container name prefix used by
@@ -117,17 +117,17 @@ func (r *Runtime) PruneOrphanJobNetworks(ctx context.Context) error {
 	return nil
 }
 
-// createSessionContainer provisions a container for [EnvironmentsGroup.Boot].
+// createSessionContainer provisions a container for [Ecosystem.Boot].
 // serviceKey is the network alias (D-06) when networkName is set.
 func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfig, networkName, containerName, serviceKey string) (string, error) {
 	if cfg.Image == "" {
-		return "", fmt.Errorf("container image is required: %w", output.ErrImageNotFound)
+		return "", fmt.Errorf("container image is required: %w", pod.ErrImageNotFound)
 	}
 	if err := cfg.NetworkMode.Validate(); err != nil {
 		return "", err
 	}
-	if cfg.NetworkMode == output.NetworkBridge && cfg.JobID == "" {
-		return "", output.ErrJobIDRequiredForBridge
+	if cfg.NetworkMode == pod.NetBridge && cfg.JobID == "" {
+		return "", pod.ErrEcosystemIDRequiredForBridge
 	}
 	if err := r.pullImage(ctx, cfg.Image); err != nil {
 		return "", err
@@ -146,11 +146,11 @@ func (r *Runtime) createSessionContainer(ctx context.Context, cfg containerConfi
 	}
 	setResourceLimits(hostCfg, cfg.Resources)
 	switch cfg.NetworkMode {
-	case output.NetworkNone:
+	case pod.NetNone:
 		hostCfg.NetworkMode = container.NetworkMode("none")
-	case output.NetworkHost:
+	case pod.NetHost:
 		hostCfg.NetworkMode = container.NetworkMode("host")
-	case output.NetworkBridge:
+	case pod.NetBridge:
 		if networkName != "" {
 			hostCfg.NetworkMode = container.NetworkMode(networkName)
 		} else {

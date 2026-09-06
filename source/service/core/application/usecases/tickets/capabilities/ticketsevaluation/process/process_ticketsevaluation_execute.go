@@ -28,6 +28,7 @@ import (
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Execute is the entry point. See type doc for the pipeline.
@@ -159,7 +160,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 	}
 
 	group := sessionworkspace.NewGroup(ticketID, u.environments, u.envProvider)
-	attached := group.Environments()
+	attached := group.Pods()
 	if len(attached) == 0 {
 		err = fmt.Errorf("environment %s has no attached workspaces", row.ID)
 		return nil, err
@@ -181,7 +182,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 		}
 
 		stepOut, runErr := u.shellUC.Execute(ctx, shellsteps.Command{
-			Environment: wsEnv,
+			Pod: wsEnv,
 			WorkingDir:  "/workspace",
 			Script:      naokifile.Script{{Kind: naokifile.ActionRun, Run: proclib.EvalScript}},
 		})
@@ -277,7 +278,7 @@ func (u *UseCase) extendAgenticIdle(ctx context.Context, row *domainenvironment.
 	return nil
 }
 
-func workspaceForRepo(envs map[string]output.Environment, repo proclib.ResolvedRepo) (output.Environment, error) {
+func workspaceForRepo(envs map[string]pod.Pod, repo proclib.ResolvedRepo) (pod.Pod, error) {
 	candidates := []string{
 		proclib.SanitizeRepoKey(repo.Name),
 		repo.Name,

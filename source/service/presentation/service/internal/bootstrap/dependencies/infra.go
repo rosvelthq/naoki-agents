@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 )
 
@@ -18,7 +19,7 @@ type InfraDeps struct {
 	AuthProvider                 output.AuthProvider
 	BillingProvider              output.BillingProvider
 	PermissionEnforcer           output.PermissionEnforcer
-	EnvironmentsProvider         output.EnvironmentsProvider
+	PodDriver         pod.Driver
 	EnvironmentRoutingReader     output.EnvironmentRoutingReader
 	VCSRegistry                  output.VCSProviderRegistry
 	VCSWebhookSecret             string

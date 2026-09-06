@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	dockererr "github.com/docker/docker/errdefs"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // translateError maps a Docker SDK error to a port-level sentinel where the
@@ -21,16 +21,16 @@ func translateError(err error) error {
 		// Could be image-not-found or container-not-found; the message is
 		// the only reliable signal between them.
 		if strings.Contains(msg, "no such image") || strings.Contains(msg, "manifest unknown") {
-			return errors.Join(output.ErrImageNotFound, err)
+			return errors.Join(pod.ErrImageNotFound, err)
 		}
-		return errors.Join(output.ErrEnvironmentNotFound, err)
+		return errors.Join(pod.ErrPodNotFound, err)
 	case dockererr.IsUnavailable(err), dockererr.IsSystem(err):
-		return errors.Join(output.ErrRuntimeUnavailable, err)
+		return errors.Join(pod.ErrDriverUnavailable, err)
 	case strings.Contains(msg, "is not running"), strings.Contains(msg, "is not started"):
 		// A container that died between Start and Exec is an infrastructure
 		// failure for the in-flight job — surface as runtime-unavailable so
 		// the worker pool's IsCrashClass retries instead of terminal-failing.
-		return errors.Join(output.ErrRuntimeUnavailable, err)
+		return errors.Join(pod.ErrDriverUnavailable, err)
 	default:
 		return err
 	}

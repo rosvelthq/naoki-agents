@@ -26,7 +26,7 @@ func TestProvisionBooting_InsertsWithoutEnqueue(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast, nil, nil)
+	svc := NewService(repo, &fakePodDriver{}, dispatch, broadcast, nil, nil)
 
 	row, err := svc.ProvisionBooting(context.Background(), provisionRequest())
 	if err != nil {
@@ -47,7 +47,7 @@ func TestProvision_InsertsBootingRowAndEnqueuesBoot(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast, nil, nil)
+	svc := NewService(repo, &fakePodDriver{}, dispatch, broadcast, nil, nil)
 
 	row, err := svc.Provision(context.Background(), provisionRequest())
 	if err != nil {
@@ -70,7 +70,7 @@ func TestProvision_InsertsBootingRowAndEnqueuesBoot(t *testing.T) {
 func TestProvision_RejectsSecondActiveEnvironment(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	repo.active = &domainenvironment.Environment{ID: "env-0", TicketID: "tkt-1"}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
+	svc := NewService(repo, &fakePodDriver{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 
 	_, err := svc.Provision(context.Background(), provisionRequest())
 	if err == nil || !strings.Contains(err.Error(), "already active") {
@@ -85,7 +85,7 @@ func TestProvision_EnqueueFailureMarksRowError(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	dispatch := &fakeJobDispatch{enqueueErr: errors.New("queue down")}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast, nil, nil)
+	svc := NewService(repo, &fakePodDriver{}, dispatch, broadcast, nil, nil)
 
 	_, err := svc.Provision(context.Background(), provisionRequest())
 	if err == nil || !strings.Contains(err.Error(), "enqueue environment boot") {
@@ -101,7 +101,7 @@ func TestProvision_EnqueueFailureMarksRowError(t *testing.T) {
 }
 
 func TestProvision_WithoutDispatchFailsExplicitly(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, nil, &fakeBroadcast{}, nil, nil)
+	svc := NewService(newFakeEnvironmentRepository(), &fakePodDriver{}, nil, &fakeBroadcast{}, nil, nil)
 	_, err := svc.Provision(context.Background(), provisionRequest())
 	if err == nil || !strings.Contains(err.Error(), "job dispatch not configured") {
 		t.Fatalf("err = %v", err)

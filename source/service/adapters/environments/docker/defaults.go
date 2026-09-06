@@ -3,7 +3,7 @@ package docker
 import (
 	"strings"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -13,7 +13,7 @@ const (
 	defaultWorkspaceDiskBytes = 2 << 30
 )
 
-func applyEnvironmentDefaults(cfg output.EnvironmentConfig, dc Config) output.EnvironmentConfig {
+func applyEnvironmentDefaults(cfg pod.Spec, dc Config) pod.Spec {
 	dc = dc.withDefaults()
 	if strings.TrimSpace(cfg.Image) == "" {
 		cfg.Image = dc.DefaultWorkspaceImage

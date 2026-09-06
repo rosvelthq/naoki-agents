@@ -125,8 +125,13 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 		return EnvironmentsConfig{}, err
 	}
 
+	providerMode := strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:POD:DRIVER").Default("")))
+	if providerMode == "" {
+		providerMode = strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:ENVIRONMENT:PROVIDER").Default("")))
+	}
+
 	return EnvironmentsConfig{
-		ProviderMode: strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:ENVIRONMENT:PROVIDER").Default(""))),
+		ProviderMode: providerMode,
 		OCI:          loadOCI(),
 		AWSLambda: AWSLambdaConfig{
 			Endpoint:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:AWS_LAMBDA:ENDPOINT").Default("")),

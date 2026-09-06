@@ -13,32 +13,33 @@ import (
 	environmentmock "naokiagents/service/adapters/environments/mock"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
-// mockProvider wraps a [environmentmock.Runtime] as [output.EnvironmentsProvider].
+// mockProvider wraps a [environmentmock.Runtime] as [pod.Driver].
 type mockProvider struct {
 	rt *environmentmock.Runtime
 }
 
-func mockProviderFor(rt *environmentmock.Runtime) output.EnvironmentsProvider {
+func mockProviderFor(rt *environmentmock.Runtime) pod.Driver {
 	return &mockProvider{rt: rt}
 }
 
-func (p *mockProvider) NewGroup() output.EnvironmentsGroup {
-	return environmentmock.NewEnvironmentsGroup(p.rt)
+func (p *mockProvider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
+	return environmentmock.NewEcosystem(p.rt)
 }
-func (*mockProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+func (*mockProvider) List(context.Context, map[string]string) ([]pod.Listed, error) {
 	return nil, nil
 }
 func (*mockProvider) Remove(context.Context, string) error { return nil }
-func (*mockProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
-	return output.ExecResult{}, nil
+func (*mockProvider) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
+	return pod.ExecResult{}, nil
 }
 func (*mockProvider) CopyPath(context.Context, string, string, string) error { return nil }
-func (*mockProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+func (*mockProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
 	return "127.0.0.1:8080", nil
 }
-func (*mockProvider) PruneOrphanJobNetworks(context.Context) error {
+func (*mockProvider) PruneOrphanNets(context.Context) error {
 	return nil
 }
 func (*mockProvider) Close() error { return nil }
@@ -88,8 +89,8 @@ func baseInput(t *testing.T) output.SmokeInput {
 
 func TestSmoke_SetupOnly_Success(t *testing.T) {
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
-			return output.ExecResult{ExitCode: 0, Stdout: "ok " + strings.Join(cmd, " ")}, nil
+		ExecFunc: func(_ string, cmd []string) (pod.ExecResult, error) {
+			return pod.ExecResult{ExitCode: 0, Stdout: "ok " + strings.Join(cmd, " ")}, nil
 		},
 	}
 	in := baseInput(t)
@@ -109,8 +110,8 @@ func TestSmoke_SetupOnly_Success(t *testing.T) {
 
 func TestSmoke_CheckOnly_Success(t *testing.T) {
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, _ []string) (output.ExecResult, error) {
-			return output.ExecResult{ExitCode: 0}, nil
+		ExecFunc: func(_ string, _ []string) (pod.ExecResult, error) {
+			return pod.ExecResult{ExitCode: 0}, nil
 		},
 	}
 	in := baseInput(t)
@@ -128,13 +129,13 @@ func TestSmoke_CheckOnly_Success(t *testing.T) {
 func TestSmoke_SetupAndCheck_Success(t *testing.T) {
 	var seen []string
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+		ExecFunc: func(_ string, cmd []string) (pod.ExecResult, error) {
 			if len(cmd) == 3 && cmd[0] == "/bin/sh" && cmd[1] == "-c" {
 				if strings.HasPrefix(cmd[2], "setup-") || strings.HasPrefix(cmd[2], "check-") {
 					seen = append(seen, cmd[2])
 				}
 			}
-			return output.ExecResult{ExitCode: 0}, nil
+			return pod.ExecResult{ExitCode: 0}, nil
 		},
 	}
 	in := baseInput(t)
@@ -156,15 +157,15 @@ func TestSmoke_SetupAndCheck_Success(t *testing.T) {
 func TestSmoke_SetupFails_StopsBeforeCheck(t *testing.T) {
 	var checkRan bool
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+		ExecFunc: func(_ string, cmd []string) (pod.ExecResult, error) {
 			run := cmd[len(cmd)-1]
 			if strings.HasPrefix(run, "check") {
 				checkRan = true
 			}
 			if run == "setup" {
-				return output.ExecResult{ExitCode: 7, Stderr: "boom\n"}, nil
+				return pod.ExecResult{ExitCode: 7, Stderr: "boom\n"}, nil
 			}
-			return output.ExecResult{ExitCode: 0}, nil
+			return pod.ExecResult{ExitCode: 0}, nil
 		},
 	}
 	in := baseInput(t)
@@ -188,11 +189,11 @@ func TestSmoke_SetupFails_StopsBeforeCheck(t *testing.T) {
 
 func TestSmoke_CheckFails(t *testing.T) {
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+		ExecFunc: func(_ string, cmd []string) (pod.ExecResult, error) {
 			if strings.HasSuffix(cmd[len(cmd)-1], "fail") {
-				return output.ExecResult{ExitCode: 2, Stderr: "nope"}, nil
+				return pod.ExecResult{ExitCode: 2, Stderr: "nope"}, nil
 			}
-			return output.ExecResult{ExitCode: 0}, nil
+			return pod.ExecResult{ExitCode: 0}, nil
 		},
 	}
 	in := baseInput(t)
@@ -228,9 +229,9 @@ func TestSmoke_RejectsWorkDirDriftFromExec(t *testing.T) {
 
 func TestSmoke_EmptyScripts_Success(t *testing.T) {
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, _ []string) (output.ExecResult, error) {
+		ExecFunc: func(_ string, _ []string) (pod.ExecResult, error) {
 			t.Fatal("Exec should not be called when both scripts are empty")
-			return output.ExecResult{}, nil
+			return pod.ExecResult{}, nil
 		},
 	}
 	in := baseInput(t)
@@ -246,8 +247,8 @@ func TestSmoke_EmptyScripts_Success(t *testing.T) {
 
 func TestSmoke_PrefersImageRefForRuntimePull(t *testing.T) {
 	inner := &environmentmock.Runtime{
-		ExecFunc: func(string, []string) (output.ExecResult, error) {
-			return output.ExecResult{ExitCode: 0}, nil
+		ExecFunc: func(string, []string) (pod.ExecResult, error) {
+			return pod.ExecResult{ExitCode: 0}, nil
 		},
 	}
 	in := baseInput(t)
@@ -265,7 +266,7 @@ func TestSmoke_PrefersImageRefForRuntimePull(t *testing.T) {
 
 func TestSmoke_RuntimeUnavailable_PropagatesAsCrashClass(t *testing.T) {
 	rt := &environmentmock.Runtime{
-		FailOn: map[string]error{"Create": output.ErrRuntimeUnavailable},
+		FailOn: map[string]error{"Create": pod.ErrDriverUnavailable},
 	}
 	in := baseInput(t)
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
@@ -274,7 +275,7 @@ func TestSmoke_RuntimeUnavailable_PropagatesAsCrashClass(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !errors.Is(err, output.ErrRuntimeUnavailable) {
+	if !errors.Is(err, pod.ErrDriverUnavailable) {
 		t.Fatalf("expected ErrRuntimeUnavailable, got %v", err)
 	}
 }
@@ -381,7 +382,7 @@ func TestWriteBytesChunked_UsesBrokerSizedChunks(t *testing.T) {
 	// ~3 chunks at the new budget (not ~6 at the old 48KiB).
 	payload := bytes.Repeat([]byte{1, 2, 3, 4}, (maxSmokeTarChunk*2+1024)/4)
 	var writes int
-	env := &execEnv{fn: func(_ context.Context, cmd []string, _ string) (output.ExecResult, error) {
+	env := &execEnv{fn: func(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
 		joined := strings.Join(cmd, " ")
 		if strings.Contains(joined, "base64 -d") {
 			writes++
@@ -392,7 +393,7 @@ func TestWriteBytesChunked_UsesBrokerSizedChunks(t *testing.T) {
 				}
 			}
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	}}
 	if err := writeBytesChunked(context.Background(), env, "/workspace/.naoki-inject.tar.gz", payload); err != nil {
 		t.Fatal(err)
@@ -409,21 +410,21 @@ func TestWriteBytesChunked_UsesBrokerSizedChunks(t *testing.T) {
 }
 
 type execEnv struct {
-	fn func(context.Context, []string, string) (output.ExecResult, error)
+	fn func(context.Context, []string, string) (pod.ExecResult, error)
 }
 
-func (e *execEnv) Name() string                     { return "test" }
-func (e *execEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *execEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *execEnv) Key() string                     { return "test" }
+func (e *execEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *execEnv) Status() pod.Status { return pod.StatusActive }
 func (e *execEnv) Disconnect() error                { return nil }
-func (e *execEnv) Exec(ctx context.Context, cmd []string, wd string) (output.ExecResult, error) {
+func (e *execEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
 	return e.fn(ctx, cmd, wd)
 }
 
 func TestSmoke_FetchesArchiveURL(t *testing.T) {
 	var sawCurlTar bool
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+		ExecFunc: func(_ string, cmd []string) (pod.ExecResult, error) {
 			joined := strings.Join(cmd, " ")
 			if strings.Contains(joined, "curl -fsSL") && strings.Contains(joined, "tar -xzf") &&
 				strings.Contains(joined, "strip-components=1") &&
@@ -433,7 +434,7 @@ func TestSmoke_FetchesArchiveURL(t *testing.T) {
 			if strings.Contains(joined, "base64 -d") {
 				t.Fatalf("archive URL path must not chunk-inject: %s", joined)
 			}
-			return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
 		},
 	}
 	in := output.SmokeInput{
@@ -459,7 +460,7 @@ func TestShellSingleQuote(t *testing.T) {
 func TestSmoke_InjectsGzipArchive(t *testing.T) {
 	var sawGzipExtract, sawGzipPath bool
 	rt := &environmentmock.Runtime{
-		ExecFunc: func(_ string, cmd []string) (output.ExecResult, error) {
+		ExecFunc: func(_ string, cmd []string) (pod.ExecResult, error) {
 			joined := strings.Join(cmd, " ")
 			if strings.Contains(joined, ".naoki-inject.tar.gz") {
 				sawGzipPath = true
@@ -467,7 +468,7 @@ func TestSmoke_InjectsGzipArchive(t *testing.T) {
 			if strings.Contains(joined, "tar -xzf") {
 				sawGzipExtract = true
 			}
-			return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
 		},
 	}
 	in := baseInput(t)

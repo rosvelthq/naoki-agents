@@ -2,11 +2,11 @@ package library
 
 import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // MergedRuntimeEnv copies plain and secret env values into one map for container boot.
-func MergedRuntimeEnv(ws WorkspaceEnv) map[string]string {
+func MergedRuntimeEnv(ws Workspace) map[string]string {
 	envVars := make(map[string]string, len(ws.Env.EnvValues)+len(ws.Env.SecretValues))
 	for k, v := range ws.Env.EnvValues {
 		envVars[k] = v
@@ -18,22 +18,22 @@ func MergedRuntimeEnv(ws WorkspaceEnv) map[string]string {
 }
 
 // ExecutionBootConfig builds the environment provider config for one execution workspace.
-func ExecutionBootConfig(jobID, repoKey string, ws WorkspaceEnv) output.EnvironmentConfig {
+func ExecutionBootConfig(jobID, repoKey string, ws Workspace) pod.Spec {
 	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
-	return output.EnvironmentConfig{
+	return pod.Spec{
 		Image: ws.Build.Digest,
-		Mounts: []output.Mount{{
+		Mounts: []pod.Mount{{
 			Path:      agentlooptools.WorkspacePath,
 			Ephemeral: true,
 		}},
 		WorkingDir: agentlooptools.WorkspacePath,
-		Env:        MergedRuntimeEnv(ws),
-		Resources: output.ResourceLimits{
+		Variables:        MergedRuntimeEnv(ws),
+		Resources: pod.Limits{
 			CPUCores:    rtLim.CPUCores,
 			MemoryBytes: rtLim.MemoryBytes,
 		},
-		NetworkMode: output.NetworkBridge,
-		JobID:       jobID,
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID(jobID),
 		Labels: map[string]string{
 			"naoki.job_id":    jobID,
 			"naoki.repo_key":  repoKey,

@@ -36,7 +36,7 @@ func CaptureSession(
 	s *Session,
 	msg string,
 ) SessionCapture {
-	diff, headSHA := CaptureDiff(ctx, s.Environment, s.BaseSHA)
+	diff, headSHA := CaptureDiff(ctx, s.Pod, s.BaseSHA)
 	wo := ticketexecution.WorkspaceOutcome{
 		AttemptID:    att.ID,
 		RepositoryID: s.Env.Repo.ID,
@@ -66,13 +66,13 @@ func CaptureSession(
 
 	// Ephemeral env: never leave dirty/unpushed work behind. Force push so a
 	// non-fast-forward reject cannot strand the only copy of the work.
-	pres, perr := gitpersist.Persist(ctx, s.Environment, gitpersist.Options{
+	pres, perr := gitpersist.Persist(ctx, s.Pod, gitpersist.Options{
 		Message: "chore: persist execution workspace before capture",
 		Force:   true,
 	})
 	if perr != nil {
 		out.PushErr = perr
-		if dirty, sample := WorkspaceDirtySample(ctx, s.Environment); dirty {
+		if dirty, sample := WorkspaceDirtySample(ctx, s.Pod); dirty {
 			out.UncommittedSample = sample
 		}
 		out.FinalMessage = AppendNote(out.FinalMessage, fmt.Sprintf(
@@ -85,7 +85,7 @@ func CaptureSession(
 	if pres.Branch != "" {
 		out.Outcome.BranchName = pres.Branch
 	}
-	diff, headSHA = CaptureDiff(ctx, s.Environment, s.BaseSHA)
+	diff, headSHA = CaptureDiff(ctx, s.Pod, s.BaseSHA)
 	out.Outcome.Diff = diff
 	if headSHA != "" {
 		out.Outcome.HeadSHA = headSHA

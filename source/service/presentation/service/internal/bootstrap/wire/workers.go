@@ -35,6 +35,7 @@ import (
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, workerCtx context.Context) error {
@@ -87,12 +88,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	})
 
 	var imageSmoker output.ImageSmoker
-	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil && !env.GetBool("INTERNAL:SMOKE:DISABLED").Default(false) {
-		netMode := output.NetworkMode(strings.ToLower(strings.TrimSpace(env.GetString("INTERNAL:SMOKE:NETWORK_MODE").Default(""))))
+	if vcsReg != nil && d.Infra.PodDriver != nil && !env.GetBool("INTERNAL:SMOKE:DISABLED").Default(false) {
+		netMode := pod.NetMode(strings.ToLower(strings.TrimSpace(env.GetString("INTERNAL:SMOKE:NETWORK_MODE").Default(""))))
 		if netMode == "" {
-			netMode = output.NetworkBridge
+			netMode = pod.NetBridge
 		}
-		imageSmoker = imagesmokerruntime.New(d.Infra.EnvironmentsProvider, os.TempDir(), netMode)
+		imageSmoker = imagesmokerruntime.New(d.Infra.PodDriver, os.TempDir(), netMode)
 		if cfg.Secrets.ProjectKey == "" {
 			fmt.Fprintln(os.Stderr,
 				"WARNING: smoke orchestrator wired without INTERNAL__SECRETS__PROJECT__KEY — "+
@@ -135,7 +136,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			MCPEnabled:       cfg.MCP.Enabled,
 		},
 		VCSRegistry:              vcsReg,
-		EnvironmentsProvider:     d.Infra.EnvironmentsProvider,
+		PodDriver:     d.Infra.PodDriver,
 		WorkerActivity:           workerActivity,
 		WebSearch:                d.Infra.WebSearch,
 		WebFetch:                 d.Infra.WebFetch,
@@ -147,14 +148,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		SMTPOutboundNotifyTo:     cfg.SMTP.OutboundNotifyTo,
 		EmailSender:              s.emailSender,
 		SlackIntegration:         d.Repos.SlackIntegration,
-		EnvironmentsProviderMode: cfg.Environments.ProviderMode,
+		PodDriverMode: cfg.Environments.ProviderMode,
 		OCIRegistry:              cfg.Environments.OCI.Registry,
 		ImageBuildImpl:           cfg.Environments.OCI.ImageBuildImpl,
 	})
 
 	d.App.Build()
 
-	if d.Infra.EnvironmentsProvider != nil && d.Infra.EnvironmentProxy == nil {
+	if d.Infra.PodDriver != nil && d.Infra.EnvironmentProxy == nil {
 		proxy, err := environmenthandlers.NewProxy(
 			environmenthandlers.ProxyConfig{
 				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
@@ -164,7 +165,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			},
 			d.App.Container(),
 			d.Infra.EnvironmentRoutingReader,
-			d.Infra.EnvironmentsProvider,
+			d.Infra.PodDriver,
 			d.Infra.AuthProvider,
 			cfg.Secrets.EnvironmentSessionSecret,
 		)
@@ -201,19 +202,19 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			return out, rows.Err()
 		}, nil, d.Services.JobDispatch, logger)
 	}
-	if d.Infra.EnvironmentsProvider != nil {
+	if d.Infra.PodDriver != nil {
 		pool.Register(&scopedEnvironmentTeardownWorker{app: d.App}, 1)
 		pool.Register(&scopedEnvironmentBootWorker{app: d.App}, 2)
 	}
 
 	var reaperW *evaluationworker.Reaper
-	if vcsReg != nil && d.Infra.EnvironmentsProvider != nil {
+	if vcsReg != nil && d.Infra.PodDriver != nil {
 		pool.Register(&scopedRepoInitWorker{app: d.App, broadcast: d.Services.Broadcast}, 1)
 		pool.Register(&scopedNaokifileEvalWorker{app: d.App, broadcast: d.Services.Broadcast}, 5)
 	}
 
 	if cfg.Jobs.Enabled {
-		reasons := missingJobPrereqs(d.Infra.EnvironmentsProvider, vcsReg)
+		reasons := missingJobPrereqs(d.Infra.PodDriver, vcsReg)
 		if len(reasons) > 0 {
 			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
 		} else {
@@ -224,7 +225,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				),
 				cfg.Jobs.Eval.Workers,
 			)
-			reaperW = evaluationworker.NewReaper(d.Infra.EnvironmentsProvider, jobQueue, evaluationworker.ReaperConfig{
+			reaperW = evaluationworker.NewReaper(d.Infra.PodDriver, jobQueue, evaluationworker.ReaperConfig{
 				ReapAge: cfg.Jobs.ReaperStaleAge,
 			}, nil)
 
@@ -260,13 +261,13 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 	d.Infra.WorkerPool = pool
 	d.Infra.Reaper = reaperW
-	if d.Infra.EnvironmentsProvider != nil && d.App != nil {
+	if d.Infra.PodDriver != nil && d.App != nil {
 		var (
 			listRunning environmentreaper.ListEnvironmentsFn
 			exists      environmentreaper.ExistsFn
 			markGone    environmentreaper.MarkGoneFn
 		)
-		if reader, ok := d.Infra.EnvironmentsProvider.(output.EnvironmentExistenceReader); ok {
+		if reader, ok := d.Infra.PodDriver.(pod.ExistenceReader); ok {
 			listRunning = func(ctx context.Context) ([]environmentreaper.EnvironmentCandidate, error) {
 				// The delay excludes a row that has only just become RUNNING while
 				// provider state is still propagating. The bounded batch keeps one
@@ -293,7 +294,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				}
 				return out, rows.Err()
 			}
-			exists = reader.EnvironmentExists
+			exists = reader.Exists
 			markGone = func(ctx context.Context, orgID, environmentID string) error {
 				scope := d.App.Container().NewScope()
 				defer scope.Close()

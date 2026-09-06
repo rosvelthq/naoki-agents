@@ -14,7 +14,7 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	if cmd.Environment == nil {
+	if cmd.Pod == nil {
 		return Response{}, fmt.Errorf("posix_shell_steps: Environment is required")
 	}
 	if strings.TrimSpace(cmd.WorkingDir) == "" {
@@ -165,7 +165,7 @@ func (u *UseCase) runShell(
 	combined *strings.Builder,
 	idx int,
 ) (Response, error) {
-	ex, execErr := cmd.Environment.Exec(ctx, []string{"/bin/sh", "-c", run}, cmd.WorkingDir)
+	ex, execErr := cmd.Pod.Exec(ctx, []string{"/bin/sh", "-c", run}, cmd.WorkingDir)
 	combined.WriteString(ex.Stdout)
 	if cmd.Emit != nil {
 		cmd.Emit(ex.Stdout, ex.Stderr)

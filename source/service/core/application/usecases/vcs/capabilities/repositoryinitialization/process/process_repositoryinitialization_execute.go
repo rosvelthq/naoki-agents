@@ -15,7 +15,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -56,11 +56,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	rtLim := nf.MergedWorkflowsEnvironment().ResolvedLimits()
 	bootOut, err := u.bootstrap.Execute(ctx, bootstrap.Command{
 		Image: buildOut.ImageRef,
-		ResourceLimits: output.ResourceLimits{
+		ResourceLimits: pod.Limits{
 			CPUCores:    rtLim.CPUCores,
 			MemoryBytes: rtLim.MemoryBytes,
 		},
-		NetworkMode: output.NetworkBridge,
+		NetworkMode: pod.NetBridge,
 		JobID:       cmd.JobID,
 		Labels: map[string]string{
 			"naoki.job_id":   cmd.JobID,
@@ -74,7 +74,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	sess := bootOut.Session
 	defer sess.Close()
 
-	wsEnv := sess.Environment()
+	wsEnv := sess.Pod()
 	workdir := sess.ExecWorkingDir()
 
 	if len(tmpl.Installation) > 0 {
@@ -87,7 +87,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			install[i] = naokifile.Action{Kind: naokifile.ActionRun, Run: run}
 		}
 		stepOut, stepErr := u.shellSteps.Execute(ctx, shellsteps.Command{
-			Environment: wsEnv,
+			Pod: wsEnv,
 			WorkingDir:  workdir,
 			Script:      install,
 			Logger:      u.log,
@@ -106,7 +106,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if setup, ok := nf.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, setupCancel := context.WithTimeout(ctx, defaultSetupTimeout)
 		stepOut, stepErr := u.shellSteps.Execute(setupCtx, shellsteps.Command{
-			Environment: wsEnv,
+			Pod: wsEnv,
 			WorkingDir:  workdir,
 			Script:      setup,
 			Logger:      u.log,

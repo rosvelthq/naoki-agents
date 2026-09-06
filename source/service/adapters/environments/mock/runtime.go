@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Runtime is an in-memory execution backend for [Provider] and unit tests.
@@ -25,8 +25,8 @@ type Runtime struct {
 	logRetain  map[string]retainedLog
 	seq        atomic.Uint64
 
-	// ExecFunc scripts Exec results. When nil, Exec returns a zero exit with empty output.
-	ExecFunc func(id string, cmd []string) (output.ExecResult, error)
+	// ExecFunc scripts Exec results. When nil, Exec returns a zero exit with empty pod.
+	ExecFunc func(id string, cmd []string) (pod.ExecResult, error)
 	// FailOn injects errors for operation names: Create, Start, Stop, Remove, Exec, Logs.
 	FailOn map[string]error
 
@@ -62,13 +62,13 @@ func (r *Runtime) Create(ctx context.Context, cfg createConfig) (string, error) 
 		return "", err
 	}
 	if cfg.Image == "" {
-		return "", fmt.Errorf("container image is required: %w", output.ErrImageNotFound)
+		return "", fmt.Errorf("container image is required: %w", pod.ErrImageNotFound)
 	}
 	if err := cfg.NetworkMode.Validate(); err != nil {
 		return "", err
 	}
-	if cfg.NetworkMode == output.NetworkBridge && cfg.JobID == "" {
-		return "", output.ErrJobIDRequiredForBridge
+	if cfg.NetworkMode == pod.NetBridge && cfg.JobID == "" {
+		return "", pod.ErrEcosystemIDRequiredForBridge
 	}
 	r.LastCreateImage = cfg.Image
 
@@ -131,7 +131,7 @@ func (r *Runtime) Start(ctx context.Context, id string) error {
 	defer r.mu.Unlock()
 	st, ok := r.containers[id]
 	if !ok {
-		return fmt.Errorf("%w", output.ErrEnvironmentNotFound)
+		return fmt.Errorf("%w", pod.ErrPodNotFound)
 	}
 	if st.running {
 		return nil
@@ -140,12 +140,12 @@ func (r *Runtime) Start(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *Runtime) Exec(ctx context.Context, id string, command []string, workdir string) (output.ExecResult, error) {
+func (r *Runtime) Exec(ctx context.Context, id string, command []string, workdir string) (pod.ExecResult, error) {
 	if err := r.fail("Exec"); err != nil {
-		return output.ExecResult{}, err
+		return pod.ExecResult{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return output.ExecResult{}, err
+		return pod.ExecResult{}, err
 	}
 	_ = workdir
 
@@ -153,18 +153,18 @@ func (r *Runtime) Exec(ctx context.Context, id string, command []string, workdir
 	st, ok := r.containers[id]
 	if !ok {
 		r.mu.Unlock()
-		return output.ExecResult{}, fmt.Errorf("%w", output.ErrEnvironmentNotFound)
+		return pod.ExecResult{}, fmt.Errorf("%w", pod.ErrPodNotFound)
 	}
 	if !st.running {
 		r.mu.Unlock()
-		return output.ExecResult{}, errors.New("container must be started before exec")
+		return pod.ExecResult{}, errors.New("container must be started before exec")
 	}
 	r.mu.Unlock()
 
 	if r.ExecFunc != nil {
 		res, err := r.ExecFunc(id, command)
 		if err != nil {
-			return output.ExecResult{}, err
+			return pod.ExecResult{}, err
 		}
 		r.mu.Lock()
 		if st2, ok2 := r.containers[id]; ok2 {
@@ -174,7 +174,7 @@ func (r *Runtime) Exec(ctx context.Context, id string, command []string, workdir
 		r.mu.Unlock()
 		return res, nil
 	}
-	return output.ExecResult{}, nil
+	return pod.ExecResult{}, nil
 }
 
 func (r *Runtime) Stop(ctx context.Context, id string, timeout time.Duration) error {
@@ -189,7 +189,7 @@ func (r *Runtime) Stop(ctx context.Context, id string, timeout time.Duration) er
 	defer r.mu.Unlock()
 	st, ok := r.containers[id]
 	if !ok {
-		return fmt.Errorf("%w", output.ErrEnvironmentNotFound)
+		return fmt.Errorf("%w", pod.ErrPodNotFound)
 	}
 	if !st.running {
 		return nil
@@ -237,7 +237,7 @@ func (r *Runtime) Logs(ctx context.Context, id string) (io.ReadCloser, io.ReadCl
 	}
 	st, ok := r.containers[id]
 	if !ok {
-		return nil, nil, fmt.Errorf("%w", output.ErrEnvironmentNotFound)
+		return nil, nil, fmt.Errorf("%w", pod.ErrPodNotFound)
 	}
 	out := append([]byte(nil), st.stdout.Bytes()...)
 	errBuf := append([]byte(nil), st.stderr.Bytes()...)
@@ -250,7 +250,7 @@ func resolveContainerMount(cfg createConfig, containerPath string) (hostAbs stri
 		return "", false, false, fmt.Errorf("container path must be absolute")
 	}
 	var bestMount string
-	var best output.Mount
+	var best pod.Mount
 	for _, m := range cfg.Mounts {
 		dest := path.Clean(m.Path)
 		if dest == "/" {

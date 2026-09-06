@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/application/library/tracing"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // NaokifileCompletionGate refuses done while a workspace has an unverified
@@ -25,7 +26,7 @@ import (
 func NaokifileCompletionGate(sessions []*Session, ledger *completiongate.Ledger, log output.Logger) donetool.Gate {
 	return func(ctx context.Context) (bool, string) {
 		for _, s := range sessions {
-			if s == nil || s.Environment == nil {
+			if s == nil || s.Pod == nil {
 				continue
 			}
 			changed, err := naokifileChangedInWorkspace(ctx, s)
@@ -64,7 +65,7 @@ func NaokifileCompletionGate(sessions []*Session, ledger *completiongate.Ledger,
 func naokifileChangedInWorkspace(ctx context.Context, s *Session) (bool, error) {
 	root := agentlooptools.WorkspacePath
 
-	tracked, err := gitPaths(ctx, s.Environment, root,
+	tracked, err := gitPaths(ctx, s.Pod, root,
 		[]string{"git", "-C", root, "diff", "--name-only", s.BaseSHA})
 	if err != nil {
 		return false, err
@@ -73,7 +74,7 @@ func naokifileChangedInWorkspace(ctx context.Context, s *Session) (bool, error) 
 		return true, nil
 	}
 
-	untracked, err := gitPaths(ctx, s.Environment, root,
+	untracked, err := gitPaths(ctx, s.Pod, root,
 		[]string{"git", "-C", root, "ls-files", "--others", "--exclude-standard"})
 	if err != nil {
 		return false, err
@@ -81,7 +82,7 @@ func naokifileChangedInWorkspace(ctx context.Context, s *Session) (bool, error) 
 	return completiongate.DiffIncludesNaokifile(untracked), nil
 }
 
-func gitPaths(ctx context.Context, env output.Environment, workdir string, command []string) ([]string, error) {
+func gitPaths(ctx context.Context, env pod.Pod, workdir string, command []string) ([]string, error) {
 	res, err := env.Exec(ctx, command, workdir)
 	if err != nil {
 		return nil, err

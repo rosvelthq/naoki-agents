@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // TestCopyPathAlive proves the candidate-environment handoff against a live
@@ -39,20 +39,20 @@ func TestCopyPathAlive(t *testing.T) {
 	}
 	defer func() { _ = provider.Close() }()
 
-	group := provider.NewGroup()
+	group := provider.NewEcosystem("")
 	defer func() { _ = group.Disconnect() }()
 
 	var jb [6]byte
 	_, _ = rand.Read(jb[:])
 	jobID := hex.EncodeToString(jb[:])
 
-	boot := func(key string) output.Environment {
+	boot := func(key string) pod.Pod {
 		t.Helper()
-		env, err := group.Boot(ctx, key, output.EnvironmentConfig{
+		env, err := group.Boot(ctx, key, pod.Spec{
 			Image:       "alpine:3.20",
 			WorkingDir:  "/workspace",
-			NetworkMode: output.NetworkNone,
-			JobID:       jobID,
+			NetMode: pod.NetNone,
+			EcosystemID: pod.EcosystemID(jobID),
 			Command:     []string{"sleep", "600"},
 		})
 		if err != nil {
@@ -64,7 +64,7 @@ func TestCopyPathAlive(t *testing.T) {
 	live := boot("live")
 	candidate := boot("candidate")
 
-	exec := func(env output.Environment, script string) output.ExecResult {
+	exec := func(env pod.Pod, script string) pod.ExecResult {
 		t.Helper()
 		res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
 		if err != nil {
@@ -116,9 +116,9 @@ func TestCopyPathAlive(t *testing.T) {
 
 // containerRef digs out the adapter id the provider-level copy needs. Group
 // environments expose it as their name.
-func containerRef(t *testing.T, env output.Environment) string {
+func containerRef(t *testing.T, env pod.Pod) string {
 	t.Helper()
-	de, ok := env.(*dockerEnvironment)
+	de, ok := env.(*dockerPod)
 	if !ok {
 		t.Fatalf("environment is %T, expected a docker environment", env)
 	}

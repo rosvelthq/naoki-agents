@@ -28,54 +28,57 @@ import (
 	websearch "naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"strings"
 	"testing"
 )
 
 type fakeEnvironment struct {
-	exec func(cmd []string) (output.ExecResult, error)
+	exec func(cmd []string) (pod.ExecResult, error)
 }
 
-func (e *fakeEnvironment) Name() string                     { return "fake-env" }
-func (e *fakeEnvironment) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *fakeEnvironment) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *fakeEnvironment) Key() string                     { return "fake-env" }
+func (e *fakeEnvironment) Spec() pod.Spec { return pod.Spec{} }
+func (e *fakeEnvironment) Status() pod.Status { return pod.StatusActive }
 func (e *fakeEnvironment) Disconnect() error                { return nil }
-func (e *fakeEnvironment) Exec(_ context.Context, cmd []string, _ string) (output.ExecResult, error) {
+func (e *fakeEnvironment) Exec(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
 	if e.exec != nil {
 		return e.exec(cmd)
 	}
 	if len(cmd) >= 2 && cmd[0] == "wc" {
-		return output.ExecResult{ExitCode: 0, Stdout: "5 " + cmd[2] + "\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "5 " + cmd[2] + "\n"}, nil
 	}
 	if len(cmd) > 0 && cmd[0] == "du" {
-		return output.ExecResult{ExitCode: 0, Stdout: "24\t/workspace\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "24\t/workspace\n"}, nil
 	}
-	return output.ExecResult{ExitCode: 0}, nil
+	return pod.ExecResult{ExitCode: 0}, nil
 }
 
 type fakeGroup struct {
-	env output.Environment
+	env pod.Pod
 }
 
-func (g *fakeGroup) Boot(context.Context, string, output.EnvironmentConfig) (output.Environment, error) {
+func (g *fakeGroup) ID() pod.EcosystemID { return "" }
+
+func (g *fakeGroup) Boot(context.Context, string, pod.Spec) (pod.Pod, error) {
 	panic("unused in tool tests")
 }
-func (g *fakeGroup) Get(key string) (output.Environment, error) {
+func (g *fakeGroup) Get(key string) (pod.Pod, error) {
 	if g.env == nil || key != "ws" {
 		return nil, fmt.Errorf("workspace %q not found", key)
 	}
 	return g.env, nil
 }
-func (g *fakeGroup) Environments() map[string]output.Environment {
+func (g *fakeGroup) Pods() map[string]pod.Pod {
 	if g.env == nil {
 		return nil
 	}
-	return map[string]output.Environment{"ws": g.env}
+	return map[string]pod.Pod{"ws": g.env}
 }
 func (g *fakeGroup) Disconnect() error { return nil }
 func (g *fakeGroup) Release(string) error { return nil }
 
-func testHost(execFn func(cmd []string) (output.ExecResult, error)) *agentlooptools.Host {
+func testHost(execFn func(cmd []string) (pod.ExecResult, error)) *agentlooptools.Host {
 	return agentlooptools.NewHost(&fakeGroup{env: &fakeEnvironment{exec: execFn}})
 }
 
@@ -93,11 +96,11 @@ func execTool(t *testing.T, tool agentloopsvc.Tool, call output.LLMToolCall) age
 }
 
 func TestReadFile_HappyPath(t *testing.T) {
-	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) >= 2 && cmd[0] == "cat" {
-			return output.ExecResult{ExitCode: 0, Stdout: "hello"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "hello"}, nil
 		}
-		return output.ExecResult{ExitCode: 0, Stdout: "5\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "5\n"}, nil
 	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"foo.txt"}`),
@@ -109,9 +112,9 @@ func TestReadFile_HappyPath(t *testing.T) {
 
 func TestReadFile_RejectsOversizedFile(t *testing.T) {
 	catted := false
-	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) >= 2 && cmd[0] == "wc" {
-			return output.ExecResult{
+			return pod.ExecResult{
 				ExitCode: 0,
 				Stdout:   fmt.Sprintf("%d /workspace/huge.txt\n", toolcore.MaxResultBytes+1),
 			}, nil
@@ -119,7 +122,7 @@ func TestReadFile_RejectsOversizedFile(t *testing.T) {
 		if cmd[0] == "cat" {
 			catted = true
 		}
-		return output.ExecResult{ExitCode: 1}, nil
+		return pod.ExecResult{ExitCode: 1}, nil
 	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"huge.txt"}`),
@@ -133,11 +136,11 @@ func TestReadFile_RejectsOversizedFile(t *testing.T) {
 }
 
 func TestReadFile_WindowsStylePath(t *testing.T) {
-	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) >= 2 && cmd[0] == "cat" && cmd[1] == "/workspace/nested/file.txt" {
-			return output.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
 		}
-		return output.ExecResult{ExitCode: 0, Stdout: "2\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "2\n"}, nil
 	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"nested\\file.txt"}`),
@@ -151,12 +154,12 @@ func TestWriteFile_BytesWritten(t *testing.T) {
 	want := "hello world"
 	wrote := false
 	args, _ := json.Marshal(map[string]string{"workspace": "ws", "path": "out.txt", "content": want})
-	out := execTool(t, fswritefile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fswritefile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) >= 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "/workspace/out.txt") {
 			wrote = true
-			return output.ExecResult{ExitCode: 0}, nil
+			return pod.ExecResult{ExitCode: 0}, nil
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{Name: "write_file", Arguments: args})
 	if !wrote {
 		t.Fatal("expected write via exec")
@@ -173,14 +176,14 @@ func TestWriteFile_BytesWritten(t *testing.T) {
 }
 
 func TestEditFile_ReplaceUniqueOccurrence(t *testing.T) {
-	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) >= 2 && cmd[0] == "cat" {
-			return output.ExecResult{ExitCode: 0, Stdout: "hello world"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "hello world"}, nil
 		}
 		if len(cmd) >= 3 && cmd[0] == "sh" {
-			return output.ExecResult{ExitCode: 0}, nil
+			return pod.ExecResult{ExitCode: 0}, nil
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
 		Name:      "edit_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"edit.txt","old_text":"world","new_text":"go"}`),
@@ -192,14 +195,14 @@ func TestEditFile_ReplaceUniqueOccurrence(t *testing.T) {
 
 func TestEditFile_RejectsAmbiguousEditWithoutGuard(t *testing.T) {
 	wrote := false
-	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if cmd[0] == "cat" {
-			return output.ExecResult{ExitCode: 0, Stdout: "foo bar foo"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "foo bar foo"}, nil
 		}
 		if cmd[0] == "sh" {
 			wrote = true
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
 		Name:      "edit_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"edit.txt","old_text":"foo","new_text":"x"}`),
@@ -213,14 +216,14 @@ func TestEditFile_RejectsAmbiguousEditWithoutGuard(t *testing.T) {
 }
 
 func TestFindFiles_BasicPattern(t *testing.T) {
-	out := execTool(t, fsfindfiles.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsfindfiles.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) > 0 && cmd[0] == "find" {
-			return output.ExecResult{
+			return pod.ExecResult{
 				ExitCode: 0,
 				Stdout:   "/workspace/main.go\n/workspace/sub/worker.go\n",
 			}, nil
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
 		Name:      "find_files",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"*.go"}`),
@@ -231,11 +234,11 @@ func TestFindFiles_BasicPattern(t *testing.T) {
 }
 
 func TestRun_DefaultTimeoutAndCommand(t *testing.T) {
-	out := execTool(t, shellrun.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, shellrun.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if cmd[0] != "sh" || cmd[1] != "-c" || cmd[2] != "echo hi" {
 			t.Errorf("cmd[0:3] = %v, want sh -c 'echo hi'", cmd[:3])
 		}
-		return output.ExecResult{ExitCode: 0, Stdout: "hi\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "hi\n"}, nil
 	})), output.LLMToolCall{
 		Name:      shellrun.Name,
 		Arguments: json.RawMessage(`{"workspace":"ws","command":"echo hi"}`),
@@ -246,11 +249,11 @@ func TestRun_DefaultTimeoutAndCommand(t *testing.T) {
 }
 
 func TestRun_TimeoutClampsToMax(t *testing.T) {
-	execTool(t, shellrun.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	execTool(t, shellrun.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if cmd[0] != "sh" {
 			t.Errorf("shell = %q, want sh", cmd[0])
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
 		Name:      shellrun.Name,
 		Arguments: json.RawMessage(`{"workspace":"ws","command":"echo","timeout_seconds":9999}`),
@@ -258,11 +261,11 @@ func TestRun_TimeoutClampsToMax(t *testing.T) {
 }
 
 func TestGitStatus_Porcelain(t *testing.T) {
-	out := execTool(t, gitstatus.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, gitstatus.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if got := strings.Join(cmd, " "); got != "git -C /workspace status --porcelain" {
 			t.Errorf("cmd = %q", got)
 		}
-		return output.ExecResult{ExitCode: 0, Stdout: " M README.md\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: " M README.md\n"}, nil
 	})), output.LLMToolCall{
 		Name:      "git_status",
 		Arguments: json.RawMessage(`{"workspace":"ws"}`),
@@ -281,11 +284,11 @@ func TestGitDiff_DefaultRefAndExplicitRef(t *testing.T) {
 		{`{"workspace":"ws","ref":"abc"}`, "git -C /workspace diff abc"},
 	}
 	for _, c := range cases {
-		execTool(t, gitdiff.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		execTool(t, gitdiff.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 			if got := strings.Join(cmd, " "); got != c.wantCmd {
 				t.Errorf("args=%s cmd = %q, want %q", c.args, got, c.wantCmd)
 			}
-			return output.ExecResult{ExitCode: 0, Stdout: "diff\n"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "diff\n"}, nil
 		})), output.LLMToolCall{
 			Name:      "git_diff",
 			Arguments: json.RawMessage(c.args),
@@ -302,11 +305,11 @@ func TestGitLog_DefaultAndOptions(t *testing.T) {
 		{`{"workspace":"ws","count":5,"oneline":true,"ref":"HEAD~2","file_path":"a.txt"}`, "git -C /workspace log -n 5 --oneline HEAD~2 -- /workspace/a.txt"},
 	}
 	for _, c := range cases {
-		out := execTool(t, gitlog.New(testHost(func(cmd []string) (output.ExecResult, error) {
+		out := execTool(t, gitlog.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 			if got := strings.Join(cmd, " "); got != c.wantCmd {
 				t.Errorf("args=%s cmd = %q, want %q", c.args, got, c.wantCmd)
 			}
-			return output.ExecResult{ExitCode: 0, Stdout: "commit log\n"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "commit log\n"}, nil
 		})), output.LLMToolCall{
 			Name:      "git_log",
 			Arguments: json.RawMessage(c.args),
@@ -318,8 +321,8 @@ func TestGitLog_DefaultAndOptions(t *testing.T) {
 }
 
 func TestGrep_NoMatchesReturnsEmpty(t *testing.T) {
-	out := execTool(t, fsgrep.New(testHost(func(_ []string) (output.ExecResult, error) {
-		return output.ExecResult{ExitCode: 1, Stdout: "", Stderr: ""}, nil
+	out := execTool(t, fsgrep.New(testHost(func(_ []string) (pod.ExecResult, error) {
+		return pod.ExecResult{ExitCode: 1, Stdout: "", Stderr: ""}, nil
 	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"foo"}`),
@@ -330,7 +333,7 @@ func TestGrep_NoMatchesReturnsEmpty(t *testing.T) {
 }
 
 func TestGrep_PassesIncludeExcludeToRipgrep(t *testing.T) {
-	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		got := strings.Join(cmd, " ")
 		if !strings.Contains(got, "--glob *.go") {
 			t.Errorf("cmd = %q, missing include glob", got)
@@ -338,7 +341,7 @@ func TestGrep_PassesIncludeExcludeToRipgrep(t *testing.T) {
 		if !strings.Contains(got, "--glob !vendor/**") {
 			t.Errorf("cmd = %q, missing exclude glob", got)
 		}
-		return output.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go:1:match\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go:1:match\n"}, nil
 	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"match","include":"*.go","exclude":"vendor/**"}`),
@@ -349,17 +352,17 @@ func TestGrep_PassesIncludeExcludeToRipgrep(t *testing.T) {
 }
 
 func TestGrep_FallbackWhenRipgrepMissing(t *testing.T) {
-	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) > 0 && cmd[0] == "du" {
-			return output.ExecResult{ExitCode: 0, Stdout: "24\t/workspace\n"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "24\t/workspace\n"}, nil
 		}
 		if len(cmd) > 0 && cmd[0] == "rg" {
-			return output.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
+			return pod.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
 		}
 		if len(cmd) > 0 && (cmd[0] == "grep" || cmd[0] == "find") {
-			return output.ExecResult{ExitCode: 0, Stdout: "/workspace/a.txt:2:needle\n"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "/workspace/a.txt:2:needle\n"}, nil
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"needle","include":"*.txt"}`),
@@ -371,14 +374,14 @@ func TestGrep_FallbackWhenRipgrepMissing(t *testing.T) {
 
 func TestGrep_FallbackRejectsOversizedScope(t *testing.T) {
 	grepped := false
-	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsgrep.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) > 0 && cmd[0] == "du" {
-			return output.ExecResult{ExitCode: 0, Stdout: "99999999\t/workspace\n"}, nil
+			return pod.ExecResult{ExitCode: 0, Stdout: "99999999\t/workspace\n"}, nil
 		}
 		if len(cmd) > 0 && cmd[0] == "grep" {
 			grepped = true
 		}
-		return output.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
+		return pod.ExecResult{ExitCode: 127, Stderr: "rg: not found"}, nil
 	})), output.LLMToolCall{
 		Name:      "grep",
 		Arguments: json.RawMessage(`{"workspace":"ws","pattern":"needle"}`),
@@ -422,11 +425,11 @@ func TestVirtualGiveUp(t *testing.T) {
 }
 
 func TestReadFile_RuntimeError(t *testing.T) {
-	_, err := fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	_, err := fsreadfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if cmd[0] == "cat" {
-			return output.ExecResult{}, errors.New("environment died")
+			return pod.ExecResult{}, errors.New("environment died")
 		}
-		return output.ExecResult{ExitCode: 0, Stdout: "1\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "1\n"}, nil
 	})).Execute(context.Background(), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"foo.txt"}`),
@@ -468,9 +471,9 @@ func TestReadFile_PathRefused(t *testing.T) {
 
 func TestReadFile_RejectsBeforeCopy(t *testing.T) {
 	catted := false
-	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (output.ExecResult, error) {
+	out := execTool(t, fsreadfile.New(testHost(func(cmd []string) (pod.ExecResult, error) {
 		if len(cmd) >= 2 && cmd[0] == "wc" {
-			return output.ExecResult{
+			return pod.ExecResult{
 				ExitCode: 0,
 				Stdout:   fmt.Sprintf("%d /workspace/big.txt\n", agentlooptools.MaxResultBytes+1),
 			}, nil
@@ -478,7 +481,7 @@ func TestReadFile_RejectsBeforeCopy(t *testing.T) {
 		if cmd[0] == "cat" {
 			catted = true
 		}
-		return output.ExecResult{ExitCode: 0}, nil
+		return pod.ExecResult{ExitCode: 0}, nil
 	})), output.LLMToolCall{
 		Name:      "read_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"big.txt"}`),

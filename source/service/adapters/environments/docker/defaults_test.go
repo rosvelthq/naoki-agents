@@ -1,12 +1,12 @@
 package docker
 
 import (
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"testing"
 )
 
 func TestApplyEnvironmentDefaults_FillsWorkspaceBoot(t *testing.T) {
-	cfg := applyEnvironmentDefaults(output.EnvironmentConfig{}, Config{})
+	cfg := applyEnvironmentDefaults(pod.Spec{}, Config{})
 	if cfg.Image != DefaultWorkspaceImage {
 		t.Fatalf("image = %q", cfg.Image)
 	}
@@ -22,9 +22,9 @@ func TestApplyEnvironmentDefaults_FillsWorkspaceBoot(t *testing.T) {
 }
 
 func TestApplyEnvironmentDefaults_PreservesExplicit(t *testing.T) {
-	in := output.EnvironmentConfig{
+	in := pod.Spec{
 		Image: "custom:1",
-		Resources: output.ResourceLimits{
+		Resources: pod.Limits{
 			CPUCores:      4,
 			MemoryBytes:   8,
 			DiskSizeBytes: 16,

@@ -1,0 +1,177 @@
+// Package pod is the data-plane port for isolated execution units (Pods)
+// grouped in an Ecosystem on a Node. Product preview "Environment" lives elsewhere.
+package pod
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+// EcosystemID is the opaque isolation id for an Ecosystem (bridge/network scope).
+type EcosystemID string
+
+// EcosystemFactory creates live isolation domains.
+type EcosystemFactory interface {
+	NewEcosystem(id EcosystemID) Ecosystem
+}
+
+// Ecosystem is a live set of Pods sharing isolation (e.g. bridge network).
+type Ecosystem interface {
+	ID() EcosystemID
+	Boot(ctx context.Context, key string, spec Spec) (Pod, error)
+	Get(key string) (Pod, error)
+	Pods() map[string]Pod
+	Release(key string) error
+	Disconnect() error
+}
+
+// Pod is one isolated unit (microVM | container | lambda).
+type Pod interface {
+	Key() string
+	Spec() Spec
+	Exec(ctx context.Context, command []string, workdir string) (ExecResult, error)
+	Status() Status
+	Disconnect() error
+}
+
+// Reaper lists and removes pods / orphan nets (maintenance).
+type Reaper interface {
+	List(ctx context.Context, labelSelector map[string]string) ([]Listed, error)
+	Remove(ctx context.Context, runtimeID string) error
+	PruneOrphanNets(ctx context.Context) error
+}
+
+// Operator acts on already-running pods by runtime id.
+type Operator interface {
+	Exec(ctx context.Context, runtimeID string, command []string, workdir string) (ExecResult, error)
+	ReachableAddr(ctx context.Context, runtimeID string, ecosystemID EcosystemID, port int) (string, error)
+	CopyPath(ctx context.Context, srcID, dstID, path string) error
+}
+
+// Tools is an optional capability; wire it explicitly (do not scatter type-asserts).
+type Tools interface {
+	RunTool(ctx context.Context, name string, args json.RawMessage) (ToolResult, error)
+}
+
+// Driver is the adapter root: factory + reaper + operator + closer.
+// Call sites should depend on the narrow ports, not Driver, when possible.
+type Driver interface {
+	EcosystemFactory
+	Reaper
+	Operator
+	io.Closer
+}
+
+// Spec describes a Pod to boot.
+// EcosystemID may be set when NewEcosystem("") was used; prefer NewEcosystem(id)
+// and leave this empty. Bridge requires a non-empty id on the Ecosystem (or here).
+type Spec struct {
+	Image        string
+	Command      []string
+	Mounts       []Mount
+	Ports        []PortMapping
+	Variables    map[string]string
+	WorkingDir   string
+	Resources    Limits
+	NetMode      NetMode
+	Labels       map[string]string
+	Aliases      []string
+	EcosystemID  EcosystemID
+}
+
+type Status string
+
+const (
+	StatusActive       Status = "ACTIVE"
+	StatusDisconnected Status = "DISCONNECTED"
+)
+
+type Listed struct {
+	ID        string
+	Labels    map[string]string
+	CreatedAt time.Time
+}
+
+type Mount struct {
+	HostPath  string
+	Path      string
+	ReadOnly  bool
+	Ephemeral bool
+}
+
+type PortMapping struct {
+	HostPort uint16
+	PodPort  uint16
+	Protocol string
+}
+
+type Limits struct {
+	CPUCores      float64
+	MemoryBytes   uint64
+	DiskSizeBytes uint64
+}
+
+type NetMode string
+
+const (
+	NetNone   NetMode = "none"
+	NetBridge NetMode = "bridge"
+	NetHost   NetMode = "host"
+)
+
+func (n NetMode) Validate() error {
+	switch n {
+	case NetNone, NetBridge, NetHost:
+		return nil
+	default:
+		return fmt.Errorf("invalid net mode %q", string(n))
+	}
+}
+
+type ExecResult struct {
+	ExitCode int
+	Stdout   string
+	Stderr   string
+}
+
+type ToolResult struct {
+	OK      bool   `json:"ok"`
+	Content string `json:"content,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// ExistenceReader reconciles control-plane rows with the driver.
+type ExistenceReader interface {
+	Exists(ctx context.Context, runtimeID string) (bool, error)
+}
+
+var (
+	ErrPodNotFound = errors.New("pod not found")
+
+	ErrImageNotFound = errors.New("image not found")
+
+	ErrResourceExhausted = errors.New("host resources exhausted")
+
+	ErrDriverUnavailable = errors.New("pod driver unavailable")
+
+	ErrEcosystemIDRequiredForBridge = errors.New("EcosystemID is required for NetBridge")
+
+	ErrEcosystemDisconnected = errors.New("ecosystem disconnected")
+
+	ErrInfrastructure = errors.New("infrastructure failure")
+
+	ErrToolUnsupported = errors.New("pod tool unsupported")
+)
+
+// ToolsOf returns Tools when p implements it. Prefer Host-injected Tools at
+// call sites; this helper is the single allowed assert at the boot boundary.
+func ToolsOf(p Pod) Tools {
+	if t, ok := p.(Tools); ok {
+		return t
+	}
+	return nil
+}

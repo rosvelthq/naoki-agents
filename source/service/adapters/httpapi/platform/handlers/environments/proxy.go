@@ -14,6 +14,7 @@ import (
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/infrastructure/di"
 )
 
@@ -30,7 +31,7 @@ type Proxy struct {
 	cfg           ProxyConfig
 	container     *di.Container
 	routing       output.EnvironmentRoutingReader
-	env           output.EnvironmentsProvider
+	env           pod.Driver
 	authProvider  output.AuthProvider
 	sessionTokens *envshared.SessionTokenSigner
 }
@@ -39,7 +40,7 @@ func NewProxy(
 	cfg ProxyConfig,
 	container *di.Container,
 	routing output.EnvironmentRoutingReader,
-	env output.EnvironmentsProvider,
+	env pod.Driver,
 	authProvider output.AuthProvider,
 	sessionSecret string,
 ) (*Proxy, error) {
@@ -354,7 +355,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, row *environment.E
 		return
 	}
 
-	upstream, err := p.env.ContainerReachableAddr(r.Context(), endpoint.ContainerRef, row.ID, endpoint.ContainerPort)
+	upstream, err := p.env.ReachableAddr(r.Context(), endpoint.ContainerRef, pod.EcosystemID(row.ID), endpoint.ContainerPort)
 	if err != nil {
 		http.Error(w, "upstream resolve failed", http.StatusBadGateway)
 		return
@@ -371,7 +372,7 @@ func (p *Proxy) servePublic(w http.ResponseWriter, r *http.Request, row *environ
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	upstream, err := p.env.ContainerReachableAddr(r.Context(), endpoint.ContainerRef, row.ID, endpoint.ContainerPort)
+	upstream, err := p.env.ReachableAddr(r.Context(), endpoint.ContainerRef, pod.EcosystemID(row.ID), endpoint.ContainerPort)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return

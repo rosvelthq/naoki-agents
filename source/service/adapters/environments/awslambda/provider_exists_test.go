@@ -28,11 +28,11 @@ func TestEnvironmentExistsUsesProvisionerControlPlane(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	exists, err := provider.EnvironmentExists(context.Background(), "live")
+	exists, err := provider.Exists(context.Background(), "live")
 	if err != nil || !exists {
 		t.Fatalf("live exists=%v err=%v", exists, err)
 	}
-	exists, err = provider.EnvironmentExists(context.Background(), "gone")
+	exists, err = provider.Exists(context.Background(), "gone")
 	if err != nil || exists {
 		t.Fatalf("gone exists=%v err=%v", exists, err)
 	}
@@ -51,7 +51,7 @@ func TestEnvironmentExistsDoesNotTreatProviderFailureAsGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exists, err := provider.EnvironmentExists(context.Background(), "env-1"); err == nil || exists {
+	if exists, err := provider.Exists(context.Background(), "env-1"); err == nil || exists {
 		t.Fatalf("exists=%v err=%v", exists, err)
 	}
 }

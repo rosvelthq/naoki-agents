@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // PersistAgentService analyzes a dirty workspace and decides what to commit,
@@ -16,7 +16,7 @@ type PersistAgentService interface {
 
 // PersistAgentInput scopes one persist run against a single environment workspace.
 type PersistAgentInput struct {
-	Environment   output.Environment
+	Pod   pod.Pod
 	WorkspacePath string
 	Timeout       time.Duration // 0 → service default
 	// Model is the turn's strict-routing id (provider/model).

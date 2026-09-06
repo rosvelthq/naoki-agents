@@ -8,13 +8,13 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/domain/ticket"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestPersistFanout_CallsEachWorkspace(t *testing.T) {
 	agent := &countingPersistAgent{}
 	svc := &service{persistAgent: agent}
-	envs := map[string]output.Environment{
+	envs := map[string]pod.Pod{
 		"frontend": &noopEnv{},
 		"backend":  &noopEnv{},
 	}
@@ -116,10 +116,10 @@ func (c *countingPersistAgent) Run(_ context.Context, in interfaces.PersistAgent
 
 type noopEnv struct{}
 
-func (*noopEnv) Name() string                     { return "noop" }
-func (*noopEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (*noopEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (*noopEnv) Key() string                     { return "noop" }
+func (*noopEnv) Spec() pod.Spec { return pod.Spec{} }
+func (*noopEnv) Status() pod.Status { return pod.StatusActive }
 func (*noopEnv) Disconnect() error                { return nil }
-func (*noopEnv) Exec(context.Context, []string, string) (output.ExecResult, error) {
-	return output.ExecResult{}, nil
+func (*noopEnv) Exec(context.Context, []string, string) (pod.ExecResult, error) {
+	return pod.ExecResult{}, nil
 }

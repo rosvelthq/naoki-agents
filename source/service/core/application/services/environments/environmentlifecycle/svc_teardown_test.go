@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	domainenvironment "naokiagents/service/core/domain/environment"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestTeardown_RemovesContainersAndMarksStopped(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	repo.rows["env-1"] = &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning}
-	provider := &fakeEnvironmentsProvider{listed: []output.ListedEnvironment{{ID: "ctr-1"}, {ID: "ctr-2"}}}
+	provider := &fakePodDriver{listed: []pod.Listed{{ID: "ctr-1"}, {ID: "ctr-2"}}}
 	broadcast := &fakeBroadcast{}
 	svc := NewService(repo, provider, &fakeJobDispatch{}, broadcast, nil, nil)
 
@@ -43,8 +43,8 @@ func TestTeardown_RemovesContainersAndMarksStopped(t *testing.T) {
 func TestTeardown_MarksStoppedWhenRemoveErrsButNothingRemains(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	repo.rows["env-1"] = &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning}
-	provider := &fakeEnvironmentsProvider{
-		listed:      []output.ListedEnvironment{{ID: "ctr-1"}},
+	provider := &fakePodDriver{
+		listed:      []pod.Listed{{ID: "ctr-1"}},
 		removeErr:   errors.New("destroy not confirmed yet"),
 		reListEmpty: true,
 	}
@@ -65,8 +65,8 @@ func TestTeardown_MarksStoppedWhenRemoveErrsButNothingRemains(t *testing.T) {
 func TestTeardown_FailsWhenContainersSurviveRemoveError(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	repo.rows["env-1"] = &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning}
-	provider := &fakeEnvironmentsProvider{
-		listed:    []output.ListedEnvironment{{ID: "ctr-1"}},
+	provider := &fakePodDriver{
+		listed:    []pod.Listed{{ID: "ctr-1"}},
 		removeErr: errors.New("boom"),
 	}
 	svc := NewService(repo, provider, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
@@ -80,7 +80,7 @@ func TestTeardown_FailsWhenContainersSurviveRemoveError(t *testing.T) {
 }
 
 func TestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
+	svc := NewService(newFakeEnvironmentRepository(), &fakePodDriver{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 	res, err := svc.Teardown(context.Background(), "missing")
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
 }
 
 func TestTeardown_RequiresID(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakeEnvironmentsProvider{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
+	svc := NewService(newFakeEnvironmentRepository(), &fakePodDriver{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 	if _, err := svc.Teardown(context.Background(), ""); err == nil {
 		t.Fatal("expected error")
 	}

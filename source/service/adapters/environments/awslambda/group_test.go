@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type fakeProvisioner struct {
@@ -139,18 +139,18 @@ func TestGroupBootsIncrementallyAndDisconnects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := provider.NewGroup()
+	group := provider.NewEcosystem("")
 
 	for _, key := range []string{"api", "web"} {
-		env, err := group.Boot(context.Background(), key, output.EnvironmentConfig{
+		env, err := group.Boot(context.Background(), key, pod.Spec{
 			Image:       "hash@orgid",
-			NetworkMode: output.NetworkBridge,
-			JobID:       "group-1",
+			NetMode: pod.NetBridge,
+			EcosystemID: pod.EcosystemID("group-1"),
 		})
 		if err != nil {
 			t.Fatalf("boot %s: %v", key, err)
 		}
-		if env.Status() != output.EnvironmentActive {
+		if env.Status() != pod.StatusActive {
 			t.Fatalf("%s status = %s", key, env.Status())
 		}
 	}
@@ -184,7 +184,7 @@ func TestGroupCoalescesConcurrentBootsIntoOnePost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := provider.NewGroup()
+	group := provider.NewEcosystem("")
 
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
@@ -192,10 +192,10 @@ func TestGroupCoalescesConcurrentBootsIntoOnePost(t *testing.T) {
 		wg.Add(1)
 		go func(k string) {
 			defer wg.Done()
-			_, err := group.Boot(context.Background(), k, output.EnvironmentConfig{
+			_, err := group.Boot(context.Background(), k, pod.Spec{
 				Image:       "tag",
-				NetworkMode: output.NetworkBridge,
-				JobID:       "group-1",
+				NetMode: pod.NetBridge,
+				EcosystemID: pod.EcosystemID("group-1"),
 			})
 			errs <- err
 		}(key)
@@ -231,11 +231,11 @@ func TestGroupRecoversAcceptedConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	group := provider.NewGroup()
-	if _, err := group.Boot(context.Background(), "api", output.EnvironmentConfig{
+	group := provider.NewEcosystem("")
+	if _, err := group.Boot(context.Background(), "api", pod.Spec{
 		Image:       "tag",
-		NetworkMode: output.NetworkBridge,
-		JobID:       "group-1",
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID("group-1"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -253,13 +253,13 @@ func TestEnvironmentExecUsesBrokerAndReturnsNonzeroResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env, err := provider.NewGroup().Boot(
+	env, err := provider.NewEcosystem("").Boot(
 		context.Background(),
 		"api",
-		output.EnvironmentConfig{
+		pod.Spec{
 			Image:       "tag",
-			NetworkMode: output.NetworkBridge,
-			JobID:       "group-1",
+			NetMode: pod.NetBridge,
+			EcosystemID: pod.EcosystemID("group-1"),
 		},
 	)
 	if err != nil {
@@ -300,7 +300,7 @@ func TestProviderExecContainerUsesStableEnvironmentID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := provider.ExecContainer(
+	result, err := provider.Exec(
 		context.Background(),
 		"group-1:api",
 		[]string{"printf", "hello"},
@@ -321,7 +321,7 @@ func TestProviderContainerReachableAddrUsesCloudMapDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	addr, err := provider.ContainerReachableAddr(
+	addr, err := provider.ReachableAddr(
 		context.Background(),
 		"group-1:api",
 		"group-1",
@@ -333,10 +333,10 @@ func TestProviderContainerReachableAddrUsesCloudMapDNS(t *testing.T) {
 	if addr != "api.group-1.internal:3000" {
 		t.Fatalf("addr = %q", addr)
 	}
-	if _, err := provider.ContainerReachableAddr(context.Background(), "bad", "", 80); err == nil {
+	if _, err := provider.ReachableAddr(context.Background(), "bad", "", 80); err == nil {
 		t.Fatal("expected invalid id error")
 	}
-	if _, err := provider.ContainerReachableAddr(context.Background(), "group-1:api", "", 0); err == nil {
+	if _, err := provider.ReachableAddr(context.Background(), "group-1:api", "", 0); err == nil {
 		t.Fatal("expected invalid port error")
 	}
 }
@@ -472,7 +472,7 @@ func TestProviderListPhaseSelectorDefersToPlatformTTLCleanup(t *testing.T) {
 	if len(rows) != 0 {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if err := provider.PruneOrphanJobNetworks(context.Background()); err != nil {
+	if err := provider.PruneOrphanNets(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -489,18 +489,18 @@ func TestGroupRejectsMismatchedJobID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := provider.NewGroup()
-	if _, err := group.Boot(context.Background(), "api", output.EnvironmentConfig{
+	group := provider.NewEcosystem("")
+	if _, err := group.Boot(context.Background(), "api", pod.Spec{
 		Image:       "tag",
-		NetworkMode: output.NetworkBridge,
-		JobID:       "group-1",
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID("group-1"),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := group.Boot(context.Background(), "web", output.EnvironmentConfig{
+	if _, err := group.Boot(context.Background(), "web", pod.Spec{
 		Image:       "tag",
-		NetworkMode: output.NetworkBridge,
-		JobID:       "group-2",
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID("group-2"),
 	}); err == nil {
 		t.Fatal("expected mismatched JobID error")
 	}
@@ -522,7 +522,7 @@ func TestProvisionerImage(t *testing.T) {
 func TestEnvironmentRequestKeepsExecOnlyImageRunning(t *testing.T) {
 	request := environmentRequestFromConfig(
 		"workspace",
-		output.EnvironmentConfig{Image: "sha256:test"},
+		pod.Spec{Image: "sha256:test"},
 		8022,
 	)
 	if got := request.Command; len(got) != 3 ||
@@ -537,11 +537,11 @@ func TestEnvironmentRequestKeepsExecOnlyImageRunning(t *testing.T) {
 func TestEnvironmentRequestMapsPorts(t *testing.T) {
 	request := environmentRequestFromConfig(
 		"api",
-		output.EnvironmentConfig{
+		pod.Spec{
 			Image: "tag",
-			Ports: []output.PortMapping{
-				{EnvironmentPort: 8080},
-				{EnvironmentPort: 9090, Protocol: "udp"},
+			Ports: []pod.PortMapping{
+				{PodPort: 8080},
+				{PodPort: 9090, Protocol: "udp"},
 			},
 		},
 		8022,
@@ -558,7 +558,7 @@ func TestEnvironmentRequestMapsPorts(t *testing.T) {
 }
 
 func TestFargateResources(t *testing.T) {
-	cpu, memory := fargateResources(output.ResourceLimits{
+	cpu, memory := fargateResources(pod.Limits{
 		CPUCores:    1,
 		MemoryBytes: 1024 * 1024 * 1024,
 	})

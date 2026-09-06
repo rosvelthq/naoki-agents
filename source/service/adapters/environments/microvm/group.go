@@ -10,15 +10,16 @@ import (
 	"sync"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const bootCoalesceWindow = 50 * time.Millisecond
 
-type environmentsGroup struct {
+type ecosystem struct {
 	provider     *Provider
 	mu           sync.Mutex
 	envs         map[string]*environment
+	id           pod.EcosystemID
 	projectID    string
 	disconnected bool
 
@@ -28,44 +29,52 @@ type environmentsGroup struct {
 
 type pendingBoot struct {
 	key    string
-	cfg    output.EnvironmentConfig
+	cfg    pod.Spec
 	result chan bootOutcome
 }
 
 type bootOutcome struct {
-	env output.Environment
+	env pod.Pod
 	err error
 }
 
-var _ output.EnvironmentsGroup = (*environmentsGroup)(nil)
+var _ pod.Ecosystem = (*ecosystem)(nil)
 
-func newEnvironmentsGroup(provider *Provider) *environmentsGroup {
-	return &environmentsGroup{
-		provider: provider,
-		envs:     make(map[string]*environment),
+func (g *ecosystem) ID() pod.EcosystemID { return g.id }
+
+func newEcosystem(provider *Provider, id pod.EcosystemID) *ecosystem {
+	return &ecosystem{
+		provider:  provider,
+		id:        id,
+		projectID: string(id),
+		envs:      make(map[string]*environment),
 	}
 }
 
-func (g *environmentsGroup) Boot(
+func (g *ecosystem) Boot(
 	ctx context.Context,
 	key string,
-	cfg output.EnvironmentConfig,
-) (output.Environment, error) {
+	cfg pod.Spec,
+) (pod.Pod, error) {
 	if g == nil || g.provider == nil {
-		return nil, output.ErrRuntimeUnavailable
+		return nil, pod.ErrDriverUnavailable
 	}
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return nil, fmt.Errorf("environment key is required")
 	}
-	if err := cfg.NetworkMode.Validate(); err != nil {
+	if err := cfg.NetMode.Validate(); err != nil {
 		return nil, err
 	}
-	if cfg.NetworkMode != output.NetworkBridge {
+	if cfg.NetMode != pod.NetBridge {
 		return nil, fmt.Errorf("microvm provider requires bridge network mode")
 	}
-	if cfg.JobID == "" {
-		return nil, output.ErrJobIDRequiredForBridge
+	ecoID := g.id
+	if ecoID == "" {
+		ecoID = cfg.EcosystemID
+	}
+	if ecoID == "" {
+		return nil, pod.ErrEcosystemIDRequiredForBridge
 	}
 	if strings.TrimSpace(cfg.Image) == "" {
 		return nil, fmt.Errorf("environment image is required")
@@ -76,7 +85,7 @@ func (g *environmentsGroup) Boot(
 	g.mu.Lock()
 	if g.disconnected {
 		g.mu.Unlock()
-		return nil, output.ErrEnvironmentGroupDisconnected
+		return nil, pod.ErrEcosystemDisconnected
 	}
 	if _, exists := g.envs[key]; exists {
 		g.mu.Unlock()
@@ -89,12 +98,13 @@ func (g *environmentsGroup) Boot(
 		}
 	}
 	if g.projectID == "" {
-		g.projectID = cfg.JobID
-	} else if cfg.JobID != g.projectID {
+		g.id = ecoID
+		g.projectID = string(ecoID)
+	} else if string(ecoID) != g.projectID {
 		g.mu.Unlock()
 		return nil, fmt.Errorf(
-			"environment JobID %q does not match group JobID %q",
-			cfg.JobID,
+			"pod EcosystemID %q does not match ecosystem %q",
+			ecoID,
 			g.projectID,
 		)
 	}
@@ -126,7 +136,7 @@ func (g *environmentsGroup) Boot(
 	}
 }
 
-func (g *environmentsGroup) abortPending(err error) {
+func (g *ecosystem) abortPending(err error) {
 	g.mu.Lock()
 	pending := g.pending
 	g.pending = nil
@@ -137,7 +147,7 @@ func (g *environmentsGroup) abortPending(err error) {
 	}
 }
 
-func (g *environmentsGroup) flushPending(ctx context.Context) {
+func (g *ecosystem) flushPending(ctx context.Context) {
 	g.mu.Lock()
 	pending := g.pending
 	g.pending = nil
@@ -195,7 +205,7 @@ func (g *environmentsGroup) flushPending(ctx context.Context) {
 	defer g.mu.Unlock()
 	if g.disconnected {
 		for _, item := range pending {
-			item.result <- bootOutcome{err: output.ErrEnvironmentGroupDisconnected}
+			item.result <- bootOutcome{err: pod.ErrEcosystemDisconnected}
 		}
 		return
 	}
@@ -236,7 +246,7 @@ func keysOf(pending []pendingBoot) []string {
 	return keys
 }
 
-func (g *environmentsGroup) environmentAlreadyAccepted(
+func (g *ecosystem) environmentAlreadyAccepted(
 	ctx context.Context,
 	key string,
 	createErr error,
@@ -259,7 +269,7 @@ func (g *environmentsGroup) environmentAlreadyAccepted(
 
 func responsesFromCreate(
 	ctx context.Context,
-	g *environmentsGroup,
+	g *ecosystem,
 	created projectResponse,
 	keys []string,
 	createErr error,
@@ -275,7 +285,7 @@ func responsesFromCreate(
 				return nil, fmt.Errorf(
 					"boot environment %q: %w: %s",
 					env.Name,
-					output.ErrInfrastructure,
+					pod.ErrInfrastructure,
 					reason,
 				)
 			}
@@ -297,7 +307,7 @@ func responsesFromCreate(
 		if reason == "" {
 			reason = "project failed to start"
 		}
-		return nil, fmt.Errorf("boot environments: %w: %s", output.ErrInfrastructure, reason)
+		return nil, fmt.Errorf("boot environments: %w: %s", pod.ErrInfrastructure, reason)
 	}
 
 	pollCtx, cancel := boundedContext(ctx, g.provider.cfg.ProvisionTimeout)
@@ -305,7 +315,7 @@ func responsesFromCreate(
 	return g.waitForEnvironments(pollCtx, keys)
 }
 
-func (g *environmentsGroup) waitForEnvironments(
+func (g *ecosystem) waitForEnvironments(
 	ctx context.Context,
 	keys []string,
 ) (map[string]environmentResponse, error) {
@@ -327,7 +337,7 @@ func (g *environmentsGroup) waitForEnvironments(
 			if reason == "" {
 				reason = "project failed"
 			}
-			return nil, fmt.Errorf("boot environments: %w: %s", output.ErrInfrastructure, reason)
+			return nil, fmt.Errorf("boot environments: %w: %s", pod.ErrInfrastructure, reason)
 		}
 
 		found := make(map[string]environmentResponse, len(want))
@@ -346,7 +356,7 @@ func (g *environmentsGroup) waitForEnvironments(
 				return nil, fmt.Errorf(
 					"boot environment %q: %w: %s",
 					env.Name,
-					output.ErrInfrastructure,
+					pod.ErrInfrastructure,
 					reason,
 				)
 			}
@@ -363,7 +373,7 @@ func (g *environmentsGroup) waitForEnvironments(
 	}
 }
 
-func (g *environmentsGroup) Get(key string) (output.Environment, error) {
+func (g *ecosystem) Get(key string) (pod.Pod, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	env, ok := g.envs[key]
@@ -373,17 +383,17 @@ func (g *environmentsGroup) Get(key string) (output.Environment, error) {
 	return env, nil
 }
 
-func (g *environmentsGroup) Environments() map[string]output.Environment {
+func (g *ecosystem) Pods() map[string]pod.Pod {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	out := make(map[string]output.Environment, len(g.envs))
+	out := make(map[string]pod.Pod, len(g.envs))
 	for k, v := range g.envs {
 		out[k] = v
 	}
 	return out
 }
 
-func (g *environmentsGroup) Release(key string) error {
+func (g *ecosystem) Release(key string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	env, ok := g.envs[key]
@@ -395,7 +405,7 @@ func (g *environmentsGroup) Release(key string) error {
 	return nil
 }
 
-func (g *environmentsGroup) Disconnect() error {
+func (g *ecosystem) Disconnect() error {
 	g.mu.Lock()
 	if g.disconnected {
 		g.mu.Unlock()
@@ -424,38 +434,38 @@ func (g *environmentsGroup) Disconnect() error {
 }
 
 type environment struct {
-	group          *environmentsGroup
+	group          *ecosystem
 	projectID      string
 	key            string
 	host           string
 	containerPorts []int
 	publishedHost  string
 	publishedPorts []int
-	cfg            output.EnvironmentConfig
+	cfg            pod.Spec
 	mu             sync.RWMutex
 	active         bool
 }
 
-var _ output.Environment = (*environment)(nil)
-var _ output.GuestToolRunner = (*environment)(nil)
+var _ pod.Pod = (*environment)(nil)
+var _ pod.Tools = (*environment)(nil)
 
-func (e *environment) Name() string { return e.projectID + ":" + e.key }
+func (e *environment) Key() string { return e.projectID + ":" + e.key }
 
-func (e *environment) Config() output.EnvironmentConfig { return e.cfg }
+func (e *environment) Spec() pod.Spec { return e.cfg }
 
 func (e *environment) Exec(
 	ctx context.Context,
 	command []string,
 	workdir string,
-) (output.ExecResult, error) {
+) (pod.ExecResult, error) {
 	e.mu.RLock()
 	active := e.active
 	e.mu.RUnlock()
 	if !active {
-		return output.ExecResult{}, output.ErrEnvironmentGroupDisconnected
+		return pod.ExecResult{}, pod.ErrEcosystemDisconnected
 	}
 	if len(command) == 0 {
-		return output.ExecResult{}, fmt.Errorf("exec command is required")
+		return pod.ExecResult{}, fmt.Errorf("exec command is required")
 	}
 	return e.group.provider.exec(ctx, e.projectID, e.key, command, workdir)
 }
@@ -464,23 +474,23 @@ func (e *environment) RunTool(
 	ctx context.Context,
 	name string,
 	args json.RawMessage,
-) (output.GuestToolResult, error) {
+) (pod.ToolResult, error) {
 	e.mu.RLock()
 	active := e.active
 	e.mu.RUnlock()
 	if !active {
-		return output.GuestToolResult{}, output.ErrEnvironmentGroupDisconnected
+		return pod.ToolResult{}, pod.ErrEcosystemDisconnected
 	}
 	return e.group.provider.runTool(ctx, e.projectID, e.key, name, args)
 }
 
-func (e *environment) Status() output.EnvironmentStatus {
+func (e *environment) Status() pod.Status {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.active {
-		return output.EnvironmentActive
+		return pod.StatusActive
 	}
-	return output.EnvironmentDisconnected
+	return pod.StatusDisconnected
 }
 
 func (e *environment) Disconnect() error {
@@ -493,7 +503,7 @@ func (e *environment) setActive(active bool) {
 	e.mu.Unlock()
 }
 
-func environmentRequestFromConfig(key string, cfg output.EnvironmentConfig) environmentRequest {
+func environmentRequestFromConfig(key string, cfg pod.Spec) environmentRequest {
 	ports := portsFromConfig(cfg)
 	mem := int(cfg.Resources.MemoryBytes)
 	if mem <= 0 {
@@ -513,14 +523,14 @@ func environmentRequestFromConfig(key string, cfg output.EnvironmentConfig) envi
 		Ports:      ports,
 		CPU:        cpu,
 		Memory:     mem,
-		Env:        cfg.Env,
+		Env:        cfg.Variables,
 		Command:    command,
 		WorkingDir: cfg.WorkingDir,
 		Mounts:     mountsFromConfig(cfg),
 	}
 }
 
-func mountsFromConfig(cfg output.EnvironmentConfig) []mountRequest {
+func mountsFromConfig(cfg pod.Spec) []mountRequest {
 	out := make([]mountRequest, 0, len(cfg.Mounts))
 	for _, m := range cfg.Mounts {
 		path := strings.TrimSpace(m.Path)
@@ -536,10 +546,10 @@ func mountsFromConfig(cfg output.EnvironmentConfig) []mountRequest {
 	return out
 }
 
-func portsFromConfig(cfg output.EnvironmentConfig) []portRequest {
+func portsFromConfig(cfg pod.Spec) []portRequest {
 	ports := make([]portRequest, 0, len(cfg.Ports))
 	for _, mapping := range cfg.Ports {
-		port := int(mapping.EnvironmentPort)
+		port := int(mapping.PodPort)
 		if port <= 0 {
 			port = int(mapping.HostPort)
 		}

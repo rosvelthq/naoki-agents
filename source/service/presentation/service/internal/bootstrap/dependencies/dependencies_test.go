@@ -27,7 +27,7 @@ func TestDependencies_CloseNilDeps(t *testing.T) {
 func TestDependencies_CloseJoinsRuntimeError(t *testing.T) {
 	d := &dependencies.Dependencies{
 		Infra: dependencies.InfraDeps{
-			EnvironmentsProvider: &closeFailProvider{Provider: environmentmock.NewProvider()},
+			PodDriver: &closeFailProvider{Provider: environmentmock.NewProvider()},
 		},
 	}
 	err := d.Close()

@@ -22,6 +22,7 @@ import (
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
@@ -142,10 +143,10 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 	return nil
 }
 
-func missingJobPrereqs(rt output.EnvironmentsProvider, reg output.VCSProviderRegistry) []string {
+func missingJobPrereqs(rt pod.Driver, reg output.VCSProviderRegistry) []string {
 	var missing []string
 	if rt == nil {
-		missing = append(missing, "INTERNAL__ENVIRONMENT__PROVIDER is not set")
+		missing = append(missing, "INTERNAL__POD__DRIVER is not set")
 	}
 	if reg == nil {
 		missing = append(missing, "GitHub App credentials are not configured")

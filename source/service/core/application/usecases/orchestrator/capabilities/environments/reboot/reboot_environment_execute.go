@@ -102,7 +102,7 @@ func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
 		return fmt.Errorf("container not found for environment %s", environmentID)
 	}
 	for _, row := range rows {
-		pull, err := u.envProvider.ExecContainer(ctx, row.ID,
+		pull, err := u.envProvider.Exec(ctx, row.ID,
 			[]string{"/bin/sh", "-c", `git -C "${NAOKI_WORKDIR:-/workspace}" pull`},
 			"/",
 		)
@@ -112,7 +112,7 @@ func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
 		if pull.ExitCode != 0 {
 			return fmt.Errorf("git pull %s exit %d: %s", row.ID, pull.ExitCode, pull.Stderr)
 		}
-		touch, err := u.envProvider.ExecContainer(ctx, row.ID,
+		touch, err := u.envProvider.Exec(ctx, row.ID,
 			[]string{"/bin/sh", "-c", "touch /tmp/naoki-run.restart"},
 			"/",
 		)

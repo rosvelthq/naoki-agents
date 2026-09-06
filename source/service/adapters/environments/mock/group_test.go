@@ -4,26 +4,26 @@ import (
 	"context"
 	"testing"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestMockEnvironment_StatusAfterDisconnect(t *testing.T) {
 	rt := &Runtime{}
-	g := NewEnvironmentsGroup(rt)
-	env, err := g.Boot(context.Background(), "ws", output.EnvironmentConfig{
+	g := NewEcosystem(rt)
+	env, err := g.Boot(context.Background(), "ws", pod.Spec{
 		Image:       "img",
-		NetworkMode: output.NetworkNone,
+		NetMode: pod.NetNone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.Status() != output.EnvironmentActive {
+	if env.Status() != pod.StatusActive {
 		t.Fatalf("before disconnect: %v", env.Status())
 	}
 	if err := env.Disconnect(); err != nil {
 		t.Fatal(err)
 	}
-	if env.Status() != output.EnvironmentDisconnected {
+	if env.Status() != pod.StatusDisconnected {
 		t.Fatalf("after disconnect: %v", env.Status())
 	}
 }

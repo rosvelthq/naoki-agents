@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const platformWorkspaceMount = "/workspace"
@@ -25,14 +25,14 @@ func DefaultEnvironmentDaemonSocketMount() HostBindMount {
 
 const defaultEnvironmentDockerWorkspaceRoot = "/tmp/naoki-environment-workspaces"
 
-func applyEnvironmentDockerHostWorkspace(cfg output.EnvironmentConfig, rt Config) (output.EnvironmentConfig, error) {
+func applyEnvironmentDockerHostWorkspace(cfg pod.Spec, rt Config) (pod.Spec, error) {
 	if cfg.Labels["naoki.phase"] != "environment" || !environmentDockerSocketEnabled(rt.EnvironmentHostBindMounts) {
 		return cfg, nil
 	}
 	if !environmentServiceNeedsDockerHostWorkspace(cfg.Labels) {
 		return cfg, nil
 	}
-	jobID := strings.TrimSpace(cfg.JobID)
+	jobID := strings.TrimSpace(string(cfg.EcosystemID))
 	if jobID == "" {
 		return cfg, nil
 	}
@@ -45,23 +45,23 @@ func applyEnvironmentDockerHostWorkspace(cfg output.EnvironmentConfig, rt Config
 		return cfg, fmt.Errorf("environment docker workspace %q: %w", hostPath, err)
 	}
 
-	mounts := make([]output.Mount, 0, len(cfg.Mounts)+1)
+	mounts := make([]pod.Mount, 0, len(cfg.Mounts)+1)
 	for _, m := range cfg.Mounts {
 		if m.Ephemeral && m.Path == platformWorkspaceMount {
 			continue
 		}
 		mounts = append(mounts, m)
 	}
-	mounts = append(mounts, output.Mount{
+	mounts = append(mounts, pod.Mount{
 		HostPath: hostPath,
 		Path:     hostPath,
 	})
 	cfg.Mounts = mounts
 	cfg.WorkingDir = hostPath
-	if cfg.Env == nil {
-		cfg.Env = map[string]string{}
+	if cfg.Variables == nil {
+		cfg.Variables = map[string]string{}
 	}
-	cfg.Env["NAOKI_WORKDIR"] = hostPath
+	cfg.Variables["NAOKI_WORKDIR"] = hostPath
 	return cfg, nil
 }
 
@@ -82,7 +82,7 @@ func environmentServiceNeedsDockerHostWorkspace(labels map[string]string) bool {
 	return strings.HasSuffix(svc, "-backend")
 }
 
-func applyEnvironmentHostBindMounts(cfg output.EnvironmentConfig, extra []HostBindMount) output.EnvironmentConfig {
+func applyEnvironmentHostBindMounts(cfg pod.Spec, extra []HostBindMount) pod.Spec {
 	if len(extra) == 0 || cfg.Labels["naoki.phase"] != "environment" {
 		return cfg
 	}
@@ -92,7 +92,7 @@ func applyEnvironmentHostBindMounts(cfg output.EnvironmentConfig, extra []HostBi
 		if host == "" || target == "" {
 			continue
 		}
-		cfg.Mounts = append(cfg.Mounts, output.Mount{
+		cfg.Mounts = append(cfg.Mounts, pod.Mount{
 			HostPath: host,
 			Path:     target,
 			ReadOnly: m.ReadOnly,

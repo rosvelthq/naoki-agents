@@ -3,18 +3,18 @@ package mock
 import (
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type createConfig struct {
 	Image       string
 	Command     []string
-	Mounts      []output.Mount
-	Ports       []output.PortMapping
+	Mounts      []pod.Mount
+	Ports       []pod.PortMapping
 	Env         map[string]string
 	WorkingDir  string
-	Resources   output.ResourceLimits
-	NetworkMode output.NetworkMode
+	Resources   pod.Limits
+	NetworkMode pod.NetMode
 	Labels      map[string]string
 	JobID       string
 }

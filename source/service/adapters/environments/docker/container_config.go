@@ -3,19 +3,19 @@ package docker
 import (
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // containerConfig is the adapter-local create payload (not a port type).
 type containerConfig struct {
 	Image          string
 	Command        []string
-	Mounts         []output.Mount
-	Ports          []output.PortMapping
+	Mounts         []pod.Mount
+	Ports          []pod.PortMapping
 	Env            map[string]string
 	WorkingDir     string
-	Resources      output.ResourceLimits
-	NetworkMode    output.NetworkMode
+	Resources      pod.Limits
+	NetworkMode    pod.NetMode
 	Labels         map[string]string
 	JobID          string
 	NetworkAliases []string

@@ -8,13 +8,14 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return core.ExecuteVirtual(ctx, call, t.run)
 }
 
-func (t *Tool) run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
+func (t *Tool) run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
 	if t.gate != nil {
 		if allowed, reason := t.gate(ctx); !allowed {
 			// Not an abort. The agent can still satisfy the precondition and call
@@ -26,7 +27,7 @@ func (t *Tool) run(ctx context.Context, env output.Environment, raw json.RawMess
 	return Run(ctx, env, raw)
 }
 
-func Run(_ context.Context, _ output.Environment, raw json.RawMessage) (core.Result, error) {
+func Run(_ context.Context, _ pod.Pod, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Summary string `json:"summary"`
 	}

@@ -16,11 +16,12 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // UseCase is the inbound entry for TICKETS_EXECUTION process.
 type UseCase struct {
-	envProvider    output.EnvironmentsProvider
+	envProvider    pod.Driver
 	environments   output.EnvironmentRepository
 	lifecycle      interfaces.EnvironmentLifecycleService
 	envBoot        environmentBootUC
@@ -59,7 +60,7 @@ type environmentBootUC interface {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	envProvider output.EnvironmentsProvider,
+	envProvider pod.Driver,
 	environments output.EnvironmentRepository,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot environmentBootUC,

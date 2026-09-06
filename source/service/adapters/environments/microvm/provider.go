@@ -1,4 +1,4 @@
-// Package microvm implements EnvironmentsProvider via the Naoki nknode on bare metal.
+// Package microvm implements PodDriver via the Naoki nknode on bare metal.
 package microvm
 
 import (
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // ErrUnsupported marks port operations deferred beyond v0.
@@ -23,8 +23,8 @@ type Provider struct {
 	client *client
 }
 
-var _ output.EnvironmentsProvider = (*Provider)(nil)
-var _ output.EnvironmentExistenceReader = (*Provider)(nil)
+var _ pod.Driver = (*Provider)(nil)
+var _ pod.ExistenceReader = (*Provider)(nil)
 
 // NewProvider constructs a provider with a bounded HTTP client.
 func NewProvider(cfg Config) (*Provider, error) {
@@ -42,18 +42,18 @@ func NewProvider(cfg Config) (*Provider, error) {
 	}, nil
 }
 
-func (p *Provider) NewGroup() output.EnvironmentsGroup {
-	return newEnvironmentsGroup(p)
+func (p *Provider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
+	return newEcosystem(p, id)
 }
 
 func (p *Provider) List(
 	ctx context.Context,
 	labelSelector map[string]string,
-) ([]output.ListedEnvironment, error) {
+) ([]pod.Listed, error) {
 	projectID := strings.TrimSpace(labelSelector["naoki.environment_id"])
 	if projectID == "" {
 		if strings.TrimSpace(labelSelector["naoki.phase"]) != "" {
-			return []output.ListedEnvironment{}, nil
+			return []pod.Listed{}, nil
 		}
 		return nil, fmt.Errorf(
 			"list: naoki.environment_id selector is required: %w",
@@ -64,14 +64,14 @@ func (p *Provider) List(
 	if err != nil {
 		var apiErr *apiError
 		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-			return []output.ListedEnvironment{}, nil
+			return []pod.Listed{}, nil
 		}
 		return nil, fmt.Errorf("list project %q: %w", projectID, err)
 	}
 	if len(project.Environments) == 0 {
-		return []output.ListedEnvironment{}, nil
+		return []pod.Listed{}, nil
 	}
-	return []output.ListedEnvironment{{
+	return []pod.Listed{{
 		ID:     projectID,
 		Labels: labelSelector,
 	}}, nil
@@ -88,18 +88,18 @@ func (p *Provider) Remove(ctx context.Context, id string) error {
 	return nil
 }
 
-func (p *Provider) ExecContainer(
+func (p *Provider) Exec(
 	ctx context.Context,
 	containerID string,
 	command []string,
 	workdir string,
-) (output.ExecResult, error) {
+) (pod.ExecResult, error) {
 	projectID, environmentName, err := parseContainerRef(containerID)
 	if err != nil {
-		return output.ExecResult{}, fmt.Errorf("exec container: %w", err)
+		return pod.ExecResult{}, fmt.Errorf("exec container: %w", err)
 	}
 	if len(command) == 0 {
-		return output.ExecResult{}, fmt.Errorf("exec command is required")
+		return pod.ExecResult{}, fmt.Errorf("exec command is required")
 	}
 	return p.exec(ctx, projectID, environmentName, command, workdir)
 }
@@ -108,19 +108,20 @@ func (p *Provider) CopyPath(context.Context, string, string, string) error {
 	return ErrUnsupported
 }
 
-func (p *Provider) ContainerReachableAddr(
+func (p *Provider) ReachableAddr(
 	ctx context.Context,
-	containerID, jobID string,
+	runtimeID string,
+	ecosystemID pod.EcosystemID,
 	port int,
 ) (string, error) {
-	projectID, environmentName, err := parseContainerRef(containerID)
+	projectID, environmentName, err := parseContainerRef(runtimeID)
 	if err != nil {
 		return "", fmt.Errorf("container reachable address: %w", err)
 	}
-	if jobID != "" && jobID != projectID {
+	if ecosystemID != "" && string(ecosystemID) != projectID {
 		return "", fmt.Errorf(
-			"container reachable address: job id %q does not match environment id %q",
-			jobID,
+			"container reachable address: ecosystem id %q does not match environment id %q",
+			ecosystemID,
 			projectID,
 		)
 	}
@@ -148,17 +149,17 @@ func (p *Provider) ContainerReachableAddr(
 		}
 		return fmt.Sprintf("%s:%d", host, port), nil
 	}
-	return "", output.ErrEnvironmentNotFound
+	return "", pod.ErrPodNotFound
 }
 
-func (p *Provider) PruneOrphanJobNetworks(context.Context) error {
+func (p *Provider) PruneOrphanNets(context.Context) error {
 	return nil
 }
 
 func (p *Provider) Close() error { return nil }
 
 // EnvironmentExists reports whether the nknode still owns the project group.
-func (p *Provider) EnvironmentExists(ctx context.Context, environmentID string) (bool, error) {
+func (p *Provider) Exists(ctx context.Context, environmentID string) (bool, error) {
 	_, err := p.client.get(ctx, environmentID)
 	if err != nil {
 		var apiErr *apiError
@@ -176,12 +177,12 @@ func (p *Provider) exec(
 	environmentName string,
 	command []string,
 	workdir string,
-) (output.ExecResult, error) {
+) (pod.ExecResult, error) {
 	timeoutSeconds := 120
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return output.ExecResult{}, context.DeadlineExceeded
+			return pod.ExecResult{}, context.DeadlineExceeded
 		}
 		timeoutSeconds = int(math.Ceil(remaining.Seconds()))
 		if timeoutSeconds > 900 {
@@ -194,12 +195,12 @@ func (p *Provider) exec(
 		TimeoutSeconds: timeoutSeconds,
 	})
 	if err != nil {
-		return output.ExecResult{}, fmt.Errorf("exec: %w", err)
+		return pod.ExecResult{}, fmt.Errorf("exec: %w", err)
 	}
 	if msg := strings.TrimSpace(resp.Error); msg != "" {
-		return output.ExecResult{}, fmt.Errorf("exec: %w: %s", output.ErrInfrastructure, msg)
+		return pod.ExecResult{}, fmt.Errorf("exec: %w: %s", pod.ErrInfrastructure, msg)
 	}
-	return output.ExecResult{
+	return pod.ExecResult{
 		ExitCode: resp.ExitCode,
 		Stdout:   resp.Stdout,
 		Stderr:   resp.Stderr,
@@ -212,18 +213,18 @@ func (p *Provider) runTool(
 	environmentName string,
 	name string,
 	args json.RawMessage,
-) (output.GuestToolResult, error) {
+) (pod.ToolResult, error) {
 	if name == "" || name == "run" {
-		return output.GuestToolResult{}, output.ErrGuestToolUnsupported
+		return pod.ToolResult{}, pod.ErrToolUnsupported
 	}
 	resp, status, err := p.client.tool(ctx, projectID, environmentName, name, args)
 	if err != nil {
-		return output.GuestToolResult{}, fmt.Errorf("tool %s: %w", name, err)
+		return pod.ToolResult{}, fmt.Errorf("tool %s: %w", name, err)
 	}
 	if status == http.StatusNotFound {
-		return output.GuestToolResult{}, output.ErrGuestToolUnsupported
+		return pod.ToolResult{}, pod.ErrToolUnsupported
 	}
-	return output.GuestToolResult{
+	return pod.ToolResult{
 		OK:      resp.OK,
 		Content: resp.Content,
 		Error:   resp.Error,

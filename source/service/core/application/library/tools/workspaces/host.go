@@ -6,23 +6,23 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Host routes workspace-bound tools to environments in a group.
 type Host struct {
-	group output.EnvironmentsGroup
+	group pod.Ecosystem
 }
 
 // New constructs a host over an environments group. All Boot calls for the
 // session must finish before New when tools need an accurate workspace list.
-func New(group output.EnvironmentsGroup) *Host {
+func New(group pod.Ecosystem) *Host {
 	return &Host{group: group}
 }
 
-func (h *Host) Group() output.EnvironmentsGroup { return h.group }
+func (h *Host) Group() pod.Ecosystem { return h.group }
 
-func (h *Host) ResolveWorkspace(name string) (output.Environment, bool) {
+func (h *Host) ResolveWorkspace(name string) (pod.Pod, bool) {
 	env, err := h.group.Get(name)
 	if err != nil {
 		return nil, false
@@ -31,7 +31,7 @@ func (h *Host) ResolveWorkspace(name string) (output.Environment, bool) {
 }
 
 func (h *Host) WorkspaceNames() []string {
-	envs := h.group.Environments()
+	envs := h.group.Pods()
 	names := make([]string, 0, len(envs))
 	for k := range envs {
 		names = append(names, k)
@@ -44,7 +44,7 @@ func (h *Host) WorkspaceNames() []string {
 func (h *Host) Names() []string { return h.WorkspaceNames() }
 
 // Resolve is an alias for ResolveWorkspace.
-func (h *Host) Resolve(name string) (output.Environment, bool) {
+func (h *Host) Resolve(name string) (pod.Pod, bool) {
 	return h.ResolveWorkspace(name)
 }
 

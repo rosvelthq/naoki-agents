@@ -35,7 +35,7 @@ func main() {
 
 	if deps.Infra.GitHubPushInbox != nil {
 		go func() {
-			pushdispatch.StartPushWorker(workerCtx, deps.Infra.EnvironmentsProvider, deps.Infra.GitHubPushInbox)
+			pushdispatch.StartPushWorker(workerCtx, deps.Infra.PodDriver, deps.Infra.GitHubPushInbox)
 		}()
 	}
 	workersDone := make(chan struct{})

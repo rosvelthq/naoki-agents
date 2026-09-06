@@ -38,6 +38,7 @@ import (
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -218,7 +219,7 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 		valueTarget = variable.ValueTargetDevelopment
 	}
 
-	r.Workspaces = make([]proclib.WorkspaceEnv, 0, len(repoLinks))
+	r.Workspaces = make([]proclib.Workspace, 0, len(repoLinks))
 	for _, row := range repoLinks {
 		ws, gate, err := u.resolveWorkspace(ctx, r.ProjectID, row.Link, row.Repository, tk.ID, valueTarget, envOverrides)
 		if err != nil {
@@ -249,12 +250,12 @@ func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID 
 	return proclib.GateBlockedDependency(blocker.BlockerTicketID, blocker.Reason)
 }
 
-func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (proclib.Workspace, *proclib.GateFailure, error) {
 	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
-		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
+		return proclib.Workspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
 	}
-	ws := proclib.WorkspaceEnv{
+	ws := proclib.Workspace{
 		Repo:      repo,
 		Owner:     owner,
 		Name:      name,
@@ -354,7 +355,7 @@ func (u *UseCase) evaluationSummary(ctx context.Context, ticketID string, evalua
 	return evalappend.TechnicalMessage(ev.Payload)
 }
 
-func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, output.EnvironmentsGroup, error) {
+func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
 	if u.envProvider == nil {
 		return nil, nil, fmt.Errorf("environments provider not configured")
 	}
@@ -376,7 +377,7 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 
 // bootstrapPreviewWorkspaces reuses a RUNNING preview env from evaluation (or boots
 // one synchronously) so execution shares the same machine/ports/SETUP as preview.
-func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, output.EnvironmentsGroup, error) {
+func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
 	active, err := u.environments.GetActiveByTicketID(ctx, ticketID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("check active environment: %w", err)
@@ -433,7 +434,7 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 	}
 
 	group := sessionworkspace.NewGroup(ticketID, u.environments, u.envProvider)
-	attached := group.Environments()
+	attached := group.Pods()
 	if len(attached) == 0 {
 		return nil, nil, fmt.Errorf("environment %s has no attached workspaces", active.ID)
 	}
@@ -462,8 +463,8 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 		}
 		// Prompt catalog uses ShortName; endpoints are keyed by container/service
 		// name (e.g. "web"). Alias so tools accept either.
-		group.Alias(ws.ShortName, env.Name())
-		group.Alias(envshared.ServiceName(ws), env.Name())
+		group.Alias(ws.ShortName, env.Key())
+		group.Alias(envshared.ServiceName(ws), env.Key())
 		if purpose != ticket.PurposeInvestigation {
 			if err := u.ensureExecutionPR(ctx, ws, branchName); err != nil {
 				return nil, nil, err
@@ -475,7 +476,7 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 		}
 		sessions = append(sessions, &proclib.Session{
 			Env:         ws,
-			Environment: env,
+			Pod: env,
 			BranchName:  branchName,
 			BaseSHA:     baseSHA,
 		})
@@ -483,8 +484,8 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 	return sessions, group, nil
 }
 
-func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, output.EnvironmentsGroup, error) {
-	group := u.envProvider.NewGroup()
+func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
+	group := u.envProvider.NewEcosystem("")
 
 	type result struct {
 		sess *proclib.Session
@@ -498,7 +499,7 @@ func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID
 	}
 	for i, env := range resolved.Workspaces {
 		wg.Add(1)
-		go func(idx int, ws proclib.WorkspaceEnv) {
+		go func(idx int, ws proclib.Workspace) {
 			defer wg.Done()
 			sess, err := u.bootOne(ctx, jobID, ticketID, group, ws, branchName, purpose)
 			results[idx] = result{sess: sess, err: err}
@@ -523,7 +524,7 @@ func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID
 	return sessions, group, nil
 }
 
-func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group output.EnvironmentsGroup, env proclib.WorkspaceEnv, branchName string, purpose ticket.Purpose) (*proclib.Session, error) {
+func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group pod.Ecosystem, env proclib.Workspace, branchName string, purpose ticket.Purpose) (*proclib.Session, error) {
 	repoKey := env.Owner + "/" + env.Name
 
 	cloneURL, err := env.Provider.InstallationCloneURL(ctx, env.Owner, env.Name)
@@ -537,7 +538,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group out
 		BranchBase: env.Branch,
 		BranchHead: branchName,
 	}
-	envshared.ApplyMetaEnv(bootCfg.Env, meta)
+	envshared.ApplyMetaEnv(bootCfg.Variables, meta)
 	wsEnv, err := group.Boot(ctx, env.ShortName, bootCfg)
 	if err != nil {
 		return nil, fmt.Errorf("%s: workspace bootstrap: %w", repoKey, err)
@@ -572,7 +573,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group out
 	if setup, ok := env.Naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, cancel := context.WithTimeout(ctx, env.Naoki.MergedWorkflowsEnvironment().ResolvedTimeout())
 		stepOut, setupErr := u.shellUC.Execute(setupCtx, shellsteps.Command{
-			Environment:  wsEnv,
+			Pod:  wsEnv,
 			WorkingDir:   agentlooptools.WorkspacePath,
 			Script:       setup,
 			Logger:       tracing.LoggerFromContext(ctx, u.log),
@@ -590,13 +591,13 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group out
 
 	return &proclib.Session{
 		Env:         env,
-		Environment: wsEnv,
+		Pod: wsEnv,
 		BranchName:  branchName,
 		BaseSHA:     baseSHA,
 	}, nil
 }
 
-func (u *UseCase) ensureExecutionPR(ctx context.Context, env proclib.WorkspaceEnv, branchName string) error {
+func (u *UseCase) ensureExecutionPR(ctx context.Context, env proclib.Workspace, branchName string) error {
 	if env.Provider == nil {
 		return fmt.Errorf("%s/%s: ensure PR: vcs provider missing", env.Owner, env.Name)
 	}

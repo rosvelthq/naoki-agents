@@ -5,12 +5,12 @@ import (
 	"fmt"
 
 	"github.com/docker/docker/client"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // dial constructs a Docker SDK client honoring DOCKER_HOST and any explicit
 // overrides on cfg. Reachability is verified with a Ping; an unreachable
-// daemon surfaces as [output.ErrRuntimeUnavailable].
+// daemon surfaces as [pod.ErrDriverUnavailable].
 func dial(ctx context.Context, cfg Config) (*client.Client, error) {
 	opts := []client.Opt{client.FromEnv}
 	if cfg.Host != "" {
@@ -27,7 +27,7 @@ func dial(ctx context.Context, cfg Config) (*client.Client, error) {
 	}
 	if _, err := cli.Ping(ctx); err != nil {
 		_ = cli.Close()
-		return nil, fmt.Errorf("%w: %v", output.ErrRuntimeUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", pod.ErrDriverUnavailable, err)
 	}
 	return cli, nil
 }

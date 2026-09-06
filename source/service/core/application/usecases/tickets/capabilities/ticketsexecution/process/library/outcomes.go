@@ -56,8 +56,8 @@ func WorkspaceCatalog(sessions []*Session) []WorkspaceCatalogEntry {
 	catalog := make([]WorkspaceCatalogEntry, 0, len(sessions))
 	for _, s := range sessions {
 		name := strings.TrimSpace(s.Env.ShortName)
-		if s.Environment != nil {
-			if live := strings.TrimSpace(s.Environment.Name()); live != "" {
+		if s.Pod != nil {
+			if live := strings.TrimSpace(s.Pod.Key()); live != "" {
 				name = live
 			}
 		}

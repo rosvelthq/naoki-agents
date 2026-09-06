@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type client struct {
@@ -228,7 +228,7 @@ func (c *client) doEndpoint(
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
-		return fmt.Errorf("%w: %v", output.ErrRuntimeUnavailable, err)
+		return fmt.Errorf("%w: %v", pod.ErrDriverUnavailable, err)
 	}
 	defer resp.Body.Close()
 

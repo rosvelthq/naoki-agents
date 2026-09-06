@@ -5,13 +5,13 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const RelativePath = ".naoki/NAOKIFILE"
 
 // ReadNaokifileBytes loads the workspace copy, never the shared draft.
-func ReadNaokifileBytes(ctx context.Context, env output.Environment) ([]byte, error) {
+func ReadNaokifileBytes(ctx context.Context, env pod.Pod) ([]byte, error) {
 	abs, err := core.ResolveWorkspacePath(RelativePath)
 	if err != nil {
 		return nil, err

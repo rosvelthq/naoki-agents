@@ -21,7 +21,7 @@ const (
 )
 
 // templateRootfsPath is the pristine, shared cache object for an OCI image.
-// Guests must never mount this path; boot clones a per-VM disk from it.
+// Pods must never mount this path; boot clones a per-VM disk from it.
 func templateRootfsPath(image string) string {
 	return filepath.Join(templatesDir(), templateBaseName(image)+".ext4")
 }
@@ -188,9 +188,9 @@ func removeTemplateArtifacts(ext4Path string) error {
 	return nil
 }
 
-// injectGuestRuntimeEnv writes Docker-style -e vars into the cloned guest disk
+// injectVariables writes Docker-style -e vars into the cloned guest disk
 // so thin PID1 / oci-start can source them (image Config.Env is stamped separately).
-func injectGuestRuntimeEnv(rootfsPath string, env map[string]string) error {
+func injectVariables(rootfsPath string, env map[string]string) error {
 	if len(env) == 0 {
 		return nil
 	}

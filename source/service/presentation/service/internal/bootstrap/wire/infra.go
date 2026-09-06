@@ -140,12 +140,12 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		d.Infra.LLMRegistry = llmregistry.NewFromEnv(d.Infra.LLMPricing)
 	}
 
-	envProvider, err := buildEnvironmentsProvider(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
+	envProvider, err := buildPodDriver(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	d.Infra.EnvironmentsProvider = envProvider
+	d.Infra.PodDriver = envProvider
 
 	// ── Auth provider ────────────────────────────────────────────
 	auth, err := supabase.New(supabase.Config{BaseURL: cfg.Application.SupabaseURL, APIKey: cfg.Application.PublishableKey})
@@ -402,7 +402,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		MCPOAuthClient:                 mcpOAuthClient,
 		MCPOAuthSigner:                 mcpOAuthSigner,
 		MCPOAuthRedirectURI:            strings.TrimRight(cfg.Application.BaseURL, "/") + "/v1/mcp/oauth/callback",
-		EnvironmentsProvider:           d.Infra.EnvironmentsProvider,
+		PodDriver:           d.Infra.PodDriver,
 		EnvironmentDomain:              cfg.Application.EnvironmentDomain,
 		EnvironmentPublicBaseURL:       cfg.Application.BaseURL,
 		EnvironmentTTL:                 cfg.Application.EnvironmentTTL,

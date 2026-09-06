@@ -10,10 +10,11 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	return core.ExecuteVirtual(ctx, call, func(ctx context.Context, _ output.Environment, raw json.RawMessage) (core.Result, error) {
+	return core.ExecuteVirtual(ctx, call, func(ctx context.Context, _ pod.Pod, raw json.RawMessage) (core.Result, error) {
 		return Run(ctx, t.host, raw)
 	})
 }

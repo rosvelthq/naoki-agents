@@ -23,6 +23,7 @@ import (
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // TicketEventGetByIDNoop embed in partial TicketEventRepository test fakes.
@@ -1647,34 +1648,34 @@ func (m *MockNaokifileRepository) Delete(ctx context.Context, repoID string) err
 
 var _ output.NaokifileRepository = (*MockNaokifileRepository)(nil)
 
-type MockEnvironmentsProvider struct {
-	NewGroupFn func() output.EnvironmentsGroup
+type MockPodDriver struct {
+	NewEcosystemFn func() pod.Ecosystem
 	CopyPathFn func(ctx context.Context, srcID, dstID, path string) error
 }
 
-func (m *MockEnvironmentsProvider) NewGroup() output.EnvironmentsGroup {
-	if m.NewGroupFn != nil {
-		return m.NewGroupFn()
+func (m *MockPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
+	if m.NewEcosystemFn != nil {
+		return m.NewEcosystemFn()
 	}
 	return nil
 }
-func (m *MockEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+func (m *MockPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
 	return nil, nil
 }
-func (m *MockEnvironmentsProvider) Remove(context.Context, string) error { return nil }
-func (m *MockEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
-	return output.ExecResult{}, nil
+func (m *MockPodDriver) Remove(context.Context, string) error { return nil }
+func (m *MockPodDriver) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
+	return pod.ExecResult{}, nil
 }
-func (m *MockEnvironmentsProvider) CopyPath(ctx context.Context, srcID, dstID, path string) error {
+func (m *MockPodDriver) CopyPath(ctx context.Context, srcID, dstID, path string) error {
 	if m.CopyPathFn != nil {
 		return m.CopyPathFn(ctx, srcID, dstID, path)
 	}
 	return nil
 }
-func (m *MockEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+func (m *MockPodDriver) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
 	return "", nil
 }
-func (m *MockEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error { return nil }
-func (m *MockEnvironmentsProvider) Close() error                                 { return nil }
+func (m *MockPodDriver) PruneOrphanNets(context.Context) error { return nil }
+func (m *MockPodDriver) Close() error                                 { return nil }
 
-var _ output.EnvironmentsProvider = (*MockEnvironmentsProvider)(nil)
+var _ pod.Driver = (*MockPodDriver)(nil)

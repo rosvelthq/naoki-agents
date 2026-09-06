@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type Response struct {
@@ -15,26 +15,26 @@ type Response struct {
 // Session is a running bootstrap environment (long-lived shim for Exec).
 // Obtain via [UseCase.Execute]; release with [Session.Close].
 type Session struct {
-	group          output.EnvironmentsGroup
-	env            output.Environment
+	group          pod.Ecosystem
+	env            pod.Pod
 	execWorkingDir string
 	stopGrace      time.Duration // retained for API compat
 }
 
-// Environment is the booted workspace environment.
-func (s *Session) Environment() output.Environment {
+// Pod is the booted workspace unit.
+func (s *Session) Pod() pod.Pod {
 	if s == nil {
 		return nil
 	}
 	return s.env
 }
 
-// EnvironmentName is the opaque provider id (dispatcher, diagnostics).
-func (s *Session) EnvironmentName() string {
+// PodKey is the opaque provider id (dispatcher, diagnostics).
+func (s *Session) PodKey() string {
 	if s == nil || s.env == nil {
 		return ""
 	}
-	return s.env.Name()
+	return s.env.Key()
 }
 
 // ExecWorkingDir is cwd for posix_shell_steps (POSIX /bin/sh only).

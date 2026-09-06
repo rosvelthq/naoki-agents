@@ -14,7 +14,7 @@ func TestExecute_RequiresEnvironmentID(t *testing.T) {
 	uc := rebootenvironment.NewUseCase(
 		rebootenvironment.Config{},
 		&testutil.MockEnvironmentRepository{},
-		&testutil.MockEnvironmentsProvider{},
+		&testutil.MockPodDriver{},
 		&stubLifecycle{},
 		nil,
 	)
@@ -34,7 +34,7 @@ func TestExecute_HardRebootEnqueuesInsteadOfBlocking(t *testing.T) {
 	}
 	life := &stubLifecycle{rebootingStatus: string(domainenvironment.StatusRebooting)}
 	uc := rebootenvironment.NewUseCase(
-		rebootenvironment.Config{}, repo, &testutil.MockEnvironmentsProvider{}, life, nil,
+		rebootenvironment.Config{}, repo, &testutil.MockPodDriver{}, life, nil,
 	)
 
 	resp, err := uc.Execute(context.Background(), rebootenvironment.Command{
@@ -64,7 +64,7 @@ func TestNewUseCase_PanicsWithoutRepository(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	rebootenvironment.NewUseCase(rebootenvironment.Config{}, nil, &testutil.MockEnvironmentsProvider{}, &stubLifecycle{}, nil)
+	rebootenvironment.NewUseCase(rebootenvironment.Config{}, nil, &testutil.MockPodDriver{}, &stubLifecycle{}, nil)
 }
 
 type stubLifecycle struct {

@@ -6,20 +6,20 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type scriptedEnv struct {
 	calls     [][]string
-	responses map[string]output.ExecResult
+	responses map[string]pod.ExecResult
 }
 
-func (e *scriptedEnv) Name() string                     { return "ws" }
-func (e *scriptedEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *scriptedEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *scriptedEnv) Key() string                     { return "ws" }
+func (e *scriptedEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *scriptedEnv) Status() pod.Status { return pod.StatusActive }
 func (e *scriptedEnv) Disconnect() error                { return nil }
 
-func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (output.ExecResult, error) {
+func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	e.calls = append(e.calls, append([]string{}, command...))
 	key := strings.Join(command, " ")
 	for prefix, res := range e.responses {
@@ -27,11 +27,11 @@ func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (outpu
 			return res, nil
 		}
 	}
-	return output.ExecResult{ExitCode: 1, Stderr: "unexpected: " + key}, nil
+	return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + key}, nil
 }
 
-func inspectOut(branch, head string, dirty, ahead bool) output.ExecResult {
-	return output.ExecResult{ExitCode: 0, Stdout: strings.Join([]string{
+func inspectOut(branch, head string, dirty, ahead bool) pod.ExecResult {
+	return pod.ExecResult{ExitCode: 0, Stdout: strings.Join([]string{
 		"REPO=true",
 		"BRANCH=" + branch,
 		"HEAD=" + head,
@@ -49,7 +49,7 @@ func boolStr(v bool) string {
 }
 
 func TestRun_CleanInSync(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		"sh -c":                               inspectOut("naoki/exec/1", "abc", false, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: ""},
 	}}
@@ -63,7 +63,7 @@ func TestRun_CleanInSync(t *testing.T) {
 }
 
 func TestRun_SecretPathRefused(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		"sh -c":                               inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: "?? .env\n"},
 	}}
@@ -83,7 +83,7 @@ func TestRun_SecretPathRefused(t *testing.T) {
 }
 
 func TestRun_ProtectedGitignoreRefused(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		"sh -c":                                inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M .gitignore\n M src/main.go\n"},
 		"cat /workspace/.gitignore":            {ExitCode: 0, Stdout: "node_modules/\n.naoki/\n"},
@@ -104,7 +104,7 @@ func TestRun_ProtectedGitignoreRefused(t *testing.T) {
 }
 
 func TestRun_JunkIgnoredThenCommitPush(t *testing.T) {
-	seq := &seqEnv{steps: []output.ExecResult{
+	seq := &seqEnv{steps: []pod.ExecResult{
 		inspectOut("naoki/exec/1", "abc", true, false), // sh -c inspect
 		{ExitCode: 0, Stdout: "?? node_modules/pkg/index.js\n?? src/main.go\n"}, // status
 		{ExitCode: 1, Stderr: "missing"}, // protected check: cat .gitignore (no HEAD show when missing)
@@ -148,19 +148,19 @@ func TestRun_JunkIgnoredThenCommitPush(t *testing.T) {
 
 type seqEnv struct {
 	i     int
-	steps []output.ExecResult
+	steps []pod.ExecResult
 	calls [][]string
 }
 
-func (e *seqEnv) Name() string                     { return "ws" }
-func (e *seqEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *seqEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *seqEnv) Key() string                     { return "ws" }
+func (e *seqEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *seqEnv) Status() pod.Status { return pod.StatusActive }
 func (e *seqEnv) Disconnect() error                { return nil }
 
-func (e *seqEnv) Exec(_ context.Context, command []string, _ string) (output.ExecResult, error) {
+func (e *seqEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	e.calls = append(e.calls, append([]string{}, command...))
 	if e.i >= len(e.steps) {
-		return output.ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(command, " ")}, nil
+		return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(command, " ")}, nil
 	}
 	res := e.steps[e.i]
 	e.i++

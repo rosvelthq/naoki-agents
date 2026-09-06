@@ -3,15 +3,15 @@ package docker
 import (
 	"context"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
-// Provider implements [output.EnvironmentsProvider] against the Docker daemon.
+// Provider implements [pod.Driver] against the Docker daemon.
 type Provider struct {
 	rt *Runtime
 }
 
-var _ output.EnvironmentsProvider = (*Provider)(nil)
+var _ pod.Driver = (*Provider)(nil)
 
 // NewProvider dials Docker and returns a provider.
 func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
@@ -22,18 +22,18 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 	return &Provider{rt: rt}, nil
 }
 
-func (p *Provider) NewGroup() output.EnvironmentsGroup {
-	return NewEnvironmentsGroup(p.rt)
+func (p *Provider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
+	return NewEcosystem(p.rt, id)
 }
 
-func (p *Provider) List(ctx context.Context, selector map[string]string) ([]output.ListedEnvironment, error) {
+func (p *Provider) List(ctx context.Context, selector map[string]string) ([]pod.Listed, error) {
 	rows, err := p.rt.List(ctx, selector)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]output.ListedEnvironment, len(rows))
+	out := make([]pod.Listed, len(rows))
 	for i, r := range rows {
-		out[i] = output.ListedEnvironment{
+		out[i] = pod.Listed{
 			ID:        r.ID,
 			Labels:    r.Labels,
 			CreatedAt: r.CreatedAt,
@@ -47,7 +47,7 @@ func (p *Provider) Remove(ctx context.Context, id string) error {
 	return p.rt.Remove(ctx, id)
 }
 
-func (p *Provider) ExecContainer(ctx context.Context, containerID string, command []string, workdir string) (output.ExecResult, error) {
+func (p *Provider) Exec(ctx context.Context, containerID string, command []string, workdir string) (pod.ExecResult, error) {
 	return p.rt.Exec(ctx, containerID, command, workdir)
 }
 
@@ -55,11 +55,11 @@ func (p *Provider) CopyPath(ctx context.Context, srcContainerID, dstContainerID,
 	return p.rt.CopyPath(ctx, srcContainerID, dstContainerID, path)
 }
 
-func (p *Provider) ContainerReachableAddr(ctx context.Context, containerID, jobID string, port int) (string, error) {
-	return p.rt.ContainerReachableAddr(ctx, containerID, jobID, port)
+func (p *Provider) ReachableAddr(ctx context.Context, runtimeID string, ecosystemID pod.EcosystemID, port int) (string, error) {
+	return p.rt.ContainerReachableAddr(ctx, runtimeID, string(ecosystemID), port)
 }
 
-func (p *Provider) PruneOrphanJobNetworks(ctx context.Context) error {
+func (p *Provider) PruneOrphanNets(ctx context.Context) error {
 	return p.rt.PruneOrphanJobNetworks(ctx)
 }
 

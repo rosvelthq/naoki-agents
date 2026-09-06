@@ -9,7 +9,7 @@ import (
 	"time"
 
 	wshelpers "naokiagents/service/core/application/usecases/workspace/library"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -34,16 +34,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	group := u.provider.NewGroup()
+	group := u.provider.NewEcosystem("")
 
-	wsEnv, err := group.Boot(ctx, "workspace", output.EnvironmentConfig{
+	wsEnv, err := group.Boot(ctx, "workspace", pod.Spec{
 		Image:       img,
 		Command:     keepAliveShellCmd(),
-		Mounts:      []output.Mount{wsMount},
-		Env:         env,
+		Mounts:      []pod.Mount{wsMount},
+		Variables:         env,
 		Resources:   cmd.ResourceLimits,
-		NetworkMode: cmd.NetworkMode,
-		JobID:       strings.TrimSpace(cmd.JobID),
+		NetMode: cmd.NetworkMode,
+		EcosystemID: pod.EcosystemID(strings.TrimSpace(cmd.JobID)),
 		Labels:      labels,
 		WorkingDir:  mount,
 	})
@@ -73,10 +73,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 // resolveMount builds the workspace Mount for cfg. An empty
 // HostWorkspaceHostPath produces an ephemeral (environment-managed) mount;
 // a non-empty path produces a host bind mount after basic validation.
-func (u *UseCase) resolveMount(cmd Command, mountPath string) (output.Mount, error) {
+func (u *UseCase) resolveMount(cmd Command, mountPath string) (pod.Mount, error) {
 	hostRaw := filepath.Clean(strings.TrimSpace(cmd.HostWorkspaceHostPath))
 	if hostRaw == "" || hostRaw == "." {
-		return output.Mount{
+		return pod.Mount{
 			Path:      mountPath,
 			ReadOnly:  cmd.ReadOnly,
 			Ephemeral: true,
@@ -85,36 +85,36 @@ func (u *UseCase) resolveMount(cmd Command, mountPath string) (output.Mount, err
 
 	hostAbs, err := filepath.Abs(hostRaw)
 	if err != nil {
-		return output.Mount{}, fmt.Errorf("bootstrap: abs workspace %q: %w", hostRaw, err)
+		return pod.Mount{}, fmt.Errorf("bootstrap: abs workspace %q: %w", hostRaw, err)
 	}
 	fi, err := os.Stat(hostAbs)
 	if err != nil {
-		return output.Mount{}, fmt.Errorf("bootstrap: stat workspace %q: %w", hostAbs, err)
+		return pod.Mount{}, fmt.Errorf("bootstrap: stat workspace %q: %w", hostAbs, err)
 	}
 	if !fi.IsDir() {
-		return output.Mount{}, fmt.Errorf("bootstrap: host workspace %q is not a directory", hostAbs)
+		return pod.Mount{}, fmt.Errorf("bootstrap: host workspace %q is not a directory", hostAbs)
 	}
 
 	probe, probeErr := os.CreateTemp(hostAbs, ".naoki-mount-probe-*")
 	if probeErr != nil {
-		return output.Mount{}, fmt.Errorf("bootstrap: workspace sync probe create: %w", probeErr)
+		return pod.Mount{}, fmt.Errorf("bootstrap: workspace sync probe create: %w", probeErr)
 	}
 	if probeErr = probe.Sync(); probeErr != nil {
 		n := probe.Name()
 		_ = probe.Close()
 		_ = os.Remove(n)
-		return output.Mount{}, fmt.Errorf("bootstrap: workspace fsync: %w", probeErr)
+		return pod.Mount{}, fmt.Errorf("bootstrap: workspace fsync: %w", probeErr)
 	}
 	probeName := probe.Name()
 	if err := probe.Close(); err != nil {
 		_ = os.Remove(probeName)
-		return output.Mount{}, fmt.Errorf("bootstrap: close sync probe: %w", err)
+		return pod.Mount{}, fmt.Errorf("bootstrap: close sync probe: %w", err)
 	}
 	if err := os.Remove(probeName); err != nil {
-		return output.Mount{}, fmt.Errorf("bootstrap: remove sync probe: %w", err)
+		return pod.Mount{}, fmt.Errorf("bootstrap: remove sync probe: %w", err)
 	}
 
-	return output.Mount{
+	return pod.Mount{
 		HostPath: hostAbs,
 		Path:     mountPath,
 		ReadOnly: cmd.ReadOnly,

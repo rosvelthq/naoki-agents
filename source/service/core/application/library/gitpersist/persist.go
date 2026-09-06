@@ -11,7 +11,7 @@ import (
 	"time"
 
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -49,7 +49,7 @@ type Result struct {
 
 // NeedsPersist reports whether the workspace has a dirty tree or commits ahead
 // of upstream (including missing upstream). Not a repo → needed=false.
-func NeedsPersist(ctx context.Context, env output.Environment) (needed bool, detail string, err error) {
+func NeedsPersist(ctx context.Context, env pod.Pod) (needed bool, detail string, err error) {
 	if env == nil {
 		return false, "", fmt.Errorf("gitpersist: environment is nil")
 	}
@@ -72,7 +72,7 @@ func NeedsPersist(ctx context.Context, env output.Environment) (needed bool, det
 // Persist commits dirty changes (if any) and force-pushes the current branch.
 // No-ops when /workspace is not a git repo or the tree is clean and in sync.
 // Never force-pushes main/master: moves work onto naoki/emergency-persist/<ts>.
-func Persist(ctx context.Context, env output.Environment, opt Options) (Result, error) {
+func Persist(ctx context.Context, env pod.Pod, opt Options) (Result, error) {
 	if env == nil {
 		return Result{}, fmt.Errorf("gitpersist: environment is nil")
 	}
@@ -154,8 +154,8 @@ func Persist(ctx context.Context, env output.Environment, opt Options) (Result, 
 	return out, nil
 }
 
-// PersistContainer runs Persist against a container id via EnvironmentsProvider.
-func PersistContainer(ctx context.Context, provider output.EnvironmentsProvider, containerID string, opt Options) (Result, error) {
+// PersistContainer runs Persist against a container id via PodDriver.
+func PersistContainer(ctx context.Context, provider pod.Driver, containerID string, opt Options) (Result, error) {
 	if provider == nil {
 		return Result{}, fmt.Errorf("gitpersist: provider is nil")
 	}
@@ -166,18 +166,18 @@ func PersistContainer(ctx context.Context, provider output.EnvironmentsProvider,
 }
 
 type containerEnvironment struct {
-	provider output.EnvironmentsProvider
+	provider pod.Driver
 	id       string
 }
 
-func (c *containerEnvironment) Name() string { return c.id }
-func (c *containerEnvironment) Config() output.EnvironmentConfig {
-	return output.EnvironmentConfig{WorkingDir: agentlooptools.WorkspacePath, NetworkMode: output.NetworkBridge}
+func (c *containerEnvironment) Key() string { return c.id }
+func (c *containerEnvironment) Spec() pod.Spec {
+	return pod.Spec{WorkingDir: agentlooptools.WorkspacePath, NetMode: pod.NetBridge}
 }
-func (c *containerEnvironment) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (c *containerEnvironment) Status() pod.Status { return pod.StatusActive }
 func (c *containerEnvironment) Disconnect() error                 { return nil }
-func (c *containerEnvironment) Exec(ctx context.Context, command []string, workdir string) (output.ExecResult, error) {
-	return c.provider.ExecContainer(ctx, c.id, command, workdir)
+func (c *containerEnvironment) Exec(ctx context.Context, command []string, workdir string) (pod.ExecResult, error) {
+	return c.provider.Exec(ctx, c.id, command, workdir)
 }
 
 // snapshot is everything Persist needs to read before deciding what to do.
@@ -206,7 +206,7 @@ else
 fi
 `
 
-func inspect(ctx context.Context, env output.Environment, ws string) (snapshot, error) {
+func inspect(ctx context.Context, env pod.Pod, ws string) (snapshot, error) {
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(inspectScript, ws)}, ws)
 	if err != nil {
 		return snapshot{}, err
@@ -246,7 +246,7 @@ func isProtectedBranch(branch string) bool {
 	}
 }
 
-func checkoutNewBranch(ctx context.Context, env output.Environment, ws, branch string) error {
+func checkoutNewBranch(ctx context.Context, env pod.Pod, ws, branch string) error {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "checkout", "-B", branch}, ws)
 	if err != nil {
 		return err
@@ -257,7 +257,7 @@ func checkoutNewBranch(ctx context.Context, env output.Environment, ws, branch s
 	return nil
 }
 
-func gitAddAll(ctx context.Context, env output.Environment, ws string) error {
+func gitAddAll(ctx context.Context, env pod.Pod, ws string) error {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "add", "-A"}, ws)
 	if err != nil {
 		return err
@@ -269,7 +269,7 @@ func gitAddAll(ctx context.Context, env output.Environment, ws string) error {
 }
 
 // scrubProtectedGitignore removes .gitignore lines that would hide .naoki/.
-func scrubProtectedGitignore(ctx context.Context, env output.Environment, ws string) ([]string, error) {
+func scrubProtectedGitignore(ctx context.Context, env pod.Pod, ws string) ([]string, error) {
 	gi := path.Join(ws, ".gitignore")
 	res, err := env.Exec(ctx, []string{"cat", gi}, ws)
 	if err != nil {
@@ -296,7 +296,7 @@ func scrubProtectedGitignore(ctx context.Context, env output.Environment, ws str
 	return removed, nil
 }
 
-func gitCommit(ctx context.Context, env output.Environment, ws, message string) error {
+func gitCommit(ctx context.Context, env pod.Pod, ws, message string) error {
 	res, err := env.Exec(ctx, []string{
 		"git", "-C", ws,
 		"-c", "user.name=" + authorName,
@@ -312,7 +312,7 @@ func gitCommit(ctx context.Context, env output.Environment, ws, message string) 
 	return nil
 }
 
-func gitPush(ctx context.Context, env output.Environment, ws, branch string, force bool) error {
+func gitPush(ctx context.Context, env pod.Pod, ws, branch string, force bool) error {
 	args := []string{"git", "-C", ws, "push", "--set-upstream", "origin", "HEAD:" + branch}
 	if force {
 		// Insert --force after push.
@@ -332,7 +332,7 @@ func gitPush(ctx context.Context, env output.Environment, ws, branch string, for
 	return nil
 }
 
-func headSHA(ctx context.Context, env output.Environment, ws string) (string, error) {
+func headSHA(ctx context.Context, env pod.Pod, ws string) (string, error) {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "HEAD"}, ws)
 	if err != nil {
 		return "", err

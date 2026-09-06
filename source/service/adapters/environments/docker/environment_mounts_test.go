@@ -5,23 +5,23 @@ import (
 	"path/filepath"
 	"testing"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestApplyEnvironmentHostBindMounts(t *testing.T) {
 	extra := []HostBindMount{DefaultEnvironmentDaemonSocketMount()}
 
-	execCfg := output.EnvironmentConfig{
+	execCfg := pod.Spec{
 		Labels: map[string]string{"naoki.phase": "execution"},
-		Mounts: []output.Mount{{Path: "/workspace", Ephemeral: true}},
+		Mounts: []pod.Mount{{Path: "/workspace", Ephemeral: true}},
 	}
 	if got := applyEnvironmentHostBindMounts(execCfg, extra); len(got.Mounts) != 1 {
 		t.Fatalf("execution: mounts=%d want 1", len(got.Mounts))
 	}
 
-	environmentCfg := output.EnvironmentConfig{
+	environmentCfg := pod.Spec{
 		Labels: map[string]string{"naoki.phase": "environment"},
-		Mounts: []output.Mount{{Path: "/workspace", Ephemeral: true}},
+		Mounts: []pod.Mount{{Path: "/workspace", Ephemeral: true}},
 	}
 	got := applyEnvironmentHostBindMounts(environmentCfg, extra)
 	if len(got.Mounts) != 2 {
@@ -39,13 +39,13 @@ func TestApplyEnvironmentDockerHostWorkspace(t *testing.T) {
 		EnvironmentHostBindMounts:      []HostBindMount{DefaultEnvironmentDaemonSocketMount()},
 		EnvironmentDockerWorkspaceRoot: root,
 	}
-	cfg := output.EnvironmentConfig{
-		JobID: "environment-1",
+	cfg := pod.Spec{
+		EcosystemID: "environment-1",
 		Labels: map[string]string{
 			"naoki.phase":   "environment",
 			"naoki.service": "nsb-environment-backend",
 		},
-		Mounts: []output.Mount{{Path: platformWorkspaceMount, Ephemeral: true}},
+		Mounts: []pod.Mount{{Path: platformWorkspaceMount, Ephemeral: true}},
 	}
 	got, err := applyEnvironmentDockerHostWorkspace(cfg, rt)
 	if err != nil {
@@ -66,13 +66,13 @@ func TestApplyEnvironmentDockerHostWorkspace(t *testing.T) {
 		t.Fatalf("host dir: %v", err)
 	}
 
-	frontend := output.EnvironmentConfig{
-		JobID: "environment-1",
+	frontend := pod.Spec{
+		EcosystemID: "environment-1",
 		Labels: map[string]string{
 			"naoki.phase":   "environment",
 			"naoki.service": "nsb-environment-frontend",
 		},
-		Mounts: []output.Mount{{Path: platformWorkspaceMount, Ephemeral: true}},
+		Mounts: []pod.Mount{{Path: platformWorkspaceMount, Ephemeral: true}},
 	}
 	unchanged, err := applyEnvironmentDockerHostWorkspace(frontend, rt)
 	if err != nil {

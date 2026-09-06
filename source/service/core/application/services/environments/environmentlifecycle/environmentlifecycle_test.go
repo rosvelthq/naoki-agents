@@ -9,6 +9,7 @@ import (
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type fakeEnvironmentRepository struct {
@@ -66,10 +67,10 @@ func (f *fakeEnvironmentRepository) DeleteEndpointsByEnvironmentID(_ context.Con
 	return nil
 }
 
-type fakeEnvironmentsProvider struct {
-	output.EnvironmentsProvider
+type fakePodDriver struct {
+	pod.Driver
 
-	listed      []output.ListedEnvironment
+	listed      []pod.Listed
 	removed     []string
 	removeErr   error
 	execs       []string
@@ -77,7 +78,7 @@ type fakeEnvironmentsProvider struct {
 	reListEmpty bool
 }
 
-func (f *fakeEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+func (f *fakePodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
 	f.listCalls++
 	if f.reListEmpty && f.listCalls > 1 {
 		return nil, nil
@@ -85,7 +86,7 @@ func (f *fakeEnvironmentsProvider) List(context.Context, map[string]string) ([]o
 	return f.listed, nil
 }
 
-func (f *fakeEnvironmentsProvider) Remove(_ context.Context, id string) error {
+func (f *fakePodDriver) Remove(_ context.Context, id string) error {
 	if f.removeErr != nil {
 		return f.removeErr
 	}
@@ -93,13 +94,13 @@ func (f *fakeEnvironmentsProvider) Remove(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeEnvironmentsProvider) ExecContainer(_ context.Context, containerID string, command []string, _ string) (output.ExecResult, error) {
+func (f *fakePodDriver) Exec(_ context.Context, containerID string, command []string, _ string) (pod.ExecResult, error) {
 	f.execs = append(f.execs, containerID+":"+strings.Join(command, " "))
 	// Not a git repo → Persist no-ops so teardown tests stay focused on remove order.
 	if len(command) >= 4 && command[0] == "git" && command[3] == "--is-inside-work-tree" {
-		return output.ExecResult{ExitCode: 128, Stderr: "not a git repository"}, nil
+		return pod.ExecResult{ExitCode: 128, Stderr: "not a git repository"}, nil
 	}
-	return output.ExecResult{ExitCode: 0}, nil
+	return pod.ExecResult{ExitCode: 0}, nil
 }
 
 type fakeJobDispatch struct {

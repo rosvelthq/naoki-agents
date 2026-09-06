@@ -1,4 +1,4 @@
-// Package awslambda implements the up/down subset of EnvironmentsProvider
+// Package awslambda implements the up/down subset of PodDriver
 // through the naoki-platform Python provisioner HTTP contract.
 package awslambda
 
@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // ErrUnsupported marks port operations intentionally deferred beyond v0.
@@ -22,8 +22,8 @@ type Provider struct {
 	client *client
 }
 
-var _ output.EnvironmentsProvider = (*Provider)(nil)
-var _ output.EnvironmentExistenceReader = (*Provider)(nil)
+var _ pod.Driver = (*Provider)(nil)
+var _ pod.ExistenceReader = (*Provider)(nil)
 
 // NewProvider constructs a provider with a bounded HTTP client.
 func NewProvider(cfg Config) (*Provider, error) {
@@ -49,21 +49,21 @@ func newWithHTTPClient(cfg Config, httpClient *http.Client) *Provider {
 	}
 }
 
-func (p *Provider) NewGroup() output.EnvironmentsGroup {
-	return newEnvironmentsGroup(p)
+func (p *Provider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
+	return newEcosystem(p, id)
 }
 
 func (p *Provider) List(
 	ctx context.Context,
 	labelSelector map[string]string,
-) ([]output.ListedEnvironment, error) {
+) ([]pod.Listed, error) {
 	projectID := strings.TrimSpace(labelSelector["naoki.environment_id"])
 	if projectID == "" {
 		// The shared reaper lists Docker environments by naoki.phase. The
 		// provisioner API deliberately exposes project-scoped GETs only, so
 		// cloud-wide orphan cleanup belongs to naoki-platform's TTL sweeper.
 		if strings.TrimSpace(labelSelector["naoki.phase"]) != "" {
-			return []output.ListedEnvironment{}, nil
+			return []pod.Listed{}, nil
 		}
 		return nil, fmt.Errorf(
 			"list: naoki.environment_id selector is required: %w",
@@ -74,16 +74,16 @@ func (p *Provider) List(
 	if err != nil {
 		var apiErr *apiError
 		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-			return []output.ListedEnvironment{}, nil
+			return []pod.Listed{}, nil
 		}
 		return nil, fmt.Errorf("list project %q: %w", projectID, err)
 	}
-	rows := make([]output.ListedEnvironment, 0, len(project.Environments))
+	rows := make([]pod.Listed, 0, len(project.Environments))
 	for _, environment := range project.Environments {
 		if environment.Status != "running" {
 			continue
 		}
-		rows = append(rows, output.ListedEnvironment{
+		rows = append(rows, pod.Listed{
 			ID: projectID + ":" + environment.Name,
 			Labels: map[string]string{
 				"naoki.environment_id": projectID,
@@ -96,7 +96,7 @@ func (p *Provider) List(
 // EnvironmentExists checks the provisioner control plane only. It deliberately does
 // not dial the preview task or any application route: a workload may legitimately
 // serve /api while returning 404 on /.
-func (p *Provider) EnvironmentExists(ctx context.Context, environmentID string) (bool, error) {
+func (p *Provider) Exists(ctx context.Context, environmentID string) (bool, error) {
 	environmentID = strings.TrimSpace(environmentID)
 	if environmentID == "" {
 		return false, fmt.Errorf("environment exists: environment id is required")
@@ -146,38 +146,38 @@ func (p *Provider) Remove(ctx context.Context, environmentID string) error {
 	return err
 }
 
-func (p *Provider) ExecContainer(
+func (p *Provider) Exec(
 	ctx context.Context,
 	containerID string,
 	command []string,
 	workdir string,
-) (output.ExecResult, error) {
+) (pod.ExecResult, error) {
 	projectID, environmentName, ok := strings.Cut(containerID, ":")
 	if !ok || strings.TrimSpace(projectID) == "" ||
 		strings.TrimSpace(environmentName) == "" {
-		return output.ExecResult{}, fmt.Errorf(
+		return pod.ExecResult{}, fmt.Errorf(
 			"exec container: invalid aws-lambda environment id %q",
 			containerID,
 		)
 	}
 	if len(command) == 0 {
-		return output.ExecResult{}, fmt.Errorf("exec command is required")
+		return pod.ExecResult{}, fmt.Errorf("exec command is required")
 	}
 	return p.exec(ctx, projectID, environmentName, command, workdir)
 }
 
-func (p *Provider) ContainerReachableAddr(
+func (p *Provider) ReachableAddr(
 	_ context.Context,
-	containerID string,
-	_ string,
+	runtimeID string,
+	_ pod.EcosystemID,
 	port int,
 ) (string, error) {
-	projectID, environmentName, ok := strings.Cut(containerID, ":")
+	projectID, environmentName, ok := strings.Cut(runtimeID, ":")
 	if !ok || strings.TrimSpace(projectID) == "" ||
 		strings.TrimSpace(environmentName) == "" {
 		return "", fmt.Errorf(
 			"container reachable address: invalid aws-lambda environment id %q",
-			containerID,
+			runtimeID,
 		)
 	}
 	if port <= 0 {
@@ -195,7 +195,7 @@ func (*Provider) CopyPath(context.Context, string, string, string) error {
 	return fmt.Errorf("copy path: %w", ErrUnsupported)
 }
 
-func (*Provider) PruneOrphanJobNetworks(context.Context) error {
+func (*Provider) PruneOrphanNets(context.Context) error {
 	// Per-job bridge networks are specific to the Docker provider. AWS
 	// networking is removed with the project or by naoki-platform's TTL sweep.
 	return nil

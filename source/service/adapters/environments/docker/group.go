@@ -7,58 +7,68 @@ import (
 	"sync"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const dockerDesktopServiceName = "jobs"
 
-// EnvironmentsGroup manages per-session environments backed by Docker containers.
-type EnvironmentsGroup struct {
+// Ecosystem manages per-session environments backed by Docker containers.
+type Ecosystem struct {
 	rt           *Runtime
 	mu           sync.Mutex
-	envs         map[string]*dockerEnvironment
+	envs         map[string]*dockerPod
+	id           pod.EcosystemID
 	jobID        string
 	disconnected bool
 }
 
-var _ output.EnvironmentsGroup = (*EnvironmentsGroup)(nil)
+var _ pod.Ecosystem = (*Ecosystem)(nil)
 
-// NewEnvironmentsGroup returns a session-scoped group over rt.
-func NewEnvironmentsGroup(rt *Runtime) *EnvironmentsGroup {
-	return &EnvironmentsGroup{
-		rt:   rt,
-		envs: make(map[string]*dockerEnvironment),
+func (g *Ecosystem) ID() pod.EcosystemID { return g.id }
+
+// NewEcosystem returns a session-scoped group over rt.
+func NewEcosystem(rt *Runtime, id pod.EcosystemID) *Ecosystem {
+	return &Ecosystem{
+		rt:    rt,
+		id:    id,
+		jobID: string(id),
+		envs:  make(map[string]*dockerPod),
 	}
 }
 
 // Boot provisions and starts an environment for key.
-func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.EnvironmentConfig) (output.Environment, error) {
+func (g *Ecosystem) Boot(ctx context.Context, key string, cfg pod.Spec) (pod.Pod, error) {
 	if g == nil || g.rt == nil {
-		return nil, output.ErrRuntimeUnavailable
+		return nil, pod.ErrDriverUnavailable
 	}
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return nil, fmt.Errorf("environment key is required")
 	}
-	if err := cfg.NetworkMode.Validate(); err != nil {
+	if err := cfg.NetMode.Validate(); err != nil {
 		return nil, err
 	}
-	if cfg.NetworkMode == output.NetworkBridge && cfg.JobID == "" {
-		return nil, output.ErrJobIDRequiredForBridge
+	ecoID := g.id
+	if ecoID == "" {
+		ecoID = cfg.EcosystemID
+	}
+	if cfg.NetMode == pod.NetBridge && ecoID == "" {
+		return nil, pod.ErrEcosystemIDRequiredForBridge
 	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.disconnected {
-		return nil, output.ErrEnvironmentGroupDisconnected
+		return nil, pod.ErrEcosystemDisconnected
 	}
 	if _, exists := g.envs[key]; exists {
 		return nil, fmt.Errorf("environment %q already booted", key)
 	}
-	if g.jobID == "" {
-		g.jobID = cfg.JobID
-	} else 	if cfg.JobID != "" && cfg.JobID != g.jobID {
-		return nil, fmt.Errorf("environment JobID %q does not match group JobID %q", cfg.JobID, g.jobID)
+	if g.id == "" && ecoID != "" {
+		g.id = ecoID
+		g.jobID = string(ecoID)
+	} else if ecoID != "" && ecoID != g.id {
+		return nil, fmt.Errorf("pod EcosystemID %q does not match ecosystem %q", ecoID, g.id)
 	}
 
 	cfg = applyEnvironmentDefaults(cfg, g.rt.cfg)
@@ -69,16 +79,16 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 	}
 	cfg = applyEnvironmentHostBindMounts(cfg, g.rt.cfg.EnvironmentHostBindMounts)
 
-	ctrCfg := environmentConfigToContainer(cfg)
+	ctrCfg := environmentConfigToContainer(cfg, ecoID)
 	var networkName, containerName string
-	if cfg.NetworkMode == output.NetworkBridge {
+	if cfg.NetMode == pod.NetBridge {
 		var err error
-		networkName, err = g.rt.ensureGroupNetwork(ctx, cfg.JobID)
+		networkName, err = g.rt.ensureGroupNetwork(ctx, string(ecoID))
 		if err != nil {
 			return nil, err
 		}
-		containerName = g.rt.groupContainerName(cfg.JobID, key)
-		ctrCfg.Labels = withDockerDesktopGroupingLabels(ctrCfg.Labels, networkName, cfg.JobID, key)
+		containerName = g.rt.groupContainerName(string(ecoID), key)
+		ctrCfg.Labels = withDockerDesktopGroupingLabels(ctrCfg.Labels, networkName, string(ecoID), key)
 	}
 	id, err := g.rt.createSessionContainer(ctx, ctrCfg, networkName, containerName, key)
 	if err != nil {
@@ -92,12 +102,12 @@ func (g *EnvironmentsGroup) Boot(ctx context.Context, key string, cfg output.Env
 		return nil, err
 	}
 
-	env := &dockerEnvironment{rt: g.rt, id: id, cfg: cfg, active: true}
+	env := &dockerPod{rt: g.rt, id: id, key: key, cfg: cfg, active: true}
 	g.envs[key] = env
 	return env, nil
 }
 
-func (g *EnvironmentsGroup) Get(key string) (output.Environment, error) {
+func (g *Ecosystem) Get(key string) (pod.Pod, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	env, ok := g.envs[key]
@@ -107,10 +117,10 @@ func (g *EnvironmentsGroup) Get(key string) (output.Environment, error) {
 	return env, nil
 }
 
-func (g *EnvironmentsGroup) Environments() map[string]output.Environment {
+func (g *Ecosystem) Pods() map[string]pod.Pod {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	out := make(map[string]output.Environment, len(g.envs))
+	out := make(map[string]pod.Pod, len(g.envs))
 	for k, v := range g.envs {
 		out[k] = v
 	}
@@ -118,7 +128,7 @@ func (g *EnvironmentsGroup) Environments() map[string]output.Environment {
 }
 
 // Release drops key from the group without stopping its container.
-func (g *EnvironmentsGroup) Release(key string) error {
+func (g *Ecosystem) Release(key string) error {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return fmt.Errorf("environment key is required")
@@ -126,7 +136,7 @@ func (g *EnvironmentsGroup) Release(key string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.disconnected {
-		return output.ErrEnvironmentGroupDisconnected
+		return pod.ErrEcosystemDisconnected
 	}
 	e, ok := g.envs[key]
 	if !ok {
@@ -142,7 +152,7 @@ func (g *EnvironmentsGroup) Release(key string) error {
 	return nil
 }
 
-func (g *EnvironmentsGroup) Disconnect() error {
+func (g *Ecosystem) Disconnect() error {
 	g.mu.Lock()
 	if g.disconnected {
 		g.mu.Unlock()
@@ -151,11 +161,11 @@ func (g *EnvironmentsGroup) Disconnect() error {
 	g.disconnected = true
 	jobID := g.jobID
 	g.jobID = ""
-	envs := make([]*dockerEnvironment, 0, len(g.envs))
+	envs := make([]*dockerPod, 0, len(g.envs))
 	for _, e := range g.envs {
 		envs = append(envs, e)
 	}
-	g.envs = make(map[string]*dockerEnvironment)
+	g.envs = make(map[string]*dockerPod)
 	g.mu.Unlock()
 
 	var first error
@@ -172,37 +182,38 @@ func (g *EnvironmentsGroup) Disconnect() error {
 	return first
 }
 
-type dockerEnvironment struct {
+type dockerPod struct {
 	rt     *Runtime
 	id     string
-	cfg    output.EnvironmentConfig
+	key    string
+	cfg    pod.Spec
 	active bool
 	mu     sync.Mutex
 }
 
-var _ output.Environment = (*dockerEnvironment)(nil)
+var _ pod.Pod = (*dockerPod)(nil)
 
-func (e *dockerEnvironment) Name() string { return e.id }
+func (e *dockerPod) Key() string { return e.key }
 
-func (e *dockerEnvironment) Config() output.EnvironmentConfig { return e.cfg }
+func (e *dockerPod) Spec() pod.Spec { return e.cfg }
 
-func (e *dockerEnvironment) Exec(ctx context.Context, command []string, workdir string) (output.ExecResult, error) {
+func (e *dockerPod) Exec(ctx context.Context, command []string, workdir string) (pod.ExecResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.active {
-		return output.ExecResult{}, output.ErrEnvironmentNotFound
+		return pod.ExecResult{}, pod.ErrPodNotFound
 	}
 	return e.rt.Exec(ctx, e.id, command, workdir)
 }
 
-func (e *dockerEnvironment) Status() output.EnvironmentStatus {
+func (e *dockerPod) Status() pod.Status {
 	if e.active {
-		return output.EnvironmentActive
+		return pod.StatusActive
 	}
-	return output.EnvironmentDisconnected
+	return pod.StatusDisconnected
 }
 
-func (e *dockerEnvironment) Disconnect() error {
+func (e *dockerPod) Disconnect() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.active {
@@ -215,7 +226,7 @@ func (e *dockerEnvironment) Disconnect() error {
 	return e.rt.Remove(cleanupCtx, e.id)
 }
 
-func environmentConfigToContainer(cfg output.EnvironmentConfig) containerConfig {
+func environmentConfigToContainer(cfg pod.Spec, ecoID pod.EcosystemID) containerConfig {
 	cmd := cfg.Command
 	if len(cmd) == 0 {
 		cmd = []string{"/bin/sh", "-c", "while sleep 86400; do :; done"}
@@ -225,13 +236,13 @@ func environmentConfigToContainer(cfg output.EnvironmentConfig) containerConfig 
 		Command:        cmd,
 		Mounts:         cfg.Mounts,
 		Ports:          cfg.Ports,
-		Env:            cfg.Env,
+		Env:            cfg.Variables,
 		WorkingDir:     cfg.WorkingDir,
 		Resources:      cfg.Resources,
-		NetworkMode:    cfg.NetworkMode,
+		NetworkMode:    cfg.NetMode,
 		Labels:         cfg.Labels,
-		JobID:          cfg.JobID,
-		NetworkAliases: append([]string(nil), cfg.NetworkAliases...),
+		JobID:          string(ecoID),
+		NetworkAliases: append([]string(nil), cfg.Aliases...),
 	}
 }
 

@@ -4,7 +4,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 )
 
-// UseCase runs sequential POSIX shell steps via [output.Environment.Exec] (/bin/sh -c …).
+// UseCase runs sequential POSIX shell steps via pod.Pod.Exec (/bin/sh -c …).
 type UseCase struct{}
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -13,3 +13,4 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 func NewUseCase() *UseCase {
 	return &UseCase{}
 }
+

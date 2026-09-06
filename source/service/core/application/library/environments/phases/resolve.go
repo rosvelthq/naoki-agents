@@ -99,7 +99,7 @@ func (p *LocalProxy) valid() bool {
 
 // Entry describes the group's entry service — the one a readiness probe targets.
 type Entry struct {
-	Workspace proclib.WorkspaceEnv
+	Workspace proclib.Workspace
 	Key       string
 
 	// Port is the entry service's primary listen port, or 0 when it declares no
@@ -120,7 +120,7 @@ func (e Entry) Probeable() bool { return e.Port > 0 }
 // public route ids, peer URLs and the NKI resolver. It is derived purely from the
 // NAOKIFILEs plus ResolveOptions — no containers exist yet.
 type Group struct {
-	Workspaces []proclib.WorkspaceEnv
+	Workspaces []proclib.Workspace
 	Bindings   map[string]environments.ServiceBinding
 	Peers      map[string]string
 	NKI        *environments.NkiResolver
@@ -132,7 +132,7 @@ type Group struct {
 // group-scoped NKI resolver, and identifies the entry service.
 //
 // Resolve performs no I/O and boots nothing.
-func Resolve(workspaces []proclib.WorkspaceEnv, opts ResolveOptions) (Group, error) {
+func Resolve(workspaces []proclib.Workspace, opts ResolveOptions) (Group, error) {
 	if len(workspaces) == 0 {
 		return Group{}, errors.New("phases: no workspaces to resolve")
 	}

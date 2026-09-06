@@ -19,9 +19,10 @@ import (
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
 	imagebuildermicrovm "naokiagents/service/adapters/imagebuilder/microvm"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
-func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspaceImage, environmentDomain string) (output.EnvironmentsProvider, error) {
+func buildPodDriver(envCfg config.EnvironmentsConfig, defaultWorkspaceImage, environmentDomain string) (pod.Driver, error) {
 	switch strings.TrimSpace(strings.ToLower(envCfg.ProviderMode)) {
 	case "":
 		return nil, nil
@@ -74,7 +75,7 @@ func buildEnvironmentsProvider(envCfg config.EnvironmentsConfig, defaultWorkspac
 		}
 		return provider, nil
 	default:
-		return nil, fmt.Errorf("unsupported INTERNAL__ENVIRONMENT__PROVIDER %q (want aws-lambda, docker, microvm, mock, or empty)", envCfg.ProviderMode)
+		return nil, fmt.Errorf("unsupported INTERNAL__POD__DRIVER %q (want aws-lambda, docker, microvm, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 

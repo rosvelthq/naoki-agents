@@ -7,6 +7,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -42,7 +43,7 @@ func (c Config) withDefaults() Config {
 
 // UseCase runs a multi-turn agent loop to author and validate a NAOKIFILE.
 type UseCase struct {
-	envProvider output.EnvironmentsProvider
+	envProvider pod.Driver
 	repos       output.VCSRepositoryRepository
 	vcs         output.VCSProviderRegistry
 	virtuals    output.NaokifileRepository
@@ -58,7 +59,7 @@ type UseCase struct {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	envProvider output.EnvironmentsProvider,
+	envProvider pod.Driver,
 	repos output.VCSRepositoryRepository,
 	vcs output.VCSProviderRegistry,
 	virtuals output.NaokifileRepository,

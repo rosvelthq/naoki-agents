@@ -11,6 +11,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
@@ -25,12 +26,12 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	if strings.TrimSpace(a.Workspace) == "" {
 		return core.ToToolOutput(core.Result{Content: wsinternal.EncodeResult(wsinternal.Blocked("workspace is required"))}), nil
 	}
-	return core.ExecuteWorkspace(ctx, t.host, Name, call, func(ctx context.Context, env output.Environment, _ json.RawMessage) (core.Result, error) {
+	return core.ExecuteWorkspace(ctx, t.host, Name, call, func(ctx context.Context, env pod.Pod, _ json.RawMessage) (core.Result, error) {
 		return Run(ctx, t.deps, a.Workspace, env)
 	})
 }
 
-func Run(ctx context.Context, deps wsinternal.Deps, workspace string, env output.Environment) (core.Result, error) {
+func Run(ctx context.Context, deps wsinternal.Deps, workspace string, env pod.Pod) (core.Result, error) {
 	content, err := wsinternal.ReadNaokifileBytes(ctx, env)
 	if err != nil {
 		return core.Result{Content: wsinternal.EncodeResult(wsinternal.Invalid(err.Error()))}, nil

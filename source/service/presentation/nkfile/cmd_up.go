@@ -145,7 +145,7 @@ func runUp(inv invocation, args []string) error {
 
 const proxySlug = "nkfile-proxy"
 
-func composeServiceFor(spec serviceSpec, ws proclib.WorkspaceEnv, svcPlan servicePlan, image, project string, proxied bool) composeService {
+func composeServiceFor(spec serviceSpec, ws proclib.Workspace, svcPlan servicePlan, image, project string, proxied bool) composeService {
 	workdir := containerWorkdir(ws.Naoki)
 	service := composeService{
 		Image:       image,
@@ -221,7 +221,7 @@ func cloneIntoService(svc sessionService, repo *repoSource) error {
 // ensureImages resolves every service to a runnable image, compiling the ones
 // the daemon does not already have. Builds run concurrently because they are
 // independent and a cold group is otherwise a long serial wait.
-func ensureImages(ctx context.Context, specs []serviceSpec, workspaces []proclib.WorkspaceEnv) (map[string]string, error) {
+func ensureImages(ctx context.Context, specs []serviceSpec, workspaces []proclib.Workspace) (map[string]string, error) {
 	refs := make([]string, len(workspaces))
 	slugs := make([]string, len(workspaces))
 	var pending []int

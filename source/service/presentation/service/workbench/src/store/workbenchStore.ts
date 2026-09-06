@@ -109,7 +109,7 @@ export const useWorkbenchStore = create<WorkbenchState>()(
   persist(
     (set, get) => ({
       savedAccounts: [],
-      activeAccountId: "guest",
+      activeAccountId: "anonymous",
       useProxy: true,
       apiBaseUrl: defaultApiBaseUrl(),
       bearerToken: "",
@@ -136,7 +136,7 @@ export const useWorkbenchStore = create<WorkbenchState>()(
       setOrganizationId: (organizationId, organizationName) =>
         set((state) => {
           const id = organizationId.trim();
-          if (!state.bearerToken.trim() || state.activeAccountId === "guest") {
+          if (!state.bearerToken.trim() || state.activeAccountId === "anonymous") {
             return { organizationId: id };
           }
           return {
@@ -181,7 +181,7 @@ export const useWorkbenchStore = create<WorkbenchState>()(
           const accountId = accountIdFrom(session.userId, session.userEmail);
           const existing = state.savedAccounts.find((a) => a.id === accountId);
           const newOrgId =
-            state.activeAccountId !== "guest" && state.activeAccountId === accountId
+            state.activeAccountId !== "anonymous" && state.activeAccountId === accountId
               ? state.organizationId
               : "";
           const newOrgName =
@@ -217,18 +217,18 @@ export const useWorkbenchStore = create<WorkbenchState>()(
           organizationId: "",
           userId: "",
           userEmail: "",
-          activeAccountId: "guest",
+          activeAccountId: "anonymous",
         }),
       switchToAccount: (accountId) =>
         set((state) => {
-          if (accountId === "guest") {
+          if (accountId === "anonymous") {
             return {
               bearerToken: "",
               refreshToken: "",
               organizationId: "",
               userId: "",
               userEmail: "",
-              activeAccountId: "guest",
+              activeAccountId: "anonymous",
             };
           }
           const account = state.savedAccounts.find((candidate) => candidate.id === accountId);
@@ -262,7 +262,7 @@ export const useWorkbenchStore = create<WorkbenchState>()(
             organizationId: "",
             userId: "",
             userEmail: "",
-            activeAccountId: "guest",
+            activeAccountId: "anonymous",
           };
         }),
       addManualAccount: (account) =>

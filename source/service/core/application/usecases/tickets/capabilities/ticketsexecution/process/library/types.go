@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Resolved is the workspace topology produced by preflight.
@@ -18,11 +19,11 @@ type Resolved struct {
 	Ticket         *ticket.Ticket
 	ProjectID      string
 	OrganizationID string
-	Workspaces     []WorkspaceEnv
+	Workspaces     []Workspace
 }
 
-// WorkspaceEnv is one linked repo ready for bootstrap.
-type WorkspaceEnv struct {
+// Workspace is one linked repo ready for bootstrap.
+type Workspace struct {
 	Repo            vcs.Repository
 	Owner           string
 	Name            string
@@ -43,8 +44,8 @@ type GateFailure struct {
 
 // Session is a bootstrapped workspace environment.
 type Session struct {
-	Env         WorkspaceEnv
-	Environment output.Environment
+	Env         Workspace
+	Pod pod.Pod
 	BranchName  string
 	BaseSHA     string
 }

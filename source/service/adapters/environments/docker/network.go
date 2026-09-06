@@ -2,19 +2,19 @@ package docker
 
 import (
 	"github.com/docker/docker/api/types/container"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // dockerNetworkMode translates the port-level NetworkMode into the value
 // Docker expects on HostConfig.NetworkMode. Bridge resolves to the
 // configured network name (typically "bridge"); none and host map directly.
-func dockerNetworkMode(mode output.NetworkMode, networkName string) container.NetworkMode {
+func dockerNetworkMode(mode pod.NetMode, networkName string) container.NetworkMode {
 	switch mode {
-	case output.NetworkNone:
+	case pod.NetNone:
 		return container.NetworkMode("none")
-	case output.NetworkHost:
+	case pod.NetHost:
 		return container.NetworkMode("host")
-	case output.NetworkBridge:
+	case pod.NetBridge:
 		if networkName == "" {
 			return container.NetworkMode(defaultBridgeNetwork)
 		}

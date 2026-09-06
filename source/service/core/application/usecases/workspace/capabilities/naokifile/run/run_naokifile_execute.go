@@ -21,6 +21,7 @@ import (
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -62,16 +63,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if u.envProvider == nil {
 		return Response{}, errors.New("naokifileagent: environments provider not configured")
 	}
-	group := u.envProvider.NewGroup()
+	group := u.envProvider.NewEcosystem("")
 	defer func() { _ = group.Disconnect() }()
 
-	wsEnv, err := group.Boot(ctx, u.cfg.WorkspaceName, output.EnvironmentConfig{
+	wsEnv, err := group.Boot(ctx, u.cfg.WorkspaceName, pod.Spec{
 		Image:       u.cfg.Image,
-		Mounts:      []output.Mount{{Path: "/workspace", Ephemeral: true}},
+		Mounts:      []pod.Mount{{Path: "/workspace", Ephemeral: true}},
 		WorkingDir:  "/workspace",
-		Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
-		NetworkMode: output.NetworkBridge,
-		JobID:       cmd.JobID,
+		Variables:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID(cmd.JobID),
 		Labels: map[string]string{
 			"naoki.job_id":    cmd.JobID,
 			"naoki.repo_key":  owner + "/" + repoName,
@@ -171,7 +172,7 @@ func failureNote(reason agentloopsvc.StopReason, setFailures, maxSet int) string
 	}
 }
 
-func (u *UseCase) loadVolatileNaokifile(ctx context.Context, env output.Environment, repoID string) []byte {
+func (u *UseCase) loadVolatileNaokifile(ctx context.Context, env pod.Pod, repoID string) []byte {
 	res, err := env.Exec(ctx, []string{"cat", "/workspace/.naoki/NAOKIFILE"}, "/workspace")
 	if err == nil && res.ExitCode == 0 && strings.TrimSpace(res.Stdout) != "" {
 		return []byte(res.Stdout)

@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
-func testBootConfig(jobID, image string) output.EnvironmentConfig {
-	return output.EnvironmentConfig{
+func testBootConfig(jobID, image string) pod.Spec {
+	return pod.Spec{
 		Image:       image,
-		NetworkMode: output.NetworkBridge,
-		JobID:       jobID,
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID(jobID),
 	}
 }
 
@@ -74,7 +74,7 @@ func TestBootCoalescesConcurrentCreates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := provider.NewGroup()
+	group := provider.NewEcosystem("")
 
 	ctx := context.Background()
 	cfg := testBootConfig("job-1", "example/web:latest")
@@ -139,7 +139,7 @@ func TestDisconnectDestroysProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := provider.NewGroup()
+	group := provider.NewEcosystem("")
 
 	if _, err := group.Boot(context.Background(), "api", testBootConfig("job-2", "example/api:latest")); err != nil {
 		t.Fatal(err)

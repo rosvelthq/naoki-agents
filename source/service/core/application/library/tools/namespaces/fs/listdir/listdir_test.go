@@ -7,18 +7,18 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestRun_PortableListBaseTOON(t *testing.T) {
 	t.Parallel()
 	env := &scriptEnv{handlers: []execHandler{
-		{match: prefixMatch("sh -c"), result: output.ExecResult{ExitCode: 0}},
-		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace\n"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/node_modules\n/workspace/src\n"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: ""}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/package.json\n/workspace/TODO.md\n"}},
-		{match: prefixMatch("git -C /workspace check-ignore --"), result: output.ExecResult{ExitCode: 0, Stdout: "node_modules\nTODO.md\n"}},
+		{match: prefixMatch("sh -c"), result: pod.ExecResult{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace\n"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/node_modules\n/workspace/src\n"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: ""}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/package.json\n/workspace/TODO.md\n"}},
+		{match: prefixMatch("git -C /workspace check-ignore --"), result: pod.ExecResult{ExitCode: 0, Stdout: "node_modules\nTODO.md\n"}},
 	}}
 
 	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":".","recursive":false}`))
@@ -44,15 +44,15 @@ items_count: 2
 func TestRun_FullFields(t *testing.T) {
 	t.Parallel()
 	env := &scriptEnv{handlers: []execHandler{
-		{match: prefixMatch("sh -c"), result: output.ExecResult{ExitCode: 0}},
-		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: output.ExecResult{ExitCode: 128}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/src\n"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: ""}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go\n"}},
+		{match: prefixMatch("sh -c"), result: pod.ExecResult{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: pod.ExecResult{ExitCode: 128}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/src\n"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: ""}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go\n"}},
 		// child_count for src/
-		{match: joinMatch("find", "/workspace/src", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: output.ExecResult{ExitCode: 0, Stdout: ""}},
-		{match: joinMatch("find", "/workspace/src", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: ""}},
-		{match: joinMatch("find", "/workspace/src", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/src/x.go\n/workspace/src/y.go\n"}},
+		{match: joinMatch("find", "/workspace/src", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: pod.ExecResult{ExitCode: 0, Stdout: ""}},
+		{match: joinMatch("find", "/workspace/src", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: ""}},
+		{match: joinMatch("find", "/workspace/src", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/src/x.go\n/workspace/src/y.go\n"}},
 	}}
 
 	res, err := listdir.Run(context.Background(), env, json.RawMessage(
@@ -75,11 +75,11 @@ func TestRun_FullFields(t *testing.T) {
 func TestRun_NoGitStillLists(t *testing.T) {
 	t.Parallel()
 	env := &scriptEnv{handlers: []execHandler{
-		{match: prefixMatch("sh -c"), result: output.ExecResult{ExitCode: 0}},
-		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: output.ExecResult{ExitCode: 127, Stderr: "git: not found"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/src\n/workspace/.git\n"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: ""}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/package.json\n"}},
+		{match: prefixMatch("sh -c"), result: pod.ExecResult{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: pod.ExecResult{ExitCode: 127, Stderr: "git: not found"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/src\n/workspace/.git\n"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: ""}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/package.json\n"}},
 	}}
 
 	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":".","recursive":false,"omitted_fields":["path","reason"]}`))
@@ -100,12 +100,12 @@ func TestRun_NoGitStillLists(t *testing.T) {
 func TestRun_GitCheckIgnoreFailureDegrades(t *testing.T) {
 	t.Parallel()
 	env := &scriptEnv{handlers: []execHandler{
-		{match: prefixMatch("sh -c"), result: output.ExecResult{ExitCode: 0}},
-		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace\n"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/src\n"}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: ""}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: output.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go\n"}},
-		{match: prefixMatch("git -C /workspace check-ignore --"), result: output.ExecResult{ExitCode: 128, Stderr: "fatal: boom"}},
+		{match: prefixMatch("sh -c"), result: pod.ExecResult{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace\n"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/src\n"}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: ""}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "!", "-type", "d", "!", "-type", "l"), result: pod.ExecResult{ExitCode: 0, Stdout: "/workspace/a.go\n"}},
+		{match: prefixMatch("git -C /workspace check-ignore --"), result: pod.ExecResult{ExitCode: 128, Stderr: "fatal: boom"}},
 	}}
 
 	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":".","recursive":false}`))
@@ -120,11 +120,11 @@ func TestRun_GitCheckIgnoreFailureDegrades(t *testing.T) {
 func TestRun_FindMissingFallsBackToLS(t *testing.T) {
 	t.Parallel()
 	env := &scriptEnv{handlers: []execHandler{
-		{match: prefixMatch("sh -c test"), result: output.ExecResult{ExitCode: 0}},
-		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: output.ExecResult{ExitCode: 128}},
-		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: output.ExecResult{ExitCode: 127, Stderr: "find: not found"}},
-		{match: joinMatch("ls", "-1A", "/workspace"), result: output.ExecResult{ExitCode: 0, Stdout: "src\npackage.json\n"}},
-		{match: prefixMatch("sh -c dir="), result: output.ExecResult{ExitCode: 0, Stdout: "dsrc\nfpackage.json\n"}},
+		{match: prefixMatch("sh -c test"), result: pod.ExecResult{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: pod.ExecResult{ExitCode: 128}},
+		{match: joinMatch("find", "/workspace", "-mindepth", "1", "-maxdepth", "1", "-type", "d"), result: pod.ExecResult{ExitCode: 127, Stderr: "find: not found"}},
+		{match: joinMatch("ls", "-1A", "/workspace"), result: pod.ExecResult{ExitCode: 0, Stdout: "src\npackage.json\n"}},
+		{match: prefixMatch("sh -c dir="), result: pod.ExecResult{ExitCode: 0, Stdout: "dsrc\nfpackage.json\n"}},
 	}}
 
 	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":".","recursive":false}`))
@@ -140,12 +140,12 @@ func TestRun_BusyBoxSafeFindArgs(t *testing.T) {
 	t.Parallel()
 	var seen [][]string
 	env := &scriptEnv{handlers: []execHandler{
-		{match: prefixMatch("sh -c"), result: output.ExecResult{ExitCode: 0}},
-		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: output.ExecResult{ExitCode: 128, Stderr: "not a git repo"}},
+		{match: prefixMatch("sh -c"), result: pod.ExecResult{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: pod.ExecResult{ExitCode: 128, Stderr: "not a git repo"}},
 		{match: func(cmd []string) bool {
 			seen = append(seen, append([]string{}, cmd...))
 			return cmd[0] == "find"
-		}, result: output.ExecResult{ExitCode: 0}},
+		}, result: pod.ExecResult{ExitCode: 0}},
 	}}
 	_, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":"/workspace","recursive":false}`))
 	if err != nil {
@@ -163,10 +163,10 @@ func TestRun_BusyBoxSafeFindArgs(t *testing.T) {
 	}
 }
 
-func TestRun_PrefersGuestToolRunner(t *testing.T) {
+func TestRun_PrefersPodTools(t *testing.T) {
 	t.Parallel()
 	env := &toolEnv{
-		result: output.GuestToolResult{OK: true, Content: "listed[1,]{path}:\n  from-nkpod\n"},
+		result: pod.ToolResult{OK: true, Content: "listed[1,]{path}:\n  from-nkpod\n"},
 	}
 	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":".","recursive":false}`))
 	if err != nil {
@@ -181,27 +181,27 @@ func TestRun_PrefersGuestToolRunner(t *testing.T) {
 }
 
 type toolEnv struct {
-	result output.GuestToolResult
+	result pod.ToolResult
 	err    error
 	execs  int
 }
 
-func (*toolEnv) Name() string                     { return "tool" }
-func (*toolEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (*toolEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (*toolEnv) Key() string                     { return "tool" }
+func (*toolEnv) Spec() pod.Spec { return pod.Spec{} }
+func (*toolEnv) Status() pod.Status { return pod.StatusActive }
 func (*toolEnv) Disconnect() error                { return nil }
 
-func (e *toolEnv) Exec(_ context.Context, _ []string, _ string) (output.ExecResult, error) {
+func (e *toolEnv) Exec(_ context.Context, _ []string, _ string) (pod.ExecResult, error) {
 	e.execs++
-	return output.ExecResult{}, nil
+	return pod.ExecResult{}, nil
 }
 
-func (e *toolEnv) RunTool(_ context.Context, name string, _ json.RawMessage) (output.GuestToolResult, error) {
+func (e *toolEnv) RunTool(_ context.Context, name string, _ json.RawMessage) (pod.ToolResult, error) {
 	if name != "list_dir" {
 		tPanic("unexpected tool " + name)
 	}
 	if e.err != nil {
-		return output.GuestToolResult{}, e.err
+		return pod.ToolResult{}, e.err
 	}
 	return e.result, nil
 }
@@ -210,7 +210,7 @@ func tPanic(msg string) { panic(msg) }
 
 type execHandler struct {
 	match  func([]string) bool
-	result output.ExecResult
+	result pod.ExecResult
 }
 
 type scriptEnv struct {
@@ -218,12 +218,12 @@ type scriptEnv struct {
 	i        int
 }
 
-func (*scriptEnv) Name() string                     { return "script" }
-func (*scriptEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (*scriptEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (*scriptEnv) Key() string                     { return "script" }
+func (*scriptEnv) Spec() pod.Spec { return pod.Spec{} }
+func (*scriptEnv) Status() pod.Status { return pod.StatusActive }
 func (*scriptEnv) Disconnect() error                { return nil }
 
-func (e *scriptEnv) Exec(_ context.Context, command []string, _ string) (output.ExecResult, error) {
+func (e *scriptEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	joined := strings.Join(command, " ")
 	for offset := 0; offset < len(e.handlers); offset++ {
 		idx := (e.i + offset) % len(e.handlers)
@@ -233,7 +233,7 @@ func (e *scriptEnv) Exec(_ context.Context, command []string, _ string) (output.
 			return h.result, nil
 		}
 	}
-	return output.ExecResult{ExitCode: 1, Stderr: "unexpected: " + joined}, nil
+	return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + joined}, nil
 }
 
 func joinMatch(parts ...string) func([]string) bool {

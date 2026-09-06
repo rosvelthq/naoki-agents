@@ -22,6 +22,7 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type bfRuntime struct {
@@ -63,18 +64,18 @@ func (f *bfRuntime) Remove(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *bfRuntime) Exec(_ context.Context, envID string, cmd []string, _ string) (output.ExecResult, error) {
+func (f *bfRuntime) Exec(_ context.Context, envID string, cmd []string, _ string) (pod.ExecResult, error) {
 	f.mu.Lock()
 	failID := f.wsToID[f.failCloneWS]
 	f.mu.Unlock()
 
 	if envID == failID && len(cmd) >= 2 && cmd[0] == "git" && cmd[1] == "clone" {
-		return output.ExecResult{ExitCode: 1, Stderr: "simulated clone failure for " + f.failCloneWS}, nil
+		return pod.ExecResult{ExitCode: 1, Stderr: "simulated clone failure for " + f.failCloneWS}, nil
 	}
 	if len(cmd) >= 2 && cmd[0] == "git" && cmd[len(cmd)-1] == "HEAD" {
-		return output.ExecResult{ExitCode: 0, Stdout: "aabbccdd\n"}, nil
+		return pod.ExecResult{ExitCode: 0, Stdout: "aabbccdd\n"}, nil
 	}
-	return output.ExecResult{ExitCode: 0}, nil
+	return pod.ExecResult{ExitCode: 0}, nil
 }
 
 func (*bfRuntime) Logs(_ context.Context, _ string) (io.ReadCloser, io.ReadCloser, error) {
@@ -84,26 +85,26 @@ func (*bfRuntime) Logs(_ context.Context, _ string) (io.ReadCloser, io.ReadClose
 type bfCreateConfig struct {
 	Image       string
 	Labels      map[string]string
-	NetworkMode output.NetworkMode
+	NetworkMode pod.NetMode
 }
 
-type bfEnvironmentsProvider struct{ rt *bfRuntime }
+type bfPodDriver struct{ rt *bfRuntime }
 
-func (p *bfEnvironmentsProvider) NewGroup() output.EnvironmentsGroup { return newBFGroup(p.rt) }
-func (*bfEnvironmentsProvider) List(context.Context, map[string]string) ([]output.ListedEnvironment, error) {
+func (p *bfPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { return newBFGroup(p.rt) }
+func (*bfPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
 	return nil, nil
 }
-func (*bfEnvironmentsProvider) Remove(context.Context, string) error { return nil }
-func (*bfEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
-	return output.ExecResult{}, nil
+func (*bfPodDriver) Remove(context.Context, string) error { return nil }
+func (*bfPodDriver) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
+	return pod.ExecResult{}, nil
 }
-func (*bfEnvironmentsProvider) CopyPath(context.Context, string, string, string) error { return nil }
+func (*bfPodDriver) CopyPath(context.Context, string, string, string) error { return nil }
 
-func (*bfEnvironmentsProvider) ContainerReachableAddr(context.Context, string, string, int) (string, error) {
+func (*bfPodDriver) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
 	return "127.0.0.1:8080", nil
 }
-func (*bfEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error { return nil }
-func (*bfEnvironmentsProvider) Close() error                                 { return nil }
+func (*bfPodDriver) PruneOrphanNets(context.Context) error { return nil }
+func (*bfPodDriver) Close() error                                 { return nil }
 
 type bfProvider struct{}
 
@@ -176,19 +177,21 @@ func (*bfProvider) GetPR(_ context.Context, _, _ string, _ int) (*vcs.PullReques
 type bfGroup struct {
 	rt   *bfRuntime
 	mu   sync.Mutex
-	envs map[string]output.Environment
+	envs map[string]pod.Pod
 }
 
 func newBFGroup(rt *bfRuntime) *bfGroup {
-	return &bfGroup{rt: rt, envs: make(map[string]output.Environment)}
+	return &bfGroup{rt: rt, envs: make(map[string]pod.Pod)}
 }
 
-func (g *bfGroup) Boot(ctx context.Context, key string, cfg output.EnvironmentConfig) (output.Environment, error) {
+func (g *bfGroup) ID() pod.EcosystemID { return "" }
+
+func (g *bfGroup) Boot(ctx context.Context, key string, cfg pod.Spec) (pod.Pod, error) {
 	if cfg.Labels == nil {
 		cfg.Labels = map[string]string{}
 	}
 	cfg.Labels["naoki.workspace"] = key
-	id, err := g.rt.Create(ctx, bfCreateConfig{Image: cfg.Image, Labels: cfg.Labels, NetworkMode: cfg.NetworkMode})
+	id, err := g.rt.Create(ctx, bfCreateConfig{Image: cfg.Image, Labels: cfg.Labels, NetworkMode: cfg.NetMode})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +205,7 @@ func (g *bfGroup) Boot(ctx context.Context, key string, cfg output.EnvironmentCo
 	return env, nil
 }
 
-func (g *bfGroup) Get(key string) (output.Environment, error) {
+func (g *bfGroup) Get(key string) (pod.Pod, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	env, ok := g.envs[key]
@@ -212,10 +215,10 @@ func (g *bfGroup) Get(key string) (output.Environment, error) {
 	return env, nil
 }
 
-func (g *bfGroup) Environments() map[string]output.Environment {
+func (g *bfGroup) Pods() map[string]pod.Pod {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	out := make(map[string]output.Environment, len(g.envs))
+	out := make(map[string]pod.Pod, len(g.envs))
 	for k, v := range g.envs {
 		out[k] = v
 	}
@@ -235,7 +238,7 @@ func (g *bfGroup) Disconnect() error {
 	for _, e := range g.envs {
 		envs = append(envs, e.(*bfEnv))
 	}
-	g.envs = make(map[string]output.Environment)
+	g.envs = make(map[string]pod.Pod)
 	g.mu.Unlock()
 	for _, e := range envs {
 		_ = e.Disconnect()
@@ -248,10 +251,10 @@ type bfEnv struct {
 	id string
 }
 
-func (e *bfEnv) Name() string                     { return e.id }
-func (e *bfEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *bfEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
-func (e *bfEnv) Exec(ctx context.Context, cmd []string, wd string) (output.ExecResult, error) {
+func (e *bfEnv) Key() string                     { return e.id }
+func (e *bfEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *bfEnv) Status() pod.Status { return pod.StatusActive }
+func (e *bfEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
 	return e.rt.Exec(ctx, e.id, cmd, wd)
 }
 func (e *bfEnv) Disconnect() error {
@@ -262,15 +265,15 @@ func (e *bfEnv) Disconnect() error {
 func testBootstrapUseCase(t *testing.T, rt *bfRuntime) *UseCase {
 	t.Helper()
 	return &UseCase{
-		envProvider: &bfEnvironmentsProvider{rt: rt},
+		envProvider: &bfPodDriver{rt: rt},
 		broadcast:   broadcastutil.NoopBroadcast,
 		shellUC:     shellsteps.NewUseCase(),
 		log:         output.Discard,
 	}
 }
 
-func testWorkspaceEnv(owner, name string) proclib.WorkspaceEnv {
-	return proclib.WorkspaceEnv{
+func testWorkspace(owner, name string) proclib.Workspace {
+	return proclib.Workspace{
 		Repo:            vcs.Repository{ID: name + "-id", FullName: owner + "/" + name},
 		Owner:           owner,
 		Name:            name,
@@ -290,10 +293,10 @@ func TestBootstrapWorkspaces_FailedCloneClosesAll(t *testing.T) {
 
 	r := &proclib.Resolved{
 		Ticket: &ticket.Ticket{ID: "t-1"},
-		Workspaces: []proclib.WorkspaceEnv{
-			testWorkspaceEnv("acme", "repo-a"),
-			testWorkspaceEnv("acme", "repo-b"),
-			testWorkspaceEnv("acme", "repo-c"),
+		Workspaces: []proclib.Workspace{
+			testWorkspace("acme", "repo-a"),
+			testWorkspace("acme", "repo-b"),
+			testWorkspace("acme", "repo-c"),
 		},
 	}
 
@@ -324,10 +327,10 @@ func TestBootstrapWorkspaces_AllSucceed(t *testing.T) {
 
 	r := &proclib.Resolved{
 		Ticket: &ticket.Ticket{ID: "t-1"},
-		Workspaces: []proclib.WorkspaceEnv{
-			testWorkspaceEnv("acme", "repo-a"),
-			testWorkspaceEnv("acme", "repo-b"),
-			testWorkspaceEnv("acme", "repo-c"),
+		Workspaces: []proclib.Workspace{
+			testWorkspace("acme", "repo-a"),
+			testWorkspace("acme", "repo-b"),
+			testWorkspace("acme", "repo-c"),
 		},
 	}
 

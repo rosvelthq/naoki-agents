@@ -105,7 +105,7 @@ export function WorkbenchHeader() {
   const signedIn = Boolean(bearerToken.trim());
 
   const orgSelectOptions = useMemo((): OrgRow[] => {
-    const activeRows = activeAccountId === "guest" ? [] : (accountOrgsById[activeAccountId] ?? []);
+    const activeRows = activeAccountId === "anonymous" ? [] : (accountOrgsById[activeAccountId] ?? []);
     const id = organizationId.trim();
     if (id && !activeRows.some((o) => o.id === id)) {
       return [...activeRows, { id, name: "Unknown org (stale id)", isAdministrator: false }];
@@ -114,8 +114,8 @@ export function WorkbenchHeader() {
   }, [activeAccountId, accountOrgsById, organizationId]);
 
   const sessionButtonContent = useMemo((): ReactNode => {
-    if (activeAccountId === "guest" || !signedIn) {
-      return <SessionChip dim>Guest</SessionChip>;
+    if (activeAccountId === "anonymous" || !signedIn) {
+      return <SessionChip dim>Anonymous</SessionChip>;
     }
     const who = userEmail || userId || "User";
     const oid = organizationId.trim();
@@ -232,7 +232,7 @@ export function WorkbenchHeader() {
       const st = useWorkbenchStore.getState();
       const oid = st.organizationId.trim();
       if (oid) {
-        const activeRows = st.activeAccountId === "guest" ? [] : (results.find((r) => r.accountId === st.activeAccountId && r.ok)?.rows ?? []);
+        const activeRows = st.activeAccountId === "anonymous" ? [] : (results.find((r) => r.accountId === st.activeAccountId && r.ok)?.rows ?? []);
         const match = activeRows.find((o) => o.id === oid);
         if (match) {
           const acc = st.savedAccounts.find((a) => a.id === st.activeAccountId);
@@ -510,15 +510,15 @@ export function WorkbenchHeader() {
             <DropdownMenuContent align="end" className="max-w-[min(24rem,calc(100vw-1.5rem))]">
               <DropdownMenuItem
                 onSelect={() => {
-                  switchToAccount("guest");
+                  switchToAccount("anonymous");
                 }}
                 className={
-                  activeAccountId === "guest"
+                  activeAccountId === "anonymous"
                     ? "bg-mint-100 text-mint-900 shadow-sm data-highlighted:bg-mint-200/90 data-highlighted:text-mint-900"
                     : undefined
                 }
               >
-                <SessionChip dim>Guest</SessionChip>
+                <SessionChip dim>Anonymous</SessionChip>
               </DropdownMenuItem>
               {savedAccounts.length > 0 ? <DropdownMenuSeparator /> : null}
               {savedAccounts.map((account) => {

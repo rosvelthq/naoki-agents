@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // ErrDestroyPending reports a DELETE the provisioner accepted but did not
@@ -47,7 +47,7 @@ func waitUntilDestroyed(
 			return fmt.Errorf(
 				"destroy project %q: %w: %s",
 				projectID,
-				output.ErrInfrastructure,
+				pod.ErrInfrastructure,
 				reason,
 			)
 		}

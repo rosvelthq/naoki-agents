@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type scriptedEnv struct {
 	calls [][]string
 	// keyed by joined command prefix match
-	responses map[string]output.ExecResult
+	responses map[string]pod.ExecResult
 }
 
-func (e *scriptedEnv) Name() string                     { return "ws" }
-func (e *scriptedEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *scriptedEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *scriptedEnv) Key() string                     { return "ws" }
+func (e *scriptedEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *scriptedEnv) Status() pod.Status { return pod.StatusActive }
 func (e *scriptedEnv) Disconnect() error                { return nil }
 
-func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (output.ExecResult, error) {
+func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	e.calls = append(e.calls, append([]string{}, command...))
 	key := strings.Join(command, " ")
 	for prefix, res := range e.responses {
@@ -28,14 +28,14 @@ func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (outpu
 			return res, nil
 		}
 	}
-	return output.ExecResult{ExitCode: 1, Stderr: "unexpected: " + key}, nil
+	return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + key}, nil
 }
 
 // inspectKey matches the single read-phase command.
 const inspectKey = "sh -c"
 
-func inspectOut(branch, head string, dirty, ahead bool) output.ExecResult {
-	return output.ExecResult{ExitCode: 0, Stdout: fmt.Sprintf(
+func inspectOut(branch, head string, dirty, ahead bool) pod.ExecResult {
+	return pod.ExecResult{ExitCode: 0, Stdout: fmt.Sprintf(
 		"REPO=true\nBRANCH=%s\nHEAD=%s\nDIRTY=%t\nAHEAD=%t\n", branch, head, dirty, ahead,
 	)}
 }
@@ -43,7 +43,7 @@ func inspectOut(branch, head string, dirty, ahead bool) output.ExecResult {
 func execCount(env *scriptedEnv) int { return len(env.calls) }
 
 func TestNeedsPersist(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: inspectOut("naoki/exec/1", "abc", true, false),
 	}}
 	needed, detail, err := NeedsPersist(context.Background(), env)
@@ -54,7 +54,7 @@ func TestNeedsPersist(t *testing.T) {
 		t.Fatalf("needed=%v detail=%q", needed, detail)
 	}
 
-	env2 := &scriptedEnv{responses: map[string]output.ExecResult{
+	env2 := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: inspectOut("naoki/exec/1", "abc", false, false),
 	}}
 	needed, _, err = NeedsPersist(context.Background(), env2)
@@ -67,7 +67,7 @@ func TestNeedsPersist(t *testing.T) {
 }
 
 func TestPersist_NotARepo(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: {ExitCode: 0, Stdout: "REPO=false\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
@@ -80,7 +80,7 @@ func TestPersist_NotARepo(t *testing.T) {
 }
 
 func TestPersist_CleanInSync(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: inspectOut("naoki/exec/1", "abc", false, false),
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
@@ -100,7 +100,7 @@ func TestPersist_CleanInSync(t *testing.T) {
 }
 
 func TestPersist_DirtyForcePush(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
@@ -134,7 +134,7 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 }
 
 func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
@@ -176,7 +176,7 @@ func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
 
 // A commit must be pushed even when the snapshot was taken before it existed.
 func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
@@ -195,7 +195,7 @@ func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
 
 // Clean tree with unpushed commits: nothing to commit, but the branch must go out.
 func TestPersist_CleanButAheadPushes(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: inspectOut("naoki/exec/1", "abc", false, true),
 		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                       {ExitCode: 0, Stdout: "abc\n"},
@@ -210,7 +210,7 @@ func TestPersist_CleanButAheadPushes(t *testing.T) {
 }
 
 func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey:                             inspectOut("main", "abc", true, true),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace checkout -B":        {ExitCode: 0},
@@ -232,7 +232,7 @@ func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
 }
 
 func TestPersist_DirtySecretsRefused(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: "?? .env\n"},
 	}}
@@ -255,7 +255,7 @@ func TestPersist_DirtySecretsRefused(t *testing.T) {
 }
 
 func TestPersist_CleanProtectedMainSkips(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: inspectOut("main", "abc", false, false),
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
@@ -274,7 +274,7 @@ func TestPersist_CleanProtectedMainSkips(t *testing.T) {
 }
 
 func TestInspect_ParsesSnapshot(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]output.ExecResult{
+	env := &scriptedEnv{responses: map[string]pod.ExecResult{
 		inspectKey: inspectOut("feat/x", "deadbeef", true, false),
 	}}
 	snap, err := inspect(context.Background(), env, "/workspace")

@@ -12,6 +12,7 @@ import (
 	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -23,20 +24,20 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
 	return run(ctx, env, raw, false, nil)
 }
 
 // RunAllowingProtectedIgnore is for the persist sub-agent after an explicit
 // edit_gitignore confirm — not exposed as a tool argument.
-func RunAllowingProtectedIgnore(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
+func RunAllowingProtectedIgnore(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
 	return run(ctx, env, raw, true, nil)
 }
 
 // RunWithRemoteRefresh is Run plus a pre-push origin URL refresh (fresh install token).
 func RunWithRemoteRefresh(
 	ctx context.Context,
-	env output.Environment,
+	env pod.Pod,
 	raw json.RawMessage,
 	refreshRemoteURL func(context.Context) (string, error),
 ) (core.Result, error) {
@@ -46,7 +47,7 @@ func RunWithRemoteRefresh(
 // RunAllowingProtectedIgnoreWithRemoteRefresh is RunAllowingProtectedIgnore plus pre-push refresh.
 func RunAllowingProtectedIgnoreWithRemoteRefresh(
 	ctx context.Context,
-	env output.Environment,
+	env pod.Pod,
 	raw json.RawMessage,
 	refreshRemoteURL func(context.Context) (string, error),
 ) (core.Result, error) {
@@ -55,7 +56,7 @@ func RunAllowingProtectedIgnoreWithRemoteRefresh(
 
 func run(
 	ctx context.Context,
-	env output.Environment,
+	env pod.Pod,
 	raw json.RawMessage,
 	allowProtectedIgnore bool,
 	refreshRemoteURL func(context.Context) (string, error),
@@ -316,7 +317,7 @@ else
 fi
 `
 
-func inspect(ctx context.Context, env output.Environment, ws string) (snapshot, error) {
+func inspect(ctx context.Context, env pod.Pod, ws string) (snapshot, error) {
 	res, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf(inspectScript, ws)}, ws)
 	if err != nil {
 		return snapshot{}, err
@@ -355,7 +356,7 @@ func isProtectedBranch(branch string) bool {
 	}
 }
 
-func checkoutNewBranch(ctx context.Context, env output.Environment, ws, branch string) error {
+func checkoutNewBranch(ctx context.Context, env pod.Pod, ws, branch string) error {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "checkout", "-B", branch}, ws)
 	if err != nil {
 		return err
@@ -366,7 +367,7 @@ func checkoutNewBranch(ctx context.Context, env output.Environment, ws, branch s
 	return nil
 }
 
-func gitPush(ctx context.Context, env output.Environment, ws, branch string, force bool) error {
+func gitPush(ctx context.Context, env pod.Pod, ws, branch string, force bool) error {
 	args := []string{"git", "-C", ws, "push", "--set-upstream", "origin", "HEAD:" + branch}
 	if force {
 		args = []string{"git", "-C", ws, "push", "--force", "--set-upstream", "origin", "HEAD:" + branch}
@@ -385,7 +386,7 @@ func gitPush(ctx context.Context, env output.Environment, ws, branch string, for
 	return nil
 }
 
-func appendGitignore(ctx context.Context, env output.Environment, ws string, patterns []string) ([]string, error) {
+func appendGitignore(ctx context.Context, env pod.Pod, ws string, patterns []string) ([]string, error) {
 	gitignore := path.Join(ws, ".gitignore")
 	existing := ""
 	if data, err := core.EnvReadFile(ctx, env, gitignore); err == nil {
@@ -422,7 +423,7 @@ func appendGitignore(ctx context.Context, env output.Environment, ws string, pat
 	return toAdd, nil
 }
 
-func refuseProtectedGitignoreDelta(ctx context.Context, env output.Environment, ws string) (string, error) {
+func refuseProtectedGitignoreDelta(ctx context.Context, env pod.Pod, ws string) (string, error) {
 	giPath := path.Join(ws, ".gitignore")
 	work, err := core.EnvReadFile(ctx, env, giPath)
 	if err != nil {

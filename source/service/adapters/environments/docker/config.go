@@ -9,9 +9,9 @@ type Config struct {
 	// APIVersion pins a specific Docker API version. Empty enables
 	// version negotiation.
 	APIVersion string
-	// NetworkName is the fallback bridge when not using [EnvironmentsGroup].
+	// NetworkName is the fallback bridge when not using [Ecosystem].
 	// Session workloads use per-group networks
-	// <ResourceNamePrefix><groupID> via EnvironmentsGroup.Boot.
+	// <ResourceNamePrefix><groupID> via Ecosystem.Boot.
 	NetworkName string
 	// ResourceNamePrefix is prepended to Docker network and container names for
 	// bridge groups (e.g. "njob-" for the Naoki API, "nkfile-" for the CLI).

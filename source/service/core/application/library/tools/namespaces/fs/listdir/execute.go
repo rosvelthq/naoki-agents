@@ -10,6 +10,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
@@ -30,7 +31,7 @@ type runArgs struct {
 	Recursive     bool     `json:"recursive"`
 }
 
-func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
 	var a runArgs
 	if err := core.DecodeArgs(raw, &a); err != nil {
 		return core.Feedback("%v", err)
@@ -44,7 +45,7 @@ func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core
 		return core.Feedback("%v", err)
 	}
 
-	if runner, ok := env.(output.GuestToolRunner); ok {
+	if runner := pod.ToolsOf(env); runner != nil {
 		payload := map[string]any{
 			"path":        abs,
 			"depth":       opts.depth,
@@ -72,10 +73,10 @@ func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core
 			return core.Result{Content: res.Content}, nil
 		case err == nil && !res.OK:
 			return core.Feedback("%s: %s", Name, strings.TrimSpace(res.Error))
-		case errors.Is(err, output.ErrGuestToolUnsupported):
+		case errors.Is(err, pod.ErrToolUnsupported):
 			// Fall through to Exec-based listing.
 		case err != nil:
-			return core.Result{}, fmt.Errorf("%s guest tool: %w", Name, err)
+			return core.Result{}, fmt.Errorf("%s pod tool: %w", Name, err)
 		}
 	}
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestSmokeLocalNodeAgent(t *testing.T) {
@@ -35,7 +35,7 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group := provider.NewGroup()
+	group := provider.NewEcosystem("")
 	cleaned := false
 	defer func() {
 		if !cleaned {
@@ -43,11 +43,11 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 		}
 	}()
 
-	env, err := group.Boot(context.Background(), "smoke", output.EnvironmentConfig{
+	env, err := group.Boot(context.Background(), "smoke", pod.Spec{
 		Image:       image,
-		NetworkMode: output.NetworkBridge,
-		JobID:       projectID,
-		Resources: output.ResourceLimits{
+		NetMode: pod.NetBridge,
+		EcosystemID: pod.EcosystemID(projectID),
+		Resources: pod.Limits{
 			CPUCores:    1,
 			MemoryBytes: 512 * 1024 * 1024,
 		},
@@ -55,12 +55,12 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env.Status() != output.EnvironmentActive {
+	if env.Status() != pod.StatusActive {
 		t.Fatalf("environment status = %s", env.Status())
 	}
-	containerRef := env.Name()
+	containerRef := env.Key()
 	execCtx, cancelExec := context.WithTimeout(context.Background(), time.Minute)
-	result, err := provider.ExecContainer(
+	result, err := provider.Exec(
 		execCtx,
 		containerRef,
 		[]string{
@@ -102,7 +102,7 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	cleaned = true
-	if env.Status() != output.EnvironmentDisconnected {
+	if env.Status() != pod.StatusDisconnected {
 		t.Fatalf("environment status after disconnect = %s", env.Status())
 	}
 }

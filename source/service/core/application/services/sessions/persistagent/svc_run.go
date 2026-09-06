@@ -14,7 +14,7 @@ import (
 )
 
 func (s *service) Run(ctx context.Context, in interfaces.PersistAgentInput) (interfaces.PersistAgentResult, error) {
-	if in.Environment == nil {
+	if in.Pod == nil {
 		return interfaces.PersistAgentResult{
 			Action:  interfaces.PersistActionFailed,
 			Failure: "environment is nil",
@@ -31,7 +31,7 @@ func (s *service) Run(ctx context.Context, in interfaces.PersistAgentInput) (int
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	needed, _, err := emergencypersist.NeedsPersist(ctx, in.Environment)
+	needed, _, err := emergencypersist.NeedsPersist(ctx, in.Pod)
 	if err != nil {
 		return interfaces.PersistAgentResult{
 			Action:  interfaces.PersistActionFailed,
@@ -58,7 +58,7 @@ func (s *service) Run(ctx context.Context, in interfaces.PersistAgentInput) (int
 	}
 
 	state := &runState{}
-	tools := s.tools(in.Environment, ws, state, in.RefreshRemoteURL)
+	tools := s.tools(in.Pod, ws, state, in.RefreshRemoteURL)
 
 	result, err := s.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: []output.LLMMessage{

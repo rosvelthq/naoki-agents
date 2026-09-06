@@ -10,13 +10,14 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Count    int    `json:"count"`
 		Oneline  bool   `json:"oneline"`

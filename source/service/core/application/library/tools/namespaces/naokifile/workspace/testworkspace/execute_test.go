@@ -10,17 +10,17 @@ import (
 	wsinternal "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/internal"
 	testworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/testworkspace"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 const doc = "COMPILER: \"1.0\"\n"
 
 type readEnv struct {
-	output.Environment
+	pod.Pod
 }
 
-func (readEnv) Exec(_ context.Context, _ []string, _ string) (output.ExecResult, error) {
-	return output.ExecResult{Stdout: doc}, nil
+func (readEnv) Exec(_ context.Context, _ []string, _ string) (pod.ExecResult, error) {
+	return pod.ExecResult{Stdout: doc}, nil
 }
 
 type stubParser struct {

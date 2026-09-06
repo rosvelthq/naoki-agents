@@ -7,6 +7,7 @@ import (
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 type Config struct {
@@ -27,7 +28,7 @@ type UseCase struct {
 	naokifileRes  resolvenaokifile.Service
 	naokifilePars output.NaokifileParser
 	envResolver   declaredreqs.Service
-	envProvider   output.EnvironmentsProvider
+	envProvider   pod.Driver
 	shellSteps    interfaces.WorkspaceShellStepsService
 	broadcast     interfaces.BroadcastService
 }
@@ -44,7 +45,7 @@ func NewUseCase(
 	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
 	envResolver declaredreqs.Service,
-	envProvider output.EnvironmentsProvider,
+	envProvider pod.Driver,
 	shellSteps interfaces.WorkspaceShellStepsService,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {

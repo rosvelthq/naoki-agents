@@ -4,13 +4,14 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // Command runs /bin/sh -c for each RUN in Script order (sequential flatten).
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	Environment output.Environment
+	Pod pod.Pod
 	WorkingDir  string
 	Script      naokifile.Script
 

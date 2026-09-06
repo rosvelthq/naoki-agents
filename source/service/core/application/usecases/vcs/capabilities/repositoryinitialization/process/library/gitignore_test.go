@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/ports/output"
+	"naokiagents/service/core/ports/output/pod"
 )
 
 // shellEnv runs the command on the test host. The guard this file writes is a
@@ -17,14 +17,14 @@ import (
 // it is what shows a scaffold's own .gitignore survives.
 type shellEnv struct{ err error }
 
-func (e *shellEnv) Name() string                     { return "test" }
-func (e *shellEnv) Config() output.EnvironmentConfig { return output.EnvironmentConfig{} }
-func (e *shellEnv) Status() output.EnvironmentStatus { return output.EnvironmentActive }
+func (e *shellEnv) Key() string                     { return "test" }
+func (e *shellEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *shellEnv) Status() pod.Status { return pod.StatusActive }
 func (e *shellEnv) Disconnect() error                { return nil }
 
-func (e *shellEnv) Exec(ctx context.Context, command []string, workdir string) (output.ExecResult, error) {
+func (e *shellEnv) Exec(ctx context.Context, command []string, workdir string) (pod.ExecResult, error) {
 	if e.err != nil {
-		return output.ExecResult{}, e.err
+		return pod.ExecResult{}, e.err
 	}
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	cmd.Dir = workdir
@@ -37,11 +37,11 @@ func (e *shellEnv) Exec(ctx context.Context, command []string, workdir string) (
 		// else is the test host failing.
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
-			return output.ExecResult{}, err
+			return pod.ExecResult{}, err
 		}
 		code = exitErr.ExitCode()
 	}
-	return output.ExecResult{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String()}, nil
+	return pod.ExecResult{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String()}, nil
 }
 
 func TestEnsureGitignore_WritesTheFallbackWhenTheScaffoldShippedNone(t *testing.T) {

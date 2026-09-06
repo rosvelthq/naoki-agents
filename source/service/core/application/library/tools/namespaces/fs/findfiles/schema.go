@@ -13,7 +13,7 @@ const (
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        Name,
-		Description: "Find workspace files by glob pattern.",
+		Description: "Find workspace files by glob pattern (prefer over list_dir when searching by name).",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

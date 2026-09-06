@@ -34,6 +34,8 @@ func main() {
 		_, _ = w.Write([]byte("ok"))
 	})
 	http.HandleFunc("/exec", handleExec)
+	// Allowlisted in-guest tools (snake_case). Shell stays on /exec — not /tools/run.
+	http.HandleFunc("/tools/", handleTool)
 
 	log.Printf("nkpod listening on %s", *listen)
 	if err := http.ListenAndServe(*listen, nil); err != nil {

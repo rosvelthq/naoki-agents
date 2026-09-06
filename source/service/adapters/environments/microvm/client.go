@@ -124,6 +124,52 @@ func (c *client) exec(
 	return response, err
 }
 
+type toolResponse struct {
+	OK      bool   `json:"ok"`
+	Content string `json:"content,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (c *client) tool(
+	ctx context.Context,
+	projectID string,
+	environmentName string,
+	name string,
+	args json.RawMessage,
+) (toolResponse, int, error) {
+	endpoint := c.baseURL + "/v1/projects/" + url.PathEscape(projectID) +
+		"/environments/" + url.PathEscape(environmentName) +
+		"/tools/" + url.PathEscape(name)
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(args))
+	if err != nil {
+		return toolResponse{}, 0, fmt.Errorf("build nknode tool request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return toolResponse{}, 0, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return toolResponse{}, 0, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return toolResponse{}, resp.StatusCode, nil
+	}
+	if resp.StatusCode >= 500 {
+		return toolResponse{}, resp.StatusCode, &apiError{StatusCode: resp.StatusCode, Message: string(raw)}
+	}
+	var out toolResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return toolResponse{}, resp.StatusCode, fmt.Errorf("decode nknode tool response: %w", err)
+	}
+	return out, resp.StatusCode, nil
+}
+
 func (c *client) do(
 	ctx context.Context,
 	method string,

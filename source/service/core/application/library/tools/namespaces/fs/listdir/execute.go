@@ -3,6 +3,7 @@ package listdir
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -15,11 +16,22 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
+type runArgs struct {
+	Path          string   `json:"path"`
+	Depth         *int     `json:"depth"`
+	Limit         *int     `json:"limit"`
+	Offset        int      `json:"offset"`
+	ChildLimit    *int     `json:"child_limit"`
+	Pattern       string   `json:"pattern"`
+	Sort          string   `json:"sort"`
+	Kinds         []string `json:"kinds"`
+	Fields        []string `json:"fields"`
+	OmittedFields []string `json:"omitted_fields"`
+	Recursive     bool     `json:"recursive"`
+}
+
 func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core.Result, error) {
-	var a struct {
-		Path      string `json:"path"`
-		Recursive bool   `json:"recursive"`
-	}
+	var a runArgs
 	if err := core.DecodeArgs(raw, &a); err != nil {
 		return core.Feedback("%v", err)
 	}
@@ -27,38 +39,64 @@ func Run(ctx context.Context, env output.Environment, raw json.RawMessage) (core
 	if err != nil {
 		return core.Feedback("%v", err)
 	}
-
-	var cmd []string
-	if a.Recursive {
-		cmd = []string{"find", abs, "-printf", "%y\t%p\n"}
-	} else {
-		cmd = []string{"find", abs, "-maxdepth", "1", "-printf", "%y\t%p\n"}
+	opts, err := resolveListOpts(a.Depth, a.Limit, a.Offset, a.ChildLimit, a.Recursive, a.Pattern, a.Sort, a.Kinds, a.Fields, a.OmittedFields)
+	if err != nil {
+		return core.Feedback("%v", err)
 	}
-	res, err := env.Exec(ctx, cmd, core.WorkspacePath)
+
+	if runner, ok := env.(output.GuestToolRunner); ok {
+		payload := map[string]any{
+			"path":        abs,
+			"depth":       opts.depth,
+			"limit":       opts.limit,
+			"offset":      opts.offset,
+			"child_limit": opts.childLimit,
+			"sort":        opts.sort,
+		}
+		if a.Pattern != "" {
+			payload["pattern"] = a.Pattern
+		}
+		if len(a.Kinds) > 0 {
+			payload["kinds"] = a.Kinds
+		}
+		if len(a.Fields) > 0 {
+			payload["fields"] = a.Fields
+		}
+		if len(a.OmittedFields) > 0 {
+			payload["omitted_fields"] = a.OmittedFields
+		}
+		body, _ := json.Marshal(payload)
+		res, err := runner.RunTool(ctx, Name, body)
+		switch {
+		case err == nil && res.OK:
+			return core.Result{Content: res.Content}, nil
+		case err == nil && !res.OK:
+			return core.Feedback("%s: %s", Name, strings.TrimSpace(res.Error))
+		case errors.Is(err, output.ErrGuestToolUnsupported):
+			// Fall through to Exec-based listing.
+		case err != nil:
+			return core.Result{}, fmt.Errorf("%s guest tool: %w", Name, err)
+		}
+	}
+
+	stat, err := env.Exec(ctx, []string{"sh", "-c", fmt.Sprintf("test -d '%s'", shellSingleQuote(abs))}, core.WorkspacePath)
 	if err != nil {
 		return core.Result{}, err
 	}
-	if res.ExitCode != 0 {
-		return core.Feedback("%s %q: exit %d: %s", Name, abs, res.ExitCode, strings.TrimSpace(res.Stderr))
+	if stat.ExitCode != 0 {
+		return core.Feedback("%s %q: not a directory", Name, abs)
 	}
 
-	lines := strings.Split(strings.TrimRight(res.Stdout, "\n"), "\n")
-	if len(lines) == 1 && lines[0] == "" {
-		lines = nil
+	res, err := collect(ctx, env, abs, opts)
+	if err != nil {
+		if strings.Contains(err.Error(), "exit ") {
+			return core.Feedback("%s %q: %v", Name, abs, err)
+		}
+		return core.Result{}, err
 	}
-	if len(lines) > listDirCap {
-		lines = append(lines[:listDirCap], fmt.Sprintf("... (%d more entries omitted)", len(lines)-listDirCap))
-	}
-	return core.Result{Content: joinLines(lines)}, nil
+	return core.Result{Content: encodeTOON(res.listed, res.omitted, res.truncated, res.chunk, opts.fields, opts.omitted)}, nil
 }
 
-func joinLines(lines []string) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	out := lines[0]
-	for i := 1; i < len(lines); i++ {
-		out += "\n" + lines[i]
-	}
-	return out
+func shellSingleQuote(s string) string {
+	return strings.ReplaceAll(s, "'", `'\''`)
 }

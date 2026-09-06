@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -161,6 +162,7 @@ func main() {
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments", s.handleCreate)
 	mux.HandleFunc("DELETE /v1/projects/{projectId}/environments", s.handleDelete)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", s.handleExec)
+	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/tools/{tool}", s.handleTool)
 	// Image build = same microVM lifecycle, then capture rootfs → OCI (no CodeBuild/DinD path).
 	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/build", s.handleImageBuild)
 	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/verify", s.handleImageVerify)
@@ -482,6 +484,46 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *server) handleTool(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("projectId")
+	name := r.PathValue("name")
+	tool := strings.TrimSpace(r.PathValue("tool"))
+	if tool == "" || tool == "run" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "tool not found"})
+		return
+	}
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.mu.Lock()
+	p, ok := s.projects[projectID]
+	if !ok {
+		s.mu.Unlock()
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+		return
+	}
+	s.mu.Unlock()
+	p.mu.RLock()
+	v, ok := p.vms[name]
+	p.mu.RUnlock()
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "environment not found"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	result, status, err := podTool(ctx, v.podIP, tool, raw)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(result)
 }
 
 func (s *server) projectResp(p *project) projectResp {
@@ -1022,6 +1064,38 @@ func podExec(ctx context.Context, podIP string, req execReq) (execResp, error) {
 		return execResp{}, err
 	}
 	return out, nil
+}
+
+func podTool(ctx context.Context, podIP, tool string, args json.RawMessage) ([]byte, int, error) {
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	httpReq, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		fmt.Sprintf("http://%s:%d/tools/%s", podIP, nkpodPort, url.PathEscape(tool)),
+		bytes.NewReader(args),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, 0, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return raw, http.StatusNotFound, nil
+	}
+	if resp.StatusCode >= 500 {
+		return nil, 0, fmt.Errorf("nkpod tool HTTP %d: %s", resp.StatusCode, raw)
+	}
+	return raw, resp.StatusCode, nil
 }
 
 func runCmd(ctx context.Context, name string, args ...string) error {

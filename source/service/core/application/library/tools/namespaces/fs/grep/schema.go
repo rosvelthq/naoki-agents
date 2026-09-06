@@ -10,7 +10,7 @@ const Name = "grep"
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        Name,
-		Description: "Search a workspace with ripgrep. Returns matched lines with file:line prefixes.",
+		Description: "Search file contents with ripgrep (prefer over list_dir when looking for text). Returns matched lines with file:line prefixes.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

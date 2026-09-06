@@ -2,6 +2,7 @@ package microvm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -436,6 +437,7 @@ type environment struct {
 }
 
 var _ output.Environment = (*environment)(nil)
+var _ output.GuestToolRunner = (*environment)(nil)
 
 func (e *environment) Name() string { return e.projectID + ":" + e.key }
 
@@ -456,6 +458,20 @@ func (e *environment) Exec(
 		return output.ExecResult{}, fmt.Errorf("exec command is required")
 	}
 	return e.group.provider.exec(ctx, e.projectID, e.key, command, workdir)
+}
+
+func (e *environment) RunTool(
+	ctx context.Context,
+	name string,
+	args json.RawMessage,
+) (output.GuestToolResult, error) {
+	e.mu.RLock()
+	active := e.active
+	e.mu.RUnlock()
+	if !active {
+		return output.GuestToolResult{}, output.ErrEnvironmentGroupDisconnected
+	}
+	return e.group.provider.runTool(ctx, e.projectID, e.key, name, args)
 }
 
 func (e *environment) Status() output.EnvironmentStatus {

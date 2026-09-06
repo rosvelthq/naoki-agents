@@ -3,6 +3,7 @@ package microvm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -202,6 +203,30 @@ func (p *Provider) exec(
 		ExitCode: resp.ExitCode,
 		Stdout:   resp.Stdout,
 		Stderr:   resp.Stderr,
+	}, nil
+}
+
+func (p *Provider) runTool(
+	ctx context.Context,
+	projectID string,
+	environmentName string,
+	name string,
+	args json.RawMessage,
+) (output.GuestToolResult, error) {
+	if name == "" || name == "run" {
+		return output.GuestToolResult{}, output.ErrGuestToolUnsupported
+	}
+	resp, status, err := p.client.tool(ctx, projectID, environmentName, name, args)
+	if err != nil {
+		return output.GuestToolResult{}, fmt.Errorf("tool %s: %w", name, err)
+	}
+	if status == http.StatusNotFound {
+		return output.GuestToolResult{}, output.ErrGuestToolUnsupported
+	}
+	return output.GuestToolResult{
+		OK:      resp.OK,
+		Content: resp.Content,
+		Error:   resp.Error,
 	}, nil
 }
 

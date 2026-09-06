@@ -339,6 +339,7 @@ func TestTools_ExposesFullSet(t *testing.T) {
 	tools := svc.Tools("acc-1")
 	want := []string{
 		"naoki_ask_user",
+		"naoki_suggest_actions",
 		"naoki_create_ticket", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
 		"naoki_create_project", "naoki_update_project", "naoki_delete_project", "naoki_list_projects",
 		"naoki_search_templates",

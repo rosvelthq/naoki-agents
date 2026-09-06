@@ -37,11 +37,5 @@ func EncodeTOONForTest(listed []ListedForTest, omitted []OmittedForTest, truncat
 	for _, o := range omitted {
 		omit = append(omit, omittedEntry{path: o.Path, reason: o.Reason})
 	}
-	return encodeTOON(entries, omit, truncated, chunkMeta{
-		Offset:     chunk.Offset,
-		Limit:      chunk.Limit,
-		HasMore:    chunk.HasMore,
-		ChildLimit: chunk.ChildLimit,
-		ItemsCount: chunk.ItemsCount,
-	}, fieldSet{kind: fields.Kind, childCount: fields.ChildCount}, omittedFieldSet{reason: omittedFields.Reason})
+	return encodeTOON(entries, omit, truncated, chunkMeta(chunk), fieldSet{kind: fields.Kind, childCount: fields.ChildCount}, omittedFieldSet{reason: omittedFields.Reason})
 }

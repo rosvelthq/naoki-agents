@@ -173,6 +173,31 @@ func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSendMessage_SystemOnlyIncludesContents(t *testing.T) {
+	var body generateRequest
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.Unmarshal(readAll(r), &body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{}}`)
+	})
+	_, err := c.SendMessage(context.Background(),
+		[]output.LLMMessage{{Role: output.LLMRoleSystem, Content: "system only"}},
+		nil, output.LLMSendOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.SystemInstruction == nil || len(body.SystemInstruction.Parts) == 0 {
+		t.Fatal("expected system_instruction")
+	}
+	if len(body.Contents) == 0 {
+		t.Fatal("Vertex requires non-empty contents; system-only must seed a user turn")
+	}
+	if body.Contents[0].Role != "user" || body.Contents[0].Parts[0].Text != "Begin." {
+		t.Fatalf("seeded content = %+v", body.Contents[0])
+	}
+}
+
 func TestSendMessage_PermanentError(t *testing.T) {
 	c := newSendClient(t, func(r *http.Request) (*http.Response, error) {
 		return jsonResp(401, `{"error":{"code":401,"message":"bad key","status":"UNAUTHENTICATED"}}`), nil

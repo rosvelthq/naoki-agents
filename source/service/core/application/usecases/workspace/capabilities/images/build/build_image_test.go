@@ -136,7 +136,12 @@ func TestExecute_CacheHit(t *testing.T) {
 }
 
 func TestExecute_CacheMissSuccess(t *testing.T) {
-	fb := &fakeBuilder{buildDigest: "sha256:fresh", publishImageRef: "127.0.0.1:5000/naoki/x@sha256:fresh"}
+	localID := "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	registry := "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	fb := &fakeBuilder{
+		buildDigest:     output.Digest(localID),
+		publishImageRef: "127.0.0.1:5000/naoki/x@" + registry,
+	}
 	uc := NewUseCase(fb, nil)
 
 	n := validNaokifile()
@@ -144,13 +149,13 @@ func TestExecute_CacheMissSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if resp.Digest != "sha256:fresh" {
-		t.Fatalf("want fresh digest, got %q", resp.Digest)
+	if resp.Digest != output.Digest(registry) {
+		t.Fatalf("want registry digest, got %q", resp.Digest)
 	}
 	if resp.Cached {
 		t.Fatalf("want Cached=false")
 	}
-	if resp.ImageRef != "127.0.0.1:5000/naoki/x@sha256:fresh" {
+	if resp.ImageRef != "127.0.0.1:5000/naoki/x@"+registry {
 		t.Fatalf("ImageRef: want publish return, got %q", resp.ImageRef)
 	}
 	wantOrder := []string{"Exists", "Build", "Verify", "Publish"}
@@ -168,6 +173,19 @@ func TestExecute_CacheMissSuccess(t *testing.T) {
 	}
 	if len(fb.lastVerifyArgs.script) != 1 || fb.lastVerifyArgs.script[0].Run != "bash --version" {
 		t.Fatalf("Verify script not threaded correctly: %v", fb.lastVerifyArgs.script)
+	}
+}
+
+func TestExecute_PublishLocalDigestRejected(t *testing.T) {
+	localID := "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	fb := &fakeBuilder{
+		buildDigest:     output.Digest(localID),
+		publishImageRef: "127.0.0.1:5000/naoki/x@" + localID,
+	}
+	uc := NewUseCase(fb, nil)
+	_, err := uc.Execute(context.Background(), Command{Naokifile: validNaokifile()})
+	if err == nil || !errors.Is(err, ErrPublish) {
+		t.Fatalf("want ErrPublish when imageRef digest equals build-local Id, got %v", err)
 	}
 }
 

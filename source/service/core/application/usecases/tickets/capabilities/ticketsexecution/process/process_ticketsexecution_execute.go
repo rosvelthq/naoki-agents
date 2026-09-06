@@ -148,6 +148,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
+			{Role: output.LLMRoleUser, Content: proclib.ExecutionUserKickoff},
 		},
 		Tools:     tools,
 		LLMClient: u.llm,

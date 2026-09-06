@@ -11,11 +11,17 @@ import (
 func TestExecutionPrompt_IncludesEvaluationSummary(t *testing.T) {
 	tk := &ticket.Ticket{ID: "t-1", Name: "Fix bug", Description: "details"}
 	conv := BuildExecutionConversation(tk, "Step 1: add tests\nStep 2: ship", nil)
+	if len(conv) < 2 {
+		t.Fatalf("want system+user kickoff, got %d messages", len(conv))
+	}
 	if !strings.Contains(conv[0].Content, "Implementation plan (from evaluation)") {
 		t.Fatal("missing evaluation section")
 	}
 	if !strings.Contains(conv[0].Content, "Step 1: add tests") {
 		t.Fatal("missing summary text")
+	}
+	if conv[1].Content != ExecutionUserKickoff {
+		t.Fatalf("user kickoff = %q", conv[1].Content)
 	}
 }
 

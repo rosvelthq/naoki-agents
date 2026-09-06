@@ -61,9 +61,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	lg.Log(domainlog.NewDebug("build_image: publish ok", domainlog.Field("duration_ms", msSince(tP))))
 
-	digestOut := d
-	if ociD := ociDigestFromImageRef(imageRef); ociD != "" {
-		digestOut = ociD
+	// Publish must return a registry manifest digest in imageRef. Never persist
+	// the Build()-time local Image.Id (same sha256: shape, not pullable from ECR).
+	digestOut := ociDigestFromImageRef(imageRef)
+	if digestOut == "" {
+		lg.Log(domainlog.NewInfo("build_image: publish missing registry digest",
+			domainlog.Fields("image_ref", imageRef, "duration_total_ms", msSince(t0))))
+		return Response{}, fmt.Errorf("%w: publish imageRef missing registry manifest digest", ErrPublish)
+	}
+	if digestOut == d {
+		lg.Log(domainlog.NewInfo("build_image: publish returned build-local digest",
+			domainlog.Fields("digest", string(d), "duration_total_ms", msSince(t0))))
+		return Response{}, fmt.Errorf("%w: publish returned build-local Image.Id, not registry digest", ErrPublish)
 	}
 	lg.Log(domainlog.NewInfo("build_image: image ready",
 		domainlog.Fields("digest", string(digestOut), "fingerprint_short", shorten(fp), "duration_total_ms", msSince(t0)),

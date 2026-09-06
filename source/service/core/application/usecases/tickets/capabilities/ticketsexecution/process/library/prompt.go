@@ -119,5 +119,12 @@ func BuildExecutionConversation(t *ticket.Ticket, evaluationSummary string, work
 	}
 	return agentloop.Conversation{
 		{Role: output.LLMRoleSystem, Content: system.String()},
+		// Vertex/Gemini (and Anthropic) require a non-system turn; keep the kickoff
+		// explicit so providers that reject system-only requests still start the loop.
+		{Role: output.LLMRoleUser, Content: ExecutionUserKickoff},
 	}
 }
+
+// ExecutionUserKickoff is the first non-system turn for the execution agent loop.
+// Providers like Vertex Gemini reject system-only generateContent requests.
+const ExecutionUserKickoff = `Begin implementing this ticket. Follow the system instructions, use tools, and call done when finished.`

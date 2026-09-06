@@ -106,6 +106,14 @@ func toAPIContents(msgs []output.LLMMessage) (systemInstruction *content, conten
 		systemInstruction = &content{Parts: []part{{Text: combined}}}
 	}
 
+	// Vertex generateContent rejects requests with only system_instruction and
+	// an empty contents array ("at least one contents field is required").
+	// Ticket execution historically seeded the agent loop with system-only
+	// messages (DeepSeek/OpenAI accept that); Gemini does not.
+	if len(contents) == 0 {
+		contents = []content{{Role: "user", Parts: []part{{Text: "Begin."}}}}
+	}
+
 	return systemInstruction, contents
 }
 

@@ -16,7 +16,7 @@ set -euo pipefail
 
 POD_RUNTIME_CONTRACT=v3
 # Bump when thin-init layout repairs change (cache key).
-POD_LAYOUT_REV=11
+POD_LAYOUT_REV=12
 
 if [[ $# -lt 2 ]]; then
   echo "usage: $0 <oci-image-ref> <output.ext4> [nkpod-binary] [naoki-mount-ext4-binary]" >&2
@@ -47,8 +47,10 @@ command -v docker >/dev/null 2>&1 || command -v nerdctl >/dev/null 2>&1 || { ech
 command -v mkfs.ext4 >/dev/null 2>&1 || { echo "mkfs.ext4 required (e2fsprogs)" >&2; exit 1; }
 
 pull() {
-  # Prefer local cache (image-build localRef / already-pulled ECR digest).
-  if image_id "$1" >/dev/null 2>&1; then
+  # Prefer local cache only when the registry content digest is really present.
+  # docker inspect can resolve host/repo@sha256:<Image.Id> against a local config
+  # id — that is NOT a pullable registry manifest digest. Never treat that as a hit.
+  if registry_digest_present_locally "$1"; then
     echo "image already local: $1"
     return 0
   fi
@@ -73,6 +75,35 @@ image_id() {
     return
   fi
   nerdctl image inspect --format '{{.Id}}' "$1"
+}
+
+# registry_digest_present_locally is true only when $1 is usable without pull:
+# - tag/name refs: any successful inspect
+# - @sha256: refs: RepoDigests must list that exact digest (not merely Image.Id)
+registry_digest_present_locally() {
+  local ref="$1"
+  local digest=""
+  case "$ref" in
+    *@sha256:*)
+      digest="${ref##*@}"
+      ;;
+  esac
+  if [[ -z "$digest" ]]; then
+    image_id "$ref" >/dev/null 2>&1
+    return $?
+  fi
+  local digests=""
+  if command -v docker >/dev/null 2>&1; then
+    if docker info >/dev/null 2>&1; then
+      digests="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" 2>/dev/null || true)"
+    else
+      digests="$(sudo docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" 2>/dev/null || true)"
+    fi
+  else
+    digests="$(nerdctl image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" 2>/dev/null || true)"
+  fi
+  [[ -n "$digests" ]] || return 1
+  printf '%s\n' "$digests" | grep -F "@${digest}" >/dev/null 2>&1
 }
 
 # Prints Entrypoint, ---, Cmd, ---, WorkingDir, ---, then Env lines (KEY=VAL).

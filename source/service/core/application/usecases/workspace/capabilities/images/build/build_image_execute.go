@@ -61,9 +61,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	lg.Log(domainlog.NewDebug("build_image: publish ok", domainlog.Field("duration_ms", msSince(tP))))
 
-	digestOut := d
-	if ociD := ociDigestFromImageRef(imageRef); ociD != "" {
-		digestOut = ociD
+	// Publish must return a registry manifest digest in imageRef. Never persist
+	// the Build()-time local Image.Id (same sha256: shape, not pullable from ECR).
+	// Publish must return a registry manifest digest in imageRef. Never persist
+	// a bare Build()-time local Image.Id without @sha256 in the ref.
+	// Equality with Build's local Id is OK (see microvm package digest doc / ca8cef0f).
+	digestOut := ociDigestFromImageRef(imageRef)
+	if digestOut == "" {
+		lg.Log(domainlog.NewInfo("build_image: publish missing registry digest",
+			domainlog.Fields("image_ref", imageRef, "duration_total_ms", msSince(t0))))
+		return Response{}, fmt.Errorf("%w: publish imageRef missing registry manifest digest", ErrPublish)
 	}
 	lg.Log(domainlog.NewInfo("build_image: image ready",
 		domainlog.Fields("digest", string(digestOut), "fingerprint_short", shorten(fp), "duration_total_ms", msSince(t0)),

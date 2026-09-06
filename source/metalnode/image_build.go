@@ -428,21 +428,55 @@ func dockerImageID(ctx context.Context, ref string) (string, error) {
 }
 
 func dockerRepoDigest(ctx context.Context, ref string) (string, error) {
-	out, err := dockerOutput(ctx, "image", "inspect", ref, "--format", `{{range .RepoDigests}}{{println .}}{{end}}`)
-	if err != nil {
-		return "", fmt.Errorf("inspect after push: %w", err)
+	// Prefer a RepoDigest that matches this named ref's registry/repo.
+	// Never fall back to docker Image.Id — that is a local config digest and is
+	// not pullable via registry@sha256:… (smoke can mask it via local inspect).
+	wantPrefix := ""
+	if i := strings.LastIndex(ref, ":"); i > 0 && !strings.Contains(ref[i:], "/") {
+		// ref is host/repo:tag — RepoDigests look like host/repo@sha256:…
+		wantPrefix = ref[:i] + "@"
 	}
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if i := strings.LastIndex(line, "@"); i >= 0 {
-			d := line[i+1:]
-			if strings.HasPrefix(d, "sha256:") && len(d) == len("sha256:")+64 {
-				return d, nil
+	var first string
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
 			}
 		}
+		out, err := dockerOutput(ctx, "image", "inspect", ref, "--format", `{{range .RepoDigests}}{{println .}}{{end}}`)
+		if err != nil {
+			return "", fmt.Errorf("inspect after push: %w", err)
+		}
+		first = ""
+		for _, line := range strings.Split(out, "\n") {
+			line = strings.TrimSpace(line)
+			i := strings.LastIndex(line, "@")
+			if i < 0 {
+				continue
+			}
+			d := line[i+1:]
+			if !strings.HasPrefix(d, "sha256:") || len(d) != len("sha256:")+64 {
+				continue
+			}
+			if wantPrefix != "" && strings.HasPrefix(line, wantPrefix) {
+				return d, nil
+			}
+			if first == "" {
+				first = d
+			}
+		}
+		if first != "" && wantPrefix == "" {
+			return first, nil
+		}
+		if first != "" && wantPrefix != "" {
+			// Tagged push sometimes records RepoDigests under a different host
+			// alias; accept any registry digest rather than inventing Image.Id.
+			return first, nil
+		}
 	}
-	// Fallback: config id is not a registry manifest digest, but better than failing the spike.
-	return dockerImageID(ctx, ref)
+	return "", fmt.Errorf("inspect after push: empty RepoDigests for %s (refusing local Image.Id)", ref)
 }
 
 func dockerOutput(ctx context.Context, args ...string) (string, error) {

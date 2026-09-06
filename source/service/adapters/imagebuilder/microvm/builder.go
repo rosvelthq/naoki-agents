@@ -4,6 +4,19 @@
 //
 // This is the generalist path: build is the same lifecycle as an environment,
 // not a preferential CodeBuild/DinD pipeline.
+//
+// # Digests (vs CodeBuild/Fargate)
+//
+// CodeBuild pushes inside Build and returns ECR's manifest digest immediately,
+// so Build and Publish share one registry identity.
+//
+// MicroVM Build returns the node-local Docker Image.Id (config digest) only as
+// an in-memory key for Verify/Publish. After push, Publish must persist the
+// registry manifest digest (ECR DescribeImages / RepoDigests) — never Image.Id.
+// Those two sha256 values are different OCI objects and usually diverge; that is
+// expected. Equality is not a failure signal. Reject only when a registry
+// digest is missing after push (or when a non-ECR ImageRef still carries the
+// build-local Id).
 package microvm
 
 import (
@@ -270,7 +283,6 @@ func (b *Builder) Verify(ctx context.Context, d output.Digest, script naokifile.
 
 // Publish pushes the pending Node image to the configured registry.
 func (b *Builder) Publish(ctx context.Context, d output.Digest, fingerprint, tag string) (string, error) {
-	_ = d
 	_ = tag
 	tagSuffix, err := fingerprintTag(fingerprint)
 	if err != nil {
@@ -293,11 +305,40 @@ func (b *Builder) Publish(ctx context.Context, d output.Digest, fingerprint, tag
 	if resp.ImageRef == "" {
 		return "", errors.New("microvm imagebuilder publish: empty imageRef")
 	}
+
+	imageRef := resp.ImageRef
+	// Prefer the registry manifest digest. d is Build()'s local Image.Id key only —
+	// do not treat ed == d as an error (see package doc).
+	if b.cfg.UseECR {
+		ed, eref, found, err := b.existsECR(ctx, fingerprint)
+		if err != nil {
+			return "", fmt.Errorf("microvm imagebuilder publish: ecr confirm: %w", err)
+		}
+		if !found || eref == "" || ed == "" {
+			return "", errors.New("microvm imagebuilder publish: ecr tag missing after push")
+		}
+		imageRef = eref
+	} else if dig := digestFromImageRef(imageRef); dig == "" || dig == string(d) {
+		return "", errors.New("microvm imagebuilder publish: missing registry manifest digest (refusing build-local Image.Id)")
+	}
+
 	b.mu.Lock()
 	delete(b.byFP, fingerprint)
 	delete(b.byDig, string(d))
 	b.mu.Unlock()
-	return resp.ImageRef, nil
+	return imageRef, nil
+}
+
+func digestFromImageRef(imageRef string) string {
+	i := strings.LastIndex(strings.TrimSpace(imageRef), "@")
+	if i < 0 {
+		return ""
+	}
+	d := strings.TrimSpace(imageRef[i+1:])
+	if !strings.HasPrefix(d, "sha256:") || len(d) != len("sha256:")+64 {
+		return ""
+	}
+	return d
 }
 
 func (b *Builder) postJSON(ctx context.Context, path string, body any, timeout time.Duration, out any) error {

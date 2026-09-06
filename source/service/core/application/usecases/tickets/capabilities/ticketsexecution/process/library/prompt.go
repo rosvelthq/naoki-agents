@@ -119,5 +119,11 @@ func BuildExecutionConversation(t *ticket.Ticket, evaluationSummary string, work
 	}
 	return agentloop.Conversation{
 		{Role: output.LLMRoleSystem, Content: system.String()},
+		{Role: output.LLMRoleUser, Content: executionKickoffUser},
 	}
 }
+
+// executionKickoffUser is the first user turn. Gemini (and most chat APIs)
+// require at least one non-system content; the system frame alone is not enough.
+const executionKickoffUser = `Begin implementing this ticket now.
+Explore the listed workspaces, follow the ticket and evaluation plan, and deliver the change.`

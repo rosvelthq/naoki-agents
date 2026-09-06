@@ -5,19 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/sessionworkspace"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
 	"naokiagents/service/core/application/services/promptresolver"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
-	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
+	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/naokifile"
@@ -90,10 +95,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if u.envProvider == nil {
 		return Response{}, errors.New("processevaluation: environments provider not configured")
 	}
-	group := u.envProvider.NewGroup()
-	defer func() { _ = group.Disconnect() }()
+	if u.environments == nil || u.lifecycle == nil || u.envBoot == nil {
+		return Response{}, errors.New("processevaluation: preview environment boot not configured")
+	}
 
-	inventories, err := u.prepareEnvironments(ctx, cmd, group, topo.Repos)
+	inventories, err := u.prepareEnvironments(ctx, cmd, topo)
 	if err != nil {
 		return Response{}, err
 	}
@@ -120,7 +126,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}, nil
 }
 
-func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group output.EnvironmentsGroup, repos []proclib.ResolvedRepo) (
+func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo proclib.ResolvedTopology) (
 	[]proclib.RepoInventory, error,
 ) {
 	if len(cmd.TicketIDs) > 0 {
@@ -128,46 +134,49 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 			TicketIDs: cmd.TicketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation), Action: broadcastutil.ActionPreparingWorkspaces,
 		})
 	}
-	var invs []proclib.RepoInventory
 
-	for _, repo := range repos {
-		if err := ctx.Err(); err != nil {
+	ticketID := cmd.TicketIDs[0]
+	row, created, err := u.ensurePreviewEnvironment(ctx, topo, ticketID)
+	if err != nil {
+		if created && row != nil {
+			_, _ = u.lifecycle.RequestTeardown(context.WithoutCancel(ctx), interfaces.EnvironmentTeardownRequest{
+				EnvironmentID: row.ID,
+			})
+		}
+		return nil, err
+	}
+	if created {
+		defer func() {
+			if err == nil {
+				return
+			}
+			// Best-effort: if prep fails after we provisioned, tear down so the
+			// ticket is not stuck with an ERROR/BOOTING row blocking retry.
+			_, _ = u.lifecycle.RequestTeardown(context.WithoutCancel(ctx), interfaces.EnvironmentTeardownRequest{
+				EnvironmentID: row.ID,
+			})
+		}()
+	}
+
+	group := sessionworkspace.NewGroup(ticketID, u.environments, u.envProvider)
+	attached := group.Environments()
+	if len(attached) == 0 {
+		err = fmt.Errorf("environment %s has no attached workspaces", row.ID)
+		return nil, err
+	}
+
+	var invs []proclib.RepoInventory
+	for _, repo := range topo.Repos {
+		if err = ctx.Err(); err != nil {
 			return nil, err
 		}
-
-		provider, err := u.vcs.ForInstallation(ctx, repo.InstallationID)
-		if err != nil {
-			return nil, fmt.Errorf("repo %s: resolve provider: %w", repo.Key(), err)
+		wsEnv, findErr := workspaceForRepo(attached, repo)
+		if findErr != nil {
+			err = fmt.Errorf("repo %s: %w", repo.Key(), findErr)
+			return nil, err
 		}
-		cloneURL, err := provider.InstallationCloneURL(ctx, repo.Owner, repo.Name)
-		if err != nil {
-			return nil, fmt.Errorf("repo %s: mint clone url: %w", repo.Key(), err)
-		}
-
-		key := proclib.SanitizeRepoKey(repo.Name)
-		wsEnv, err := group.Boot(ctx, key, output.EnvironmentConfig{
-			Image:       repo.ImageDigest,
-			Mounts:      []output.Mount{{Path: "/workspace", Ephemeral: true}},
-			WorkingDir:  "/workspace",
-			Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
-			NetworkMode: output.NetworkBridge,
-			JobID:       cmd.JobID,
-			Labels: map[string]string{
-				"naoki.job_id":    cmd.JobID,
-				"naoki.repo_key":  repo.Key(),
-				"naoki.workspace": key,
-				"naoki.phase":     "evaluation",
-			},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("repo %s: workspace bootstrap: %w", repo.Key(), err)
-		}
-		if err := proclib.EnsureVCSToolInstalled(ctx, wsEnv); err != nil {
-			return nil, fmt.Errorf("repo %s: %w", repo.Key(), err)
-		}
-
-		branchName := execlib.BranchName(cmd.TicketIDs[0])
-		if err := execlib.BootstrapWorkspace(ctx, wsEnv, repo.Key(), repo.DefaultBranch, cloneURL, branchName, ""); err != nil {
+		if err = proclib.EnsureVCSToolInstalled(ctx, wsEnv); err != nil {
+			err = fmt.Errorf("repo %s: %w", repo.Key(), err)
 			return nil, err
 		}
 
@@ -177,15 +186,119 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, group ou
 			Script:      naokifile.Script{{Kind: naokifile.ActionRun, Run: proclib.EvalScript}},
 		})
 		if runErr != nil {
-			return nil, fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
+			err = fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
+			return nil, err
 		}
 		if stepOut.ExitCode != 0 {
-			return nil, fmt.Errorf("repo %s: inventory exit %d: %s",
+			err = fmt.Errorf("repo %s: inventory exit %d: %s",
 				repo.Key(), stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
+			return nil, err
 		}
 		invs = append(invs, proclib.RepoInventory{Repo: repo, Inventory: stepOut.CombinedStdout})
 	}
+
+	if bumpErr := u.extendAgenticIdle(ctx, row); bumpErr != nil {
+		err = bumpErr
+		return nil, err
+	}
 	return invs, nil
+}
+
+// ensurePreviewEnvironment returns a RUNNING preview-class environment for the
+// ticket. Boots synchronously (ProvisionBooting + boot.UseCase) so we do not
+// deadlock on the same project lock_key as ENVIRONMENT_BOOT.
+func (u *UseCase) ensurePreviewEnvironment(ctx context.Context, topo proclib.ResolvedTopology, ticketID string) (*domainenvironment.Environment, bool, error) {
+	active, err := u.environments.GetActiveByTicketID(ctx, ticketID)
+	if err != nil {
+		return nil, false, fmt.Errorf("check active environment: %w", err)
+	}
+	if active != nil && active.Status == domainenvironment.StatusRunning {
+		eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, active.ID)
+		if err != nil {
+			return nil, false, fmt.Errorf("list endpoints: %w", err)
+		}
+		if len(eps) > 0 {
+			return active, false, nil
+		}
+	}
+
+	entry := topo.Repos[0]
+	links, err := u.links.ListByProjectWithRepo(ctx, topo.ProjectID)
+	if err != nil {
+		return nil, false, fmt.Errorf("list repo links: %w", err)
+	}
+	repoID := ""
+	for _, row := range links {
+		if row.Repository.FullName == entry.Key() || strings.HasSuffix(row.Repository.FullName, "/"+entry.Name) {
+			repoID = row.Repository.ID
+			break
+		}
+	}
+	if repoID == "" && len(links) > 0 {
+		repoID = links[0].Repository.ID
+	}
+
+	row, err := u.lifecycle.ProvisionBooting(ctx, interfaces.EnvironmentProvisionRequest{
+		OrganizationID: topo.OrganizationID,
+		ProjectID:      topo.ProjectID,
+		TicketID:       ticketID,
+		RepositoryID:   repoID,
+		Branch:         entry.DefaultBranch,
+		ImageDigest:    entry.ImageDigest,
+		CreatedBy:      "",
+		TTL:            environmentlifecycle.AgenticIdleTTL,
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("provision environment: %w", err)
+	}
+
+	if _, err := u.envBoot.Execute(ctx, bootenvironment.Command{EnvironmentID: row.ID}); err != nil {
+		return row, true, fmt.Errorf("boot environment: %w", err)
+	}
+	fresh, err := u.environments.GetByID(ctx, row.ID)
+	if err != nil {
+		return row, true, fmt.Errorf("reload environment: %w", err)
+	}
+	if fresh == nil {
+		return row, true, fmt.Errorf("environment disappeared after boot: %s", row.ID)
+	}
+	if fresh.Status != domainenvironment.StatusRunning {
+		return fresh, true, fmt.Errorf("environment %s is %s after boot", fresh.ID, fresh.Status)
+	}
+	return fresh, true, nil
+}
+
+func (u *UseCase) extendAgenticIdle(ctx context.Context, row *domainenvironment.Environment) error {
+	expires := time.Now().Add(environmentlifecycle.AgenticIdleTTL)
+	row.ExpiresAt = &expires
+	if err := u.environments.Update(ctx, *row); err != nil {
+		return fmt.Errorf("extend environment idle ttl: %w", err)
+	}
+	return nil
+}
+
+func workspaceForRepo(envs map[string]output.Environment, repo proclib.ResolvedRepo) (output.Environment, error) {
+	candidates := []string{
+		proclib.SanitizeRepoKey(repo.Name),
+		repo.Name,
+		strings.ToLower(repo.Name),
+	}
+	for _, k := range candidates {
+		if e, ok := envs[k]; ok {
+			return e, nil
+		}
+	}
+	// Single-container preview: attribute it to every linked repo.
+	if len(envs) == 1 {
+		for _, e := range envs {
+			return e, nil
+		}
+	}
+	keys := make([]string, 0, len(envs))
+	for k := range envs {
+		keys = append(keys, k)
+	}
+	return nil, fmt.Errorf("no workspace matching repo %s (have %v)", repo.Key(), keys)
 }
 
 func (u *UseCase) runAgent(

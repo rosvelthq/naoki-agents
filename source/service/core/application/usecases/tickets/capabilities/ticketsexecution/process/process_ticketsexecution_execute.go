@@ -8,12 +8,14 @@ import (
 	"sync"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/integrationrefs"
 	"naokiagents/service/core/application/library/naokifile/completiongate"
+	"naokiagents/service/core/application/library/sessionworkspace"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
@@ -21,12 +23,14 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
+	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
-	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/llmusage"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -148,6 +152,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
+			{Role: output.LLMRoleUser, Content: "Begin implementing this ticket now. Explore the workspaces, follow the plan, and deliver the change."},
 		},
 		Tools:     tools,
 		LLMClient: u.llm,
@@ -353,11 +358,128 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 	if u.envProvider == nil {
 		return nil, nil, fmt.Errorf("environments provider not configured")
 	}
-	group := u.envProvider.NewGroup()
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{ticketID}, JobID: jobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionBootingWorkspaces,
 	})
+
+	if u.environments != nil && u.lifecycle != nil && u.envBoot != nil {
+		sessions, group, err := u.bootstrapPreviewWorkspaces(ctx, ticketID, resolved, branchName)
+		if err != nil {
+			return nil, nil, err
+		}
+		return sessions, group, nil
+	}
+
+	return u.bootstrapLegacyWorkspaces(ctx, jobID, ticketID, resolved, branchName)
+}
+
+// bootstrapPreviewWorkspaces reuses a RUNNING preview env from evaluation (or boots
+// one synchronously) so execution shares the same machine/ports/SETUP as preview.
+func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, output.EnvironmentsGroup, error) {
+	active, err := u.environments.GetActiveByTicketID(ctx, ticketID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("check active environment: %w", err)
+	}
+	needBoot := active == nil || active.Status != domainenvironment.StatusRunning
+	if active != nil && active.Status == domainenvironment.StatusRunning {
+		eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, active.ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("list endpoints: %w", err)
+		}
+		if len(eps) == 0 {
+			needBoot = true
+		}
+	}
+
+	if needBoot {
+		if active != nil {
+			return nil, nil, fmt.Errorf("environment %s is %s; tear down before execution boot", active.ID, active.Status)
+		}
+		entry := envshared.EntryWorkspace(resolved.Workspaces)
+		digest := ""
+		if entry.Build != nil {
+			digest = entry.Build.Digest
+		}
+		row, err := u.lifecycle.ProvisionBooting(ctx, interfaces.EnvironmentProvisionRequest{
+			OrganizationID: resolved.OrganizationID,
+			ProjectID:      resolved.ProjectID,
+			TicketID:       ticketID,
+			RepositoryID:   entry.Repo.ID,
+			Branch:         entry.Branch,
+			ImageDigest:    digest,
+			CreatedBy:      "",
+			TTL:            24 * time.Hour,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("provision environment: %w", err)
+		}
+		if _, err := u.envBoot.Execute(ctx, bootenvironment.Command{EnvironmentID: row.ID}); err != nil {
+			_, _ = u.lifecycle.RequestTeardown(context.WithoutCancel(ctx), interfaces.EnvironmentTeardownRequest{
+				EnvironmentID: row.ID,
+			})
+			return nil, nil, fmt.Errorf("boot environment: %w", err)
+		}
+		active, err = u.environments.GetByID(ctx, row.ID)
+		if err != nil || active == nil {
+			return nil, nil, fmt.Errorf("reload environment after boot: %w", err)
+		}
+	}
+
+	expires := time.Now().Add(24 * time.Hour)
+	active.ExpiresAt = &expires
+	if err := u.environments.Update(ctx, *active); err != nil {
+		return nil, nil, fmt.Errorf("extend environment ttl: %w", err)
+	}
+
+	group := sessionworkspace.NewGroup(ticketID, u.environments, u.envProvider)
+	attached := group.Environments()
+	if len(attached) == 0 {
+		return nil, nil, fmt.Errorf("environment %s has no attached workspaces", active.ID)
+	}
+
+	purpose := ticket.Purpose("")
+	if resolved.Ticket != nil {
+		purpose = resolved.Ticket.Purpose
+	}
+	sessions := make([]*proclib.Session, 0, len(resolved.Workspaces))
+	for _, ws := range resolved.Workspaces {
+		key := envshared.ServiceName(ws)
+		env, ok := attached[key]
+		if !ok {
+			env, ok = attached[ws.ShortName]
+		}
+		if !ok && len(attached) == 1 {
+			for _, e := range attached {
+				env = e
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return nil, nil, fmt.Errorf("%s/%s: workspace %q not in environment", ws.Owner, ws.Name, key)
+		}
+		if purpose != ticket.PurposeInvestigation {
+			if err := u.ensureExecutionPR(ctx, ws, branchName); err != nil {
+				return nil, nil, err
+			}
+		}
+		baseSHA, err := proclib.HeadSHA(ctx, env)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s/%s: read base sha: %w", ws.Owner, ws.Name, err)
+		}
+		sessions = append(sessions, &proclib.Session{
+			Env:         ws,
+			Environment: env,
+			BranchName:  branchName,
+			BaseSHA:     baseSHA,
+		})
+	}
+	return sessions, group, nil
+}
+
+func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, output.EnvironmentsGroup, error) {
+	group := u.envProvider.NewGroup()
 
 	type result struct {
 		sess *proclib.Session

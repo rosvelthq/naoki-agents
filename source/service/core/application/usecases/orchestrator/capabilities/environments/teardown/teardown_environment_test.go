@@ -157,6 +157,10 @@ func (f *fakeLifecycle) Provision(_ context.Context, req interfaces.EnvironmentP
 	return f.replacement, nil
 }
 
+func (f *fakeLifecycle) ProvisionBooting(ctx context.Context, req interfaces.EnvironmentProvisionRequest) (*domainenvironment.Environment, error) {
+	return f.Provision(ctx, req)
+}
+
 func (f *fakeLifecycle) RequestTeardown(context.Context, interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
 	return interfaces.EnvironmentTeardownResult{}, errors.New("worker must not re-enqueue itself")
 }

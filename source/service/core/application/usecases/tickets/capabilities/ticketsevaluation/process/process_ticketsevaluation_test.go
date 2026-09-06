@@ -11,14 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	workeractivitylib "naokiagents/service/core/application/library/workeractivity"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	"naokiagents/service/core/domain/agent"
+	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/ticket"
@@ -110,8 +113,8 @@ func (*evalEnvironmentsProvider) Remove(context.Context, string) error { return 
 func (*evalEnvironmentsProvider) PruneOrphanJobNetworks(context.Context) error {
 	return nil
 }
-func (*evalEnvironmentsProvider) ExecContainer(context.Context, string, []string, string) (output.ExecResult, error) {
-	return output.ExecResult{}, nil
+func (p *evalEnvironmentsProvider) ExecContainer(ctx context.Context, id string, cmd []string, wd string) (output.ExecResult, error) {
+	return p.rt.Exec(ctx, id, cmd, wd)
 }
 func (*evalEnvironmentsProvider) CopyPath(context.Context, string, string, string) error { return nil }
 
@@ -119,6 +122,186 @@ func (*evalEnvironmentsProvider) ContainerReachableAddr(context.Context, string,
 	return "127.0.0.1:8080", nil
 }
 func (*evalEnvironmentsProvider) Close() error { return nil }
+
+// fakeEnvRepo backs ProvisionBooting + sessionworkspace attach in process tests.
+type fakeEnvRepo struct {
+	mu        sync.Mutex
+	byID      map[string]*domainenvironment.Environment
+	endpoints map[string][]domainenvironment.Endpoint
+	next      int
+}
+
+func newFakeEnvRepo() *fakeEnvRepo {
+	return &fakeEnvRepo{
+		byID:      map[string]*domainenvironment.Environment{},
+		endpoints: map[string][]domainenvironment.Endpoint{},
+	}
+}
+
+func (r *fakeEnvRepo) Insert(_ context.Context, p domainenvironment.Environment) (*domainenvironment.Environment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.next++
+	if p.ID == "" {
+		p.ID = fmt.Sprintf("env-%d", r.next)
+	}
+	cp := p
+	r.byID[cp.ID] = &cp
+	return &cp, nil
+}
+
+func (r *fakeEnvRepo) GetByID(_ context.Context, id string) (*domainenvironment.Environment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	row := r.byID[id]
+	if row == nil {
+		return nil, nil
+	}
+	cp := *row
+	return &cp, nil
+}
+
+func (r *fakeEnvRepo) GetActiveByTicketID(_ context.Context, ticketID string) (*domainenvironment.Environment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, row := range r.byID {
+		if row.TicketID == ticketID &&
+			row.Status != domainenvironment.StatusStopped &&
+			row.Status != domainenvironment.StatusError {
+			cp := *row
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *fakeEnvRepo) List(context.Context, output.EnvironmentListFilter) ([]domainenvironment.Environment, int, error) {
+	return nil, 0, nil
+}
+
+func (r *fakeEnvRepo) Update(_ context.Context, p domainenvironment.Environment) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := p
+	r.byID[p.ID] = &cp
+	return nil
+}
+
+func (r *fakeEnvRepo) ReplaceEndpoints(_ context.Context, environmentID string, endpoints []domainenvironment.Endpoint) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := append([]domainenvironment.Endpoint(nil), endpoints...)
+	r.endpoints[environmentID] = cp
+	return nil
+}
+
+func (r *fakeEnvRepo) ListEndpointsByEnvironmentID(_ context.Context, environmentID string) ([]domainenvironment.Endpoint, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]domainenvironment.Endpoint(nil), r.endpoints[environmentID]...), nil
+}
+
+func (r *fakeEnvRepo) GetEndpoint(context.Context, string, string, int) (*domainenvironment.Endpoint, error) {
+	return nil, nil
+}
+
+func (r *fakeEnvRepo) DeleteEndpointsByEnvironmentID(_ context.Context, environmentID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.endpoints, environmentID)
+	return nil
+}
+
+type fakeLifecycle struct {
+	envs      *fakeEnvRepo
+	tornDown  []string
+	bootFails bool
+}
+
+func (f *fakeLifecycle) Provision(ctx context.Context, req interfaces.EnvironmentProvisionRequest) (*domainenvironment.Environment, error) {
+	return f.ProvisionBooting(ctx, req)
+}
+
+func (f *fakeLifecycle) ProvisionBooting(_ context.Context, req interfaces.EnvironmentProvisionRequest) (*domainenvironment.Environment, error) {
+	expires := time.Now().Add(5 * time.Minute)
+	return f.envs.Insert(context.Background(), domainenvironment.Environment{
+		ProjectID:    req.ProjectID,
+		TicketID:     req.TicketID,
+		RepositoryID: req.RepositoryID,
+		Branch:       req.Branch,
+		ImageDigest:  req.ImageDigest,
+		Status:       domainenvironment.StatusBooting,
+		CreatedBy:    req.CreatedBy,
+		ExpiresAt:    &expires,
+	})
+}
+
+func (f *fakeLifecycle) RequestTeardown(_ context.Context, req interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
+	f.tornDown = append(f.tornDown, req.EnvironmentID)
+	row, _ := f.envs.GetByID(context.Background(), req.EnvironmentID)
+	if row != nil {
+		row.Status = domainenvironment.StatusStopped
+		_ = f.envs.Update(context.Background(), *row)
+	}
+	return interfaces.EnvironmentTeardownResult{EnvironmentID: req.EnvironmentID, Status: "STOPPED"}, nil
+}
+
+func (f *fakeLifecycle) Teardown(ctx context.Context, environmentID string) (interfaces.EnvironmentTeardownResult, error) {
+	return f.RequestTeardown(ctx, interfaces.EnvironmentTeardownRequest{EnvironmentID: environmentID})
+}
+
+// stubPreviewBoot stands in for boot.UseCase: boots one container and marks RUNNING.
+type stubPreviewBoot struct {
+	envs     *fakeEnvRepo
+	provider output.EnvironmentsProvider
+	fail     error
+}
+
+func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Command) (bootenvironment.Response, error) {
+	if s.fail != nil {
+		return bootenvironment.Response{}, s.fail
+	}
+	row, err := s.envs.GetByID(ctx, cmd.EnvironmentID)
+	if err != nil || row == nil {
+		return bootenvironment.Response{}, fmt.Errorf("environment not found")
+	}
+	group := s.provider.NewGroup()
+	key := "hello"
+	ws, err := group.Boot(ctx, key, output.EnvironmentConfig{
+		Image:       row.ImageDigest,
+		Mounts:      []output.Mount{{Path: "/workspace", Ephemeral: true}},
+		WorkingDir:  "/workspace",
+		Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
+		NetworkMode: output.NetworkBridge,
+		JobID:       row.ID,
+		Labels: map[string]string{
+			"naoki.environment_id": row.ID,
+			"naoki.job_id":         row.ID,
+			"naoki.phase":          "environment",
+			"naoki.repo_key":       "octocat/hello",
+			"naoki.service":        key,
+		},
+	})
+	if err != nil {
+		return bootenvironment.Response{}, err
+	}
+	if err := s.envs.ReplaceEndpoints(ctx, row.ID, []domainenvironment.Endpoint{{
+		ID:            "ep-1",
+		EnvironmentID: row.ID,
+		ContainerName: key,
+		ContainerRef:  ws.Name(),
+		HostPort:      3000,
+		ContainerPort: 3000,
+	}}); err != nil {
+		return bootenvironment.Response{}, err
+	}
+	row.Status = domainenvironment.StatusRunning
+	row.LastError = ""
+	if err := s.envs.Update(ctx, *row); err != nil {
+		return bootenvironment.Response{}, err
+	}
+	return bootenvironment.Response{EnvironmentID: row.ID, Status: string(row.Status)}, nil
+}
 
 type evalGroup struct {
 	rt   *fakeRuntime
@@ -288,7 +471,9 @@ func (*fakeProvider) GetFileContent(context.Context, string, string, string, str
 func (*fakeProvider) TarballAt(context.Context, string, string, string) (io.ReadCloser, error) {
 	panic("unused")
 }
-func (*fakeProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) { return "", nil }
+func (*fakeProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) {
+	return "", nil
+}
 
 func (*fakeProvider) CreateRepository(context.Context, string, vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
@@ -464,7 +649,7 @@ func (*fakeLinks) ExistsByProjectAndRepository(context.Context, string, string) 
 func (*fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	panic("unused")
 }
-func (*fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
+func (*fakeLinks) UpdateDefaultBranch(context.Context, string, string) error  { panic("unused") }
 func (*fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 func (*fakeLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
 	return nil, nil
@@ -491,6 +676,10 @@ type fixture struct {
 	loop        *loopStub
 	ticketsRepo *fakeTickets
 	links       *fakeLinks
+	envs        *fakeEnvRepo
+	life        *fakeLifecycle
+	boot        *stubPreviewBoot
+	provider    *evalEnvironmentsProvider
 }
 
 const goodLLMResponse = `{
@@ -544,8 +733,12 @@ func newFixture(t *testing.T) fixture {
 		},
 	}
 	resolver := promptresolver.NewService(orgAgents, &testutil.MockOrgSkillRepository{}, orgDirectives)
-	uc := NewUseCase(&evalEnvironmentsProvider{rt: rt}, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil, nil)
-	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln}
+	envs := newFakeEnvRepo()
+	life := &fakeLifecycle{envs: envs}
+	provider := &evalEnvironmentsProvider{rt: rt}
+	boot := &stubPreviewBoot{envs: envs, provider: provider}
+	uc := NewUseCase(provider, envs, life, boot, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil, nil)
+	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln, envs: envs, life: life, boot: boot, provider: provider}
 }
 
 func (f fixture) command(jobID string, ticketIDs ...string) Command {
@@ -600,34 +793,28 @@ func TestExecute_HappyPath(t *testing.T) {
 			t.Errorf("clone URL leaked into env %q=%q", k, v)
 		}
 	}
-	if cfg.Labels["naoki.job_id"] != "job-1" || cfg.JobID != "job-1" {
-		t.Errorf("job id label/field wrong: %v / %q", cfg.Labels, cfg.JobID)
+	if cfg.Labels["naoki.phase"] != "environment" {
+		t.Errorf("expected preview phase label, got %v", cfg.Labels)
 	}
 
-	// ensureVCSToolInstalled must run before clone (exec sequence: vcs install, clone, inventory).
-	var foundVCSInstall, foundClone bool
+	// ensureVCSToolInstalled runs before inventory on the attached workspace.
+	var foundVCSInstall bool
 	for _, cmd := range f.rt.execCmds {
 		if len(cmd) == 3 && cmd[0] == "/bin/sh" && cmd[1] == "-c" && strings.Contains(cmd[2], "apk") {
 			foundVCSInstall = true
-		}
-		if len(cmd) >= 3 && cmd[0] == "git" && cmd[1] == "clone" {
-			foundClone = true
-			cloneURLArg := cmd[len(cmd)-2]
-			if !strings.Contains(cloneURLArg, "github.com/octocat/hello") {
-				t.Errorf("clone exec URL wrong: %q", cloneURLArg)
-			}
 		}
 	}
 	if !foundVCSInstall {
 		t.Errorf("expected ensureVCSToolInstalled exec, got: %v", f.rt.execCmds)
 	}
-	if !foundClone {
-		t.Errorf("expected git clone exec inside environment, got: %v", f.rt.execCmds)
-	}
 
-	// Environment cleaned up.
-	if len(f.rt.removes) != 1 {
-		t.Errorf("expected Remove to be called once, got %d", len(f.rt.removes))
+	// Preview-class env stays up for execution reuse (no Disconnect/Remove).
+	if len(f.rt.removes) != 0 {
+		t.Errorf("expected environment to stay running, Remove called %d times", len(f.rt.removes))
+	}
+	active, err := f.envs.GetActiveByTicketID(context.Background(), "t-1")
+	if err != nil || active == nil || active.Status != domainenvironment.StatusRunning {
+		t.Fatalf("expected RUNNING active env, got %+v err=%v", active, err)
 	}
 }
 
@@ -648,26 +835,22 @@ func TestExecute_NoHostBindMount(t *testing.T) {
 	}
 }
 
-func TestExecute_AllOrNone_CloneFails(t *testing.T) {
+func TestExecute_AllOrNone_BootFails(t *testing.T) {
 	f := newFixture(t)
-	// ensureVCSToolInstalled; clear workspace mount; ls-remote finds no exec branch; git clone fails.
-	f.rt.execResultSeq = []output.ExecResult{
-		{ExitCode: 0},
-		{ExitCode: 0},
-		{ExitCode: 0, Stdout: ""},
-		{ExitCode: 128, Stderr: "fatal: repository not found"},
-	}
+	f.boot.fail = errors.New("metalnode timeout")
 
 	_, err := f.uc.Execute(context.Background(), f.command("job-2", "t-1"))
 	if err == nil {
-		t.Fatal("expected error when any repo fails")
+		t.Fatal("expected error when preview boot fails")
 	}
-	if !strings.Contains(err.Error(), "clone") {
-		t.Errorf("error should mention clone failure, got: %v", err)
+	if !strings.Contains(err.Error(), "boot environment") {
+		t.Errorf("error should mention boot failure, got: %v", err)
 	}
-	// Loop must NOT run when prep fails.
 	if f.loop.calls != 0 {
 		t.Errorf("loop called despite prep failure: %d", f.loop.calls)
+	}
+	if len(f.life.tornDown) != 1 {
+		t.Errorf("expected teardown after failed boot, got %v", f.life.tornDown)
 	}
 }
 
@@ -790,7 +973,10 @@ func TestExecute_DoesNotWireOnStart(t *testing.T) {
 	spy := &wireOnStartSpy{}
 	f := newFixture(t)
 	f.uc = NewUseCase(
-		&evalEnvironmentsProvider{rt: f.rt},
+		f.provider,
+		f.envs,
+		f.life,
+		f.boot,
 		&fakeVCSRegistry{provider: f.prov},
 		f.loop,
 		broadcastutil.NoopBroadcast,

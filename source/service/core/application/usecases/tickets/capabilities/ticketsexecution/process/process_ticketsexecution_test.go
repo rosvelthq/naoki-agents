@@ -162,7 +162,9 @@ func (*bfProvider) GetFileContent(_ context.Context, _, _, _, _ string) ([]byte,
 func (*bfProvider) TarballAt(_ context.Context, _, _, _ string) (io.ReadCloser, error) {
 	panic("unused")
 }
-func (*bfProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) { return "", nil }
+func (*bfProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) {
+	return "", nil
+}
 
 func (*bfProvider) CreateRepository(_ context.Context, _ string, _ vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")

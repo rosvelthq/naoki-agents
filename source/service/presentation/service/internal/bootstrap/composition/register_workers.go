@@ -16,6 +16,7 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
 	finalizecodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/finalize"
@@ -223,6 +224,9 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: evalModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processevaluation.NewUseCase(
 			deps.EnvironmentsProvider,
+			di.MustGet[output.EnvironmentRepository](r),
+			di.MustGet[interfaces.EnvironmentLifecycleService](r),
+			di.MustGet[*bootenvironment.UseCase](r),
 			deps.VCSRegistry,
 			loop,
 			deps.Broadcast,
@@ -298,6 +302,9 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 		}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
 		return processexecution.NewUseCase(
 			deps.EnvironmentsProvider,
+			di.MustGet[output.EnvironmentRepository](r),
+			di.MustGet[interfaces.EnvironmentLifecycleService](r),
+			di.MustGet[*bootenvironment.UseCase](r),
 			deps.VCSRegistry,
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),

@@ -26,6 +26,9 @@ func (c *countingLifecycle) Provision(context.Context, interfaces.EnvironmentPro
 	c.n++
 	return &environment.Environment{ID: "env-1", Status: environment.StatusRunning}, nil
 }
+func (c *countingLifecycle) ProvisionBooting(context.Context, interfaces.EnvironmentProvisionRequest) (*environment.Environment, error) {
+	return c.Provision(context.Background(), interfaces.EnvironmentProvisionRequest{})
+}
 func (c *countingLifecycle) RequestTeardown(context.Context, interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
 	return interfaces.EnvironmentTeardownResult{}, nil
 }

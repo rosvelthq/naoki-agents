@@ -23,6 +23,10 @@ func (f *fakeLifecycle) Provision(context.Context, interfaces.EnvironmentProvisi
 	return nil, nil
 }
 
+func (f *fakeLifecycle) ProvisionBooting(context.Context, interfaces.EnvironmentProvisionRequest) (*environment.Environment, error) {
+	return nil, nil
+}
+
 func (f *fakeLifecycle) RequestTeardown(_ context.Context, req interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
 	f.teardownEnvID = req.EnvironmentID
 	return interfaces.EnvironmentTeardownResult{EnvironmentID: req.EnvironmentID, Status: "RUNNING"}, nil

@@ -71,6 +71,10 @@ func (stubLifecycle) Provision(context.Context, interfaces.EnvironmentProvisionR
 	return nil, nil
 }
 
+func (stubLifecycle) ProvisionBooting(context.Context, interfaces.EnvironmentProvisionRequest) (*domainenvironment.Environment, error) {
+	return nil, nil
+}
+
 func (stubLifecycle) RequestTeardown(context.Context, interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
 	return interfaces.EnvironmentTeardownResult{}, nil
 }

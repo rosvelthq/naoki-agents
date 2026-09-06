@@ -20,6 +20,10 @@ func (fakeLifecycle) Provision(context.Context, interfaces.EnvironmentProvisionR
 	return nil, nil
 }
 
+func (fakeLifecycle) ProvisionBooting(context.Context, interfaces.EnvironmentProvisionRequest) (*domainenvironment.Environment, error) {
+	return nil, nil
+}
+
 func (f *fakeLifecycle) RequestTeardown(_ context.Context, req interfaces.EnvironmentTeardownRequest) (interfaces.EnvironmentTeardownResult, error) {
 	if f.requestErr != nil {
 		return interfaces.EnvironmentTeardownResult{}, f.requestErr

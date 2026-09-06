@@ -3,6 +3,8 @@
 package process
 
 import (
+	"context"
+
 	"naokiagents/service/core/application/interfaces"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
@@ -11,6 +13,7 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
 )
@@ -18,6 +21,9 @@ import (
 // UseCase is the inbound entry for TICKETS_EXECUTION process.
 type UseCase struct {
 	envProvider    output.EnvironmentsProvider
+	environments   output.EnvironmentRepository
+	lifecycle      interfaces.EnvironmentLifecycleService
+	envBoot        environmentBootUC
 	vcs            output.VCSProviderRegistry
 	tickets        output.TicketRepository
 	trackers       output.TicketTrackerRepository
@@ -45,10 +51,18 @@ type UseCase struct {
 	log            output.Logger
 }
 
+// environmentBootUC is the preview boot path (same as ENVIRONMENT_BOOT / evaluation).
+type environmentBootUC interface {
+	Execute(ctx context.Context, cmd bootenvironment.Command) (bootenvironment.Response, error)
+}
+
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	envProvider output.EnvironmentsProvider,
+	environments output.EnvironmentRepository,
+	lifecycle interfaces.EnvironmentLifecycleService,
+	envBoot environmentBootUC,
 	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
@@ -76,6 +90,9 @@ func NewUseCase(
 	}
 	return &UseCase{
 		envProvider:    envProvider,
+		environments:   environments,
+		lifecycle:      lifecycle,
+		envBoot:        envBoot,
 		vcs:            vcs,
 		tickets:        tickets,
 		trackers:       trackers,

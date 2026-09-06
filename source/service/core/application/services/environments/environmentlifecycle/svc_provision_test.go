@@ -22,6 +22,27 @@ func provisionRequest() interfaces.EnvironmentProvisionRequest {
 	}
 }
 
+func TestProvisionBooting_InsertsWithoutEnqueue(t *testing.T) {
+	repo := newFakeEnvironmentRepository()
+	dispatch := &fakeJobDispatch{}
+	broadcast := &fakeBroadcast{}
+	svc := NewService(repo, &fakeEnvironmentsProvider{}, dispatch, broadcast, nil, nil)
+
+	row, err := svc.ProvisionBooting(context.Background(), provisionRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Status != domainenvironment.StatusBooting {
+		t.Fatalf("status = %s", row.Status)
+	}
+	if len(dispatch.requests) != 0 {
+		t.Fatalf("enqueued = %d, want 0", len(dispatch.requests))
+	}
+	if len(broadcast.envelopes) != 1 {
+		t.Fatalf("broadcasts = %d", len(broadcast.envelopes))
+	}
+}
+
 func TestProvision_InsertsBootingRowAndEnqueuesBoot(t *testing.T) {
 	repo := newFakeEnvironmentRepository()
 	dispatch := &fakeJobDispatch{}
@@ -73,7 +94,8 @@ func TestProvision_EnqueueFailureMarksRowError(t *testing.T) {
 	if len(repo.updated) != 1 || repo.updated[0].Status != domainenvironment.StatusError {
 		t.Fatalf("updated = %+v", repo.updated)
 	}
-	if len(broadcast.envelopes) != 1 {
+	// BOOTING from ProvisionBooting, then ERROR after enqueue failure.
+	if len(broadcast.envelopes) != 2 {
 		t.Fatalf("broadcasts = %d", len(broadcast.envelopes))
 	}
 }

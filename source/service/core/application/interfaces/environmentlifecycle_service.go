@@ -17,6 +17,10 @@ import (
 // RequestTeardown, which only enqueues the job so the work survives a disconnect.
 type EnvironmentLifecycleService interface {
 	Provision(ctx context.Context, req EnvironmentProvisionRequest) (*environment.Environment, error)
+	// ProvisionBooting inserts a BOOTING row without enqueueing ENVIRONMENT_BOOT.
+	// Callers that already hold the project job lock (e.g. TICKETS_EVALUATION) must
+	// boot synchronously via boot.UseCase to avoid lock-key deadlock with the boot worker.
+	ProvisionBooting(ctx context.Context, req EnvironmentProvisionRequest) (*environment.Environment, error)
 	RequestTeardown(ctx context.Context, req EnvironmentTeardownRequest) (EnvironmentTeardownResult, error)
 	Teardown(ctx context.Context, environmentID string) (EnvironmentTeardownResult, error)
 }

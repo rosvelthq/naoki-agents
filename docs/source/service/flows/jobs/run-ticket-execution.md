@@ -40,6 +40,7 @@ Adapter: `adapters/workers/execution.Handler` — **process → apply → publis
 Scaffold: `process_ticketsexecution_*.go` + `process/library/`. Orchestrates preflight → begin run → workspaces → agent loop → capture/push.
 
 - Hatsu agent loop on `LLMAgent`; container work via `EnvironmentsProvider`.
+- **Preview-class environment (1:1 with evaluation/preview):** reuses the ticket’s RUNNING `orc_environments` row when present; otherwise `ProvisionBooting` + sync `boot.UseCase` (same lock-safe path as evaluation). Sessions attach via `sessionworkspace`. Legacy parallel `group.Boot` remains only when lifecycle/boot deps are unset (unit tests).
 - Evaluation summary loaded from `tkt_events` when `evaluation_ref` is set.
 - Agent loop includes read-only **`naoki_*` tools** (same `library/ticketcontext/` gate as evaluation). On re-runs or tickets with history, the prompt directs the agent to call `naoki_get_ticket` and `naoki_list_activity` before editing code.
 - **Dependency preflight** (after infra gates, before `openAttempt`): `dependencyanalyzer` scans project peers (`IN_PROGRESS` / `IN_REVIEW`) and open Naoki PR branches (`naoki/exec/{ticketId}/1`). Confidence **> 0.7** → `ApplyBlocker` + gate `StoppedReasonBlockedDependency` (no agent loop). **0.3–0.7** → append `DEPENDENCY_HINT` event only.

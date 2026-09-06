@@ -106,6 +106,12 @@ func toAPIContents(msgs []output.LLMMessage) (systemInstruction *content, conten
 		systemInstruction = &content{Parts: []part{{Text: combined}}}
 	}
 
+	// Vertex reject requests with system_instruction alone — contents must be
+	// non-empty. Seed a Continue turn when the conversation was system-only.
+	if len(contents) == 0 {
+		contents = []content{{Role: "user", Parts: []part{{Text: "Continue."}}}}
+	}
+
 	return systemInstruction, contents
 }
 

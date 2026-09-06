@@ -1,21 +1,34 @@
-// Package process runs an EVALUATION job end-to-end: boot per-repo environments,
-// clone, inventory, single LLM evaluation, then disconnect the group.
+// Package process runs an EVALUATION job end-to-end: provision+boot the same
+// preview-class environment as POST /v1/environments, inventory, single LLM
+// evaluation, then leave the environment RUNNING for TICKETS_EXECUTION reuse
+// (idle TTL 5m).
 //
 // Flow: docs/source/service/flows/jobs/run-ticket-evaluation.md
 package process
 
 import (
+	"context"
+
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
 )
 
+// environmentBootUC is the preview boot path (same as ENVIRONMENT_BOOT worker).
+type environmentBootUC interface {
+	Execute(ctx context.Context, cmd bootenvironment.Command) (bootenvironment.Response, error)
+}
+
 type UseCase struct {
 	envProvider        output.EnvironmentsProvider
+	environments       output.EnvironmentRepository
+	lifecycle          interfaces.EnvironmentLifecycleService
+	envBoot            environmentBootUC
 	vcs                output.VCSProviderRegistry
 	loop               agentloopsvc.AgentLoop
 	broadcast          interfaces.BroadcastService
@@ -43,6 +56,9 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	envProvider output.EnvironmentsProvider,
+	environments output.EnvironmentRepository,
+	lifecycle interfaces.EnvironmentLifecycleService,
+	envBoot environmentBootUC,
 	vcs output.VCSProviderRegistry,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
@@ -67,6 +83,9 @@ func NewUseCase(
 	}
 	return &UseCase{
 		envProvider:        envProvider,
+		environments:       environments,
+		lifecycle:          lifecycle,
+		envBoot:            envBoot,
 		vcs:                vcs,
 		loop:               loop,
 		broadcast:          broadcast,

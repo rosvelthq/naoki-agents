@@ -58,7 +58,7 @@ Scaffold: `process_ticketsevaluation_*.go` + `process/library/` (topology, parse
 
 - Loads tickets, tracker, project links, latest succeeded image per repo.
 - **Dependency workflow (agent-owned):** after the evaluating move, the agent loop iterates between reading peer/repo state (`naoki_get_ticket`, `naoki_list_tickets`, …), inferring logical order, and declaring relations via **`naoki_create_relation`** (`BLOCKED_BY` / `CHILD_OF`). The tool validates org scope, same project, cycles, and applies `ApplyBlocker` for `BLOCKED_BY`. No pre-loop `WireOnStart` heuristics.
-- Prepares workspace (container runtime): clone/install, runs LLM in eval image (`NAOKI_EVAL_IMAGE`, `NAOKI_EVAL_MODEL`).
+- **Preview-class environment (1:1 with `POST /v1/environments`):** `ProvisionBooting` inserts a BOOTING `orc_environments` row **without** enqueueing `ENVIRONMENT_BOOT` (avoids lock-key deadlock with the evaluation job’s `project:{id}` lock), then runs `boot.UseCase.Execute` inline — same naokifile image, ports, SETUP/RUN, and health as preview. Inventory runs via `sessionworkspace` attach. The environment stays **RUNNING** with idle TTL **5m** for `TICKETS_EXECUTION` reuse (no ephemeral disconnect).
 - Agent loop includes **`naoki_*` tools** (read + `naoki_create_relation` on eval only) backed by `library/ticketcontext/` — org hard scope from the primary ticket's tracker; default list scope is the job project and excludes DONE/DELIVERED/CANCELLED unless filtered explicitly.
 - Returns `processevaluation.Result` (per-ticket complexity, confidence, summary ref). Failure without crash-class → pool may retry only if crash-class; otherwise handler maps to terminal result on apply path.
 
@@ -94,8 +94,9 @@ Requires DeepSeek or mock LLM, PostgreSQL job queue, ticket/repos/trackers/image
 | `tickets` | complexity, confidence, status (verdict-driven) |
 | `tkt_events` | EVALUATION rows |
 | `orc_jobs` | follow-up DECOMPOSITION / TICKETS_EXECUTION rows |
-| Container runtime | ephemeral eval containers (labels `naoki.phase=evaluation`) |
-| External | LLM API, VCS clone |
+| `orc_environments` | preview-class BOOTING→RUNNING row; idle TTL 5m after eval |
+| Container runtime | same boot path as preview (`naoki.phase=environment`); left RUNNING for exec |
+| External | LLM API, VCS clone (via boot.UseCase) |
 
 ## Code index
 

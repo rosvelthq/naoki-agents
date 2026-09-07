@@ -55,6 +55,7 @@ type project struct {
 	dnsmasqPID    int
 	ttlTimer      *time.Timer
 	ttlGeneration uint64
+	expiresAt     time.Time // durable TTL deadline; restored across restarts
 }
 
 type vm struct {
@@ -145,14 +146,31 @@ func metalnodeRootfsDir() string {
 }
 
 func main() {
+	os.Exit(runCLI(os.Args[1:]))
+}
+
+// runServe is the daemon entrypoint (`nknode serve`). It re-adopts durable
+// runtimes instead of wiping host networking, and on SIGTERM detaches without
+// destroying Firecracker children (see systemd KillMode=process).
+func runServe() {
+	lock, err := acquireServeLock()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		_ = lock.Close()
+	}()
+
 	initNetworkConfig()
-	cleanupStaleRuntime()
 	scripts := metalnodeRootfsDir()
 	s := &server{
 		projects:    make(map[string]*project),
 		imageBuilds: make(map[string]*pendingImageBuild),
 		scripts:     scripts,
 	}
+	s.reconcileRuntime()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -175,7 +193,7 @@ func main() {
 	httpServer := &http.Server{Addr: addr, Handler: mux}
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("nknode listening on %s scripts=%s", addr, scripts)
+		log.Printf("nknode listening on %s scripts=%s state=%s", addr, scripts, runtimeStatePath())
 		serverErr <- httpServer.ListenAndServe()
 	}()
 
@@ -190,7 +208,11 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)
-		s.destroyAll()
+		// Detach only: persist the map and leave Firecracker/socat/dnsmasq
+		// running so the next serve can re-adopt. Explicit DELETE / TTL still
+		// tear down via destroyProject.
+		s.persistState()
+		log.Printf("nknode shutdown: detached %d project(s); runtimes left running", len(s.snapshotDurableState().Projects))
 	}
 }
 
@@ -269,6 +291,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	if len(pending) == 0 {
 		s.resetProjectTTL(projectID, p, req.TTLMinutes)
+		s.persistState()
 		writeJSON(w, http.StatusOK, s.projectResp(p))
 		return
 	}
@@ -308,6 +331,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	s.configureProjectHosts(ctx, p)
 	p.refreshRunningStatus()
 	s.resetProjectTTL(projectID, p, req.TTLMinutes)
+	s.persistState()
 	writeJSON(w, http.StatusAccepted, s.projectResp(p))
 }
 
@@ -421,18 +445,7 @@ func (s *server) resetProjectTTL(projectID string, p *project, ttlMinutes int) {
 		ttlMinutes = maximumProjectTTLMinutes
 	}
 	d := time.Duration(ttlMinutes) * time.Minute
-	p.mu.Lock()
-	p.ttlGeneration++
-	generation := p.ttlGeneration
-	if p.ttlTimer != nil {
-		p.ttlTimer.Stop()
-	}
-	p.ttlTimer = time.AfterFunc(d, func() {
-		if err := s.expireProject(projectID, p, generation); err != nil && err.Error() != "not found" {
-			log.Printf("expire project %s: %v", projectID, err)
-		}
-	})
-	p.mu.Unlock()
+	s.armProjectTTL(projectID, p, d)
 }
 
 func (s *server) expireProject(projectID string, p *project, generation uint64) error {
@@ -831,6 +844,7 @@ func (s *server) destroyProjectLocked(projectID string, p *project) error {
 	// Drop any leftover per-VM disks for this job (failed boots, races).
 	_ = os.RemoveAll(filepath.Join(dataDir, "vms", sanitizeID(projectID)))
 	teardownJobBridge(p.bridge)
+	s.persistState()
 	return nil
 }
 
@@ -840,6 +854,7 @@ func (s *server) removeEnvironment(p *project, name string) {
 	delete(p.vms, name)
 	p.mu.Unlock()
 	cleanupVM(v)
+	s.persistState()
 }
 
 func cleanupVM(v *vm) {

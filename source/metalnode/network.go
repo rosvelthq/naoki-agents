@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -234,41 +233,9 @@ func killListenersOnPort(port int) {
 	_ = exec.Command("fuser", "-k", fmt.Sprintf("%d/tcp", port)).Run()
 }
 
-// reclaimPublishPortRange drops orphan socat/forwards after agent restart.
-func reclaimPublishPortRange() {
-	for port := portMin; port <= portMax; port++ {
-		if !hostPortFree(port) {
-			killListenersOnPort(port)
-		}
-	}
-	portMu.Lock()
-	usedPorts = map[int]bool{}
-	portMu.Unlock()
-}
-
-// cleanupStaleRuntime removes resources from a previous nknode process. The
-// daemon does not persist project state, so keeping those children would make
-// them unreachable and impossible to delete through the API.
-func cleanupStaleRuntime() {
-	reclaimPublishPortRange()
-	vmRoot := filepath.Join(dataDir, "vms")
-	_ = exec.Command("pkill", "-f", "firecracker.*"+vmRoot).Run()
-
-	out, err := exec.Command("ip", "-o", "link", "show").Output()
-	if err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			name := strings.TrimSuffix(strings.Split(fields[1], "@")[0], ":")
-			if strings.HasPrefix(name, "br-n") || isNaokiTap(name) {
-				_ = runCmd(context.Background(), "sudo", "ip", "link", "delete", name)
-			}
-		}
-	}
-	_ = os.RemoveAll(vmRoot)
-}
+// cleanupStaleRuntime is intentionally gone: a volatile wipe of every br-n* /
+// firecracker / vm dir made restarts and accidental second processes catastrophic.
+// Boot path is reconcileRuntime in reconcile.go.
 
 func isNaokiTap(name string) bool {
 	if len(name) != 10 || !strings.HasPrefix(name, "nt") {

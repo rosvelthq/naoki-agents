@@ -19,7 +19,7 @@ Hoy el runtime de Pods es **Linux+KVM+Firecracker**. Darwin/Windows en `nknode` 
 
 ## Siguiente (cuando toque)
 
-- [ ] `nknode serve` como entrypoint único (flags/env), units solo wrappers
+- [x] `nknode serve` como entrypoint único (flags/env), units solo wrappers — durable `state.json` + reconcile-on-boot
 - [ ] build tags / GOOS matrix CI para el binario
 - [ ] Documentar qué hace `nknode` en Darwin/Windows vs Linux metal
 - [ ] Quitar bake de `nkpod` del OCI → mount/vsock (ver `source/naokipod/TODO.md`)

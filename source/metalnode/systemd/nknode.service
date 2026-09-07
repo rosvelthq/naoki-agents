@@ -6,10 +6,11 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=-/etc/naoki/nknode.env
-ExecStart=/usr/local/bin/nknode
-# nknode state is in-memory. Stop every child on restart so Firecracker,
-# dnsmasq, and socat cannot outlive the control-plane state that owns them.
-KillMode=control-group
+ExecStart=/usr/local/bin/nknode serve
+# Kill only the daemon PID so Firecracker / socat / dnsmasq survive restart and
+# can be re-adopted from /var/lib/naoki/state.json. Explicit DELETE and TTL still
+# tear down children via the API.
+KillMode=process
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536

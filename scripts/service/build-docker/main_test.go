@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -18,68 +20,36 @@ func TestParseArgs_forwardsDockerFlags(t *testing.T) {
 	}
 }
 
-func TestSanitizeLDFlag(t *testing.T) {
-	got := sanitizeLDFlag("  Minor Rosvelt  ")
-	if got != "Minor_Rosvelt" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-func TestResolveOrigin_GHA(t *testing.T) {
-	t.Setenv("GITHUB_ACTIONS", "true")
-	t.Setenv("BUILD_ORIGIN", "ignored")
-	if got := resolveOrigin(); got != "GHA" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-func TestResolveOrigin_override(t *testing.T) {
-	t.Setenv("GITHUB_ACTIONS", "")
-	t.Setenv("BUILD_ORIGIN", "laptop-ci")
-	if got := resolveOrigin(); got != "laptop-ci" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-func TestDockerBuildArgv_defaults(t *testing.T) {
-	meta := Meta{
-		Commit: "abc", Branch: "dev", Author: "A/a@b.c",
-		BuiltAt: "2026-01-01T00:00:00Z", Origin: "GHA", DirtyWorktree: "false",
-	}
-	argv := dockerBuildArgv(meta, []string{"-t", "repo:tag"})
+func TestDockerBuildArgv_noMetaSignatureBuildArg(t *testing.T) {
+	argv := dockerBuildArgv([]string{"-t", "repo:tag"})
 	joined := strings.Join(argv, " ")
-	for _, want := range []string{
-		"BUILD_COMMIT=abc",
-		"BUILD_ORIGIN=GHA",
-		"BUILD_DIRTY_WORKTREE=false",
-		"--platform linux/amd64",
-		"-f Dockerfile",
-		"-t repo:tag",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("missing %q in %q", want, joined)
-		}
+	if strings.Contains(joined, "BUILD_IMPRINT") || strings.Contains(joined, "BUILD_COMMIT=") {
+		t.Fatalf("unexpected meta-signature build-args: %q", joined)
 	}
 	if argv[len(argv)-1] != "." {
 		t.Fatalf("expected trailing context ., got %v", argv)
 	}
 }
 
-func TestDockerBuildArgv_respectsUserPlatformFileContext(t *testing.T) {
-	meta := Meta{Commit: "c", DirtyWorktree: "true"}
-	argv := dockerBuildArgv(meta, []string{"--platform", "linux/arm64", "-f", "Dockerfile.alt", "-t", "x:y", "ctx"})
-	joined := strings.Join(argv, " ")
-	if strings.Contains(joined, "linux/amd64") {
-		t.Fatalf("should not inject default platform: %q", joined)
+func TestWriteGenInit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "zz_meta_signature_gen.go")
+	if err := writeGenInit(path, "abc123"); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(joined, "-f Dockerfile.alt") {
-		t.Fatalf("missing user -f: %q", joined)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Count(joined, "-f ") != 1 {
-		t.Fatalf("expected one -f, got %q", joined)
+	s := string(raw)
+	if !strings.Contains(s, "metaSignatureStatus = 200") {
+		t.Fatalf("missing status 200: %s", s)
 	}
-	if argv[len(argv)-1] != "ctx" {
-		t.Fatalf("expected user context last, got %v", argv)
+	if !strings.Contains(s, `metaSignature = "abc123"`) {
+		t.Fatalf("missing content: %s", s)
+	}
+	if !strings.Contains(s, "func init()") {
+		t.Fatal("missing init")
 	}
 }
 
@@ -92,10 +62,17 @@ func TestCollect_smoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.Commit == "" || meta.Origin == "" || meta.BuiltAt == "" {
-		t.Fatalf("incomplete meta: %+v", meta)
+	if meta.CommitHead == "" || meta.Origin == "" {
+		t.Fatalf("incomplete: %+v", meta)
 	}
-	if meta.DirtyWorktree != "true" && meta.DirtyWorktree != "false" {
-		t.Fatalf("dirty-worktree=%q", meta.DirtyWorktree)
+	if !strings.Contains(meta.Author, "<") {
+		t.Fatalf("author=%q", meta.Author)
+	}
+}
+
+func TestResolveOrigin_GHA(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+	if got := resolveOrigin(); got != "GHA" {
+		t.Fatalf("got %q", got)
 	}
 }

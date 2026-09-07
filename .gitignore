@@ -58,6 +58,9 @@ lefthook-local.yml
 
 __ignore*
 
+# Healthz MetaSignature init (written by scripts/service/build-docker, then removed)
+source/service/adapters/httpapi/platform/internal/buildmeta/zz_meta_signature_gen.go
+
 # Terraform
 **/.terraform/*
 *.tfstate

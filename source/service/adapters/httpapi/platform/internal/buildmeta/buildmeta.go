@@ -1,96 +1,78 @@
-// Package buildmeta holds imprint fields baked into the binary at build time
-// (via -ldflags -X) plus process-start time. GET /healthz?meta=signature
-// returns them as an obfuscated blob — enough to deter casual peeking, not a
-// real secret channel.
+// Package buildmeta serves GET /healthz?meta=signature from package-level
+// defaults, optionally overridden by a generated init (zz_meta_signature_gen.go).
+//
+// Committed defaults:
+//
+//	metaSignature       = ""
+//	metaSignatureStatus = 404
+//
+// build-docker writes zz_meta_signature_gen.go (gitignored) whose init sets
+// metaSignature to the pre-sealed blob and metaSignatureStatus to 200.
+//
+// Wire contract stays ?meta=signature + JSON field "signature".
 package buildmeta
 
 import (
 	"encoding/base64"
-	"encoding/json"
-	"time"
 )
 
-// Set at link time, e.g.:
-//
-//	-X naokiagents/service/adapters/httpapi/platform/internal/buildmeta.CommitHead=…
+// Default / override targets. Generated init overwrites these.
 var (
-	BuiltAt       = ""
-	CommitHead    = ""
-	BranchHead    = ""
-	Author        = ""
-	Origin        = "" // "GHA", build hostname, or other build host label
-	DirtyWorktree = "" // "true" | "false" | ""
+	metaSignature       = ""
+	metaSignatureStatus = 404
 )
 
-// obfuscationKey is intentionally public in the binary. XOR + base64 only
-// keeps /healthz from dumping plaintext to every browser that hits it.
-const obfuscationKey = "naoki-healthz-meta-v1"
+// ObfuscationKey is public on purpose (deterrence only). build-docker and
+// healthz-meta must use the same value when sealing/opening.
+const ObfuscationKey = "naoki-healthz-meta-v1"
 
-// Meta is the stable JSON shape sealed into signature (kebab-case keys).
-type Meta struct {
-	ProcessStartedAt string `json:"process-started-at"`
-	BuiltAt          string `json:"built-at"`
-	CommitHead       string `json:"commit-head"`
-	BranchHead       string `json:"branch-head"`
-	Author           string `json:"author"`
-	Origin           string `json:"origin"`
-	DirtyWorktree    bool   `json:"dirty-worktree"`
+// MetaSignature is the plaintext build meta sealed at image build time.
+type MetaSignature struct {
+	BuiltAt       string `json:"built-at"`
+	CommitHead    string `json:"commit-head"`
+	BranchHead    string `json:"branch-head"`
+	Author        string `json:"author"`
+	Origin        string `json:"origin"`
+	DirtyWorktree bool   `json:"dirty-worktree"`
 }
 
-var (
-	processStartedAt string
-)
-
-func init() {
-	processStartedAt = time.Now().UTC().Format(time.RFC3339)
+// MetaSignatureStatus is 200 (ok) or 404 (missing). Gen init is the only override path.
+func MetaSignatureStatus() int {
+	return metaSignatureStatus
 }
 
-// Snapshot returns the current meta. Origin is link-time only; when unset it
-// stays "unknown" (never the runtime hostname — that would look like a build host).
-func Snapshot() Meta {
-	origin := Origin
-	if origin == "" {
-		origin = "unknown"
-	}
-	return Meta{
-		ProcessStartedAt: processStartedAt,
-		BuiltAt:          BuiltAt,
-		CommitHead:       CommitHead,
-		BranchHead:       BranchHead,
-		Author:           Author,
-		Origin:           origin,
-		DirtyWorktree:    DirtyWorktree == "true",
-	}
+// MetaSignatureSealed returns the pre-sealed blob (empty unless status is 200).
+func MetaSignatureSealed() string {
+	return metaSignature
 }
 
-// Signature returns base64(XOR(json(Snapshot()))). The payload shape is fixed
-// (no field selection); within a process process-started-at is process-start time.
-func Signature() string {
-	raw, err := json.Marshal(Snapshot())
-	if err != nil {
-		return ""
+// MetaSignatureField is the JSON value for healthz ?meta=signature:
+// sealed string when status is 200 with non-empty content, otherwise 404.
+func MetaSignatureField() any {
+	if metaSignatureStatus == 200 && metaSignature != "" {
+		return metaSignature
 	}
-	return Seal(raw)
+	return 404
 }
 
 // Seal XOR-obfuscates payload then base64-encodes it.
 func Seal(payload []byte) string {
 	out := make([]byte, len(payload))
-	key := []byte(obfuscationKey)
+	key := []byte(ObfuscationKey)
 	for i, b := range payload {
 		out[i] = b ^ key[i%len(key)]
 	}
 	return base64.StdEncoding.EncodeToString(out)
 }
 
-// Open reverses Seal. Exported for operators and tests.
-func Open(signature string) ([]byte, error) {
-	raw, err := base64.StdEncoding.DecodeString(signature)
+// Open reverses Seal.
+func Open(sealed string) ([]byte, error) {
+	raw, err := base64.StdEncoding.DecodeString(sealed)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]byte, len(raw))
-	key := []byte(obfuscationKey)
+	key := []byte(ObfuscationKey)
 	for i, b := range raw {
 		out[i] = b ^ key[i%len(key)]
 	}

@@ -19,57 +19,59 @@ It is **not** behind `authMw`, `orgMw`, `requirePerm`, or `middleware.Recovery()
 `handleHealth` in `routes.go`:
 
 1. Default: `{"status":"ok"}`.
-2. `?meta=signature`: same status plus `signature` — base64(XOR(json(build meta))). Obfuscation only (key is in the binary); not a real secret channel.
-3. No other query flags. The sealed payload is always the full meta object so the blob does not change shape per request.
+2. `?meta=signature` reads package vars in `buildmeta` (set once via `init`):
+   - default (no gen file): `{"status":"ok","signature":404}`
+   - generated ok: `{"status":"ok","signature":"<pre-sealed base64>"}` with `metaSignatureStatus=200`
+3. HTTP status stays **200** (ALB-safe). Missing meta signature is `signature: 404` in the body.
 
-Build imprint fields are linked via `-ldflags -X` on `internal/buildmeta`
-(Docker `BUILD_*` args). Prefer:
+### MetaSignature injection
 
-```bash
-go run -C scripts/service/build-docker . -t <image>:<tag>
+Committed defaults in `buildmeta`:
+
+```go
+var metaSignature = ""
+var metaSignatureStatus = 404
 ```
 
-That wrapper auto-collects commit/branch/author/`built-at`/`origin`/
-`dirty-worktree` from git + host (`origin=GHA` when `GITHUB_ACTIONS=true`).
-CI (`builld-and-push.yml`) and manual builds should use the same command.
-`process-started-at` is when this process booted (UTC RFC3339), not image
-build or terraform apply. `origin` is link-time only (`unknown` if the image
-was built without imprint). `dirty-worktree` is true when
-`git status --porcelain` was non-empty at image build.
+`go run -C scripts/service/build-docker . -t …` collects git meta (`Name <email>`, etc.), seals it, writes gitignored `zz_meta_signature_gen.go` whose `init` sets `metaSignature` + `metaSignatureStatus=200`, runs `docker build`, then deletes the gen file.
 
 ## Response
 
-| Request | Status | Body |
-|---------|--------|------|
-| `GET /healthz` | `200` | `{"status":"ok"}` |
-| `GET /healthz?meta=signature` | `200` | `{"status":"ok","signature":"<base64>"}` |
+| Request | Body `signature` |
+|---------|------------------|
+| no query | (absent) |
+| `?meta=signature` missing gen | `404` |
+| `?meta=signature` ok | sealed string |
 
-Sealed JSON shape:
+Sealed plaintext JSON (no `process-started-at` — sealed at image build):
 
 ```json
 {
-  "process-started-at": "…",
   "built-at": "…",
   "commit-head": "…",
   "branch-head": "…",
-  "author": "…",
+  "author": "マイノル <…@…>",
   "origin": "GHA",
   "dirty-worktree": false
 }
 ```
 
-Decode (same XOR key as `buildmeta.Open`):
+Decode with:
 
 ```bash
-python3 -c "import base64,sys; k=b'naoki-healthz-meta-v1'; d=base64.b64decode(sys.argv[1]); print(bytes(b^k[i%len(k)] for i,b in enumerate(d)).decode())" "$SIGNATURE"
+go run -C scripts/service/healthz-meta . api.stg.rosvelt.com
+# → {"status":"ok","signature":{ …MetaSignature… }}  (or signature: 404)
+
+go run -C scripts/service/healthz-meta . --signature "$SIGNATURE"
+# → { …MetaSignature… } only
 ```
 
 ## Code index
 
 | Piece | Path |
 |-------|------|
-| Route registration | `source/service/adapters/httpapi/platform/routes.go` — `RegisterRoutes`, `handleHealth` |
-| Build meta + seal | `source/service/adapters/httpapi/platform/internal/buildmeta` |
-| JSON helper | `source/service/adapters/httpapi/platform/internal/httputil/responses.go` — `WriteJSON` |
-| Server startup | `source/service/presentation/service/main.go` |
-| Image ldflags | `Dockerfile` (`BUILD_*` args); `scripts/service/build-docker`; `.github/workflows/builld-and-push.yml` |
+| Route | `routes.go` — `handleHealth` |
+| Defaults + Seal/Open | `internal/buildmeta` |
+| Gen init (gitignored) | `internal/buildmeta/zz_meta_signature_gen.go` |
+| Writer + docker | `scripts/service/build-docker` |
+| Image | `Dockerfile` |

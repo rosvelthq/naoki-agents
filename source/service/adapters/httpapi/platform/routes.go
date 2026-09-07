@@ -549,9 +549,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("meta") == "signature" {
-		httputil.WriteJSON(w, http.StatusOK, map[string]string{
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":    "ok",
-			"signature": buildmeta.Signature(),
+			"signature": buildmeta.MetaSignatureField(),
 		})
 		return
 	}

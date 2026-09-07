@@ -104,8 +104,9 @@ paths:
           in: query
           required: false
           description: >
-            When set to `signature`, includes an obfuscated build/deploy meta
-            blob (base64 XOR). Deterrence only — not a cryptographic secret.
+            When set to `signature`, returns build MetaSignature. Field `signature` is
+            404 (no gen file) or a pre-sealed base64 blob when metaSignatureStatus
+            was set to 200 at build via zz_meta_signature_gen.go.
           schema:
             type: string
             enum: [signature]
@@ -122,9 +123,11 @@ paths:
                     type: string
                     example: ok
                   signature:
-                    type: string
-                    description: Present only when meta=signature.
-                    example: "…"
+                    description: 404 missing, or sealed string when ok (200).
+                    oneOf:
+                      - type: integer
+                        enum: [404]
+                      - type: string
 
   /internal/appvars/reload:
     post:

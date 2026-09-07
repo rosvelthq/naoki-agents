@@ -2,7 +2,6 @@ package buildmeta
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -18,64 +17,63 @@ func TestSealOpen_roundTrip(t *testing.T) {
 	}
 }
 
-func TestSnapshot_sealStable(t *testing.T) {
-	BuiltAt = "2026-09-07T12:00:00Z"
-	CommitHead = "deadbeef"
-	BranchHead = "dev"
-	Author = "Minor <minor@example.com>"
-	Origin = "GHA"
-	DirtyWorktree = "true"
-	processStartedAt = "2026-09-08T01:00:00Z"
+func TestDefaults(t *testing.T) {
+	resetForTest()
+	if MetaSignatureStatus() != 404 || MetaSignatureSealed() != "" {
+		t.Fatalf("status=%d sealed=%q", MetaSignatureStatus(), MetaSignatureSealed())
+	}
+	if MetaSignatureField() != 404 {
+		t.Fatalf("field=%v", MetaSignatureField())
+	}
+}
 
-	raw1, err := json.Marshal(Snapshot())
+func TestMetaSignatureField_ok(t *testing.T) {
+	meta := MetaSignature{
+		BuiltAt:    "2026-09-07T12:00:00Z",
+		CommitHead: "deadbeef",
+		BranchHead: "dev",
+		Author:     "マイノル <97069334+MY-RV@users.noreply.github.com>",
+		Origin:     "GHA",
+	}
+	raw, err := json.Marshal(meta)
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw2, err := json.Marshal(Snapshot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw1) != string(raw2) {
-		t.Fatalf("snapshot not stable:\n%s\n%s", raw1, raw2)
-	}
+	sealed := Seal(raw)
+	setForTest(sealed, 200)
+	defer resetForTest()
 
-	sig := Seal(raw1)
-	plain, err := Open(sig)
+	if MetaSignatureStatus() != 200 {
+		t.Fatalf("status=%d", MetaSignatureStatus())
+	}
+	if MetaSignatureSealed() != sealed || MetaSignatureField() != sealed {
+		t.Fatal("meta signature field mismatch")
+	}
+	plain, err := Open(MetaSignatureSealed())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got Meta
+	var got MetaSignature
 	if err := json.Unmarshal(plain, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.CommitHead != "deadbeef" || got.Origin != "GHA" || !got.DirtyWorktree {
-		t.Fatalf("unexpected meta: %+v", got)
-	}
-	if got.ProcessStartedAt != "2026-09-08T01:00:00Z" || got.BuiltAt != "2026-09-07T12:00:00Z" {
-		t.Fatalf("unexpected times: %+v", got)
-	}
-	if got.BranchHead != "dev" || got.Author != "Minor <minor@example.com>" {
-		t.Fatalf("unexpected identity: %+v", got)
-	}
-	if !strings.Contains(string(raw1), `"dirty-worktree":true`) {
-		t.Fatalf("expected kebab-case dirty-worktree in %s", raw1)
-	}
-	if !strings.Contains(string(raw1), `"process-started-at"`) {
-		t.Fatalf("expected process-started-at in %s", raw1)
+	if got.Author != meta.Author || got.CommitHead != meta.CommitHead {
+		t.Fatalf("got %+v", got)
 	}
 }
 
-func TestSnapshot_dirtyWorktreeFalseWhenUnset(t *testing.T) {
-	DirtyWorktree = ""
-	Origin = "box"
-	if Snapshot().DirtyWorktree {
-		t.Fatal("expected dirty-worktree false when unset")
+func TestMetaSignatureField_okButEmpty(t *testing.T) {
+	setForTest("", 200)
+	defer resetForTest()
+	if MetaSignatureField() != 404 {
+		t.Fatalf("field=%v want 404", MetaSignatureField())
 	}
 }
 
-func TestSnapshot_originUnknownWhenUnset(t *testing.T) {
-	Origin = ""
-	if got := Snapshot().Origin; got != "unknown" {
-		t.Fatalf("origin=%q want unknown", got)
+func TestMetaSignatureField_non200(t *testing.T) {
+	setForTest("ignored", 0)
+	defer resetForTest()
+	if MetaSignatureField() != 404 {
+		t.Fatalf("field=%v want 404", MetaSignatureField())
 	}
 }

@@ -1,25 +1,28 @@
-// Command build-docker runs `docker build` from the repo root and auto-injects
-// BUILD_* imprint args for GET /healthz?meta=signature.
+// Command build-docker generates buildmeta/zz_meta_signature_gen.go then runs docker build.
 //
 // Usage:
 //
 //	go run -C scripts/service/build-docker . -t <image>:<tag>
-//	go run -C scripts/service/build-docker . --platform linux/amd64 -t <image>:<tag>
-//
-// Defaults: context `.`, `-f Dockerfile`, `--platform linux/amd64` when omitted.
-// Extra args are forwarded to `docker build` after the imprint build-args.
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// Must match buildmeta.ObfuscationKey.
+const obfuscationKey = "naoki-healthz-meta-v1"
+
+const genFileRel = "source/service/adapters/httpapi/platform/internal/buildmeta/zz_meta_signature_gen.go"
 
 func main() {
 	printArgs, dockerArgs, err := parseArgs(os.Args[1:])
@@ -42,10 +45,21 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		fail(err)
+	}
+	sealed := seal(raw)
 
-	argv := dockerBuildArgv(meta, dockerArgs)
-	fmt.Fprintf(os.Stderr, "build-docker: origin=%s commit=%s branch=%s dirty-worktree=%s built-at=%s\n",
-		meta.Origin, short(meta.Commit), meta.Branch, meta.DirtyWorktree, meta.BuiltAt)
+	genPath := filepath.Join(root, filepath.FromSlash(genFileRel))
+	if err := writeGenInit(genPath, sealed); err != nil {
+		fail(err)
+	}
+	defer func() { _ = os.Remove(genPath) }()
+
+	argv := dockerBuildArgv(dockerArgs)
+	fmt.Fprintf(os.Stderr, "build-docker: origin=%s commit=%s branch=%s dirty-worktree=%v author=%q\n",
+		meta.Origin, short(meta.CommitHead), meta.BranchHead, meta.DirtyWorktree, meta.Author)
 
 	if printArgs {
 		fmt.Println(strings.Join(argv, " "))
@@ -64,13 +78,11 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: build-docker [docker build flags...]")
-	fmt.Fprintln(os.Stderr, "  Auto-collects git/host imprint and passes BUILD_* --build-arg values.")
+	fmt.Fprintln(os.Stderr, "  Writes zz_meta_signature_gen.go (init override), builds image, then removes the gen file.")
 	fmt.Fprintln(os.Stderr, "  Example: go run -C scripts/service/build-docker . -t repo:sha")
-	fmt.Fprintln(os.Stderr, "  -print-args  print docker argv and exit (no docker)")
+	fmt.Fprintln(os.Stderr, "  -print-args  print docker argv and exit (gen file still written then removed)")
 }
 
-// parseArgs peels our flags; everything else is forwarded to docker build
-// (including -t / --platform).
 func parseArgs(args []string) (printArgs bool, dockerArgs []string, err error) {
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -89,54 +101,71 @@ func parseArgs(args []string) (printArgs bool, dockerArgs []string, err error) {
 	return printArgs, dockerArgs, nil
 }
 
-// Meta is the imprint passed as Docker BUILD_* args.
-type Meta struct {
-	Commit        string
-	Branch        string
-	Author        string
-	BuiltAt       string
-	Origin        string
-	DirtyWorktree string // "true" | "false"
+// MetaSignature is sealed into zz_meta_signature_gen.go at build time.
+// Field set must stay aligned with buildmeta.MetaSignature.
+type MetaSignature struct {
+	BuiltAt       string `json:"built-at"`
+	CommitHead    string `json:"commit-head"`
+	BranchHead    string `json:"branch-head"`
+	Author        string `json:"author"`
+	Origin        string `json:"origin"`
+	DirtyWorktree bool   `json:"dirty-worktree"`
 }
 
-// Collect reads git + host (and GITHUB_* when present).
-func Collect(root string) (Meta, error) {
+func Collect(root string) (MetaSignature, error) {
 	commit, err := gitOutput(root, "rev-parse", "HEAD")
 	if err != nil {
-		return Meta{}, err
+		return MetaSignature{}, err
 	}
 
 	branch := strings.TrimSpace(os.Getenv("GITHUB_REF_NAME"))
 	if branch == "" {
 		branch, err = gitOutput(root, "rev-parse", "--abbrev-ref", "HEAD")
 		if err != nil {
-			return Meta{}, err
+			return MetaSignature{}, err
 		}
 	}
 
-	author, err := gitOutput(root, "log", "-1", "--format=%an/%ae")
+	author, err := gitOutput(root, "log", "-1", "--format=%an <%ae>")
 	if err != nil {
-		return Meta{}, err
+		return MetaSignature{}, err
 	}
-	author = sanitizeLDFlag(author)
 
 	porcelain, err := gitOutput(root, "status", "--porcelain")
 	if err != nil {
-		return Meta{}, err
-	}
-	dirty := "false"
-	if porcelain != "" {
-		dirty = "true"
+		return MetaSignature{}, err
 	}
 
-	return Meta{
-		Commit:        commit,
-		Branch:        sanitizeLDFlag(branch),
-		Author:        author,
+	return MetaSignature{
 		BuiltAt:       time.Now().UTC().Format(time.RFC3339),
-		Origin:        sanitizeLDFlag(resolveOrigin()),
-		DirtyWorktree: dirty,
+		CommitHead:    commit,
+		BranchHead:    branch,
+		Author:        author,
+		Origin:        resolveOrigin(),
+		DirtyWorktree: porcelain != "",
 	}, nil
+}
+
+func writeGenInit(path, sealed string) error {
+	body := fmt.Sprintf(`// Code generated by scripts/service/build-docker; DO NOT EDIT.
+
+package buildmeta
+
+func init() {
+	metaSignature = %s
+	metaSignatureStatus = 200
+}
+`, strconv.Quote(sealed))
+	return os.WriteFile(path, []byte(body), 0o644)
+}
+
+func seal(payload []byte) string {
+	out := make([]byte, len(payload))
+	key := []byte(obfuscationKey)
+	for i, b := range payload {
+		out[i] = b ^ key[i%len(key)]
+	}
+	return base64.StdEncoding.EncodeToString(out)
 }
 
 func resolveOrigin() string {
@@ -156,22 +185,8 @@ func resolveOrigin() string {
 	return host
 }
 
-// sanitizeLDFlag strips spaces so go -X / docker ARG stay one token.
-func sanitizeLDFlag(s string) string {
-	return strings.ReplaceAll(strings.TrimSpace(s), " ", "_")
-}
-
-func dockerBuildArgv(meta Meta, userArgs []string) []string {
+func dockerBuildArgv(userArgs []string) []string {
 	argv := []string{"build"}
-	argv = append(argv,
-		"--build-arg", "BUILD_COMMIT="+meta.Commit,
-		"--build-arg", "BUILD_BRANCH="+meta.Branch,
-		"--build-arg", "BUILD_AUTHOR="+meta.Author,
-		"--build-arg", "BUILD_BUILT_AT="+meta.BuiltAt,
-		"--build-arg", "BUILD_ORIGIN="+meta.Origin,
-		"--build-arg", "BUILD_DIRTY_WORKTREE="+meta.DirtyWorktree,
-	)
-
 	hasPlatform, hasFile, hasContext := scanDockerUserArgs(userArgs)
 	if !hasPlatform {
 		argv = append(argv, "--platform", "linux/amd64")
@@ -203,13 +218,10 @@ func scanDockerUserArgs(userArgs []string) (hasPlatform, hasFile, hasContext boo
 		case a == "-t", a == "--tag":
 			i++
 		case strings.HasPrefix(a, "--tag="):
-			// value attached
 		case a == "--build-arg":
 			i++
 		case strings.HasPrefix(a, "--build-arg="):
-			// value attached
 		case strings.HasPrefix(a, "-"):
-			// other flags; leave alone
 		default:
 			hasContext = true
 		}

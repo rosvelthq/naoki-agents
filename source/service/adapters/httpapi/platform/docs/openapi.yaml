@@ -99,6 +99,16 @@ paths:
       summary: Health check
       tags: [Health]
       security: []
+      parameters:
+        - name: meta
+          in: query
+          required: false
+          description: >
+            When set to `signature`, includes an obfuscated build/deploy meta
+            blob (base64 XOR). Deterrence only — not a cryptographic secret.
+          schema:
+            type: string
+            enum: [signature]
       responses:
         "200":
           description: Service is healthy.
@@ -106,10 +116,15 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [status]
                 properties:
                   status:
                     type: string
                     example: ok
+                  signature:
+                    type: string
+                    description: Present only when meta=signature.
+                    example: "…"
 
   /internal/appvars/reload:
     post:

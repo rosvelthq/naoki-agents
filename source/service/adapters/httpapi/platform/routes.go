@@ -3,6 +3,7 @@ package platform
 import (
 	"net/http"
 
+	"naokiagents/service/adapters/httpapi/platform/internal/buildmeta"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
 	"naokiagents/service/core/ports/output"
@@ -546,6 +547,13 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	mux.Handle("/v1/", middleware.Recovery()(authMw(protected)))
 }
 
-func handleHealth(w http.ResponseWriter, _ *http.Request) {
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("meta") == "signature" {
+		httputil.WriteJSON(w, http.StatusOK, map[string]string{
+			"status":    "ok",
+			"signature": buildmeta.Signature(),
+		})
+		return
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

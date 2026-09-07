@@ -13,6 +13,7 @@ type remoteURLEnv struct {
 }
 
 func (e *remoteURLEnv) Key() string                     { return "ws" }
+func (e *remoteURLEnv) Ref() string { return "ws" }
 func (e *remoteURLEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *remoteURLEnv) Status() pod.Status { return pod.StatusActive }
 func (e *remoteURLEnv) Disconnect() error                { return nil }

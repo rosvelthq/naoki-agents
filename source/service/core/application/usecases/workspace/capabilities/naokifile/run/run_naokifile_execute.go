@@ -60,10 +60,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		branch = "main"
 	}
 
-	if u.envProvider == nil {
+	if u.podDriver == nil {
 		return Response{}, errors.New("naokifileagent: environments provider not configured")
 	}
-	group := u.envProvider.NewEcosystem("")
+	group := u.podDriver.NewEcosystem("")
 	defer func() { _ = group.Disconnect() }()
 
 	wsEnv, err := group.Boot(ctx, u.cfg.WorkspaceName, pod.Spec{

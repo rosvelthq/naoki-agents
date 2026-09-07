@@ -121,6 +121,7 @@ type gitignoreEnv struct {
 }
 
 func (e *gitignoreEnv) Key() string                     { return "gitignore-env" }
+func (e *gitignoreEnv) Ref() string { return "gitignore-env" }
 func (e *gitignoreEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *gitignoreEnv) Status() pod.Status { return pod.StatusActive }
 func (e *gitignoreEnv) Disconnect() error                { return nil }

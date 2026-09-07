@@ -130,11 +130,11 @@ func StartSupervisor(ctx context.Context, booted Booted, run naokifile.Script) e
 // PublishedPorts resolves the host side of each container port in specs.
 //
 // A spec with a fixed HostPort is reported as-is. A spec with HostPort 0 was
-// published ephemerally, so the actual assigned port is read back from the provider
-// via ContainerReachableAddr.
+// published ephemerally, so the actual assigned port is read back from the
+// Operator via ReachableAddr (runtime Ref).
 func PublishedPorts(
 	ctx context.Context,
-	provider pod.Driver,
+	operator pod.Operator,
 	booted Booted,
 	groupID string,
 	specs []naokifile.PortSpec,
@@ -147,7 +147,7 @@ func PublishedPorts(
 		}
 		hostPort := int(spec.HostPort)
 		if hostPort <= 0 {
-			addr, err := provider.ReachableAddr(ctx, booted.Pod.Key(), pod.EcosystemID(groupID), containerPort)
+			addr, err := operator.ReachableAddr(ctx, booted.Pod.Ref(), pod.EcosystemID(groupID), containerPort)
 			if err != nil {
 				return nil, fmt.Errorf("resolve published port %d: %w", containerPort, err)
 			}

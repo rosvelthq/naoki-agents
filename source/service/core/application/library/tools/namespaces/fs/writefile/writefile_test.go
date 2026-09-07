@@ -55,6 +55,7 @@ type memEnv struct {
 }
 
 func (*memEnv) Key() string                     { return "mem" }
+func (*memEnv) Ref() string { return "mem" }
 func (*memEnv) Spec() pod.Spec { return pod.Spec{} }
 func (*memEnv) Status() pod.Status { return pod.StatusActive }
 func (*memEnv) Disconnect() error                { return nil }

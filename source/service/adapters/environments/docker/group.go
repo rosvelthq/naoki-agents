@@ -195,6 +195,8 @@ var _ pod.Pod = (*dockerPod)(nil)
 
 func (e *dockerPod) Key() string { return e.key }
 
+func (e *dockerPod) Ref() string { return e.id }
+
 func (e *dockerPod) Spec() pod.Spec { return e.cfg }
 
 func (e *dockerPod) Exec(ctx context.Context, command []string, workdir string) (pod.ExecResult, error) {

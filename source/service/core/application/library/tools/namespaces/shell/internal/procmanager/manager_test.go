@@ -25,6 +25,7 @@ func newFake() *fakeEnv {
 }
 
 func (e *fakeEnv) Key() string                     { return "fake" }
+func (e *fakeEnv) Ref() string { return "fake" }
 func (e *fakeEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *fakeEnv) Status() pod.Status { return pod.StatusActive }
 func (e *fakeEnv) Disconnect() error                { return nil }

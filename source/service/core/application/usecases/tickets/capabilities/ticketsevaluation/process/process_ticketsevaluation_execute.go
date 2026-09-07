@@ -93,7 +93,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	if u.envProvider == nil {
+	if u.podDriver == nil {
 		return Response{}, errors.New("processevaluation: environments provider not configured")
 	}
 	if u.environments == nil || u.lifecycle == nil || u.envBoot == nil {
@@ -159,7 +159,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 		}()
 	}
 
-	group := sessionworkspace.NewGroup(ticketID, u.environments, u.envProvider)
+	group := sessionworkspace.NewGroup(ticketID, u.environments, u.podDriver)
 	attached := group.Pods()
 	if len(attached) == 0 {
 		err = fmt.Errorf("environment %s has no attached workspaces", row.ID)

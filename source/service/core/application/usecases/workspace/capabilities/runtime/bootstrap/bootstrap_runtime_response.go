@@ -29,7 +29,17 @@ func (s *Session) Pod() pod.Pod {
 	return s.env
 }
 
-// PodKey is the opaque provider id (dispatcher, diagnostics).
+// PodRef is the opaque Operator runtime id (Exec/ReachableAddr/CopyPath,
+// persisted ContainerRef). Prefer this over PodKey for provider-facing ids.
+func (s *Session) PodRef() string {
+	if s == nil || s.env == nil {
+		return ""
+	}
+	return s.env.Ref()
+}
+
+// PodKey is the primary service name inside the Ecosystem (Boot/Get key).
+// It is not a runtime/container id; use PodRef for that.
 func (s *Session) PodKey() string {
 	if s == nil || s.env == nil {
 		return ""

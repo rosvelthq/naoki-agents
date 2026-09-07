@@ -20,6 +20,7 @@ func (h stubHost) WorkspaceNames() []string      { return h.names }
 func (stubHost) ResolveWorkspace(string) (pod.Pod, bool) {
 	return nil, false
 }
+func (stubHost) WorkspaceTools(string) pod.Tools { return nil }
 
 func TestExecuteWorkspace_MissingHintDoesNotForceEnableOnPlanning(t *testing.T) {
 	t.Parallel()

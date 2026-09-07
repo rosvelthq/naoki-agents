@@ -20,6 +20,7 @@ type seqEnv struct {
 }
 
 func (e *seqEnv) Key() string                     { return "seq" }
+func (e *seqEnv) Ref() string { return "seq" }
 func (e *seqEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *seqEnv) Status() pod.Status { return pod.StatusActive }
 func (e *seqEnv) Disconnect() error                { return nil }
@@ -138,6 +139,7 @@ type localGitEnv struct {
 }
 
 func (e *localGitEnv) Key() string                     { return "local" }
+func (e *localGitEnv) Ref() string { return "local" }
 func (e *localGitEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *localGitEnv) Status() pod.Status { return pod.StatusActive }
 func (e *localGitEnv) Disconnect() error                { return nil }

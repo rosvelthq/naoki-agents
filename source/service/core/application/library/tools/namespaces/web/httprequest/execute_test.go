@@ -15,6 +15,7 @@ type fakeEnvironment struct {
 }
 
 func (f *fakeEnvironment) Key() string                     { return "fake" }
+func (f *fakeEnvironment) Ref() string { return "fake" }
 func (f *fakeEnvironment) Spec() pod.Spec { return pod.Spec{} }
 func (f *fakeEnvironment) Status() pod.Status { return pod.StatusActive }
 func (f *fakeEnvironment) Disconnect() error                { return nil }

@@ -117,6 +117,7 @@ func (c *countingPersistAgent) Run(_ context.Context, in interfaces.PersistAgent
 type noopEnv struct{}
 
 func (*noopEnv) Key() string                     { return "noop" }
+func (*noopEnv) Ref() string { return "noop" }
 func (*noopEnv) Spec() pod.Spec { return pod.Spec{} }
 func (*noopEnv) Status() pod.Status { return pod.StatusActive }
 func (*noopEnv) Disconnect() error                { return nil }

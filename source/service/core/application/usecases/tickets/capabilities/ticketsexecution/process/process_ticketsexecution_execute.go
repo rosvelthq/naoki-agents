@@ -356,7 +356,7 @@ func (u *UseCase) evaluationSummary(ctx context.Context, ticketID string, evalua
 }
 
 func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
-	if u.envProvider == nil {
+	if u.podDriver == nil {
 		return nil, nil, fmt.Errorf("environments provider not configured")
 	}
 
@@ -433,7 +433,7 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 		return nil, nil, fmt.Errorf("extend environment ttl: %w", err)
 	}
 
-	group := sessionworkspace.NewGroup(ticketID, u.environments, u.envProvider)
+	group := sessionworkspace.NewGroup(ticketID, u.environments, u.podDriver)
 	attached := group.Pods()
 	if len(attached) == 0 {
 		return nil, nil, fmt.Errorf("environment %s has no attached workspaces", active.ID)
@@ -485,7 +485,7 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 }
 
 func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
-	group := u.envProvider.NewEcosystem("")
+	group := u.podDriver.NewEcosystem("")
 
 	type result struct {
 		sess *proclib.Session

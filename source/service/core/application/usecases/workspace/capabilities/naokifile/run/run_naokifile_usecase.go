@@ -43,7 +43,7 @@ func (c Config) withDefaults() Config {
 
 // UseCase runs a multi-turn agent loop to author and validate a NAOKIFILE.
 type UseCase struct {
-	envProvider pod.Driver
+	podDriver pod.Driver
 	repos       output.VCSRepositoryRepository
 	vcs         output.VCSProviderRegistry
 	virtuals    output.NaokifileRepository
@@ -59,7 +59,7 @@ type UseCase struct {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	envProvider pod.Driver,
+	podDriver pod.Driver,
 	repos output.VCSRepositoryRepository,
 	vcs output.VCSProviderRegistry,
 	virtuals output.NaokifileRepository,
@@ -72,7 +72,7 @@ func NewUseCase(
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		envProvider: envProvider,
+		podDriver: podDriver,
 		repos:       repos,
 		vcs:         vcs,
 		virtuals:    virtuals,

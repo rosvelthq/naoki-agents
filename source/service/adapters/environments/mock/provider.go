@@ -207,6 +207,7 @@ type mockPod struct {
 var _ pod.Pod = (*mockPod)(nil)
 
 func (e *mockPod) Key() string   { return e.key }
+func (e *mockPod) Ref() string   { return e.id }
 func (e *mockPod) Spec() pod.Spec { return e.spec }
 func (e *mockPod) Status() pod.Status {
 	if e.active {

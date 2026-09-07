@@ -58,7 +58,7 @@ func TestSmokeLocalNodeAgent(t *testing.T) {
 	if env.Status() != pod.StatusActive {
 		t.Fatalf("environment status = %s", env.Status())
 	}
-	containerRef := env.Key()
+	containerRef := env.Ref()
 	execCtx, cancelExec := context.WithTimeout(context.Background(), time.Minute)
 	result, err := provider.Exec(
 		execCtx,

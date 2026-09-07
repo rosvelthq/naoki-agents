@@ -31,7 +31,11 @@ type Ecosystem interface {
 
 // Pod is one isolated unit (microVM | container | lambda).
 type Pod interface {
+	// Key is the primary service name used to Boot/Get within an Ecosystem.
 	Key() string
+	// Ref is the opaque runtime id for Operator (Exec/ReachableAddr/CopyPath)
+	// and persisted endpoint ContainerRef. It is not the service Key.
+	Ref() string
 	Spec() Spec
 	Exec(ctx context.Context, command []string, workdir string) (ExecResult, error)
 	Status() Status
@@ -167,8 +171,9 @@ var (
 	ErrToolUnsupported = errors.New("pod tool unsupported")
 )
 
-// ToolsOf returns Tools when p implements it. Prefer Host-injected Tools at
-// call sites; this helper is the single allowed assert at the boot boundary.
+// ToolsOf returns Tools when p implements it. Only the Host / boot boundary
+// should call this to inject Tools into the call context; workspace tools must
+// not type-assert Pod themselves.
 func ToolsOf(p Pod) Tools {
 	if t, ok := p.(Tools); ok {
 		return t

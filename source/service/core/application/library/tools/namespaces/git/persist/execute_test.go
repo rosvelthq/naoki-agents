@@ -15,6 +15,7 @@ type scriptedEnv struct {
 }
 
 func (e *scriptedEnv) Key() string                     { return "ws" }
+func (e *scriptedEnv) Ref() string { return "ws" }
 func (e *scriptedEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *scriptedEnv) Status() pod.Status { return pod.StatusActive }
 func (e *scriptedEnv) Disconnect() error                { return nil }
@@ -153,6 +154,7 @@ type seqEnv struct {
 }
 
 func (e *seqEnv) Key() string                     { return "ws" }
+func (e *seqEnv) Ref() string { return "ws" }
 func (e *seqEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *seqEnv) Status() pod.Status { return pod.StatusActive }
 func (e *seqEnv) Disconnect() error                { return nil }

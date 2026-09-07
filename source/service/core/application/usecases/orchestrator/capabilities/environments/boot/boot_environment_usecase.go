@@ -28,7 +28,7 @@ type UseCase struct {
 	naokifileRes  resolvenaokifile.Service
 	naokifilePars output.NaokifileParser
 	envResolver   declaredreqs.Service
-	envProvider   pod.Driver
+	podDriver   pod.Driver
 	shellSteps    interfaces.WorkspaceShellStepsService
 	broadcast     interfaces.BroadcastService
 }
@@ -45,7 +45,7 @@ func NewUseCase(
 	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
 	envResolver declaredreqs.Service,
-	envProvider pod.Driver,
+	podDriver pod.Driver,
 	shellSteps interfaces.WorkspaceShellStepsService,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {
@@ -82,7 +82,7 @@ func NewUseCase(
 	if envResolver == nil {
 		panic("boot_environment: runtime env resolver is required")
 	}
-	if envProvider == nil {
+	if podDriver == nil {
 		panic("boot_environment: environments provider is required")
 	}
 	if shellSteps == nil {
@@ -92,7 +92,7 @@ func NewUseCase(
 		cfg: cfg, environments: environments, tickets: tickets,
 		trackers: trackers, links: links, installations: installations, vcs: vcs,
 		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
-		envResolver: envResolver, envProvider: envProvider,
+		envResolver: envResolver, podDriver: podDriver,
 		shellSteps: shellSteps, broadcast: broadcast,
 	}
 }

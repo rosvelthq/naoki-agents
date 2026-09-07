@@ -17,7 +17,7 @@ type Config struct {
 type UseCase struct {
 	cfg          Config
 	environments output.EnvironmentRepository
-	envProvider  pod.Driver
+	podDriver  pod.Driver
 	lifecycle    interfaces.EnvironmentLifecycleService
 	broadcast    interfaces.BroadcastService
 }
@@ -25,21 +25,21 @@ type UseCase struct {
 func NewUseCase(
 	cfg Config,
 	environments output.EnvironmentRepository,
-	envProvider pod.Driver,
+	podDriver pod.Driver,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {
 	if environments == nil {
 		panic("reboot_environment: environment repository is required")
 	}
-	if envProvider == nil {
+	if podDriver == nil {
 		panic("reboot_environment: environments provider is required")
 	}
 	if lifecycle == nil {
 		panic("reboot_environment: environment lifecycle service is required")
 	}
 	return &UseCase{
-		cfg: cfg, environments: environments, envProvider: envProvider,
+		cfg: cfg, environments: environments, podDriver: podDriver,
 		lifecycle: lifecycle, broadcast: broadcast,
 	}
 }

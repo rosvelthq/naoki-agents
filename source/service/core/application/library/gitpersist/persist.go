@@ -154,8 +154,8 @@ func Persist(ctx context.Context, env pod.Pod, opt Options) (Result, error) {
 	return out, nil
 }
 
-// PersistContainer runs Persist against a container id via PodDriver.
-func PersistContainer(ctx context.Context, provider pod.Driver, containerID string, opt Options) (Result, error) {
+// PersistContainer runs Persist against a container id via Operator.
+func PersistContainer(ctx context.Context, provider pod.Operator, containerID string, opt Options) (Result, error) {
 	if provider == nil {
 		return Result{}, fmt.Errorf("gitpersist: provider is nil")
 	}
@@ -166,11 +166,12 @@ func PersistContainer(ctx context.Context, provider pod.Driver, containerID stri
 }
 
 type containerEnvironment struct {
-	provider pod.Driver
+	provider pod.Operator
 	id       string
 }
 
 func (c *containerEnvironment) Key() string { return c.id }
+func (c *containerEnvironment) Ref() string { return c.id }
 func (c *containerEnvironment) Spec() pod.Spec {
 	return pod.Spec{WorkingDir: agentlooptools.WorkspacePath, NetMode: pod.NetBridge}
 }

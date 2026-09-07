@@ -76,9 +76,15 @@ func TestGroup_SnapshotRunningEndpoints(t *testing.T) {
 	if len(envs) != 1 {
 		t.Fatalf("len=%d want 1", len(envs))
 	}
+	if g.ID() != "env-1" {
+		t.Fatalf("ID()=%q want env-1", g.ID())
+	}
 	env, err := g.Get("frontend")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if env.Ref() != "ctr-1" {
+		t.Fatalf("Ref()=%q want ctr-1", env.Ref())
 	}
 	res, err := env.Exec(context.Background(), []string{"echo", "hi"}, "/workspace")
 	if err != nil {
@@ -96,6 +102,19 @@ func TestGroup_EmptyWhenNotRunning(t *testing.T) {
 	g := NewGroup("tkt-1", repo, &fakeProvider{})
 	if n := len(g.Pods()); n != 0 {
 		t.Fatalf("len=%d want 0 while BOOTING", n)
+	}
+	if id := g.ID(); id != "" {
+		t.Fatalf("ID()=%q want empty while BOOTING", id)
+	}
+}
+
+func TestGroup_IDWithoutPriorSnapshot(t *testing.T) {
+	repo := &fakeEnvRepo{
+		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning},
+	}
+	g := NewGroup("tkt-1", repo, &fakeProvider{})
+	if g.ID() != "env-1" {
+		t.Fatalf("ID()=%q want env-1 without prior Pods/Get", g.ID())
 	}
 }
 

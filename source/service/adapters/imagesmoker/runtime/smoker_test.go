@@ -414,6 +414,7 @@ type execEnv struct {
 }
 
 func (e *execEnv) Key() string                     { return "test" }
+func (e *execEnv) Ref() string { return "test" }
 func (e *execEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *execEnv) Status() pod.Status { return pod.StatusActive }
 func (e *execEnv) Disconnect() error                { return nil }

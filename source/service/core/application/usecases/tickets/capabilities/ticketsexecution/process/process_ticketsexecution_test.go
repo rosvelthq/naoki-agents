@@ -252,6 +252,7 @@ type bfEnv struct {
 }
 
 func (e *bfEnv) Key() string                     { return e.id }
+func (e *bfEnv) Ref() string { return e.id }
 func (e *bfEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *bfEnv) Status() pod.Status { return pod.StatusActive }
 func (e *bfEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
@@ -265,7 +266,7 @@ func (e *bfEnv) Disconnect() error {
 func testBootstrapUseCase(t *testing.T, rt *bfRuntime) *UseCase {
 	t.Helper()
 	return &UseCase{
-		envProvider: &bfPodDriver{rt: rt},
+		podDriver: &bfPodDriver{rt: rt},
 		broadcast:   broadcastutil.NoopBroadcast,
 		shellUC:     shellsteps.NewUseCase(),
 		log:         output.Discard,

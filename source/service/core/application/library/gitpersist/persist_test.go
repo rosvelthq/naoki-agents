@@ -16,6 +16,7 @@ type scriptedEnv struct {
 }
 
 func (e *scriptedEnv) Key() string                     { return "ws" }
+func (e *scriptedEnv) Ref() string { return "ws" }
 func (e *scriptedEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *scriptedEnv) Status() pod.Status { return pod.StatusActive }
 func (e *scriptedEnv) Disconnect() error                { return nil }

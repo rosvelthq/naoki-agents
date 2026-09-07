@@ -9,7 +9,7 @@ import (
 
 type EnvironmentLifecycleService struct {
 	environments output.EnvironmentRepository
-	envProvider  pod.Driver
+	podDriver  pod.Driver
 	dispatch     interfaces.JobDispatchService
 	broadcast    interfaces.BroadcastService
 	repos        output.VCSRepositoryRepository
@@ -25,7 +25,7 @@ var _ interfaces.EnvironmentLifecycleService = (*EnvironmentLifecycleService)(ni
 // remote URL before push so long-lived environments keep a valid install token.
 func NewService(
 	environments output.EnvironmentRepository,
-	envProvider pod.Driver,
+	podDriver pod.Driver,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	repos output.VCSRepositoryRepository,
@@ -34,12 +34,12 @@ func NewService(
 	if environments == nil {
 		panic("environmentlifecycle: environment repository is required")
 	}
-	if envProvider == nil {
+	if podDriver == nil {
 		panic("environmentlifecycle: environments provider is required")
 	}
 	return &EnvironmentLifecycleService{
 		environments: environments,
-		envProvider:  envProvider,
+		podDriver:  podDriver,
 		dispatch:     dispatch,
 		broadcast:    broadcast,
 		repos:        repos,

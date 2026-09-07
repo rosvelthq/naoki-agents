@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
 	"naokiagents/service/core/ports/output/pod"
 )
@@ -168,7 +169,8 @@ func TestRun_PrefersPodTools(t *testing.T) {
 	env := &toolEnv{
 		result: pod.ToolResult{OK: true, Content: "listed[1,]{path}:\n  from-nkpod\n"},
 	}
-	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":".","recursive":false}`))
+	ctx := core.WithWorkspaceTools(context.Background(), env)
+	res, err := listdir.Run(ctx, env, json.RawMessage(`{"path":".","recursive":false}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +178,7 @@ func TestRun_PrefersPodTools(t *testing.T) {
 		t.Fatalf("got %q", res.Content)
 	}
 	if env.execs != 0 {
-		t.Fatalf("must not Exec when guest tool works, execs=%d", env.execs)
+		t.Fatalf("must not Exec when pod Tools works, execs=%d", env.execs)
 	}
 }
 
@@ -187,6 +189,7 @@ type toolEnv struct {
 }
 
 func (*toolEnv) Key() string                     { return "tool" }
+func (*toolEnv) Ref() string { return "tool" }
 func (*toolEnv) Spec() pod.Spec { return pod.Spec{} }
 func (*toolEnv) Status() pod.Status { return pod.StatusActive }
 func (*toolEnv) Disconnect() error                { return nil }
@@ -219,6 +222,7 @@ type scriptEnv struct {
 }
 
 func (*scriptEnv) Key() string                     { return "script" }
+func (*scriptEnv) Ref() string { return "script" }
 func (*scriptEnv) Spec() pod.Spec { return pod.Spec{} }
 func (*scriptEnv) Status() pod.Status { return pod.StatusActive }
 func (*scriptEnv) Disconnect() error                { return nil }

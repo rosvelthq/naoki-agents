@@ -290,7 +290,7 @@ func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Comma
 		ID:            "ep-1",
 		EnvironmentID: row.ID,
 		ContainerName: key,
-		ContainerRef:  ws.Key(),
+		ContainerRef:  ws.Ref(),
 		HostPort:      3000,
 		ContainerPort: 3000,
 	}}); err != nil {
@@ -385,6 +385,7 @@ type evalEnv struct {
 }
 
 func (e *evalEnv) Key() string                     { return e.id }
+func (e *evalEnv) Ref() string { return e.id }
 func (e *evalEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *evalEnv) Status() pod.Status { return pod.StatusActive }
 func (e *evalEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {

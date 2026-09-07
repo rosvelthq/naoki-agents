@@ -449,7 +449,9 @@ type environment struct {
 var _ pod.Pod = (*environment)(nil)
 var _ pod.Tools = (*environment)(nil)
 
-func (e *environment) Key() string { return e.projectID + ":" + e.key }
+func (e *environment) Key() string { return e.key }
+
+func (e *environment) Ref() string { return e.projectID + ":" + e.key }
 
 func (e *environment) Spec() pod.Spec { return e.cfg }
 

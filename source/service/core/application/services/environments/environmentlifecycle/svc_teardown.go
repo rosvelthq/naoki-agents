@@ -36,14 +36,14 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 		}, nil
 	}
 
-	rows, err := s.envProvider.List(ctx, map[string]string{"naoki.environment_id": p.ID})
+	rows, err := s.podDriver.List(ctx, map[string]string{"naoki.environment_id": p.ID})
 	if err != nil {
 		return interfaces.EnvironmentTeardownResult{}, fmt.Errorf("list containers: %w", err)
 	}
 	s.emergencyPersist(ctx, p, rows)
 	var removeErr error
 	for _, row := range rows {
-		if err := s.envProvider.Remove(ctx, row.ID); err != nil {
+		if err := s.podDriver.Remove(ctx, row.ID); err != nil {
 			removeErr = errors.Join(removeErr, err)
 		}
 	}
@@ -74,7 +74,7 @@ func (s *EnvironmentLifecycleService) Teardown(ctx context.Context, environmentI
 // there"; leaving the row RUNNING when nothing remains strands the environment
 // as a zombie the UI keeps offering.
 func (s *EnvironmentLifecycleService) containersGone(ctx context.Context, environmentID string) bool {
-	rows, err := s.envProvider.List(ctx, map[string]string{"naoki.environment_id": environmentID})
+	rows, err := s.podDriver.List(ctx, map[string]string{"naoki.environment_id": environmentID})
 	return err == nil && len(rows) == 0
 }
 
@@ -84,7 +84,7 @@ func (s *EnvironmentLifecycleService) emergencyPersist(ctx context.Context, p *d
 		envID = p.ID
 	}
 	for _, row := range rows {
-		res, err := gitpersist.PersistContainer(ctx, s.envProvider, row.ID, gitpersist.Options{
+		res, err := gitpersist.PersistContainer(ctx, s.podDriver, row.ID, gitpersist.Options{
 			Message:          gitpersist.DefaultEmergencyMessage,
 			Force:            true,
 			RefreshRemoteURL: s.refreshRemoteURLForContainer(p, row.ID),
@@ -119,7 +119,7 @@ func (s *EnvironmentLifecycleService) refreshRemoteURLForContainer(
 	p *domainenvironment.Environment,
 	containerID string,
 ) func(context.Context) (string, error) {
-	if p == nil || s.envProvider == nil || s.repos == nil || s.vcs == nil {
+	if p == nil || s.podDriver == nil || s.repos == nil || s.vcs == nil {
 		return nil
 	}
 	if strings.TrimSpace(p.RepositoryID) == "" || strings.TrimSpace(containerID) == "" {
@@ -128,7 +128,7 @@ func (s *EnvironmentLifecycleService) refreshRemoteURLForContainer(
 	repoID := p.RepositoryID
 	return func(ctx context.Context) (string, error) {
 		ws := agentlooptools.WorkspacePath
-		res, err := s.envProvider.Exec(ctx, containerID,
+		res, err := s.podDriver.Exec(ctx, containerID,
 			[]string{"git", "-C", ws, "remote", "get-url", "origin"}, ws)
 		if err != nil {
 			return "", err

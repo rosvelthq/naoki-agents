@@ -20,6 +20,7 @@ type fakeEnv struct {
 }
 
 func (f *fakeEnv) Key() string { return "fake" }
+func (f *fakeEnv) Ref() string { return "fake" }
 func (f *fakeEnv) Spec() pod.Spec {
 	return pod.Spec{}
 }

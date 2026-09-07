@@ -114,13 +114,12 @@ func TestCopyPathAlive(t *testing.T) {
 	}
 }
 
-// containerRef digs out the adapter id the provider-level copy needs. Group
-// environments expose it as their name.
+// containerRef digs out the adapter id the provider-level copy needs.
 func containerRef(t *testing.T, env pod.Pod) string {
 	t.Helper()
-	de, ok := env.(*dockerPod)
-	if !ok {
-		t.Fatalf("environment is %T, expected a docker environment", env)
+	ref := strings.TrimSpace(env.Ref())
+	if ref == "" {
+		t.Fatal("pod Ref is empty")
 	}
-	return de.id
+	return ref
 }

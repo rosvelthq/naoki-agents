@@ -45,7 +45,7 @@ func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, er
 		return core.Feedback("%v", err)
 	}
 
-	if runner := pod.ToolsOf(env); runner != nil {
+	if runner := core.WorkspaceToolsFrom(ctx); runner != nil {
 		payload := map[string]any{
 			"path":        abs,
 			"depth":       opts.depth,

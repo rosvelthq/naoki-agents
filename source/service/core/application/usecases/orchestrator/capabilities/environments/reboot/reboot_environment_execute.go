@@ -52,7 +52,7 @@ func (u *UseCase) hardReboot(ctx context.Context, p *domainenvironment.Environme
 }
 
 func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.Environment) (Response, error) {
-	if u.envProvider == nil {
+	if u.podDriver == nil {
 		return Response{}, fmt.Errorf("environments provider not configured")
 	}
 	p.Status = domainenvironment.StatusRebooting
@@ -94,7 +94,7 @@ func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.
 }
 
 func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
-	rows, err := u.envProvider.List(ctx, map[string]string{"naoki.environment_id": environmentID})
+	rows, err := u.podDriver.List(ctx, map[string]string{"naoki.environment_id": environmentID})
 	if err != nil {
 		return fmt.Errorf("list containers: %w", err)
 	}
@@ -102,7 +102,7 @@ func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
 		return fmt.Errorf("container not found for environment %s", environmentID)
 	}
 	for _, row := range rows {
-		pull, err := u.envProvider.Exec(ctx, row.ID,
+		pull, err := u.podDriver.Exec(ctx, row.ID,
 			[]string{"/bin/sh", "-c", `git -C "${NAOKI_WORKDIR:-/workspace}" pull`},
 			"/",
 		)
@@ -112,7 +112,7 @@ func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
 		if pull.ExitCode != 0 {
 			return fmt.Errorf("git pull %s exit %d: %s", row.ID, pull.ExitCode, pull.Stderr)
 		}
-		touch, err := u.envProvider.Exec(ctx, row.ID,
+		touch, err := u.podDriver.Exec(ctx, row.ID,
 			[]string{"/bin/sh", "-c", "touch /tmp/naoki-run.restart"},
 			"/",
 		)

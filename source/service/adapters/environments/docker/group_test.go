@@ -30,8 +30,18 @@ func TestEcosystem_DisconnectTwiceIsNoOp(t *testing.T) {
 	}
 }
 
+func TestDockerPod_KeyIsServiceNameRefIsRuntimeID(t *testing.T) {
+	e := &dockerPod{id: "ctr-abc", key: "web", active: true}
+	if e.Key() != "web" {
+		t.Fatalf("Key()=%q want web", e.Key())
+	}
+	if e.Ref() != "ctr-abc" {
+		t.Fatalf("Ref()=%q want ctr-abc", e.Ref())
+	}
+}
+
 func TestDockerEnvironment_ExecRejectedAfterDisconnect(t *testing.T) {
-	e := &dockerPod{id: "ctr", active: true}
+	e := &dockerPod{id: "ctr", key: "ws", active: true}
 	e.active = false
 	_, err := e.Exec(context.Background(), []string{"true"}, "/")
 	if err != pod.ErrPodNotFound {

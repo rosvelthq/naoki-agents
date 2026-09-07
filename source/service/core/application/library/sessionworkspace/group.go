@@ -17,7 +17,7 @@ import (
 type Group struct {
 	ticketID string
 	envs     output.EnvironmentRepository
-	provider pod.Driver
+	provider pod.Operator
 
 	// aliases maps prompt/repo names (ShortName, etc.) onto endpoint
 	// container_name keys. Preview boots expose services as NAOKIFILE
@@ -25,11 +25,14 @@ type Group struct {
 	// advertise repo ShortName (e.g. "Landing-Page").
 	aliases map[string]string
 
+	// ecosystemID is the active product-environment id used as isolation scope.
+	ecosystemID pod.EcosystemID
+
 	mu sync.Mutex
 }
 
 // NewGroup attaches workspace tools to the active environment for ticketID.
-func NewGroup(ticketID string, envs output.EnvironmentRepository, provider pod.Driver) *Group {
+func NewGroup(ticketID string, envs output.EnvironmentRepository, provider pod.Operator) *Group {
 	return &Group{ticketID: ticketID, envs: envs, provider: provider}
 }
 
@@ -51,7 +54,31 @@ func (g *Group) Alias(alias, primary string) {
 
 var _ pod.Ecosystem = (*Group)(nil)
 
-func (g *Group) ID() pod.EcosystemID { return "" }
+// ID returns the active environment id used as Ecosystem isolation scope.
+// It refreshes from the repository so callers do not need a prior Pods/Get.
+func (g *Group) ID() pod.EcosystemID {
+	if g == nil {
+		return ""
+	}
+	g.mu.Lock()
+	ticketID, envs := g.ticketID, g.envs
+	g.mu.Unlock()
+	if envs == nil || ticketID == "" {
+		g.mu.Lock()
+		g.ecosystemID = ""
+		g.mu.Unlock()
+		return ""
+	}
+	row, err := envs.GetActiveByTicketID(context.Background(), ticketID)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err != nil || row == nil || row.Status != domainenvironment.StatusRunning {
+		g.ecosystemID = ""
+		return ""
+	}
+	g.ecosystemID = pod.EcosystemID(row.ID)
+	return g.ecosystemID
+}
 
 func (g *Group) Boot(context.Context, string, pod.Spec) (pod.Pod, error) {
 	return nil, fmt.Errorf("sessionworkspace: Boot is not supported; use naoki_enable_workspace")
@@ -92,8 +119,10 @@ func (g *Group) snapshot(ctx context.Context) (map[string]pod.Pod, error) {
 		return nil, err
 	}
 	if row == nil || row.Status != domainenvironment.StatusRunning {
+		g.ecosystemID = ""
 		return map[string]pod.Pod{}, nil
 	}
+	g.ecosystemID = pod.EcosystemID(row.ID)
 	endpoints, err := g.envs.ListEndpointsByEnvironmentID(ctx, row.ID)
 	if err != nil {
 		return nil, err
@@ -133,16 +162,17 @@ func (g *Group) snapshot(ctx context.Context) (map[string]pod.Pod, error) {
 type attachedPod struct {
 	name     string
 	ref      string
-	provider pod.Driver
+	provider pod.Operator
 	cfg      pod.Spec
 }
 
 var _ pod.Pod = (*attachedPod)(nil)
 
-func (e *attachedPod) Key() string     { return e.name }
-func (e *attachedPod) Spec() pod.Spec  { return e.cfg }
-func (e *attachedPod) Status() pod.Status  { return pod.StatusActive }
-func (e *attachedPod) Disconnect() error                 { return nil }
+func (e *attachedPod) Key() string    { return e.name }
+func (e *attachedPod) Ref() string    { return e.ref }
+func (e *attachedPod) Spec() pod.Spec { return e.cfg }
+func (e *attachedPod) Status() pod.Status { return pod.StatusActive }
+func (e *attachedPod) Disconnect() error  { return nil }
 
 func (e *attachedPod) Exec(ctx context.Context, command []string, workdir string) (pod.ExecResult, error) {
 	if e.provider == nil {

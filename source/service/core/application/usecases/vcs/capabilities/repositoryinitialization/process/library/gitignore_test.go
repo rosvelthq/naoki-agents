@@ -18,6 +18,7 @@ import (
 type shellEnv struct{ err error }
 
 func (e *shellEnv) Key() string                     { return "test" }
+func (e *shellEnv) Ref() string { return "test" }
 func (e *shellEnv) Spec() pod.Spec { return pod.Spec{} }
 func (e *shellEnv) Status() pod.Status { return pod.StatusActive }
 func (e *shellEnv) Disconnect() error                { return nil }

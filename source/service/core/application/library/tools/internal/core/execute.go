@@ -49,6 +49,7 @@ func ExecuteWorkspace(ctx context.Context, host Host, toolName string, call outp
 		})
 		return agentloopsvc.ToolOutput{Content: string(b)}, nil
 	}
+	ctx = WithWorkspaceTools(ctx, host.WorkspaceTools(env.Workspace))
 	res, err := run(ctx, environment, args)
 	if err != nil {
 		return agentloopsvc.ToolOutput{}, err

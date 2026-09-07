@@ -26,7 +26,7 @@ type environmentBootUC interface {
 }
 
 type UseCase struct {
-	envProvider        pod.Driver
+	podDriver        pod.Driver
 	environments       output.EnvironmentRepository
 	lifecycle          interfaces.EnvironmentLifecycleService
 	envBoot            environmentBootUC
@@ -56,7 +56,7 @@ type UseCase struct {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	envProvider pod.Driver,
+	podDriver pod.Driver,
 	environments output.EnvironmentRepository,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot environmentBootUC,
@@ -83,7 +83,7 @@ func NewUseCase(
 		shellUC = shellsteps.NewUseCase()
 	}
 	return &UseCase{
-		envProvider:        envProvider,
+		podDriver:        podDriver,
 		environments:       environments,
 		lifecycle:          lifecycle,
 		envBoot:            envBoot,

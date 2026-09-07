@@ -140,12 +140,12 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		d.Infra.LLMRegistry = llmregistry.NewFromEnv(d.Infra.LLMPricing)
 	}
 
-	envProvider, err := buildPodDriver(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
+	podDriver, err := buildPodDriver(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	d.Infra.PodDriver = envProvider
+	d.Infra.PodDriver = podDriver
 
 	// ── Auth provider ────────────────────────────────────────────
 	auth, err := supabase.New(supabase.Config{BaseURL: cfg.Application.SupabaseURL, APIKey: cfg.Application.PublishableKey})

@@ -206,7 +206,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 	entryPort := resolved.Entry.Port
 	healthPath := resolved.Entry.HealthPath
 
-	group := u.envProvider.NewEcosystem("")
+	group := u.podDriver.NewEcosystem("")
 
 	type bootResult struct {
 		key          string
@@ -402,11 +402,11 @@ func (u *UseCase) bootOneService(
 		return "", nil, err
 	}
 
-	ports, err := phases.PublishedPorts(ctx, u.envProvider, booted, environmentID, portSpecs)
+	ports, err := phases.PublishedPorts(ctx, u.podDriver, booted, environmentID, portSpecs)
 	if err != nil {
 		return "", nil, err
 	}
-	return wsEnv.Key(), ports, nil
+	return wsEnv.Ref(), ports, nil
 }
 
 // runBootScript runs an optional boot-time script (SETUP, BUILD). A NAOKIFILE that

@@ -30,6 +30,16 @@ func (h *Host) ResolveWorkspace(name string) (pod.Pod, bool) {
 	return env, true
 }
 
+// WorkspaceTools returns pod.Tools when the resolved workspace exposes them.
+// This is the single Host-side bridge; call sites must not type-assert Pod.
+func (h *Host) WorkspaceTools(name string) pod.Tools {
+	env, ok := h.ResolveWorkspace(name)
+	if !ok {
+		return nil
+	}
+	return pod.ToolsOf(env)
+}
+
 func (h *Host) WorkspaceNames() []string {
 	envs := h.group.Pods()
 	names := make([]string, 0, len(envs))

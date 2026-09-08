@@ -1,6 +1,7 @@
 package buildmeta
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestSnapshot_sealStable(t *testing.T) {
 	BuiltAt = "2026-09-07T12:00:00Z"
 	CommitHead = "deadbeef"
 	BranchHead = "dev"
-	Author = "Minor <minor@example.com>"
+	Author = base64.StdEncoding.EncodeToString([]byte("Minor <minor@example.com>"))
 	Origin = "GHA"
 	DirtyWorktree = "true"
 	processStartedAt = "2026-09-08T01:00:00Z"
@@ -62,6 +63,22 @@ func TestSnapshot_sealStable(t *testing.T) {
 	}
 	if !strings.Contains(string(raw1), `"process-started-at"`) {
 		t.Fatalf("expected process-started-at in %s", raw1)
+	}
+}
+
+func TestDecodeAuthor_legacyPlain(t *testing.T) {
+	got := decodeAuthor("マイノル/user@example.com")
+	if got != "マイノル/user@example.com" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestDecodeAuthor_base64Display(t *testing.T) {
+	enc := base64.StdEncoding.EncodeToString([]byte("マイノル <97069334+MY-RV@users.noreply.github.com>"))
+	got := decodeAuthor(enc)
+	want := "マイノル <97069334+MY-RV@users.noreply.github.com>"
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
 	}
 }
 

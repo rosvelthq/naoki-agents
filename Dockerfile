@@ -19,7 +19,7 @@
 # Optional build imprint for GET /healthz?meta=signature (ldflags).
 # build-docker collects these; manual example:
 #   --build-arg BUILD_COMMIT=… --build-arg BUILD_BRANCH=… \
-#   --build-arg BUILD_AUTHOR=Minor/minor@example.com \
+#   --build-arg BUILD_AUTHOR="$(printf '%s' 'Minor <minor@example.com>' | base64)" \
 #   --build-arg BUILD_BUILT_AT=2026-09-07T12:00:00Z \
 #   --build-arg BUILD_ORIGIN=GHA --build-arg BUILD_DIRTY_WORKTREE=false
 

@@ -31,6 +31,8 @@ go run -C scripts/service/build-docker . -t <image>:<tag>
 
 That wrapper auto-collects commit/branch/author/`built-at`/`origin`/
 `dirty-worktree` from git + host (`origin=GHA` when `GITHUB_ACTIONS=true`).
+Author is collected as `Name <email>` and passed through Docker as base64 so
+`go -X` does not split on spaces; the sealed JSON shows the decoded form.
 CI (`builld-and-push.yml`) and manual builds should use the same command.
 `process-started-at` is when this process booted (UTC RFC3339), not image
 build or terraform apply. `origin` is link-time only (`unknown` if the image

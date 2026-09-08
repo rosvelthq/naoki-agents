@@ -11,6 +11,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -114,11 +115,10 @@ func Collect(root string) (Meta, error) {
 		}
 	}
 
-	author, err := gitOutput(root, "log", "-1", "--format=%an/%ae")
+	author, err := gitOutput(root, "log", "-1", "--format=%an <%ae>")
 	if err != nil {
 		return Meta{}, err
 	}
-	author = sanitizeLDFlag(author)
 
 	porcelain, err := gitOutput(root, "status", "--porcelain")
 	if err != nil {
@@ -132,7 +132,7 @@ func Collect(root string) (Meta, error) {
 	return Meta{
 		Commit:        commit,
 		Branch:        sanitizeLDFlag(branch),
-		Author:        author,
+		Author:        base64.StdEncoding.EncodeToString([]byte(author)),
 		BuiltAt:       time.Now().UTC().Format(time.RFC3339),
 		Origin:        sanitizeLDFlag(resolveOrigin()),
 		DirtyWorktree: dirty,

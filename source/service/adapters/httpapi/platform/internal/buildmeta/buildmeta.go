@@ -17,7 +17,7 @@ var (
 	BuiltAt       = ""
 	CommitHead    = ""
 	BranchHead    = ""
-	Author        = ""
+	Author        = "" // link-time: base64 of "Name <email>" (spaces safe for -X)
 	Origin        = "" // "GHA", build hostname, or other build host label
 	DirtyWorktree = "" // "true" | "false" | ""
 )
@@ -57,10 +57,24 @@ func Snapshot() Meta {
 		BuiltAt:          BuiltAt,
 		CommitHead:       CommitHead,
 		BranchHead:       BranchHead,
-		Author:           Author,
+		Author:           decodeAuthor(Author),
 		Origin:           origin,
 		DirtyWorktree:    DirtyWorktree == "true",
 	}
+}
+
+// decodeAuthor turns the link-time Author value into display text.
+// New builds store base64("Name <email>") so -X never sees spaces.
+// Older Name/email imprints decode as plain text when base64 fails.
+func decodeAuthor(encoded string) string {
+	if encoded == "" {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return encoded
+	}
+	return string(raw)
 }
 
 // Signature returns base64(XOR(json(Snapshot()))). The payload shape is fixed

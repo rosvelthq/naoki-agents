@@ -102,8 +102,8 @@ func SeedRootListDir(ctx context.Context, env pod.Pod) (string, error) {
 		"path":           ".",
 		"limit":          25,
 		"child_limit":    5,
-		"fields":         []string{"kind", "child_count"},
-		"omitted_fields": []string{"reason"},
+		"fields":         []string{"path", "kind", "child_count"},
+		"omitted_fields": []string{"path", "reason"},
 	})
 	if err != nil {
 		return "", fmt.Errorf("seed list_dir args: %w", err)

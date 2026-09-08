@@ -701,6 +701,16 @@ const goodLLMResponse = `{
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
+	prevSeed := seedRootListDir
+	seedRootListDir = func(context.Context, pod.Pod) (string, error) {
+		return `listed[1,]{path,kind,child_count}:
+  README.md,file,0
+chunk{offset,limit,has_more,child_limit}:
+  0,25,false,5
+items_count: 1`, nil
+	}
+	t.Cleanup(func() { seedRootListDir = prevSeed })
+
 	rt := &fakeRuntime{execResult: pod.ExecResult{ExitCode: 0, Stdout: "tree-listing"}}
 	prov := &fakeProvider{}
 	reg := &fakeVCSRegistry{provider: prov}
@@ -934,7 +944,7 @@ func TestExecute_LLMReturnsBadJSON_BubbleAsToolError(t *testing.T) {
 }
 
 func TestSystemPromptGolden(t *testing.T) {
-	const want = "You are Naoki, an agent evaluating a code repository."
+	const want = "You are Naoki evaluating a ticket against linked repositories."
 	if !strings.HasPrefix(proclib.SystemPrompt, want) {
 		t.Errorf("system prompt drift; got prefix %q",
 			proclib.SystemPrompt[:minInt(len(proclib.SystemPrompt), len(want)+20)])

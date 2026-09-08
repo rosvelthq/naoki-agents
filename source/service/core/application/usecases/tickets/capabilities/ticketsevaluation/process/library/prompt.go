@@ -7,75 +7,78 @@ import (
 	"naokiagents/service/core/domain/ticket"
 )
 
-// BuildUserPrompt assembles the human-side LLM message: ticket context,
-// repo inventories, and the required JSON output shape.
-func BuildUserPrompt(
-	primary *ticket.Ticket,
-	invs []RepoInventory,
-	expectedTickets []string,
-) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "## Ticket\n\nID: %s\nName: %s\n\nDescription:\n%s\n\n",
+// BuildUserPrompt is the human-side LLM message: ticket only.
+// Workspace seed and verdict rules live on the system side; submit_evaluation
+// shape is defined by the tool schema.
+func BuildUserPrompt(primary *ticket.Ticket, _ []RepoInventory, _ []string) string {
+	if primary == nil {
+		return ""
+	}
+	return fmt.Sprintf("ID: %s\nName: %s\nDescription:\n%s",
 		primary.ID, strings.TrimSpace(primary.Name), strings.TrimSpace(primary.Description))
-
-	fmt.Fprintf(&b, "## Repositories (%d)\n\n", len(invs))
-	for _, inv := range invs {
-		fmt.Fprintf(&b, "### %s (default branch: %s)\n\n%s\n\n",
-			inv.Repo.Key(), inv.Repo.DefaultBranch, strings.TrimSpace(inv.Inventory))
-	}
-
-	fmt.Fprintf(&b, "## Required output\n\nReturn ONLY a JSON object with this shape:\n\n")
-	b.WriteString("```json\n{\n  \"tickets\": [\n")
-	for i, id := range expectedTickets {
-		fmt.Fprintf(&b, "    {\n      \"ticket_id\": %q,\n      \"effort\": \"LIGHT|MODERATE|HEAVY\",\n      \"verdict\": \"EXECUTE|DECOMPOSE|AMBIGUOUS|UNWORKABLE\",\n      \"confidence\": 0,\n      \"summary\": \"3-5 sentence plan\",\n      \"reasoning\": \"why this verdict\"\n    }", id)
-		if i < len(expectedTickets)-1 {
-			b.WriteString(",")
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("  ]\n}\n```\n\n")
-	b.WriteString(`Field rules:
-- "effort" reflects how much work the entire job (all repos together) requires: LIGHT, MODERATE, or HEAVY.
-- HEAVY does not imply decomposition — a large but cohesive change can be HEAVY with verdict EXECUTE.
-- "verdict" is your branching decision. DEFAULT TO EXECUTE — the execution agent plans the work into an internal checklist and implements it step by step, so a long, detailed spec is NOT a reason to decompose.
-    EXECUTE — one agent run can deliver the ticket, even if it is HEAVY with many parts. A single screen/page/feature area (e.g. a hero section with nav, headline, and a search box) is ALWAYS EXECUTE no matter how many components it lists.
-    DECOMPOSE — reserve for genuinely separable workstreams that each ship on their own: distinct modules, distinct repos, or independent backend-vs-frontend streams that would be merged separately. Do NOT decompose just because the spec is long or lists many UI details.
-    AMBIGUOUS — the ticket spec lacks clarity; you would ask questions before proceeding.
-    UNWORKABLE — intrinsically infeasible (missing module, contradictory spec).
-- "confidence" is 0..100; below 60 signals you would prefer to ask questions before proceeding.
-- "summary" feeds the downstream execution job — it MUST be concrete and include:
-    (a) whether the ticket is UI/frontend, backend/API, or both,
-    (b) scope and order of operations,
-    (c) files or areas to touch.
-`)
-	return b.String()
 }
 
 // SystemPrompt frames the evaluation task for the shared agent loop.
-const SystemPrompt = `You are Naoki, an agent evaluating a code repository.
-Given the ticket and the repositories listed below, decide:
-1. Effort (LIGHT, MODERATE, HEAVY) — how much work/resources the ticket needs.
-2. Verdict (EXECUTE, DECOMPOSE, AMBIGUOUS, UNWORKABLE) — what to do next.
-3. Confidence (0..100) that you understand the request well enough to proceed.
-4. A concrete plan summary that a downstream implementation agent can act on.
-   State explicitly whether the ticket is UI/frontend, backend/API, or both.
-   Include order of operations and files or areas to touch.
+const SystemPrompt = `You are Naoki evaluating a ticket against linked repositories.
 
-Effort and verdict are independent: HEAVY + EXECUTE is the right call for a large
-but cohesive change (e.g. one UI page with many components). The execution agent
-plans the ticket into an ordered checklist and works it step by step, so length
-and detail are NOT reasons to decompose.
+Decide effort (LIGHT|MODERATE|HEAVY), verdict (EXECUTE|DECOMPOSE|AMBIGUOUS|UNWORKABLE), confidence 0..100, and a concrete plan for execution (UI/backend/both, order, files/areas).
 
-Default to EXECUTE. Choose DECOMPOSE only when the ticket contains ≥2 genuinely
-separable workstreams that each ship on their own — distinct modules, distinct
-repos, or independent backend-vs-frontend streams. A single screen, page, or
-feature area is always EXECUTE, however many components it lists.
+Default EXECUTE. DECOMPOSE only for ≥2 separable workstreams (distinct modules, repos, or independent backend vs frontend). One screen/feature is always EXECUTE. Effort ⊥ verdict. confidence < 60 → prefer AMBIGUOUS.
 
-You also own dependency detection for this ticket. Before deciding the verdict,
-inspect the active peers in the project and the real current state of the repos,
-and when another ticket must land first, declare it with naoki_create_relation
-(BLOCKED_BY from this ticket to the blocker). The naoki platform tools section
-below describes the exact workflow and gate.
+Before EXECUTE: check active peers (naoki_list_tickets; get/relations as needed). If another open ticket must land first, naoki_create_relation BLOCKED_BY from this ticket. Do not rearrange the board. Cross-org blocked.
 
-When ready, call submit_evaluation with the exact JSON shape requested by the user message.
-Do not answer with plain text.`
+Use mounted tools to inspect code. The seed below is orientation only. When ready, call submit_evaluation (schema is on the tool). No plain text.`
+
+// RepoWorkspaceRow is one linked repo in the eval workspace seed.
+type RepoWorkspaceRow struct {
+	RepoKey string // owner/name
+	Branch  string
+	Face    string // primary NKI face / pod key
+	Workdir string
+	ListDir string // root list_dir TOON
+}
+
+// ServiceWorkspaceRow is one routed NKI face in the eval workspace seed.
+type ServiceWorkspaceRow struct {
+	Name    string
+	Port    int
+	RepoKey string
+}
+
+// FormatWorkspaceSeed builds the system-side Workspace + Seed list_dir block.
+func FormatWorkspaceSeed(repos []RepoWorkspaceRow, services []ServiceWorkspaceRow) string {
+	if len(repos) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Workspace\nrepos[%d,]{repo,branch,pod,workdir}\n", len(repos))
+	for _, r := range repos {
+		fmt.Fprintf(&b, "  github.com/%s,%s,%s,%s\n",
+			r.RepoKey, emptyDash(r.Branch), emptyDash(r.Face), emptyDash(r.Workdir))
+	}
+	if len(services) > 0 {
+		fmt.Fprintf(&b, "\nservices[%d,]{name,port,repo}\n", len(services))
+		for _, s := range services {
+			fmt.Fprintf(&b, "  %s,%d,github.com/%s\n", s.Name, s.Port, s.RepoKey)
+		}
+	}
+	b.WriteString("\n## Seed list_dir (root)\n")
+	for _, r := range repos {
+		fmt.Fprintf(&b, "### %s — %s\n", emptyDash(r.Face), r.RepoKey)
+		seed := strings.TrimSpace(r.ListDir)
+		if seed == "" {
+			b.WriteString("(unavailable)\n\n")
+			continue
+		}
+		b.WriteString(seed)
+		b.WriteString("\n\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func emptyDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}

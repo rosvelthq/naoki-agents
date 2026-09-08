@@ -2,9 +2,11 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
+	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
 	"naokiagents/service/core/ports/output/pod"
 )
 
@@ -91,17 +93,32 @@ elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm git
 else echo "naoki: no supported package manager (apk/apt-get/dnf/yum/zypper/pacman)" >&2; exit 1
 fi`
 
-// EvalScript is the inventory command run inside each repo environment.
-const EvalScript = `set -eu
-echo "### tree"
-find /workspace -maxdepth 3 -type f -not -path '*/.git/*' | head -n 200
-echo
-echo "### manifests"
-for f in README.md README package.json go.mod Cargo.toml pyproject.toml requirements.txt pom.xml build.gradle Gemfile; do
-  if [ -f "/workspace/$f" ]; then
-    echo "--- $f"
-    head -c 4096 "/workspace/$f" || true
-    echo
-  fi
-done
-`
+// SeedRootListDir runs list_dir at the workspace root (limit 25, full TOON fields).
+func SeedRootListDir(ctx context.Context, env pod.Pod) (string, error) {
+	if env == nil {
+		return "", fmt.Errorf("seed list_dir: nil pod")
+	}
+	raw, err := json.Marshal(map[string]any{
+		"path":           ".",
+		"limit":          25,
+		"child_limit":    5,
+		"fields":         []string{"kind", "child_count"},
+		"omitted_fields": []string{"reason"},
+	})
+	if err != nil {
+		return "", fmt.Errorf("seed list_dir args: %w", err)
+	}
+	res, err := fslistdir.Run(ctx, env, raw)
+	if err != nil {
+		return "", fmt.Errorf("seed list_dir: %w", err)
+	}
+	out := strings.TrimSpace(res.Content)
+	if out == "" {
+		return "", fmt.Errorf("seed list_dir: empty result")
+	}
+	// Feedback paths return a human message without TOON headers.
+	if !strings.HasPrefix(out, "listed[") {
+		return "", fmt.Errorf("seed list_dir: %s", out)
+	}
+	return out, nil
+}

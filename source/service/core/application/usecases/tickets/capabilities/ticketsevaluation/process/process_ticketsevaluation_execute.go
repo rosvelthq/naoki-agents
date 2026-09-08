@@ -11,6 +11,11 @@ import (
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/sessionworkspace"
+	agentlooptools "naokiagents/service/core/application/library/tools"
+	fsfindfiles "naokiagents/service/core/application/library/tools/namespaces/fs/findfiles"
+	fsgrep "naokiagents/service/core/application/library/tools/namespaces/fs/grep"
+	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
+	fsreadfile "naokiagents/service/core/application/library/tools/namespaces/fs/readfile"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
@@ -21,11 +26,9 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
-	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/llmusage"
-	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/core/ports/output/pod"
@@ -100,7 +103,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, errors.New("processevaluation: preview environment boot not configured")
 	}
 
-	inventories, err := u.prepareEnvironments(ctx, cmd, topo)
+	prepared, err := u.prepareEnvironments(ctx, cmd, topo)
 	if err != nil {
 		return Response{}, err
 	}
@@ -110,7 +113,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			TicketIDs: cmd.TicketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation), Action: broadcastutil.ActionEnteringAgentLoop,
 		})
 	}
-	evals, err := u.runAgent(ctx, primary, inventories, cmd)
+	evals, err := u.runAgent(ctx, primary, prepared, cmd)
 	if err != nil {
 		return Response{}, err
 	}
@@ -127,9 +130,19 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}, nil
 }
 
+type preparedEval struct {
+	inventories   []proclib.RepoInventory
+	workspaceSeed string
+	group         *sessionworkspace.Group
+}
+
+// seedRootListDir is the root list_dir seeder (overridable in unit tests).
+var seedRootListDir = proclib.SeedRootListDir
+
 func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo proclib.ResolvedTopology) (
-	[]proclib.RepoInventory, error,
+	preparedEval, error,
 ) {
+	var out preparedEval
 	if len(cmd.TicketIDs) > 0 {
 		_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 			TicketIDs: cmd.TicketIDs, JobID: cmd.JobID, JobKind: string(job.KindEvaluation), Action: broadcastutil.ActionPreparingWorkspaces,
@@ -144,7 +157,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 				EnvironmentID: row.ID,
 			})
 		}
-		return nil, err
+		return out, err
 	}
 	if created {
 		defer func() {
@@ -163,54 +176,85 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 	attached := group.Pods()
 	if len(attached) == 0 {
 		err = fmt.Errorf("environment %s has no attached workspaces", row.ID)
-		return nil, err
+		return out, err
 	}
 	// Preview endpoints are keyed by NKI face (api/web/…), not repo short name.
-	// Alias ShortName → face like execution so inventory resolves either.
+	// Alias ShortName → face like execution so inventory/tools resolve either.
 	for _, env := range uniquePods(attached) {
 		if err = proclib.EnsureVCSToolInstalled(ctx, env); err != nil {
 			err = fmt.Errorf("ensure vcs: %w", err)
-			return nil, err
+			return out, err
 		}
 	}
 	if err = aliasReposOntoFaces(ctx, group, attached, topo.Repos); err != nil {
-		return nil, err
+		return out, err
 	}
 	attached = group.Pods()
 
+	eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, row.ID)
+	if err != nil {
+		err = fmt.Errorf("list endpoints: %w", err)
+		return out, err
+	}
+
+	repoRows := make([]proclib.RepoWorkspaceRow, 0, len(topo.Repos))
 	var invs []proclib.RepoInventory
 	for _, repo := range topo.Repos {
 		if err = ctx.Err(); err != nil {
-			return nil, err
+			return out, err
 		}
 		wsEnv, findErr := workspaceForRepo(attached, repo)
 		if findErr != nil {
 			err = fmt.Errorf("repo %s: %w", repo.Key(), findErr)
-			return nil, err
+			return out, err
 		}
-
-		stepOut, runErr := u.shellUC.Execute(ctx, shellsteps.Command{
-			Pod:        wsEnv,
-			WorkingDir: "/workspace",
-			Script:     naokifile.Script{{Kind: naokifile.ActionRun, Run: proclib.EvalScript}},
+		seed, seedErr := seedRootListDir(ctx, wsEnv)
+		if seedErr != nil {
+			err = fmt.Errorf("repo %s: %w", repo.Key(), seedErr)
+			return out, err
+		}
+		workdir := strings.TrimSpace(wsEnv.Spec().WorkingDir)
+		if workdir == "" {
+			workdir = agentlooptools.WorkspacePath
+		}
+		repoRows = append(repoRows, proclib.RepoWorkspaceRow{
+			RepoKey: repo.Key(),
+			Branch:  repo.DefaultBranch,
+			Face:    wsEnv.Key(),
+			Workdir: workdir,
+			ListDir: seed,
 		})
-		if runErr != nil {
-			err = fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
-			return nil, err
+		invs = append(invs, proclib.RepoInventory{Repo: repo, Inventory: seed})
+	}
+
+	repoByRef := map[string]string{}
+	for _, r := range repoRows {
+		if env, ok := attached[r.Face]; ok && env != nil {
+			repoByRef[env.Ref()] = r.RepoKey
 		}
-		if stepOut.ExitCode != 0 {
-			err = fmt.Errorf("repo %s: inventory exit %d: %s",
-				repo.Key(), stepOut.ExitCode, strings.TrimSpace(stepOut.LastStderr))
-			return nil, err
+	}
+	services := make([]proclib.ServiceWorkspaceRow, 0, len(eps))
+	for _, ep := range eps {
+		if ep.ContainerName == "" {
+			continue
 		}
-		invs = append(invs, proclib.RepoInventory{Repo: repo, Inventory: stepOut.CombinedStdout})
+		services = append(services, proclib.ServiceWorkspaceRow{
+			Name:    ep.ContainerName,
+			Port:    ep.ContainerPort,
+			RepoKey: repoByRef[ep.ContainerRef],
+		})
 	}
 
 	if bumpErr := u.extendAgenticIdle(ctx, row); bumpErr != nil {
 		err = bumpErr
-		return nil, err
+		return out, err
 	}
-	return invs, nil
+	out = preparedEval{
+		inventories:   invs,
+		workspaceSeed: proclib.FormatWorkspaceSeed(repoRows, services),
+		group:         group,
+	}
+	return out, nil
 }
 
 // ensurePreviewEnvironment returns a RUNNING preview-class environment for the
@@ -402,11 +446,11 @@ func faceKeyForRepo(
 func (u *UseCase) runAgent(
 	ctx context.Context,
 	primary *ticket.Ticket,
-	inventories []proclib.RepoInventory,
+	prepared preparedEval,
 	cmd Command,
 ) ([]TicketEvaluation, error) {
 	expectedTickets := cmd.TicketIDs
-	user := proclib.BuildUserPrompt(primary, inventories, expectedTickets)
+	user := proclib.BuildUserPrompt(primary, prepared.inventories, expectedTickets)
 	if u.loop == nil {
 		return nil, errors.New("agent loop is not configured")
 	}
@@ -441,6 +485,10 @@ func (u *UseCase) runAgent(
 	if err != nil {
 		return nil, fmt.Errorf("resolve system prompt: %w", err)
 	}
+	systemParts := []string{system, proclib.NaokiToolsPromptSection}
+	if seed := strings.TrimSpace(prepared.workspaceSeed); seed != "" {
+		systemParts = append(systemParts, seed)
+	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, cmd.TicketIDs, cmd.JobID, string(job.KindEvaluation))
 	jobScope := proclib.JobScopeFromTracker(tracker, primary.ID)
 	naokiHost := naoki.NewEvalHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log), naoki.EvalDeps{
@@ -452,13 +500,22 @@ func (u *UseCase) runAgent(
 		webfetch.New(u.webFetch),
 		virtualgiveup.New(),
 	}
+	if prepared.group != nil {
+		wsHost := agentlooptools.NewHost(prepared.group)
+		tools = append(tools,
+			fsreadfile.New(wsHost),
+			fslistdir.New(wsHost),
+			fsfindfiles.New(wsHost),
+			fsgrep.New(wsHost),
+		)
+	}
 	tools = append(tools, naoki.NaokiEvalTools(naokiHost)...)
 	if u.mcpProvider != nil && u.mcpServers != nil {
 		tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, tracker.OrganizationID, tracker.ProjectID)...)
 	}
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
-			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
+			{Role: output.LLMRoleSystem, Content: strings.Join(systemParts, "\n\n")},
 			{Role: output.LLMRoleUser, Content: user},
 		},
 		Tools:     tools,

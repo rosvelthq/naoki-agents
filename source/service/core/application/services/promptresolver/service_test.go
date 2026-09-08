@@ -65,7 +65,7 @@ func TestResolveSystem_IncludesAgentSkillsAndMatchingDirective(t *testing.T) {
 	if !strings.Contains(out, "Naoki") || !strings.Contains(out, "lint") || !strings.Contains(out, "be careful") {
 		t.Fatalf("prompt missing expected sections: %q", out)
 	}
-	if !strings.Contains(out, "You are Naoki, an agent evaluating") {
+	if !strings.Contains(out, "You are Naoki evaluating a ticket") {
 		t.Fatalf("evaluation system frame missing: %q", out)
 	}
 	if strings.Contains(out, "skip-me") {

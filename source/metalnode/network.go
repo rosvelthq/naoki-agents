@@ -200,12 +200,26 @@ func releaseHostPort(port int) {
 	portMu.Unlock()
 }
 
+// publishListenBacklog is the socat TCP-LISTEN backlog. socat's default is 5,
+// which SYN-floods / drops under Vite/Next preview fan-out (many parallel
+// asset + HMR + bootstrap connections) and leaves the product iframe blank
+// while the guest app is already ready. Match a typical somaxconn floor.
+const publishListenBacklog = 4096
+
+func socatPublishListenArg(hostPort int) string {
+	return fmt.Sprintf(
+		"TCP-LISTEN:%d,fork,reuseaddr,backlog=%d,bind=0.0.0.0",
+		hostPort,
+		publishListenBacklog,
+	)
+}
+
 func startPortForward(hostPort int, podIP string, podPort int) (*exec.Cmd, error) {
 	// Kill any orphan listener left by a previous agent process (reuseaddr).
 	killListenersOnPort(hostPort)
 	cmd := exec.Command(
 		"socat",
-		fmt.Sprintf("TCP-LISTEN:%d,fork,reuseaddr,bind=0.0.0.0", hostPort),
+		socatPublishListenArg(hostPort),
 		fmt.Sprintf("TCP:%s:%d", podIP, podPort),
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

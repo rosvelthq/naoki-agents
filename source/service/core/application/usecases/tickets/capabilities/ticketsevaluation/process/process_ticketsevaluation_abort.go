@@ -10,6 +10,8 @@ import (
 
 // ClearEvaluatingOnFailure drops EVALUATING when the job will not retry or when
 // apply fails. Retries keep the tag so the UI reflects an in-flight evaluation.
+// Clearing uses Agentic("") so Move does not auto-QUEUED; the ticket repository
+// persists empty agentic as SQL NULL (CHECK requires NULL, not "").
 func (u *UseCase) ClearEvaluatingOnFailure(
 	ctx context.Context,
 	ticketID string,

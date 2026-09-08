@@ -165,6 +165,18 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 		err = fmt.Errorf("environment %s has no attached workspaces", row.ID)
 		return nil, err
 	}
+	// Preview endpoints are keyed by NKI face (api/web/…), not repo short name.
+	// Alias ShortName → face like execution so inventory resolves either.
+	for _, env := range uniquePods(attached) {
+		if err = proclib.EnsureVCSToolInstalled(ctx, env); err != nil {
+			err = fmt.Errorf("ensure vcs: %w", err)
+			return nil, err
+		}
+	}
+	if err = aliasReposOntoFaces(ctx, group, attached, topo.Repos); err != nil {
+		return nil, err
+	}
+	attached = group.Pods()
 
 	var invs []proclib.RepoInventory
 	for _, repo := range topo.Repos {
@@ -176,15 +188,11 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 			err = fmt.Errorf("repo %s: %w", repo.Key(), findErr)
 			return nil, err
 		}
-		if err = proclib.EnsureVCSToolInstalled(ctx, wsEnv); err != nil {
-			err = fmt.Errorf("repo %s: %w", repo.Key(), err)
-			return nil, err
-		}
 
 		stepOut, runErr := u.shellUC.Execute(ctx, shellsteps.Command{
-			Pod: wsEnv,
-			WorkingDir:  "/workspace",
-			Script:      naokifile.Script{{Kind: naokifile.ActionRun, Run: proclib.EvalScript}},
+			Pod:        wsEnv,
+			WorkingDir: "/workspace",
+			Script:     naokifile.Script{{Kind: naokifile.ActionRun, Run: proclib.EvalScript}},
 		})
 		if runErr != nil {
 			err = fmt.Errorf("repo %s: inventory: %w", repo.Key(), runErr)
@@ -283,23 +291,112 @@ func workspaceForRepo(envs map[string]pod.Pod, repo proclib.ResolvedRepo) (pod.P
 		proclib.SanitizeRepoKey(repo.Name),
 		repo.Name,
 		strings.ToLower(repo.Name),
+		repo.Key(),
+		proclib.SanitizeRepoKey(repo.Key()),
+		strings.ToLower(repo.Key()),
 	}
 	for _, k := range candidates {
 		if e, ok := envs[k]; ok {
 			return e, nil
 		}
 	}
-	// Single-container preview: attribute it to every linked repo.
-	if len(envs) == 1 {
-		for _, e := range envs {
-			return e, nil
-		}
+	// One unique container (multi-face aliases share Ref): attribute to every linked repo.
+	if pods := uniquePods(envs); len(pods) == 1 {
+		return pods[0], nil
 	}
 	keys := make([]string, 0, len(envs))
 	for k := range envs {
 		keys = append(keys, k)
 	}
 	return nil, fmt.Errorf("no workspace matching repo %s (have %v)", repo.Key(), keys)
+}
+
+func uniquePods(envs map[string]pod.Pod) []pod.Pod {
+	out := make([]pod.Pod, 0, len(envs))
+	seen := make(map[string]struct{}, len(envs))
+	for _, e := range envs {
+		if e == nil {
+			continue
+		}
+		ref := e.Ref()
+		if _, ok := seen[ref]; ok {
+			continue
+		}
+		seen[ref] = struct{}{}
+		out = append(out, e)
+	}
+	return out
+}
+
+type facePod struct {
+	key string
+	env pod.Pod
+}
+
+// aliasReposOntoFaces registers repo ShortName / owner/name onto the NKI face
+// key for each unique container, matching execution's Alias(ShortName, ServiceName).
+func aliasReposOntoFaces(
+	ctx context.Context,
+	group *sessionworkspace.Group,
+	attached map[string]pod.Pod,
+	repos []proclib.ResolvedRepo,
+) error {
+	if group == nil || len(attached) == 0 || len(repos) == 0 {
+		return nil
+	}
+	uniques := make([]facePod, 0, len(attached))
+	seenRef := make(map[string]struct{}, len(attached))
+	for k, env := range attached {
+		if env == nil {
+			continue
+		}
+		ref := env.Ref()
+		if _, ok := seenRef[ref]; ok {
+			continue
+		}
+		seenRef[ref] = struct{}{}
+		uniques = append(uniques, facePod{key: k, env: env})
+	}
+
+	for _, repo := range repos {
+		primary, err := faceKeyForRepo(ctx, attached, uniques, repo)
+		if err != nil {
+			return fmt.Errorf("repo %s: %w", repo.Key(), err)
+		}
+		group.Alias(repo.Name, primary)
+		group.Alias(strings.ToLower(repo.Name), primary)
+		group.Alias(proclib.SanitizeRepoKey(repo.Name), primary)
+		group.Alias(repo.Key(), primary)
+		group.Alias(strings.ToLower(repo.Key()), primary)
+		group.Alias(proclib.SanitizeRepoKey(repo.Key()), primary)
+	}
+	return nil
+}
+
+func faceKeyForRepo(
+	ctx context.Context,
+	attached map[string]pod.Pod,
+	uniques []facePod,
+	repo proclib.ResolvedRepo,
+) (string, error) {
+	if env, err := workspaceForRepo(attached, repo); err == nil && env != nil {
+		return env.Key(), nil
+	}
+	want := strings.ToLower(repo.Key())
+	for _, u := range uniques {
+		remote, ok := proclib.OriginRemote(ctx, u.env)
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(proclib.RepoKeyFromRemote(remote), want) {
+			return u.key, nil
+		}
+	}
+	keys := make([]string, 0, len(attached))
+	for k := range attached {
+		keys = append(keys, k)
+	}
+	return "", fmt.Errorf("no workspace matching repo %s (have %v)", repo.Key(), keys)
 }
 
 func (u *UseCase) runAgent(

@@ -19,6 +19,53 @@ func SanitizeRepoKey(k string) string {
 	return strings.ReplaceAll(k, "/", "__")
 }
 
+// OriginRemote returns git remote.origin.url from common workspace roots.
+func OriginRemote(ctx context.Context, env pod.Pod) (string, bool) {
+	if env == nil {
+		return "", false
+	}
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", originRemoteScript}, "/")
+	if err != nil || res.ExitCode != 0 {
+		return "", false
+	}
+	remote := strings.TrimSpace(res.Stdout)
+	if remote == "" {
+		return "", false
+	}
+	return remote, true
+}
+
+// RepoKeyFromRemote normalizes a git remote URL to "owner/name".
+func RepoKeyFromRemote(remote string) string {
+	u := strings.TrimSpace(remote)
+	u = strings.TrimSuffix(u, ".git")
+	u = strings.TrimSuffix(u, "/")
+	switch {
+	case strings.HasPrefix(u, "git@"):
+		if i := strings.Index(u, ":"); i >= 0 {
+			u = u[i+1:]
+		}
+	case strings.Contains(u, "://"):
+		if i := strings.Index(u, "://"); i >= 0 {
+			u = u[i+3:]
+		}
+		if i := strings.Index(u, "/"); i >= 0 {
+			u = u[i+1:]
+		}
+	}
+	return strings.Trim(u, "/")
+}
+
+const originRemoteScript = `set -eu
+for d in /workspace/repo /workspace; do
+  if git -C "$d" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$d" remote get-url origin
+    exit 0
+  fi
+done
+exit 1
+`
+
 // EnsureVCSToolInstalled checks whether git is present inside the environment
 // and installs it via the OS package manager when missing.
 func EnsureVCSToolInstalled(ctx context.Context, env pod.Pod) error {

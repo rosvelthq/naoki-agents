@@ -31,7 +31,7 @@ func (r *Repository) Create(ctx context.Context, t ticket.Ticket) (string, error
 	}
 
 	var agentic any
-	if t.Agentic != nil {
+	if t.Agentic != nil && string(*t.Agentic) != "" {
 		agentic = string(*t.Agentic)
 	}
 

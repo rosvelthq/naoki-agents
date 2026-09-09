@@ -39,6 +39,9 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if th.ArchivedAt != nil {
 		return Response{}, fmt.Errorf("thread not found: %s", cmd.ThreadID)
 	}
+	if !th.Type.AllowsHumanAttachmentUpload() {
+		return Response{}, thread.ErrHumanMessageNotAllowed
+	}
 	if th.Type == thread.TypeAssistant {
 		if th.CreatedBy == nil || *th.CreatedBy != cmd.ActorAccountID {
 			return Response{}, fmt.Errorf("thread not found: %s", cmd.ThreadID)

@@ -1,6 +1,6 @@
 # Job TICKETS_EVALUATION
 
-Scores one or more tickets in an isolated container, persists complexity/confidence and verdict side effects on `tkt_events`, and enqueues the next pipeline step — [DECOMPOSITION](./run-ticket-decomposition.md) (COMPLEX) or [TICKETS_EXECUTION](./run-ticket-execution.md) (MEDIUM_OR_LOWER) — from the apply phase. Requires a succeeded [NAOKIFILE_EVALUATION](./run-naokifile-evaluation.md) build per linked repo; enqueued from [transition-ticket-status.md](../tickets/transition-ticket-status.md). Realtime progress uses broadcast envelopes during process/apply; SYSTEM-thread publish is **not** wired in the worker (see handler package comment).
+Scores one or more tickets in an isolated container, persists complexity/confidence and verdict side effects on `tkt_events`, and enqueues the next pipeline step — [DECOMPOSITION](./run-ticket-decomposition.md) (COMPLEX) or [TICKETS_EXECUTION](./run-ticket-execution.md) (MEDIUM_OR_LOWER) — from the apply phase. Requires a succeeded [NAOKIFILE_EVALUATION](./run-naokifile-evaluation.md) build per linked repo; enqueued from [transition-ticket-status.md](../tickets/transition-ticket-status.md). Realtime progress uses broadcast envelopes during process/apply; the agent-loop transcript is persisted on the ticket SYSTEM thread (parent message + replies, sealed at end).
 
 ## Entry
 
@@ -41,7 +41,7 @@ Worker ID format: `{WorkerID}-TICKETS_EVALUATION-{n}` (default base `naoki-worke
 
 ## Handle phases
 
-Driving adapter: `adapters/workers/evaluation.Handler` — **process → apply** (publish package exists but is not registered in bootstrap).
+Driving adapter: `adapters/workers/evaluation.Handler` — **process → apply**. Process opens a SYSTEM-thread parent (`… at base`), persists loop appends as replies, and seals the parent when the run finishes. The legacy flat `ticketsevaluation/publish` package remains available but is not the transcript path.
 
 ```mermaid
 flowchart LR
@@ -72,9 +72,9 @@ Scaffold: `apply_ticketsevaluation_*.go`.
 
 Handler maps apply errors to `HandlerResult`; process errors propagate as `error` for pool classification.
 
-### Publish (unwired)
+### SYSTEM transcript
 
-`tickets/capabilities/ticketsevaluation/publish/` remains in the tree (formatter + SYSTEM-thread commentary) but is **not** called from `evaluation.Handler` today.
+`ticketloop.EnsureJobParent` + `SystemReplyEvents` + `SealJobParent` (shared with execution): create a new SYSTEM parent (`<!-- nkjob:{jobLogId}@{jobId} -->`), wire `OnConversationAppend` replies to that `parentID` (same encode path as agentic/session), then `UpdateMessageContent` on the same parent with the evaluation summary (or an incomplete note on failure). Each claim/attempt (job log) gets its own parent. Flat `tickets/capabilities/ticketsevaluation/publish/` remains in-tree for the formatter helpers used by seal.
 
 ## Bootstrap registration
 
@@ -93,6 +93,7 @@ Requires DeepSeek or mock LLM, PostgreSQL job queue, ticket/repos/trackers/image
 |----------------|--------------|
 | `tickets` | complexity, confidence, status (verdict-driven) |
 | `tkt_events` | EVALUATION rows |
+| `thr_messages` (SYSTEM) | parent job message + loop replies; parent sealed at end |
 | `orc_jobs` | follow-up DECOMPOSITION / TICKETS_EXECUTION rows |
 | `orc_environments` | preview-class BOOTING→RUNNING row; idle TTL 5m after eval |
 | Container runtime | same boot path as preview (`naoki.phase=environment`); left RUNNING for exec |

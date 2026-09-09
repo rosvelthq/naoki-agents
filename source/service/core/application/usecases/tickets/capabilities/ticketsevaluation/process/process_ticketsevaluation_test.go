@@ -541,7 +541,12 @@ func (l *loopStub) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsv
 	}, nil
 }
 
-type fakeTickets struct{ t *ticket.Ticket }
+type fakeTickets struct {
+	t        *ticket.Ticket
+	threads  []ticket.Thread
+	messages []ticket.Message
+	seq      int
+}
 
 func (f *fakeTickets) GetByID(_ context.Context, id string) (*ticket.Ticket, error) {
 	if f.t == nil || f.t.ID != id {
@@ -583,22 +588,48 @@ func (*fakeTickets) ListBlockers(context.Context, string) ([]ticket.Relation, er
 func (*fakeTickets) ListBlockedBy(context.Context, string) ([]ticket.Relation, error) {
 	panic("unused")
 }
-func (*fakeTickets) CreateThread(context.Context, ticket.Thread) (string, error) { panic("unused") }
-func (*fakeTickets) ListThreads(context.Context, string, int, int) ([]ticket.Thread, int, error) {
-	panic("unused")
+func (f *fakeTickets) CreateThread(_ context.Context, th ticket.Thread) (string, error) {
+	f.seq++
+	id := fmt.Sprintf("th-%d", f.seq)
+	th.ID = id
+	f.threads = append(f.threads, th)
+	return id, nil
 }
-func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time.Time, error) {
-	panic("unused")
+func (f *fakeTickets) ListThreads(_ context.Context, ticketID string, _, _ int) ([]ticket.Thread, int, error) {
+	var out []ticket.Thread
+	for _, th := range f.threads {
+		if th.TicketID == ticketID {
+			out = append(out, th)
+		}
+	}
+	return out, len(out), nil
+}
+func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string, time.Time, error) {
+	f.seq++
+	id := fmt.Sprintf("msg-%d", f.seq)
+	m.ID = id
+	m.CreatedAt = time.Now().UTC()
+	f.messages = append(f.messages, m)
+	return id, m.CreatedAt, nil
 }
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
-func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
-func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { return nil }
-func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
+func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
+func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error {
+	return nil
+}
+func (*fakeTickets) DeleteUserMessage(context.Context, string) error            { return nil }
+func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error { return nil }
 
-func (*fakeTickets) ListMessages(context.Context, string, int, int) ([]ticket.Message, int, error) {
-	panic("unused")
+func (f *fakeTickets) ListMessages(_ context.Context, threadID string, _, _ int) ([]ticket.Message, int, error) {
+	var out []ticket.Message
+	for _, m := range f.messages {
+		if m.ThreadID == threadID {
+			out = append(out, m)
+		}
+	}
+	return out, len(out), nil
 }
 func (*fakeTickets) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 

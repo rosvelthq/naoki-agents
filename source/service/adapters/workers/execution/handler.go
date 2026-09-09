@@ -11,6 +11,7 @@ import (
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobclaim"
 	"naokiagents/service/core/application/library/jobresult"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	"naokiagents/service/core/application/library/tracing"
@@ -111,7 +112,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	}
 
 	procCmd := processexecution.Command{
-		JobID: j.ID, TicketID: payload.TicketID, EvaluationRef: payload.EvaluationRef,
+		JobID: j.ID, JobLogID: jobclaim.LogID(ctx), TicketID: payload.TicketID, EvaluationRef: payload.EvaluationRef,
 	}
 	result, err := h.process.Execute(ctx, procCmd)
 	if err != nil {

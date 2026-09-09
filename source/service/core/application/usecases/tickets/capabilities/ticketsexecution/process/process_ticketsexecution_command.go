@@ -11,6 +11,9 @@ type Command struct {
 	// JobID labels sandbox environments for this run.
 	JobID string
 
+	// JobLogID is the orc_job_logs.id for this claim/attempt (SYSTEM transcript marker).
+	JobLogID string
+
 	// TicketID identifies the ticket whose plan this attempt implements.
 	TicketID string
 

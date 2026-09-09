@@ -7,22 +7,30 @@ import (
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
-// MarkerPrefix is the HTML comment leading every execution post.
-const MarkerPrefix = "<!-- naoki-execution:"
+// MarkerPrefix is the HTML comment leading every execution SYSTEM transcript parent.
+const MarkerPrefix = "<!-- nkjob:"
 
-// Marker returns the full marker comment for an attempt.
-func Marker(attemptID string) string {
-	return fmt.Sprintf("%s%s -->", MarkerPrefix, attemptID)
+// AttemptMarkerPrefix is the legacy/PR body marker keyed by attempt id.
+const AttemptMarkerPrefix = "<!-- naoki-execution:"
+
+// Marker returns <!-- nkjob:{jobLogId}@{jobId} --> for one claim/attempt.
+func Marker(jobLogID, jobID string) string {
+	return fmt.Sprintf("%s%s@%s -->", MarkerPrefix, strings.TrimSpace(jobLogID), strings.TrimSpace(jobID))
 }
 
-// HasMarker reports whether body contains a marker for any attempt ID.
+// AttemptMarker returns the PR-body marker for an attempt id.
+func AttemptMarker(attemptID string) string {
+	return fmt.Sprintf("%s%s -->", AttemptMarkerPrefix, attemptID)
+}
+
+// HasMarker reports whether body contains an nkjob or legacy execution marker.
 func HasMarker(body string) bool {
-	return strings.Contains(body, MarkerPrefix)
+	return strings.Contains(body, MarkerPrefix) || strings.Contains(body, AttemptMarkerPrefix)
 }
 
-// HasMarkerForAttempt reports whether body carries the specific attempt's marker.
+// HasMarkerForAttempt reports whether body carries the specific attempt's PR marker.
 func HasMarkerForAttempt(body, attemptID string) bool {
-	return strings.Contains(body, Marker(attemptID))
+	return strings.Contains(body, AttemptMarker(attemptID))
 }
 
 const maxMessageChars = 60_000
@@ -30,7 +38,7 @@ const maxMessageChars = 60_000
 // FormatPR renders the PR body for a Succeeded attempt's workspace outcome.
 func FormatPR(att ticketexecution.Attempt, _ ticketexecution.WorkspaceOutcome, ticketTitle, finalMessage string) string {
 	var b strings.Builder
-	b.WriteString(Marker(att.ID))
+	b.WriteString(AttemptMarker(att.ID))
 	b.WriteByte('\n')
 	if title := strings.TrimSpace(ticketTitle); title != "" {
 		fmt.Fprintf(&b, "## %s\n\n", title)
@@ -60,9 +68,9 @@ func FormatEventDisplay(_ ticketexecution.Attempt, finalMessage string, _ []PRRe
 }
 
 // FormatTrackerComment renders the SYSTEM-thread comment body.
-func FormatTrackerComment(att ticketexecution.Attempt, finalMessage string, prs []PRRef) string {
+func FormatTrackerComment(jobLogID, jobID string, att ticketexecution.Attempt, finalMessage string, prs []PRRef) string {
 	var b strings.Builder
-	b.WriteString(Marker(att.ID))
+	b.WriteString(Marker(jobLogID, jobID))
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "### Naoki Execution — %s\n\n", att.Status)
 	if att.StoppedReason != "" {

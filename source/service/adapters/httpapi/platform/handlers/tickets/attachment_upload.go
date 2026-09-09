@@ -129,6 +129,8 @@ func writeAttachmentStorageError(w http.ResponseWriter, err error) {
 	case errors.Is(err, storageobject.ErrEmptyContent),
 		errors.Is(err, storageobject.ErrUndecodableImage):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, thread.ErrHumanMessageNotAllowed):
+		httputil.WriteError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		usecasehttperr.WriteUseCaseError(w, err, "upload thread attachment")
 	}

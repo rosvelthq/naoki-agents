@@ -100,6 +100,23 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	return id, createdAt, nil
 }
 
+func (r *Repository) UpdateMessageContent(ctx context.Context, messageID, content string) error {
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_messages
+		SET message = $3
+		WHERE organization_id = $1
+		  AND id = $2
+	`, r.org.ID(), messageID, content)
+	if err != nil {
+		return fmt.Errorf("update message content: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("update message content: not found")
+	}
+	return nil
+}
+
 func (r *Repository) UpdateUserMessageContent(ctx context.Context, messageID, content string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
 		UPDATE thr_messages

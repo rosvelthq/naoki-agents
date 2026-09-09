@@ -35,8 +35,8 @@ func TestFormatEventDisplay_AgentSummaryOnly(t *testing.T) {
 func TestFormatTrackerComment_MarkerFirst(t *testing.T) {
 	att := fmtAttempt(ticketexecution.StatusSucceeded)
 	att.ID = "att-marker"
-	body := publishlib.FormatTrackerComment(att, "", nil)
-	if !strings.HasPrefix(body, publishlib.Marker("att-marker")) {
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, "", nil)
+	if !strings.HasPrefix(body, publishlib.Marker("log-1", "job-1")) {
 		t.Errorf("marker not first line:\n%s", body)
 	}
 }
@@ -44,7 +44,7 @@ func TestFormatTrackerComment_MarkerFirst(t *testing.T) {
 func TestFormatTrackerComment_SinglePR(t *testing.T) {
 	att := fmtAttempt(ticketexecution.StatusSucceeded)
 	prs := []publishlib.PRRef{{RepoKey: "acme/repo", Number: 7, URL: "https://github.com/acme/repo/pull/7"}}
-	body := publishlib.FormatTrackerComment(att, "", prs)
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, "", prs)
 	if !strings.Contains(body, "**Pull request:** https://github.com/acme/repo/pull/7") {
 		t.Errorf("single PR: body missing pull-request line:\n%s", body)
 	}
@@ -59,7 +59,7 @@ func TestFormatTrackerComment_TwoPRs_ListsBoth(t *testing.T) {
 		{RepoKey: "acme/repo-a", Number: 11, URL: "https://github.com/acme/repo-a/pull/11"},
 		{RepoKey: "acme/repo-b", Number: 22, URL: "https://github.com/acme/repo-b/pull/22"},
 	}
-	body := publishlib.FormatTrackerComment(att, "", prs)
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, "", prs)
 	if !strings.Contains(body, "**Pull requests:**") {
 		t.Errorf("two PRs: body missing list header:\n%s", body)
 	}
@@ -73,7 +73,7 @@ func TestFormatTrackerComment_TwoPRs_ListsBoth(t *testing.T) {
 
 func TestFormatTrackerComment_NoPRs_Succeeded(t *testing.T) {
 	att := fmtAttempt(ticketexecution.StatusSucceeded)
-	body := publishlib.FormatTrackerComment(att, "", nil)
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, "", nil)
 	if !strings.Contains(body, "No PR created") {
 		t.Errorf("succeeded+noPRs: body missing 'No PR created' line:\n%s", body)
 	}
@@ -81,7 +81,7 @@ func TestFormatTrackerComment_NoPRs_Succeeded(t *testing.T) {
 
 func TestFormatTrackerComment_NoPRs_NonSucceeded(t *testing.T) {
 	att := fmtAttempt(ticketexecution.StatusGaveUp)
-	body := publishlib.FormatTrackerComment(att, "", nil)
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, "", nil)
 	if strings.Contains(body, "No PR created") {
 		t.Errorf("gave-up: body should not contain 'No PR created':\n%s", body)
 	}
@@ -90,7 +90,7 @@ func TestFormatTrackerComment_NoPRs_NonSucceeded(t *testing.T) {
 func TestFormatTrackerComment_DirtyWarning_InBody(t *testing.T) {
 	att := fmtAttempt(ticketexecution.StatusSucceeded)
 	warning := "WARNING [repo-a]: agent called done with uncommitted changes; these will not ship."
-	body := publishlib.FormatTrackerComment(att, warning, nil)
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, warning, nil)
 	if !strings.Contains(body, warning) {
 		t.Errorf("dirty warning not in body:\n%s", body)
 	}
@@ -101,7 +101,7 @@ func TestFormatTrackerComment_InvestigationAttempt_FooterPresent(t *testing.T) {
 	att.IterationCount = 5
 	att.TokensUsed = 1234
 	att.CostUSD = 0.123
-	body := publishlib.FormatTrackerComment(att, "My investigation answer.", nil)
+	body := publishlib.FormatTrackerComment("log-1", "job-1", att, "My investigation answer.", nil)
 	if !strings.Contains(body, "5 iterations") {
 		t.Errorf("footer missing iterations:\n%s", body)
 	}

@@ -26,6 +26,7 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
+	evalpublish "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/publish/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/llmusage"
@@ -513,6 +514,17 @@ func (u *UseCase) runAgent(
 	if u.mcpProvider != nil && u.mcpServers != nil {
 		tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, tracker.OrganizationID, tracker.ProjectID)...)
 	}
+
+	marker := ticketloop.RunMarker(cmd.JobLogID, cmd.JobID)
+	started := time.Now().UTC()
+	threadID, parentID, err := ticketloop.EnsureJobParent(ctx, u.tickets, u.broadcast, primary.ID, marker, "Evaluation at base")
+	if err != nil {
+		return nil, err
+	}
+	if merged := ticketloop.MergeBroadcastAndReplies(loopEvents, ticketloop.SystemReplyEvents(u.tickets, u.broadcast, primary.ID, threadID, parentID, tools)); merged != nil {
+		loopEvents = *merged
+	}
+
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: strings.Join(systemParts, "\n\n")},
@@ -530,18 +542,61 @@ func (u *UseCase) runAgent(
 			JobID:          cmd.JobID,
 		},
 	})
+	seal := func(body string) {
+		_ = ticketloop.SealJobParent(ctx, u.tickets, u.broadcast, primary.ID, threadID, parentID, marker, body)
+	}
 	if err != nil {
+		seal(formatEvalSeal(primary.Name, cmd.JobLogID, cmd.JobID, started, loopRes, err.Error()))
 		return nil, fmt.Errorf("llm: %w", err)
 	}
 	if loopRes.StopReason != agentloopsvc.StopDone {
-		return nil, fmt.Errorf("evaluation loop stopped with %s: %s", loopRes.StopReason, strings.TrimSpace(loopRes.FinalMessage))
+		note := fmt.Sprintf("evaluation loop stopped with %s: %s", loopRes.StopReason, strings.TrimSpace(loopRes.FinalMessage))
+		seal(formatEvalSeal(primary.Name, cmd.JobLogID, cmd.JobID, started, loopRes, note))
+		return nil, fmt.Errorf("%s", note)
 	}
 	if strings.TrimSpace(loopRes.FinalMessage) == "" {
+		seal(formatEvalSeal(primary.Name, cmd.JobLogID, cmd.JobID, started, loopRes, "llm: empty completion"))
 		return nil, errors.New("llm: empty completion")
 	}
 	evals, err := proclib.ParseEvaluation(loopRes.FinalMessage, expectedTickets)
 	if err != nil {
+		seal(formatEvalSeal(primary.Name, cmd.JobLogID, cmd.JobID, started, loopRes, err.Error()))
 		return nil, err
 	}
+	seal(evalpublish.Format(primary.Name, evalpublish.FormatInput{
+		JobLogID: cmd.JobLogID,
+		JobID:    cmd.JobID,
+		Tickets:  evals,
+	}))
 	return evals, nil
+}
+
+func formatEvalSeal(
+	ticketTitle, jobLogID, jobID string,
+	started time.Time,
+	loopRes agentloopsvc.RunResult,
+	note string,
+) string {
+	var b strings.Builder
+	b.WriteString(ticketloop.RunMarker(jobLogID, jobID))
+	b.WriteByte('\n')
+	fmt.Fprintf(&b, "### Naoki Evaluation — incomplete\n\n")
+	if note != "" {
+		fmt.Fprintf(&b, "**Note:** %s\n\n", strings.TrimSpace(note))
+	}
+	if !started.IsZero() {
+		d := time.Since(started).Round(time.Second)
+		if d < time.Second {
+			d = time.Second
+		}
+		fmt.Fprintf(&b, "**Duration:** %s\n", d)
+	}
+	if loopRes.IterationCount > 0 {
+		fmt.Fprintf(&b, "**Iterations:** %d\n", loopRes.IterationCount)
+	}
+	if loopRes.StopReason != "" {
+		fmt.Fprintf(&b, "**Stop:** %s\n", loopRes.StopReason)
+	}
+	fmt.Fprintf(&b, "\n_Posted by naoki[bot] • job %s • log %s_\n", jobID, jobLogID)
+	return b.String()
 }

@@ -6,7 +6,7 @@ var (
 	ErrParentMessageNotFound   = errors.New("parent message not found")
 	ErrNestedReply             = errors.New("replies cannot have replies")
 	ErrParentThreadMismatch    = errors.New("parent message belongs to a different thread")
-	ErrRepliesNotAllowed       = errors.New("replies are only allowed on DISCUSSION threads")
+	ErrRepliesNotAllowed       = errors.New("replies are only allowed on DISCUSSION or SYSTEM threads")
 	ErrAssistantThreadEndpoint = errors.New("assistant threads use /v1/assistant/threads")
 	// ErrHumanMessageNotAllowed is returned when a human POST targets a non-DISCUSSION thread.
 	ErrHumanMessageNotAllowed = errors.New("human messages are only allowed on DISCUSSION threads")

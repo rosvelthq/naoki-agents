@@ -84,6 +84,7 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { panic("unused") }
 func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { panic("unused") }
@@ -303,6 +304,7 @@ func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, erro
 func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error {
 	panic("unused")
 }
+func (*fakeQueue) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*fakeQueue) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*fakeQueue) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*fakeQueue) PublishMessages(context.Context, []string, time.Time) error     { return nil }
@@ -394,7 +396,7 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 	if cr.HeadBranch != "naoki/exec/t-1/1" || cr.BaseBranch != "main" {
 		t.Errorf("PR branches wrong: %+v", cr)
 	}
-	if !strings.Contains(cr.Body, publishlib.Marker("att-1")) {
+	if !strings.Contains(cr.Body, publishlib.AttemptMarker("att-1")) {
 		t.Errorf("PR body missing marker:\n%s", cr.Body)
 	}
 	if !strings.HasPrefix(cr.Title, "[naoki] ") {

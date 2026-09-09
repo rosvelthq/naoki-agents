@@ -88,6 +88,7 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
@@ -139,7 +140,7 @@ func seedFixture() (*fakeTickets, Command) {
 		ticket: &ticket.Ticket{ID: "tk-1", Name: "Make the thing"},
 	}
 	cmd := Command{
-		JobID:    "job-1",
+		JobID: "job-1", JobLogID: "log-1",
 		RepoKeys: []string{"octocat/hello"},
 		Tickets: []evallib.TicketEvaluation{{
 			TicketID: "tk-1", Effort: ticket.EffortModerate, Verdict: ticket.VerdictExecute, Confidence: 85,

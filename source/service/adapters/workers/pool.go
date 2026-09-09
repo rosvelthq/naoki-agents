@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobclaim"
 	workeractivitylib "naokiagents/service/core/application/library/workeractivity"
 	"naokiagents/service/core/domain/job"
 	domainlog "naokiagents/service/core/domain/log"
@@ -185,13 +186,14 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h inter
 			return
 		}
 		var j job.Job
+		var logEntry job.JobLog
 		var err error
 		if kind == job.KindExecution &&
 			p.cfg.ExecutionTotalCount > 0 && p.cfg.ExecutionPerOrganizationCount > 0 {
 			eq := p.queue.(output.ExecutionJobClaimer)
-			j, _, err = eq.ClaimExecution(ctx, workerID, p.cfg.ExecutionPerOrganizationCount, p.cfg.ExecutionTotalCount)
+			j, logEntry, err = eq.ClaimExecution(ctx, workerID, p.cfg.ExecutionPerOrganizationCount, p.cfg.ExecutionTotalCount)
 		} else {
-			j, _, err = p.queue.Claim(ctx, workerID, kinds)
+			j, logEntry, err = p.queue.Claim(ctx, workerID, kinds)
 		}
 		if err != nil {
 			if errors.Is(err, output.ErrNoJob) {
@@ -206,7 +208,7 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h inter
 			p.sleep(ctx, p.cfg.ErrorBackoff)
 			continue
 		}
-		p.process(ctx, workerID, j, h)
+		p.process(jobclaim.WithJobLog(ctx, logEntry), workerID, j, h)
 	}
 }
 

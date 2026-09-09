@@ -8,6 +8,7 @@ import (
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	JobID    string
+	JobLogID string
 	Tickets  []evallib.TicketEvaluation
 	RepoKeys []string
 }

@@ -202,6 +202,7 @@ func (*listTicketsRepo) RemoveThreadMember(context.Context, string, string) erro
 func (*listTicketsRepo) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
 	panic("unused")
 }
+func (*listTicketsRepo) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*listTicketsRepo) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*listTicketsRepo) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*listTicketsRepo) PublishMessages(context.Context, []string, time.Time) error     { return nil }

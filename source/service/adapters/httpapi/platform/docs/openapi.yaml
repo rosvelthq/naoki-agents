@@ -7003,8 +7003,9 @@ components:
           type: string
           format: uuid
           description: |
-            Optional parent for a one-level reply. Allowed only on DISCUSSION threads
-            (422 on CHAT / ASSISTANT / other types).
+            Optional parent for a one-level reply. Human POST is DISCUSSION-only
+            (422 ErrHumanMessageNotAllowed on SYSTEM / CHAT / ASSISTANT). Pipeline
+            writers may also set parent_message_id on SYSTEM job transcripts.
 
     MessageAttachment:
       type: object

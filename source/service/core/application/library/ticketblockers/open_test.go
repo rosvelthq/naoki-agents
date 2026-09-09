@@ -71,6 +71,7 @@ func (*openBlockerTickets) CreateMessage(context.Context, ticket.Message) (strin
 func (*openBlockerTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*openBlockerTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*openBlockerTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*openBlockerTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*openBlockerTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }

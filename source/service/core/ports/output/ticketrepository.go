@@ -48,6 +48,8 @@ type TicketRepository interface {
 
 	// Messages
 	CreateMessage(ctx context.Context, m ticket.Message) (id string, createdAt time.Time, err error)
+	// UpdateMessageContent rewrites thr_messages.message for any author (SYSTEM job parent seal).
+	UpdateMessageContent(ctx context.Context, messageID, content string) error
 	// UpdateUserMessageContent updates prose for a USER message (pending inbound edit).
 	UpdateUserMessageContent(ctx context.Context, messageID, content string) error
 	// DeleteUserMessage removes a USER prose row (pending inbound retract). Attachments cascade.

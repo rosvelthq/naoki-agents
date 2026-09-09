@@ -17,13 +17,20 @@ func (t Type) RequiresTicket() bool {
 }
 
 // AllowsReplies reports whether parent_message_id is permitted (L-MSG-02).
+// DISCUSSION: agentic chat. SYSTEM: job transcript (parent summary + loop replies).
 func (t Type) AllowsReplies() bool {
-	return t == TypeDiscussion
+	return t == TypeDiscussion || t == TypeSystem
 }
 
 // AllowsHumanMessageCreate reports whether humans may POST via the generic messages API (D-THR-10).
 func (t Type) AllowsHumanMessageCreate() bool {
 	return t == TypeDiscussion
+}
+
+// AllowsHumanAttachmentUpload reports whether humans may POST /v1/threads/{id}/attachments.
+// DISCUSSION (messages/agentic), CHAT (sessions), and ASSISTANT (chat) — not SYSTEM (pipeline-only).
+func (t Type) AllowsHumanAttachmentUpload() bool {
+	return t != TypeSystem
 }
 
 // AllowsHTTPCreate reports whether POST /v1/tickets/{id}/threads may create this type (D-THR-10).

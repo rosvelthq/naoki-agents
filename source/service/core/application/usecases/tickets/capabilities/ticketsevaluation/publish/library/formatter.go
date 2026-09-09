@@ -10,30 +10,36 @@ import (
 
 // FormatInput is the pure data needed to render an evaluation system-thread post.
 type FormatInput struct {
+	JobLogID string
 	JobID    string
 	Tickets  []evallib.TicketEvaluation
 	RepoKeys []string
 }
 
-// MarkerPrefix is the HTML comment leading every plan-04 evaluation post.
-// It carries the job ID so de-duplication can be done with a substring
-// match — no structured parsing needed on the read path.
-const MarkerPrefix = "<!-- naoki-evaluation:"
+// MarkerPrefix is the HTML comment leading every evaluation SYSTEM transcript parent.
+const MarkerPrefix = "<!-- nkjob:"
 
-// Marker returns the full marker comment for a job. Always the first line
-// of a rendered post so it survives truncation.
-func Marker(jobID string) string {
-	return fmt.Sprintf("%s%s -->", MarkerPrefix, jobID)
+// Marker returns <!-- nkjob:{jobLogId}@{jobId} --> for one claim/attempt.
+func Marker(jobLogID, jobID string) string {
+	return fmt.Sprintf("%s%s@%s -->", MarkerPrefix, strings.TrimSpace(jobLogID), strings.TrimSpace(jobID))
 }
 
-// HasMarker reports whether body contains a marker for any job ID.
+// HasMarker reports whether body contains an nkjob marker (or legacy evaluation marker).
 func HasMarker(body string) bool {
-	return strings.Contains(body, MarkerPrefix)
+	return strings.Contains(body, MarkerPrefix) || strings.Contains(body, "<!-- naoki-evaluation:")
 }
 
-// HasMarkerForJob reports whether body carries the specific job's marker.
+// HasMarkerForJob reports whether body carries a marker for the job
+// (nkjob:*@{jobID} or legacy <!-- naoki-evaluation:{jobID} -->).
 func HasMarkerForJob(body, jobID string) bool {
-	return strings.Contains(body, Marker(jobID))
+	jobID = strings.TrimSpace(jobID)
+	if jobID == "" {
+		return false
+	}
+	if strings.Contains(body, "@"+jobID+" -->") {
+		return true
+	}
+	return strings.Contains(body, "<!-- naoki-evaluation:"+jobID+" -->")
 }
 
 // maxSummaryChars caps the per-ticket rendered summary so an oversize LLM
@@ -44,7 +50,7 @@ const maxSummaryChars = 6000
 // Format turns evaluation output into the canonical post markdown.
 func Format(ticketTitle string, in FormatInput) string {
 	var b strings.Builder
-	b.WriteString(Marker(in.JobID))
+	b.WriteString(Marker(in.JobLogID, in.JobID))
 	b.WriteByte('\n')
 	fmt.Fprintf(&b, "### Naoki Evaluation — %s\n\n", strings.TrimSpace(ticketTitle))
 

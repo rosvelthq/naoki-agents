@@ -168,7 +168,7 @@ Tool parameters must not accept `organization_id`, `org_id`, or free `project_id
 
 Assistant Chat is an organization-scoped, single-user conversation surface in Phase 1. Rows live in **`thr_threads`** with `type = ASSISTANT` and **no** `thr_ticket_threads` row (D-THR-02). Access is limited to the creator (`created_by = account_id`). Same-org non-creators receive the same not-found behavior as cross-org callers. `thr_thread_members` is populated on create (owner row) but Phase 1 ACL checks only `created_by`; the members table is reserved for future sharing.
 
-HTTP surface: `/v1/assistant/threads` (preferred). Legacy `/v1/chat/conversations` remains as an alias. Replies (`parent_message_id`) are **not** allowed on ASSISTANT threads (DISCUSSION only — L-MSG-02). Human POST on `/v1/threads/{id}/messages` is **DISCUSSION only** (CHAT → sessions; SYSTEM → pipeline writers).
+HTTP surface: `/v1/assistant/threads` (preferred). Legacy `/v1/chat/conversations` remains as an alias. Replies (`parent_message_id`) are allowed on **DISCUSSION** (agentic) and **SYSTEM** (job transcript: parent summary + loop replies) — L-MSG-02. Not on ASSISTANT/CHAT. Human POST on `/v1/threads/{id}/messages` and human attachment upload on `/v1/threads/{id}/attachments` targeting **SYSTEM** are rejected (CHAT → sessions; SYSTEM → pipeline writers). Human message create remains **DISCUSSION only**.
 
 ## Billing packages and entitlements
 

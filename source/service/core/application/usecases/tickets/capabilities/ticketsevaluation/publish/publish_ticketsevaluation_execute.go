@@ -47,6 +47,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	body := publishlib.Format(t.Name, publishlib.FormatInput{
+		JobLogID: cmd.JobLogID,
 		JobID:    cmd.JobID,
 		Tickets:  cmd.Tickets,
 		RepoKeys: cmd.RepoKeys,

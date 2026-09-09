@@ -125,6 +125,7 @@ func (stubTickets) CreateMessage(context.Context, ticket.Message) (string, time.
 func (stubTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (stubTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (stubTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (stubTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (stubTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }

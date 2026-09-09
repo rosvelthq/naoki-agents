@@ -20,10 +20,9 @@ import type { PendingAttachment } from "@/lib/threadAttachments";
 import { useOrgAgents } from "@/lib/useOrgAgents";
 import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 
-/** Mirrors `source/service/core/domain/ticket/thread.go` — send these exact strings to the API. */
+/** HTTP-creatable ticket thread types (AllowsHTTPCreate). SYSTEM is provisioned with the ticket. */
 export const TICKET_THREAD_TYPES = [
   "DISCUSSION",
-  "SYSTEM",
   "CHAT",
 ] as const;
 
@@ -581,7 +580,18 @@ export function TicketDiscussionSection({
   useEffect(() => {
     void loadMessagesForThread(selectedThreadId);
     setReplyToId(null);
+    setComposer("");
+    setPendingAttachments([]);
+    setAttachmentError(null);
   }, [selectedThreadId, loadMessagesForThread]);
+
+  const selectedThread = useMemo(
+    () => threads.find((t) => t.id === selectedThreadId) ?? null,
+    [threads, selectedThreadId],
+  );
+  /** Aligns with AllowsHumanMessageCreate — DISCUSSION only (SYSTEM is pipeline-written). */
+  const humanCanCompose = selectedThread?.type === "DISCUSSION";
+  const isSystemThread = selectedThread?.type === "SYSTEM";
 
   async function createThread() {
     const type = useCustomThreadType ? newThreadCustomType.trim() : newThreadPreset.trim();
@@ -622,7 +632,7 @@ export function TicketDiscussionSection({
     const answer = text.trim();
     const threadId = selectedThreadId;
     const ask = findPendingAskUser(messages);
-    if (!authed || !answer || !threadId || !ask) {
+    if (!authed || !answer || !threadId || !ask || !humanCanCompose) {
       return;
     }
     setPostBusy(true);
@@ -654,7 +664,7 @@ export function TicketDiscussionSection({
   async function postMessage(overrideText?: string) {
     const text = (overrideText ?? composer).trim();
     const threadId = selectedThreadId;
-    if (!authed || (!text && pendingAttachments.length === 0) || !threadId) {
+    if (!authed || !humanCanCompose || (!text && pendingAttachments.length === 0) || !threadId) {
       return;
     }
     const attachmentIds = pendingAttachments.map((a) => a.objectId);
@@ -834,11 +844,13 @@ export function TicketDiscussionSection({
                     <MessageRow
                       message={top}
                       depth={0}
-                      canReply={!top.parentMessageId?.trim()}
+                      canReply={humanCanCompose && !top.parentMessageId?.trim()}
                       agentLabel={top.agentId ? topAgent : undefined}
                       onReply={() => setReplyToId(top.id)}
-                      pendingAsk={pendingAsk}
-                      onAnswerAsk={(text) => void answerAskUser(text)}
+                      pendingAsk={humanCanCompose ? pendingAsk : null}
+                      onAnswerAsk={
+                        humanCanCompose ? (text) => void answerAskUser(text) : undefined
+                      }
                       askBusy={postBusy}
                       askAnswers={askAnswers}
                     />
@@ -866,8 +878,12 @@ export function TicketDiscussionSection({
                                                 agentNameById(r.agentId, agents)
                                               : undefined
                                           }
-                                          pendingAsk={pendingAsk}
-                                          onAnswerAsk={(text) => void answerAskUser(text)}
+                                          pendingAsk={humanCanCompose ? pendingAsk : null}
+                                          onAnswerAsk={
+                                            humanCanCompose
+                                              ? (text) => void answerAskUser(text)
+                                              : undefined
+                                          }
                                           askBusy={postBusy}
                                           askAnswers={askAnswers}
                                         />
@@ -890,8 +906,10 @@ export function TicketDiscussionSection({
                                     ? agentLabelById.get(r.agentId) ?? agentNameById(r.agentId, agents)
                                     : undefined
                                 }
-                                pendingAsk={pendingAsk}
-                                onAnswerAsk={(text) => void answerAskUser(text)}
+                                pendingAsk={humanCanCompose ? pendingAsk : null}
+                                onAnswerAsk={
+                                  humanCanCompose ? (text) => void answerAskUser(text) : undefined
+                                }
                                 askBusy={postBusy}
                                 askAnswers={askAnswers}
                               />
@@ -908,6 +926,19 @@ export function TicketDiscussionSection({
         </div>
 
         <div className="border-t border-border/35 pt-6">
+          {isSystemThread ? (
+            <p className="text-sm text-ink-muted" role="status">
+              SYSTEM is read-only for humans — pipeline job transcript (parent summary + loop
+              replies). Use DISCUSSION to post or reply.
+            </p>
+          ) : null}
+          {!isSystemThread && selectedThread && !humanCanCompose ? (
+            <p className="text-sm text-ink-muted" role="status">
+              Human compose is DISCUSSION-only. CHAT uses Sessions; ASSISTANT uses Chat.
+            </p>
+          ) : null}
+          {humanCanCompose ? (
+            <>
           <div className="flex flex-wrap items-end justify-between gap-2">
             <label htmlFor="ticket-thread-composer" className="text-sm font-medium text-ink-secondary">
               {replyToId ? "Reply" : "New message"}
@@ -1012,6 +1043,8 @@ export function TicketDiscussionSection({
               {attachmentError}
             </p>
           ) : null}
+            </>
+          ) : null}
         </div>
       </GuidedSection>
 
@@ -1067,7 +1100,8 @@ export function TicketDiscussionSection({
           </WbButton>
         </div>
         <p className="mt-2 text-[11px] text-ink-muted">
-          Presets match the server domain. Custom sends any string (the API may reject invalid values).
+          Presets are HTTP-creatable types (DISCUSSION, CHAT). SYSTEM is provisioned with the
+          ticket. Custom sends any string (the API may reject invalid values).
         </p>
       </details>
     </>

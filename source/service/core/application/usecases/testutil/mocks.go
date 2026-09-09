@@ -308,6 +308,7 @@ type MockTicketRepository struct {
 	SetCommentPinResolvedFn      func(ctx context.Context, id string, resolved bool) error
 	DeleteCommentPinFn           func(ctx context.Context, id string) error
 	CreateCommentPinMessageFn    func(ctx context.Context, m commentpin.Message) (string, time.Time, error)
+	UpdateMessageContentFn       func(ctx context.Context, messageID, content string) error
 	UpdateUserMessageContentFn   func(ctx context.Context, messageID, content string) error
 	DeleteUserMessageFn          func(ctx context.Context, messageID string) error
 	BumpMessagesCreatedAtFn      func(ctx context.Context, messageIDs []string, at time.Time) error
@@ -485,6 +486,13 @@ func (m *MockTicketRepository) CreateCommentPinMessage(ctx context.Context, msg 
 	}
 	return m.CreateCommentPinMessageFn(ctx, msg)
 }
+func (m *MockTicketRepository) UpdateMessageContent(ctx context.Context, messageID, content string) error {
+	if m.UpdateMessageContentFn == nil {
+		return nil
+	}
+	return m.UpdateMessageContentFn(ctx, messageID, content)
+}
+
 func (m *MockTicketRepository) UpdateUserMessageContent(ctx context.Context, messageID, content string) error {
 	if m.UpdateUserMessageContentFn == nil {
 		return nil

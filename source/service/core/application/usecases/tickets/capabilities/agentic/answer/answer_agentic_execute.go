@@ -31,7 +31,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if th == nil {
 		return Response{}, fmt.Errorf("%w: thread not found", ticket.ErrInvalidAgenticSend)
 	}
-	if !th.Type.AllowsReplies() {
+	if th.Type != ticket.ThreadDiscussion {
 		return Response{}, fmt.Errorf("%w: agentic requires a DISCUSSION thread", ticket.ErrInvalidAgenticSend)
 	}
 	if th.TicketID == "" {

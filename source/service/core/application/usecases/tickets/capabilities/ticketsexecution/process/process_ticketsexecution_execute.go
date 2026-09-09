@@ -26,6 +26,7 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
+	execpublish "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
@@ -150,6 +151,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("resolve system prompt: %v", err), out), nil
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
+	marker := ticketloop.RunMarker(cmd.JobLogID, cmd.JobID)
+	started := time.Now().UTC()
+	threadID, parentID, err := ticketloop.EnsureJobParent(ctx, u.tickets, u.broadcast, cmd.TicketID, marker, "Execution at base")
+	if err != nil {
+		out := proclib.OutcomesAtBase(att.ID, sessions, branch)
+		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
+			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("system parent: %v", err), out), nil
+	}
+	if merged := ticketloop.MergeBroadcastAndReplies(loopEvents, ticketloop.SystemReplyEvents(u.tickets, u.broadcast, cmd.TicketID, threadID, parentID, tools)); merged != nil {
+		loopEvents = *merged
+	}
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
@@ -167,16 +179,46 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			JobID:          cmd.JobID,
 		},
 	})
+	seal := func(body string) {
+		_ = ticketloop.SealJobParent(ctx, u.tickets, u.broadcast, cmd.TicketID, threadID, parentID, marker, body)
+	}
 	if err != nil {
+		seal(formatExecSeal(cmd.JobLogID, cmd.JobID, att, started, loopRes, err.Error()))
 		out := proclib.OutcomesAtBase(att.ID, sessions, branch)
 		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
 			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("loop: %v", err), out), nil
 	}
 
 	att = proclib.ApplyLoopMetrics(att, loopRes)
+	seal(formatExecSeal(cmd.JobLogID, cmd.JobID, att, started, loopRes, ""))
 	return u.buildResponse(cmd.JobID, resolved.Ticket.Purpose, u.captureOutcomes(ctx,
 		cmd.JobID, cmd.TicketID, resolved.Ticket.Purpose, att, sessions, loopRes.FinalMessage,
 	)), nil
+}
+
+func formatExecSeal(
+	jobLogID, jobID string,
+	att ticketexecution.Attempt,
+	started time.Time,
+	loopRes agentloopsvc.RunResult,
+	errNote string,
+) string {
+	body := execpublish.FormatTrackerComment(jobLogID, jobID, att, loopRes.FinalMessage, nil)
+	var extra strings.Builder
+	if !started.IsZero() {
+		d := time.Since(started).Round(time.Second)
+		if d < time.Second {
+			d = time.Second
+		}
+		fmt.Fprintf(&extra, "**Duration:** %s\n", d)
+	}
+	if errNote != "" {
+		fmt.Fprintf(&extra, "**Error:** %s\n", strings.TrimSpace(errNote))
+	}
+	if extra.Len() == 0 {
+		return body
+	}
+	return strings.TrimRight(body, "\n") + "\n\n" + extra.String()
 }
 
 func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*proclib.Resolved, *proclib.GateFailure, error) {
@@ -475,10 +517,10 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 			return nil, nil, fmt.Errorf("%s/%s: read base sha: %w", ws.Owner, ws.Name, err)
 		}
 		sessions = append(sessions, &proclib.Session{
-			Env:         ws,
-			Pod: env,
-			BranchName:  branchName,
-			BaseSHA:     baseSHA,
+			Env:        ws,
+			Pod:        env,
+			BranchName: branchName,
+			BaseSHA:    baseSHA,
 		})
 	}
 	return sessions, group, nil
@@ -573,7 +615,7 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group pod
 	if setup, ok := env.Naoki.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, cancel := context.WithTimeout(ctx, env.Naoki.MergedWorkflowsEnvironment().ResolvedTimeout())
 		stepOut, setupErr := u.shellUC.Execute(setupCtx, shellsteps.Command{
-			Pod:  wsEnv,
+			Pod:          wsEnv,
 			WorkingDir:   agentlooptools.WorkspacePath,
 			Script:       setup,
 			Logger:       tracing.LoggerFromContext(ctx, u.log),
@@ -590,10 +632,10 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group pod
 	}
 
 	return &proclib.Session{
-		Env:         env,
-		Pod: wsEnv,
-		BranchName:  branchName,
-		BaseSHA:     baseSHA,
+		Env:        env,
+		Pod:        wsEnv,
+		BranchName: branchName,
+		BaseSHA:    baseSHA,
 	}, nil
 }
 

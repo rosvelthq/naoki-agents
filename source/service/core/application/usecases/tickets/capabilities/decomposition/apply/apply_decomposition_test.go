@@ -160,6 +160,7 @@ func (*fakeTickets) CreateMessage(context.Context, ticket.Message) (string, time
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
+func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
@@ -572,6 +573,7 @@ func (*depthTickets) RemoveThreadMember(context.Context, string, string) error {
 func (*depthTickets) ListThreadMemberAccountIDs(context.Context, string) ([]string, error) {
 	panic("unused")
 }
+func (*depthTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*depthTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*depthTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*depthTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }

@@ -38,8 +38,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if th == nil {
 		return Response{}, fmt.Errorf("%w: thread not found", ticket.ErrInvalidAgenticSend)
 	}
-	if !th.Type.AllowsReplies() {
-		// Agentic hangs LOOP replies off the mention (L-MSG-02): DISCUSSION only.
+	if th.Type != ticket.ThreadDiscussion {
+		// Agentic hangs LOOP replies off the mention — DISCUSSION only (not SYSTEM job transcripts).
 		return Response{}, fmt.Errorf("%w: agentic requires a DISCUSSION thread", ticket.ErrInvalidAgenticSend)
 	}
 	if th.TicketID == "" {

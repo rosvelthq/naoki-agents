@@ -66,6 +66,36 @@ func TestExecute_HappyPath_DiscussionThread(t *testing.T) {
 	}
 }
 
+func TestExecute_SystemThread_Rejected(t *testing.T) {
+	tickets := &testutil.MockTicketRepository{
+		GetThreadByIDFn: func(_ context.Context, id string) (*ticket.Thread, error) {
+			return &ticket.Thread{ID: id, TicketID: "ticket-1", Type: ticket.ThreadSystem}, nil
+		},
+	}
+	objects := &testutil.MockObjectStorageService{
+		StoreFn: func(context.Context, interfaces.StoreObjectRequest) (storageobject.Object, error) {
+			t.Fatal("Store must not be called for SYSTEM")
+			return storageobject.Object{}, nil
+		},
+	}
+	uc := uploadattachment.NewUseCase(
+		objects,
+		&testutil.MockBucketRepository{},
+		tickets,
+		currentorganization.New("org-1"),
+	)
+	_, err := uc.Execute(context.Background(), uploadattachment.Command{
+		ActorAccountID: "acc-1",
+		ThreadID:       "thread-sys",
+		ContentType:    "image/webp",
+		Size:           int64(len(testutil.WebPBytes)),
+		Content:        bytes.NewReader(testutil.WebPBytes),
+	})
+	if !errors.Is(err, ticket.ErrHumanMessageNotAllowed) {
+		t.Fatalf("error = %v, want ErrHumanMessageNotAllowed", err)
+	}
+}
+
 func TestExecute_AssistantThread_RequiresOwner(t *testing.T) {
 	owner := "acc-owner"
 	tickets := &testutil.MockTicketRepository{

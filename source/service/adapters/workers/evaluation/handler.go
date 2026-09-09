@@ -2,8 +2,8 @@
 // EVALUATION [job.Job] into a run of the evaluation pipeline.
 //
 // It composes process → apply and maps each failure mode onto a terminal
-// log status the pool persists. Outcomes live in tkt_events (apply); SYSTEM
-// thread publish was removed (L-EVT P-EVT-03).
+// log status the pool persists. Outcomes live in tkt_events (apply); the
+// agent-loop transcript is durable on the SYSTEM thread (parent + replies).
 package evaluation
 
 import (
@@ -13,6 +13,7 @@ import (
 
 	"naokiagents/service/adapters/workers"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/jobclaim"
 	"naokiagents/service/core/application/library/jobresult"
 	"naokiagents/service/core/application/library/tracing"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
@@ -93,7 +94,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		return interfaces.WorkerHandlerResult{Status: job.LogStatusFailed, Note: fmt.Sprintf("payload: %v", err)}, nil
 	}
 
-	result, err := h.process.Execute(ctx, processevaluation.Command{JobID: j.ID, TicketIDs: payload.Tickets})
+	result, err := h.process.Execute(ctx, processevaluation.Command{
+		JobID: j.ID, JobLogID: jobclaim.LogID(ctx), TicketIDs: payload.Tickets,
+	})
 	if err != nil {
 		if len(payload.Tickets) > 0 {
 			h.process.ClearEvaluatingOnFailure(ctx, payload.Tickets[0], j.Attempt, j.MaxAttempts, err)

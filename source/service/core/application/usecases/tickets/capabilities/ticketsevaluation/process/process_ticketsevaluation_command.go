@@ -7,5 +7,7 @@ import "naokiagents/service/core/application/interfaces"
 type Command struct {
 	interfaces.UseCaseBaseCommand
 	JobID     string
+	// JobLogID is the orc_job_logs.id for this claim/attempt (SYSTEM transcript marker).
+	JobLogID  string
 	TicketIDs []string
 }

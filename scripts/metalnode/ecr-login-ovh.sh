@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-# Refresh Docker login to ECR (tokens expire ~12h). Source /etc/naoki/ecr.env first.
+# Refresh Docker login(s) to ECR (tokens expire ~12h).
+#
+# Backward compatible:
+#   AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY + NAOKI_ECR_REGISTRY
+#
+# Multi-account (shared OVH node serving stage + prod):
+#   NAOKI_ECR_LOGIN_N_REGISTRY / _AWS_ACCESS_KEY_ID / _AWS_SECRET_ACCESS_KEY
+#   for N=1,2,... (also accepts STAGE/PROD suffixes as aliases for 1/2).
 set -euo pipefail
 
 ENV_FILE="${NAOKI_ECR_ENV:-/etc/naoki/ecr.env}"
@@ -8,22 +15,50 @@ if [[ -f "$ENV_FILE" ]]; then
   set -a && source "$ENV_FILE" && set +a
 fi
 
-: "${AWS_ACCESS_KEY_ID:?set in $ENV_FILE}"
-: "${AWS_SECRET_ACCESS_KEY:?set in $ENV_FILE}"
 : "${AWS_DEFAULT_REGION:=us-east-1}"
-: "${NAOKI_ECR_REGISTRY:=111111111111.dkr.ecr.us-east-1.amazonaws.com}"
-
-export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
+export AWS_DEFAULT_REGION
 
 if ! command -v aws >/dev/null 2>&1; then
   echo "aws CLI required" >&2
   exit 1
 fi
 
-PASSWORD="$(aws ecr get-login-password --region "$AWS_DEFAULT_REGION")"
-if docker info >/dev/null 2>&1; then
-  echo "$PASSWORD" | docker login --username AWS --password-stdin "$NAOKI_ECR_REGISTRY"
-else
-  echo "$PASSWORD" | sudo docker login --username AWS --password-stdin "$NAOKI_ECR_REGISTRY"
+docker_login() {
+  local registry="$1" access_key="$2" secret_key="$3"
+  if [[ -z "$registry" || -z "$access_key" || -z "$secret_key" ]]; then
+    return 0
+  fi
+  local password
+  password="$(
+    AWS_ACCESS_KEY_ID="$access_key" AWS_SECRET_ACCESS_KEY="$secret_key" \
+      aws ecr get-login-password --region "$AWS_DEFAULT_REGION"
+  )"
+  if docker info >/dev/null 2>&1; then
+    echo "$password" | docker login --username AWS --password-stdin "$registry"
+  else
+    echo "$password" | sudo docker login --username AWS --password-stdin "$registry"
+  fi
+  echo "ecr login ok: $registry"
+}
+
+# Legacy single-registry path (stage default historically).
+if [[ -n "${AWS_ACCESS_KEY_ID:-}" && -n "${AWS_SECRET_ACCESS_KEY:-}" ]]; then
+  : "${NAOKI_ECR_REGISTRY:=111111111111.dkr.ecr.us-east-1.amazonaws.com}"
+  docker_login "$NAOKI_ECR_REGISTRY" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY"
 fi
-echo "ecr login ok: $NAOKI_ECR_REGISTRY"
+
+# Named aliases used by ops docs / prod handoff.
+if [[ -n "${NAOKI_ECR_REGISTRY_STAGE:-}" && -n "${AWS_ACCESS_KEY_ID_STAGE:-}" && -n "${AWS_SECRET_ACCESS_KEY_STAGE:-}" ]]; then
+  docker_login "$NAOKI_ECR_REGISTRY_STAGE" "$AWS_ACCESS_KEY_ID_STAGE" "$AWS_SECRET_ACCESS_KEY_STAGE"
+fi
+if [[ -n "${NAOKI_ECR_REGISTRY_PROD:-}" && -n "${AWS_ACCESS_KEY_ID_PROD:-}" && -n "${AWS_SECRET_ACCESS_KEY_PROD:-}" ]]; then
+  docker_login "$NAOKI_ECR_REGISTRY_PROD" "$AWS_ACCESS_KEY_ID_PROD" "$AWS_SECRET_ACCESS_KEY_PROD"
+fi
+
+# Indexed logins: NAOKI_ECR_LOGIN_1_*, NAOKI_ECR_LOGIN_2_*, ...
+for i in 1 2 3 4 5; do
+  reg_var="NAOKI_ECR_LOGIN_${i}_REGISTRY"
+  key_var="NAOKI_ECR_LOGIN_${i}_AWS_ACCESS_KEY_ID"
+  sec_var="NAOKI_ECR_LOGIN_${i}_AWS_SECRET_ACCESS_KEY"
+  docker_login "${!reg_var:-}" "${!key_var:-}" "${!sec_var:-}"
+done

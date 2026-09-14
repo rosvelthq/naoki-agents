@@ -42,14 +42,38 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 {
-		limit = 200
+	if offset < 0 {
+		offset = 0
 	}
+	limit := normalizeSessionChatLimit(0)
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			limit = normalizeSessionChatLimit(n)
+		}
+	}
+	// ListMessages is oldest-first. A bare chat refresh (offset=0) must show the
+	// newest page — not the context-window head — or clearStream drops the live
+	// reply once the thread outgrows the page size. PrepareHistory is untouched.
 	rows, total, err := tickets.ListMessages(r.Context(), sess.ChatThreadID, offset, limit)
 	if err != nil {
 		writeSessionError(w, err)
 		return
+	}
+	// Rematerialize the newest window when needed. One reconcile pass covers
+	// total drift between the discovery fetch and the window fetch (SSE persist
+	// racing with refreshMessages) so we do not re-drop the live reply.
+	fetchAt := offset
+	for range 2 {
+		want, refetch := chatListNeedsRefetch(offset, limit, total, fetchAt)
+		if !refetch {
+			break
+		}
+		rows, total, err = tickets.ListMessages(r.Context(), sess.ChatThreadID, want, limit)
+		if err != nil {
+			writeSessionError(w, err)
+			return
+		}
+		fetchAt = want
 	}
 	if hidden, herr := sessionlib.HiddenInboundMessageIDs(r.Context(), sessionState, ticketID); herr == nil && len(hidden) > 0 {
 		skip := make(map[string]struct{}, len(hidden))

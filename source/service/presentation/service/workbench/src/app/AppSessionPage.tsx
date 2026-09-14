@@ -334,7 +334,8 @@ export function AppSessionPage() {
         return;
       }
       // Prefer session messages endpoint so retracted inbound USER rows are filtered.
-      const path = `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=200`;
+      // Newest page (server maps offset=0 to the tail). Not the LLM history cap.
+      const path = `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=500`;
       const msgs = await apiFetch({
         useProxy,
         apiBaseUrl,

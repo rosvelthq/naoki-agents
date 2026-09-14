@@ -346,3 +346,37 @@ func TestLoad_JobsEnabledFromEnv(t *testing.T) {
 		t.Fatal("expected jobs enabled")
 	}
 }
+
+func TestLoad_JobsDriverDefault(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs.Driver != "pgsql" {
+		t.Fatalf("Driver = %q, want pgsql", cfg.Jobs.Driver)
+	}
+}
+
+func TestLoad_JobsDriverFromEnv(t *testing.T) {
+	t.Setenv("INTERNAL__JOBS__DRIVER", "Memory")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs.Driver != "memory" {
+		t.Fatalf("Driver = %q, want memory", cfg.Jobs.Driver)
+	}
+}
+
+func TestLoad_JobsDriverInvalid(t *testing.T) {
+	t.Setenv("INTERNAL__JOBS__DRIVER", "redis")
+
+	_, err := config.Load()
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !strings.Contains(err.Error(), "INTERNAL__JOBS__DRIVER") {
+		t.Fatalf("err = %v", err)
+	}
+}

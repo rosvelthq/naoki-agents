@@ -1,6 +1,6 @@
 # Job queue
 
-Persistent background work uses `orc_jobs` and `orc_job_logs` (Orchestrator module, prefix `orc_`). Port: [`JobQueue`](../../../../source/service/core/ports/output/jobqueue.go). Production adapter: [`adapters/jobqueue/postgresql`](../../../../source/service/adapters/jobqueue/postgresql/).
+Persistent background work uses `orc_jobs` and `orc_job_logs` (Orchestrator module, prefix `orc_`). Port: [`JobQueue`](../../../../source/service/core/ports/output/jobqueue.go). Production adapter: [`adapters/jobqueue/postgresql`](../../../../source/service/adapters/jobqueue/postgresql/). In-process adapter (tests / `INTERNAL__JOBS__DRIVER=memory`): [`adapters/jobqueue/memory`](../../../../source/service/adapters/jobqueue/memory/).
 
 Per-kind orchestration is documented under [flows/jobs/](../flows/jobs/). This page is the **queue contract** only.
 

@@ -110,6 +110,7 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `INTERNAL__JOBS__ENABLED` | `false` | When false, HTTP-only — no job workers. |
+| `INTERNAL__JOBS__DRIVER` | `pgsql` | Job queue store: `pgsql` (PRIMARY tables) or `memory` (process-local, non-durable). Domain data always uses PRIMARY. Invalid values fail boot. |
 | `INTERNAL__ENVIRONMENT__PROVIDER` | empty | `docker`, `mock`, `aws-lambda`, or empty. |
 | `INTERNAL__ENVIRONMENT__AWS_LAMBDA__ENDPOINT` | empty | Required when provider is `aws-lambda` (local facade or API GW). Local-first: `http://127.0.0.1:8088`. |
 | `INTERNAL__ENVIRONMENT__AWS_LAMBDA__EXECUTION_ENDPOINT` | same as ENDPOINT | Optional Exec broker base URL. |

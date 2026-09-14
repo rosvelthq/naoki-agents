@@ -22,6 +22,7 @@ require (
 	naokiagents/service/adapters/imagebuilder/microvm v0.0.0
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
+	naokiagents/service/adapters/jobqueue/memory v0.0.0
 	naokiagents/service/adapters/jobqueue/postgresql v0.0.0
 	naokiagents/service/adapters/llmclient/anthropic v0.0.0
 	naokiagents/service/adapters/llmclient/deepseek v0.0.0
@@ -182,6 +183,7 @@ replace (
 	naokiagents/service/adapters/imagebuilder/microvm => ../../adapters/imagebuilder/microvm
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
+	naokiagents/service/adapters/jobqueue/memory => ../../adapters/jobqueue/memory
 	naokiagents/service/adapters/jobqueue/postgresql => ../../adapters/jobqueue/postgresql
 	naokiagents/service/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
 	naokiagents/service/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek

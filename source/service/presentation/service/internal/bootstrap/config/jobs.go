@@ -2,13 +2,16 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 )
 
 type JobsConfig struct {
-	Enabled        bool
+	Enabled bool
+	// Driver selects the JobQueue store adapter: "pgsql" (default) or "memory".
+	Driver         string
 	DefaultModel   string
 	Eval           EvalJobsConfig
 	Decomposition  DecompositionJobsConfig
@@ -89,8 +92,13 @@ func loadJobs() (JobsConfig, error) {
 	if err != nil {
 		return JobsConfig{}, err
 	}
+	driver, err := loadJobsDriver()
+	if err != nil {
+		return JobsConfig{}, err
+	}
 	return JobsConfig{
 		Enabled:        env.GetBool("INTERNAL:JOBS:ENABLED").Default(false),
+		Driver:         driver,
 		DefaultModel:   defaultModel,
 		Eval:           eval,
 		Decomposition:  decomp,
@@ -99,6 +107,16 @@ func loadJobs() (JobsConfig, error) {
 		NaokifileEval:  naoki,
 		ReaperStaleAge: reaperStale,
 	}, nil
+}
+
+func loadJobsDriver() (string, error) {
+	driver := strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:JOBS:DRIVER").Default("pgsql")))
+	switch driver {
+	case "pgsql", "memory":
+		return driver, nil
+	default:
+		return "", fmt.Errorf("%s: unsupported value %q (want pgsql or memory)", env.ResolveKey("INTERNAL:JOBS:DRIVER"), driver)
+	}
 }
 
 func loadEvalJobs(model string) (EvalJobsConfig, error) {

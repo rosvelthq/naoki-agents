@@ -14,7 +14,6 @@ import (
 	supabasebroadcastpublisher "naokiagents/service/adapters/broadcastpublisher/supabase"
 	"naokiagents/service/adapters/emailsender/smtp"
 	mcpoauthsigner "naokiagents/service/adapters/installstatesigner/hmac"
-	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
 	mcphttp "naokiagents/service/adapters/mcpclient/streamablehttp"
 	mcpoauthhttp "naokiagents/service/adapters/mcpoauth/httpclient"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
@@ -260,7 +259,10 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		return nil, err
 	}
 
-	jobQueueAll := jobqueuepg.NewRepository(pg)
+	jobQueueAll, err := buildJobQueue(cfg.Jobs.Driver, pg)
+	if err != nil {
+		return nil, err
+	}
 	countOrg := currentorganization.New("")
 	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll, entitlementssvc.NewService(
 		cfg.Billing.Enabled,

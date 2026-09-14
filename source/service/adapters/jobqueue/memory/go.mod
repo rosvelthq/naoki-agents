@@ -1,4 +1,4 @@
-module naokiagents/service/adapters/jobqueue/mock
+module naokiagents/service/adapters/jobqueue/memory
 
 go 1.23
 

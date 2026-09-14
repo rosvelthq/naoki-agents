@@ -1,9 +1,11 @@
-// Package mock is an in-memory [output.JobQueue] used by use-case tests.
-// Contract parity with the Postgres adapter is the whole point — same
-// idempotency semantics, same transition rules, same ErrNoJob on empty.
-// No persistence, no locking beyond a single mutex; not safe for use
-// outside tests.
-package mock
+// Package memory is an in-memory [output.JobQueue].
+//
+// Used by use-case/adapter tests and by INTERNAL__JOBS__DRIVER=memory at
+// bootstrap. Contract parity with the Postgres adapter is the point — same
+// idempotency, transitions, and ErrNoJob on empty. No durability across
+// process restarts; single-process mutex only. Domain TX rollback does not
+// undo enqueues in this store.
+package memory
 
 import (
 	"context"
@@ -30,13 +32,14 @@ type Queue struct {
 	logs map[string]*job.JobLog // keyed by log ID
 	// now is overridable so tests can pin time without touching the clock.
 	Now func() time.Time
-	// TicketOrg resolves ticket_id to organization_id for ClaimExecution.
-	// When nil, ClaimExecution treats jobs without resolvable org as unclaimable.
+	// TicketOrg resolves ticket_id to organization_id for ClaimExecution when
+	// the job row has no OrganizationID. Prefer j.OrganizationID (set by
+	// job dispatch). When both are absent, the job is unclaimable.
 	TicketOrg func(ticketID string) (orgID string, ok bool)
 	// ProjectRepos resolves a project_id to its linked repository_ids for
 	// ListActiveByProjectID. When nil, only REPOSITORY_INITIALIZATION jobs
 	// (which carry project_id directly) can match a project.
-	ProjectRepos func(projectID string) (repoIDs []string, ok bool)
+	ProjectRepos func(ctx context.Context, projectID string) ([]string, error)
 }
 
 func New() *Queue {
@@ -156,7 +159,8 @@ func higherPriority(candidate, current *job.Job) bool {
 	return candidate.CreatedAt.Before(current.CreatedAt)
 }
 
-// ClaimExecution mirrors Postgres execution claim caps using TicketOrg for org resolution.
+// ClaimExecution mirrors Postgres execution claim caps. Organization is taken
+// from the job row when set; otherwise TicketOrg(payload ticket) is used.
 func (q *Queue) ClaimExecution(ctx context.Context, workerID string, perOrgCap, totalCap int) (job.Job, job.JobLog, error) {
 	if perOrgCap <= 0 || totalCap <= 0 {
 		return job.Job{}, job.JobLog{}, fmt.Errorf("claim execution: caps must be positive")
@@ -171,15 +175,7 @@ func (q *Queue) ClaimExecution(ctx context.Context, workerID string, perOrgCap, 
 			continue
 		}
 		globalRunning++
-		if q.TicketOrg == nil {
-			continue
-		}
-		ticketID, ok := executionTicketIDFromPayload(j.Payload)
-		if !ok {
-			continue
-		}
-		orgID, ok := q.TicketOrg(ticketID)
-		if ok {
+		if orgID, ok := q.executionOrg(j); ok {
 			orgRunning[orgID]++
 		}
 	}
@@ -211,11 +207,7 @@ func (q *Queue) ClaimExecution(ctx context.Context, workerID string, perOrgCap, 
 				continue
 			}
 		}
-		ticketID, ok := executionTicketIDFromPayload(j.Payload)
-		if !ok || q.TicketOrg == nil {
-			continue
-		}
-		orgID, ok := q.TicketOrg(ticketID)
+		orgID, ok := q.executionOrg(j)
 		if !ok {
 			continue
 		}
@@ -245,6 +237,20 @@ func (q *Queue) ClaimExecution(ctx context.Context, workerID string, perOrgCap, 
 	}
 	q.logs[logEntry.ID] = logEntry
 	return *pick, *logEntry, nil
+}
+
+func (q *Queue) executionOrg(j *job.Job) (string, bool) {
+	if j.OrganizationID != "" {
+		return j.OrganizationID, true
+	}
+	if q.TicketOrg == nil {
+		return "", false
+	}
+	ticketID, ok := executionTicketIDFromPayload(j.Payload)
+	if !ok {
+		return "", false
+	}
+	return q.TicketOrg(ticketID)
 }
 
 func executionTicketIDFromPayload(payload []byte) (string, bool) {
@@ -418,18 +424,20 @@ func (q *Queue) ListByTicketID(_ context.Context, ticketID string) ([]job.Job, e
 // ListActiveByProjectID mirrors the Postgres adapter: QUEUED/RUNNING jobs
 // where REPOSITORY_INITIALIZATION matches payload.project_id and
 // NAOKIFILE_EVALUATION matches a repository_id resolved via ProjectRepos.
-func (q *Queue) ListActiveByProjectID(_ context.Context, projectID string) ([]job.Job, error) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
+func (q *Queue) ListActiveByProjectID(ctx context.Context, projectID string) ([]job.Job, error) {
 	repoIDs := map[string]bool{}
 	if q.ProjectRepos != nil {
-		if ids, ok := q.ProjectRepos(projectID); ok {
-			for _, id := range ids {
-				repoIDs[id] = true
-			}
+		ids, err := q.ProjectRepos(ctx, projectID)
+		if err != nil {
+			return nil, fmt.Errorf("list active jobs by project: resolve repos: %w", err)
+		}
+		for _, id := range ids {
+			repoIDs[id] = true
 		}
 	}
+
+	q.mu.Lock()
+	defer q.mu.Unlock()
 
 	var out []job.Job
 	for _, j := range q.jobs {

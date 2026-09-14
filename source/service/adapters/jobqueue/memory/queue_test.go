@@ -1,4 +1,4 @@
-package mock
+package memory
 
 import (
 	"context"
@@ -137,5 +137,49 @@ func TestCancel_NonTerminalOnly(t *testing.T) {
 	}
 	if err := q.Cancel(ctx, enq.ID); err != nil {
 		t.Fatalf("cancelling terminal job should be no-op, got %v", err)
+	}
+}
+
+func TestListActiveByProjectID_NaokifileViaProjectRepos(t *testing.T) {
+	q := New()
+	ctx := context.Background()
+	q.ProjectRepos = func(_ context.Context, projectID string) ([]string, error) {
+		if projectID == "proj-1" {
+			return []string{"repo-9"}, nil
+		}
+		return nil, nil
+	}
+	_, err := q.Enqueue(ctx, job.Job{
+		Kind:        job.KindNaokifileEvaluation,
+		Idempotency: "naoki:repo-9",
+		Payload:     []byte(`{"repository_id":"repo-9"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := q.ListActiveByProjectID(ctx, "proj-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %d jobs", len(got))
+	}
+	missing, err := q.ListActiveByProjectID(ctx, "proj-other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("expected empty, got %d", len(missing))
+	}
+}
+
+func TestListActiveByProjectID_ProjectReposError(t *testing.T) {
+	q := New()
+	q.ProjectRepos = func(context.Context, string) ([]string, error) {
+		return nil, errors.New("db down")
+	}
+	_, err := q.ListActiveByProjectID(context.Background(), "proj-1")
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }

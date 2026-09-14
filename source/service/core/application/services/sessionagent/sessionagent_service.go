@@ -202,6 +202,9 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	if note := s.persistFanout(ctx, req); note != "" {
 		final = appendPersistNote(final, note)
 	}
+	if note := s.ensurePreviewAfterTurn(ctx, req); note != "" {
+		final = appendPersistNote(final, note)
+	}
 	if note := s.ensureTicketPRs(ctx, req); note != "" {
 		final = appendPersistNote(final, note)
 	}

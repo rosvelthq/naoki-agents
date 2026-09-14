@@ -1658,7 +1658,8 @@ var _ output.NaokifileRepository = (*MockNaokifileRepository)(nil)
 
 type MockPodDriver struct {
 	NewEcosystemFn func() pod.Ecosystem
-	CopyPathFn func(ctx context.Context, srcID, dstID, path string) error
+	CopyPathFn     func(ctx context.Context, srcID, dstID, path string) error
+	ExecFn         func(ctx context.Context, runtimeID string, command []string, workdir string) (pod.ExecResult, error)
 }
 
 func (m *MockPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
@@ -1671,7 +1672,10 @@ func (m *MockPodDriver) List(context.Context, map[string]string) ([]pod.Listed, 
 	return nil, nil
 }
 func (m *MockPodDriver) Remove(context.Context, string) error { return nil }
-func (m *MockPodDriver) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
+func (m *MockPodDriver) Exec(ctx context.Context, runtimeID string, command []string, workdir string) (pod.ExecResult, error) {
+	if m.ExecFn != nil {
+		return m.ExecFn(ctx, runtimeID, command, workdir)
+	}
 	return pod.ExecResult{}, nil
 }
 func (m *MockPodDriver) CopyPath(ctx context.Context, srcID, dstID, path string) error {

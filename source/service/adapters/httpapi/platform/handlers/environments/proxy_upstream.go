@@ -144,6 +144,13 @@ func (p *Proxy) proxyUpstream(
 			},
 		},
 		ErrorHandler: func(rw http.ResponseWriter, req *http.Request, err error) {
+			if prefersHTML(req) {
+				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+				rw.Header().Set("Cache-Control", "no-store")
+				rw.WriteHeader(http.StatusBadGateway)
+				_, _ = rw.Write([]byte(upstreamReloadingHTML))
+				return
+			}
 			http.Error(rw, "upstream unavailable", http.StatusBadGateway)
 			_ = req
 			_ = err
@@ -151,3 +158,43 @@ func (p *Proxy) proxyUpstream(
 	}
 	proxy.ServeHTTP(w, r)
 }
+
+func prefersHTML(r *http.Request) bool {
+	accept := strings.ToLower(r.Header.Get("Accept"))
+	if accept == "" {
+		// Navigations often omit Accept; treat as document.
+		return r.Method == http.MethodGet || r.Method == http.MethodHead
+	}
+	if strings.Contains(accept, "text/html") {
+		return true
+	}
+	// Explicit non-HTML (fetch/XHR/json) keeps the plain 502 string.
+	if strings.Contains(accept, "application/json") ||
+		strings.Contains(accept, "application/javascript") ||
+		strings.Contains(accept, "text/event-stream") {
+		return false
+	}
+	return r.Method == http.MethodGet || r.Method == http.MethodHead
+}
+
+// upstreamReloadingHTML is shown when the environment is RUNNING but the entry
+// process (e.g. npm run dev) is briefly unreachable — typical after session edits.
+const upstreamReloadingHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="2">
+<title>Preview restarting…</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:2rem;color:#111;background:#fff}
+  p{max-width:36rem;line-height:1.45}
+  .muted{color:#666;font-size:.9rem}
+</style>
+</head>
+<body>
+  <h1>Preview restarting…</h1>
+  <p>The app process is not answering yet (often after code changes / hot reload). This page refreshes automatically.</p>
+  <p class="muted">If it stays here, reopen Preview from the ticket Environments panel.</p>
+</body>
+</html>
+`

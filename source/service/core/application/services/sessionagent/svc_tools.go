@@ -186,6 +186,17 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 	if active != nil {
 		switch active.Status {
 		case domainenvironment.StatusRunning:
+			if err := t.svc.ensureEntryReady(ctx, active.ID); err != nil {
+				return agentloopsvc.ToolOutput{Content: enableWorkspaceFail(
+					"entry_not_ready",
+					err.Error(),
+					true,
+					active.ID,
+				)}, nil
+			}
+			if t.events.OnEnvironmentReady != nil {
+				t.events.OnEnvironmentReady(ctx, active.ID, t.svc.endpointMaps(ctx, active.ID))
+			}
 			names := t.svc.workspaceNames(ctx, t.ticket.ID)
 			return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, active.ID, names, "")}, nil
 		case domainenvironment.StatusBooting, domainenvironment.StatusPending, domainenvironment.StatusRebooting:

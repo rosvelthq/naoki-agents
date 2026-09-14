@@ -42,3 +42,20 @@ func TestApplyEdgeForwardHeaders(t *testing.T) {
 		t.Fatalf("X-Forwarded-Proto = %q", out.Header.Get("X-Forwarded-Proto"))
 	}
 }
+
+func TestPrefersHTML(t *testing.T) {
+	htmlReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	htmlReq.Header.Set("Accept", "text/html,application/xhtml+xml")
+	if !prefersHTML(htmlReq) {
+		t.Fatal("expected HTML navigation")
+	}
+	jsonReq := httptest.NewRequest(http.MethodGet, "/api", nil)
+	jsonReq.Header.Set("Accept", "application/json")
+	if prefersHTML(jsonReq) {
+		t.Fatal("JSON fetch must keep plain 502")
+	}
+	bareGet := httptest.NewRequest(http.MethodGet, "/", nil)
+	if !prefersHTML(bareGet) {
+		t.Fatal("bare GET should treat as document")
+	}
+}

@@ -49,12 +49,12 @@ func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, p
 			Ephemeral: true,
 		}},
 		WorkingDir: agentlooptools.WorkspacePath,
-		Variables:        env,
+		Variables:  env,
 		Resources: pod.Limits{
 			CPUCores:    rtLim.CPUCores,
 			MemoryBytes: rtLim.MemoryBytes,
 		},
-		NetMode: pod.NetBridge,
+		NetMode:     pod.NetBridge,
 		EcosystemID: pod.EcosystemID(environmentID),
 		Ports:       portSpecsToBindings(portSpecs),
 		Labels: map[string]string{
@@ -82,9 +82,9 @@ func portSpecsToBindings(specs []naokifile.PortSpec) []pod.PortMapping {
 	out := make([]pod.PortMapping, 0, len(specs))
 	for _, s := range specs {
 		out = append(out, pod.PortMapping{
-			HostPort:        s.HostPort,
-			PodPort: s.ContainerPort,
-			Protocol:        s.Protocol,
+			HostPort: s.HostPort,
+			PodPort:  s.ContainerPort,
+			Protocol: s.Protocol,
 		})
 	}
 	return out
@@ -141,6 +141,13 @@ func SupervisorInstallCommand(supervisorScript string) string {
 	)
 }
 
+// HTTPProbeShell returns a guest shell one-liner that exits 0 when an HTTP
+// probe against 127.0.0.1:port+healthPath gets 2xx/3xx. Used at boot readiness
+// and when session turns re-check that npm run dev (or similar) still answers.
+func HTTPProbeShell(port int, healthPath string) string {
+	return agnosticHTTPProbe(port, healthPath)
+}
+
 // WaitEnvironmentReady blocks until the supervisor reports running or the HTTP health probe succeeds.
 func WaitEnvironmentReady(ctx context.Context, env pod.Pod, port int, healthPath string, timeout time.Duration) error {
 	if healthPath == "" {
@@ -148,7 +155,7 @@ func WaitEnvironmentReady(ctx context.Context, env pod.Pod, port int, healthPath
 	}
 	deadline := time.Now().Add(timeout)
 	statusProbe := "test -f /tmp/naoki-run.status && grep -qx running /tmp/naoki-run.status"
-	portProbe := agnosticHTTPProbe(port, healthPath)
+	portProbe := HTTPProbeShell(port, healthPath)
 	for time.Now().Before(deadline) {
 		for _, probe := range []string{statusProbe, portProbe} {
 			res, err := env.Exec(ctx, []string{"/bin/sh", "-c", probe}, "/")

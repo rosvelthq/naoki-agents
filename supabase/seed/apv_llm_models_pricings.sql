@@ -52,21 +52,24 @@ FROM (VALUES
         to_timestamp('202601010000', 'YYYYMMDDHH24MI')),
 
     -- deepseek
+    -- Official 2026-09-15: https://api-docs.deepseek.com/quick_start/pricing
+    -- deepseek-v4-flash id still used in Naoki; API serves V4.1-Flash at Flash rates.
     ('deepseek', 'deepseek-v4-flash', '0731', 'OFF_PEAK',
-        7000::BIGINT, 220000::BIGINT, 660000::BIGINT,
+        3000::BIGINT, 150000::BIGINT, 600000::BIGINT,
         /* utc_active */ NULL::TIME, NULL::TIME,
         /* prompt_tokens */ 0, NULL::INTEGER,
-        to_timestamp('202608161600', 'YYYYMMDDHH24MI')),
+        to_timestamp('202609100400', 'YYYYMMDDHH24MI')),
     ('deepseek', 'deepseek-v4-flash', '0731', 'PEAK',
-        14000::BIGINT, 440000::BIGINT, 1320000::BIGINT,
+        6000::BIGINT, 300000::BIGINT, 1200000::BIGINT,
         /* utc_active */ '01:00:00'::TIME, '04:00:00'::TIME,
         /* prompt_tokens */ 0, NULL::INTEGER,
-        to_timestamp('202608161600', 'YYYYMMDDHH24MI')),
+        to_timestamp('202609100400', 'YYYYMMDDHH24MI')),
     ('deepseek', 'deepseek-v4-flash', '0731', 'PEAK',
-        14000::BIGINT, 440000::BIGINT, 1320000::BIGINT,
+        6000::BIGINT, 300000::BIGINT, 1200000::BIGINT,
         /* utc_active */ '06:00:00'::TIME, '10:00:00'::TIME,
         /* prompt_tokens */ 0, NULL::INTEGER,
-        to_timestamp('202608161600', 'YYYYMMDDHH24MI')),
+        to_timestamp('202609100400', 'YYYYMMDDHH24MI')),
+    -- deepseek-v4-pro: peak $0.044/$1.32/$3.96 · off-peak half (same source)
     ('deepseek', 'deepseek-v4-pro', '0813', 'OFF_PEAK',
         22000::BIGINT, 660000::BIGINT, 1980000::BIGINT,
         /* utc_active */ NULL::TIME, NULL::TIME,
@@ -84,6 +87,13 @@ FROM (VALUES
         to_timestamp('202608161600', 'YYYYMMDDHH24MI')),
 
     -- gemini (flat except Pro >200k)
+    -- Official 2026-09-15: https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing
+    -- 3.8 Flash = Global intro ≤2026-12-31 ($0.75/$3.75); non-global is +10% (not seeded).
+    ('gemini', 'gemini-3.8-flash', '3.8', 'OFF_PEAK',
+        75000::BIGINT, 750000::BIGINT, 3750000::BIGINT,
+        /* utc_active */ NULL::TIME, NULL::TIME,
+        /* prompt_tokens */ 0, NULL::INTEGER,
+        to_timestamp('202609020000', 'YYYYMMDDHH24MI')),
     ('gemini', 'gemini-3.6-flash', '3.6', 'OFF_PEAK',
         150000::BIGINT, 1500000::BIGINT, 7500000::BIGINT,
         /* utc_active */ NULL::TIME, NULL::TIME,
@@ -119,6 +129,7 @@ FROM (VALUES
         /* utc_active */ NULL::TIME, NULL::TIME,
         /* prompt_tokens */ 200001, NULL::INTEGER,
         to_timestamp('202505010000', 'YYYYMMDDHH24MI')),
+    -- 2.5 Flash: $0.30 / $2.50 / cache $0.03 (same GCP pricing page)
     ('gemini', 'gemini-2.5-flash', '2.5', 'OFF_PEAK',
         30000::BIGINT, 300000::BIGINT, 2500000::BIGINT,
         /* utc_active */ NULL::TIME, NULL::TIME,

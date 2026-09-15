@@ -14,8 +14,15 @@ var knownProviders = map[string]struct{}{
 	"openai":    {},
 }
 
-// ProviderForModel maps a model id to its LLM adapter name.
-// Model ids are unique per vendor (gpt-* → openai, claude-* → anthropic, …).
+// CanonicalConnectionID normalizes connection ids to UPPER with hyphens as
+// underscores (A1), matching appvars.CanonicalKey segment rules so
+// vertex-us-east1 and VERTEX-US_EAST1 resolve to the same client.
+func CanonicalConnectionID(id string) string {
+	return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(id), "-", "_"))
+}
+
+// ProviderForModel maps a bare model id to its legacy LLM adapter name.
+// Prefixed refs should use RouteProviderForModel / StrictProviderForModel.
 func ProviderForModel(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if m == "" {
@@ -36,23 +43,44 @@ func ProviderForModel(model string) string {
 	}
 }
 
+// StrictProviderForModel parses {connection}/{api-model} (or provider:model).
+// Legacy vendors stay lowercase; other connection ids canonicalize to UPPER.
 func StrictProviderForModel(model string) (string, bool) {
-	m := strings.ToLower(strings.TrimSpace(model))
+	m := strings.TrimSpace(model)
 	idx := strings.IndexAny(m, "/:")
 	if idx <= 0 {
 		return "", false
 	}
-	provider := strings.TrimSpace(m[:idx])
-	_, ok := knownProviders[provider]
-	if !ok {
+	prefix := strings.TrimSpace(m[:idx])
+	if prefix == "" {
 		return "", false
 	}
-	return provider, ok
+	lower := strings.ToLower(prefix)
+	if _, ok := knownProviders[lower]; ok {
+		return lower, true
+	}
+	if !connectionIDOK(prefix) {
+		return "", false
+	}
+	return CanonicalConnectionID(prefix), true
 }
 
-// RouteProviderForModel resolves the adapter for a model id.
-// Prefixed ids (openai/gpt-4o) stay strict; bare job env ids (gpt-4o,
-// claude-sonnet-4-6) fall back to the vendor heuristic used by ClientForModel.
+func connectionIDOK(id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// RouteProviderForModel resolves the connection/provider for a model id.
+// Prefixed ids stay strict; bare job env ids fall back to the vendor heuristic.
 func RouteProviderForModel(model string) (string, error) {
 	if provider, ok := StrictProviderForModel(model); ok {
 		return provider, nil
@@ -64,8 +92,8 @@ func RouteProviderForModel(model string) (string, error) {
 	return ProviderForModel(model), nil
 }
 
-// APIModelID strips a strict provider prefix (deepseek/, openai:, …) and an
-// optional catalog release suffix (…/0813) for adapter calls.
+// APIModelID strips a strict connection/provider prefix and an optional
+// catalog release suffix (…/0813) for adapter calls.
 func APIModelID(model string) string {
 	parts := strictModelParts(model)
 	if len(parts) < 2 {
@@ -88,4 +116,9 @@ func strictModelParts(model string) []string {
 		}
 	}
 	return out
+}
+
+func hasStrictPrefix(model string) bool {
+	_, ok := StrictProviderForModel(model)
+	return ok
 }

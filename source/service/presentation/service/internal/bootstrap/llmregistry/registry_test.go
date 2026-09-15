@@ -50,6 +50,28 @@ func TestStrictRoutingClient_PreflightModel_UnknownProvider(t *testing.T) {
 	}
 }
 
+func TestStrictRoutingClient_ConnectionRefResolvesRegionalClient(t *testing.T) {
+	t.Setenv("EXTERNALS__LLMS_ENUM", "VERTEX_US_EAST1")
+	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__ADAPTER", "gemini_native")
+	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__PROJECT", "proj-1")
+	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__LOCATION", "us-east1")
+	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__DEFAULT_MODEL", "gemini-3.8-flash")
+	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__ACCESS_TOKEN", "tok-test")
+	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__BASE_URL", "https://example.invalid")
+
+	r := NewFromEnv()
+	client, ok := r.ClientIfConfigured("vertex-us-east1")
+	if !ok || client == nil {
+		t.Fatal("expected regional connection client from LLMS_ENUM")
+	}
+	if err := r.StrictRoutingClient().PreflightModel("vertex-us-east1/gemini-3.8-flash"); err != nil {
+		t.Fatalf("connection ref should resolve: %v", err)
+	}
+	if got := APIModelID("vertex-us-east1/gemini-3.8-flash"); got != "gemini-3.8-flash" {
+		t.Fatalf("APIModelID = %q", got)
+	}
+}
+
 func TestStrictRoutingClient_PreflightModel_UnprefixedJobModel(t *testing.T) {
 	r := NewFromEnv()
 	r.mu.Lock()

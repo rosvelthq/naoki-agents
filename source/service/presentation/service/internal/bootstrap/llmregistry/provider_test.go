@@ -28,8 +28,10 @@ func TestStrictProviderForModel(t *testing.T) {
 	}{
 		{model: "openai/gpt-4o", want: "openai", ok: true},
 		{model: "deepseek:deepseek-v4-flash", want: "deepseek", ok: true},
+		{model: "vertex-us-east1/gemini-3.8-flash", want: "VERTEX_US_EAST1", ok: true},
+		{model: "VERTEX-US_EAST1/gemini-3.8-flash", want: "VERTEX_US_EAST1", ok: true},
 		{model: "gpt-4o", ok: false},
-		{model: "unknown/model", ok: false},
+		{model: "bad prefix/model", ok: false},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -55,7 +57,8 @@ func TestRouteProviderForModel(t *testing.T) {
 		{model: "claude-sonnet-4-6", want: "anthropic"},
 		{model: "deepseek-v4-pro", want: "deepseek"},
 		{model: "gemini-2.0-flash", want: "gemini"},
-		{model: "unknown/model", err: true},
+		{model: "vertex-us-east1/gemini-3.8-flash", want: "VERTEX_US_EAST1"},
+		{model: "bad prefix/model", err: true},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -78,12 +81,13 @@ func TestRouteProviderForModel(t *testing.T) {
 func TestAPIModelID(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
-		"":                                    "",
-		"deepseek-v4-flash":                   "deepseek-v4-flash",
-		"deepseek/deepseek-v4-flash":          "deepseek-v4-flash",
-		"deepseek/deepseek-v4-pro/0813":       "deepseek-v4-pro",
-		"openai/gpt-4o":                       "gpt-4o",
-		"deepseek:deepseek-v4-pro":            "deepseek-v4-pro",
+		"":                                 "",
+		"deepseek-v4-flash":                "deepseek-v4-flash",
+		"deepseek/deepseek-v4-flash":       "deepseek-v4-flash",
+		"deepseek/deepseek-v4-pro/0813":    "deepseek-v4-pro",
+		"openai/gpt-4o":                    "gpt-4o",
+		"deepseek:deepseek-v4-pro":         "deepseek-v4-pro",
+		"vertex-us-east1/gemini-3.8-flash": "gemini-3.8-flash",
 	}
 	for model, want := range cases {
 		model, want := model, want
@@ -93,5 +97,19 @@ func TestAPIModelID(t *testing.T) {
 				t.Fatalf("APIModelID(%q) = %q, want %q", model, got, want)
 			}
 		})
+	}
+}
+
+func TestCanonicalConnectionID(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"vertex-us-east1": "VERTEX_US_EAST1",
+		"VERTEX-US_EAST1": "VERTEX_US_EAST1",
+		"gemini":          "GEMINI",
+	}
+	for in, want := range cases {
+		if got := CanonicalConnectionID(in); got != want {
+			t.Errorf("CanonicalConnectionID(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

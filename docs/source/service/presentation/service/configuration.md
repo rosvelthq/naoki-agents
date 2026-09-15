@@ -242,8 +242,21 @@ Runtime configuration is one atomic domain revision with two views of the same d
 
 ## LLM providers
 
-Bootstrap registers adapters whose `EXTERNALS__{VENDOR}__API_KEY` is set (`DEEPSEEK`, `OPENAI`, `ANTHROPIC`, `GEMINI`). Missing key → mock.
+Connections are dynamic (W3807). Prefer appvars / env under `EXTERNALS__LLMS__*`:
 
+| Key | Notes |
+|-----|-------|
+| `EXTERNALS__LLMS_ENUM` | Autogen list of connection ids (from `apv_fnload_llms` when `ADAPTER` is set). |
+| `EXTERNALS__LLMS__{CONNECTION}__ADAPTER` | `gemini_native` \| `openai_compat` \| `anthropic_messages` |
+| `EXTERNALS__LLMS__{CONNECTION}__DEFAULT_MODEL` | Connection fallback api-model (legacy `__MODEL` still accepted). |
+| `EXTERNALS__LLMS__{CONNECTION}__BASE_URL` | Optional host override. |
+| `EXTERNALS__LLMS__{CONNECTION}__API_KEY` | Express / OpenAI-style auth. |
+| `EXTERNALS__LLMS__{CONNECTION}__PROJECT` + `__LOCATION` | Regional Vertex (Bearer/ADC); both required together. |
+| `EXTERNALS__LLMS__{CONNECTION}__ACCESS_TOKEN` | Optional static Bearer (tests / short-lived inject). |
+
+Legacy process-env vendors still boot when keys are present: `EXTERNALS__{DEEPSEEK\|OPENAI\|ANTHROPIC\|GEMINI}__API_KEY` (and `__BASE_URL` / `__MODEL`). Missing credentials → that connection is omitted; strict routing errors instead of a silent mock on prefixed refs.
+
+**Model refs:** `{connection}/{api-model}` (case-insensitive connection; canonical UPPER with `-`→`_`). Example: `vertex-us-east1/gemini-3.8-flash`. Product defaults (`INTERNAL__*__DEFAULT_MODEL`) should use the same shape once cut over.
 ## SMTP
 
 Invites and outbound notifications go out over SMTP: local Mailpit by default, Resend (`smtp.resend.com`) as the relay for deployed environments. Auth emails are Supabase's and are not affected.

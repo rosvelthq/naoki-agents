@@ -8,15 +8,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
-	"naokiagents/service/infrastructure/retry"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/retry"
 )
 
 type Client struct {
 	cfg      Config
+	profile  EndpointProfile
+	auth     AuthApplier
+	caps     CapabilityResolver
 	http     *http.Client
 	retryCfg retry.Config
 }
@@ -24,24 +26,51 @@ type Client struct {
 var _ output.LLMClient = (*Client)(nil)
 
 func New(cfg Config) (*Client, error) {
-	if cfg.APIKey == "" {
-		return nil, errors.New("gemini: API key is required")
+	profile, err := ResolveProfile(cfg)
+	if err != nil {
+		return nil, err
 	}
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = DefaultConfig().BaseURL
+	if err := ensureRegionalTokenSource(&cfg, profile); err != nil {
+		return nil, err
+	}
+	auth, err := authForProfile(cfg, profile)
+	if err != nil {
+		return nil, err
 	}
 	if cfg.DefaultModel == "" {
 		cfg.DefaultModel = DefaultConfig().DefaultModel
 	}
+	caps := cfg.Caps
+	if caps == nil {
+		caps = DefaultCapabilities
+	}
 	return &Client{
-		cfg:  cfg,
-		http: retry.NewHTTPClient(0),
+		cfg:     cfg,
+		profile: profile,
+		auth:    auth,
+		caps:    caps,
+		http:    retry.NewHTTPClient(0),
 		retryCfg: retry.Config{
 			MaxRetries: cfg.MaxRetries,
 			BaseDelay:  cfg.RetryBaseDelay,
 			MaxDelay:   cfg.RetryMaxDelay,
 		},
 	}, nil
+}
+
+func ensureRegionalTokenSource(cfg *Config, profile EndpointProfile) error {
+	if profile.Mode != ModeRegional {
+		return nil
+	}
+	if cfg.AccessToken != "" || cfg.TokenSource != nil {
+		return nil
+	}
+	ts, err := defaultADCTokenSource(context.Background())
+	if err != nil {
+		return fmt.Errorf("gemini: regional ADC: %w", err)
+	}
+	cfg.TokenSource = ts
+	return nil
 }
 
 func NewWithHTTPClient(cfg Config, httpClient *http.Client) (*Client, error) {
@@ -61,17 +90,7 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	req := generateRequest{
 		Contents:          contents,
 		SystemInstruction: sysInstr,
-	}
-	if opts.Temperature != 0 || opts.MaxTokens != 0 {
-		req.GenerationConfig = &generationCfg{}
-		if opts.Temperature != 0 {
-			t := opts.Temperature
-			req.GenerationConfig.Temperature = &t
-		}
-		if opts.MaxTokens != 0 {
-			m := opts.MaxTokens
-			req.GenerationConfig.MaxOutputTokens = &m
-		}
+		GenerationConfig:  c.generationConfig(model, opts.Temperature, opts.MaxTokens),
 	}
 
 	body, err := json.Marshal(req)
@@ -100,17 +119,7 @@ func (c *Client) SendMessage(
 		Contents:          contents,
 		SystemInstruction: sysInstr,
 		Tools:             toAPITools(tools),
-	}
-	if opts.Temperature != 0 || opts.MaxTokens != 0 {
-		req.GenerationConfig = &generationCfg{}
-		if opts.Temperature != 0 {
-			t := opts.Temperature
-			req.GenerationConfig.Temperature = &t
-		}
-		if opts.MaxTokens != 0 {
-			m := opts.MaxTokens
-			req.GenerationConfig.MaxOutputTokens = &m
-		}
+		GenerationConfig:  c.generationConfig(model, opts.Temperature, opts.MaxTokens),
 	}
 
 	body, err := json.Marshal(req)
@@ -132,6 +141,26 @@ func (c *Client) SendMessage(
 	return result, nil
 }
 
+func (c *Client) generationConfig(model string, temperature float64, maxTokens int) *generationCfg {
+	caps := c.caps.Resolve(model)
+	if temperature == 0 && maxTokens == 0 && caps.ThinkingLevel == "" {
+		return nil
+	}
+	cfg := &generationCfg{}
+	if temperature != 0 {
+		t := temperature
+		cfg.Temperature = &t
+	}
+	if maxTokens != 0 {
+		m := maxTokens
+		cfg.MaxOutputTokens = &m
+	}
+	if caps.ThinkingLevel != "" {
+		cfg.ThinkingConfig = &thinkingConfig{ThinkingLevel: caps.ThinkingLevel}
+	}
+	return cfg
+}
+
 func (c *Client) ModelLimits(string) output.ModelLimits {
 	return output.ModelLimits{}
 }
@@ -143,22 +172,17 @@ func (c *Client) resolveModel(override string) string {
 	return c.cfg.DefaultModel
 }
 
-// generateContentPath is the Vertex Express REST path for generateContent.
-// Docs: aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent
-func generateContentPath(model string) string {
-	return "/v1/publishers/google/models/" + model + ":generateContent"
-}
-
-// doHTTPCall posts to the Vertex Express generateContent endpoint.
+// doHTTPCall posts to the profile's generateContent endpoint.
 // The model is embedded in the URL path, not the request body.
 func (c *Client) doHTTPCall(ctx context.Context, model string, body []byte) (generateResponse, error) {
-	url := strings.TrimRight(c.cfg.BaseURL, "/") + generateContentPath(model)
+	url := c.profile.BaseURL + c.profile.GenerateContentPath(model)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return generateResponse{}, fmt.Errorf("gemini: build request: %w", err)
 	}
-	// Express API key auth — header avoids leaking the key in request logs/URLs.
-	httpReq.Header.Set("x-goog-api-key", c.cfg.APIKey)
+	if err := c.auth.Apply(httpReq); err != nil {
+		return generateResponse{}, err
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	httpResp, err := c.http.Do(httpReq)

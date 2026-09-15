@@ -52,7 +52,7 @@ The core calls these. The adapter implements them.
 
 | Port | Implementations | Talks to | Purpose |
 |---|---|---|---|
-| `LLMClient` | `adapters/llmclient/{anthropic,deepseek,openai,mock}` | Provider HTTP API or in-memory | Single `Complete` entry point. Bootstrap picks one by env, falls back to mock. |
+| `LLMClient` | `adapters/llmclient/{gemini,anthropic,deepseek,openai,mock}` | Provider HTTP API or in-memory | `Complete` / `SendMessage`. Wired by `presentation/.../llmregistry` from `EXTERNALS:LLMS_ENUM` + per-connection `ADAPTER` (and legacy `EXTERNALS__{VENDOR}__*` keys). Strict model refs: `{connection}/{api-model}`. |
 | `NaokifileBlobReader` | `adapters/naokifileblobreader/github` | GitHub Contents API | Reads the committed `NAOKIFILE` blob from a repo's default branch. |
 | `NaokifileParser` | `adapters/naokifileparser/yaml` | — (in-process YAML) | `Parse` (bytes → struct + canonical bytes) and `Marshal` (struct → canonical bytes). Idempotent round-trip. |
 | `SchemaStore` | (in-process) | — | JSON schema catalog for ticket evaluations. |

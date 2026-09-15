@@ -4,6 +4,7 @@ package e2e_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,9 +49,15 @@ func TestAppvars_RealLoadersAndDomainSnapshotStayInParity(t *testing.T) {
 	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:MAX_TOKEN_CAPACITY", "1000000")
 	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:TOKEN_LIMIT_PERCENTAGE", "85")
 	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:PRICING:ENUM", "OFF_PEAK,PEAK_010000_040000,PEAK_060000_100000")
-	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:PRICING:PEAK_010000_040000:CPM_ICH_SCALED", "14000")
+	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:PRICING:PEAK_010000_040000:CPM_ICH_SCALED", "6000")
 	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:PRICING:PEAK_010000_040000:UTC_ACTIVE_START", "01:00:00")
 	assertSnapshotValue(t, "EXTERNALS:LLMS:DEEPSEEK:MODELS:DEEPSEEK_V4_FLASH_0731:PRICING:PEAK_060000_100000:UTC_ACTIVE_START", "06:00:00")
+	assertSnapshotValue(t, "EXTERNALS:LLMS:GEMINI:MODELS:GEMINI_3_8_FLASH_3_8:NAME", "gemini-3.8-flash")
+	assertSnapshotValue(t, "EXTERNALS:LLMS:GEMINI:MODELS:GEMINI_3_8_FLASH_3_8:RELEASE", "3.8")
+	assertSnapshotValue(t, "EXTERNALS:LLMS:GEMINI:MODELS:GEMINI_3_8_FLASH_3_8:MAX_TOKEN_CAPACITY", "1048576")
+	assertSnapshotValue(t, "EXTERNALS:LLMS:GEMINI:ADAPTER", "gemini_native")
+	assertSnapshotValue(t, "EXTERNALS:LLMS:GEMINI:DEFAULT_MODEL", "gemini-2.5-flash")
+	assertLLMSEnumContains(t, "ANTHROPIC", "DEEPSEEK", "GEMINI", "OPENAI")
 	assertSnapshotValue(t, "INTERNALS:USD_CONVERSIONS:ENUM", "USD")
 	assertSnapshotValue(t, "INTERNALS:USD_CONVERSIONS:USD:SCALE_FACTOR", "1000000")
 	var creditEnum, baseCreditID string
@@ -90,6 +97,26 @@ func assertSnapshotValue(t *testing.T, key, want string) {
 	entry, ok := env.OverlaySnapshot()[env.ResolveKey(key)]
 	if !ok || entry.Value != want {
 		t.Fatalf("%s=%q ok=%v want %q", key, entry.Value, ok, want)
+	}
+}
+
+func assertLLMSEnumContains(t *testing.T, want ...string) {
+	t.Helper()
+	entry, ok := env.OverlaySnapshot()[env.ResolveKey("EXTERNALS:LLMS_ENUM")]
+	if !ok {
+		t.Fatal("EXTERNALS:LLMS_ENUM missing from loader snapshot")
+	}
+	parts := map[string]struct{}{}
+	for _, p := range strings.Split(entry.Value, ",") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			parts[p] = struct{}{}
+		}
+	}
+	for _, w := range want {
+		if _, ok := parts[w]; !ok {
+			t.Fatalf("EXTERNALS:LLMS_ENUM=%q missing %q", entry.Value, w)
+		}
 	}
 }
 
@@ -144,8 +171,9 @@ func TestLLMUsage_CorrectionBecomesTheOnlyEffectiveCost(t *testing.T) {
 	}
 
 	service := deps.UseCases.RecalculateLLMUsage
-	offPeak := time.Date(2026, 8, 19, 5, 0, 0, 0, time.UTC)
-	peak := time.Date(2026, 8, 19, 7, 0, 0, 0, time.UTC)
+	// After DeepSeek V4.1 Flash rate cut (seed effective_from 2026-09-10 04:00 UTC).
+	offPeak := time.Date(2026, 9, 15, 5, 0, 0, 0, time.UTC)
+	peak := time.Date(2026, 9, 15, 7, 0, 0, 0, time.UTC)
 	if _, err := service.Execute(context.Background(), recalculate.Command{MessageID: messageID, PricedAt: offPeak, Reason: llmusage.CalculationReasonManual}); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +271,7 @@ func TestLLMUsage_CorrectionBeforeFinalizeClosesWithEffectiveCost(t *testing.T) 
 	}
 	if _, err := deps.UseCases.RecalculateLLMUsage.Execute(context.Background(), recalculate.Command{
 		MessageID: messageID,
-		PricedAt:  time.Date(2026, 8, 19, 5, 0, 0, 0, time.UTC),
+		PricedAt:  time.Date(2026, 9, 15, 5, 0, 0, 0, time.UTC),
 		Reason:    llmusage.CalculationReasonManual,
 	}); err != nil {
 		t.Fatal(err)

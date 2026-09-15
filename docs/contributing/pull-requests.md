@@ -11,23 +11,19 @@ Treat this page as required reading before you open a PR. It ties together [bran
 
 ## Title
 
-Match commit subject style:
+Match commit subject style **without** the PR number:
 
 ```
 <type>: <short description>
 ```
 
-Examples: `feat: GitHub issue sync`, `fix: LLM timeout retries`, `docs: add contributing rules`.
+Examples: `feat: add GitHub issue sync`, `fix: retry LLM calls on timeout`, `docs: add contributing rules`.
 
-After the PR is created, **update the title** to include the PR number in parentheses after the type, same rule as [commit messages](./commits.md):
+Optional area scope when useful: `chore(prod): …`, `fix(terraform): …`.
 
-```
-<type>(#<pr-number>): <short description>
-```
+**Do not** put `(#N)` in the PR title. The PR number belongs only in [commit subjects](./commits.md) (and in the squash commit on merge).
 
-Example: `fix(#132): LLM timeout retries` — here **132 must be this PR’s number**, not an issue number.
-
-Do not put issue-only references in the `(#…)` segment; link issues in the description or commit body (`Fixes #…`).
+Do not put issue/ticket ids in the title parentheses either; link issues in the description (`Fixes #…` / `Related to W3807`).
 
 ## Description
 

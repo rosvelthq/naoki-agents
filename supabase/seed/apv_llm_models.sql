@@ -34,6 +34,8 @@ INSERT INTO apv_llm_models (
         1000000, 85, false, to_timestamp('202608130000', 'YYYYMMDDHH24MI'), NULL),
 
     -- gemini (standard paid text models; skip TTS/live/image and shut-down 2.0)
+    ('gemini', '3_8_FLASH', 'gemini-3.8-flash', '3.8',
+        1048576, 85, true, to_timestamp('202609020000', 'YYYYMMDDHH24MI'), NULL),
     ('gemini', '3_6_FLASH', 'gemini-3.6-flash', '3.6',
         1000000, 85, true, to_timestamp('202608010000', 'YYYYMMDDHH24MI'), NULL),
     ('gemini', '3_5_FLASH', 'gemini-3.5-flash', '3.5',

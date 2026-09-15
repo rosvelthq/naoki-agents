@@ -200,7 +200,66 @@ func TestDefaultConfig_VertexExpress(t *testing.T) {
 	if cfg.DefaultModel != "gemini-2.5-flash" {
 		t.Errorf("DefaultModel = %q", cfg.DefaultModel)
 	}
-	if p := generateContentPath("gemini-2.5-flash"); p != "/v1/publishers/google/models/gemini-2.5-flash:generateContent" {
-		t.Errorf("generateContentPath = %q", p)
+	profile, err := ResolveProfile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.Mode != ModeExpress {
+		t.Errorf("mode = %q", profile.Mode)
+	}
+	want := "/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+	if p := profile.GenerateContentPath("gemini-2.5-flash"); p != want {
+		t.Errorf("GenerateContentPath = %q", p)
+	}
+}
+
+func TestRegional_URLAuthAndThinkingBody(t *testing.T) {
+	var gotPath, gotAuth string
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		if r.Header.Get("x-goog-api-key") != "" {
+			t.Errorf("regional must not send x-goog-api-key")
+		}
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		fmt.Fprint(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{}}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := DefaultConfig()
+	cfg.BaseURL = srv.URL
+	cfg.Project = "proj-1"
+	cfg.Location = "us-east1"
+	cfg.AccessToken = "tok-regional"
+	cfg.DefaultModel = "gemini-3.8-flash"
+	cfg.MaxRetries = 0
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Complete(context.Background(), nil, output.LLMCompleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	wantPath := "/v1/projects/proj-1/locations/us-east1/publishers/google/models/gemini-3.8-flash:generateContent"
+	if gotPath != wantPath {
+		t.Errorf("path = %q, want %q", gotPath, wantPath)
+	}
+	if gotAuth != "Bearer tok-regional" {
+		t.Errorf("Authorization = %q", gotAuth)
+	}
+	genCfg, _ := gotBody["generationConfig"].(map[string]any)
+	think, _ := genCfg["thinkingConfig"].(map[string]any)
+	if think["thinkingLevel"] != "HIGH" {
+		t.Errorf("thinkingLevel = %v, want HIGH via caps (got body %#v)", think["thinkingLevel"], gotBody)
+	}
+}
+
+func TestNew_RegionalRequiresProjectAndLocation(t *testing.T) {
+	_, err := New(Config{Project: "only-project", AccessToken: "t"})
+	if err == nil {
+		t.Fatal("expected error when LOCATION missing")
 	}
 }

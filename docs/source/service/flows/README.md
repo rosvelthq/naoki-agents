@@ -8,9 +8,9 @@ This tree explains **what the API and background workers actually do**, step by 
 
 | What | Count | Where |
 |------|-------|--------|
-| HTTP routes | **88** | `flows/{module}/` |
-| Jobs and background workers | **10** | `flows/jobs/` |
-| **Total** | **98** | |
+| HTTP routes | **89** | `flows/{module}/` |
+| Jobs and background workers | **11** | `flows/jobs/` |
+| **Total** | **100** | |
 
 Extra reference (not counted above): [request-context.md](auth/request-context.md), [otp-only-production.md](auth/otp-only-production.md).
 
@@ -196,6 +196,7 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 | 53 | PATCH | `/v1/tickets/{ticketId}` | [update-ticket](tickets/update-ticket.md) |
 | 54 | DELETE | `/v1/tickets/{ticketId}` | [delete-ticket](tickets/delete-ticket.md) |
 | 55 | POST | `/v1/tickets/{ticketId}/transition` | [transition-ticket-status](tickets/transition-ticket-status.md) |
+| 67 | POST | `/v1/tickets/{ticketId}/git-sync` | [enqueue-git-sync](tickets/enqueue-git-sync.md) |
 | 56 | POST | `/v1/tickets/{ticketId}/members` | [assign-ticket-member](tickets/assign-ticket-member.md) |
 | 57 | GET | `/v1/tickets/{ticketId}/members` | [list-ticket-members](tickets/list-ticket-members.md) |
 | 58 | DELETE | `/v1/tickets/{ticketId}/members/{accountId}` | [unassign-ticket-member](tickets/unassign-ticket-member.md) |
@@ -238,7 +239,7 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 
 ---
 
-## Background entry points — 10
+## Background entry points — 11
 
 These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines started from `main.go`.
 
@@ -254,6 +255,7 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 | J8 | `OUTBOUND_CHECK` | [run-outbound-check](jobs/run-outbound-check.md) | Ticket status transition (cascade move) |
 | J9 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
 | J10 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
+| J11 | `GIT_SYNC_BASE` | [run-git-sync-base](jobs/run-git-sync-base.md) | User confirms behind CTA (`POST …/git-sync`) |
 
 ---
 
@@ -261,14 +263,14 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 
 Confirm the tree still matches the router:
 
-- **86** catalogued HTTP routes in this README (OTP-only default; password auth flows are extra docs).
-- **91** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
-- **10** job flow files under `flows/jobs/`.
+- **87** catalogued HTTP routes in this README (OTP-only default; password auth flows are extra docs; includes `POST …/git-sync`).
+- **94** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
+- **11** job flow files under `flows/jobs/`.
 
 ```bash
 find docs/source/service/flows -name '*.md' \
   ! -path '*/jobs/*' ! -path '*/_meta/*' ! -name 'request-context.md' \
-  ! -name 'README.md' | wc -l   # expect 91
+  ! -name 'README.md' | wc -l   # expect 94
 
-find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 10
+find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 11
 ```

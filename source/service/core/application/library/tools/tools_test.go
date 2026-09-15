@@ -17,6 +17,7 @@ import (
 	fswritefile "naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
 	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
+	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
@@ -510,6 +511,7 @@ func TestSchemas_AllValidJSON(t *testing.T) {
 		gitdiff.New(host),
 		gitlog.New(host),
 		gitcommit.New(host),
+		gitensuretool.New(host),
 		gitpersisttool.New(host),
 		websearch.New(nil),
 		webfetch.New(nil),

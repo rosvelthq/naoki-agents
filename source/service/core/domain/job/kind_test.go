@@ -15,7 +15,11 @@ func TestKind_EnqueuePackageName(t *testing.T) {
 		{KindRepositoryInitialization, "repositoryinitialization"},
 		{KindSendEmail, "sendemail"},
 		{KindOutboundCheck, "outboundcheck"},
+		{KindEnvironmentTeardown, "environmentteardown"},
+		{KindEnvironmentBoot, "environmentboot"},
+		{KindSupabaseBranchProvision, "supabasebranchprovision"},
 		{KindBillingSeatSync, "billingseatsync"},
+		{KindGitSyncBase, "gitsyncbase"},
 	}
 	for _, tc := range cases {
 		if got := tc.k.EnqueuePackageName(); got != tc.want {
@@ -28,7 +32,13 @@ func TestKind_RequiresQuota(t *testing.T) {
 	if KindSendEmail.RequiresQuota() || KindBillingSeatSync.RequiresQuota() || KindEnvironmentTeardown.RequiresQuota() {
 		t.Fatal("maintenance kinds must skip quota")
 	}
-	if !KindExecution.RequiresQuota() || !KindEvaluation.RequiresQuota() {
+	if !KindExecution.RequiresQuota() || !KindEvaluation.RequiresQuota() || !KindGitSyncBase.RequiresQuota() {
 		t.Fatal("work kinds must require quota")
+	}
+}
+
+func TestKind_GitSyncBaseValid(t *testing.T) {
+	if !KindGitSyncBase.IsValid() {
+		t.Fatal("GIT_SYNC_BASE must be valid")
 	}
 }

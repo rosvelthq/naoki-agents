@@ -11,6 +11,7 @@ import (
 	environmentteardownworker "naokiagents/service/adapters/workers/environmentteardown"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	executionworker "naokiagents/service/adapters/workers/execution"
+	gitsyncbaseworker "naokiagents/service/adapters/workers/gitsyncbase"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
@@ -27,6 +28,7 @@ import (
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
+	gitsyncprocess "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
@@ -337,4 +339,30 @@ func (w *scopedEnvironmentBootWorker) Handle(ctx context.Context, j job.Job) (in
 		return interfaces.WorkerHandlerResult{}, err
 	}
 	return w.environmentBootHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedGitSyncBaseWorker struct {
+	app *composition.App
+}
+
+func (w *scopedGitSyncBaseWorker) Kind() job.Kind { return job.KindGitSyncBase }
+
+func (w *scopedGitSyncBaseWorker) gitSyncBaseHandler(scope *di.Scope) *gitsyncbaseworker.Handler {
+	return gitsyncbaseworker.New(di.MustGet[*gitsyncprocess.UseCase](scope))
+}
+
+func (w *scopedGitSyncBaseWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.gitSyncBaseHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedGitSyncBaseWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.gitSyncBaseHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
 }

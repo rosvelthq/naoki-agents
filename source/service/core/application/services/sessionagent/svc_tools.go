@@ -24,6 +24,7 @@ import (
 	fswritefile "naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
 	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
+	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
@@ -118,6 +119,7 @@ func sessionWorkspaceToolset(host *agentlooptools.Host) []agentloopsvc.Tool {
 		gitdiff.New(host),
 		gitlog.New(host),
 		gitcommit.New(host),
+		gitensuretool.New(host),
 	}
 }
 

@@ -98,6 +98,8 @@ Defined in [`core/domain/job/kind.go`](../../../../source/service/core/domain/jo
 | `REPOSITORY_INITIALIZATION` | [create-repository-from-template](../flows/vcs/repositories/create-repository-from-template.md) |
 | `SEND_EMAIL` | [send-invite-email](../flows/jobs/send-invite-email.md) |
 | `BILLING_SEAT_SYNC` | [sync-billing-seats](../flows/jobs/sync-billing-seats.md) |
+| `GIT_SYNC_BASE` | [run-git-sync-base](../flows/jobs/run-git-sync-base.md) |
+| `OUTBOUND_CHECK` | [run-outbound-check](../flows/jobs/run-outbound-check.md) |
 
 ## Stuck `RUNNING` rows
 

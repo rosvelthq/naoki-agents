@@ -147,9 +147,16 @@ Three-step pipeline orchestrated by the `execution` worker (`TICKETS_EXECUTION`)
 |---|---|
 | `tickets/capabilities/ticketsexecution/process` | Build the runtime environment, bootstrap a container, run POSIX shell steps. |
 | `tickets/capabilities/ticketsexecution/apply` | Persist execution result + transition the ticket. |
-| `tickets/capabilities/ticketsexecution/publish` | Comment back on the ticket with the result; open PRs. |
+| `tickets/capabilities/ticketsexecution/publish` | Comment back on the ticket with the result; open PRs. Fails with `branch_behind` + CTA when head is behind base (no boot). |
 
-Agent-loop tool catalog: `core/application/library/tools` (not under this module tree).
+Agent-loop tool catalog: `core/application/library/tools` (not under this module tree). Includes `git_ensure` (W3809).
+
+### tickets/capabilities/gitsync/
+
+| Package | Purpose |
+|---------|---------|
+| `tickets/capabilities/gitsync/process` | `GIT_SYNC_BASE`: boot → merge → close. |
+| `tickets/capabilities/gitsync/enqueue` | Queue `GIT_SYNC_BASE` via `POST /v1/tickets/{id}/git-sync`. |
 
 ### tickets/capabilities/decomposition/
 

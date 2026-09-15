@@ -30,6 +30,8 @@ type VCSProvider interface {
 
 	// Commits
 	GetLatestCommit(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error)
+	// CompareBranches reports how far head is ahead/behind base (base...head).
+	CompareBranches(ctx context.Context, owner, repo, base, head string) (ahead, behind int, err error)
 
 	// Pull Requests
 	GetPR(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error)

@@ -2888,6 +2888,35 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/tickets/{ticketId}/git-sync:
+    post:
+      operationId: enqueueGitSync
+      summary: Enqueue GIT_SYNC_BASE (boot → merge base → close)
+      description: >
+        Queues a job that boots the ticket environment if needed, merges
+        origin/<default_branch> into the exec branch without force-push, then
+        tears the environment down. Product CTA when detect reports
+        branch_behind (W3809). Permission: tickets/transition.
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "202":
+          description: Job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnqueueGitSyncResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ── Labels ──────────────────────────────────────────────────────────
   # ── Members (people assignees) ──────────────────────────────────────
   /v1/tickets/{ticketId}/members:
@@ -6878,6 +6907,19 @@ components:
         status:
           type: string
           enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
+
+    EnqueueGitSyncResponse:
+      type: object
+      required: [ticket_id, job_id, job_kind]
+      properties:
+        ticket_id:
+          type: string
+        job_id:
+          type: string
+        job_kind:
+          type: string
+          description: Always GIT_SYNC_BASE when successful.
+          example: GIT_SYNC_BASE
 
     # ── Labels & relations ────────────────────────────────────────
     AssignMemberRequest:

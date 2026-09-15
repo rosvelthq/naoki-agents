@@ -12,6 +12,7 @@ import (
 	fswritefile "naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
 	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
+	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
@@ -67,6 +68,7 @@ func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.
 		gitdiff.New(workspaceHost),
 		gitlog.New(workspaceHost),
 		gitcommit.New(workspaceHost),
+		gitensuretool.New(workspaceHost),
 		webhttprequest.New(workspaceHost),
 		websearch.New(webSearch),
 		webfetch.New(webFetch),

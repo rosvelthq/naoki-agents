@@ -114,6 +114,9 @@ func (*bfProvider) InstallationCloneURL(_ context.Context, owner, repo string) (
 func (*bfProvider) GetDefaultBranch(_ context.Context, _, _ string) (string, error) { panic("unused") }
 func (*bfProvider) CreateBranch(_ context.Context, _, _, _, _ string) error         { panic("unused") }
 func (*bfProvider) DeleteBranch(_ context.Context, _, _, _ string) error            { panic("unused") }
+func (*bfProvider) CompareBranches(context.Context, string, string, string, string) (int, int, error) {
+	return 0, 0, nil
+}
 func (*bfProvider) GetLatestCommit(_ context.Context, _, _, _ string) (*vcs.Commit, error) {
 	panic("unused")
 }

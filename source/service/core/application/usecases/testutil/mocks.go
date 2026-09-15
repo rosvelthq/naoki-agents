@@ -850,6 +850,7 @@ type MockVCSProvider struct {
 	CreateBranchFn         func(ctx context.Context, owner, repo, branchName, fromSHA string) error
 	DeleteBranchFn         func(ctx context.Context, owner, repo, branchName string) error
 	GetLatestCommitFn      func(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error)
+	CompareBranchesFn      func(ctx context.Context, owner, repo, base, head string) (ahead, behind int, err error)
 	GetPRFn                func(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error)
 	CreatePRFn             func(ctx context.Context, owner, repo string, input vcs.CreatePRInput) (*vcs.PullRequest, error)
 	UpdatePRFn             func(ctx context.Context, owner, repo string, prNumber int, input vcs.UpdatePRInput) error
@@ -887,6 +888,12 @@ func (m *MockVCSProvider) DeleteBranch(ctx context.Context, owner, repo, branchN
 }
 func (m *MockVCSProvider) GetLatestCommit(ctx context.Context, owner, repo, branch string) (*vcs.Commit, error) {
 	return m.GetLatestCommitFn(ctx, owner, repo, branch)
+}
+func (m *MockVCSProvider) CompareBranches(ctx context.Context, owner, repo, base, head string) (ahead, behind int, err error) {
+	if m.CompareBranchesFn == nil {
+		return 0, 0, nil
+	}
+	return m.CompareBranchesFn(ctx, owner, repo, base, head)
 }
 func (m *MockVCSProvider) GetPR(ctx context.Context, owner, repo string, prNumber int) (*vcs.PullRequest, error) {
 	return m.GetPRFn(ctx, owner, repo, prNumber)

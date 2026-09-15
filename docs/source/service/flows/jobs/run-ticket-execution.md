@@ -65,6 +65,7 @@ Scaffold: `apply_ticketsexecution_*.go` + `library/transitions.go`.
 
 Scaffold: `publish_ticketsexecution_*.go` + `library/` (formatters, route indexes).
 
+- **Behind gate (W3809):** remote-detect vs route `BaseBranch` before opening PRs; on `branch_behind` → fail + CTA to [run-git-sync-base](./run-git-sync-base.md) (`POST …/git-sync`); never boots from publish.
 - Opens PRs per delta outcome (routes matched by `repository_id`).
 - Runs **post-publish dependency check** on shipped diff paths; when auto-block applies, keeps PR, blocks ticket, skips CODE_REVIEW.
 - Enqueues one `CODE_REVIEW` job per PR when post-publish is clear.

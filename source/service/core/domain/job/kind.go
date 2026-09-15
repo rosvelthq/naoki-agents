@@ -20,6 +20,7 @@ const (
 	KindEnvironmentBoot          Kind = "ENVIRONMENT_BOOT"
 	KindSupabaseBranchProvision  Kind = "SUPABASE_BRANCH_PROVISION"
 	KindBillingSeatSync          Kind = "BILLING_SEAT_SYNC"
+	KindGitSyncBase              Kind = "GIT_SYNC_BASE"
 )
 
 func (k Kind) String() string { return string(k) }
@@ -32,7 +33,7 @@ func (k Kind) EnqueuePackageName() string {
 // IsValid reports whether k is one of the known job kinds.
 func (k Kind) IsValid() bool {
 	switch k {
-	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation, KindRepositoryInitialization, KindSendEmail, KindOutboundCheck, KindEnvironmentTeardown, KindEnvironmentBoot, KindSupabaseBranchProvision, KindBillingSeatSync:
+	case KindEvaluation, KindExecution, KindDecomposition, KindCodeReview, KindNaokifileEvaluation, KindRepositoryInitialization, KindSendEmail, KindOutboundCheck, KindEnvironmentTeardown, KindEnvironmentBoot, KindSupabaseBranchProvision, KindBillingSeatSync, KindGitSyncBase:
 		return true
 	}
 	return false

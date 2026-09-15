@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
+	"naokiagents/service/core/application/library/gitensure"
 	"naokiagents/service/core/application/library/jobenqueue"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
@@ -45,6 +46,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	resp := Response{}
 	if att.Status == ticketexecution.StatusSucceeded {
+		if err := u.ensureBranchesNotBehind(ctx, cmd.Outcomes, cmd.PublishRoutes); err != nil {
+			return Response{}, err
+		}
 		opened, err := u.openPRs(ctx, cmd.Outcomes, cmd.PublishRoutes, cmd.Attempt, t.Name, cmd.FinalMessage)
 		if err != nil {
 			return Response{}, err
@@ -206,6 +210,54 @@ func (u *UseCase) markInReviewManual(ctx context.Context, t *ticket.Ticket, tick
 		Reason:    "code review disabled; awaiting manual accept",
 	}); err != nil {
 		return fmt.Errorf("ticket %s: move in review (manual): %w", ticketID, err)
+	}
+	return nil
+}
+
+// ensureBranchesNotBehind fails publish with a stable branch_behind + CTA when
+// the exec head is behind its base. Never boots an environment (W3809 D1/D8).
+func (u *UseCase) ensureBranchesNotBehind(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute) error {
+	if u.vcs == nil {
+		return nil
+	}
+	routeByRepo := publishlib.RoutesByRepository(routes)
+	for _, o := range outcomes {
+		if !o.HasDelta() {
+			continue
+		}
+		route, ok := routeByRepo[o.RepositoryID]
+		if !ok {
+			continue
+		}
+		if route.InstallationID == "" || route.RepoKey == "" || route.BaseBranch == "" {
+			continue
+		}
+		head := strings.TrimSpace(o.BranchName)
+		if head == "" {
+			continue
+		}
+		provider, err := u.vcs.ForInstallation(ctx, route.InstallationID)
+		if err != nil {
+			return fmt.Errorf("publishexecution: vcs for %s: %w", route.RepoKey, err)
+		}
+		owner, name, err := execrepo.SplitFullName(route.RepoKey)
+		if err != nil {
+			return fmt.Errorf("publishexecution: repo %s: %w", route.RepoKey, err)
+		}
+		det, err := gitensure.DetectRemote(ctx, provider, owner, name, route.BaseBranch, head)
+		if err != nil {
+			if ge := gitensure.AsError(err); ge != nil {
+				return ge
+			}
+			return fmt.Errorf("publishexecution: detect behind %s: %w", route.RepoKey, err)
+		}
+		if det.Code == gitensure.CodeBranchBehind {
+			return &gitensure.Error{
+				Code:    gitensure.CodeBranchBehind,
+				Message: fmt.Sprintf("%s is behind %s", det.Head, det.Base),
+				CTA:     gitensure.CTAEnqueueJob,
+			}
+		}
 	}
 	return nil
 }

@@ -205,6 +205,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	if d.Infra.PodDriver != nil {
 		pool.Register(&scopedEnvironmentTeardownWorker{app: d.App}, 1)
 		pool.Register(&scopedEnvironmentBootWorker{app: d.App}, 2)
+		pool.Register(&scopedGitSyncBaseWorker{app: d.App}, 1)
 	}
 
 	var reaperW *evaluationworker.Reaper

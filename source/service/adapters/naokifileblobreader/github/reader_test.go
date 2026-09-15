@@ -28,6 +28,9 @@ func (*stubProvider) CreateBranch(context.Context, string, string, string, strin
 	panic("unused")
 }
 func (*stubProvider) DeleteBranch(context.Context, string, string, string) error { panic("unused") }
+func (*stubProvider) CompareBranches(context.Context, string, string, string, string) (int, int, error) {
+	return 0, 0, nil
+}
 func (*stubProvider) GetLatestCommit(context.Context, string, string, string) (*vcs.Commit, error) {
 	panic("unused")
 }

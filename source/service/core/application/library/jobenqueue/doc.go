@@ -15,6 +15,7 @@
 //   - REPOSITORY_INITIALIZATION → repositoryinitialization
 //   - SEND_EMAIL → sendemail
 //   - OUTBOUND_CHECK → outboundcheck
+//   - GIT_SYNC_BASE → gitsyncbase
 //
 // New kinds: add a subfolder matching EnqueuePackageName, not by extending
 // [interfaces.JobDispatchService].
@@ -32,6 +33,7 @@
 //   - REPOSITORY_INITIALIZATION → usecases/vcs/capabilities/repositoryinitialization/library/payload
 //   - SEND_EMAIL → domain/job (UnmarshalEmailPayload)
 //   - OUTBOUND_CHECK → domain/job (UnmarshalOutboundCheckPayload)
+//   - GIT_SYNC_BASE → jobenqueue/gitsyncbase.Unmarshal (+ domain/job.UnmarshalGitSyncBasePayload)
 //
 // When changing JSON fields, update encode, decode, and the kind's
 // TestJobRequest_DecodeContract (required when a decode owner exists).

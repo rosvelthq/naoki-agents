@@ -12,6 +12,7 @@ import (
 	"time"
 
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/gitensure"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/jobdispatch"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
@@ -136,6 +137,7 @@ type fakeProvider struct {
 	prNumber  int
 	prURL     string
 	openPRs   []vcs.PullRequest
+	behindBy  int
 }
 
 func (p *fakeProvider) CreatePR(_ context.Context, owner, repo string, in vcs.CreatePRInput) (*vcs.PullRequest, error) {
@@ -173,6 +175,9 @@ func (*fakeProvider) CreateBranch(context.Context, string, string, string, strin
 	panic("unused")
 }
 func (*fakeProvider) DeleteBranch(context.Context, string, string, string) error { panic("unused") }
+func (p *fakeProvider) CompareBranches(context.Context, string, string, string, string) (int, int, error) {
+	return 0, p.behindBy, nil
+}
 func (*fakeProvider) GetLatestCommit(context.Context, string, string, string) (*vcs.Commit, error) {
 	panic("unused")
 }
@@ -405,8 +410,27 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 	if ft.createMsgs != 0 {
 		t.Errorf("CreateMessage calls = %d, want 0 (outcomes in tkt_events)", ft.createMsgs)
 	}
-	if len(fr.asked) != 1 || fr.asked[0] != "inst-1" {
-		t.Errorf("registry calls = %+v", fr.asked)
+	if len(fr.asked) != 2 || fr.asked[0] != "inst-1" || fr.asked[1] != "inst-1" {
+		t.Errorf("registry calls = %+v (detect + open PR)", fr.asked)
+	}
+}
+
+func TestExecute_BranchBehind_FailsWithCTANoPR(t *testing.T) {
+	_, fp, _, uc := seed()
+	fp.behindBy = 2
+	_, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
+	if err == nil {
+		t.Fatal("expected branch_behind error")
+	}
+	ge := gitensure.AsError(err)
+	if ge == nil || ge.Code != gitensure.CodeBranchBehind {
+		t.Fatalf("want branch_behind, got %v", err)
+	}
+	if !strings.Contains(ge.CTA, "GIT_SYNC_BASE") {
+		t.Fatalf("CTA missing job: %q", ge.CTA)
+	}
+	if len(fp.creates) != 0 {
+		t.Fatalf("CreatePR must not run when behind; got %d", len(fp.creates))
 	}
 }
 

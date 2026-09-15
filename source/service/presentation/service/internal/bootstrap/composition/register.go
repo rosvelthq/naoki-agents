@@ -125,6 +125,7 @@ import (
 	sendagenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/send"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
+	gitsyncenqueue "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/enqueue"
 	setrunmode "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setrunmode"
 	setvaluetarget "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setvaluetarget"
 	answersessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/answer"
@@ -1177,6 +1178,15 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			deps.Platform.VCSInstallation,
 		), nil
 	})
+	if deps.JobDispatch != nil {
+		AddScoped(app, func(r di.Resolver) (*gitsyncenqueue.UseCase, error) {
+			return gitsyncenqueue.NewUseCase(
+				di.MustGet[output.TicketRepository](r),
+				di.MustGet[output.TicketTrackerRepository](r),
+				deps.JobDispatch,
+			), nil
+		})
+	}
 }
 
 // registerAssistantWrites registers the write-tool service shared by chat,

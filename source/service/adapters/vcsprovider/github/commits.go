@@ -22,3 +22,14 @@ func (p *Provider) GetLatestCommit(ctx context.Context, owner, repo, branch stri
 	}
 	return mapCommit(commits[0]), nil
 }
+
+func (p *Provider) CompareBranches(ctx context.Context, owner, repo, base, head string) (ahead, behind int, err error) {
+	cmp, _, err := p.client.Repositories.CompareCommits(ctx, owner, repo, base, head, nil)
+	if err != nil {
+		return 0, 0, fmt.Errorf("compare %s/%s %s...%s: %w", owner, repo, base, head, err)
+	}
+	if cmp == nil {
+		return 0, 0, nil
+	}
+	return cmp.GetAheadBy(), cmp.GetBehindBy(), nil
+}

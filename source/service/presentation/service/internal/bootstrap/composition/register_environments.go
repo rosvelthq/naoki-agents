@@ -15,6 +15,7 @@ import (
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	getenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/get"
 	listenvironments "naokiagents/service/core/application/usecases/orchestrator/resources/environments/list"
+	gitsyncprocess "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/process"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
@@ -127,6 +128,18 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.PodDriver,
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			deps.Broadcast,
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*gitsyncprocess.UseCase, error) {
+		return gitsyncprocess.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.EnvironmentRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			di.MustGet[interfaces.EnvironmentLifecycleService](r),
+			di.MustGet[*bootenvironment.UseCase](r),
+			deps.VCSRegistry,
+			deps.PodDriver,
 		), nil
 	})
 }

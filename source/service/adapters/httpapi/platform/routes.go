@@ -363,6 +363,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	orgProtected.HandleFunc("DELETE /v1/tickets/{ticketId}", ticketsH.DeleteTicket)
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/transition", ticketsH.TransitionTicket)
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/publish", ticketsH.PublishTicket)
+	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/git-sync", ticketsH.EnqueueGitSync)
 
 	// Members (people assignees)
 	orgProtected.HandleFunc("POST /v1/tickets/{ticketId}/members", ticketsH.AssignMember)

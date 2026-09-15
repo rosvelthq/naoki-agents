@@ -5,6 +5,7 @@ import (
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
+	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
@@ -61,5 +62,6 @@ func (s *service) gitReadTools(req interfaces.AgenticAgentTurnRequest) []agentlo
 		gitstatus.New(host),
 		gitdiff.New(host),
 		gitlog.New(host),
+		gitensuretool.New(host),
 	}
 }

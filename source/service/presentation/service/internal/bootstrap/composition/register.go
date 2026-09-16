@@ -7,6 +7,7 @@ import (
 
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
+	actionrunrepo "naokiagents/service/adapters/repositories/actionrunrepository/postgresql"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
@@ -169,6 +170,9 @@ import (
 	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
 	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
+	listactionruns "naokiagents/service/core/application/usecases/tickets/resources/actionruns/list"
+	listactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/list"
+	upsertactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/upsert"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
 	overlaysdelete "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/delete"
 	overlayslist "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/list"
@@ -367,6 +371,12 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	AddScoped(app, func(r di.Resolver) (output.TicketEventRepository, error) {
 		return tkteventrepo.NewRepository(deps.PG, org(r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (output.ActionRunRepository, error) {
+		return actionrunrepo.NewRepository(deps.PG, org(r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (output.ActionBindingRepository, error) {
+		return actionrunrepo.NewRepository(deps.PG, org(r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.VariableRepository, error) {
 		v, err := projectvarsrepo.New(deps.PG, org(r), deps.ProjectSecretKey, deps.ProjectSecretKeyID)
@@ -962,6 +972,24 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketTrackerRepository](r),
 		), nil
 	})
+	AddScoped(app, func(r di.Resolver) (*listactionruns.UseCase, error) {
+		return listactionruns.NewUseCase(
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.ActionRunRepository](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listactionbindings.UseCase, error) {
+		return listactionbindings.NewUseCase(
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.ActionBindingRepository](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*upsertactionbindings.UseCase, error) {
+		return upsertactionbindings.NewUseCase(
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.ActionBindingRepository](r),
+		), nil
+	})
 	AddScoped(app, func(r di.Resolver) (*gettracker.UseCase, error) {
 		return gettracker.NewUseCase(di.MustGet[output.TicketTrackerRepository](r)), nil
 	})
@@ -1168,7 +1196,7 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*publishticket.UseCase, error) {
-		return publishticket.NewUseCase(
+		uc := publishticket.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketEventRepository](r),
 			deps.VCSRegistry,
@@ -1176,7 +1204,15 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.Platform.VCSInstallation,
-		), nil
+		)
+		if deps.JobDispatch != nil {
+			uc = uc.WithActionRuns(
+				di.MustGet[output.ActionRunRepository](r),
+				di.MustGet[output.ActionBindingRepository](r),
+				deps.JobDispatch,
+			)
+		}
+		return uc, nil
 	})
 	if deps.JobDispatch != nil {
 		AddScoped(app, func(r di.Resolver) (*gitsyncenqueue.UseCase, error) {

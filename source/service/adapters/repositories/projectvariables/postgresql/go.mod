@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/repositories/projectvariables/postgresql
 
-go 1.23
+go 1.25.0
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2

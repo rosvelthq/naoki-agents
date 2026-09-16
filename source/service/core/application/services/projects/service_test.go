@@ -152,6 +152,16 @@ func (f *fakeSupabaseIntegration) ProvisionAssignment(context.Context, string, s
 func (f *fakeSupabaseIntegration) ResolveOutput(context.Context, string, string, string, integration.Reference) (interfaces.SupabaseResolvedOutput, error) {
 	return f.resolved, nil
 }
+func (f *fakeSupabaseIntegration) ListProjectLinks(context.Context, string, string) ([]supabaseintegration.ProjectLink, error) {
+	return nil, nil
+}
+func (f *fakeSupabaseIntegration) PingConnection(context.Context, string, string) error { return nil }
+func (f *fakeSupabaseIntegration) ApplyMigration(context.Context, string, string, string, string, string) error {
+	return nil
+}
+func (f *fakeSupabaseIntegration) ListAppliedMigrations(context.Context, string, string, string) ([]supabaseintegration.AppliedMigration, error) {
+	return nil, nil
+}
 
 func (f *fakeVars) ListByRepo(_ context.Context, _, repositoryID string) ([]variable.Variable, error) {
 	return f.byRepo[repositoryID], nil

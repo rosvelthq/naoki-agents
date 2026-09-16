@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/httpapi/platform
 
-go 1.23.3
+go 1.25.0
 
 require (
 	github.com/google/go-github/v68 v68.0.0

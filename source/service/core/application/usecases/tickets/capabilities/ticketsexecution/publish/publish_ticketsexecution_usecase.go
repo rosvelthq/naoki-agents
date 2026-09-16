@@ -2,6 +2,9 @@
 // attempt out into the world: opens pull requests, posts a tracker comment,
 // and enqueues CODE_REVIEW jobs per opened PR.
 //
+// Naoki Actions (TICKET_ACTION_RUN / supabase apply) enqueue on merge/accept
+// (publishticket), not here — applying before merge desyncs git and DB.
+//
 // Idempotency: the per-attempt marker `<!-- naoki-execution:<attemptID> -->`
 // is embedded in both the PR body and the tracker comment.
 //

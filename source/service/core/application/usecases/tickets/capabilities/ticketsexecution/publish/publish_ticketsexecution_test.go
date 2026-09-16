@@ -19,6 +19,7 @@ import (
 	"naokiagents/service/core/application/usecases/testutil"
 	codereviewpayload "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/library/payload"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
+	"naokiagents/service/core/domain/actionrun"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
@@ -323,7 +324,7 @@ func seedWithQueue(ticketMove ticketmove.TicketMoveService) (*fakeTickets, *fake
 	fq := &fakeQueue{}
 	trackers := &testutil.MockTicketTrackerRepository{
 		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
-			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1", ProjectID: "proj-1"}, nil
 		},
 	}
 	uc := NewUseCase(ft, trackers, fr, jobdispatch.New(fq, nil), broadcastutil.NoopBroadcast, ticketMove, nil)
@@ -336,6 +337,87 @@ func seed() (*fakeTickets, *fakeProvider, *fakeRegistry, *UseCase) {
 	fr := &fakeRegistry{provider: fp}
 	uc := NewUseCase(ft, nil, fr, nil, broadcastutil.NoopBroadcast, noopTicketMove{}, nil)
 	return ft, fp, fr, uc
+}
+
+type fakeActionRuns struct {
+	mu    sync.Mutex
+	seq   int
+	byID  map[string]*actionrun.Run
+	byOcc map[string]*actionrun.Run
+}
+
+func newFakeActionRuns() *fakeActionRuns {
+	return &fakeActionRuns{
+		byID:  map[string]*actionrun.Run{},
+		byOcc: map[string]*actionrun.Run{},
+	}
+}
+
+func occurrenceKey(ticketID string, kind actionrun.ActionKind, occurrence string) string {
+	return ticketID + "|" + string(kind) + "|" + occurrence
+}
+
+func (f *fakeActionRuns) Create(_ context.Context, run actionrun.Run) (*actionrun.Run, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seq++
+	cp := run
+	cp.ID = fmt.Sprintf("run-%d", f.seq)
+	f.byID[cp.ID] = &cp
+	f.byOcc[occurrenceKey(cp.TicketID, cp.ActionKind, cp.OccurrenceKey)] = &cp
+	out := cp
+	return &out, nil
+}
+
+func (f *fakeActionRuns) GetByID(_ context.Context, id string) (*actionrun.Run, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.byID[id]
+	if !ok {
+		return nil, nil
+	}
+	cp := *r
+	return &cp, nil
+}
+
+func (f *fakeActionRuns) Update(_ context.Context, run actionrun.Run) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := run
+	f.byID[run.ID] = &cp
+	f.byOcc[occurrenceKey(cp.TicketID, cp.ActionKind, cp.OccurrenceKey)] = &cp
+	return nil
+}
+
+func (f *fakeActionRuns) GetByOccurrence(_ context.Context, ticketID string, actionKind actionrun.ActionKind, occurrenceKeyVal string) (*actionrun.Run, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.byOcc[occurrenceKey(ticketID, actionKind, occurrenceKeyVal)]
+	if !ok {
+		return nil, nil
+	}
+	cp := *r
+	return &cp, nil
+}
+
+func (f *fakeActionRuns) ListByProject(_ context.Context, projectID string, offset, limit int) ([]actionrun.Run, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var all []actionrun.Run
+	for _, r := range f.byID {
+		if r.ProjectID == projectID {
+			all = append(all, *r)
+		}
+	}
+	total := len(all)
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	return all[offset:end], total, nil
 }
 
 func makeAttempt(status ticketexecution.Status) ticketexecution.Attempt {
@@ -690,17 +772,21 @@ func TestExecute_EnqueuesCodeReviewPerPR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if len(fq.enqueued) != 1 {
-		t.Fatalf("enqueued jobs = %d, want 1", len(fq.enqueued))
+	var crJob *job.Job
+	for i := range fq.enqueued {
+		if fq.enqueued[i].Kind == job.KindCodeReview {
+			crJob = &fq.enqueued[i]
+			break
+		}
 	}
-	if fq.enqueued[0].Kind != job.KindCodeReview {
-		t.Fatalf("kind = %q, want CODE_REVIEW", fq.enqueued[0].Kind)
+	if crJob == nil {
+		t.Fatalf("enqueued jobs = %d, want CODE_REVIEW among %+v", len(fq.enqueued), kindsOf(fq.enqueued))
 	}
-	if fq.enqueued[0].Idempotency != "org:org-1:attempt:att-1:code_review:pr:7" {
-		t.Fatalf("idempotency = %q", fq.enqueued[0].Idempotency)
+	if crJob.Idempotency != "org:org-1:attempt:att-1:code_review:pr:7" {
+		t.Fatalf("idempotency = %q", crJob.Idempotency)
 	}
 	var payload codereviewpayload.Payload
-	if err := json.Unmarshal(fq.enqueued[0].Payload, &payload); err != nil {
+	if err := json.Unmarshal(crJob.Payload, &payload); err != nil {
 		t.Fatal(err)
 	}
 	if payload.InstallationID != "inst-1" || payload.RepoFullName != "acme/repo" || payload.PRNumber != 7 {
@@ -709,9 +795,34 @@ func TestExecute_EnqueuesCodeReviewPerPR(t *testing.T) {
 	if payload.TicketID != "t-1" || payload.AttemptID != "att-1" {
 		t.Fatalf("ticket context = %+v", payload)
 	}
-	if len(resp.EnqueuedCodeReviewIDs) != 1 || resp.EnqueuedCodeReviewIDs[0] != "cr-job-1" {
-		t.Fatalf("response job ids = %+v", resp.EnqueuedCodeReviewIDs)
+	if len(resp.EnqueuedCodeReviewIDs) != 1 || resp.EnqueuedCodeReviewIDs[0] != crJob.ID {
+		t.Fatalf("response job ids = %+v, want [%s]", resp.EnqueuedCodeReviewIDs, crJob.ID)
 	}
+}
+
+func TestExecute_DoesNotEnqueueTicketActionRunOnPublish(t *testing.T) {
+	// Actions enqueue on merge/accept (publishticket), not execution publish.
+	_, _, _, fq, uc := seedWithQueue(&recordingTicketMove{})
+	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for i := range fq.enqueued {
+		if fq.enqueued[i].Kind == job.KindTicketActionRun {
+			t.Fatalf("execution publish must not enqueue TICKET_ACTION_RUN; got %+v", fq.enqueued[i])
+		}
+	}
+	if resp.EnqueuedActionRunJobID != "" {
+		t.Fatalf("EnqueuedActionRunJobID = %q, want empty", resp.EnqueuedActionRunJobID)
+	}
+}
+
+func kindsOf(jobs []job.Job) []job.Kind {
+	out := make([]job.Kind, len(jobs))
+	for i, j := range jobs {
+		out[i] = j.Kind
+	}
+	return out
 }
 
 func TestExecute_MarksAgenticQueuedWhenCodeReviewEnqueued(t *testing.T) {
@@ -744,10 +855,13 @@ func TestExecute_CodeReviewDisabled_OpensPRMovesInReviewNoEnqueue(t *testing.T) 
 		t.Fatal("expected PR to be opened")
 	}
 	if len(fq.enqueued) != 0 {
-		t.Fatalf("enqueued jobs = %d, want 0", len(fq.enqueued))
+		t.Fatalf("enqueued jobs = %+v, want none (actions enqueue on merge)", kindsOf(fq.enqueued))
 	}
 	if len(resp.EnqueuedCodeReviewIDs) != 0 {
 		t.Fatalf("code review ids = %+v, want none", resp.EnqueuedCodeReviewIDs)
+	}
+	if resp.EnqueuedActionRunJobID != "" {
+		t.Fatalf("EnqueuedActionRunJobID = %q, want empty", resp.EnqueuedActionRunJobID)
 	}
 	if len(move.moves) != 1 {
 		t.Fatalf("moves = %d, want 1", len(move.moves))

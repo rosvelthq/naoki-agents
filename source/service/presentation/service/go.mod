@@ -39,6 +39,7 @@ require (
 	naokiagents/service/adapters/outbound v0.0.0
 	naokiagents/service/adapters/permissionenforcer v0.0.0
 	naokiagents/service/adapters/repositories/accountrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/actionrunrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/appvarsrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/billingeventrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/billingoverriderepository/postgresql v0.0.0
@@ -203,6 +204,7 @@ replace (
 	naokiagents/service/adapters/outbound => ../../adapters/outbound
 	naokiagents/service/adapters/permissionenforcer => ../../adapters/permissionenforcer
 	naokiagents/service/adapters/repositories/accountrepository/postgresql => ../../adapters/repositories/accountrepository/postgresql
+	naokiagents/service/adapters/repositories/actionrunrepository/postgresql => ../../adapters/repositories/actionrunrepository/postgresql
 	naokiagents/service/adapters/repositories/appvarsrepository/postgresql => ../../adapters/repositories/appvarsrepository/postgresql
 	naokiagents/service/adapters/repositories/billingeventrepository/postgresql => ../../adapters/repositories/billingeventrepository/postgresql
 	naokiagents/service/adapters/repositories/billingoverriderepository/postgresql => ../../adapters/repositories/billingoverriderepository/postgresql

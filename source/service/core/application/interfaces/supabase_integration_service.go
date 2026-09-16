@@ -18,4 +18,10 @@ type SupabaseIntegrationService interface {
 	EnsureTicketAssignments(ctx context.Context, organizationID, projectID, ticketID string) ([]supabaseintegration.Assignment, error)
 	ProvisionAssignment(ctx context.Context, organizationID, assignmentID string) error
 	ResolveOutput(ctx context.Context, organizationID, projectID, ticketID string, ref integration.Reference) (SupabaseResolvedOutput, error)
+	ListProjectLinks(ctx context.Context, organizationID, projectID string) ([]supabaseintegration.ProjectLink, error)
+	PingConnection(ctx context.Context, organizationID, connectionID string) error
+	// ApplyMigration applies SQL to the linked remote project (not a preview branch).
+	ApplyMigration(ctx context.Context, organizationID, projectID, resourceID, name, query string) error
+	// ListAppliedMigrations returns migration history already on the linked project.
+	ListAppliedMigrations(ctx context.Context, organizationID, projectID, resourceID string) ([]supabaseintegration.AppliedMigration, error)
 }

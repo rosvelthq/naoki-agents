@@ -16,6 +16,7 @@
 //   - SEND_EMAIL → sendemail
 //   - OUTBOUND_CHECK → outboundcheck
 //   - GIT_SYNC_BASE → gitsyncbase
+//   - TICKET_ACTION_RUN → ticketactionrun
 //
 // New kinds: add a subfolder matching EnqueuePackageName, not by extending
 // [interfaces.JobDispatchService].
@@ -34,6 +35,7 @@
 //   - SEND_EMAIL → domain/job (UnmarshalEmailPayload)
 //   - OUTBOUND_CHECK → domain/job (UnmarshalOutboundCheckPayload)
 //   - GIT_SYNC_BASE → jobenqueue/gitsyncbase.Unmarshal (+ domain/job.UnmarshalGitSyncBasePayload)
+//   - TICKET_ACTION_RUN → jobenqueue/ticketactionrun.Unmarshal
 //
 // When changing JSON fields, update encode, decode, and the kind's
 // TestJobRequest_DecodeContract (required when a decode owner exists).

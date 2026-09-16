@@ -344,6 +344,14 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		}
 	}
 
+	// Action runs + bindings (Automations)
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/action-runs",
+		requirePrjPerm("project", "read")(ticketsH.ListActionRuns))
+	orgProtected.HandleFunc("GET /v1/projects/{projectId}/action-bindings",
+		requirePrjPerm("project", "read")(ticketsH.ListActionBindings))
+	orgProtected.HandleFunc("PUT /v1/projects/{projectId}/action-bindings/{actionKind}",
+		requirePrjPerm("project", "update")(ticketsH.UpsertActionBinding))
+
 	// Ticket trackers
 	orgProtected.HandleFunc("GET /v1/projects/{projectId}/ticket-trackers",
 		requirePrjPerm("tickets", "read")(ticketsH.ListTrackers))

@@ -24,6 +24,7 @@ import (
 	publishcodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/publish"
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
+	processticketactions "naokiagents/service/core/application/usecases/tickets/capabilities/ticketactions/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
@@ -352,6 +353,14 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[dependencyanalyzer.Service](r),
 		).WithCodeReviewEnabled(deps.Jobs.CodeReview.Enabled), nil
 	})
+	AddScoped(app, func(r di.Resolver) (*processticketactions.UseCase, error) {
+		return processticketactions.NewUseCase(
+			di.MustGet[output.ActionRunRepository](r),
+			deps.SupabaseIntegrationService,
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.VCSRegistry,
+		), nil
+	})
 
 	crModel := deps.Jobs.ModelFor(job.KindCodeReview)
 	AddScoped(app, func(r di.Resolver) (*processcodereview.UseCase, error) {
@@ -388,12 +397,20 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*finalizecodereview.UseCase, error) {
-		return finalizecodereview.NewUseCase(
+		uc := finalizecodereview.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[ticketmove.TicketMoveService](r),
 			deps.Jobs.CodeReview.AutoMerge,
-		).WithLogger(deps.Logger), nil
+		).WithLogger(deps.Logger)
+		if deps.JobDispatch != nil {
+			uc = uc.WithActionRuns(
+				di.MustGet[output.ActionRunRepository](r),
+				di.MustGet[output.ActionBindingRepository](r),
+				deps.JobDispatch,
+			)
+		}
+		return uc, nil
 	})
 }
 

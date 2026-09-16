@@ -536,6 +536,15 @@ export function AppProjectDetailPage() {
         organizationId={organizationId}
       />
 
+      <GuidedSection title="Automations" divided>
+        <Link
+          to={`/app/projects/${encodeURIComponent(project.id)}/automations`}
+          className="text-sm font-medium text-primary hover:underline"
+        >
+          Manage Actions for this project →
+        </Link>
+      </GuidedSection>
+
       <GuidedSection title="Directives" divided>
         <Link
           to={`/app/directives?projectId=${encodeURIComponent(project.id)}`}

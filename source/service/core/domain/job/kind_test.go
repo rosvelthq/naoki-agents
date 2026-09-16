@@ -20,6 +20,7 @@ func TestKind_EnqueuePackageName(t *testing.T) {
 		{KindSupabaseBranchProvision, "supabasebranchprovision"},
 		{KindBillingSeatSync, "billingseatsync"},
 		{KindGitSyncBase, "gitsyncbase"},
+		{KindTicketActionRun, "ticketactionrun"},
 	}
 	for _, tc := range cases {
 		if got := tc.k.EnqueuePackageName(); got != tc.want {
@@ -40,5 +41,11 @@ func TestKind_RequiresQuota(t *testing.T) {
 func TestKind_GitSyncBaseValid(t *testing.T) {
 	if !KindGitSyncBase.IsValid() {
 		t.Fatal("GIT_SYNC_BASE must be valid")
+	}
+}
+
+func TestKind_TicketActionRunValid(t *testing.T) {
+	if !KindTicketActionRun.IsValid() {
+		t.Fatal("TICKET_ACTION_RUN must be valid")
 	}
 }

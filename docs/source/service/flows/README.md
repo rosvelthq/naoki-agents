@@ -48,6 +48,7 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **projects** | Project lifecycle, members, directives, per-repository variables, declared runtime requirements. |
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
 | **tickets** | Trackers, tickets, status transitions, members, labels, relations, discussion threads, variable overlays, runtime prefs. |
+| **actions** | Naoki Automations (W3808): runs + bindings; FE note [FRONTEND](actions/FRONTEND.md); user-authored defs tracked in [FOLLOWUP-user-authored-actions](actions/FOLLOWUP-user-authored-actions.md). |
 | **assistant chat** | Read-only assistant chat with persisted conversation history and SSE send flow. |
 | **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, billing seat sync, push queue, container reaper. |
 | **operations** | Operator-secret-protected App Vars reload and LLM usage reconciliation. |

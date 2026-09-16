@@ -1,6 +1,6 @@
 module naokiagents/service/core/application
 
-go 1.23
+go 1.25.0
 
 require (
 	naokiagents/service/core/application/services/currentorganization v0.0.0

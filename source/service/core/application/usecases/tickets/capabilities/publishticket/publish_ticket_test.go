@@ -6,9 +6,12 @@ import (
 	"errors"
 	"testing"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/execbranch"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/core/domain/actionrun"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/tickettracker"
@@ -110,14 +113,48 @@ type fakeInstallations struct {
 	output.VCSInstallationRepository
 }
 
+type fakeActionRunRepo struct {
+	output.ActionRunRepository
+	created []actionrun.Run
+}
+
+func (f *fakeActionRunRepo) GetByOccurrence(context.Context, string, actionrun.ActionKind, string) (*actionrun.Run, error) {
+	return nil, nil
+}
+
+func (f *fakeActionRunRepo) Create(_ context.Context, run actionrun.Run) (*actionrun.Run, error) {
+	run.ID = "run-1"
+	f.created = append(f.created, run)
+	return &run, nil
+}
+
+func (f *fakeActionRunRepo) Update(context.Context, actionrun.Run) error { return nil }
+
+type fakeDispatch struct {
+	calls int
+}
+
+func (d *fakeDispatch) Enqueue(_ context.Context, requests ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
+	d.calls += len(requests)
+	out := make([]job.Job, 0, len(requests))
+	for range requests {
+		out = append(out, job.Job{ID: "job-1"})
+	}
+	return out, nil
+}
+
 func seed(prs []execpayload.PullRequestRef, prov output.VCSProvider) (*recordingMove, *UseCase) {
 	move := &recordingMove{}
 	uc := NewUseCase(
-		&fakeTickets{t: &ticket.Ticket{ID: "t-1"}},
+		&fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "tr-1"}},
 		&fakeEvents{prs: prs},
 		fakeRegistry{p: prov},
 		move,
-		&fakeTrackers{},
+		&fakeTrackers{tracker: &tickettracker.TicketTracker{
+			ID:             "tr-1",
+			OrganizationID: "org-1",
+			ProjectID:      "proj-1",
+		}},
 		&fakeLinks{},
 		&fakeInstallations{},
 	)
@@ -208,18 +245,25 @@ func TestExecute_DiscoversPRByBranchWhenNoEvents(t *testing.T) {
 }
 
 // Interactive sessions can't use the standard pipeline move (ticketMove rejects
-// them), so publish only merges — it must NOT call Move, and MovedToDone stays
-// false. The caller finalizes the session via the transition API.
+// them), so publish merges + enqueues Actions but must NOT call Move.
 func TestExecute_InteractiveMergesButSkipsPipelineMove(t *testing.T) {
 	prov := &fakeProvider{state: vcs.PRStateOpen}
 	move := &recordingMove{}
+	dispatch := &fakeDispatch{}
+	runs := &fakeActionRunRepo{}
 	uc := NewUseCase(
-		&fakeTickets{t: &ticket.Ticket{ID: "t-1", Kind: ticket.KindInteractive}},
+		&fakeTickets{t: &ticket.Ticket{ID: "t-1", Kind: ticket.KindInteractive, TicketTrackerID: "tr-1"}},
 		&fakeEvents{prs: []execpayload.PullRequestRef{{RepoKey: "acme/repo", Number: 9, InstallationID: "inst-1"}}},
 		fakeRegistry{p: prov},
 		move,
-		&fakeTrackers{}, &fakeLinks{}, &fakeInstallations{},
-	)
+		&fakeTrackers{tracker: &tickettracker.TicketTracker{
+			ID:             "tr-1",
+			OrganizationID: "org-1",
+			ProjectID:      "proj-1",
+		}},
+		&fakeLinks{},
+		&fakeInstallations{},
+	).WithActionRuns(runs, nil, dispatch)
 
 	resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
 	if err != nil {
@@ -233,6 +277,9 @@ func TestExecute_InteractiveMergesButSkipsPipelineMove(t *testing.T) {
 	}
 	if len(move.moves) != 0 {
 		t.Fatalf("ticketMove.Move must not run for interactive, got %+v", move.moves)
+	}
+	if resp.EnqueuedActionRunJobID == "" || dispatch.calls == 0 {
+		t.Fatalf("interactive merge must enqueue action, job=%q calls=%d", resp.EnqueuedActionRunJobID, dispatch.calls)
 	}
 }
 

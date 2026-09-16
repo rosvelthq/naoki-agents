@@ -134,6 +134,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			ProjectSecretKey: cfg.Secrets.ProjectKey,
 			MCPProvider:      d.Infra.MCP,
 			MCPEnabled:       cfg.MCP.Enabled,
+			SupabaseIntegrationService: d.Services.SupabaseIntegration,
 		},
 		VCSRegistry:              vcsReg,
 		PodDriver:     d.Infra.PodDriver,
@@ -176,6 +177,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	}
 
 	pool.Register(&scopedOutboundCheckWorker{app: d.App}, 1)
+	pool.Register(&scopedTicketActionRunWorker{app: d.App}, 1)
 	if d.Services.SupabaseIntegration != nil {
 		pool.Register(&scopedSupabaseBranchWorker{app: d.App}, 2)
 		d.Infra.SupabaseReconciler = supabasereconciler.New(func(ctx context.Context) ([]supabasereconciler.Candidate, error) {

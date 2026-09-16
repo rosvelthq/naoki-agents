@@ -18,6 +18,7 @@ import { AppOrganizationsPage } from "@/app/AppOrganizationsPage";
 import { AppOrgRolesPage } from "@/app/AppOrgRolesPage";
 import { AppMcpServersPage } from "@/app/AppMcpServersPage";
 import { AppProjectDetailPage } from "@/app/AppProjectDetailPage";
+import { AppProjectAutomationsPage } from "@/app/AppProjectAutomationsPage";
 import { AppProjectMembersPage } from "@/app/AppProjectMembersPage";
 import { AppProjectRolesPage } from "@/app/AppProjectRolesPage";
 import { AppProjectsPage } from "@/app/AppProjectsPage";
@@ -31,6 +32,7 @@ import { GitHubInstalledPage } from "@/pages/GitHubInstalledPage";
 import { GitHubOAuthCallbackPage } from "@/pages/GitHubOAuthCallbackPage";
 import { GitHubOAuthPage } from "@/pages/GitHubOAuthPage";
 import { McpOAuthCallbackPage } from "@/pages/McpOAuthCallbackPage";
+import { ActionsPage } from "@/pages/ActionsPage";
 import { ApiReferencePage } from "@/pages/ApiReferencePage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { PlaygroundPage } from "@/pages/PlaygroundPage";
@@ -49,6 +51,7 @@ export default function App() {
             path="integrations/github/oauth/callback"
             element={<GitHubOAuthCallbackPage />}
           />
+          <Route path="integrations/actions" element={<ActionsPage />} />
           <Route path="mcp/oauth/callback" element={<McpOAuthCallbackPage />} />
           <Route path="invites" element={<AppAcceptInvitePage />} />
           <Route path="billing" element={<Navigate to="/app/billing" replace />} />
@@ -63,6 +66,7 @@ export default function App() {
             <Route path="billing" element={<AppBillingPage />} />
             <Route path="projects" element={<AppProjectsPage />} />
             <Route path="projects/:projectId" element={<AppProjectDetailPage />} />
+            <Route path="projects/:projectId/automations" element={<AppProjectAutomationsPage />} />
             <Route path="agents" element={<AppAgentsPage />} />
             <Route path="agents/:agentId" element={<AppAgentDetailPage />} />
             <Route path="chat" element={<AppChatPage />} />

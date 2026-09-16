@@ -169,6 +169,27 @@ func (c *Client) GetBranchConfig(ctx context.Context, accessToken, branchIDOrRef
 	return out, err
 }
 
+func (c *Client) ApplyMigration(ctx context.Context, accessToken, projectRef, name, query string) error {
+	path := "/v1/projects/" + url.PathEscape(projectRef) + "/database/migrations"
+	body := map[string]any{"query": query}
+	if strings.TrimSpace(name) != "" {
+		body["name"] = strings.TrimSpace(name)
+	}
+	return c.jsonRequest(ctx, http.MethodPost, accessToken, path, body, nil)
+}
+
+func (c *Client) ListMigrations(ctx context.Context, accessToken, projectRef string) ([]supabaseintegration.AppliedMigration, error) {
+	var out []supabaseintegration.AppliedMigration
+	path := "/v1/projects/" + url.PathEscape(projectRef) + "/database/migrations"
+	err := c.get(ctx, accessToken, path, &out)
+	return out, err
+}
+
+func (c *Client) ExecuteSQL(ctx context.Context, accessToken, projectRef, query string) error {
+	path := "/v1/projects/" + url.PathEscape(projectRef) + "/database/query"
+	return c.jsonRequest(ctx, http.MethodPost, accessToken, path, map[string]any{"query": query}, nil)
+}
+
 func (c *Client) ListAPIKeys(ctx context.Context, accessToken, environmentRef string) ([]supabaseintegration.APIKey, error) {
 	var out []supabaseintegration.APIKey
 	path := "/v1/projects/" + url.PathEscape(environmentRef) + "/api-keys?reveal=true"

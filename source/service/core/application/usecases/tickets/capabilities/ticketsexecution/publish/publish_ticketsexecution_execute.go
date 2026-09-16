@@ -63,6 +63,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return resp, nil
 		}
 
+		// Naoki Actions (supabase apply) enqueue on merge/accept — not here.
+		// Publish only opens the PR; applying to the linked project before merge
+		// would desync git and DB.
+
 		if !u.codeReviewEnabled || t.IsInteractive() {
 			// Automated review disabled (or interactive session): leave the PR(s)
 			// open and move the ticket to IN_REVIEW for a manual accept.

@@ -30,6 +30,12 @@ type SupabaseManagementClient interface {
 	CreateBranch(ctx context.Context, accessToken, projectRef, branchName string) (supabaseintegration.Branch, error)
 	GetBranch(ctx context.Context, accessToken, projectRef, branchName string) (supabaseintegration.Branch, error)
 	GetBranchConfig(ctx context.Context, accessToken, branchIDOrRef string) (supabaseintegration.BranchConfig, error)
+	// ApplyMigration applies one SQL migration on a project ref (preview or parent).
+	ApplyMigration(ctx context.Context, accessToken, projectRef, name, query string) error
+	// ListMigrations returns applied migration history for a project ref.
+	ListMigrations(ctx context.Context, accessToken, projectRef string) ([]supabaseintegration.AppliedMigration, error)
+	// ExecuteSQL runs arbitrary SQL on a project ref via the Management API.
+	ExecuteSQL(ctx context.Context, accessToken, projectRef, query string) error
 	DeleteBranch(ctx context.Context, accessToken, branchIDOrRef string) error
 	// GetProjectConfig reads a Management API project JSON document (e.g. "/config/auth").
 	GetProjectConfig(ctx context.Context, accessToken, projectRef, path string) (map[string]any, error)

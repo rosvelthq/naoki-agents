@@ -7,11 +7,14 @@ import (
 )
 
 type UseCase struct {
-	tickets    output.TicketRepository
-	trackers   output.TicketTrackerRepository
-	ticketMove ticketmove.TicketMoveService
-	autoMerge  bool
-	log        output.Logger
+	tickets     output.TicketRepository
+	trackers    output.TicketTrackerRepository
+	ticketMove  ticketmove.TicketMoveService
+	autoMerge   bool
+	actionRuns  output.ActionRunRepository
+	actionBinds output.ActionBindingRepository
+	dispatch    interfaces.JobDispatchService
+	log         output.Logger
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -28,6 +31,18 @@ func NewUseCase(
 		ticketMove: ticketMove,
 		autoMerge:  autoMerge,
 	}
+}
+
+// WithActionRuns enables post-merge Naoki Actions enqueue (supabase_on_merge).
+func (u *UseCase) WithActionRuns(
+	runs output.ActionRunRepository,
+	bindings output.ActionBindingRepository,
+	dispatch interfaces.JobDispatchService,
+) *UseCase {
+	u.actionRuns = runs
+	u.actionBinds = bindings
+	u.dispatch = dispatch
+	return u
 }
 
 func (u *UseCase) WithLogger(l output.Logger) *UseCase {

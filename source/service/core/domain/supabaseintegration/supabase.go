@@ -115,3 +115,9 @@ type BranchConfig struct {
 	DBUser string `json:"db_user"`
 	DBPass string `json:"db_pass"`
 }
+
+// AppliedMigration is one entry from Management API migration history.
+type AppliedMigration struct {
+	Version string `json:"version"`
+	Name    string `json:"name"`
+}

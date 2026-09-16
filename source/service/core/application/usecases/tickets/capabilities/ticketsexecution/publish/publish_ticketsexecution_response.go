@@ -7,11 +7,12 @@ import (
 type Response struct {
 	interfaces.UseCaseBaseResponse
 
-	PRs                   []PublishedPR
-	CommentID             string
-	EnqueuedCodeReviewIDs []string
-	PostPublishBlocked    bool
-	PostPublishNote       string
+	PRs                    []PublishedPR
+	CommentID              string
+	EnqueuedCodeReviewIDs  []string
+	EnqueuedActionRunJobID string
+	PostPublishBlocked     bool
+	PostPublishNote        string
 }
 
 // PublishedPR records one PR opened (or pre-existing) for an outcome.

@@ -16,6 +16,7 @@ import (
 	outboundcheckworker "naokiagents/service/adapters/workers/outboundcheck"
 	repoinitworker "naokiagents/service/adapters/workers/repositoryinitialization"
 	supabasebranchworker "naokiagents/service/adapters/workers/supabasebranchprovision"
+	ticketactionrunworker "naokiagents/service/adapters/workers/ticketactionrun"
 	"naokiagents/service/core/application/interfaces"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
@@ -29,6 +30,7 @@ import (
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
 	gitsyncprocess "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/process"
+	processticketactions "naokiagents/service/core/application/usecases/tickets/capabilities/ticketactions/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process"
 	applyexecution "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply"
@@ -365,4 +367,30 @@ func (w *scopedGitSyncBaseWorker) Handle(ctx context.Context, j job.Job) (interf
 		return interfaces.WorkerHandlerResult{}, err
 	}
 	return w.gitSyncBaseHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+type scopedTicketActionRunWorker struct {
+	app *composition.App
+}
+
+func (w *scopedTicketActionRunWorker) Kind() job.Kind { return job.KindTicketActionRun }
+
+func (w *scopedTicketActionRunWorker) ticketActionRunHandler(scope *di.Scope) *ticketactionrunworker.Handler {
+	return ticketactionrunworker.New(di.MustGet[*processticketactions.UseCase](scope))
+}
+
+func (w *scopedTicketActionRunWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerReadyResult{}, err
+	}
+	return w.ticketActionRunHandler(scope).IsHandleable(jobContext(ctx, scope, j.OrganizationID), j)
+}
+
+func (w *scopedTicketActionRunWorker) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandlerResult, error) {
+	scope, err := orgScope(w.app, j.OrganizationID)
+	if err != nil {
+		return interfaces.WorkerHandlerResult{}, err
+	}
+	return w.ticketActionRunHandler(scope).Handle(jobContext(ctx, scope, j.OrganizationID), j)
 }

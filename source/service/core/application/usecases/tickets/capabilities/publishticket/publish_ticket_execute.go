@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/library/ensurepr"
 	"naokiagents/service/core/application/library/execbranch"
+	"naokiagents/service/core/application/library/ticketactionenqueue"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
@@ -67,14 +68,28 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	resp := Response{TicketID: cmd.TicketID, MergedPRs: merged}
 
-	// Interactive sessions must not go through the standard pipeline move
-	// (ticketMove rejects them). We only merge here; the caller finalizes the
-	// session's own move to Done via the session transition API (which also
-	// tears down the live environment).
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return resp, fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker == nil {
+		return resp, fmt.Errorf("tracker %s not found", t.TicketTrackerID)
+	}
+
+	// Interactive sessions: session API owns move/teardown (ticketMove rejects
+	// them). Still enqueue Actions after merge so supabase_on_merge runs.
 	if t.IsInteractive() {
+		occ := mergeOccurrenceKey(merged)
+		jobID, err := ticketactionenqueue.AfterMerge(ctx, u.actionRuns, u.actionBinds, u.dispatch, tracker.OrganizationID, tracker.ProjectID, cmd.TicketID, occ)
+		if err != nil {
+			return resp, fmt.Errorf("enqueue naoki action after interactive merge: %w", err)
+		}
+		resp.EnqueuedActionRunJobID = jobID
 		return resp, nil
 	}
 
+	// Move to DONE before enqueue so a failed action queue cannot leave git
+	// merged while the ticket stays open (retry would see no open PR).
 	automatic := ticket.AgenticAutomatic
 	if _, err := u.ticketMove.Move(ctx, cmd.TicketID, ticket.MoveCommand{
 		Status:    ticket.StatusDone,
@@ -86,7 +101,22 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return resp, fmt.Errorf("ticket %s: move done after merge (reconcile manually): %w", cmd.TicketID, err)
 	}
 	resp.MovedToDone = true
+
+	occ := mergeOccurrenceKey(merged)
+	if jobID, err := ticketactionenqueue.AfterMerge(ctx, u.actionRuns, u.actionBinds, u.dispatch, tracker.OrganizationID, tracker.ProjectID, cmd.TicketID, occ); err != nil {
+		return resp, fmt.Errorf("enqueue naoki action after merge (ticket already done): %w", err)
+	} else {
+		resp.EnqueuedActionRunJobID = jobID
+	}
 	return resp, nil
+}
+
+func mergeOccurrenceKey(merged []int) string {
+	parts := make([]string, 0, len(merged))
+	for _, n := range merged {
+		parts = append(parts, fmt.Sprintf("%d", n))
+	}
+	return "merge:" + strings.Join(parts, "+")
 }
 
 // ticketPullRequests derives the ticket's pull requests from the append-only

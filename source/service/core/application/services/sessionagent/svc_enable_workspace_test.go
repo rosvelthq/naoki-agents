@@ -57,6 +57,16 @@ func (s *stubSupabase) ProvisionAssignment(context.Context, string, string) erro
 func (s *stubSupabase) ResolveOutput(context.Context, string, string, string, integration.Reference) (interfaces.SupabaseResolvedOutput, error) {
 	return interfaces.SupabaseResolvedOutput{}, nil
 }
+func (s *stubSupabase) ListProjectLinks(context.Context, string, string) ([]supabaseintegration.ProjectLink, error) {
+	return nil, nil
+}
+func (s *stubSupabase) PingConnection(context.Context, string, string) error { return nil }
+func (s *stubSupabase) ApplyMigration(context.Context, string, string, string, string, string) error {
+	return nil
+}
+func (s *stubSupabase) ListAppliedMigrations(context.Context, string, string, string) ([]supabaseintegration.AppliedMigration, error) {
+	return nil, nil
+}
 
 func newEnableWorkspaceTool(life *countingLifecycle, sb *stubSupabase, jobs interfaces.JobDispatchService) *enableWorkspaceTool {
 	svc := NewService(Deps{

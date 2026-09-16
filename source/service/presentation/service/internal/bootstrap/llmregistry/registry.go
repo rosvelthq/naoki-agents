@@ -63,7 +63,7 @@ func (r *Registry) ReloadFromEnv() {
 			fmt.Fprintf(os.Stderr, "llm connection %q declared without ADAPTER — skipped\n", id)
 			continue
 		}
-		client, ok := buildConnection(id, adapter)
+		client, ok := r.buildConnection(id, adapter)
 		if !ok {
 			continue
 		}
@@ -118,7 +118,7 @@ func (r *Registry) ReloadFromEnv() {
 		return c, true
 	})
 	r.registerLegacy(next, "gemini", func() (output.LLMClient, bool) {
-		return buildGeminiNative("GEMINI")
+		return r.buildGeminiNative("GEMINI")
 	})
 
 	r.mu.Lock()
@@ -127,10 +127,10 @@ func (r *Registry) ReloadFromEnv() {
 	r.mu.Unlock()
 }
 
-func buildConnection(id, adapter string) (output.LLMClient, bool) {
+func (r *Registry) buildConnection(id, adapter string) (output.LLMClient, bool) {
 	switch adapter {
 	case "gemini_native", "gemini":
-		return buildGeminiNative(id)
+		return r.buildGeminiNative(id)
 	case "openai_compat", "openai", "deepseek":
 		return buildOpenAICompat(id, adapter)
 	case "anthropic_messages", "anthropic":
@@ -143,7 +143,7 @@ func buildConnection(id, adapter string) (output.LLMClient, bool) {
 	}
 }
 
-func buildGeminiNative(id string) (output.LLMClient, bool) {
+func (r *Registry) buildGeminiNative(id string) (output.LLMClient, bool) {
 	cfg := geminillm.DefaultConfig()
 	cfg.APIKey = connectionVar(id, "API_KEY", "")
 	if cfg.APIKey == "" {
@@ -154,6 +154,7 @@ func buildGeminiNative(id string) (output.LLMClient, bool) {
 	cfg.Project = connectionVar(id, "PROJECT", "")
 	cfg.Location = connectionVar(id, "LOCATION", "")
 	cfg.AccessToken = connectionVar(id, "ACCESS_TOKEN", "")
+	cfg.Caps = geminiCapsFromCatalog(r.pricing)
 	if cfg.APIKey == "" && (cfg.Project == "" || cfg.Location == "") {
 		return nil, false
 	}
@@ -163,6 +164,23 @@ func buildGeminiNative(id string) (output.LLMClient, bool) {
 		return nil, false
 	}
 	return c, true
+}
+
+// geminiCapsFromCatalog prefers apv_llm_models.capabilities.reasoning.default.
+// Catalog miss → DefaultCapabilities; present row with {} → omit thinking.
+func geminiCapsFromCatalog(pricing output.LLMPricingCatalog) geminillm.CapabilityResolver {
+	if pricing == nil {
+		return geminillm.DefaultCapabilities
+	}
+	return geminillm.FuncCapabilities(func(model string) geminillm.ModelCapabilities {
+		if _, err := pricing.ModelLimits(model, time.Now().UTC()); err != nil {
+			return geminillm.DefaultCapabilities.Resolve(model)
+		}
+		if level := pricing.ModelCapabilities(model, time.Now().UTC()).ReasoningDefault(); level != "" {
+			return geminillm.ModelCapabilities{ThinkingLevel: level}
+		}
+		return geminillm.ModelCapabilities{}
+	})
 }
 
 func buildOpenAICompat(id, adapter string) (output.LLMClient, bool) {

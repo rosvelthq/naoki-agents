@@ -2,11 +2,11 @@ package gemini
 
 import "testing"
 
-func TestDefaultCapabilities_ThinkingHighFor38(t *testing.T) {
+func TestDefaultCapabilities_ThinkingMediumFor38(t *testing.T) {
 	t.Parallel()
 	caps := DefaultCapabilities.Resolve("gemini-3.8-flash")
-	if caps.ThinkingLevel != "HIGH" {
-		t.Fatalf("ThinkingLevel = %q, want HIGH", caps.ThinkingLevel)
+	if caps.ThinkingLevel != "MEDIUM" {
+		t.Fatalf("ThinkingLevel = %q, want MEDIUM", caps.ThinkingLevel)
 	}
 }
 

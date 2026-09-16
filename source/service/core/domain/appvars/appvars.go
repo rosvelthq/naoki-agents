@@ -40,6 +40,7 @@ type LLMModel struct {
 	MaxTokenCapacity            int
 	SoftCapacityLimitPercentage int
 	SupportsVision              bool
+	Capabilities                ModelCapabilities
 	PublishedAt                 time.Time
 	RetiredAt                   *time.Time
 }
@@ -301,6 +302,16 @@ func (r *Registry) SupportsVision(model string, at time.Time) bool {
 		return false
 	}
 	return current.SupportsVision
+}
+
+// ModelCapabilities returns request-shaping policy for the active catalog row.
+// Unknown or inactive models return an empty policy (fail-soft).
+func (r *Registry) ModelCapabilities(model string, at time.Time) ModelCapabilities {
+	current, err := r.selectActiveModel(model, at)
+	if err != nil {
+		return ModelCapabilities{}
+	}
+	return current.Capabilities
 }
 
 func (r *Registry) selectActiveModel(model string, at time.Time) (LLMModel, error) {

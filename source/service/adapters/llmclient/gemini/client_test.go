@@ -252,8 +252,8 @@ func TestRegional_URLAuthAndThinkingBody(t *testing.T) {
 	}
 	genCfg, _ := gotBody["generationConfig"].(map[string]any)
 	think, _ := genCfg["thinkingConfig"].(map[string]any)
-	if think["thinkingLevel"] != "HIGH" {
-		t.Errorf("thinkingLevel = %v, want HIGH via caps (got body %#v)", think["thinkingLevel"], gotBody)
+	if think["thinkingLevel"] != "MEDIUM" {
+		t.Errorf("thinkingLevel = %v, want MEDIUM via caps (got body %#v)", think["thinkingLevel"], gotBody)
 	}
 }
 

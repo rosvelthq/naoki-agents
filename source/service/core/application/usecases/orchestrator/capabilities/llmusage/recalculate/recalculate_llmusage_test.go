@@ -53,6 +53,10 @@ func (*catalog) ModelLimits(string, time.Time) (int, error) { return 0, appvars.
 
 func (*catalog) SupportsVision(string, time.Time) bool { return false }
 
+func (*catalog) ModelCapabilities(string, time.Time) appvars.ModelCapabilities {
+	return appvars.ModelCapabilities{}
+}
+
 func TestExecuteAppendsCalculationAtBusinessTime(t *testing.T) {
 	repo := &repository{message: llmusage.Message{
 		Model: "deepseek/v4", PromptTokens: 10, CompletionTokens: 4,

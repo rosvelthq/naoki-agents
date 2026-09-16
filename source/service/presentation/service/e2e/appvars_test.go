@@ -90,6 +90,37 @@ func TestAppvars_RealLoadersAndDomainSnapshotStayInParity(t *testing.T) {
 	if err != nil || quote.ModelPricingID == "" || quote.ConversionID == "" || quote.USDCreditID == "" {
 		t.Fatalf("catalog quote=%+v err=%v", quote, err)
 	}
+
+	at := time.Now().UTC()
+	caps38 := deps.Infra.LLMPricing.ModelCapabilities("gemini-3.8-flash", at)
+	if err := appvars.ValidateCapabilities(caps38); err != nil {
+		t.Fatalf("gemini-3.8-flash capabilities invalid: %v (%#v)", err, caps38)
+	}
+	if caps38.ReasoningDefault() != "MEDIUM" {
+		t.Fatalf("gemini-3.8-flash reasoning default=%q want MEDIUM", caps38.ReasoningDefault())
+	}
+	if caps38.Sampling != nil {
+		t.Fatalf("gemini-3.8-flash must omit sampling, got %#v", caps38.Sampling)
+	}
+	caps25 := deps.Infra.LLMPricing.ModelCapabilities("gemini-2.5-flash", at)
+	if err := appvars.ValidateCapabilities(caps25); err != nil {
+		t.Fatalf("gemini-2.5-flash capabilities invalid: %v", err)
+	}
+	if caps25.Reasoning != nil {
+		t.Fatalf("gemini-2.5-flash must omit reasoning, got %#v", caps25.Reasoning)
+	}
+	if caps25.Sampling == nil || caps25.Sampling.Temperature == nil {
+		t.Fatalf("gemini-2.5-flash must seed temperature sampling, got %#v", caps25)
+	}
+	var ok bool
+	if err := deps.DB.QueryRow(`
+		SELECT capabilities @> '{"reasoning":{"default":"MEDIUM"}}'::jsonb
+		FROM apv_llm_models WHERE model = 'gemini-3.8-flash'`).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Fatal("db capabilities for gemini-3.8-flash missing reasoning.default=MEDIUM")
+	}
 }
 
 func assertSnapshotValue(t *testing.T, key, want string) {

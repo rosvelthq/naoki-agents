@@ -12,4 +12,6 @@ type LLMPricingCatalog interface {
 	QuoteLLMUsage(input appvars.PriceInput) (appvars.PriceQuote, error)
 	ModelLimits(model string, at time.Time) (int, error)
 	SupportsVision(model string, at time.Time) bool
+	// ModelCapabilities is fail-soft: miss/inactive → empty policy.
+	ModelCapabilities(model string, at time.Time) appvars.ModelCapabilities
 }

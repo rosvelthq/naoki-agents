@@ -22,8 +22,20 @@ func (s StaticCapabilities) Resolve(model string) ModelCapabilities {
 	return s[model]
 }
 
-// DefaultCapabilities is Naoki policy for known Gemini api-models.
-// gemini-3.8-flash uses thinking HIGH (product decision W3807).
+// FuncCapabilities adapts a function to CapabilityResolver.
+type FuncCapabilities func(model string) ModelCapabilities
+
+// Resolve implements CapabilityResolver.
+func (f FuncCapabilities) Resolve(model string) ModelCapabilities {
+	if f == nil {
+		return ModelCapabilities{}
+	}
+	return f(model)
+}
+
+// DefaultCapabilities is the offline fallback when the catalog has no row.
+// Prefer apv_llm_models.capabilities via the pricing catalog at wire time.
+// gemini-3.8-flash default MEDIUM (W3807 Phase 2).
 var DefaultCapabilities CapabilityResolver = StaticCapabilities{
-	"gemini-3.8-flash": {ThinkingLevel: "HIGH"},
+	"gemini-3.8-flash": {ThinkingLevel: "MEDIUM"},
 }

@@ -191,6 +191,28 @@ func TestModelLimitsDistinguishesUnknownFromRetiredModel(t *testing.T) {
 	}
 }
 
+func TestRegistryModelCapabilitiesFailSoftAndActive(t *testing.T) {
+	at := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+	r := appvars.NewRegistry()
+	if err := r.Replace(appvars.SnapshotData{Models: []appvars.LLMModel{{
+		ID: "m38", Provider: "gemini", Key: "3_8_FLASH", Model: "gemini-3.8-flash", Release: "3.8",
+		MaxTokenCapacity: 1048576, SoftCapacityLimitPercentage: 85, SupportsVision: true,
+		Capabilities: appvars.ModelCapabilities{
+			Reasoning: &appvars.ReasoningCaps{Levels: []string{"LOW", "MEDIUM", "HIGH"}, Default: "MEDIUM"},
+		},
+		PublishedAt: at.Add(-time.Hour),
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	got := r.ModelCapabilities("gemini-3.8-flash", at)
+	if got.ReasoningDefault() != "MEDIUM" {
+		t.Fatalf("got %#v", got)
+	}
+	if miss := r.ModelCapabilities("missing-model", at); miss.Reasoning != nil || miss.Sampling != nil {
+		t.Fatalf("miss should be empty, got %#v", miss)
+	}
+}
+
 func TestRegistryHonorsPricingWindowSeconds(t *testing.T) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	peakStart := clock(t, "06:00:30")

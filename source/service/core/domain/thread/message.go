@@ -26,11 +26,12 @@ const (
 )
 
 type MessageToolCall struct {
-	ToolCallID   string
-	Name         string
-	Arguments    string
-	HumanPreview string
-	Position     int
+	ToolCallID       string
+	Name             string
+	Arguments        string
+	HumanPreview     string
+	Position         int
+	ThoughtSignature string
 }
 
 type Message struct {

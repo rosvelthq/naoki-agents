@@ -19,6 +19,9 @@ type part struct {
 	InlineData       *inlineData   `json:"inlineData,omitempty"`
 	FunctionCall     *functionCall `json:"functionCall,omitempty"`
 	FunctionResponse *functionResp `json:"functionResponse,omitempty"`
+	// ThoughtSignature is Gemini 3 (+ optional 2.5) reasoning state on a part.
+	// Required when replaying functionCall parts; omitempty keeps 2.5 clean.
+	ThoughtSignature string `json:"thoughtSignature,omitempty"`
 }
 
 type inlineData struct {

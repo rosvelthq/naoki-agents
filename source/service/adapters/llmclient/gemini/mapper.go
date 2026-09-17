@@ -91,6 +91,7 @@ func toAPIContents(msgs []output.LLMMessage) (systemInstruction *content, conten
 					Name: tc.Name,
 					Args: args,
 				},
+				ThoughtSignature: tc.ThoughtSignature,
 			})
 		}
 
@@ -213,9 +214,10 @@ func fromSendResponse(resp generateResponse, model string) (output.LLMSendRespon
 			}
 			calls = append(calls, output.LLMToolCall{
 				// Encode name into ID so tool responses can map back.
-				ID:        toolCallID(p.FunctionCall.Name, i),
-				Name:      p.FunctionCall.Name,
-				Arguments: args,
+				ID:               toolCallID(p.FunctionCall.Name, i),
+				Name:             p.FunctionCall.Name,
+				Arguments:        args,
+				ThoughtSignature: p.ThoughtSignature,
 			})
 		}
 	}

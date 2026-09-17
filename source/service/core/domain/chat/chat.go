@@ -89,9 +89,10 @@ type AssistantContent struct {
 }
 
 type ToolCallContent struct {
-	CallID    string          `json:"call_id"`
-	ToolName  string          `json:"tool_name"`
-	Arguments json.RawMessage `json:"arguments"`
+	CallID           string          `json:"call_id"`
+	ToolName         string          `json:"tool_name"`
+	Arguments        json.RawMessage `json:"arguments"`
+	ThoughtSignature string          `json:"thought_signature,omitempty"`
 }
 
 type ToolResultContent struct {

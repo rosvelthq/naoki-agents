@@ -201,9 +201,9 @@ func (r *Repository) insertMessageWithCalls(
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO thr_message_tool_calls (
-				organization_id, message_id, tool_call_id, name, arguments, human_preview, position
-			) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			r.org.ID(), id, tc.ToolCallID, tc.Name, tc.Arguments, preview, tc.Position,
+				organization_id, message_id, tool_call_id, name, arguments, human_preview, position, thought_signature
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			r.org.ID(), id, tc.ToolCallID, tc.Name, tc.Arguments, preview, tc.Position, tc.ThoughtSignature,
 		); err != nil {
 			return "", time.Time{}, fmt.Errorf("insert message tool call: %w", err)
 		}
@@ -326,7 +326,7 @@ func (r *Repository) listToolCalls(ctx context.Context, messageIDs []string) (ma
 		return out, nil
 	}
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT message_id, tool_call_id, name, arguments, human_preview, position
+		`SELECT message_id, tool_call_id, name, arguments, human_preview, position, thought_signature
 		 FROM thr_message_tool_calls
 		 WHERE organization_id = $1 AND message_id = ANY($2)
 		 ORDER BY message_id, position, tool_call_id`,
@@ -341,7 +341,7 @@ func (r *Repository) listToolCalls(ctx context.Context, messageIDs []string) (ma
 			messageID string
 			tc        ticket.MessageToolCall
 		)
-		if err := rows.Scan(&messageID, &tc.ToolCallID, &tc.Name, &tc.Arguments, &tc.HumanPreview, &tc.Position); err != nil {
+		if err := rows.Scan(&messageID, &tc.ToolCallID, &tc.Name, &tc.Arguments, &tc.HumanPreview, &tc.Position, &tc.ThoughtSignature); err != nil {
 			return nil, fmt.Errorf("scan message tool call: %w", err)
 		}
 		out[messageID] = append(out[messageID], tc)

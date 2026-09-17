@@ -97,6 +97,9 @@ type LLMToolCall struct {
 	ID        string
 	Name      string
 	Arguments json.RawMessage
+	// ThoughtSignature is provider opaque state (Gemini 3 functionCall parts).
+	// Empty for providers that do not emit it. Must round-trip when present.
+	ThoughtSignature string
 }
 
 // ToolSchema describes one tool the agent may call.

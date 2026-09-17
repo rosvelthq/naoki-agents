@@ -60,11 +60,12 @@ func EncodeLLMMessage(msg output.LLMMessage, hint EncodeHint) (ticket.Message, e
 				preview = tc.Name
 			}
 			out.ToolCalls = append(out.ToolCalls, ticket.MessageToolCall{
-				ToolCallID:   tc.ID,
-				Name:         tc.Name,
-				Arguments:    string(tc.Arguments),
-				HumanPreview: preview,
-				Position:     i,
+				ToolCallID:       tc.ID,
+				Name:             tc.Name,
+				Arguments:        string(tc.Arguments),
+				HumanPreview:     preview,
+				Position:         i,
+				ThoughtSignature: tc.ThoughtSignature,
 			})
 		}
 		return out, nil
@@ -112,9 +113,10 @@ func DecodeMessage(m ticket.Message) (output.LLMMessage, bool) {
 		out := output.LLMMessage{Role: output.LLMRoleAssistant, Content: m.RehydrateContent()}
 		for _, tc := range m.ToolCalls {
 			out.ToolCalls = append(out.ToolCalls, output.LLMToolCall{
-				ID:        tc.ToolCallID,
-				Name:      tc.Name,
-				Arguments: json.RawMessage(tc.Arguments),
+				ID:               tc.ToolCallID,
+				Name:             tc.Name,
+				Arguments:        json.RawMessage(tc.Arguments),
+				ThoughtSignature: tc.ThoughtSignature,
 			})
 		}
 		return out, true
@@ -153,9 +155,10 @@ func decodeEnvelope(m ticket.Message, env MessageEnvelope) (output.LLMMessage, b
 		out := output.LLMMessage{Role: output.LLMRoleAssistant, Content: env.Text}
 		for _, tc := range env.ToolCalls {
 			out.ToolCalls = append(out.ToolCalls, output.LLMToolCall{
-				ID:        tc.ID,
-				Name:      tc.Name,
-				Arguments: json.RawMessage(tc.Arguments),
+				ID:               tc.ID,
+				Name:             tc.Name,
+				Arguments:        json.RawMessage(tc.Arguments),
+				ThoughtSignature: tc.ThoughtSignature,
 			})
 		}
 		return out, true
@@ -193,9 +196,10 @@ type MessageEnvelope struct {
 }
 
 type ToolCallRecord struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Arguments string `json:"arguments,omitempty"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Arguments        string `json:"arguments,omitempty"`
+	ThoughtSignature string `json:"thought_signature,omitempty"`
 }
 
 func parseEnvelope(raw string) (MessageEnvelope, bool) {

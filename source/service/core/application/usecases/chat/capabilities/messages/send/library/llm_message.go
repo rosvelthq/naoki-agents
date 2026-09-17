@@ -17,9 +17,10 @@ func LLMToMessage(conversationID string, msg output.LLMMessage) chat.Message {
 		calls := make([]chat.ToolCallContent, 0, len(msg.ToolCalls))
 		for _, call := range msg.ToolCalls {
 			calls = append(calls, chat.ToolCallContent{
-				CallID:    call.ID,
-				ToolName:  call.Name,
-				Arguments: call.Arguments,
+				CallID:           call.ID,
+				ToolName:         call.Name,
+				Arguments:        call.Arguments,
+				ThoughtSignature: call.ThoughtSignature,
 			})
 		}
 		content, _ = json.Marshal(chat.AssistantContent{

@@ -54,9 +54,10 @@ func MessageToLLM(ctx context.Context, row chat.Message, attachments interfaces.
 		calls := make([]output.LLMToolCall, 0, len(c.ToolCalls))
 		for _, call := range c.ToolCalls {
 			calls = append(calls, output.LLMToolCall{
-				ID:        call.CallID,
-				Name:      call.ToolName,
-				Arguments: call.Arguments,
+				ID:               call.CallID,
+				Name:             call.ToolName,
+				Arguments:        call.Arguments,
+				ThoughtSignature: call.ThoughtSignature,
 			})
 		}
 		return output.LLMMessage{

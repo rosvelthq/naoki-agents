@@ -69,7 +69,7 @@ func TestCreateMessage_WithToolCalls_UsesLocalTx(t *testing.T) {
 		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil, false, nil).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-2", now))
 	mock.ExpectExec(`INSERT INTO thr_message_tool_calls`).
-		WithArgs(testOrgID, "msg-2", "c1", "naoki_get_ticket", `{"ticket_id":"t"}`, "naoki_get_ticket", 0).
+		WithArgs(testOrgID, "msg-2", "c1", "naoki_get_ticket", `{"ticket_id":"t"}`, "naoki_get_ticket", 0, "").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -115,10 +115,10 @@ func TestListMessages_ReadsParentAndAgent(t *testing.T) {
 			"id", "organization_id", "thread_id", "parent_message_id", "account_id", "agent_id",
 			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "published_at", "total",
 		}).AddRow("msg-1", testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hi", "assistant", nil, nil, nil, "LOOP", now, now, 1))
-	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position`).
+	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position, thought_signature`).
 		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position",
+			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position", "thought_signature",
 		}))
 
 	items, total, err := r.ListMessages(context.Background(), "th-1", 0, 20)
@@ -156,10 +156,10 @@ func TestGetMessageByID_Found(t *testing.T) {
 			"id", "organization_id", "thread_id", "parent_message_id", "account_id", "agent_id",
 			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "published_at",
 		}).AddRow("msg-1", testOrgID, "th-1", nil, "acc-1", nil, "USER", "hi", "prose", nil, nil, nil, "TURN", now, now))
-	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position`).
+	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position, thought_signature`).
 		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position",
+			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position", "thought_signature",
 		}))
 
 	got, err := r.GetMessageByID(context.Background(), "msg-1")

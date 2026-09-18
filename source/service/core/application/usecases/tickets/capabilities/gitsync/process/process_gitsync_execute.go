@@ -104,10 +104,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (resp Response, err 
 	}
 
 	refresh := func(ctx context.Context) (string, error) {
-		if u.vcs == nil || primary.Repository.InstallationID == "" {
+		// Registry keys on provider-native installation RID (GitHub numeric),
+		// not our vcs_installations UUID (W3809 Phase C push failure on stage).
+		instKey := strings.TrimSpace(primary.Repository.InstallationRID)
+		if instKey == "" || u.vcs == nil {
 			return "", nil
 		}
-		provider, perr := u.vcs.ForInstallation(ctx, primary.Repository.InstallationID)
+		provider, perr := u.vcs.ForInstallation(ctx, instKey)
 		if perr != nil {
 			return "", perr
 		}

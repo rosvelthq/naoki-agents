@@ -497,8 +497,8 @@ func TestExecute_Succeeded_OpensPRAndComments(t *testing.T) {
 	}
 }
 
-func TestExecute_BranchBehind_FailsWithCTANoPR(t *testing.T) {
-	_, fp, _, uc := seed()
+func TestExecute_BranchBehind_AutoEnqueuesSyncNoPR(t *testing.T) {
+	ft, fp, fr, fq, uc := seedWithQueue(noopTicketMove{})
 	fp.behindBy = 2
 	_, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
 	if err == nil {
@@ -508,12 +508,20 @@ func TestExecute_BranchBehind_FailsWithCTANoPR(t *testing.T) {
 	if ge == nil || ge.Code != gitensure.CodeBranchBehind {
 		t.Fatalf("want branch_behind, got %v", err)
 	}
-	if !strings.Contains(ge.CTA, "GIT_SYNC_BASE") {
-		t.Fatalf("CTA missing job: %q", ge.CTA)
+	if ge.CTA != "" {
+		t.Fatalf("CTA must be empty (platform auto-enqueues); got %q", ge.CTA)
+	}
+	if !strings.Contains(ge.Message, "GIT_SYNC_BASE enqueued") {
+		t.Fatalf("message should note enqueue: %q", ge.Message)
 	}
 	if len(fp.creates) != 0 {
 		t.Fatalf("CreatePR must not run when behind; got %d", len(fp.creates))
 	}
+	if len(fq.enqueued) != 1 || fq.enqueued[0].Kind != job.KindGitSyncBase {
+		t.Fatalf("want one GIT_SYNC_BASE job, got %+v", fq.enqueued)
+	}
+	_ = ft
+	_ = fr
 }
 
 func TestExecute_Idempotent_UpdatesExistingPR(t *testing.T) {

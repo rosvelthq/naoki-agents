@@ -7,6 +7,8 @@ import (
 
 	"naokiagents/service/core/application/library/ensurepr"
 	"naokiagents/service/core/application/library/execbranch"
+	"naokiagents/service/core/application/library/jobenqueue"
+	gitsyncbaseenqueue "naokiagents/service/core/application/library/jobenqueue/gitsyncbase"
 	"naokiagents/service/core/application/library/ticketactionenqueue"
 	execpayload "naokiagents/service/core/application/library/ticketeventappend/executed"
 	"naokiagents/service/core/domain/ticket"
@@ -57,7 +59,19 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		open++
 
 		if err := provider.MergePR(ctx, owner, repoName, pr.Number, vcs.MergeMethodSquash); err != nil {
-			return Response{}, fmt.Errorf("merge PR %s#%d: %w", pr.RepoKey, pr.Number, err)
+			mergeErr := fmt.Errorf("merge PR %s#%d: %w", pr.RepoKey, pr.Number, err)
+			if !cmd.SkipAutoSync && isMergeBlocked(err) {
+				jobID, qerr := u.enqueueSyncThenPublish(ctx, t)
+				if qerr != nil {
+					return Response{}, fmt.Errorf("%w (auto git-sync failed: %v)", mergeErr, qerr)
+				}
+				return Response{
+					TicketID:   cmd.TicketID,
+					SyncQueued: true,
+					SyncJobID:  jobID,
+				}, nil
+			}
+			return Response{}, mergeErr
 		}
 		merged = append(merged, pr.Number)
 	}
@@ -117,6 +131,53 @@ func mergeOccurrenceKey(merged []int) string {
 		parts = append(parts, fmt.Sprintf("%d", n))
 	}
 	return "merge:" + strings.Join(parts, "+")
+}
+
+// isMergeBlocked detects GitHub (and similar) "cannot merge yet" failures —
+// typically 405 / not mergeable when the head is behind or has conflicts.
+func isMergeBlocked(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "merge conflict") ||
+		strings.Contains(s, "not mergeable") ||
+		strings.Contains(s, "405") ||
+		strings.Contains(s, "method not allowed") ||
+		strings.Contains(s, "pull request is not mergeable")
+}
+
+// enqueueSyncThenPublish queues GIT_SYNC_BASE with publish_after so the worker
+// re-enters Publish after a clean sync (RUC: sequencing stays in the worker).
+func (u *UseCase) enqueueSyncThenPublish(ctx context.Context, t *ticket.Ticket) (string, error) {
+	if u.dispatch == nil {
+		return "", fmt.Errorf("job dispatch not configured")
+	}
+	orgID := t.OrganizationID
+	projectID := ""
+	tracker, err := u.trackers.GetByID(ctx, t.TicketTrackerID)
+	if err != nil {
+		return "", fmt.Errorf("get tracker: %w", err)
+	}
+	if tracker != nil {
+		projectID = tracker.ProjectID
+		if orgID == "" {
+			orgID = tracker.OrganizationID
+		}
+	}
+	stored, err := u.dispatch.Enqueue(ctx, gitsyncbaseenqueue.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: orgID},
+		TicketID:         t.ID,
+		ProjectID:        projectID,
+		PublishAfter:     true,
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(stored) == 0 {
+		return "", fmt.Errorf("no job returned")
+	}
+	return stored[0].ID, nil
 }
 
 // ticketPullRequests derives the ticket's pull requests from the append-only

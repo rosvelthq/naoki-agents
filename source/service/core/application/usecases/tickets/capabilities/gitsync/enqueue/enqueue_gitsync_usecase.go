@@ -1,4 +1,6 @@
-// Package enqueue queues GIT_SYNC_BASE after the user confirms the behind CTA.
+// Package enqueue queues GIT_SYNC_BASE (boot → merge base → close).
+// Callers: Publish (auto, publish_after), exec behind gate (auto), and the
+// optional POST …/git-sync endpoint.
 package enqueue
 
 import (

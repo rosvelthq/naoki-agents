@@ -12,6 +12,7 @@ import (
 	"naokiagents/service/core/application/library/gitensure"
 	"naokiagents/service/core/application/library/jobenqueue"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
+	gitsyncbaseenqueue "naokiagents/service/core/application/library/jobenqueue/gitsyncbase"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
@@ -46,7 +47,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	resp := Response{}
 	if att.Status == ticketexecution.StatusSucceeded {
-		if err := u.ensureBranchesNotBehind(ctx, cmd.Outcomes, cmd.PublishRoutes); err != nil {
+		if err := u.ensureBranchesNotBehind(ctx, att.TicketID, cmd.Outcomes, cmd.PublishRoutes); err != nil {
 			return Response{}, err
 		}
 		opened, err := u.openPRs(ctx, cmd.Outcomes, cmd.PublishRoutes, cmd.Attempt, t.Name, cmd.FinalMessage)
@@ -218,9 +219,10 @@ func (u *UseCase) markInReviewManual(ctx context.Context, t *ticket.Ticket, tick
 	return nil
 }
 
-// ensureBranchesNotBehind fails publish with a stable branch_behind + CTA when
-// the exec head is behind its base. Never boots an environment (W3809 D1/D8).
-func (u *UseCase) ensureBranchesNotBehind(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute) error {
+// ensureBranchesNotBehind fails publish when the exec head is behind its base.
+// When dispatch is wired it auto-enqueues GIT_SYNC_BASE (no user CTA) and still
+// fails this attempt so PRs are not opened while dirty (W3809 D1/D8).
+func (u *UseCase) ensureBranchesNotBehind(ctx context.Context, ticketID string, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute) error {
 	if u.vcs == nil {
 		return nil
 	}
@@ -256,14 +258,61 @@ func (u *UseCase) ensureBranchesNotBehind(ctx context.Context, outcomes []ticket
 			return fmt.Errorf("publishexecution: detect behind %s: %w", route.RepoKey, err)
 		}
 		if det.Code == gitensure.CodeBranchBehind {
+			msg := fmt.Sprintf("%s is behind %s", det.Head, det.Base)
+			if jobID, qerr := u.enqueueGitSyncBase(ctx, ticketID); qerr != nil {
+				return &gitensure.Error{
+					Code:    gitensure.CodeBranchBehind,
+					Message: fmt.Sprintf("%s (auto git-sync failed: %v)", msg, qerr),
+				}
+			} else if jobID != "" {
+				msg = fmt.Sprintf("%s; GIT_SYNC_BASE enqueued (%s)", msg, jobID)
+			}
 			return &gitensure.Error{
 				Code:    gitensure.CodeBranchBehind,
-				Message: fmt.Sprintf("%s is behind %s", det.Head, det.Base),
-				CTA:     gitensure.CTAEnqueueJob,
+				Message: msg,
 			}
 		}
 	}
 	return nil
+}
+
+func (u *UseCase) enqueueGitSyncBase(ctx context.Context, ticketID string) (string, error) {
+	if u.dispatch == nil || strings.TrimSpace(ticketID) == "" {
+		return "", nil
+	}
+	t, err := u.tickets.GetByID(ctx, ticketID)
+	if err != nil {
+		return "", fmt.Errorf("get ticket: %w", err)
+	}
+	if t == nil {
+		return "", fmt.Errorf("ticket %s not found", ticketID)
+	}
+	orgID := t.OrganizationID
+	projectID := ""
+	if u.trackers != nil {
+		tracker, terr := u.trackers.GetByID(ctx, t.TicketTrackerID)
+		if terr != nil {
+			return "", fmt.Errorf("get tracker: %w", terr)
+		}
+		if tracker != nil {
+			projectID = tracker.ProjectID
+			if orgID == "" {
+				orgID = tracker.OrganizationID
+			}
+		}
+	}
+	stored, err := u.dispatch.Enqueue(ctx, gitsyncbaseenqueue.JobRequest{
+		JobConfiguration: jobenqueue.JobConfiguration{OrgID: orgID},
+		TicketID:         ticketID,
+		ProjectID:        projectID,
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(stored) == 0 {
+		return "", fmt.Errorf("no job returned")
+	}
+	return stored[0].ID, nil
 }
 
 func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.WorkspaceOutcome, routes []WorkspacePublishRoute, att ticketexecution.Attempt, ticketTitle, finalMessage string) ([]PublishedPR, error) {

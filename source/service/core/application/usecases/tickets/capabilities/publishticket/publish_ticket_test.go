@@ -131,14 +131,24 @@ func (f *fakeActionRunRepo) Create(_ context.Context, run actionrun.Run) (*actio
 func (f *fakeActionRunRepo) Update(context.Context, actionrun.Run) error { return nil }
 
 type fakeDispatch struct {
-	calls int
+	calls        int
+	publishAfter bool
 }
 
 func (d *fakeDispatch) Enqueue(_ context.Context, requests ...interfaces.JobEnqueueRequest) ([]job.Job, error) {
 	d.calls += len(requests)
 	out := make([]job.Job, 0, len(requests))
-	for range requests {
-		out = append(out, job.Job{ID: "job-1"})
+	for _, r := range requests {
+		if raw, err := r.PayloadBytes(); err == nil {
+			var p struct {
+				PublishAfter bool `json:"publish_after"`
+			}
+			_ = json.Unmarshal(raw, &p)
+			if p.PublishAfter {
+				d.publishAfter = true
+			}
+		}
+		out = append(out, job.Job{ID: "job-1", Kind: r.Kind()})
 	}
 	return out, nil
 }
@@ -208,6 +218,60 @@ func TestExecute_MergeErrorPropagatesNoMove(t *testing.T) {
 	}
 	if len(move.moves) != 0 {
 		t.Fatalf("ticket must not move to DONE on merge failure, got %+v", move.moves)
+	}
+}
+
+func TestExecute_MergeBlocked_EnqueuesSyncThenPublish(t *testing.T) {
+	prov := &fakeProvider{
+		state:    vcs.PRStateOpen,
+		mergeErr: errors.New("merge PR #7: 405 Method Not Allowed []"),
+	}
+	move, uc := seed([]execpayload.PullRequestRef{
+		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
+	}, prov)
+	dispatch := &fakeDispatch{}
+	uc = uc.WithDispatch(dispatch)
+
+	resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if err != nil {
+		t.Fatalf("expected sync queued, got err: %v", err)
+	}
+	if !resp.SyncQueued || resp.SyncJobID == "" {
+		t.Fatalf("want SyncQueued, got %+v", resp)
+	}
+	if dispatch.calls != 1 {
+		t.Fatalf("dispatch calls = %d, want 1", dispatch.calls)
+	}
+	if !dispatch.publishAfter {
+		t.Fatal("enqueued job must set publish_after")
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("must not move to DONE while syncing, got %+v", move.moves)
+	}
+	if len(prov.merged) != 0 {
+		t.Fatalf("must not record merge, got %v", prov.merged)
+	}
+}
+
+func TestExecute_MergeBlocked_SkipAutoSyncPropagates(t *testing.T) {
+	prov := &fakeProvider{
+		state:    vcs.PRStateOpen,
+		mergeErr: errors.New("pull request is not mergeable"),
+	}
+	move, uc := seed([]execpayload.PullRequestRef{
+		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
+	}, prov)
+	dispatch := &fakeDispatch{}
+	uc = uc.WithDispatch(dispatch)
+
+	if _, err := uc.Execute(context.Background(), Command{TicketID: "t-1", SkipAutoSync: true}); err == nil {
+		t.Fatal("expected merge error when SkipAutoSync")
+	}
+	if dispatch.calls != 0 {
+		t.Fatalf("must not re-enqueue sync, calls=%d", dispatch.calls)
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("must not move, got %+v", move.moves)
 	}
 }
 

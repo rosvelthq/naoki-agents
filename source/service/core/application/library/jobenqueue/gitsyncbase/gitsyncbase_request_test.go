@@ -11,9 +11,10 @@ import (
 func TestJobRequest_DecodeContract(t *testing.T) {
 	t.Parallel()
 	req := gitsyncbase.JobRequest{
-		TicketID:   "t-1",
-		BaseBranch: "main",
-		HeadBranch: "naoki/exec/t-1/1",
+		TicketID:     "t-1",
+		BaseBranch:   "main",
+		HeadBranch:   "naoki/exec/t-1/1",
+		PublishAfter: true,
 	}
 	if req.Kind() != job.KindGitSyncBase {
 		t.Fatalf("kind = %s", req.Kind())
@@ -26,7 +27,7 @@ func TestJobRequest_DecodeContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.TicketID != "t-1" || p.BaseBranch != "main" {
+	if p.TicketID != "t-1" || p.BaseBranch != "main" || !p.PublishAfter {
 		t.Fatalf("payload = %+v", p)
 	}
 	// Domain payload stays in sync.
@@ -34,7 +35,7 @@ func TestJobRequest_DecodeContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &dom); err != nil {
 		t.Fatal(err)
 	}
-	if dom.TicketID != p.TicketID {
+	if dom.TicketID != p.TicketID || dom.PublishAfter != p.PublishAfter {
 		t.Fatalf("domain mismatch: %+v vs %+v", dom, p)
 	}
 }

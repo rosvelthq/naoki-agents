@@ -63,6 +63,8 @@ type PublishTicketDTO struct {
 	TicketID    string `json:"ticketId"`
 	MergedPRs   []int  `json:"mergedPrs"`
 	MovedToDone bool   `json:"movedToDone"`
+	SyncQueued  bool   `json:"syncQueued,omitempty"`
+	SyncJobID   string `json:"syncJobId,omitempty"`
 }
 
 type AddLabelRequest struct {

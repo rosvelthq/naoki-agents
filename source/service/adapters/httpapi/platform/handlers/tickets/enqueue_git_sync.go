@@ -11,7 +11,7 @@ import (
 )
 
 // EnqueueGitSync queues GIT_SYNC_BASE (boot → merge base → close) for a ticket.
-// Product CTA for branch_behind (W3809).
+// Optional manual endpoint; Publish and exec behind auto-enqueue without CTA.
 func (h *Handler) EnqueueGitSync(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("ticketId")
 	projectID, err := h.projectIDByTicket(r, id)

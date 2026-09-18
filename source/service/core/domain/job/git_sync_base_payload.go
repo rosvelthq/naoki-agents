@@ -8,6 +8,9 @@ type GitSyncBasePayload struct {
 	EnvironmentID string `json:"environment_id,omitempty"`
 	BaseBranch    string `json:"base_branch,omitempty"`
 	HeadBranch    string `json:"head_branch,omitempty"`
+	// PublishAfter: after a successful sync, the worker runs manual Publish
+	// (MergePR → DONE). Set by Publish when merge is blocked by a dirty base.
+	PublishAfter bool `json:"publish_after,omitempty"`
 }
 
 func MarshalGitSyncBasePayload(p GitSyncBasePayload) []byte {

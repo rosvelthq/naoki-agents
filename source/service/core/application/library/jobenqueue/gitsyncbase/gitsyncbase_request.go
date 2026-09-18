@@ -15,6 +15,7 @@ type JobPayload struct {
 	EnvironmentID string `json:"environment_id,omitempty"`
 	BaseBranch    string `json:"base_branch,omitempty"`
 	HeadBranch    string `json:"head_branch,omitempty"`
+	PublishAfter  bool   `json:"publish_after,omitempty"`
 }
 
 // JobRequest enqueues a boot → merge origin/<base> → close job for a ticket.
@@ -25,6 +26,7 @@ type JobRequest struct {
 	ProjectID     string
 	BaseBranch    string
 	HeadBranch    string
+	PublishAfter  bool
 }
 
 var (
@@ -56,6 +58,7 @@ func (r JobRequest) PayloadBytes() ([]byte, error) {
 		EnvironmentID: r.EnvironmentID,
 		BaseBranch:    r.BaseBranch,
 		HeadBranch:    r.HeadBranch,
+		PublishAfter:  r.PublishAfter,
 	})
 }
 

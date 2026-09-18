@@ -8,4 +8,8 @@ type Response struct {
 	MergedPRs              []int
 	MovedToDone            bool
 	EnqueuedActionRunJobID string
+	// SyncQueued is set when MergePR was blocked and GIT_SYNC_BASE was
+	// enqueued with publish_after (HTTP 202). MergedPRs stays empty.
+	SyncQueued bool
+	SyncJobID  string
 }

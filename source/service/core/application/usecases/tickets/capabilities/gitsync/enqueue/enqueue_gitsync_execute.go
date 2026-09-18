@@ -43,6 +43,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ProjectID:        projectID,
 		BaseBranch:       strings.TrimSpace(cmd.BaseBranch),
 		HeadBranch:       strings.TrimSpace(cmd.HeadBranch),
+		PublishAfter:     cmd.PublishAfter,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("gitsync enqueue: %w", err)

@@ -30,6 +30,7 @@ import (
 	applydecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/apply"
 	processdecomposition "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
 	gitsyncprocess "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/process"
+	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	processticketactions "naokiagents/service/core/application/usecases/tickets/capabilities/ticketactions/process"
 	applyevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply"
 	processevaluation "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process"
@@ -350,7 +351,8 @@ type scopedGitSyncBaseWorker struct {
 func (w *scopedGitSyncBaseWorker) Kind() job.Kind { return job.KindGitSyncBase }
 
 func (w *scopedGitSyncBaseWorker) gitSyncBaseHandler(scope *di.Scope) *gitsyncbaseworker.Handler {
-	return gitsyncbaseworker.New(di.MustGet[*gitsyncprocess.UseCase](scope))
+	return gitsyncbaseworker.New(di.MustGet[*gitsyncprocess.UseCase](scope)).
+		WithPublishAfter(di.MustGet[*publishticket.UseCase](scope))
 }
 
 func (w *scopedGitSyncBaseWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {

@@ -12,6 +12,9 @@ import (
 
 // PublishTicket squash-merges the ticket's open pull request(s) and moves the
 // ticket to DONE. Manual counterpart to code-review auto-merge.
+//
+// When merge is blocked (dirty base), the platform enqueues GIT_SYNC_BASE with
+// publish_after and returns 202 — no user CTA.
 func (h *Handler) PublishTicket(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("ticketId")
 	projectID, err := h.projectIDByTicket(r, id)
@@ -33,6 +36,16 @@ func (h *Handler) PublishTicket(w http.ResponseWriter, r *http.Request) {
 	resp, err := uc.Execute(r.Context(), publishticket.Command{TicketID: id})
 	if err != nil {
 		usecasehttperr.WriteUseCaseError(w, err, "publish ticket")
+		return
+	}
+
+	if resp.SyncQueued {
+		httputil.WriteJSON(w, http.StatusAccepted, PublishTicketDTO{
+			TicketID:   resp.TicketID,
+			MergedPRs:  []int{},
+			SyncQueued: true,
+			SyncJobID:  resp.SyncJobID,
+		})
 		return
 	}
 

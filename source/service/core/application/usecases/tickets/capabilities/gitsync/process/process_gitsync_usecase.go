@@ -1,8 +1,12 @@
 // Package process runs GIT_SYNC_BASE: boot ticket env → merge origin/<base> → close.
+// On merge_conflict with resolve wired (Phase C): leave markers → agent → push → close.
 package process
 
 import (
+	"time"
+
 	"naokiagents/service/core/application/interfaces"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/core/ports/output/pod"
@@ -19,6 +23,14 @@ type UseCase struct {
 	envBoot   *bootenvironment.UseCase
 	vcs       output.VCSProviderRegistry
 	podDriver pod.Operator
+
+	// Phase C resolve (optional — without these, conflict aborts as Fase B).
+	loop                 agentloopsvc.AgentLoop
+	llm                  output.LLMClient
+	resolveModel         string
+	resolveMaxIterations int
+	resolveMaxTokens     int
+	resolveMaxWallClock  time.Duration
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -46,4 +58,21 @@ func NewUseCase(
 		vcs:       vcs,
 		podDriver: podDriver,
 	}
+}
+
+// WithResolve enables W3809 Phase C agent resolve on merge_conflict.
+func (u *UseCase) WithResolve(
+	loop agentloopsvc.AgentLoop,
+	llm output.LLMClient,
+	model string,
+	maxIterations, maxTokens int,
+	maxWallClock time.Duration,
+) *UseCase {
+	u.loop = loop
+	u.llm = llm
+	u.resolveModel = model
+	u.resolveMaxIterations = maxIterations
+	u.resolveMaxTokens = maxTokens
+	u.resolveMaxWallClock = maxWallClock
+	return u
 }

@@ -21,15 +21,18 @@ type UpdateOptions struct {
 	// AllowInPlace when false skips update and returns branch_behind + CTA.
 	// When true (RUNNING env + policy), attempts merge.
 	AllowInPlace bool
+	// LeaveConflictMarkers keeps the in-progress merge (conflict markers on
+	// disk) instead of merge --abort. Used by W3809 Phase C resolve.
+	LeaveConflictMarkers bool
 }
 
 // UpdateResult summarizes Update.
 type UpdateResult struct {
-	Code         Code
+	Code          Code
 	ConflictPaths []string
-	HeadSHA      string
-	Pushed       bool
-	Message      string
+	HeadSHA       string
+	Pushed        bool
+	Message       string
 }
 
 // Update fetches origin/<base>, merges into HEAD (merge, not rebase), and pushes
@@ -72,7 +75,9 @@ func Update(ctx context.Context, env pod.Pod, opt UpdateOptions) (UpdateResult, 
 	}
 	if res.ExitCode != 0 {
 		paths := conflictPaths(ctx, env, ws)
-		_, _ = env.Exec(ctx, []string{"git", "-C", ws, "merge", "--abort"}, ws)
+		if !opt.LeaveConflictMarkers {
+			_, _ = env.Exec(ctx, []string{"git", "-C", ws, "merge", "--abort"}, ws)
+		}
 		return UpdateResult{
 			Code:          CodeMergeConflict,
 			ConflictPaths: paths,

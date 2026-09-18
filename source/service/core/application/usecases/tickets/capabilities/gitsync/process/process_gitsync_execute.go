@@ -17,7 +17,8 @@ import (
 	"naokiagents/service/core/ports/output/pod"
 )
 
-// Execute runs BOOT → MERGE → CLOSE. Conflict aborts merge and still closes.
+// Execute runs BOOT → MERGE → CLOSE. Conflict: Phase C resolve when wired,
+// else abort + merge_conflict. Always closes.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (resp Response, err error) {
 	if strings.TrimSpace(cmd.TicketID) == "" {
 		return Response{}, fmt.Errorf("gitsync: ticket_id is required")
@@ -117,12 +118,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (resp Response, err 
 		return provider.InstallationCloneURL(ctx, owner, name)
 	}
 
+	leaveMarkers := u.loop != nil && u.llm != nil
 	update, uerr := gitensure.Update(ctx, workspace, gitensure.UpdateOptions{
-		WorkspaceDir:     agentlooptools.WorkspacePath,
-		BaseBranch:       baseBranch,
-		PushBranch:       headBranch,
-		AllowInPlace:     true,
-		RefreshRemoteURL: refresh,
+		WorkspaceDir:         agentlooptools.WorkspacePath,
+		BaseBranch:           baseBranch,
+		PushBranch:           headBranch,
+		AllowInPlace:         true,
+		RefreshRemoteURL:     refresh,
+		LeaveConflictMarkers: leaveMarkers,
 	})
 	resp.Code = update.Code
 	resp.ConflictPaths = update.ConflictPaths
@@ -130,11 +133,30 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (resp Response, err 
 	resp.Message = update.Message
 	if uerr != nil {
 		if ge := gitensure.AsError(uerr); ge != nil && ge.Code == gitensure.CodeMergeConflict {
-			// Conflict is a handled outcome; job succeeds with merge_conflict code.
-			resp.Code = gitensure.CodeMergeConflict
-			if len(resp.ConflictPaths) == 0 {
-				resp.ConflictPaths = ge.Paths
+			paths := resp.ConflictPaths
+			if len(paths) == 0 {
+				paths = ge.Paths
 			}
+			if leaveMarkers {
+				resolved, rerr := u.tryResolveConflict(
+					ctx, group, workspace, agentlooptools.WorkspacePath, paths, headBranch, refresh,
+					orgID, projectID, cmd.TicketID, cmd.JobID,
+				)
+				resp.Code = resolved.Code
+				resp.ConflictPaths = resolved.ConflictPaths
+				if len(resp.ConflictPaths) == 0 {
+					resp.ConflictPaths = paths
+				}
+				resp.HeadSHA = resolved.HeadSHA
+				resp.Message = resolved.Message
+				if rerr != nil {
+					return resp, rerr
+				}
+				return resp, nil
+			}
+			// Fase B: conflict is a handled outcome; job succeeds with merge_conflict.
+			resp.Code = gitensure.CodeMergeConflict
+			resp.ConflictPaths = paths
 			resp.Message = ge.Message
 			return resp, nil
 		}

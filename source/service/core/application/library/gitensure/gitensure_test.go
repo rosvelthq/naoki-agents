@@ -36,8 +36,8 @@ func (c tipComparer) CompareBranches(context.Context, string, string, string, st
 func TestDetectRemote_UpToDateEqualTips(t *testing.T) {
 	t.Parallel()
 	tips := tipMap{
-		"main":                  {SHA: "aaa"},
-		"naoki/exec/t-1/1":      {SHA: "aaa"},
+		"main":             {SHA: "aaa"},
+		"naoki/exec/t-1/1": {SHA: "aaa"},
 	}
 	got, err := DetectRemote(context.Background(), tips, "acme", "repo", "main", "naoki/exec/t-1/1")
 	if err != nil {
@@ -240,6 +240,44 @@ func TestUpdate_ConflictAborts(t *testing.T) {
 	}
 }
 
+func TestUpdate_LeaveConflictMarkers(t *testing.T) {
+	t.Parallel()
+	_, ws, branch := setupConflictRepos(t)
+	env := &localGitEnv{workspace: ws}
+	res, err := Update(context.Background(), env, UpdateOptions{
+		WorkspaceDir:         ws,
+		BaseBranch:           "main",
+		PushBranch:           branch,
+		AllowInPlace:         true,
+		LeaveConflictMarkers: true,
+	})
+	ge := AsError(err)
+	if ge == nil || ge.Code != CodeMergeConflict {
+		t.Fatalf("want merge_conflict, got res=%+v err=%v", res, err)
+	}
+	if !MergeInProgress(context.Background(), env, ws) {
+		t.Fatal("expected MERGE_HEAD with LeaveConflictMarkers")
+	}
+	if len(RemainingConflicts(context.Background(), env, ws)) == 0 {
+		t.Fatal("expected remaining conflict paths")
+	}
+	AbortMerge(context.Background(), env, ws)
+	if MergeInProgress(context.Background(), env, ws) {
+		t.Fatal("AbortMerge should clear MERGE_HEAD")
+	}
+}
+
+func TestEscalatePaths(t *testing.T) {
+	t.Parallel()
+	got := EscalatePaths([]string{"src/a.go", "package-lock.json", "logo.png", "package.json"})
+	if len(got) != 2 || got[0] != "package-lock.json" || got[1] != "logo.png" {
+		t.Fatalf("got %v", got)
+	}
+	if ShouldEscalate("package.json") {
+		t.Fatal("package.json must be resolvable (not escalate)")
+	}
+}
+
 func TestUpdate_RefusesProtectedPush(t *testing.T) {
 	t.Parallel()
 	bare, ws, _ := setupBehindRepos(t)
@@ -352,11 +390,11 @@ type localGitEnv struct {
 	workspace string
 }
 
-func (e *localGitEnv) Key() string      { return "local" }
-func (e *localGitEnv) Ref() string      { return "local" }
-func (e *localGitEnv) Spec() pod.Spec   { return pod.Spec{} }
+func (e *localGitEnv) Key() string        { return "local" }
+func (e *localGitEnv) Ref() string        { return "local" }
+func (e *localGitEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (e *localGitEnv) Status() pod.Status { return pod.StatusActive }
-func (e *localGitEnv) Disconnect() error { return nil }
+func (e *localGitEnv) Disconnect() error  { return nil }
 
 func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
 	if len(cmd) >= 3 && cmd[0] == "sh" && cmd[1] == "-c" {

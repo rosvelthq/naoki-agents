@@ -11,4 +11,5 @@ type Command struct {
 	HeadBranch     string // optional override; default exec branch
 	OrganizationID string
 	ProjectID      string
+	JobID          string // for LLM usage attribution (Phase C)
 }

@@ -53,6 +53,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		BaseBranch:     p.BaseBranch,
 		HeadBranch:     p.HeadBranch,
 		OrganizationID: j.OrganizationID,
+		JobID:          j.ID,
 	})
 	if err != nil {
 		return interfaces.WorkerHandlerResult{}, err

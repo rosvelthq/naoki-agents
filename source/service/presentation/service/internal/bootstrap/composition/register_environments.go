@@ -1,9 +1,12 @@
 package composition
 
 import (
+	"time"
+
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
+	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
@@ -131,7 +134,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*gitsyncprocess.UseCase, error) {
-		return gitsyncprocess.NewUseCase(
+		uc := gitsyncprocess.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.EnvironmentRepository](r),
@@ -140,6 +143,22 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			di.MustGet[*bootenvironment.UseCase](r),
 			deps.VCSRegistry,
 			deps.PodDriver,
-		), nil
+		)
+		// Phase C: agent resolve on merge_conflict (W3809). Uses default model
+		// when job-specific config is not available on this registration path.
+		if deps.LLMRegistry != nil && deps.JobsEnabled {
+			const (
+				maxIter = 24
+				maxTok  = 8192
+				wall    = 8 * time.Minute
+			)
+			loop := newTrackedAgentLoop(agentloophatsu.Config{
+				MaxTokens:     maxTok,
+				MaxIterations: maxIter,
+				MaxWallClock:  wall,
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
+			uc = uc.WithResolve(loop, deps.LLMRegistry.StrictRoutingClient(), "", maxIter, maxTok, wall)
+		}
+		return uc, nil
 	})
 }

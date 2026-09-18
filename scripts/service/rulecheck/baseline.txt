@@ -123,6 +123,9 @@ usecase-imports-concrete-service	source/service/core/application/usecases/ticket
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/decomposition/process/process_decomposition_execute.go	naokiagents/service/core/application/services/promptresolver
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/decomposition/process/process_decomposition_usecase.go	naokiagents/service/core/application/services/promptresolver
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/gitsync/process/process_gitsync_execute.go	naokiagents/service/core/application/services/environments/environmentlifecycle
+usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/gitsync/process/library/resolve_tools.go	naokiagents/service/core/application/services/agentloop
+usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/gitsync/process/process_gitsync_resolve.go	naokiagents/service/core/application/services/agentloop
+usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/gitsync/process/process_gitsync_usecase.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/publishticket/publish_ticket_usecase.go	naokiagents/service/core/application/services/ticketmove
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply/apply_ticketsevaluation_usecase.go	naokiagents/service/core/application/services/ticketmove
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library/loop_tools.go	naokiagents/service/core/application/services/agentloop

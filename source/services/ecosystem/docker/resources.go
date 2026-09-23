@@ -1,8 +1,6 @@
 package docker
 
 import (
-	"strconv"
-
 	"github.com/docker/docker/api/types/container"
 	"naokiagents/services/ecosystem/pod"
 )
@@ -14,10 +12,9 @@ func setResourceLimits(host *container.HostConfig, lim pod.Limits) {
 	if lim.MemoryBytes > 0 {
 		host.Resources.Memory = int64(lim.MemoryBytes)
 	}
-	if lim.DiskSizeBytes > 0 {
-		if host.StorageOpt == nil {
-			host.StorageOpt = make(map[string]string)
-		}
-		host.StorageOpt["size"] = strconv.FormatUint(lim.DiskSizeBytes, 10)
-	}
+	// DiskSizeBytes is intentionally not applied. --storage-opt size= only
+	// works on overlay2 over xfs with pquota; everywhere else the daemon
+	// either ignores it (Desktop) or refuses the create (GHA runners). The
+	// driver does not declare CapDiskLimit for that reason — writing the
+	// option anyway turned "no promise" into UNAVAILABLE on every boot.
 }

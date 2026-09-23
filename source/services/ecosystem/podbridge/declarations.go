@@ -22,14 +22,14 @@ import "naokiagents/services/ecosystem"
 //
 // Absences and why:
 //
-//   - no CapDiskLimit. resources.go writes Limits.DiskSizeBytes into
-//     HostConfig.StorageOpt["size"], which only works on overlay2 over xfs with
+//   - no CapDiskLimit. --storage-opt size= only works on overlay2 over xfs with
 //     the pquota mount option. Docker Desktop's containerd snapshotter accepts
 //     the option and ignores it — measured: a container started with
-//     --storage-opt size=2G reports 452G of space. Whether the limit is real
-//     depends on the host, and a driver that cannot know must not promise.
-//     Worse, defaults.go sets 2 GiB on every boot whether the caller asked or
-//     not, so today the silence is unconditional.
+//     --storage-opt size=2G reports 452G of space. GHA runners refuse the
+//     create outright. A driver that cannot know must not promise, so
+//     setResourceLimits does not write StorageOpt at all; DiskSizeBytes on the
+//     Spec stays a no-op here (defaults.go may still fill the field for the
+//     in-process record).
 //   - no CapTools. No docker Pod implements pod.Tools; only microvm's does.
 //
 // Declared and where it is honoured: the three net modes in network.go, aliases

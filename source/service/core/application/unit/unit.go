@@ -78,7 +78,7 @@ type ToolResult = ecosystem.ToolResult
 //
 // It is a second narrow port rather than a method on Executor because it is
 // genuinely optional. Only the microVM driver implements it; docker, mock and
-// awslambda do not, and a tool that asks for it has to be able to find out. The
+// some drivers do not, and a tool that asks for it has to be able to find out. The
 // Host is the single place allowed to answer that question, which is why nothing
 // downstream type-asserts.
 type Tools interface {

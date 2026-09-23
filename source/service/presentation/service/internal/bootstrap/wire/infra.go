@@ -146,7 +146,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 	d.Infra.PodDriver = podDriver
 
-	ecosystemSvc, err := buildEcosystem(cfg.Environments.ProviderMode, podDriver)
+	ecosystemSvc, err := buildEcosystem(cfg.Environments, podDriver)
 	if err != nil {
 		_ = db.Close()
 		return nil, err

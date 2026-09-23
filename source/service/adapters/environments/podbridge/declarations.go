@@ -112,30 +112,6 @@ var MicroVM = ecosystem.Declaration{
 	},
 }
 
-// AWSLambda is the Fargate-backed driver's declaration.
-//
-// It declares almost nothing, and for one reason worth reading: it quantises.
-// CPU rounds up to the next Fargate tier — 1.5 cores becomes 1536 units and
-// then 2048, which is two vCPUs — and memory rounds up to that tier's
-// increment. Rounding up is still rounding, and the caller is not told, so
-// CapFractionalCPU is absent. Mounts, Labels, Aliases, DiskSizeBytes and
-// HostPort are not read at all and the provisioner request has no field for
-// them; CopyPath returns ErrUnsupported; the pod implements no tools;
-// maintenance would destroy a whole project to remove one unit.
-var AWSLambda = ecosystem.Declaration{
-	Driver: "awslambda",
-	Capabilities: []ecosystem.Capability{
-		ecosystem.CapBridgeNet,
-		ecosystem.CapIncarnationRefs,
-		// Derived from the Cloud Map DNS convention without a round trip, which is
-		// why the driver's own test asserts it with no HTTP server at all. It is a
-		// name the caller can dial inside the VPC.
-		ecosystem.CapDialAddress,
-		// Exists asks the provisioner API; a 404 is a fact, not a cold cache.
-		ecosystem.CapExistenceCheck,
-	},
-}
-
 // Mock is the in-memory driver's declaration. It accepts every field and keeps
 // it in the Spec it hands back, which for a fake is what honouring means.
 //

@@ -12,7 +12,6 @@ import (
 type EnvironmentsConfig struct {
 	ProviderMode string
 	OCI          OCIConfig
-	AWSLambda    AWSLambdaConfig
 	MicroVM      MicroVMConfig
 }
 
@@ -23,18 +22,6 @@ type MicroVMConfig struct {
 	ProvisionTimeout time.Duration
 	DeleteTimeout    time.Duration
 	TTLMinutes       int
-}
-
-type AWSLambdaConfig struct {
-	Endpoint          string
-	ExecutionEndpoint string
-	APIKey            string
-	RequestTimeout    time.Duration
-	PollInterval      time.Duration
-	ProvisionTimeout  time.Duration
-	DeleteTimeout     time.Duration
-	DefaultPort       int
-	TTLMinutes        int
 }
 
 type OCIConfig struct {
@@ -49,47 +36,6 @@ type OCIConfig struct {
 }
 
 func loadEnvironments() (EnvironmentsConfig, error) {
-	requestTimeout, err := environmentDuration(
-		"INTERNAL:ENVIRONMENT:AWS_LAMBDA:REQUEST_TIMEOUT",
-		"15s",
-	)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
-	pollInterval, err := environmentDuration(
-		"INTERNAL:ENVIRONMENT:AWS_LAMBDA:POLL_INTERVAL",
-		"2s",
-	)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
-	provisionTimeout, err := environmentDuration(
-		"INTERNAL:ENVIRONMENT:AWS_LAMBDA:PROVISION_TIMEOUT",
-		"3m",
-	)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
-	deleteTimeout, err := environmentDuration(
-		"INTERNAL:ENVIRONMENT:AWS_LAMBDA:DELETE_TIMEOUT",
-		"3m",
-	)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
-	defaultPort, err := env.GetInt(
-		"INTERNAL:ENVIRONMENT:AWS_LAMBDA:DEFAULT_PORT",
-	).PositiveDefault(8022)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
-	ttlMinutes, err := env.GetInt(
-		"INTERNAL:ENVIRONMENT:AWS_LAMBDA:TTL_MINUTES",
-	).PositiveDefault(120)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
-
 	microvmRequestTimeout, err := environmentDuration(
 		"INTERNAL:ENVIRONMENT:MICROVM:REQUEST_TIMEOUT",
 		"15s",
@@ -133,17 +79,6 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 	return EnvironmentsConfig{
 		ProviderMode: providerMode,
 		OCI:          loadOCI(),
-		AWSLambda: AWSLambdaConfig{
-			Endpoint:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:AWS_LAMBDA:ENDPOINT").Default("")),
-			ExecutionEndpoint: strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:AWS_LAMBDA:EXECUTION_ENDPOINT").Default("")),
-			APIKey:            strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:AWS_LAMBDA:API_KEY").Default("")),
-			RequestTimeout:    requestTimeout,
-			PollInterval:      pollInterval,
-			ProvisionTimeout:  provisionTimeout,
-			DeleteTimeout:     deleteTimeout,
-			DefaultPort:       defaultPort,
-			TTLMinutes:        ttlMinutes,
-		},
 		MicroVM: MicroVMConfig{
 			NodeURL:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:MICROVM:NODE_URL").Default("")),
 			RequestTimeout:   microvmRequestTimeout,

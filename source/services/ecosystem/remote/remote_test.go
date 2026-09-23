@@ -1021,3 +1021,103 @@ func TestRemote_ExistsSeparatesGoneFromUnreachable(t *testing.T) {
 		}
 	})
 }
+
+// A node asked to pull a bare sha256 digest has nowhere to pull it from, and the
+// image builder does hand those out — the ECS stub publishes a digest with no
+// registry in front of it. The legacy driver on this substrate qualifies them,
+// so this driver has to qualify them identically or image pulls break the day it
+// takes over.
+func TestPullRef(t *testing.T) {
+	const digest = "sha256:abc123"
+	cases := []struct {
+		name       string
+		host, repo string
+		in, want   string
+	}{
+		{"bare digest is qualified", "reg:5000", "naoki/dev", digest, "reg:5000/naoki/dev@" + digest},
+		{"repository slashes are trimmed", "reg:5000", "/naoki/dev/", digest, "reg:5000/naoki/dev@" + digest},
+		{"a tag is left alone", "reg:5000", "naoki/dev", "naoki-boot:spike", "naoki-boot:spike"},
+		{"an already qualified digest is left alone", "reg:5000", "naoki/dev", "other:5000/x@" + digest, "other:5000/x@" + digest},
+		{"no host configured leaves it alone", "", "naoki/dev", digest, digest},
+		{"no repository configured leaves it alone", "reg:5000", "", digest, digest},
+		{"empty ref stays empty", "reg:5000", "naoki/dev", "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, err := New("http://127.0.0.1:1", WithPullRefBase(tc.host, tc.repo))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d.pullRef(tc.in); got != tc.want {
+				t.Fatalf("pullRef(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+// Maintains is present so the host can hand this driver out as the whole
+// service, and every method refuses because CapMaintenance is not declared.
+func TestMaintainsRefusesWithoutTheCapability(t *testing.T) {
+	d, err := New("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := d.List(ctx, nil); !isUnsupported(err) {
+		t.Fatalf("List err = %v, want CodeUnsupported", err)
+	}
+	if err := d.Remove(ctx, ecosystem.UnitRef("e/u")); !isUnsupported(err) {
+		t.Fatalf("Remove err = %v, want CodeUnsupported", err)
+	}
+	if err := d.PruneOrphanNets(ctx); !isUnsupported(err) {
+		t.Fatalf("PruneOrphanNets err = %v, want CodeUnsupported", err)
+	}
+}
+
+func isUnsupported(err error) bool {
+	var e *ecosystem.Error
+	return errors.As(err, &e) && e.Code == ecosystem.CodeUnsupported
+}
+
+// The legacy driver on this substrate sent one configured TTL for every
+// ecosystem and ignored Spec.TTL. Honouring the Spec instead would hand the
+// node the product's 24h where it used to get 120 minutes — a twelvefold change
+// in how long a project holds its /24, arriving as a side effect of a refactor.
+// So the configured number still wins while it is set.
+func TestWithTTLMinutesOverridesTheSpec(t *testing.T) {
+	var got ecosystem.WireProvisionRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewEncoder(w).Encode(ecosystem.WireEcosystem{ID: "e", Status: "running"})
+	}))
+	defer srv.Close()
+
+	spec := ecosystem.Spec{
+		Name:  "e",
+		TTL:   24 * time.Hour,
+		Units: []ecosystem.Unit{{Name: "u", Image: "img", Net: ecosystem.NetBridge}},
+	}
+
+	d, err := New(srv.URL, WithTTLMinutes(120))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Provision(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if got.TTLMinutes != 120 {
+		t.Fatalf("TTLMinutes = %d, want the configured 120 rather than the Spec's 1440", got.TTLMinutes)
+	}
+
+	// Zero hands the decision back to the caller, which is what CapTTL means.
+	d2, err := New(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d2.Provision(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if got.TTLMinutes != 1440 {
+		t.Fatalf("TTLMinutes = %d, want the Spec's 1440 when no override is set", got.TTLMinutes)
+	}
+}

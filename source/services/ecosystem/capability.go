@@ -130,7 +130,7 @@ const (
 // Declaration is a driver's self-description. It travels with the driver, not
 // with a config file, because the only honest source is the implementation.
 type Declaration struct {
-	// Driver names the implementation: "docker", "microvm", "awslambda",
+	// Driver names the implementation: "docker", "microvm", "remote",
 	// "remote", "mock". Nothing on either existing side carries this; it is
 	// here because the conformance suite (step 03) has to say which driver
 	// failed a shared test, and a declaration that cannot name itself makes a

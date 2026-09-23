@@ -864,9 +864,9 @@ func (p *fakeToolPod) RunTool(context.Context, string, json.RawMessage) (pod.Too
 // TestShippedDeclarationsAreUsable: the four declarations this package ships
 // are data, and data goes stale. A declaration that New refuses, or that names
 // a capability twice, or that has no driver name, would only be discovered the
-// next time somebody wired that driver — which for awslambda could be months.
+// next time somebody wired that driver, which could be months.
 func TestShippedDeclarationsAreUsable(t *testing.T) {
-	for _, decl := range []ecosystem.Declaration{Docker, MicroVM, AWSLambda, Mock} {
+	for _, decl := range []ecosystem.Declaration{Docker, MicroVM, Mock} {
 		t.Run(decl.Driver, func(t *testing.T) {
 			if _, err := New(&fakeDriver{}, decl); err != nil {
 				t.Fatalf("New() error = %v", err)

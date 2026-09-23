@@ -25,6 +25,11 @@ type Doer interface {
 type config struct {
 	doer             Doer
 	provisionTimeout time.Duration
+	requestTimeout   time.Duration
+	destroyTimeout   time.Duration
+	ttlMinutes       int
+	pullHost         string
+	pullRepo         string
 }
 
 // Option configures a remote ecosystem driver.
@@ -45,6 +50,50 @@ func WithProvisionTimeout(d time.Duration) Option {
 	return func(c *config) { c.provisionTimeout = d }
 }
 
+// WithRequestTimeout bounds the short calls — Inspect, Exists and RunTool — the
+// ones that ask the node a question rather than making it do work. Zero leaves
+// them to the context alone.
+func WithRequestTimeout(d time.Duration) Option {
+	return func(c *config) { c.requestTimeout = d }
+}
+
+// WithDestroyTimeout bounds Destroy, which tears machines down and is slower
+// than a question but faster than a boot. Zero leaves it to the context alone.
+func WithDestroyTimeout(d time.Duration) Option {
+	return func(c *config) { c.destroyTimeout = d }
+}
+
+// WithTTLMinutes fixes the ecosystem TTL this driver sends, ignoring Spec.TTL.
+//
+// It exists to preserve behaviour, not because it is right. The legacy driver on
+// this substrate sent one configured number for every ecosystem and dropped the
+// caller's TTL on the floor; honouring Spec.TTL instead would take the product's
+// own 24h and hand it to a node whose dnsmasq leak retains a /24 per project for
+// as long as the ecosystem lives. That is a twelvefold change in how long a
+// project holds an address range, arriving as a side effect of a refactor.
+//
+// Zero leaves Spec.TTL alone, which is what the contract's CapTTL means and what
+// this should become once the leak is deployed and someone decides the number.
+func WithTTLMinutes(n int) Option {
+	return func(c *config) { c.ttlMinutes = n }
+}
+
+// WithPullRefBase qualifies bare sha256 digests into host/repository@sha256:…
+// before they reach the node.
+//
+// The image builder can hand out a digest with no registry in front of it — the
+// ECS stub does exactly that — and a node asked to pull a bare digest has nowhere
+// to pull it from. The legacy driver on this substrate qualifies them the same
+// way, so leaving it out here would break image pulls the day this driver takes
+// over. Anything already qualified, and anything that is not a bare digest, is
+// passed through untouched.
+func WithPullRefBase(host, repository string) Option {
+	return func(c *config) {
+		c.pullHost = strings.TrimSpace(host)
+		c.pullRepo = strings.Trim(strings.TrimSpace(repository), "/")
+	}
+}
+
 // New builds a driver against the nknode at baseURL, which must be an absolute
 // http or https URL with no path.
 func New(baseURL string, opts ...Option) (*Driver, error) {
@@ -62,7 +111,11 @@ func New(baseURL string, opts ...Option) (*Driver, error) {
 	if parsed.Host == "" {
 		return nil, ecosystem.Errorf(ecosystem.CodeInvalid, "New", "base url %q has no host", baseURL)
 	}
-	config := config{provisionTimeout: 10 * time.Minute}
+	config := config{
+		provisionTimeout: 10 * time.Minute,
+		requestTimeout:   30 * time.Second,
+		destroyTimeout:   3 * time.Minute,
+	}
 	for _, opt := range opts {
 		opt(&config)
 	}
@@ -70,6 +123,11 @@ func New(baseURL string, opts ...Option) (*Driver, error) {
 		client:           transport.New(config.doer),
 		baseURL:          trimmed,
 		provisionTimeout: config.provisionTimeout,
+		requestTimeout:   config.requestTimeout,
+		destroyTimeout:   config.destroyTimeout,
+		ttlMinutes:       config.ttlMinutes,
+		pullHost:         config.pullHost,
+		pullRepo:         config.pullRepo,
 	}, nil
 }
 
@@ -97,6 +155,28 @@ type Driver struct {
 	client           *transport.Client
 	baseURL          string
 	provisionTimeout time.Duration
+	requestTimeout   time.Duration
+	destroyTimeout   time.Duration
+	ttlMinutes       int
+	pullHost         string
+	pullRepo         string
+}
+
+// pullRef qualifies a bare sha256 digest against the configured registry base.
+// Everything else — a tag, an already-qualified digest, an empty string, or any
+// ref at all when no base is configured — is returned unchanged.
+func (r *Driver) pullRef(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || r.pullHost == "" || r.pullRepo == "" {
+		return ref
+	}
+	if strings.Contains(ref, "@") {
+		return ref
+	}
+	if strings.HasPrefix(ref, "sha256:") {
+		return r.pullHost + "/" + r.pullRepo + "@" + ref
+	}
+	return ref
 }
 
 var (
@@ -122,6 +202,17 @@ var (
 //     boot path reads neither. Sending them would be the silent drop this
 //     contract exists to remove, so this driver refuses them instead.
 //   - no CapIncarnationRefs: see the capability's own comment.
+//
+// The host hands this driver out as the whole service, so every optional
+// interface must be present even where the capability is not declared.
+var (
+	_ ecosystem.Ecosystem  = (*Driver)(nil)
+	_ ecosystem.RunsTools  = (*Driver)(nil)
+	_ ecosystem.Reaches    = (*Driver)(nil)
+	_ ecosystem.Reconciles = (*Driver)(nil)
+	_ ecosystem.Maintains  = (*Driver)(nil)
+)
+
 var remoteDeclaration = ecosystem.Declaration{
 	Driver: "remote",
 	Capabilities: []ecosystem.Capability{
@@ -176,7 +267,7 @@ func (r *Driver) Inspect(ctx context.Context, ref ecosystem.EcosystemRef) (ecosy
 		return ecosystem.Provisioned{}, ecosystem.Errorf(ecosystem.CodeInvalid, op, "ecosystem ref is required")
 	}
 	var out ecosystem.WireEcosystem
-	if err := r.call(ctx, op, http.MethodGet, r.ecosystemURL(id), nil, &out, 0); err != nil {
+	if err := r.call(ctx, op, http.MethodGet, r.ecosystemURL(id), nil, &out, r.requestTimeout); err != nil {
 		return ecosystem.Provisioned{}, err
 	}
 	return r.readEcosystem(op, id, out)
@@ -192,7 +283,7 @@ func (r *Driver) Exists(ctx context.Context, ref ecosystem.EcosystemRef) (bool, 
 		return false, ecosystem.Errorf(ecosystem.CodeInvalid, op, "ecosystem ref is required")
 	}
 	var out ecosystem.WireEcosystem
-	err := r.call(ctx, op, http.MethodGet, r.ecosystemURL(id), nil, &out, 0)
+	err := r.call(ctx, op, http.MethodGet, r.ecosystemURL(id), nil, &out, r.requestTimeout)
 	if err == nil {
 		return true, nil
 	}
@@ -225,7 +316,7 @@ func (r *Driver) DialAddress(ctx context.Context, ref ecosystem.UnitRef, unitPor
 	}
 
 	var out ecosystem.WireEcosystem
-	if err := r.call(ctx, op, http.MethodGet, r.ecosystemURL(id), nil, &out, 0); err != nil {
+	if err := r.call(ctx, op, http.MethodGet, r.ecosystemURL(id), nil, &out, r.requestTimeout); err != nil {
 		return "", err
 	}
 	for _, u := range out.Units {
@@ -277,7 +368,7 @@ func (r *Driver) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error 
 	if id == "" {
 		return ecosystem.Errorf(ecosystem.CodeInvalid, op, "ecosystem ref is required")
 	}
-	err := r.call(ctx, op, http.MethodDelete, r.ecosystemURL(id), nil, nil, 0)
+	err := r.call(ctx, op, http.MethodDelete, r.ecosystemURL(id), nil, nil, r.destroyTimeout)
 	if ecosystem.IsCode(err, ecosystem.CodeNotFound) {
 		return nil
 	}
@@ -329,7 +420,7 @@ func (r *Driver) RunTool(ctx context.Context, ref ecosystem.UnitRef, name string
 
 	var out ecosystem.ToolResult
 	endpoint := r.unitURL(id, unit) + "/tools/" + url.PathEscape(tool)
-	err = r.callRaw(ctx, op, http.MethodPost, endpoint, args, &out, 0)
+	err = r.callRaw(ctx, op, http.MethodPost, endpoint, args, &out, r.requestTimeout)
 	if err != nil {
 		// A node that predates the code field answers 404 for all three of
 		// "no such tool", "no such unit" and "no such ecosystem". Collapsing
@@ -344,6 +435,32 @@ func (r *Driver) RunTool(ctx context.Context, ref ecosystem.UnitRef, name string
 		return ecosystem.ToolResult{}, err
 	}
 	return out, nil
+}
+
+// List, Remove and PruneOrphanNets are Maintains, and all three refuse.
+//
+// The wire has no label field, so this driver declares neither CapLabels nor
+// CapMaintenance and cannot honour discovery by label. Refusing is the contract's
+// answer for an undeclared capability, and it is what the product already gets on
+// this substrate: the legacy microvm driver declares neither either, so the bridge
+// answers UNSUPPORTED for these three today.
+//
+// They exist as methods so the host can hand this driver out as the whole service
+// without a type assert. An undeclared capability is a refusal, never a gap in the
+// method set.
+func (r *Driver) List(context.Context, map[string]string) ([]ecosystem.Listed, error) {
+	const op = "List"
+	return nil, remoteDeclaration.Require(ecosystem.CapMaintenance, op)
+}
+
+func (r *Driver) Remove(context.Context, ecosystem.UnitRef) error {
+	const op = "Remove"
+	return remoteDeclaration.Require(ecosystem.CapMaintenance, op)
+}
+
+func (r *Driver) PruneOrphanNets(context.Context) error {
+	const op = "PruneOrphanNets"
+	return remoteDeclaration.Require(ecosystem.CapMaintenance, op)
 }
 
 // provisionRequest translates a Spec, refusing everything this protocol cannot
@@ -365,6 +482,9 @@ func (r *Driver) provisionRequest(spec ecosystem.Spec) (ecosystem.WireProvisionR
 	minutes, err := ttlMinutes(op, spec.TTL)
 	if err != nil {
 		return ecosystem.WireProvisionRequest{}, err
+	}
+	if r.ttlMinutes > 0 {
+		minutes = r.ttlMinutes
 	}
 
 	seen := make(map[string]struct{}, len(spec.Units))
@@ -454,7 +574,7 @@ func (r *Driver) unitSpec(op string, unit ecosystem.Unit) (ecosystem.WireUnitSpe
 
 	out := ecosystem.WireUnitSpec{
 		Name:         strings.TrimSpace(unit.Name),
-		Image:        unit.Image,
+		Image:        r.pullRef(unit.Image),
 		Ports:        ports,
 		CPU:          cpu,
 		Memory:       memory,

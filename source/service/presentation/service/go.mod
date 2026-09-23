@@ -11,7 +11,6 @@ require (
 	naokiagents/service/adapters/billingprovider/stripe v0.0.0
 	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
-	naokiagents/service/adapters/environments/awslambda v0.0.0
 	naokiagents/service/adapters/environments/docker v0.0.0
 	naokiagents/service/adapters/environments/microvm v0.0.0
 	naokiagents/service/adapters/environments/mock v0.0.0
@@ -176,7 +175,6 @@ replace (
 	naokiagents/service/adapters/billingprovider/stripe => ../../adapters/billingprovider/stripe
 	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
-	naokiagents/service/adapters/environments/awslambda => ../../adapters/environments/awslambda
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
 	naokiagents/service/adapters/environments/microvm => ../../adapters/environments/microvm
 	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock

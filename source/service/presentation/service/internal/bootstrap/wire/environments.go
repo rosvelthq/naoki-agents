@@ -10,7 +10,6 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 
-	awslambda "naokiagents/service/adapters/environments/awslambda"
 	dockerruntime "naokiagents/service/adapters/environments/docker"
 	environmentmicrovm "naokiagents/service/adapters/environments/microvm"
 	environmentmock "naokiagents/service/adapters/environments/mock"
@@ -42,23 +41,14 @@ func buildPodDriver(envCfg config.EnvironmentsConfig, defaultWorkspaceImage, env
 		return p, nil
 	case "mock":
 		return environmentmock.NewProvider(), nil
-	case "aws-lambda":
-		provider, err := awslambda.NewProvider(awslambda.Config{
-			BaseURL:          envCfg.AWSLambda.Endpoint,
-			ExecutionBaseURL: envCfg.AWSLambda.ExecutionEndpoint,
-			APIKey:           envCfg.AWSLambda.APIKey,
-			RequestTimeout:   envCfg.AWSLambda.RequestTimeout,
-			PollInterval:     envCfg.AWSLambda.PollInterval,
-			ProvisionTimeout: envCfg.AWSLambda.ProvisionTimeout,
-			DeleteTimeout:    envCfg.AWSLambda.DeleteTimeout,
-			DefaultPort:      envCfg.AWSLambda.DefaultPort,
-			TTLMinutes:       envCfg.AWSLambda.TTLMinutes,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("aws-lambda environments provider: %w", err)
-		}
-		return provider, nil
 	case "microvm":
+		// Metal has no legacy driver any more: buildEcosystem builds
+		// services/ecosystem/remote against the same node and hands it out as the
+		// service itself. Nothing here to construct, and nothing to Close.
+		return nil, nil
+	case "microvm-legacy":
+		// The rollback arm. See buildEcosystem: this exists until prod has run on
+		// the contract driver, and goes away with the legacy package.
 		host, repo := microvmPullRefBase(envCfg.OCI)
 		provider, err := environmentmicrovm.NewProvider(environmentmicrovm.Config{
 			NodeURL:             envCfg.MicroVM.NodeURL,
@@ -75,7 +65,7 @@ func buildPodDriver(envCfg config.EnvironmentsConfig, defaultWorkspaceImage, env
 		}
 		return provider, nil
 	default:
-		return nil, fmt.Errorf("unsupported INTERNAL__POD__DRIVER %q (want aws-lambda, docker, microvm, mock, or empty)", envCfg.ProviderMode)
+		return nil, fmt.Errorf("unsupported INTERNAL__POD__DRIVER %q (want docker, microvm, microvm-legacy, mock, or empty)", envCfg.ProviderMode)
 	}
 }
 

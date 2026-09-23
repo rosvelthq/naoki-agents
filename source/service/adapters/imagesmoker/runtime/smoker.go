@@ -276,7 +276,7 @@ func shellSingleQuote(s string) string {
 // and streams it into the container /workspace volume via Exec (no host copy).
 //
 // The payload is gzipped and chunked near the execution-broker command-size
-// ceiling so aws-lambda (one ECS Exec / SSM session per chunk) finishes inside
+// ceiling so a driver that opens one session per chunk finishes inside
 // the default 30m smoke budget. Plain 48KiB uncompressed chunks timed out on
 // stage (see inject deadline on NAOKIFILE_EVALUATION).
 func (s *Smoker) injectRepoTar(ctx context.Context, env unit.Executor, repoTar io.Reader) error {

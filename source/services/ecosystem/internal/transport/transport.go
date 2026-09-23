@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -34,9 +35,27 @@ type Client struct {
 // New returns a client over doer. It returns the concrete type: callers in this
 // module are the only ones who can see it, and handing them an interface would
 // hide methods without hiding anything else.
+// The default client deliberately sets no http.Client.Timeout. That field caps
+// the whole round trip and wins over the context, so a 30s default silently
+// capped every call the caller had asked to run longer — Provision above all,
+// which blocks while the node pulls an image and boots a machine. A small test
+// image came back inside 30s and hid it; a real one did not.
+//
+// Deadlines belong to the caller and arrive through ctx (see Do). What stays
+// here is only what makes a dead node fail fast instead of hanging: connect and
+// TLS. No ResponseHeaderTimeout — the node holds a provision open on purpose.
 func New(doer Doer) *Client {
 	if doer == nil {
-		doer = &http.Client{Timeout: 30 * time.Second}
+		doer = &http.Client{
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ExpectContinueTimeout: time.Second,
+				MaxIdleConns:          100,
+				IdleConnTimeout:       90 * time.Second,
+			},
+		}
 	}
 	return &Client{doer: doer}
 }

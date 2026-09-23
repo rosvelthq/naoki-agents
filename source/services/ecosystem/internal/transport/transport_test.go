@@ -204,3 +204,34 @@ func TestNew_NilDoerStillWorks(t *testing.T) {
 		t.Fatal("New(nil) must supply a default client")
 	}
 }
+
+// http.Client.Timeout caps the entire round trip and wins over the context, so a
+// default here silently shortens every call the caller asked to run longer. It
+// did: Provision passes a ten-minute bound and died at thirty seconds against a
+// cold image pull. Conformance never saw it because the small test image came
+// back in time.
+//
+// Deadlines belong to the caller, through ctx. Connect and TLS bounds live on
+// the Transport, where they only make a dead node fail fast.
+func TestDefaultClientLeavesTheDeadlineToTheCaller(t *testing.T) {
+	c := New(nil)
+	hc, ok := c.doer.(*http.Client)
+	if !ok {
+		t.Fatalf("default doer is %T, want *http.Client", c.doer)
+	}
+	if hc.Timeout != 0 {
+		t.Fatalf("default client Timeout = %s, want 0: it caps the whole round trip "+
+			"and overrides any longer deadline the caller passed", hc.Timeout)
+	}
+	tr, ok := hc.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("default transport is %T, want *http.Transport", hc.Transport)
+	}
+	if tr.TLSHandshakeTimeout == 0 {
+		t.Fatal("no TLS handshake bound: a dead node should fail fast, not hang")
+	}
+	if tr.ResponseHeaderTimeout != 0 {
+		t.Fatalf("ResponseHeaderTimeout = %s, want 0: the node holds a provision "+
+			"open while it boots, so bounding headers would cap a boot", tr.ResponseHeaderTimeout)
+	}
+}

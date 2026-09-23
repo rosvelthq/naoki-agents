@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +113,130 @@ func TestLive_DestroyIsIdempotentOnARealNode(t *testing.T) {
 
 	if err := driver.Destroy(ctx, "zz-conformance-never-provisioned"); err != nil {
 		t.Fatalf("Destroy on a project that never existed returned %v; the contract says nil", err)
+	}
+}
+
+// TestLive_MultiUnitEcosystem provisions more than one unit, which the shared
+// conformance suite never does — every scenario there boots a single "probe".
+//
+// That gap matters because a real workload is not one container. A triage
+// environment is an app next to a database on the same bridge, addressing each
+// other by unit name, and the parts of the protocol that only exist for that
+// shape — one provision carrying several units, per-unit refs on the way back,
+// DialAddress resolving each unit separately, one Destroy taking all of them —
+// had no coverage at all against a real node.
+//
+//	NAOKI_LIVE_NKNODE=http://127.0.0.1:8090 \
+//	NAOKI_LIVE_IMAGE=host.lima.internal:11032/naoki/dev/naoki-boot:spike \
+//	go test -C source/services/ecosystem -run Live_MultiUnit -v ./remote/
+func TestLive_MultiUnitEcosystem(t *testing.T) {
+	url, image := liveNode(t)
+
+	driver, err := remote.New(url, remote.WithProvisionTimeout(10*time.Minute))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+
+	const name = "zz-live-multiunit"
+	unitNames := []string{"app", "db"}
+
+	spec := ecosystem.Spec{Name: name, TTL: 20 * time.Minute}
+	for _, u := range unitNames {
+		spec.Units = append(spec.Units, ecosystem.Unit{
+			Name:  u,
+			Image: image,
+			Net:   ecosystem.NetBridge,
+			Ports: []ecosystem.Port{{Port: 8080}},
+		})
+	}
+
+	// Destroy first: a previous run that failed mid-way would otherwise make this
+	// one fail for a reason that has nothing to do with what it measures.
+	_ = driver.Destroy(ctx, ecosystem.EcosystemRef(name))
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		if err := driver.Destroy(cleanup, ecosystem.EcosystemRef(name)); err != nil {
+			t.Errorf("cleanup Destroy: %v", err)
+		}
+	})
+
+	got, err := driver.Provision(ctx, spec)
+	if err != nil {
+		t.Fatalf("Provision of %d units: %v", len(spec.Units), err)
+	}
+	if len(got.Units) != len(unitNames) {
+		t.Fatalf("Provision returned %d units, want %d", len(got.Units), len(unitNames))
+	}
+
+	// Every unit must come back with its own ref. One ref reused across units, or
+	// a missing one, breaks Exec and DialAddress for whichever unit lost.
+	refs := map[string]ecosystem.UnitRef{}
+	for _, u := range got.Units {
+		if u.Ref == "" {
+			t.Fatalf("unit %q came back with no ref", u.Name)
+		}
+		if prev, dup := refs[string(u.Ref)]; dup {
+			t.Fatalf("units %q and %q share the ref %q", prev, u.Name, u.Ref)
+		}
+		refs[string(u.Ref)] = ecosystem.UnitRef(u.Name)
+	}
+
+	// Inspect has to report the same set. A provision that answers with units the
+	// next read cannot find is the failure mode the reconciler cannot survive.
+	back, err := driver.Inspect(ctx, ecosystem.EcosystemRef(name))
+	if err != nil {
+		t.Fatalf("Inspect: %v", err)
+	}
+	if len(back.Units) != len(unitNames) {
+		t.Fatalf("Inspect returned %d units, want %d", len(back.Units), len(unitNames))
+	}
+
+	// Each unit resolves to its own address, and no two collide: a shared address
+	// would route one unit's traffic into another.
+	seen := map[string]string{}
+	for _, u := range back.Units {
+		addr, err := driver.DialAddress(ctx, u.Ref, 8080)
+		if err != nil {
+			t.Fatalf("DialAddress(%s): %v", u.Name, err)
+		}
+		if addr == "" {
+			t.Fatalf("DialAddress(%s) returned an empty address", u.Name)
+		}
+		if other, clash := seen[addr]; clash {
+			t.Fatalf("units %q and %q both dial %s", other, u.Name, addr)
+		}
+		seen[addr] = u.Name
+		t.Logf("unit %s dials %s", u.Name, addr)
+	}
+
+	// Exec has to land in the unit it names, not in whichever one booted first.
+	for _, u := range back.Units {
+		res, err := driver.Exec(ctx, u.Ref, ecosystem.Command{
+			Argv: []string{"/bin/sh", "-c", "hostname; echo marker-" + u.Name},
+		})
+		if err != nil {
+			t.Fatalf("Exec in %s: %v", u.Name, err)
+		}
+		if res.ExitCode != 0 {
+			t.Fatalf("Exec in %s exited %d: %s", u.Name, res.ExitCode, res.Stderr)
+		}
+		if !strings.Contains(res.Stdout, "marker-"+u.Name) {
+			t.Fatalf("Exec in %s did not run there; stdout = %q", u.Name, res.Stdout)
+		}
+	}
+
+	if err := driver.Destroy(ctx, ecosystem.EcosystemRef(name)); err != nil {
+		t.Fatalf("Destroy: %v", err)
+	}
+	exists, err := driver.Exists(ctx, ecosystem.EcosystemRef(name))
+	if err != nil {
+		t.Fatalf("Exists after Destroy: %v", err)
+	}
+	if exists {
+		t.Fatal("Exists says the ecosystem is still there after Destroy took every unit")
 	}
 }

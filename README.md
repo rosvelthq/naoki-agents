@@ -146,18 +146,26 @@ All configuration is read exclusively by the presentation layer and injected int
 
 ## Development
 
-All helper scripts are Go programs under `scripts/`. Run them with `go run -C scripts/<path> .`.
+Run helper scripts with **[GoDo](https://github.com/MY-RV/godo)** (`v0.2+`) from the repo root. [`godo.yaml`](./godo.yaml) is the catalog — that is the default interface:
 
-| Script | Purpose |
-|--------|---------|
-| `scripts/service/preflight` | Local dev preflight: Supabase + Docker + compose (`--minimal` for day-1) |
-| `scripts/service/down` | Stop compose services + local Supabase (reverse of preflight) |
-| `scripts/service/start` | Runs preflight, then starts the API with `.env` loaded (`--skip-preflight` to skip) |
-| `scripts/service/workbench` | Start the Vite dev UI with `.env` + Supabase env merged |
-| `scripts/service/test` | Run all service module tests (E2E excluded) |
-| `scripts/service/e2e` | Start local Supabase, then run integration tests |
-| `scripts/service/dotenv` | Print `.env` as `export` lines or JSON |
-| `scripts/check-secrets` | Scan the Git index for leaked secrets (runs as pre-commit hook) |
+```bash
+godo service preflight
+godo service seed demo
+godo --preview service test
+```
+
+Fallback (no godo on `PATH`): `go run -C scripts/<source>/<command> .` with the same tokens and trailing args.
+
+| Command | Purpose |
+|---------|---------|
+| `godo service preflight` | Local dev preflight: Supabase + Docker + compose (`--minimal` for day-1) |
+| `godo service down` | Stop compose services + local Supabase (reverse of preflight) |
+| `godo service start` | Runs preflight, then starts the API with `.env` loaded (`--skip-preflight` to skip) |
+| `godo service workbench` | Start the Vite dev UI with `.env` + Supabase env merged |
+| `godo service test` | Run all service module tests (E2E excluded) |
+| `godo service e2e` | Start local Supabase, then run integration tests |
+| `godo service dotenv` | Print `.env` as `export` lines or JSON |
+| `go run -C scripts/check-secrets .` | Scan the Git index for leaked secrets (pre-commit / CI; single-segment path, godo fallback) |
 
 `.env` lives at `source/service/presentation/service/.env`. See [environments](./docs/source/service/operations/environments.md) for per-environment variables.
 

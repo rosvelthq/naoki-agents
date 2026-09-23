@@ -22,17 +22,20 @@ Requirements: **Git**, **Go**, and **lefthook** on `PATH` for local pre-commit.
 
 ## Development scripts
 
-All helper scripts live under `scripts/service/` and are Go programs. Run them from the repo root:
+**Default:** run helpers with **[GoDo](https://github.com/MY-RV/godo)** (`v0.2+`) from the repo root. [`godo.yaml`](./godo.yaml) catalogs two-token commands (`<source> <command>` → under `scripts/`).
 
 ```bash
-go run -C scripts/service/preflight .    # local dev preflight (Supabase + Docker + compose)
-go run -C scripts/service/preflight . --minimal   # day-1: .env + Supabase only (see local-dev-day1.md)
-go run -C scripts/service/down .         # stop compose + Supabase (use -compose-only / -supabase-only)
-go run -C scripts/service/start .          # preflight, then start the API server
-go run -C scripts/service/workbench .    # start the Vite dev UI
-go run -C scripts/service/test .         # run all unit tests
-go run -C scripts/service/e2e .          # run integration tests (starts Supabase)
+godo service preflight              # local dev preflight (Supabase + Docker + compose)
+godo service preflight --minimal    # day-1: .env + Supabase only (see local-dev-day1.md)
+godo service down                   # stop compose + Supabase (use -compose-only / -supabase-only)
+godo service start                  # preflight, then start the API server
+godo service workbench              # start the Vite dev UI
+godo service test                   # run all unit tests
+godo service e2e                    # run integration tests (starts Supabase)
+godo --preview service seed demo    # print the expanded command without running
 ```
+
+**Fallback** (godo not on `PATH`): `go run -C scripts/<source>/<command> .` — same tokens and args.
 
 Each script loads environment from `source/service/presentation/service/.env` automatically. See [`docs/source/service/operations/environments.md`](./docs/source/service/operations/environments.md) for required variables per environment.
 
@@ -51,8 +54,8 @@ Long-running steps (`supabase start`, `docker compose up`) stream logs on the te
 `service-start` shells out to it unless you pass `--skip-preflight`:
 
 ```bash
-go run -C scripts/service/start . --skip-preflight
-go run -C scripts/service/start . --minimal    # day-1 preflight only
+godo service start --skip-preflight
+godo service start --minimal    # day-1 preflight only
 ```
 
 **Day-1 / solo setup:** [`docs/source/service/operations/local-dev-day1.md`](./docs/source/service/operations/local-dev-day1.md) — copy `.env.example` → `.env`, then `--minimal` skips GitHub PEM, insecure-registry, and compose. Preflight does not modify `.env`.

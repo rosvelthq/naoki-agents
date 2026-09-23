@@ -1,0 +1,7 @@
+version: "0.1"
+dialect: matcher
+
+scripts:
+  # go run -C scripts/<source>/<command> . [-- args…]
+  # example: godo service seed demo  →  go run -C scripts/service/seed . demo
+  "${SOURCE} ${COMMAND}": go run -C scripts/${godo:argv[SOURCE]}/${godo:argv[COMMAND]} . ${godo:args}

@@ -74,7 +74,7 @@ func TestDiff_SplitsNewAndFixed(t *testing.T) {
 		{Rule: "service-root-filename", Path: "b/service.go"},
 	}
 	baseline := map[string]bool{
-		current[0].Key():          true,
+		current[0].Key():           true,
 		"forbidden-dir-name\tgone": true,
 	}
 
@@ -84,5 +84,257 @@ func TestDiff_SplitsNewAndFixed(t *testing.T) {
 	}
 	if len(fixed) != 1 || fixed[0] != "forbidden-dir-name\tgone" {
 		t.Fatalf("fixed: got %v", fixed)
+	}
+}
+
+// TestCollect_FindsNewRules gives every rule added for the services migration
+// one violating case and one allowed case. A rule that cannot distinguish the
+// two is worse than no rule: it turns into noise nobody reads.
+func TestCollect_FindsNewRules(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+
+	// library-imports-port + library-imports-service + library-imports-usecase:
+	// violating.
+	write(t, root, "source/service/core/application/library/jobs/enqueue/enqueue.go",
+		`package enqueue
+import (
+	_ "naokiagents/service/core/application/library/jobs/payload"
+	_ "naokiagents/service/core/application/services/agentloop"
+	_ "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
+	_ "naokiagents/service/core/domain/ticket"
+	_ "naokiagents/service/core/ports/output/jobqueue"
+)`)
+	// The three library rules: allowed — domain, contract types (the sanctioned
+	// way to reach a service) and a sibling under the same library tree.
+	write(t, root, "source/service/core/application/library/jobs/payload/payload.go",
+		`package payload
+import (
+	_ "naokiagents/service/core/application/interfaces"
+	_ "naokiagents/service/core/application/library/jobs/enqueue"
+	_ "naokiagents/service/core/domain/ticket"
+)`)
+
+	// adapter-imports-service + adapter-service-locator: violating.
+	write(t, root, "source/service/adapters/httpapi/platform/handlers/tickets/transition.go",
+		`package tickets
+import (
+	"naokiagents/service/core/application/services/ticketmove"
+	"naokiagents/service/infrastructure/di"
+)
+func handle(s *di.Scope) { _ = di.MustGet[*ticketmove.Service](s) }`)
+	// adapter-imports-service + adapter-service-locator: allowed — enters
+	// through a use case, and MustGet on a package that is not ours.
+	write(t, root, "source/service/adapters/httpapi/platform/handlers/tickets/list.go",
+		`package tickets
+import _ "naokiagents/service/core/application/usecases/tickets/resources/tickets/list"
+func resolve(s any) any { return goxdi.MustGet[int](s) }`)
+	// adapter-service-locator: an alias does not hide the container.
+	write(t, root, "source/service/adapters/workers/execution/handler.go",
+		`package execution
+import dii "naokiagents/service/infrastructure/di"
+func run(s *dii.Scope) { _ = dii.MustGet[int](s) }`)
+	// adapter-service-locator: allowed — presentation/ is the composition root.
+	write(t, root, "source/service/presentation/service/wire.go",
+		`package service
+import "naokiagents/service/infrastructure/di"
+func wire(s *di.Scope) { _ = di.MustGet[int](s) }`)
+
+	// usecase-tree-shape + slice-without-test: allowed — four segments below
+	// usecases/, classification present, test alongside. Use cases may hold ports.
+	write(t, root, "source/service/core/application/usecases/tickets/resources/tickets/create/create_ticket_execute.go",
+		`package create
+import _ "naokiagents/service/core/ports/output/ticketrepository"`)
+	write(t, root, "source/service/core/application/usecases/tickets/resources/tickets/create/create_ticket_test.go",
+		`package create`)
+	// usecase-tree-shape: violating — no classification segment.
+	write(t, root, "source/service/core/application/usecases/slack/oauth/start/start_slack_oauth_execute.go", `package start`)
+	write(t, root, "source/service/core/application/usecases/slack/oauth/start/start_slack_oauth_test.go", `package start`)
+	// usecase-tree-shape: violating — classification present, {subject} missing.
+	write(t, root, "source/service/core/application/usecases/tickets/capabilities/publishticket/publishticket_execute.go", `package publishticket`)
+	write(t, root, "source/service/core/application/usecases/tickets/capabilities/publishticket/publishticket_test.go", `package publishticket`)
+	// slice-without-test: violating — conforming path, no {prefix}_test.go.
+	write(t, root, "source/service/core/application/usecases/vcs/resources/links/delete/delete_link_execute.go", `package delete`)
+
+	got, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantRules := map[string]int{
+		"library-imports-port":    1,
+		"library-imports-service": 1,
+		"library-imports-usecase": 1,
+		"adapter-imports-service": 1,
+		"adapter-service-locator": 2, // plain import and alias; not presentation, not goxdi
+		"usecase-tree-shape":      2,
+		"slice-without-test":      1,
+	}
+	counts := map[string]int{}
+	for _, v := range got {
+		counts[v.Rule]++
+	}
+	for rule, want := range wantRules {
+		if counts[rule] != want {
+			t.Errorf("rule %s: got %d violations, want %d (all: %v)", rule, counts[rule], want, got)
+		}
+	}
+	if len(got) != 9 {
+		t.Errorf("total violations: got %d, want 9: %v", len(got), got)
+	}
+}
+
+func TestCollect_ServiceLocatorDetailNamesTheAlias(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "source/service/adapters/workers/execution/handler.go",
+		`package execution
+import dii "naokiagents/service/infrastructure/di"
+func run(s *dii.Scope) { _ = dii.MustGet[int](s) }`)
+
+	got, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Detail != "dii.MustGet" {
+		t.Fatalf("got %v, want one adapter-service-locator with detail dii.MustGet", got)
+	}
+}
+
+func TestDedupe_CollapsesRepeatedKeys(t *testing.T) {
+	t.Parallel()
+	// Directory-keyed rules fire once per file in the directory; the baseline
+	// must carry one entry per key or -update writes duplicate lines.
+	in := []Violation{
+		{Rule: "usecase-tree-shape", Path: "a/b"},
+		{Rule: "usecase-tree-shape", Path: "a/b"},
+		{Rule: "usecase-tree-shape", Path: "a/c"},
+	}
+	got := dedupe(in)
+	if len(got) != 2 || got[0].Path != "a/b" || got[1].Path != "a/c" {
+		t.Fatalf("got %v, want one entry per key", got)
+	}
+}
+
+// TestCollect_NewTreeRules covers the destination layout: the strangler
+// direction, the service graph, the composition root, and the shape of a
+// service. These rules are born with zero real violations — source/services/
+// does not exist yet — so this test and the manual injection are the only
+// evidence they work at all.
+func TestCollect_NewTreeRules(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+
+	write(t, root, "source/services/ecosystem/go.mod", "module naokiagents/services/ecosystem\n\ngo 1.23.0\n")
+	write(t, root, "source/services/tickets/go.mod", "module naokiagents/services/tickets\n\ngo 1.23.0\n")
+	write(t, root, "source/services/billing/go.mod", "module naokiagents/services/billing\n\ngo 1.23.0\n")
+
+	// service-graph-cycle: violating — ecosystem <-> tickets, both directions.
+	write(t, root, "source/services/ecosystem/ecosystem.go",
+		`package ecosystem
+import _ "naokiagents/services/tickets"`)
+	write(t, root, "source/services/tickets/tickets.go",
+		`package tickets
+import "naokiagents/services/ecosystem"
+type Provisioner interface{ Provision(spec ecosystem.Spec) error }`)
+	// service-graph-cycle + concrete-outside-host: allowed — a one-way edge,
+	// and naming a contract type is not building a concrete one.
+	write(t, root, "source/services/billing/billing.go",
+		`package billing
+import "naokiagents/services/ecosystem"
+var _ ecosystem.Spec`)
+
+	// new-imports-legacy: violating — the new tree reaching back into the old.
+	write(t, root, "source/services/ecosystem/internal/store/store.go",
+		`package store
+import _ "naokiagents/service/core/domain/environment"`)
+	// new-imports-legacy: violating in platform/ too, not only services/.
+	write(t, root, "source/platform/ids/ids.go",
+		`package ids
+import _ "naokiagents/service/infrastructure/postgresql"`)
+
+	// concrete-outside-host: violating — a consumer building another service.
+	write(t, root, "source/services/billing/internal/wire.go",
+		`package internal
+import "naokiagents/services/ecosystem"
+func build(db any) any { return ecosystem.New(db) }`)
+	// concrete-outside-host: allowed — host/ is the composition root.
+	write(t, root, "source/host/wire.go",
+		`package host
+import "naokiagents/services/ecosystem"
+func wire(db any) any { return ecosystem.New(db) }`)
+	// new-imports-legacy + concrete-outside-host: allowed — the bridge step 02
+	// installs. The old tree may call the new one and wire the remote client;
+	// that seam is the whole point of the strangler.
+	write(t, root, "source/service/adapters/environments/microvm/client.go",
+		`package microvm
+import "naokiagents/services/ecosystem"
+func dial(url string) any { return ecosystem.NewRemote(url) }`)
+
+	// service-shape: violating — a service with no root package file.
+	write(t, root, "source/services/broken/go.mod", "module naokiagents/services/broken\n\ngo 1.23.0\n")
+
+	got, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantRules := map[string]int{
+		"new-imports-legacy":    2, // services/ and platform/
+		"service-graph-cycle":   2, // both imports that close the cycle
+		"concrete-outside-host": 1, // billing, not host, not the bridge
+		"service-shape":         1, // broken/ has no broken.go
+	}
+	counts := map[string]int{}
+	for _, v := range got {
+		counts[v.Rule]++
+	}
+	for rule, want := range wantRules {
+		if counts[rule] != want {
+			t.Errorf("rule %s: got %d violations, want %d (all: %v)", rule, counts[rule], want, got)
+		}
+	}
+	if len(got) != 6 {
+		t.Errorf("total violations: got %d, want 6: %v", len(got), got)
+	}
+}
+
+// TestCollect_ServiceModuleComesFromGoMod pins the reason the graph rules read
+// each service's go.mod instead of assuming the directory mirrors the module
+// path: step 02 has not picked a module name yet, and a rule that guesses wrong
+// is a rule that silently never fires.
+func TestCollect_ServiceModuleComesFromGoMod(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+
+	write(t, root, "source/services/agents/go.mod", "module naokiagents/agentruntime\n\ngo 1.23.0\n")
+	write(t, root, "source/services/ecosystem/go.mod", "module naokiagents/eco/v2\n\ngo 1.23.0\n")
+	write(t, root, "source/services/agents/agents.go",
+		`package agents
+import _ "naokiagents/eco/v2"`)
+	write(t, root, "source/services/ecosystem/ecosystem.go",
+		`package ecosystem
+import _ "naokiagents/agentruntime"`)
+
+	got, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %v, want both imports reported as service-graph-cycle", got)
+	}
+	for _, v := range got {
+		if v.Rule != "service-graph-cycle" {
+			t.Errorf("unexpected rule %s at %s", v.Rule, v.Path)
+		}
+	}
+}
+
+// TestCollect_NoTreeIsAnError guards the mode where every tree is missing:
+// silently reporting a clean run would be the worst possible answer.
+func TestCollect_NoTreeIsAnError(t *testing.T) {
+	t.Parallel()
+	if _, err := Collect(t.TempDir()); err == nil {
+		t.Fatal("want an error when no source tree exists, got nil")
 	}
 }

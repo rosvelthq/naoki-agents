@@ -1,27 +1,69 @@
-// Command service-rulecheck enforces the architecture rules that grep can
-// see (docs/source/service/rules/): forbidden import directions and
-// forbidden file/dir names. Violations that predate the check live in
-// baseline.txt; the command fails only on NEW violations, so the baseline
-// shrinks over time and CI blocks regressions.
+// Command service-rulecheck enforces the architecture rules that a parser can
+// see (docs/source/service/rules/): forbidden import directions, forbidden
+// file and dir names, use case tree shape, leaves without a test, and the
+// service-locator ban outside the composition root. It covers both trees of
+// the services migration — source/service/ on its way out and
+// source/services/ + host/ + platform/ on its way in — so the destination
+// layout cannot accumulate debt while it grows.
+//
+// Violations that predate a rule live in baseline.txt; the command fails only
+// on NEW violations, so the baseline shrinks over time and CI blocks
+// regressions.
 //
 //	go run -C scripts/service/rulecheck .            # check against baseline
 //	go run -C scripts/service/rulecheck . -update    # rewrite baseline from current state
 package main
 
 import (
+	"bytes"
+	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 )
 
 const baselineFile = "baseline.txt"
+
+// Trees the checker walks. One that does not exist yet is skipped: the
+// destination layout grows a service at a time, and source/service/ is meant
+// to disappear at the end of the migration.
+var walkRoots = []string{
+	"source/service",
+	"source/services",
+	"source/host",
+	"source/platform",
+}
+
+// Import path prefixes the direction rules match on.
+const (
+	impLegacy   = "naokiagents/service/" // the tree being strangled (singular)
+	impUsecases = "naokiagents/service/core/application/usecases/"
+	impServices = "naokiagents/service/core/application/services/"
+	impPortsOut = "naokiagents/service/core/ports/output"
+	impDI       = "naokiagents/service/infrastructure/di"
+)
+
+// Repo-relative path prefixes that scope each rule. A rule that does not name
+// its scope here applies to everything the walk reaches.
+const (
+	dirCore        = "source/service/core/"
+	dirAppLibrary  = "source/service/core/application/library/"
+	dirUsecases    = "source/service/core/application/usecases/"
+	dirAdapters    = "source/service/adapters/"
+	dirLegacyRoot  = "source/service/presentation/"
+	dirNewServices = "source/services/"
+	dirHost        = "source/host/"
+	dirPlatform    = "source/platform/"
+)
 
 // Violation is one broken rule at one location.
 type Violation struct {
@@ -35,6 +77,21 @@ func (v Violation) Key() string {
 		return v.Rule + "\t" + v.Path
 	}
 	return v.Rule + "\t" + v.Path + "\t" + v.Detail
+}
+
+// service is one directory under source/services/: a unit of the destination
+// layout.
+type service struct {
+	Name   string // directory name, which is also its root file's base name
+	Dir    string // repo-relative directory
+	Module string // module path from its go.mod, or the conventional mirror of Dir
+}
+
+// crossing is one import that carries a service-to-service edge, remembered
+// with its site so the cycle rule can key on a file instead of a graph node.
+type crossing struct {
+	From, To  string
+	File, Imp string
 }
 
 func main() {
@@ -87,67 +144,143 @@ func main() {
 	fmt.Printf("OK: no new violations (%d baselined)\n", len(violations)-len(fixed))
 }
 
-// Collect walks source/service and returns every rule violation found.
+// Collect walks every tree of the migration and returns each rule violation
+// found, sorted and deduplicated so the baseline is stable across runs.
 func Collect(root string) ([]Violation, error) {
-	var out []Violation
-
-	core := filepath.Join(root, "source", "service", "core")
-	err := filepath.WalkDir(core, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel := filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))
-
-		if d.IsDir() {
-			name := d.Name()
-			if name == "helpers" || name == "utilities" {
-				out = append(out, Violation{Rule: "forbidden-dir-name", Path: rel})
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-
-		if strings.Contains(rel, "/application/services/") && d.Name() == "service.go" {
-			out = append(out, Violation{Rule: "service-root-filename", Path: rel})
-		}
-
-		imports, err := fileImports(path)
-		if err != nil {
-			return fmt.Errorf("%s: %w", rel, err)
-		}
-		out = append(out, importViolations(rel, imports)...)
-		return nil
-	})
+	services, err := discoverServices(root)
 	if err != nil {
 		return nil, err
 	}
+	// serviceOf maps an import path to the service that owns it.
+	serviceOf := func(imp string) (service, bool) {
+		for _, s := range services {
+			if imp == s.Module || strings.HasPrefix(imp, s.Module+"/") {
+				return s, true
+			}
+		}
+		return service{}, false
+	}
+
+	out := serviceShapeViolations(root, services)
+	edges := map[string][]string{}
+	var crossings []crossing
+
+	trees := 0
+	for _, tree := range walkRoots {
+		abs := filepath.Join(root, filepath.FromSlash(tree))
+		if _, err := os.Stat(abs); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		trees++
+		err := filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel := filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator)))
+
+			if d.IsDir() {
+				switch d.Name() {
+				case "testdata", "node_modules":
+					return fs.SkipDir
+				case "helpers", "utilities":
+					// RAP-01: shared mechanics live in library/, never in a
+					// folder named for being a junk drawer.
+					if strings.HasPrefix(rel, dirCore) {
+						out = append(out, Violation{Rule: "forbidden-dir-name", Path: rel})
+					}
+				}
+				return nil
+			}
+			if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+				return nil
+			}
+
+			// RSC-02: a service package root file is {service}_service.go.
+			if strings.Contains(rel, "/application/services/") && d.Name() == "service.go" {
+				out = append(out, Violation{Rule: "service-root-filename", Path: rel})
+			}
+			out = append(out, usecaseShapeViolations(rel, filepath.Dir(p))...)
+
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), p, src, parser.SkipObjectResolution)
+			if err != nil {
+				return fmt.Errorf("%s: %w", rel, err)
+			}
+			imports := fileImports(file)
+			out = append(out, importViolations(rel, imports)...)
+			out = append(out, serviceLocatorViolations(rel, src, file)...)
+
+			owner := ownerService(rel)
+			out = append(out, newTreeViolations(rel, imports)...)
+			out = append(out, concreteOutsideHost(rel, file, serviceOf, owner)...)
+			if owner != "" {
+				for _, imp := range imports {
+					dep, ok := serviceOf(imp)
+					if !ok || dep.Name == owner {
+						continue
+					}
+					edges[owner] = append(edges[owner], dep.Name)
+					crossings = append(crossings, crossing{From: owner, To: dep.Name, File: rel, Imp: imp})
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if trees == 0 {
+		return nil, fmt.Errorf("no source tree found under %s (looked for %s)", root, strings.Join(walkRoots, ", "))
+	}
+
+	out = append(out, graphCycleViolations(edges, crossings)...)
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
-	return out, nil
+	return dedupe(out), nil
 }
 
 // importViolations applies the import-direction rules to one file.
 func importViolations(rel string, imports []string) []Violation {
-	const (
-		usecases = "naokiagents/service/core/application/usecases/"
-		services = "naokiagents/service/core/application/services/"
-	)
 	inUsecases := strings.Contains(rel, "/application/usecases/")
 	inServices := strings.Contains(rel, "/application/services/")
-	inCore := strings.Contains(rel, "source/service/core/")
+	inAppLibrary := strings.HasPrefix(rel, dirAppLibrary)
+	inAdapters := strings.HasPrefix(rel, dirAdapters)
+	inCore := strings.HasPrefix(rel, dirCore)
 
 	var out []Violation
 	for _, imp := range imports {
 		switch {
-		case inUsecases && strings.HasPrefix(imp, services):
+		case inAppLibrary && strings.HasPrefix(imp, impPortsOut):
+			// RAP-01: library is stateless mechanics and factories. Holding a
+			// port makes it orchestration, which belongs to a use case.
+			out = append(out, Violation{Rule: "library-imports-port", Path: rel, Detail: imp})
+		case inAppLibrary && strings.HasPrefix(imp, impServices):
+			// RAP-01, textually: "core/application/library/ MUST NOT import
+			// use case leaves or concrete service packages". Most of these
+			// point at services/agentloop — the coupling that has to break
+			// when agents becomes a service of its own.
+			out = append(out, Violation{Rule: "library-imports-service", Path: rel, Detail: imp})
+		case inAppLibrary && strings.HasPrefix(imp, impUsecases):
+			// RAP-01 scope law: the widest library must not reach back into
+			// the narrowest layer above it.
+			out = append(out, Violation{Rule: "library-imports-usecase", Path: rel, Detail: imp})
+		case inAdapters && strings.HasPrefix(imp, impServices):
+			// RSC-03 states this for application callers ("MUST NOT import the
+			// concrete service package"); the direction is the same for an
+			// adapter, which enters through a use case. The adapter-side rule
+			// (RAD) is still a TODO in docs/source/service/rules/TODO.md — this
+			// check measures the debt meanwhile.
+			out = append(out, Violation{Rule: "adapter-imports-service", Path: rel, Detail: imp})
+		case inUsecases && strings.HasPrefix(imp, impServices):
 			// RSC-03: use cases must depend on interfaces/, not concrete services.
 			out = append(out, Violation{Rule: "usecase-imports-concrete-service", Path: rel, Detail: imp})
-		case inServices && strings.HasPrefix(imp, usecases):
+		case inServices && strings.HasPrefix(imp, impUsecases):
 			// RSC-02: dependency direction is usecase -> service, never back.
 			out = append(out, Violation{Rule: "service-imports-usecase", Path: rel, Detail: imp})
-		case inUsecases && strings.HasPrefix(imp, usecases) && !strings.Contains(imp, "/library"):
+		case inUsecases && strings.HasPrefix(imp, impUsecases) && !strings.Contains(imp, "/library"):
 			// RAP-02: usecase -> usecase composition is forbidden; extract a service.
 			out = append(out, Violation{Rule: "usecase-imports-usecase", Path: rel, Detail: imp})
 		case inCore && imp == "log":
@@ -156,6 +289,278 @@ func importViolations(rel string, imports []string) []Violation {
 		}
 	}
 	return out
+}
+
+// newTreeViolations reports the destination tree reaching back into the tree
+// being strangled. The strangler only terminates if the arrow points one way:
+// the old tree calls the new one through a bridge adapter, and the new one
+// never calls the old one. The day a new service needs a type and finds it in
+// source/service/, importing it drags the whole old tree into the new go.mod
+// and the extraction never finishes.
+func newTreeViolations(rel string, imports []string) []Violation {
+	if !inNewTree(rel) {
+		return nil
+	}
+	var out []Violation
+	for _, imp := range imports {
+		if strings.HasPrefix(imp, impLegacy) {
+			out = append(out, Violation{Rule: "new-imports-legacy", Path: rel, Detail: imp})
+		}
+	}
+	return out
+}
+
+// concreteOutsideHost reports naming another service's concrete constructor
+// outside the composition root: only host/ builds concrete types (README §Las
+// cuatro reglas, #2), everyone else declares a narrow port and receives it.
+//
+// What a parser can see is the constructor — New… on another service's package
+// — which is how a concrete type actually enters a consumer. Naming that
+// service's contract types is allowed and is not a constructor: a narrow port
+// says Provision(ctx, ecosystem.Spec) precisely so the caller never builds one.
+//
+// Scoped to the new tree. source/service/ is excluded on purpose: the bridge
+// adapter that step 02 installs (adapters/environments/microvm/ calling
+// ecosystem.NewRemote) is the intended seam, wired by the old tree's own DI.
+func concreteOutsideHost(rel string, file *ast.File, serviceOf func(string) (service, bool), owner string) []Violation {
+	if !inNewTree(rel) || strings.HasPrefix(rel, dirHost) {
+		return nil
+	}
+	locals := map[string]service{}
+	for _, imp := range file.Imports {
+		p := strings.Trim(imp.Path.Value, `"`)
+		dep, ok := serviceOf(p)
+		if !ok || dep.Name == owner {
+			continue
+		}
+		name := path.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "_" || name == "." {
+			continue
+		}
+		locals[name] = dep
+	}
+	if len(locals) == 0 {
+		return nil
+	}
+
+	var out []Violation
+	seen := map[string]bool{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok || !strings.HasPrefix(sel.Sel.Name, "New") {
+			return true
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		dep, ok := locals[id.Name]
+		if !ok {
+			return true
+		}
+		if detail := dep.Name + "." + sel.Sel.Name; !seen[detail] {
+			seen[detail] = true
+			out = append(out, Violation{Rule: "concrete-outside-host", Path: rel, Detail: detail})
+		}
+		return true
+	})
+	return out
+}
+
+// graphCycleViolations reports the import that closes a cycle between
+// services: A -> B where B already reaches A (README §Las cuatro reglas, #3).
+// Keyed on the file and the import, like every other direction rule, so the
+// entry survives unrelated edits and never depends on traversal order.
+func graphCycleViolations(edges map[string][]string, crossings []crossing) []Violation {
+	var out []Violation
+	for _, c := range crossings {
+		if reaches(edges, c.To, c.From) {
+			out = append(out, Violation{Rule: "service-graph-cycle", Path: c.File, Detail: c.Imp})
+		}
+	}
+	return out
+}
+
+// reaches reports whether from can get to target by following service imports.
+func reaches(edges map[string][]string, from, target string) bool {
+	seen := map[string]bool{}
+	stack := []string{from}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n == target {
+			return true
+		}
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		stack = append(stack, edges[n]...)
+	}
+	return false
+}
+
+// serviceShapeViolations reports a service with no public API. The root package
+// file is the service's entire declared surface (README §La forma de un
+// servicio); without it there is nothing for a consumer to depend on, and
+// internal/ is reachable only by the service itself anyway.
+//
+// Nothing here checks access to another service's internal/: the Go compiler
+// already refuses it. A rule for that would be redundant and would suggest the
+// guarantee comes from this checker.
+func serviceShapeViolations(root string, services []service) []Violation {
+	var out []Violation
+	for _, s := range services {
+		api := filepath.Join(root, filepath.FromSlash(s.Dir), s.Name+".go")
+		if _, err := os.Stat(api); errors.Is(err, fs.ErrNotExist) {
+			out = append(out, Violation{Rule: "service-shape", Path: s.Dir, Detail: s.Name + ".go"})
+		}
+	}
+	return out
+}
+
+// discoverServices lists the destination services. Each module path comes from
+// the service's own go.mod, so the import rules do not depend on guessing a
+// naming convention before step 02 picks one; a service without go.mod yet
+// falls back to the mirror of its directory, which every module in this repo
+// follows.
+func discoverServices(root string) ([]service, error) {
+	dir := filepath.Join(root, filepath.FromSlash(dirNewServices))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var out []service
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		s := service{Name: e.Name(), Dir: dirNewServices + e.Name()}
+		s.Module = "naokiagents/" + strings.TrimPrefix(s.Dir, "source/")
+		mod, ok, err := modulePath(filepath.Join(dir, e.Name(), "go.mod"))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			s.Module = mod
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func modulePath(goMod string) (string, bool, error) {
+	data, err := os.ReadFile(goMod)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(rest), true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// ownerService names the service a file belongs to, or "" outside services/.
+func ownerService(rel string) string {
+	if !strings.HasPrefix(rel, dirNewServices) {
+		return ""
+	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(rel, dirNewServices), "/")
+	return name
+}
+
+func inNewTree(rel string) bool {
+	return strings.HasPrefix(rel, dirNewServices) ||
+		strings.HasPrefix(rel, dirHost) ||
+		strings.HasPrefix(rel, dirPlatform)
+}
+
+// usecaseShapeViolations applies the rules a use case leaf's own files reveal:
+// where the leaf sits (RUC-01) and whether it has a test (RUC-02). Both are
+// keyed on the leaf directory, so the entry survives edits inside the leaf.
+func usecaseShapeViolations(rel, dir string) []Violation {
+	if !strings.HasPrefix(rel, dirUsecases) || !strings.HasSuffix(rel, "_execute.go") {
+		return nil
+	}
+	leaf := path.Dir(rel)
+	var out []Violation
+
+	// RUC-01: exactly {module}/{resources|capabilities}/{subject}/{usecase}.
+	segments := strings.Split(strings.TrimPrefix(leaf, dirUsecases), "/")
+	if len(segments) != 4 || (segments[1] != "resources" && segments[1] != "capabilities") {
+		out = append(out, Violation{Rule: "usecase-tree-shape", Path: leaf})
+	}
+
+	// RUC-02: the five root files of a leaf include {prefix}_test.go.
+	prefix := strings.TrimSuffix(path.Base(rel), "_execute.go")
+	if _, err := os.Stat(filepath.Join(dir, prefix+"_test.go")); errors.Is(err, fs.ErrNotExist) {
+		out = append(out, Violation{Rule: "slice-without-test", Path: leaf, Detail: prefix})
+	}
+	return out
+}
+
+// serviceLocatorViolations reports resolving dependencies from the DI container
+// outside the composition root. presentation/ wires the graph; everywhere else
+// takes its dependencies as parameters, or the graph is unreviewable. core/ is
+// already blocked from importing the container by depguard (.golangci.yml
+// core-inward-only), so this covers adapters/ and infrastructure/. The rule it
+// will cite once written is RBO (docs/source/service/rules/TODO.md).
+//
+// Keyed on the file, not the call site: a line number would churn the baseline
+// on every edit above it.
+func serviceLocatorViolations(rel string, src []byte, file *ast.File) []Violation {
+	if strings.HasPrefix(rel, dirLegacyRoot) || !bytes.Contains(src, []byte("MustGet")) {
+		return nil
+	}
+	local, ok := diLocalName(file)
+	if !ok {
+		return nil
+	}
+	found := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "MustGet" {
+			return !found
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && id.Name == local {
+			found = true
+		}
+		return !found
+	})
+	if !found {
+		return nil
+	}
+	return []Violation{{Rule: "adapter-service-locator", Path: rel, Detail: local + ".MustGet"}}
+}
+
+// diLocalName returns the name the file uses for the DI package, so an alias
+// is caught and a lookalike selector (goxdi.MustGet) is not.
+func diLocalName(file *ast.File) (string, bool) {
+	for _, imp := range file.Imports {
+		if strings.Trim(imp.Path.Value, `"`) != impDI {
+			continue
+		}
+		if imp.Name == nil {
+			return "di", true
+		}
+		if name := imp.Name.Name; name != "_" && name != "." {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 // Diff splits current violations into new-vs-baseline and reports baseline
@@ -177,16 +582,26 @@ func Diff(current []Violation, baseline map[string]bool) (fresh []Violation, fix
 	return fresh, fixed
 }
 
-func fileImports(path string) ([]string, error) {
-	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-	if err != nil {
-		return nil, err
+// dedupe drops repeated keys from a sorted slice: directory-keyed rules fire
+// once per file in the directory.
+func dedupe(sorted []Violation) []Violation {
+	out := sorted[:0]
+	var last string
+	for i, v := range sorted {
+		if key := v.Key(); i == 0 || key != last {
+			out = append(out, v)
+			last = key
+		}
 	}
-	out := make([]string, 0, len(f.Imports))
-	for _, imp := range f.Imports {
+	return out
+}
+
+func fileImports(file *ast.File) []string {
+	out := make([]string, 0, len(file.Imports))
+	for _, imp := range file.Imports {
 		out = append(out, strings.Trim(imp.Path.Value, `"`))
 	}
-	return out, nil
+	return out
 }
 
 func readBaseline(path string) (map[string]bool, error) {
@@ -211,8 +626,11 @@ func readBaseline(path string) (map[string]bool, error) {
 func writeBaseline(path string, violations []Violation) error {
 	var b strings.Builder
 	b.WriteString("# Known rule violations, frozen so CI only blocks NEW ones.\n")
-	b.WriteString("# Shrink this file by fixing entries; never grow it silently.\n")
-	b.WriteString("# Regenerate: go run -C scripts/service/rulecheck . -update\n")
+	b.WriteString("# This file may only shrink: fix entries to remove them, never add one.\n")
+	b.WriteString("# A new violation is a CI failure, not a baseline entry.\n")
+	b.WriteString("# The destination tree (source/services, host, platform) has no entries\n")
+	b.WriteString("# here and must keep none: its rules were written while it was empty.\n")
+	b.WriteString("# Regenerate after fixing: go run -C scripts/service/rulecheck . -update\n")
 	for _, v := range violations {
 		b.WriteString(v.Key())
 		b.WriteString("\n")

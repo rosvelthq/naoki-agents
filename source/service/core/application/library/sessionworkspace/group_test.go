@@ -6,7 +6,6 @@ import (
 
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 type fakeEnvRepo struct {
@@ -38,29 +37,6 @@ func (f *fakeEnvRepo) GetEndpoint(context.Context, string, string, int) (*domain
 }
 func (f *fakeEnvRepo) DeleteEndpointsByEnvironmentID(context.Context, string) error { return nil }
 
-type fakeProvider struct {
-	lastID  string
-	lastCmd []string
-}
-
-func (p *fakeProvider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { return nil }
-func (p *fakeProvider) List(context.Context, map[string]string) ([]pod.Listed, error) {
-	return nil, nil
-}
-func (p *fakeProvider) Remove(context.Context, string) error { return nil }
-func (p *fakeProvider) Exec(_ context.Context, id string, cmd []string, _ string) (pod.ExecResult, error) {
-	p.lastID = id
-	p.lastCmd = cmd
-	return pod.ExecResult{ExitCode: 0, Stdout: "ok"}, nil
-}
-func (p *fakeProvider) CopyPath(context.Context, string, string, string) error { return nil }
-
-func (p *fakeProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "", nil
-}
-func (p *fakeProvider) PruneOrphanNets(context.Context) error { return nil }
-func (p *fakeProvider) Close() error                                 { return nil }
-
 func TestGroup_SnapshotRunningEndpoints(t *testing.T) {
 	repo := &fakeEnvRepo{
 		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning},
@@ -69,29 +45,21 @@ func TestGroup_SnapshotRunningEndpoints(t *testing.T) {
 			{ContainerName: "frontend", ContainerRef: "ctr-1", HostPort: 3001, ContainerPort: 3001},
 		},
 	}
-	provider := &fakeProvider{}
-	g := NewGroup("tkt-1", repo, provider)
+	g := NewGroup("tkt-1", repo)
 
-	envs := g.Pods()
-	if len(envs) != 1 {
-		t.Fatalf("len=%d want 1", len(envs))
+	// Two endpoints, one container: a workspace is a unit, not a port.
+	if names := g.Names(); len(names) != 1 || names[0] != "frontend" {
+		t.Fatalf("names=%v want [frontend]", names)
 	}
-	if g.ID() != "env-1" {
-		t.Fatalf("ID()=%q want env-1", g.ID())
+	if g.EnvironmentID() != "env-1" {
+		t.Fatalf("EnvironmentID()=%q want env-1", g.EnvironmentID())
 	}
-	env, err := g.Get("frontend")
-	if err != nil {
-		t.Fatal(err)
+	ref, ok := g.Unit("frontend")
+	if !ok || ref != "ctr-1" {
+		t.Fatalf("Unit(frontend)=%q,%v want ctr-1,true", ref, ok)
 	}
-	if env.Ref() != "ctr-1" {
-		t.Fatalf("Ref()=%q want ctr-1", env.Ref())
-	}
-	res, err := env.Exec(context.Background(), []string{"echo", "hi"}, "/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Stdout != "ok" || provider.lastID != "ctr-1" {
-		t.Fatalf("exec result=%+v lastID=%q", res, provider.lastID)
+	if _, ok := g.Unit("nope"); ok {
+		t.Fatal("resolved a workspace that is not in the environment")
 	}
 }
 
@@ -99,12 +67,12 @@ func TestGroup_EmptyWhenNotRunning(t *testing.T) {
 	repo := &fakeEnvRepo{
 		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusBooting},
 	}
-	g := NewGroup("tkt-1", repo, &fakeProvider{})
-	if n := len(g.Pods()); n != 0 {
+	g := NewGroup("tkt-1", repo)
+	if n := len(g.Names()); n != 0 {
 		t.Fatalf("len=%d want 0 while BOOTING", n)
 	}
-	if id := g.ID(); id != "" {
-		t.Fatalf("ID()=%q want empty while BOOTING", id)
+	if id := g.EnvironmentID(); id != "" {
+		t.Fatalf("EnvironmentID()=%q want empty while BOOTING", id)
 	}
 }
 
@@ -112,9 +80,9 @@ func TestGroup_IDWithoutPriorSnapshot(t *testing.T) {
 	repo := &fakeEnvRepo{
 		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning},
 	}
-	g := NewGroup("tkt-1", repo, &fakeProvider{})
-	if g.ID() != "env-1" {
-		t.Fatalf("ID()=%q want env-1 without prior Pods/Get", g.ID())
+	g := NewGroup("tkt-1", repo)
+	if g.EnvironmentID() != "env-1" {
+		t.Fatalf("EnvironmentID()=%q want env-1 without a prior resolve", g.EnvironmentID())
 	}
 }
 
@@ -125,23 +93,40 @@ func TestGroup_AliasResolvesToPrimary(t *testing.T) {
 			{ContainerName: "web", ContainerRef: "ctr-web", HostPort: 3000, ContainerPort: 3000},
 		},
 	}
-	g := NewGroup("tkt-1", repo, &fakeProvider{})
+	g := NewGroup("tkt-1", repo)
 	g.Alias("Landing-Page", "web")
 	g.Alias("web", "web") // no-op
 
-	envs := g.Pods()
-	if _, ok := envs["web"]; !ok {
+	primary, ok := g.Unit("web")
+	if !ok {
 		t.Fatal("missing primary web")
 	}
-	if _, ok := envs["Landing-Page"]; !ok {
+	alias, ok := g.Unit("Landing-Page")
+	if !ok {
 		t.Fatal("missing alias Landing-Page")
 	}
-	env, err := g.Get("Landing-Page")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if env.Key() != "web" {
-		t.Fatalf("Key()=%q want web", env.Key())
+	// The old test asserted the alias resolved to a pod whose Key() was "web".
+	// Asserting the refs are equal says the same thing and says it about the thing
+	// that is actually addressed.
+	if alias != primary {
+		t.Fatalf("alias ref=%q primary ref=%q; an alias must name the same unit", alias, primary)
 	}
 }
 
+// TestGroup_RereadsOnEveryCall is the behaviour the old implementation documented
+// in a comment and no test held down: a workspace that appears mid-turn has to be
+// visible to the tools that run after it.
+func TestGroup_RereadsOnEveryCall(t *testing.T) {
+	repo := &fakeEnvRepo{row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning}}
+	g := NewGroup("tkt-1", repo)
+	if n := len(g.Names()); n != 0 {
+		t.Fatalf("len=%d want 0 before anything is attached", n)
+	}
+
+	repo.endpoints = []domainenvironment.Endpoint{
+		{ContainerName: "web", ContainerRef: "ctr-web", HostPort: 3000, ContainerPort: 3000},
+	}
+	if _, ok := g.Unit("web"); !ok {
+		t.Fatal("a workspace attached after construction was not visible")
+	}
+}

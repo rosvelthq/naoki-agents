@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"naokiagents/services/ecosystem"
 )
 
 // EcosystemID is the opaque isolation id for an Ecosystem (bridge/network scope).
@@ -74,17 +76,17 @@ type Driver interface {
 // EcosystemID may be set when NewEcosystem("") was used; prefer NewEcosystem(id)
 // and leave this empty. Bridge requires a non-empty id on the Ecosystem (or here).
 type Spec struct {
-	Image        string
-	Command      []string
-	Mounts       []Mount
-	Ports        []PortMapping
-	Variables    map[string]string
-	WorkingDir   string
-	Resources    Limits
-	NetMode      NetMode
-	Labels       map[string]string
-	Aliases      []string
-	EcosystemID  EcosystemID
+	Image       string
+	Command     []string
+	Mounts      []Mount
+	Ports       []PortMapping
+	Variables   map[string]string
+	WorkingDir  string
+	Resources   Limits
+	NetMode     NetMode
+	Labels      map[string]string
+	Aliases     []string
+	EcosystemID EcosystemID
 }
 
 type Status string
@@ -136,17 +138,23 @@ func (n NetMode) Validate() error {
 	}
 }
 
-type ExecResult struct {
-	ExitCode int
-	Stdout   string
-	Stderr   string
-}
+// ExecResult and ToolResult are the contract's types, not copies of them.
+//
+// They were declared here first and services/ecosystem declared them again,
+// field for field and tag for tag, because a new tree may not import a legacy
+// one. Two identical structs in Go are still two types, so every value crossing
+// between the trees needed a conversion — and a conversion is a place where a
+// field can be dropped without the compiler noticing.
+//
+// The direction of the dependency is the one the migration allows: legacy may
+// import new. So the definition moves to the contract and this becomes an alias,
+// which makes the ~100 files that name pod.ExecResult name ecosystem.ExecResult
+// without one of them changing. The alias is what lets the seam in
+// core/application/unit point at the contract instead of at this package.
+type ExecResult = ecosystem.ExecResult
 
-type ToolResult struct {
-	OK      bool   `json:"ok"`
-	Content string `json:"content,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
+// ToolResult is the outcome of an in-unit tool call. Alias for the same reason.
+type ToolResult = ecosystem.ToolResult
 
 // ExistenceReader reconciles control-plane rows with the driver.
 type ExistenceReader interface {

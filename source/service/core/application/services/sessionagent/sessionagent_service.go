@@ -10,12 +10,12 @@ import (
 	"naokiagents/service/core/application/library/ensurepr"
 	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/messageappend"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 type service struct {
@@ -30,7 +30,7 @@ type service struct {
 	installations     output.VCSInstallationRepository
 	vcs               output.VCSProviderRegistry
 	envs              output.EnvironmentRepository
-	provider          pod.Driver
+	ecosystems        agentlooptools.Provisioner
 	llm               output.LLMClient
 	loop              agentloopsvc.AgentLoop
 	naokifilePars     output.NaokifileParser
@@ -48,22 +48,22 @@ type service struct {
 
 // Deps wires session agent tool and loop dependencies.
 type Deps struct {
-	Writes            interfaces.AssistantWritesService
-	Lifecycle         interfaces.EnvironmentLifecycleService
-	Supabase          interfaces.SupabaseIntegrationService
-	Jobs              interfaces.JobDispatchService
-	Tickets           output.TicketRepository
-	Trackers          output.TicketTrackerRepository
-	Links             output.VCSRepositoryLinkRepository
-	Repositories      output.VCSRepositoryRepository
-	Installations     output.VCSInstallationRepository
-	VCS               output.VCSProviderRegistry
-	Envs              output.EnvironmentRepository
-	Provider          pod.Driver
-	LLM               output.LLMClient
-	Loop              agentloopsvc.AgentLoop
-	NaokifileParser   output.NaokifileParser
-	NaokifileBuild    nfworkspace.BuildFunc
+	Writes          interfaces.AssistantWritesService
+	Lifecycle       interfaces.EnvironmentLifecycleService
+	Supabase        interfaces.SupabaseIntegrationService
+	Jobs            interfaces.JobDispatchService
+	Tickets         output.TicketRepository
+	Trackers        output.TicketTrackerRepository
+	Links           output.VCSRepositoryLinkRepository
+	Repositories    output.VCSRepositoryRepository
+	Installations   output.VCSInstallationRepository
+	VCS             output.VCSProviderRegistry
+	Envs            output.EnvironmentRepository
+	Provider        agentlooptools.Provisioner
+	LLM             output.LLMClient
+	Loop            agentloopsvc.AgentLoop
+	NaokifileParser output.NaokifileParser
+	NaokifileBuild  nfworkspace.BuildFunc
 	// WebSearch/WebFetch let a session look things up while it works. Both are
 	// optional: nil drops the tool rather than failing the turn.
 	WebSearch output.WebSearchProvider
@@ -106,7 +106,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		installations:     d.Installations,
 		vcs:               d.VCS,
 		envs:              d.Envs,
-		provider:          d.Provider,
+		ecosystems:        d.Provider,
 		llm:               d.LLM,
 		loop:              d.Loop,
 		naokifilePars:     d.NaokifileParser,

@@ -8,6 +8,7 @@ package process
 
 import (
 	"context"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
@@ -17,7 +18,6 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // environmentBootUC is the preview boot path (same as ENVIRONMENT_BOOT worker).
@@ -26,7 +26,7 @@ type environmentBootUC interface {
 }
 
 type UseCase struct {
-	podDriver        pod.Driver
+	ecosystems         agentlooptools.Provisioner
 	environments       output.EnvironmentRepository
 	lifecycle          interfaces.EnvironmentLifecycleService
 	envBoot            environmentBootUC
@@ -56,7 +56,7 @@ type UseCase struct {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	podDriver pod.Driver,
+	ecosystems agentlooptools.Provisioner,
 	environments output.EnvironmentRepository,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot environmentBootUC,
@@ -83,7 +83,7 @@ func NewUseCase(
 		shellUC = shellsteps.NewUseCase()
 	}
 	return &UseCase{
-		podDriver:        podDriver,
+		ecosystems:         ecosystems,
 		environments:       environments,
 		lifecycle:          lifecycle,
 		envBoot:            envBoot,

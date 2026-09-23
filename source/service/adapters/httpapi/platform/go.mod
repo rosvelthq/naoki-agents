@@ -10,6 +10,7 @@ require (
 	naokiagents/service/core/domain v0.0.0
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/di v0.0.0
+	naokiagents/services/ecosystem v0.0.0
 )
 
 require (
@@ -25,3 +26,5 @@ replace (
 	naokiagents/service/core/ports => ../../../core/ports
 	naokiagents/service/infrastructure/di => ../../../infrastructure/di
 )
+
+replace naokiagents/services/ecosystem => ../../../../services/ecosystem

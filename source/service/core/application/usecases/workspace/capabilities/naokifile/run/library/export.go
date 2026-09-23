@@ -3,10 +3,10 @@ package helpers
 import (
 	"context"
 
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
 	agentinternal "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library/internal"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // ErrRepositoryInaccessible marks permanent repository-access failures.
@@ -37,6 +37,6 @@ func SplitRepoFullName(full string) (owner, name string, err error) {
 	return agentinternal.SplitRepoFullName(full)
 }
 
-func EnsureGit(ctx context.Context, env pod.Pod) error {
+func EnsureGit(ctx context.Context, env unit.Executor) error {
 	return agentinternal.EnsureGit(ctx, env)
 }

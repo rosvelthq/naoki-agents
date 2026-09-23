@@ -1,13 +1,15 @@
 package run
 
 import (
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	"strings"
 
+	"context"
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/commit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 const (
@@ -41,25 +43,34 @@ func (c Config) withDefaults() Config {
 	return c
 }
 
+// provisioner is what this use case needs of the Ecosystems service: bring one
+// workspace up, run commands and tools in it, tear it down, and say what it
+// honours. It is the tools host's Provisioner plus the two verbs this path adds.
+type provisioner interface {
+	agentlooptools.Provisioner
+	Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error)
+	Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error
+}
+
 // UseCase runs a multi-turn agent loop to author and validate a NAOKIFILE.
 type UseCase struct {
-	podDriver pod.Driver
-	repos       output.VCSRepositoryRepository
-	vcs         output.VCSProviderRegistry
-	virtuals    output.NaokifileRepository
-	loop        agentloopsvc.AgentLoop
-	llm         output.LLMClient
-	parser      output.NaokifileParser
-	webSearch   output.WebSearchProvider
-	webFetch    output.WebFetchProvider
-	commit      *commit.UseCase
-	cfg         Config
+	ecosystems provisioner
+	repos      output.VCSRepositoryRepository
+	vcs        output.VCSProviderRegistry
+	virtuals   output.NaokifileRepository
+	loop       agentloopsvc.AgentLoop
+	llm        output.LLMClient
+	parser     output.NaokifileParser
+	webSearch  output.WebSearchProvider
+	webFetch   output.WebFetchProvider
+	commit     *commit.UseCase
+	cfg        Config
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	podDriver pod.Driver,
+	ecosystems provisioner,
 	repos output.VCSRepositoryRepository,
 	vcs output.VCSProviderRegistry,
 	virtuals output.NaokifileRepository,
@@ -72,16 +83,16 @@ func NewUseCase(
 	cfg Config,
 ) *UseCase {
 	return &UseCase{
-		podDriver: podDriver,
-		repos:       repos,
-		vcs:         vcs,
-		virtuals:    virtuals,
-		loop:        loop,
-		llm:         llm,
-		parser:      parser,
-		webSearch:   webSearch,
-		webFetch:    webFetch,
-		commit:      commit,
-		cfg:         cfg.withDefaults(),
+		ecosystems: ecosystems,
+		repos:      repos,
+		vcs:        vcs,
+		virtuals:   virtuals,
+		loop:       loop,
+		llm:        llm,
+		parser:     parser,
+		webSearch:  webSearch,
+		webFetch:   webFetch,
+		commit:     commit,
+		cfg:        cfg.withDefaults(),
 	}
 }

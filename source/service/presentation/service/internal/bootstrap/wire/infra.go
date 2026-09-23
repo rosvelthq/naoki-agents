@@ -146,6 +146,13 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 	d.Infra.PodDriver = podDriver
 
+	ecosystemSvc, err := buildEcosystem(cfg.Environments.ProviderMode, podDriver)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	d.Infra.Ecosystem = ecosystemSvc
+
 	// ── Auth provider ────────────────────────────────────────────
 	auth, err := supabase.New(supabase.Config{BaseURL: cfg.Application.SupabaseURL, APIKey: cfg.Application.PublishableKey})
 	if err != nil {
@@ -404,7 +411,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		MCPOAuthClient:                 mcpOAuthClient,
 		MCPOAuthSigner:                 mcpOAuthSigner,
 		MCPOAuthRedirectURI:            strings.TrimRight(cfg.Application.BaseURL, "/") + "/v1/mcp/oauth/callback",
-		PodDriver:           d.Infra.PodDriver,
+		Ecosystem:                      d.Infra.Ecosystem,
 		EnvironmentDomain:              cfg.Application.EnvironmentDomain,
 		EnvironmentPublicBaseURL:       cfg.Application.BaseURL,
 		EnvironmentTTL:                 cfg.Application.EnvironmentTTL,

@@ -9,13 +9,15 @@ import (
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 type fakeEnvironmentRepository struct {
 	output.EnvironmentRepository
 
 	rows             map[string]*domainenvironment.Environment
+	endpoints        map[string][]domainenvironment.Endpoint
+	endpointsErr     error
 	active           *domainenvironment.Environment
 	inserted         []domainenvironment.Environment
 	updated          []domainenvironment.Environment
@@ -25,7 +27,10 @@ type fakeEnvironmentRepository struct {
 }
 
 func newFakeEnvironmentRepository() *fakeEnvironmentRepository {
-	return &fakeEnvironmentRepository{rows: map[string]*domainenvironment.Environment{}}
+	return &fakeEnvironmentRepository{
+		rows:      map[string]*domainenvironment.Environment{},
+		endpoints: map[string][]domainenvironment.Endpoint{},
+	}
 }
 
 func (f *fakeEnvironmentRepository) Insert(_ context.Context, p domainenvironment.Environment) (*domainenvironment.Environment, error) {
@@ -62,45 +67,51 @@ func (f *fakeEnvironmentRepository) Update(_ context.Context, p domainenvironmen
 	return nil
 }
 
+func (f *fakeEnvironmentRepository) ListEndpointsByEnvironmentID(_ context.Context, environmentID string) ([]domainenvironment.Endpoint, error) {
+	if f.endpointsErr != nil {
+		return nil, f.endpointsErr
+	}
+	return f.endpoints[environmentID], nil
+}
+
 func (f *fakeEnvironmentRepository) DeleteEndpointsByEnvironmentID(_ context.Context, environmentID string) error {
 	f.deletedEndpoints = append(f.deletedEndpoints, environmentID)
 	return nil
 }
 
-type fakePodDriver struct {
-	pod.Driver
-
-	listed      []pod.Listed
-	removed     []string
-	removeErr   error
-	execs       []string
-	listCalls   int
-	reListEmpty bool
+// fakeEcosystems is the Ecosystems service as this package sees it: exec inside a
+// unit and destroy a whole ecosystem. It does not embed a wider interface, so a call
+// to a verb the port does not name will not compile instead of panicking at run time.
+type fakeEcosystems struct {
+	destroyed  []string
+	destroyErr error
+	execs      []string
+	execErr    error
+	// order is every call in the order it arrived, so a test can pin that persisting
+	// happens while the units are still alive.
+	order []string
 }
 
-func (f *fakePodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
-	f.listCalls++
-	if f.reListEmpty && f.listCalls > 1 {
-		return nil, nil
+func (f *fakeEcosystems) Destroy(_ context.Context, ref ecosystem.EcosystemRef) error {
+	f.order = append(f.order, "destroy")
+	if f.destroyErr != nil {
+		return f.destroyErr
 	}
-	return f.listed, nil
-}
-
-func (f *fakePodDriver) Remove(_ context.Context, id string) error {
-	if f.removeErr != nil {
-		return f.removeErr
-	}
-	f.removed = append(f.removed, id)
+	f.destroyed = append(f.destroyed, string(ref))
 	return nil
 }
 
-func (f *fakePodDriver) Exec(_ context.Context, containerID string, command []string, _ string) (pod.ExecResult, error) {
-	f.execs = append(f.execs, containerID+":"+strings.Join(command, " "))
-	// Not a git repo → Persist no-ops so teardown tests stay focused on remove order.
-	if len(command) >= 4 && command[0] == "git" && command[3] == "--is-inside-work-tree" {
-		return pod.ExecResult{ExitCode: 128, Stderr: "not a git repository"}, nil
+func (f *fakeEcosystems) Exec(_ context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error) {
+	f.execs = append(f.execs, string(ref)+":"+strings.Join(cmd.Argv, " "))
+	f.order = append(f.order, "exec")
+	if f.execErr != nil {
+		return ecosystem.ExecResult{}, f.execErr
 	}
-	return pod.ExecResult{ExitCode: 0}, nil
+	// Not a git repo → Persist no-ops so teardown tests stay focused on removal.
+	if len(cmd.Argv) >= 4 && cmd.Argv[0] == "git" && cmd.Argv[3] == "--is-inside-work-tree" {
+		return ecosystem.ExecResult{ExitCode: 128, Stderr: "not a git repository"}, nil
+	}
+	return ecosystem.ExecResult{ExitCode: 0}, nil
 }
 
 type fakeJobDispatch struct {

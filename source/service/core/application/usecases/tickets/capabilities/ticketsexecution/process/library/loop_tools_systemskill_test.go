@@ -19,7 +19,7 @@ type stubNaokifileParser struct{ output.NaokifileParser }
 // take their names, and ask the registry what an agent would be told.
 func TestExecutionToolsActivateTheNaokifileSkill(t *testing.T) {
 	t.Parallel()
-	host := agentlooptools.NewHost(nil)
+	host := agentlooptools.NewHost(nil, nil)
 	deps := nfworkspace.Deps{Parser: stubNaokifileParser{}}
 
 	tools := ExecutionLoopTools(host, nil, nil, nil, MCPDeps{}, deps, nil)
@@ -38,7 +38,7 @@ func TestExecutionToolsActivateTheNaokifileSkill(t *testing.T) {
 // instructions for tools it does not have.
 func TestExecutionToolsWithoutNaokifileWiringOmitTheSkill(t *testing.T) {
 	t.Parallel()
-	tools := ExecutionLoopTools(agentlooptools.NewHost(nil), nil, nil, nil, MCPDeps{}, nfworkspace.Deps{}, nil)
+	tools := ExecutionLoopTools(agentlooptools.NewHost(nil, nil), nil, nil, nil, MCPDeps{}, nfworkspace.Deps{}, nil)
 	names := make([]string, 0, len(tools))
 	for _, tool := range tools {
 		names = append(names, tool.Schema().Name)

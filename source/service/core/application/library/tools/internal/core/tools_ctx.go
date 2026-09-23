@@ -3,13 +3,13 @@ package core
 import (
 	"context"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 type toolsCtxKey struct{}
 
-// WithWorkspaceTools attaches injected pod.Tools for workspace-bound runs.
-func WithWorkspaceTools(ctx context.Context, tools pod.Tools) context.Context {
+// WithWorkspaceTools attaches the injected tool endpoint for workspace-bound runs.
+func WithWorkspaceTools(ctx context.Context, tools unit.Tools) context.Context {
 	if tools == nil {
 		return ctx
 	}
@@ -17,7 +17,7 @@ func WithWorkspaceTools(ctx context.Context, tools pod.Tools) context.Context {
 }
 
 // WorkspaceToolsFrom returns Tools injected at the ExecuteWorkspace boundary.
-func WorkspaceToolsFrom(ctx context.Context) pod.Tools {
-	t, _ := ctx.Value(toolsCtxKey{}).(pod.Tools)
+func WorkspaceToolsFrom(ctx context.Context) unit.Tools {
+	t, _ := ctx.Value(toolsCtxKey{}).(unit.Tools)
 	return t
 }

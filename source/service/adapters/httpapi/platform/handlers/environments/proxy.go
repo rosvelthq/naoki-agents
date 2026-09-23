@@ -2,6 +2,8 @@ package environments
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,9 +16,22 @@ import (
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/infrastructure/di"
+	"naokiagents/services/ecosystem"
 )
+
+// ecosystems is what proxying needs of the Ecosystems service: where a unit's port
+// answers right now, once per request.
+//
+// It is Reaches and not the whole contract, and it is asked per request rather than
+// read from the endpoint row on purpose. The row records the port the unit was
+// published on when it booted; who republishes it, and on which host, is the
+// driver's business — for docker that is 127.0.0.1 and an ephemeral port, for a node
+// it is the node's own host. A proxy that assembled the address itself would be
+// right for one driver and quietly wrong for the other.
+type ecosystems interface {
+	DialAddress(ctx context.Context, ref ecosystem.UnitRef, unitPort uint16) (string, error)
+}
 
 // ProxyConfig tunes host parsing for environment subdomain routing.
 type ProxyConfig struct {
@@ -31,7 +46,7 @@ type Proxy struct {
 	cfg           ProxyConfig
 	container     *di.Container
 	routing       output.EnvironmentRoutingReader
-	env           pod.Driver
+	env           ecosystems
 	authProvider  output.AuthProvider
 	sessionTokens *envshared.SessionTokenSigner
 }
@@ -40,7 +55,7 @@ func NewProxy(
 	cfg ProxyConfig,
 	container *di.Container,
 	routing output.EnvironmentRoutingReader,
-	env pod.Driver,
+	env ecosystems,
 	authProvider output.AuthProvider,
 	sessionSecret string,
 ) (*Proxy, error) {
@@ -355,7 +370,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request, row *environment.E
 		return
 	}
 
-	upstream, err := p.env.ReachableAddr(r.Context(), endpoint.ContainerRef, pod.EcosystemID(row.ID), endpoint.ContainerPort)
+	upstream, err := p.upstreamFor(r.Context(), endpoint)
 	if err != nil {
 		http.Error(w, "upstream resolve failed", http.StatusBadGateway)
 		return
@@ -372,12 +387,28 @@ func (p *Proxy) servePublic(w http.ResponseWriter, r *http.Request, row *environ
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	upstream, err := p.env.ReachableAddr(r.Context(), endpoint.ContainerRef, pod.EcosystemID(row.ID), endpoint.ContainerPort)
+	upstream, err := p.upstreamFor(r.Context(), endpoint)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	p.proxyUpstream(w, r, endpoint, upstream, row.ID)
+}
+
+// upstreamFor is where this endpoint's port answers now.
+//
+// The container port is an int in the row and a uint16 on the wire, and a row
+// carrying something outside that range is not a port a driver could have
+// published — so it is refused here rather than truncated into a different port.
+func (p *Proxy) upstreamFor(ctx context.Context, endpoint *environment.Endpoint) (string, error) {
+	if p.env == nil {
+		return "", fmt.Errorf("proxy: no ecosystems service configured")
+	}
+	port := endpoint.ContainerPort
+	if port <= 0 || port > math.MaxUint16 {
+		return "", fmt.Errorf("proxy: endpoint %s has no usable container port %d", endpoint.ID, port)
+	}
+	return p.env.DialAddress(ctx, ecosystem.UnitRef(endpoint.ContainerRef), uint16(port))
 }
 
 func stripEnvironmentFrameHeaders(res *http.Response) error {

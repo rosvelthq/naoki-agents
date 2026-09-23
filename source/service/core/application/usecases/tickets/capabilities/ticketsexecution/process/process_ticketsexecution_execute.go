@@ -23,6 +23,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
+	"naokiagents/service/core/application/unit"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -39,7 +40,7 @@ import (
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -69,12 +70,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	branch := execlib.BranchName(cmd.TicketID)
-	sessions, group, err := u.bootstrapWorkspaces(ctx, cmd.JobID, cmd.TicketID, resolved, branch)
+	sessions, units, releaseWorkspaces, err := u.bootstrapWorkspaces(ctx, cmd.JobID, cmd.TicketID, resolved, branch)
 	if err != nil {
 		return u.postRunningFailure(cmd.JobID, resolved.Ticket.Purpose, att,
 			ticketexecution.StoppedReasonSetupFailed, err.Error(), nil), nil
 	}
-	defer func() { _ = group.Disconnect() }()
+	// Each bootstrap path returns its own cleanup, because they mean different
+	// things and the old pod.Ecosystem interface hid that: a preview's Disconnect
+	// was a no-op — the environment outlives the job — while a legacy boot's tore
+	// the workspaces down. Same call, opposite consequence.
+	defer releaseWorkspaces()
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionEnteringAgentLoop,
@@ -85,7 +90,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ticketexecution.StoppedReasonProviderError, "agent loop is not configured", out), nil
 	}
 
-	host := agentlooptools.NewHost(group)
+	host := agentlooptools.NewHost(u.ecosystems, units)
 	summary := u.evaluationSummary(ctx, cmd.TicketID, cmd.EvaluationRef)
 	catalog := proclib.WorkspaceCatalog(sessions)
 	if u.promptResolver == nil {
@@ -397,9 +402,9 @@ func (u *UseCase) evaluationSummary(ctx context.Context, ticketID string, evalua
 	return evalappend.TechnicalMessage(ev.Payload)
 }
 
-func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
-	if u.podDriver == nil {
-		return nil, nil, fmt.Errorf("environments provider not configured")
+func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, agentlooptools.Units, func(), error) {
+	if u.ecosystems == nil {
+		return nil, nil, nil, fmt.Errorf("ecosystems service not configured")
 	}
 
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
@@ -407,11 +412,11 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 	})
 
 	if u.environments != nil && u.lifecycle != nil && u.envBoot != nil {
-		sessions, group, err := u.bootstrapPreviewWorkspaces(ctx, ticketID, resolved, branchName)
+		sessions, units, release, err := u.bootstrapPreviewWorkspaces(ctx, ticketID, resolved, branchName)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return sessions, group, nil
+		return sessions, units, release, nil
 	}
 
 	return u.bootstrapLegacyWorkspaces(ctx, jobID, ticketID, resolved, branchName)
@@ -419,16 +424,16 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 
 // bootstrapPreviewWorkspaces reuses a RUNNING preview env from evaluation (or boots
 // one synchronously) so execution shares the same machine/ports/SETUP as preview.
-func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
+func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, agentlooptools.Units, func(), error) {
 	active, err := u.environments.GetActiveByTicketID(ctx, ticketID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("check active environment: %w", err)
+		return nil, nil, nil, fmt.Errorf("check active environment: %w", err)
 	}
 	needBoot := active == nil || active.Status != domainenvironment.StatusRunning
 	if active != nil && active.Status == domainenvironment.StatusRunning {
 		eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, active.ID)
 		if err != nil {
-			return nil, nil, fmt.Errorf("list endpoints: %w", err)
+			return nil, nil, nil, fmt.Errorf("list endpoints: %w", err)
 		}
 		if len(eps) == 0 {
 			needBoot = true
@@ -437,7 +442,7 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 
 	if needBoot {
 		if active != nil {
-			return nil, nil, fmt.Errorf("environment %s is %s; tear down before execution boot", active.ID, active.Status)
+			return nil, nil, nil, fmt.Errorf("environment %s is %s; tear down before execution boot", active.ID, active.Status)
 		}
 		entry := envshared.EntryWorkspace(resolved.Workspaces)
 		digest := ""
@@ -455,30 +460,36 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 			TTL:            24 * time.Hour,
 		})
 		if err != nil {
-			return nil, nil, fmt.Errorf("provision environment: %w", err)
+			return nil, nil, nil, fmt.Errorf("provision environment: %w", err)
 		}
 		if _, err := u.envBoot.Execute(ctx, bootenvironment.Command{EnvironmentID: row.ID}); err != nil {
 			_, _ = u.lifecycle.RequestTeardown(context.WithoutCancel(ctx), interfaces.EnvironmentTeardownRequest{
 				EnvironmentID: row.ID,
 			})
-			return nil, nil, fmt.Errorf("boot environment: %w", err)
+			return nil, nil, nil, fmt.Errorf("boot environment: %w", err)
 		}
 		active, err = u.environments.GetByID(ctx, row.ID)
 		if err != nil || active == nil {
-			return nil, nil, fmt.Errorf("reload environment after boot: %w", err)
+			return nil, nil, nil, fmt.Errorf("reload environment after boot: %w", err)
 		}
 	}
 
 	expires := time.Now().Add(24 * time.Hour)
 	active.ExpiresAt = &expires
 	if err := u.environments.Update(ctx, *active); err != nil {
-		return nil, nil, fmt.Errorf("extend environment ttl: %w", err)
+		return nil, nil, nil, fmt.Errorf("extend environment ttl: %w", err)
 	}
 
-	group := sessionworkspace.NewGroup(ticketID, u.environments, u.podDriver)
-	attached := group.Pods()
+	group := sessionworkspace.NewGroup(ticketID, u.environments)
+	host := agentlooptools.NewHost(u.ecosystems, group)
+	attached := make(map[string]unit.Executor)
+	for _, name := range host.WorkspaceNames() {
+		if env, ok := host.ResolveWorkspace(name); ok {
+			attached[name] = env
+		}
+	}
 	if len(attached) == 0 {
-		return nil, nil, fmt.Errorf("environment %s has no attached workspaces", active.ID)
+		return nil, nil, nil, fmt.Errorf("environment %s has no attached workspaces", active.ID)
 	}
 
 	purpose := ticket.Purpose("")
@@ -487,65 +498,101 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 	}
 	sessions := make([]*proclib.Session, 0, len(resolved.Workspaces))
 	for _, ws := range resolved.Workspaces {
-		key := envshared.ServiceName(ws)
-		env, ok := attached[key]
+		key := envshared.ServiceName(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
+		face := key
+		env, ok := attached[face]
 		if !ok {
-			env, ok = attached[ws.ShortName]
+			face = ws.ShortName
+			env, ok = attached[face]
 		}
 		if !ok && len(attached) == 1 {
 			for k, e := range attached {
-				env = e
-				key = k
-				ok = true
+				env, face, ok = e, k, true
 				break
 			}
 		}
 		if !ok {
-			return nil, nil, fmt.Errorf("%s/%s: workspace %q not in environment", ws.Owner, ws.Name, key)
+			return nil, nil, nil, fmt.Errorf("%s/%s: workspace %q not in environment", ws.Owner, ws.Name, key)
 		}
 		// Prompt catalog uses ShortName; endpoints are keyed by container/service
 		// name (e.g. "web"). Alias so tools accept either.
-		group.Alias(ws.ShortName, env.Key())
-		group.Alias(envshared.ServiceName(ws), env.Key())
+		group.Alias(ws.ShortName, face)
+		group.Alias(envshared.ServiceName(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki}), face)
 		if purpose != ticket.PurposeInvestigation {
 			if err := u.ensureExecutionPR(ctx, ws, branchName); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 		baseSHA, err := proclib.HeadSHA(ctx, env)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s/%s: read base sha: %w", ws.Owner, ws.Name, err)
+			return nil, nil, nil, fmt.Errorf("%s/%s: read base sha: %w", ws.Owner, ws.Name, err)
 		}
 		sessions = append(sessions, &proclib.Session{
 			Env:        ws,
+			Face:       face,
 			Pod:        env,
 			BranchName: branchName,
 			BaseSHA:    baseSHA,
 		})
 	}
-	return sessions, group, nil
+	// The preview environment outlives this job on purpose, so there is nothing to
+	// release. This was Group.Disconnect() returning nil.
+	return sessions, group, func() {}, nil
 }
 
-func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, pod.Ecosystem, error) {
-	group := u.podDriver.NewEcosystem("")
+func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, agentlooptools.Units, func(), error) {
+	purpose := ticket.Purpose("")
+	if resolved.Ticket != nil {
+		purpose = resolved.Ticket.Purpose
+	}
 
+	// Every spec before anything boots. Pure computation, so a spec that cannot be
+	// built fails with nothing running — which matters because Provision is
+	// all-or-nothing and there is no half-built group to unwind.
+	decl := u.ecosystems.Declaration()
+	units := make([]ecosystem.Unit, 0, len(resolved.Workspaces))
+	for _, ws := range resolved.Workspaces {
+		units = append(units, u.executionUnitFor(jobID, ticketID, ws, branchName, decl))
+	}
+
+	spec := ecosystem.Spec{Name: jobID, Units: units}
+	if decl.Supports(ecosystem.CapLabels) {
+		spec.Labels = map[string]string{"naoki.job_id": jobID, "naoki.phase": "execution"}
+	}
+	provisioned, err := u.ecosystems.Provision(ctx, spec)
+	if err != nil {
+		if provisioned.Ref != "" {
+			_ = u.ecosystems.Destroy(ctx, provisioned.Ref)
+		}
+		return nil, nil, nil, err
+	}
+	release := func() { _ = u.ecosystems.Destroy(ctx, provisioned.Ref) }
+	host := agentlooptools.NewHost(u.ecosystems, agentlooptools.Snapshot(provisioned))
+
+	// Setting each workspace up is independent and slow — clone, branch, SETUP — so
+	// it still runs concurrently. Booting no longer does.
 	type result struct {
 		sess *proclib.Session
 		err  error
 	}
 	results := make([]result, len(resolved.Workspaces))
 	var wg sync.WaitGroup
-	purpose := ticket.Purpose("")
-	if resolved.Ticket != nil {
-		purpose = resolved.Ticket.Purpose
-	}
 	for i, env := range resolved.Workspaces {
+		// One check, not two: the host resolves against the same units Provision
+		// reported, so a name missing from one is missing from the other. A mutation
+		// showed the first of the two guards could never fire on its own.
+		booted, ok := provisioned.Unit(env.ShortName)
+		wsEnv, reachable := host.ResolveWorkspace(env.ShortName)
+		if !ok || !reachable {
+			release()
+			return nil, nil, nil, fmt.Errorf("%s: the provisioned ecosystem has no unit by that name", env.ShortName)
+		}
 		wg.Add(1)
-		go func(idx int, ws proclib.Workspace) {
+		go func(idx int, ws proclib.Workspace, booted ecosystem.ProvisionedUnit, exec unit.Executor) {
 			defer wg.Done()
-			sess, err := u.bootOne(ctx, jobID, ticketID, group, ws, branchName, purpose)
+			sess, err := u.setUpOne(ctx, ticketID, ws, booted, exec, branchName, purpose)
 			results[idx] = result{sess: sess, err: err}
-		}(i, env)
+		}(i, env, booted, wsEnv)
 	}
 	wg.Wait()
 
@@ -560,30 +607,71 @@ func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID
 		}
 	}
 	if firstErr != nil {
-		_ = group.Disconnect()
-		return nil, nil, firstErr
+		release()
+		return nil, nil, nil, firstErr
 	}
-	return sessions, group, nil
+	// This path boots the workspaces, so this path tears them down. The preview path
+	// returns a no-op instead, and that difference used to be hidden behind one
+	// Disconnect() call that meant opposite things.
+	return sessions, agentlooptools.Snapshot(provisioned), release, nil
 }
 
-func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group pod.Ecosystem, env proclib.Workspace, branchName string, purpose ticket.Purpose) (*proclib.Session, error) {
+// executionUnitFor builds one workspace's unit spec. Pure: no I/O, so the whole set
+// is known before anything boots.
+//
+// The keep-alive command and the labels are asked for only when the driver declares
+// them, which is the same rule the preview path follows and for the same reason: a
+// field a driver cannot carry must be refused out loud or not sent at all, never
+// dropped on the way.
+func (u *UseCase) executionUnitFor(
+	jobID, ticketID string,
+	env proclib.Workspace,
+	branchName string,
+	decl ecosystem.Declaration,
+) ecosystem.Unit {
 	repoKey := env.Owner + "/" + env.Name
-
-	cloneURL, err := env.Provider.InstallationCloneURL(ctx, env.Owner, env.Name)
-	if err != nil {
-		return nil, fmt.Errorf("%s: mint clone url: %w", repoKey, err)
+	spec := proclib.ExecutionBootConfig(jobID, repoKey, env)
+	envshared.ApplyMetaEnv(spec.Env, envshared.MetaEnvInput{
+		TicketID:   ticketID,
+		BranchBase: env.Branch,
+		BranchHead: branchName,
+	})
+	spec.Name = env.ShortName
+	if !decl.Supports(ecosystem.CapBootCommand) {
+		// Only WorkingDir, because ExecutionBootConfig sets no Command: the execution
+		// image keeps itself alive, the way real NAOKIFILEs do it with IMAGE.CMD. A
+		// mutation showed the Command line here was dead, so it is gone rather than
+		// left as reassurance.
+		spec.WorkingDir = ""
 	}
+	if !decl.Supports(ecosystem.CapLabels) {
+		spec.Labels = nil
+	}
+	return spec
+}
 
-	bootCfg := proclib.ExecutionBootConfig(jobID, repoKey, env)
+// setUpOne does everything that happens to one workspace after it is up: clear the
+// ephemeral mount, clone, materialize the branch, run SETUP. It takes an executor
+// and a provisioned unit, because none of that provisions anything.
+func (u *UseCase) setUpOne(
+	ctx context.Context,
+	ticketID string,
+	env proclib.Workspace,
+	booted ecosystem.ProvisionedUnit,
+	wsEnv unit.Executor,
+	branchName string,
+	purpose ticket.Purpose,
+) (*proclib.Session, error) {
+	repoKey := env.Owner + "/" + env.Name
 	meta := envshared.MetaEnvInput{
 		TicketID:   ticketID,
 		BranchBase: env.Branch,
 		BranchHead: branchName,
 	}
-	envshared.ApplyMetaEnv(bootCfg.Variables, meta)
-	wsEnv, err := group.Boot(ctx, env.ShortName, bootCfg)
+
+	cloneURL, err := env.Provider.InstallationCloneURL(ctx, env.Owner, env.Name)
 	if err != nil {
-		return nil, fmt.Errorf("%s: workspace bootstrap: %w", repoKey, err)
+		return nil, fmt.Errorf("%s: mint clone url: %w", repoKey, err)
 	}
 	if res, err := wsEnv.Exec(ctx,
 		[]string{"/bin/sh", "-c", "rm -rf /workspace/* /workspace/.[!.]* /workspace/..?* 2>/dev/null || true"},
@@ -632,7 +720,13 @@ func (u *UseCase) bootOne(ctx context.Context, jobID, ticketID string, group pod
 	}
 
 	return &proclib.Session{
-		Env:        env,
+		Env: env,
+		// Face and Ref come from the provisioned unit. They used to be read back off
+		// the pod handle with Key() and Ref(); an executor knows neither, and leaving
+		// them empty would have silently emptied the prompt's workspace catalog,
+		// which reads Face.
+		Face:       booted.Name,
+		Ref:        string(booted.Ref),
 		Pod:        wsEnv,
 		BranchName: branchName,
 		BaseSHA:    baseSHA,

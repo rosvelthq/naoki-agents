@@ -31,7 +31,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	}
 	ticketsHandler := platform.NewTicketsHandler()
 	var environmentsHandler *platform.EnvironmentsHandler
-	if d.Infra.PodDriver != nil {
+	if d.Infra.Ecosystem != nil {
 		environmentsHandler = platform.NewEnvironmentsHandler(
 			d.Config.Application.EnvironmentDomain,
 			d.Config.Application.BaseURL,

@@ -4,6 +4,8 @@ package process
 
 import (
 	"context"
+	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/services/ecosystem"
 
 	"naokiagents/service/core/application/interfaces"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
@@ -16,12 +18,24 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // UseCase is the inbound entry for TICKETS_EXECUTION process.
+// provisioner is what executing a ticket needs of the Ecosystems service: bring
+// every workspace of the job up at once, act inside them, tear them down, and say
+// what it honours. It is the tools host's Provisioner plus the two verbs this path
+// adds, so one value satisfies both.
+type provisioner interface {
+	agentlooptools.Provisioner
+	Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error)
+	Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error
+}
+
 type UseCase struct {
-	podDriver    pod.Driver
+	// ecosystems is the Ecosystems service. This use case was the last one that
+	// case still provisions through the legacy port — it is the last one that
+	// does — and already reads workspaces through the contract.
+	ecosystems     provisioner
 	environments   output.EnvironmentRepository
 	lifecycle      interfaces.EnvironmentLifecycleService
 	envBoot        environmentBootUC
@@ -60,7 +74,7 @@ type environmentBootUC interface {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	podDriver pod.Driver,
+	ecosystems provisioner,
 	environments output.EnvironmentRepository,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot environmentBootUC,
@@ -90,7 +104,7 @@ func NewUseCase(
 		shellUC = shellsteps.NewUseCase()
 	}
 	return &UseCase{
-		podDriver:    podDriver,
+		ecosystems:     ecosystems,
 		environments:   environments,
 		lifecycle:      lifecycle,
 		envBoot:        envBoot,

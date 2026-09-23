@@ -1,0 +1,36 @@
+{
+  "environments": [
+    {
+      "name": "agent",
+      "image": "ghcr.io/rosvelthq/naoki-agent:1.4.2",
+      "ports": [
+        {
+          "port": 8080
+        },
+        {
+          "port": 9090,
+          "protocol": "udp"
+        }
+      ],
+      "cpu": 2,
+      "memory": 2147483648,
+      "env": {
+        "NAOKI_ROLE": "agent",
+        "NAOKI_TICKET": "tkt_01JQ8"
+      },
+      "mounts": [
+        {
+          "path": "/workspace",
+          "ephemeral": true
+        },
+        {
+          "path": "/opt/cache",
+          "ephemeral": false,
+          "readOnly": true
+        }
+      ],
+      "rootfsSizeMB": 20480
+    }
+  ],
+  "ttlMinutes": 90
+}

@@ -225,11 +225,7 @@ func (p *Provider) runTool(
 	if status == http.StatusNotFound {
 		return pod.ToolResult{}, pod.ErrToolUnsupported
 	}
-	return pod.ToolResult{
-		OK:      resp.OK,
-		Content: resp.Content,
-		Error:   resp.Error,
-	}, nil
+	return resp, nil
 }
 
 func parseContainerRef(containerID string) (projectID, environmentName string, err error) {

@@ -9,7 +9,6 @@ import (
 
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
 	envlib "naokiagents/service/core/application/library/environments"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/naokifile"
 )
 
@@ -68,7 +67,7 @@ func runBuild(_ invocation, args []string) error {
 		if err != nil {
 			return err
 		}
-		slug := envlib.ServiceName(proclib.Workspace{ShortName: spec.name, Naoki: n})
+		slug := envlib.ServiceName(envlib.Service{ShortName: spec.name, Naoki: n})
 		fp := naokifile.Fingerprint(n)
 
 		fmt.Fprintf(os.Stderr, "build %s (%s)\n", slug, spec.label)

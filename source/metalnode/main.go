@@ -854,7 +854,12 @@ func (s *server) buildNkpod(ctx context.Context, dest string) error {
 	}
 	// systemd units often lack HOME/GOPATH; keep Go caches under dataDir.
 	goHome := filepath.Join(dataDir, "go")
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", dest, ".")
+	// -buildvcs=false: these are deployment artifacts, so a VCS stamp buys
+	// nothing, and stamping fails outright when the source is a git worktree
+	// (its .git is a file pointing elsewhere) or when the service user cannot
+	// read the repository. That failure looks like "error obtaining VCS status:
+	// exit status 128" and stops a node from booting anything at all.
+	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", dest, ".")
 	cmd.Dir = src
 	cmd.Env = append(os.Environ(),
 		"CGO_ENABLED=0",
@@ -888,7 +893,12 @@ func (s *server) buildNaokiMountExt4(ctx context.Context, dest string) error {
 		return err
 	}
 	goHome := filepath.Join(dataDir, "go")
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", dest, ".")
+	// -buildvcs=false: these are deployment artifacts, so a VCS stamp buys
+	// nothing, and stamping fails outright when the source is a git worktree
+	// (its .git is a file pointing elsewhere) or when the service user cannot
+	// read the repository. That failure looks like "error obtaining VCS status:
+	// exit status 128" and stops a node from booting anything at all.
+	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", dest, ".")
 	cmd.Dir = src
 	cmd.Env = append(os.Environ(),
 		"CGO_ENABLED=0",

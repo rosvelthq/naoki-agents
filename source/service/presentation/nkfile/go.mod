@@ -11,7 +11,10 @@ require (
 	naokiagents/service/core/ports v0.0.0
 )
 
-require github.com/kr/text v0.2.0 // indirect
+require (
+	github.com/kr/text v0.2.0 // indirect
+	naokiagents/services/ecosystem v0.0.0 // indirect
+)
 
 replace (
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
@@ -23,3 +26,5 @@ replace (
 	naokiagents/service/core/domain => ../../core/domain
 	naokiagents/service/core/ports => ../../core/ports
 )
+
+replace naokiagents/services/ecosystem => ../../../services/ecosystem

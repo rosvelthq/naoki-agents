@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	envlib "naokiagents/service/core/application/library/environments"
 )
 
 // ── argv grammar ────────────────────────────────────────────────────────────
@@ -299,7 +301,8 @@ func TestComposeServiceBindsDirAndLeavesRepoToClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := composeServiceFor(gf.services[0], res.Group.Workspaces[0], plan.Services[0], "img", "proj", false)
+	ws := envlib.Service{ShortName: res.Group.Workspaces[0].ShortName, Naoki: res.Group.Workspaces[0].Naoki}
+	svc := composeServiceFor(gf.services[0], ws, plan.Services[0], "img", "proj", false)
 	if len(svc.Volumes) != 1 || !strings.HasPrefix(svc.Volumes[0], root+":") {
 		t.Fatalf("dir service must bind its tree: %v", svc.Volumes)
 	}
@@ -313,7 +316,7 @@ func TestComposeServiceBindsDirAndLeavesRepoToClone(t *testing.T) {
 	repoSpec := gf.services[0]
 	repoSpec.workdir = ""
 	repoSpec.repo = &repoSource{url: "https://example.com/a.git"}
-	svc = composeServiceFor(repoSpec, res.Group.Workspaces[0], plan.Services[0], "img", "proj", false)
+	svc = composeServiceFor(repoSpec, ws, plan.Services[0], "img", "proj", false)
 	if len(svc.Volumes) != 0 {
 		t.Fatalf("repo service must not bind a host path: %v", svc.Volumes)
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	toolcore "naokiagents/service/core/application/library/tools/internal/core"
 	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
@@ -19,17 +18,20 @@ import (
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
-	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
+	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
 	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
 	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
 	webhttprequest "naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	webfetch "naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	websearch "naokiagents/service/core/application/library/tools/namespaces/web/websearch"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 	"strings"
 	"testing"
 )
@@ -38,11 +40,11 @@ type fakeEnvironment struct {
 	exec func(cmd []string) (pod.ExecResult, error)
 }
 
-func (e *fakeEnvironment) Key() string                     { return "fake-env" }
-func (e *fakeEnvironment) Ref() string { return "fake-env" }
-func (e *fakeEnvironment) Spec() pod.Spec { return pod.Spec{} }
+func (e *fakeEnvironment) Key() string        { return "fake-env" }
+func (e *fakeEnvironment) Ref() string        { return "fake-env" }
+func (e *fakeEnvironment) Spec() pod.Spec     { return pod.Spec{} }
 func (e *fakeEnvironment) Status() pod.Status { return pod.StatusActive }
-func (e *fakeEnvironment) Disconnect() error                { return nil }
+func (e *fakeEnvironment) Disconnect() error  { return nil }
 func (e *fakeEnvironment) Exec(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
 	if e.exec != nil {
 		return e.exec(cmd)
@@ -60,32 +62,34 @@ type fakeGroup struct {
 	env pod.Pod
 }
 
-func (g *fakeGroup) ID() pod.EcosystemID { return "" }
+// fakeSvc is the Ecosystems service as the host sees it: run a command in a unit,
+// and say what the driver honours. It replaces a six-method fake ecosystem that
+// had to implement Boot (which panicked), Release and Disconnect (which did
+// nothing) purely to satisfy an interface these tests never exercised.
+type fakeSvc struct {
+	exec func(cmd []string) (unit.Result, error)
+}
 
-func (g *fakeGroup) Boot(context.Context, string, pod.Spec) (pod.Pod, error) {
-	panic("unused in tool tests")
-}
-func (g *fakeGroup) Get(key string) (pod.Pod, error) {
-	if g.env == nil || key != "ws" {
-		return nil, fmt.Errorf("workspace %q not found", key)
+func (f *fakeSvc) Exec(_ context.Context, _ ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error) {
+	if f.exec == nil {
+		return ecosystem.ExecResult{}, fmt.Errorf("no exec wired")
 	}
-	return g.env, nil
+	res, err := f.exec(cmd.Argv)
+	return res, err
 }
-func (g *fakeGroup) Pods() map[string]pod.Pod {
-	if g.env == nil {
-		return nil
-	}
-	return map[string]pod.Pod{"ws": g.env}
-}
-func (g *fakeGroup) Disconnect() error { return nil }
-func (g *fakeGroup) Release(string) error { return nil }
 
-func testHost(execFn func(cmd []string) (pod.ExecResult, error)) *agentlooptools.Host {
-	return agentlooptools.NewHost(&fakeGroup{env: &fakeEnvironment{exec: execFn}})
+func (f *fakeSvc) Declaration() ecosystem.Declaration {
+	return ecosystem.Declaration{Driver: "fake"}
+}
+
+func testHost(execFn func(cmd []string) (unit.Result, error)) *agentlooptools.Host {
+	return agentlooptools.NewHost(&fakeSvc{exec: execFn}, agentlooptools.UnitsFrom(
+		map[string]ecosystem.UnitRef{"ws": "ctr-ws"},
+	))
 }
 
 func emptyHost() *agentlooptools.Host {
-	return agentlooptools.NewHost(&fakeGroup{})
+	return agentlooptools.NewHost(&fakeSvc{}, agentlooptools.UnitsFrom(nil))
 }
 
 func execTool(t *testing.T, tool agentloopsvc.Tool, call output.LLMToolCall) agentloopsvc.ToolOutput {

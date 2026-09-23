@@ -2,13 +2,14 @@ package environments
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"naokiagents/service/core/domain/environment"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 func TestProxy_isAllowedSessionOrigin(t *testing.T) {
@@ -225,13 +226,21 @@ func TestProxy_siblingOriginHidesNotRunning(t *testing.T) {
 	}
 }
 
+// fakeEnvProvider is the Ecosystems service as the proxy sees it: one verb. It
+// records the coordinates because routing a request into another unit's port is a
+// failure no status code would reveal.
 type fakeEnvProvider struct {
-	pod.Driver
 	addr   string
+	err    error
 	called bool
+	asked  []string
 }
 
-func (f *fakeEnvProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
+func (f *fakeEnvProvider) DialAddress(_ context.Context, ref ecosystem.UnitRef, unitPort uint16) (string, error) {
 	f.called = true
+	f.asked = append(f.asked, fmt.Sprintf("%s:%d", ref, unitPort))
+	if f.err != nil {
+		return "", f.err
+	}
 	return f.addr, nil
 }

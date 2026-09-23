@@ -7,20 +7,19 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 type stubHost struct {
 	names []string
 }
 
-func (stubHost) Group() pod.Ecosystem { return nil }
-func (h stubHost) WorkspaceNames() []string      { return h.names }
-func (stubHost) ResolveWorkspace(string) (pod.Pod, bool) {
+func (h stubHost) WorkspaceNames() []string { return h.names }
+func (stubHost) ResolveWorkspace(string) (unit.Executor, bool) {
 	return nil, false
 }
-func (stubHost) WorkspaceTools(string) pod.Tools { return nil }
+func (stubHost) WorkspaceTools(string) unit.Tools { return nil }
 
 func TestExecuteWorkspace_MissingHintDoesNotForceEnableOnPlanning(t *testing.T) {
 	t.Parallel()

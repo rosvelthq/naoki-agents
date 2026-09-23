@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 const (
@@ -21,7 +21,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Message    string   `json:"message"`
 		Paths      []string `json:"paths"`

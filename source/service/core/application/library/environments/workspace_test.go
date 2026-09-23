@@ -75,7 +75,7 @@ func TestAssignServiceBindings_containerOnly(t *testing.T) {
 
 func TestServiceName_fromPortToken(t *testing.T) {
 	// The port token names the service; the repo short name is irrelevant.
-	declared := proclib.Workspace{
+	declared := Service{
 		ShortName: "nsb-web-frontend",
 		Naoki:     naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.web.port}:3000"}}},
 	}
@@ -83,7 +83,7 @@ func TestServiceName_fromPortToken(t *testing.T) {
 		t.Fatalf("name from port token = %q, want web", got)
 	}
 	// No nki token → fall back to repo short name.
-	fallback := proclib.Workspace{ShortName: "nsb-web-frontend", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"3000"}}}}
+	fallback := Service{ShortName: "nsb-web-frontend", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"3000"}}}}
 	if got := ServiceName(fallback); got != "nsb-web-frontend" {
 		t.Fatalf("fallback = %q, want repo short name", got)
 	}
@@ -178,7 +178,7 @@ func TestDeclaredNkiServiceSlugs_allPortTokens(t *testing.T) {
 		"${nki.service.identity.port}:3000",
 		"${nki.service.database.net_port}:5432",
 	}}}}
-	got, err := DeclaredNkiServiceSlugs(ws)
+	got, err := DeclaredNkiServiceSlugs(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 	if err != nil {
 		t.Fatal(err)
 	}

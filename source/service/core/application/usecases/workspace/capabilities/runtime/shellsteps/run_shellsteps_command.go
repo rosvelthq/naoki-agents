@@ -2,18 +2,18 @@ package shellsteps
 
 import (
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // Command runs /bin/sh -c for each RUN in Script order (sequential flatten).
 type Command struct {
 	interfaces.UseCaseBaseCommand
 
-	Pod pod.Pod
-	WorkingDir  string
-	Script      naokifile.Script
+	Pod        unit.Executor
+	WorkingDir string
+	Script     naokifile.Script
 
 	Emit func(stdout, stderr string) `json:"-"`
 

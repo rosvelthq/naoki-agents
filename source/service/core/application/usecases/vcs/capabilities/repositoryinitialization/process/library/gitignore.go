@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 // DefaultGitignore is what the first commit gets when the scaffold produced no
@@ -74,7 +74,7 @@ Thumbs.db
 // EnsureGitignore writes [DefaultGitignore] unless the scaffold already left
 // one in place. A template that ships its own — create-next-app, composer, the
 // Spring initializr — knows its stack better than this file does, so it wins.
-func EnsureGitignore(ctx context.Context, env pod.Pod, workdir string) (pod.ExecResult, error) {
+func EnsureGitignore(ctx context.Context, env unit.Executor, workdir string) (unit.Result, error) {
 	encoded := base64.StdEncoding.EncodeToString([]byte(DefaultGitignore))
 	return env.Exec(ctx,
 		[]string{"/bin/sh", "-c", fmt.Sprintf(

@@ -22,7 +22,7 @@ func TestExecute_RequiresEnvironmentID(t *testing.T) {
 		&testutil.MockVCSProviderRegistry{},
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
-		stubProjects{}, &testutil.MockPodDriver{}, stubShellSteps{}, nil,
+		stubProjects{}, &testutil.MockEcosystem{}, stubShellSteps{}, nil,
 	)
 
 	_, err := uc.Execute(context.Background(), bootenvironment.Command{})

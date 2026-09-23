@@ -2,18 +2,29 @@
 package environmentlifecycle
 
 import (
+	"context"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 type EnvironmentLifecycleService struct {
 	environments output.EnvironmentRepository
-	podDriver  pod.Driver
+	ecosystems   ecosystems
 	dispatch     interfaces.JobDispatchService
 	broadcast    interfaces.BroadcastService
 	repos        output.VCSRepositoryRepository
 	vcs          output.VCSProviderRegistry
+}
+
+// ecosystems is what the lifecycle needs of the Ecosystems service: run a command in
+// a unit, and destroy an ecosystem. Two verbs, and neither of them lists anything —
+// the units of an environment are already stored as its endpoints, so asking a driver
+// to discover what the database already knows was a round trip and a capability
+// dependency for nothing.
+type ecosystems interface {
+	Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error)
+	Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error
 }
 
 var _ interfaces.EnvironmentLifecycleService = (*EnvironmentLifecycleService)(nil)
@@ -25,7 +36,7 @@ var _ interfaces.EnvironmentLifecycleService = (*EnvironmentLifecycleService)(ni
 // remote URL before push so long-lived environments keep a valid install token.
 func NewService(
 	environments output.EnvironmentRepository,
-	podDriver pod.Driver,
+	ecosystems ecosystems,
 	dispatch interfaces.JobDispatchService,
 	broadcast interfaces.BroadcastService,
 	repos output.VCSRepositoryRepository,
@@ -34,12 +45,12 @@ func NewService(
 	if environments == nil {
 		panic("environmentlifecycle: environment repository is required")
 	}
-	if podDriver == nil {
+	if ecosystems == nil {
 		panic("environmentlifecycle: environments provider is required")
 	}
 	return &EnvironmentLifecycleService{
 		environments: environments,
-		podDriver:  podDriver,
+		ecosystems:   ecosystems,
 		dispatch:     dispatch,
 		broadcast:    broadcast,
 		repos:        repos,

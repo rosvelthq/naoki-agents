@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql
 
-go 1.23
+go 1.25.0
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
@@ -10,9 +10,13 @@ require (
 	naokiagents/service/infrastructure/postgresql v0.0.0
 )
 
+require naokiagents/services/ecosystem v0.0.0 // indirect
+
 replace (
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../../../core/domain
 	naokiagents/service/core/ports => ../../../../core/ports
 	naokiagents/service/infrastructure/postgresql => ../../../../infrastructure/postgresql
 )
+
+replace naokiagents/services/ecosystem => ../../../../../services/ecosystem

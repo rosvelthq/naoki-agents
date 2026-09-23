@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 var _ agentlooptools.Tool = (*Tool)(nil)
@@ -32,7 +32,7 @@ func (*Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc
 // Run validates the submitted plan and echoes the rendered checklist back.
 // It never aborts the loop: the plan is conversational state the agent reads
 // on the next turn to keep executing one step at a time.
-func Run(_ context.Context, _ pod.Pod, raw json.RawMessage) (core.Result, error) {
+func Run(_ context.Context, _ unit.Executor, raw json.RawMessage) (core.Result, error) {
 	var a planArgs
 	if err := core.DecodeArgs(raw, &a); err != nil {
 		return core.Feedback("%v", err)

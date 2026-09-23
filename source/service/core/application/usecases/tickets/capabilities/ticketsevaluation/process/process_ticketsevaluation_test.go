@@ -17,6 +17,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
+	"naokiagents/service/core/application/unit"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
@@ -29,6 +30,7 @@ import (
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 type fakeCreateConfig struct {
@@ -105,6 +107,23 @@ func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadClose
 }
 
 type evalPodDriver struct{ rt *fakeRuntime }
+
+// evalSvc is the Ecosystems service over the same in-memory runtime.
+//
+// It is a separate type from evalPodDriver on purpose: one type cannot satisfy both
+// pod.Driver and the service, because Exec has the same name and a different
+// signature in each. The split is the migration made visible — the preview boot stub
+// still drives the legacy port while the use case reads through the contract.
+type evalSvc struct{ rt *fakeRuntime }
+
+func (e evalSvc) Exec(ctx context.Context, ref ecosystem.UnitRef, c ecosystem.Command) (ecosystem.ExecResult, error) {
+	res, err := e.rt.Exec(ctx, string(ref), c.Argv, c.WorkDir)
+	return res, err
+}
+
+func (evalSvc) Declaration() ecosystem.Declaration {
+	return ecosystem.Declaration{Driver: "eval"}
+}
 
 func (p *evalPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { return &evalGroup{rt: p.rt} }
 func (*evalPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
@@ -272,9 +291,9 @@ func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Comma
 		Image:       row.ImageDigest,
 		Mounts:      []pod.Mount{{Path: "/workspace", Ephemeral: true}},
 		WorkingDir:  "/workspace",
-		Variables:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
-		NetMode: pod.NetBridge,
-		EcosystemID:       pod.EcosystemID(row.ID),
+		Variables:   map[string]string{"GIT_TERMINAL_PROMPT": "0"},
+		NetMode:     pod.NetBridge,
+		EcosystemID: pod.EcosystemID(row.ID),
 		Labels: map[string]string{
 			"naoki.environment_id": row.ID,
 			"naoki.job_id":         row.ID,
@@ -384,9 +403,9 @@ type evalEnv struct {
 	id string
 }
 
-func (e *evalEnv) Key() string                     { return e.id }
-func (e *evalEnv) Ref() string { return e.id }
-func (e *evalEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *evalEnv) Key() string        { return e.id }
+func (e *evalEnv) Ref() string        { return e.id }
+func (e *evalEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (e *evalEnv) Status() pod.Status { return pod.StatusActive }
 func (e *evalEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
 	return e.rt.Exec(ctx, e.id, cmd, wd)
@@ -736,7 +755,7 @@ const goodLLMResponse = `{
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	prevSeed := seedRootListDir
-	seedRootListDir = func(context.Context, pod.Pod) (string, error) {
+	seedRootListDir = func(context.Context, unit.Executor) (string, error) {
 		return `listed[1,]{path,kind,child_count}:
   README.md,file,0
 chunk{offset,limit,has_more,child_limit}:
@@ -785,7 +804,7 @@ items_count: 1`, nil
 	life := &fakeLifecycle{envs: envs}
 	provider := &evalPodDriver{rt: rt}
 	boot := &stubPreviewBoot{envs: envs, provider: provider}
-	uc := NewUseCase(provider, envs, life, boot, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil, nil)
+	uc := NewUseCase(evalSvc{rt: rt}, envs, life, boot, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil, nil)
 	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln, envs: envs, life: life, boot: boot, provider: provider}
 }
 
@@ -1021,7 +1040,7 @@ func TestExecute_DoesNotWireOnStart(t *testing.T) {
 	spy := &wireOnStartSpy{}
 	f := newFixture(t)
 	f.uc = NewUseCase(
-		f.provider,
+		evalSvc{rt: f.rt},
 		f.envs,
 		f.life,
 		f.boot,

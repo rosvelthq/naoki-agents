@@ -35,7 +35,7 @@ import (
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, workerCtx context.Context) error {
@@ -88,12 +88,12 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	})
 
 	var imageSmoker output.ImageSmoker
-	if vcsReg != nil && d.Infra.PodDriver != nil && !env.GetBool("INTERNAL:SMOKE:DISABLED").Default(false) {
-		netMode := pod.NetMode(strings.ToLower(strings.TrimSpace(env.GetString("INTERNAL:SMOKE:NETWORK_MODE").Default(""))))
+	if vcsReg != nil && d.Infra.Ecosystem != nil && !env.GetBool("INTERNAL:SMOKE:DISABLED").Default(false) {
+		netMode := ecosystem.NetMode(strings.ToLower(strings.TrimSpace(env.GetString("INTERNAL:SMOKE:NETWORK_MODE").Default(""))))
 		if netMode == "" {
-			netMode = pod.NetBridge
+			netMode = ecosystem.NetBridge
 		}
-		imageSmoker = imagesmokerruntime.New(d.Infra.PodDriver, os.TempDir(), netMode)
+		imageSmoker = imagesmokerruntime.New(d.Infra.Ecosystem, os.TempDir(), netMode)
 		if cfg.Secrets.ProjectKey == "" {
 			fmt.Fprintln(os.Stderr,
 				"WARNING: smoke orchestrator wired without INTERNAL__SECRETS__PROJECT__KEY — "+
@@ -127,36 +127,39 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				RepoImageBuild:  r.RepoImageBuild,
 				Template:        r.Template,
 			},
-			LLMRegistry:      llmReg,
-			PricingCatalog:   d.Infra.LLMPricing,
-			Parser:           s.parser,
-			JobsEnabled:      cfg.Jobs.Enabled,
-			ProjectSecretKey: cfg.Secrets.ProjectKey,
-			MCPProvider:      d.Infra.MCP,
-			MCPEnabled:       cfg.MCP.Enabled,
+			LLMRegistry:                llmReg,
+			PricingCatalog:             d.Infra.LLMPricing,
+			Parser:                     s.parser,
+			JobsEnabled:                cfg.Jobs.Enabled,
+			ProjectSecretKey:           cfg.Secrets.ProjectKey,
+			MCPProvider:                d.Infra.MCP,
+			MCPEnabled:                 cfg.MCP.Enabled,
 			SupabaseIntegrationService: d.Services.SupabaseIntegration,
+			Ecosystem:                  d.Infra.Ecosystem,
+			VCSRegistry:                vcsReg,
+			WebSearch:                  d.Infra.WebSearch,
+			WebFetch:                   d.Infra.WebFetch,
+			SMTPOutboundFrom:           cfg.SMTP.OutboundNotifyFrom,
 		},
-		VCSRegistry:              vcsReg,
-		PodDriver:     d.Infra.PodDriver,
-		WorkerActivity:           workerActivity,
-		WebSearch:                d.Infra.WebSearch,
-		WebFetch:                 d.Infra.WebFetch,
-		ImageBuilder:             s.imgBuilder,
-		ImageSmoker:              imageSmoker,
-		Jobs:                     cfg.Jobs,
-		ApplicationBaseURL:       cfg.Application.BaseURL,
-		SMTPOutboundFrom:         cfg.SMTP.OutboundNotifyFrom,
-		SMTPOutboundNotifyTo:     cfg.SMTP.OutboundNotifyTo,
-		EmailSender:              s.emailSender,
-		SlackIntegration:         d.Repos.SlackIntegration,
-		PodDriverMode: cfg.Environments.ProviderMode,
-		OCIRegistry:              cfg.Environments.OCI.Registry,
-		ImageBuildImpl:           cfg.Environments.OCI.ImageBuildImpl,
+		WorkerActivity:       workerActivity,
+		ImageBuilder:         s.imgBuilder,
+		ImageSmoker:          imageSmoker,
+		Jobs:                 cfg.Jobs,
+		ApplicationBaseURL:   cfg.Application.BaseURL,
+		SMTPOutboundNotifyTo: cfg.SMTP.OutboundNotifyTo,
+		EmailSender:          s.emailSender,
+		SlackIntegration:     d.Repos.SlackIntegration,
+		PodDriverMode:        cfg.Environments.ProviderMode,
+		OCIRegistry:          cfg.Environments.OCI.Registry,
+		ImageBuildImpl:       cfg.Environments.OCI.ImageBuildImpl,
 	})
 
 	d.App.Build()
 
-	if d.Infra.PodDriver != nil && d.Infra.EnvironmentProxy == nil {
+	// The proxy asks the Ecosystems service where a unit answers, so what has to
+	// exist is that service and not the driver under it. They are built from the
+	// same value, so which deployments get a proxy does not change.
+	if d.Infra.Ecosystem != nil && d.Infra.EnvironmentProxy == nil {
 		proxy, err := environmenthandlers.NewProxy(
 			environmenthandlers.ProxyConfig{
 				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
@@ -166,7 +169,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			},
 			d.App.Container(),
 			d.Infra.EnvironmentRoutingReader,
-			d.Infra.PodDriver,
+			d.Infra.Ecosystem,
 			d.Infra.AuthProvider,
 			cfg.Secrets.EnvironmentSessionSecret,
 		)
@@ -204,20 +207,20 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			return out, rows.Err()
 		}, nil, d.Services.JobDispatch, logger)
 	}
-	if d.Infra.PodDriver != nil {
+	if d.Infra.Ecosystem != nil {
 		pool.Register(&scopedEnvironmentTeardownWorker{app: d.App}, 1)
 		pool.Register(&scopedEnvironmentBootWorker{app: d.App}, 2)
 		pool.Register(&scopedGitSyncBaseWorker{app: d.App}, 1)
 	}
 
 	var reaperW *evaluationworker.Reaper
-	if vcsReg != nil && d.Infra.PodDriver != nil {
+	if vcsReg != nil && d.Infra.Ecosystem != nil {
 		pool.Register(&scopedRepoInitWorker{app: d.App, broadcast: d.Services.Broadcast}, 1)
 		pool.Register(&scopedNaokifileEvalWorker{app: d.App, broadcast: d.Services.Broadcast}, 5)
 	}
 
 	if cfg.Jobs.Enabled {
-		reasons := missingJobPrereqs(d.Infra.PodDriver, vcsReg)
+		reasons := missingJobPrereqs(d.Infra.Ecosystem, vcsReg)
 		if len(reasons) > 0 {
 			fmt.Fprintf(os.Stderr, "evaluation worker disabled: %s\n", strings.Join(reasons, "; "))
 		} else {
@@ -228,7 +231,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				),
 				cfg.Jobs.Eval.Workers,
 			)
-			reaperW = evaluationworker.NewReaper(d.Infra.PodDriver, jobQueue, evaluationworker.ReaperConfig{
+			reaperW = evaluationworker.NewReaper(d.Infra.Ecosystem, jobQueue, evaluationworker.ReaperConfig{
 				ReapAge: cfg.Jobs.ReaperStaleAge,
 			}, nil)
 
@@ -264,13 +267,20 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 	d.Infra.WorkerPool = pool
 	d.Infra.Reaper = reaperW
-	if d.Infra.PodDriver != nil && d.App != nil {
+	if d.Infra.Ecosystem != nil && d.App != nil {
 		var (
 			listRunning environmentreaper.ListEnvironmentsFn
 			exists      environmentreaper.ExistsFn
 			markGone    environmentreaper.MarkGoneFn
 		)
-		if reader, ok := d.Infra.PodDriver.(pod.ExistenceReader); ok {
+		// Whether this environment can be reconciled at all is the service's
+		// declaration to make, not a type assertion's. Both drivers that could
+		// answer it asked a node or a cloud API; docker's answer would be a map in
+		// this process, which says "gone" for everything after a restart — and the
+		// markGone below is a teardown. Same set of deployments as the assertion it
+		// replaces, for a reason that is now written down where it is decided.
+		if d.Infra.Ecosystem.Declaration().Supports(ecosystem.CapExistenceCheck) {
+			reconciler := d.Infra.Ecosystem
 			listRunning = func(ctx context.Context) ([]environmentreaper.EnvironmentCandidate, error) {
 				// The delay excludes a row that has only just become RUNNING while
 				// provider state is still propagating. The bounded batch keeps one
@@ -297,7 +307,9 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				}
 				return out, rows.Err()
 			}
-			exists = reader.Exists
+			exists = func(ctx context.Context, environmentID string) (bool, error) {
+				return reconciler.Exists(ctx, ecosystem.EcosystemRef(environmentID))
+			}
 			markGone = func(ctx context.Context, orgID, environmentID string) error {
 				scope := d.App.Container().NewScope()
 				defer scope.Close()

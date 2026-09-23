@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	envlib "naokiagents/service/core/application/library/environments"
 	naokifileenqueue "naokiagents/service/core/application/library/jobenqueue/naokifileevaluation"
 	"naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/library/payload"
 	proclib "naokiagents/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process/library"
@@ -15,7 +16,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -53,15 +54,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("build image: %w", err)
 	}
 
-	rtLim := nf.MergedWorkflowsEnvironment().ResolvedLimits()
 	bootOut, err := u.bootstrap.Execute(ctx, bootstrap.Command{
-		Image: buildOut.ImageRef,
-		ResourceLimits: pod.Limits{
-			CPUCores:    rtLim.CPUCores,
-			MemoryBytes: rtLim.MemoryBytes,
-		},
-		NetworkMode: pod.NetBridge,
-		JobID:       cmd.JobID,
+		Image:          buildOut.ImageRef,
+		ResourceLimits: envlib.LimitsFromNaokifile(nf.MergedWorkflowsEnvironment()),
+		NetworkMode:    ecosystem.NetBridge,
+		JobID:          cmd.JobID,
 		Labels: map[string]string{
 			"naoki.job_id":   cmd.JobID,
 			"naoki.phase":    "repository-initialization",
@@ -87,10 +84,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			install[i] = naokifile.Action{Kind: naokifile.ActionRun, Run: run}
 		}
 		stepOut, stepErr := u.shellSteps.Execute(ctx, shellsteps.Command{
-			Pod: wsEnv,
-			WorkingDir:  workdir,
-			Script:      install,
-			Logger:      u.log,
+			Pod:        wsEnv,
+			WorkingDir: workdir,
+			Script:     install,
+			Logger:     u.log,
 		})
 		if stepErr != nil {
 			return Response{}, fmt.Errorf("installation steps: %w", stepErr)
@@ -106,10 +103,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if setup, ok := nf.Workflows.Scripts[naokifile.SetupScriptName]; ok {
 		setupCtx, setupCancel := context.WithTimeout(ctx, defaultSetupTimeout)
 		stepOut, stepErr := u.shellSteps.Execute(setupCtx, shellsteps.Command{
-			Pod: wsEnv,
-			WorkingDir:  workdir,
-			Script:      setup,
-			Logger:      u.log,
+			Pod:        wsEnv,
+			WorkingDir: workdir,
+			Script:     setup,
+			Logger:     u.log,
 		})
 		setupCancel()
 		if stepErr != nil {

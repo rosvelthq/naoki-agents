@@ -3,6 +3,8 @@ package reboot
 import (
 	"context"
 	"fmt"
+	"naokiagents/services/ecosystem"
+	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
@@ -52,7 +54,7 @@ func (u *UseCase) hardReboot(ctx context.Context, p *domainenvironment.Environme
 }
 
 func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.Environment) (Response, error) {
-	if u.podDriver == nil {
+	if u.ecosystems == nil {
 		return Response{}, fmt.Errorf("environments provider not configured")
 	}
 	p.Status = domainenvironment.StatusRebooting
@@ -94,34 +96,61 @@ func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.
 }
 
 func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
-	rows, err := u.podDriver.List(ctx, map[string]string{"naoki.environment_id": environmentID})
+	// The units come from the environment's own endpoints. Asking the driver to
+	// discover them by label needed a capability the remote protocol does not have,
+	// and the answer was already stored.
+	refs, err := u.storedUnitRefs(ctx, environmentID)
 	if err != nil {
-		return fmt.Errorf("list containers: %w", err)
+		return err
 	}
-	if len(rows) == 0 {
+	if len(refs) == 0 {
 		return fmt.Errorf("container not found for environment %s", environmentID)
 	}
-	for _, row := range rows {
-		pull, err := u.podDriver.Exec(ctx, row.ID,
-			[]string{"/bin/sh", "-c", `git -C "${NAOKI_WORKDIR:-/workspace}" pull`},
-			"/",
-		)
+	for _, ref := range refs {
+		pull, err := u.ecosystems.Exec(ctx, ref, ecosystem.Command{
+			Argv:    []string{"/bin/sh", "-c", `git -C "${NAOKI_WORKDIR:-/workspace}" pull`},
+			WorkDir: "/",
+		})
 		if err != nil {
-			return fmt.Errorf("git pull %s: %w", row.ID, err)
+			return fmt.Errorf("git pull %s: %w", ref, err)
 		}
 		if pull.ExitCode != 0 {
-			return fmt.Errorf("git pull %s exit %d: %s", row.ID, pull.ExitCode, pull.Stderr)
+			return fmt.Errorf("git pull %s exit %d: %s", ref, pull.ExitCode, pull.Stderr)
 		}
-		touch, err := u.podDriver.Exec(ctx, row.ID,
-			[]string{"/bin/sh", "-c", "touch /tmp/naoki-run.restart"},
-			"/",
-		)
+		touch, err := u.ecosystems.Exec(ctx, ref, ecosystem.Command{
+			Argv:    []string{"/bin/sh", "-c", "touch /tmp/naoki-run.restart"},
+			WorkDir: "/",
+		})
 		if err != nil {
-			return fmt.Errorf("touch restart %s: %w", row.ID, err)
+			return fmt.Errorf("touch restart %s: %w", ref, err)
 		}
 		if touch.ExitCode != 0 {
-			return fmt.Errorf("touch restart %s exit %d", row.ID, touch.ExitCode)
+			return fmt.Errorf("touch restart %s exit %d", ref, touch.ExitCode)
 		}
 	}
 	return nil
+}
+
+// storedUnitRefs is every distinct unit of the environment, from its endpoints. One
+// container publishing three ports is three rows, so they are deduplicated: pulling
+// three times in the same workspace would work and waste two round trips.
+func (u *UseCase) storedUnitRefs(ctx context.Context, environmentID string) ([]ecosystem.UnitRef, error) {
+	eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, environmentID)
+	if err != nil {
+		return nil, fmt.Errorf("list endpoints: %w", err)
+	}
+	seen := map[string]struct{}{}
+	out := make([]ecosystem.UnitRef, 0, len(eps))
+	for _, ep := range eps {
+		ref := strings.TrimSpace(ep.ContainerRef)
+		if ref == "" {
+			continue
+		}
+		if _, dup := seen[ref]; dup {
+			continue
+		}
+		seen[ref] = struct{}{}
+		out = append(out, ecosystem.UnitRef(ref))
+	}
+	return out, nil
 }

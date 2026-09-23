@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 // PersistAgentService analyzes a dirty workspace and decides what to commit,
@@ -16,7 +16,7 @@ type PersistAgentService interface {
 
 // PersistAgentInput scopes one persist run against a single environment workspace.
 type PersistAgentInput struct {
-	Pod   pod.Pod
+	Pod           unit.Executor
 	WorkspacePath string
 	Timeout       time.Duration // 0 → service default
 	// Model is the turn's strict-routing id (provider/model).
@@ -26,7 +26,7 @@ type PersistAgentInput struct {
 	OrganizationID string
 	ProjectID      string
 	AccountID      string
-	TicketID string
+	TicketID       string
 	// ThreadID is optional context from the session turn; metering uses TicketID
 	// (plate=ticket), not the chat thread plate, so persist cost does not inflate chat.
 	ThreadID string

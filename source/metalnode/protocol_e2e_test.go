@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"naokiagents/services/ecosystem"
+	"naokiagents/services/ecosystem/remote"
 )
 
 // This file is the end-to-end the migration plan asks for: nknode's real
@@ -23,7 +24,7 @@ import (
 
 // nodeUnderTest stands the node up with its hardware replaced and returns a
 // driver pointed at it.
-func nodeUnderTest(t *testing.T, projectID string, boot func(ecosystem.WireUnitSpec) (ecosystem.WireUnit, error)) (*ecosystem.Remote, *server) {
+func nodeUnderTest(t *testing.T, projectID string, boot func(ecosystem.WireUnitSpec) (ecosystem.WireUnit, error)) (*remote.Driver, *server) {
 	t.Helper()
 
 	// persistState writes here; keep it out of /var/lib/naoki.
@@ -58,11 +59,11 @@ func nodeUnderTest(t *testing.T, projectID string, boot func(ecosystem.WireUnitS
 	srv := httptest.NewServer(s.routes())
 	t.Cleanup(srv.Close)
 
-	remote, err := ecosystem.NewRemote(srv.URL)
+	driver, err := remote.New(srv.URL)
 	if err != nil {
-		t.Fatalf("NewRemote: %v", err)
+		t.Fatalf("remote.New: %v", err)
 	}
-	return remote, s
+	return driver, s
 }
 
 func bootsFine(env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
@@ -88,7 +89,7 @@ func agentSpec() ecosystem.Spec {
 			Image:  "ghcr.io/rosvelthq/naoki-agent:1.4.2",
 			Net:    ecosystem.NetBridge,
 			Ports:  []ecosystem.Port{{Port: 8080}},
-			Limits: ecosystem.Limits{CPUCores: 2, MemoryBytes: 2 << 30},
+			Limits: ecosystem.Limits{CPUMillis: 2000, MemoryMiB: 2048},
 		}},
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	environmentmock "naokiagents/service/adapters/environments/mock"
+	podbridge "naokiagents/service/adapters/environments/podbridge"
+	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/core/ports/output/pod"
@@ -23,6 +25,18 @@ type mockProvider struct {
 
 func mockProviderFor(rt *environmentmock.Runtime) pod.Driver {
 	return &mockProvider{rt: rt}
+}
+
+// mockProvisionerFor wraps the in-memory driver exactly the way the composition
+// root wraps a real one, so these tests exercise the same seam production does
+// instead of a hand-written stand-in for it.
+func mockProvisionerFor(t *testing.T, rt *environmentmock.Runtime) bootstrap.Provisioner {
+	t.Helper()
+	svc, err := podbridge.New(mockProviderFor(rt), podbridge.Mock, podbridge.WithStableRefs())
+	if err != nil {
+		t.Fatalf("podbridge.New: %v", err)
+	}
+	return svc
 }
 
 func (p *mockProvider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
@@ -96,7 +110,7 @@ func TestSmoke_SetupOnly_Success(t *testing.T) {
 	in := baseInput(t)
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
-	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
@@ -117,7 +131,7 @@ func TestSmoke_CheckOnly_Success(t *testing.T) {
 	in := baseInput(t)
 	in.Smoke = naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo hi"}}
 
-	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
@@ -145,7 +159,7 @@ func TestSmoke_SetupAndCheck_Success(t *testing.T) {
 	}
 	in.Smoke = naokifile.Script{{Kind: naokifile.ActionRun, Run: "check-1"}}
 
-	if _, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in); err != nil {
+	if _, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in); err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
 	want := []string{"setup-1", "setup-2", "check-1"}
@@ -172,7 +186,7 @@ func TestSmoke_SetupFails_StopsBeforeCheck(t *testing.T) {
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "setup"}}
 	in.Smoke = naokifile.Script{{Kind: naokifile.ActionRun, Run: "check"}}
 
-	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
@@ -203,7 +217,7 @@ func TestSmoke_CheckFails(t *testing.T) {
 		{Kind: naokifile.ActionRun, Run: "fail"},
 	}
 
-	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
@@ -218,7 +232,7 @@ func TestSmoke_RejectsWorkDirDriftFromExec(t *testing.T) {
 	in.WorkDir = "/app"
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
-	_, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	_, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err == nil {
 		t.Fatal("expected WorkDir drift error")
 	}
@@ -236,7 +250,7 @@ func TestSmoke_EmptyScripts_Success(t *testing.T) {
 	}
 	in := baseInput(t)
 	in.RepoTar = nil // no repo payload — shell steps are empty
-	res, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
@@ -256,7 +270,7 @@ func TestSmoke_PrefersImageRefForRuntimePull(t *testing.T) {
 	in.ImageRef = "127.0.0.1:5000/naoki/repo@sha256:real-manifest"
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
-	if _, err := New(mockProviderFor(inner), "", "").Smoke(context.Background(), in); err != nil {
+	if _, err := New(mockProvisionerFor(t, inner), "", "").Smoke(context.Background(), in); err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
 	if inner.LastCreateImage != in.ImageRef {
@@ -271,7 +285,7 @@ func TestSmoke_RuntimeUnavailable_PropagatesAsCrashClass(t *testing.T) {
 	in := baseInput(t)
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
 
-	_, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in)
+	_, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -302,33 +316,10 @@ func TestUntarStripFirst_StripsLeadingDir(t *testing.T) {
 	}
 }
 
-func TestResourceLimitsFromEnvironment(t *testing.T) {
-	cases := []struct {
-		name    string
-		env     naokifile.Environment
-		wantCPU float64
-		wantMem uint64
-	}{
-		{"empty uses defaults", naokifile.Environment{}, 1, 1024 << 20},
-		{"cores", naokifile.Environment{CPU: "2", Memory: "1024"}, 2, 1024},
-		{"millicpu", naokifile.Environment{CPU: "500m"}, 0.5, 1024 << 20},
-		{"mebi", naokifile.Environment{Memory: "512Mi"}, 1, 512 * 1024 * 1024},
-		{"gibi", naokifile.Environment{Memory: "1Gi"}, 1, 1 << 30},
-		{"junk falls back to defaults", naokifile.Environment{CPU: "fast", Memory: "lots"}, 1, 1024 << 20},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			got := resourceLimitsFromEnvironment(tc.env)
-			if got.CPUCores != tc.wantCPU {
-				t.Errorf("CPU: got %v want %v", got.CPUCores, tc.wantCPU)
-			}
-			if got.MemoryBytes != tc.wantMem {
-				t.Errorf("Mem: got %v want %v", got.MemoryBytes, tc.wantMem)
-			}
-		})
-	}
-}
+// The limits conversion moved to
+// core/application/library/environments.LimitsFromNaokifile, where one table
+// covers it for every caller instead of one per adapter. Its own test lives
+// there, including the row this adapter's table used to get wrong.
 
 func TestSmokeJobID_NoColons(t *testing.T) {
 	digest := "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456"
@@ -413,11 +404,11 @@ type execEnv struct {
 	fn func(context.Context, []string, string) (pod.ExecResult, error)
 }
 
-func (e *execEnv) Key() string                     { return "test" }
-func (e *execEnv) Ref() string { return "test" }
-func (e *execEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *execEnv) Key() string        { return "test" }
+func (e *execEnv) Ref() string        { return "test" }
+func (e *execEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (e *execEnv) Status() pod.Status { return pod.StatusActive }
-func (e *execEnv) Disconnect() error                { return nil }
+func (e *execEnv) Disconnect() error  { return nil }
 func (e *execEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
 	return e.fn(ctx, cmd, wd)
 }
@@ -444,7 +435,7 @@ func TestSmoke_FetchesArchiveURL(t *testing.T) {
 		RepoArchiveURL: "https://example.test/archive.tgz",
 		Setup:          naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}},
 	}
-	if _, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in); err != nil {
+	if _, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in); err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
 	if !sawCurlTar {
@@ -474,7 +465,7 @@ func TestSmoke_InjectsGzipArchive(t *testing.T) {
 	}
 	in := baseInput(t)
 	in.Setup = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
-	if _, err := New(mockProviderFor(rt), "", "").Smoke(context.Background(), in); err != nil {
+	if _, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in); err != nil {
 		t.Fatalf("smoke: %v", err)
 	}
 	if !sawGzipPath || !sawGzipExtract {

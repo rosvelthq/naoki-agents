@@ -8,26 +8,37 @@ import (
 
 	"naokiagents/service/core/application/library/integrationrefs"
 	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/application/unit"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 // BootConfig builds pod.Spec for a preview/environment workload.
 // portSpecs are platform publish bindings (HostPort 0 → Docker assigns);
 // IMAGE.PORTS only supplies the container listen side.
-func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (pod.Spec, error) {
+// BootConfig builds one unit's spec for a preview environment.
+//
+// It returns a unit and no longer an ecosystem-scoped spec, because the contract
+// provisions every unit in one call: the ecosystem's own fields — its name and the
+// labels every unit shares — belong to the caller that owns the whole set.
+//
+// Two fields here are honoured only by a driver that declares the matching
+// capability, and the caller gates them because only the caller knows the driver:
+// Command (the keep-alive that waits for the supervisor) and Labels. See
+// unitSpecFor in the boot use case.
+func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (ecosystem.Unit, error) {
 	if len(portSpecs) == 0 {
 		var err error
 		portSpecs, err = ws.Naoki.Image.ResolvedPorts()
 		if err != nil {
-			return pod.Spec{}, fmt.Errorf("ports: %w", err)
+			return ecosystem.Unit{}, fmt.Errorf("ports: %w", err)
 		}
 	}
 	primaryPort, err := ws.Naoki.Image.PrimaryPort()
 	if err != nil {
-		return pod.Spec{}, err
+		return ecosystem.Unit{}, err
 	}
 	if primaryPort <= 0 {
 		primaryPort = environment.DefaultPort
@@ -40,51 +51,58 @@ func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, p
 		env[k] = v
 	}
 
-	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
-	cfg := pod.Spec{
-		Image:   ws.Build.Digest,
-		Command: []string{"/bin/sh", "-c", keepAliveUntilSupervisor()},
-		Mounts: []pod.Mount{{
+	cfg := ecosystem.Unit{
+		Name:       serviceKey,
+		Image:      ws.Build.Digest,
+		Command:    []string{"/bin/sh", "-c", keepAliveUntilSupervisor()},
+		WorkingDir: agentlooptools.WorkspacePath,
+		Env:        env,
+		Mounts: []ecosystem.Mount{{
 			Path:      agentlooptools.WorkspacePath,
 			Ephemeral: true,
 		}},
-		WorkingDir: agentlooptools.WorkspacePath,
-		Variables:        env,
-		Resources: pod.Limits{
-			CPUCores:    rtLim.CPUCores,
-			MemoryBytes: rtLim.MemoryBytes,
-		},
-		NetMode: pod.NetBridge,
-		EcosystemID: pod.EcosystemID(environmentID),
-		Ports:       portSpecsToBindings(portSpecs),
+		Ports:  portSpecsToBindings(portSpecs),
+		Limits: LimitsFromNaokifile(ws.Naoki.MergedWorkflowsEnvironment()),
+		Net:    ecosystem.NetBridge,
+		// Per-unit only. The ecosystem-wide ones (environment_id, job_id, phase)
+		// are the caller's, because they are the same for every unit and they are
+		// what the reaper and teardown actually select on.
 		Labels: map[string]string{
-			"naoki.environment_id": environmentID,
-			"naoki.job_id":         environmentID,
-			"naoki.phase":          "environment",
-			"naoki.repo_key":       ws.Owner + "/" + ws.Name,
-			"naoki.service":        serviceKey,
+			"naoki.repo_key": ws.Owner + "/" + ws.Name,
+			"naoki.service":  serviceKey,
 		},
 	}
 	return cfg, nil
 }
 
+// EnvironmentLabels are the labels every unit of a preview environment shares.
+// These are the ones that are selected on: the reaper lists by naoki.phase and
+// teardown lists by naoki.environment_id.
+func EnvironmentLabels(environmentID string) map[string]string {
+	return map[string]string{
+		"naoki.environment_id": environmentID,
+		"naoki.job_id":         environmentID,
+		"naoki.phase":          "environment",
+	}
+}
+
 // EffectiveWorkspaceDir returns cfg.WorkingDir when set, otherwise the default
 // platform workspace mount (/workspace).
-func EffectiveWorkspaceDir(cfg pod.Spec) string {
+func EffectiveWorkspaceDir(cfg ecosystem.Unit) string {
 	if wd := strings.TrimSpace(cfg.WorkingDir); wd != "" {
 		return wd
 	}
 	return agentlooptools.WorkspacePath
 }
 
-func portSpecsToBindings(specs []naokifile.PortSpec) []pod.PortMapping {
+func portSpecsToBindings(specs []naokifile.PortSpec) []ecosystem.Port {
 	specs = naokifile.UniquePublishPorts(specs)
-	out := make([]pod.PortMapping, 0, len(specs))
+	out := make([]ecosystem.Port, 0, len(specs))
 	for _, s := range specs {
-		out = append(out, pod.PortMapping{
-			HostPort:        s.HostPort,
-			PodPort: s.ContainerPort,
-			Protocol:        s.Protocol,
+		out = append(out, ecosystem.Port{
+			Port:          s.ContainerPort,
+			PublishedPort: s.HostPort,
+			Protocol:      s.Protocol,
 		})
 	}
 	return out
@@ -142,7 +160,7 @@ func SupervisorInstallCommand(supervisorScript string) string {
 }
 
 // WaitEnvironmentReady blocks until the supervisor reports running or the HTTP health probe succeeds.
-func WaitEnvironmentReady(ctx context.Context, env pod.Pod, port int, healthPath string, timeout time.Duration) error {
+func WaitEnvironmentReady(ctx context.Context, env unit.Executor, port int, healthPath string, timeout time.Duration) error {
 	if healthPath == "" {
 		healthPath = "/"
 	}

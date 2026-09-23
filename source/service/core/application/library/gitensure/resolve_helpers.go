@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 var escalateBasenames = map[string]struct{}{
@@ -59,7 +59,7 @@ func ShouldEscalate(path string) bool {
 }
 
 // AbortMerge runs git merge --abort (best-effort).
-func AbortMerge(ctx context.Context, env pod.Pod, workspaceDir string) {
+func AbortMerge(ctx context.Context, env unit.Executor, workspaceDir string) {
 	if env == nil {
 		return
 	}
@@ -71,7 +71,7 @@ func AbortMerge(ctx context.Context, env pod.Pod, workspaceDir string) {
 }
 
 // MergeInProgress is true when MERGE_HEAD exists.
-func MergeInProgress(ctx context.Context, env pod.Pod, workspaceDir string) bool {
+func MergeInProgress(ctx context.Context, env unit.Executor, workspaceDir string) bool {
 	if env == nil {
 		return false
 	}
@@ -84,7 +84,7 @@ func MergeInProgress(ctx context.Context, env pod.Pod, workspaceDir string) bool
 }
 
 // RemainingConflicts lists unmerged paths (empty when clean).
-func RemainingConflicts(ctx context.Context, env pod.Pod, workspaceDir string) []string {
+func RemainingConflicts(ctx context.Context, env unit.Executor, workspaceDir string) []string {
 	ws := strings.TrimSpace(workspaceDir)
 	if ws == "" {
 		ws = defaultWorkspace
@@ -93,7 +93,7 @@ func RemainingConflicts(ctx context.Context, env pod.Pod, workspaceDir string) [
 }
 
 // PushBranch pushes HEAD to origin/<branch> without --force (W3809 D7).
-func PushBranch(ctx context.Context, env pod.Pod, workspaceDir, pushBranch string, refreshRemoteURL func(context.Context) (string, error)) (headSHA string, err error) {
+func PushBranch(ctx context.Context, env unit.Executor, workspaceDir, pushBranch string, refreshRemoteURL func(context.Context) (string, error)) (headSHA string, err error) {
 	if env == nil {
 		return "", fmt.Errorf("gitensure: environment is nil")
 	}

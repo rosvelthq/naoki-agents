@@ -3,8 +3,8 @@ package interfaces
 import (
 	"context"
 
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // WorkspaceShellStepsService runs sequential POSIX shell steps inside a runtime environment.
@@ -14,7 +14,7 @@ type WorkspaceShellStepsService interface {
 
 // WorkspaceShellStepsRequest is input for running a naokifile script in a container workspace.
 type WorkspaceShellStepsRequest struct {
-	Pod  pod.Pod
+	Pod          unit.Executor
 	WorkingDir   string
 	Script       naokifile.Script
 	EnvValues    map[string]string

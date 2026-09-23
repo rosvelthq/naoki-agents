@@ -3,55 +3,54 @@ package phases
 import (
 	"context"
 	"fmt"
-	"net"
-	"strconv"
 	"strings"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	environments "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
-// Booted is one service's container after BootService.
+// Booted is one service's unit, once it is up and ready to be set up.
+//
+// Pod is an executor and not a driver handle: everything downstream of a boot —
+// clearing the workspace, cloning, SETUP, the supervisor, readiness — runs one
+// command at a time inside one unit. Nothing here provisions or tears anything
+// down, so nothing here needs to be able to.
 type Booted struct {
 	Key string
-	Pod pod.Pod
+	Pod unit.Executor
 
 	// WorkingDir is the effective workspace directory inside the container.
 	WorkingDir string
 }
 
-// BootService starts one service's container in group.
+// PrepareSpec injects the group-scoped NKI wiring into a unit spec, and is what
+// is left of BootService now that the caller provisions every unit in one call.
 //
-// The caller supplies the fully-formed pod.Spec — image, mounts, ports and
-// labels differ per consumer (the platform mounts ephemeral storage and boots a
-// registry digest; the devtool bind-mounts the developer's working tree). What
-// BootService guarantees for everyone is that the group-scoped NKI__* wiring is
-// injected into the config env before the container starts, and that the effective
-// working directory is derived the same way afterwards.
-func BootService(ctx context.Context, group pod.Ecosystem, key string, config pod.Spec, nki *environments.NkiResolver) (Booted, error) {
-	if group == nil {
-		return Booted{}, fmt.Errorf("phases: nil ecosystem")
+// It used to boot one container at a time, which is how the old port worked: make
+// a live group, add units to it, roll the group back if any of them failed. The
+// contract provisions the whole set or none of it, so booting moved to the caller
+// and what remains is the part every consumer needed anyway — resolving nki
+// references and injecting NKI__SERVICE__* / NKI__TARGET before the unit starts,
+// so the app reads its wiring from env instead of sniffing the Host.
+//
+// It mutates spec.Env in place, which is what the caller wants: the spec it is
+// about to hand to Provision.
+func PrepareSpec(spec *ecosystem.Unit, nki *environments.NkiResolver) error {
+	if spec == nil {
+		return fmt.Errorf("phases: nil unit spec")
 	}
-	if strings.TrimSpace(key) == "" {
-		return Booted{}, fmt.Errorf("phases: empty service key")
+	if strings.TrimSpace(spec.Name) == "" {
+		return fmt.Errorf("phases: empty service key")
 	}
-	// Resolve nki references (sugar or canonical) already present in the values and
-	// inject the group-scoped NKI__SERVICE__* / NKI__TARGET vars, so the app reads
-	// its wiring from env instead of sniffing Host.
-	environments.ApplyNkiEnv(config.Variables, nki)
-
-	env, err := group.Boot(ctx, key, config)
-	if err != nil {
-		return Booted{}, fmt.Errorf("boot pod: %w", err)
+	if spec.Env == nil {
+		spec.Env = map[string]string{}
 	}
-	return Booted{
-		Key:        key,
-		Pod:        env,
-		WorkingDir: environments.EffectiveWorkspaceDir(env.Spec()),
-	}, nil
+	environments.ApplyNkiEnv(spec.Env, nki)
+	return nil
 }
 
 // ScriptValues are the variable scopes a script resolves against. SecretValues are
@@ -100,7 +99,7 @@ func RunNamedScript(
 	defer cancel()
 
 	res, err := runner.Execute(runCtx, interfaces.WorkspaceShellStepsRequest{
-		Pod:  booted.Pod,
+		Pod:          booted.Pod,
 		WorkingDir:   booted.WorkingDir,
 		Script:       script,
 		EnvValues:    values.EnvValues,
@@ -127,42 +126,40 @@ func StartSupervisor(ctx context.Context, booted Booted, run naokifile.Script) e
 	return nil
 }
 
-// PublishedPorts resolves the host side of each container port in specs.
+// PublishedPortsFrom reads the host side of each container port out of what
+// Provision already reported.
 //
-// A spec with a fixed HostPort is reported as-is. A spec with HostPort 0 was
-// published ephemerally, so the actual assigned port is read back from the
-// Operator via ReachableAddr (runtime Ref).
-func PublishedPorts(
-	ctx context.Context,
-	operator pod.Operator,
-	booted Booted,
-	groupID string,
-	specs []naokifile.PortSpec,
-) ([]environments.PublishedPort, error) {
+// This used to call Operator.ReachableAddr once per ephemeral port and parse the
+// host:port string it answered. The contract resolves the address when it
+// provisions and hands it back in ProvisionedUnit.Address, so the round trips are
+// gone — and with them the only place in this package that addressed a unit by
+// deriving a coordinate instead of using the one it was given.
+//
+// A driver that does not declare CapPublishedPorts reports published equal to
+// declared, which is the truth for a driver that republishes nothing.
+func PublishedPortsFrom(addr ecosystem.Address, specs []naokifile.PortSpec) ([]environments.PublishedPort, error) {
+	published := make(map[uint16]uint16, len(addr.Ports))
+	for _, b := range addr.Ports {
+		published[b.UnitPort] = b.PublishedPort
+	}
+
 	out := make([]environments.PublishedPort, 0, len(specs))
 	for _, spec := range specs {
-		containerPort := int(spec.ContainerPort)
-		if containerPort <= 0 {
+		containerPort := spec.ContainerPort
+		if containerPort == 0 {
 			continue
 		}
-		hostPort := int(spec.HostPort)
-		if hostPort <= 0 {
-			addr, err := operator.ReachableAddr(ctx, booted.Pod.Ref(), pod.EcosystemID(groupID), containerPort)
-			if err != nil {
-				return nil, fmt.Errorf("resolve published port %d: %w", containerPort, err)
+		hostPort := spec.HostPort
+		if hostPort == 0 {
+			got, ok := published[containerPort]
+			if !ok || got == 0 {
+				return nil, fmt.Errorf("resolve published port %d: the driver reported no binding for it", containerPort)
 			}
-			_, portStr, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, fmt.Errorf("parse published addr %q: %w", addr, err)
-			}
-			hostPort, err = strconv.Atoi(portStr)
-			if err != nil || hostPort <= 0 {
-				return nil, fmt.Errorf("invalid published host port in %q", addr)
-			}
+			hostPort = got
 		}
 		out = append(out, environments.PublishedPort{
-			HostPort:      hostPort,
-			ContainerPort: containerPort,
+			HostPort:      int(hostPort),
+			ContainerPort: int(containerPort),
 		})
 	}
 	return out, nil

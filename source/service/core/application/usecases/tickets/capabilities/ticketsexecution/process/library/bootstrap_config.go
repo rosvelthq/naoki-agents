@@ -1,8 +1,9 @@
 package library
 
 import (
+	"naokiagents/service/core/application/library/environments/limits"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 // MergedRuntimeEnv copies plain and secret env values into one map for container boot.
@@ -18,27 +19,31 @@ func MergedRuntimeEnv(ws Workspace) map[string]string {
 }
 
 // ExecutionBootConfig builds the environment provider config for one execution workspace.
-func ExecutionBootConfig(jobID, repoKey string, ws Workspace) pod.Spec {
-	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
-	return pod.Spec{
-		Image: ws.Build.Digest,
-		Mounts: []pod.Mount{{
+// ExecutionBootConfig builds one workspace's unit spec for a ticket execution.
+//
+// It returns a unit and not an ecosystem-scoped spec because the contract
+// provisions every unit of the job in one call: the job's own name and the labels
+// every unit shares belong to the caller that owns the whole set. The two labels
+// that differ per workspace stay here.
+//
+// Command is deliberately absent. The execution image keeps itself alive — real
+// NAOKIFILEs do this with IMAGE.CMD — so nothing needs a runtime keep-alive, and a
+// caller that asked for one would have to check CapBootCommand first.
+func ExecutionBootConfig(jobID, repoKey string, ws Workspace) ecosystem.Unit {
+	return ecosystem.Unit{
+		Name:       ws.ShortName,
+		Image:      ws.Build.Digest,
+		WorkingDir: agentlooptools.WorkspacePath,
+		Env:        MergedRuntimeEnv(ws),
+		Mounts: []ecosystem.Mount{{
 			Path:      agentlooptools.WorkspacePath,
 			Ephemeral: true,
 		}},
-		WorkingDir: agentlooptools.WorkspacePath,
-		Variables:        MergedRuntimeEnv(ws),
-		Resources: pod.Limits{
-			CPUCores:    rtLim.CPUCores,
-			MemoryBytes: rtLim.MemoryBytes,
-		},
-		NetMode: pod.NetBridge,
-		EcosystemID: pod.EcosystemID(jobID),
+		Limits: limits.FromNaokifile(ws.Naoki.MergedWorkflowsEnvironment()),
+		Net:    ecosystem.NetBridge,
 		Labels: map[string]string{
-			"naoki.job_id":    jobID,
 			"naoki.repo_key":  repoKey,
 			"naoki.workspace": ws.ShortName,
-			"naoki.phase":     "execution",
 		},
 	}
 }

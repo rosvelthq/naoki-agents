@@ -78,6 +78,50 @@ type RunsTools interface {
 	RunTool(ctx context.Context, ref UnitRef, name string, args []byte) (ToolResult, error)
 }
 
+// Reconciles answers whether an ecosystem still exists, for a caller that holds
+// a stored ref and nothing else. Declared as CapExistenceCheck.
+//
+// It is not Inspect with the error read as an answer, and the difference is the
+// reason this is a separate capability. Inspect answers from whatever the driver
+// knows; a driver whose knowledge is a registry in its own process forgets
+// everything when the process restarts, and a NOT_FOUND from it means "I do not
+// know" rather than "it is gone". A reconciler that cannot tell those apart tears
+// down live infrastructure the first time the control plane restarts.
+//
+// So a driver declares this only when its answer survives its own restart —
+// because it asks something outside itself. A false here is a fact about the
+// substrate; an error means the question could not be answered and the caller
+// must do nothing.
+type Reconciles interface {
+	Exists(ctx context.Context, ref EcosystemRef) (bool, error)
+}
+
+// Reaches answers where one unit's port can be dialled from the process asking.
+// Declared as CapDialAddress.
+//
+// It exists because a provisioned address is not always the address a caller has
+// to dial. Both existing sides of this contract already answer exactly this
+// question and answer it differently: the in-process driver prefers a published
+// binding on the host and falls back to the unit's address inside its own
+// isolation domain, and the node prefers publishedHost/publishedPorts and falls
+// back to the unit's host. The decision between those is the driver's, because
+// only the driver knows which side of the boundary the caller is on.
+//
+// It is one port and not the whole unit on purpose, and not Inspect, for two
+// measured reasons. Inspect resolves every unit of the ecosystem, so a request
+// for one unit would pay for its siblings — and worse, an in-process Inspect
+// fails when any sibling reports a status it cannot map, which would let one
+// broken unit take down the routing of a healthy one. The environments proxy
+// runs this once per HTTP request; that is the path this shape is for.
+//
+// The address is host:port because that is what a caller dials and what all four
+// in-process drivers already return. A driver that cannot express its units that
+// way — addressable only by URL, say — declares the capability absent and the
+// caller degrades out loud instead of dialling something invented.
+type Reaches interface {
+	DialAddress(ctx context.Context, ref UnitRef, unitPort uint16) (string, error)
+}
+
 // CopiesPaths moves a path between two units. No remote driver implements it
 // today. Declared as CapCopyPath.
 type CopiesPaths interface {
@@ -125,9 +169,13 @@ type Spec struct {
 	// TTL exactly answers CodeInvalid instead of rounding it.
 	TTL time.Duration
 
-	// Labels are opaque key/values for reconciliation and reaping. They are
-	// what Maintains.List filters on. Needs CapLabels: the remote protocol has
-	// no field for them.
+	// Labels are opaque key/values for reconciliation and reaping, applied to
+	// every unit in the ecosystem. They are what Maintains.List filters on. Needs
+	// CapLabels: the remote protocol has no field for them.
+	//
+	// Every selector the product actually filters on is ecosystem-wide —
+	// naoki.phase for the reaper, naoki.environment_id for teardown — which is why
+	// they live here. A unit that needs its own adds them in Unit.Labels.
 	Labels map[string]string
 }
 
@@ -135,21 +183,47 @@ type Spec struct {
 type Unit struct {
 	// Name addresses the unit inside its ecosystem and is how a UnitRef is
 	// resolved back to a spec. Stable across provisions by convention.
-	Name       string
-	Image      string
+	Name  string
+	Image string
+
+	// Command replaces the image's entrypoint and WorkingDir is where it runs.
+	// Both need CapBootCommand: the remote protocol has a field for each and
+	// the node reads neither, so a driver that cannot declare this must refuse
+	// rather than send them into a void.
 	Command    []string
 	WorkingDir string
-	Env        map[string]string
-	Mounts     []Mount
-	Ports      []Port
-	Limits     Limits
+
+	Env    map[string]string
+	Mounts []Mount
+	Ports  []Port
+	Limits Limits
 
 	// Net is the network mode. Anything but NetNone needs the matching
 	// capability declared.
 	Net NetMode
 
 	// Aliases are extra in-ecosystem DNS names. Needs CapAliases.
+	//
+	// This is not a convenience. A workspace declares one service slug per
+	// ${nki.service.<name>.port} token in its NAOKIFILE, the platform turns each
+	// slug into an in-ecosystem URL (http://<slug>:<port>), and only the FIRST
+	// slug becomes the unit's name. Every other slug exists only as an alias, so a
+	// driver without this capability leaves those names unresolvable — measured on
+	// real NAOKIFILEs: two of five declare three slugs on one unit and reference
+	// all three.
 	Aliases []string
+
+	// Labels are this unit's own labels, merged over Spec.Labels, which wins
+	// nothing: a key here replaces the ecosystem-wide value.
+	//
+	// It exists because the legacy port only ever had per-unit labels — the
+	// preview path stamps naoki.repo_key and naoki.service differently on each
+	// container — and dropping them would cost a human reading `docker ps` the
+	// ability to tell which repo a container belongs to. No selector filters on
+	// them, so this is for the reader, not the reconciler. Needs CapLabels, the
+	// same as Spec.Labels: a protocol with nowhere to put a label has nowhere to
+	// put this one either.
+	Labels map[string]string
 }
 
 // Mount is one path visible inside a unit.
@@ -178,39 +252,48 @@ type Port struct {
 	Protocol string
 }
 
-// Limits are resource ceilings. Zero means the driver's default, not zero.
-// Units are explicit here because the wire protocol left them implicit.
+// Limits are what one unit gets. Zero means the driver's default, not zero.
 //
-// A driver that cannot represent a value exactly MUST answer CodeInvalid and
-// say so. Silently rounding is how a caller ends up believing it asked for
-// something it did not get: the current remote mapping truncates fractional
-// CPU and casts memory to a smaller integer, and nobody finds out.
+// Every field is an integer whose unit is in its name. That is deliberate: with
+// integers, "can this driver express exactly this?" has an answer, while with a
+// float someone has to pick a tolerance and then defend it. It also makes a
+// whole class of refusal disappear — a sub-MiB memory request cannot be written
+// down, so no driver has to reject one.
+//
+// A driver that cannot honour a value exactly refuses it. Rounding in silence
+// is how a caller ends up believing it got what it asked for: the mapping this
+// replaces truncated fractional CPU, so asking for 1.5 CPUs gave you 1 and
+// asking for half a CPU gave you a whole one, both without a word.
 type Limits struct {
-	// CPUCores is how much CPU the unit gets, counted in cores. It is the only
-	// limit here whose meaning genuinely differs between drivers, and the
-	// difference is observable from inside the unit:
+	// CPUMillis is CPU in thousandths of one CPU: 1000 is one whole CPU, 1500
+	// is one and a half. It is the only limit here whose meaning genuinely
+	// differs between drivers, and the difference is visible from inside the
+	// unit:
 	//
-	//	docker   a share of CPU time (NanoCPUs = cores * 1e9). The unit still
-	//	         sees every host CPU — nproc does not change. Fractions exact.
-	//	microvm  a count of virtual CPUs (vcpu_count). nproc returns this
-	//	         number. A fraction cannot exist here.
-	//	fargate  CPU units (cores * 1024), rounded up.
+	//	docker   a share of CPU time (NanoCPUs = millis * 1e6). The unit still
+	//	         sees every host CPU — nproc does not change. Any value exact.
+	//	microvm  a count of virtual CPUs (vcpu_count = millis / 1000). nproc
+	//	         returns that number, and a fraction of one cannot exist.
+	//	fargate  CPU units (millis * 1024 / 1000).
 	//
-	// So 1.5 means "one and a half cores' worth of time, on all CPUs" in one
-	// driver and is unrepresentable in another. A value that is not a whole
-	// number needs CapFractionalCPU; without it the driver answers
-	// CodeUnsupported rather than truncating, which is how 1.5 quietly becomes
-	// 1 and 0.5 quietly becomes the driver's default.
-	CPUCores float64
+	// Put plainly: docker sells time, a microVM sells CPUs. So 1500 is exact in
+	// one driver and unrepresentable in another. A value that is not a whole
+	// multiple of 1000 needs CapFractionalCPU, and a driver without it refuses
+	// rather than truncating.
+	CPUMillis int
 
-	// MemoryBytes is exact. The remote protocol carries whole MiB.
-	MemoryBytes uint64
+	// MemoryMiB is memory in MiB, where 1 MiB is 1024*1024 bytes — the unit the
+	// machine actually allocates in. It is MiB and not MB because they differ by
+	// about five percent and it compounds: 1.5 GB is 1430 MiB while 1.5 GiB is
+	// 1536, and a name that says one while meaning the other is a lie a caller
+	// cannot see.
+	MemoryMiB int
 
-	// DiskSizeBytes needs CapDiskLimit, and is the only entry here that is a
-	// floor rather than a ceiling: the remote protocol grows the unit's disk to
-	// at least this much (rootfsSizeMB, whole MiB) and never shrinks it below
-	// the driver's own template.
-	DiskSizeBytes uint64
+	// DiskMiB is the unit's disk in MiB. It needs CapDiskLimit, and it is the
+	// only entry here that is a floor rather than a ceiling: the remote protocol
+	// grows a unit's disk to at least this much and never shrinks it below the
+	// driver's own template.
+	DiskMiB int
 }
 
 // NetMode is how a unit reaches the network.

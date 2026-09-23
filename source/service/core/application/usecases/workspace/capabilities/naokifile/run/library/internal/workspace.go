@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 // SplitRepoFullName parses "owner/name" from a VCS full_name.
@@ -18,7 +18,7 @@ func SplitRepoFullName(full string) (owner, name string, err error) {
 }
 
 // EnsureGit installs git in the workspace environment when missing.
-func EnsureGit(ctx context.Context, env pod.Pod) error {
+func EnsureGit(ctx context.Context, env unit.Executor) error {
 	const script = `set -e
 if command -v git >/dev/null 2>&1; then exit 0; fi
 if command -v apk >/dev/null 2>&1; then apk add --no-cache git

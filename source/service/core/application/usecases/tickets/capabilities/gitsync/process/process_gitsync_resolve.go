@@ -10,10 +10,10 @@ import (
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	gsynclib "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/process/library"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 const resolveSystemPrompt = `You are resolving a git merge conflict inside a Naoki GIT_SYNC_BASE job (W3809 Phase C).
@@ -32,7 +32,7 @@ Rules:
 func (u *UseCase) tryResolveConflict(
 	ctx context.Context,
 	group *sessionworkspace.Group,
-	workspace pod.Pod,
+	workspace unit.Executor,
 	wsDir string,
 	paths []string,
 	pushBranch string,
@@ -67,7 +67,7 @@ func (u *UseCase) tryResolveConflict(
 		return true, ""
 	}
 
-	host := agentlooptools.NewHost(group)
+	host := agentlooptools.NewHost(u.ecosystems, group)
 	tools := gsynclib.ResolveLoopTools(host, doneGate)
 	userPrompt := fmt.Sprintf(
 		"Conflicted paths while merging base into the exec branch:\n- %s\n\nResolve them, commit the merge, then call done.",

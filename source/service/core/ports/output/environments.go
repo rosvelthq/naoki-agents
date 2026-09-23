@@ -2,17 +2,19 @@ package output
 
 import "naokiagents/service/core/ports/output/pod"
 
-// Runtime isolation ports live in package pod
-// (naokiagents/service/core/ports/output/pod):
-// EcosystemFactory, Ecosystem, Pod, Reaper, Operator, Tools, Driver.
+// This package keeps product-facing ports such as EnvironmentRepository.
 //
-// This package keeps product-facing ports such as EnvironmentRepository
-// and shared infrastructure sentinel errors used outside the pod driver.
+// Runtime isolation is not described here any more: the contract is
+// naokiagents/services/ecosystem. Package pod is the legacy in-process port
+// that still declares the sentinels below, and it dies when the drivers move
+// under the service.
 
-// Shared infra sentinels (also defined on pod for driver call sites).
+// Shared infra sentinels, re-exported for the application code that matches on
+// them outside the drivers (see interfaces.IsWorkerCrashClass, which matches on
+// all three side by side). Drivers match on pod directly; a sentinel with no
+// call site outside them does not belong here.
 var (
 	ErrInfrastructure     = pod.ErrInfrastructure
 	ErrRuntimeUnavailable = pod.ErrDriverUnavailable
 	ErrResourceExhausted  = pod.ErrResourceExhausted
-	ErrImageNotFound      = pod.ErrImageNotFound
 )

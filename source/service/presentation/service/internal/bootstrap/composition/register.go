@@ -125,8 +125,8 @@ import (
 	answeragenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/answer"
 	sendagenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/send"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
-	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	gitsyncenqueue "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/enqueue"
+	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	setrunmode "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setrunmode"
 	setvaluetarget "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setvaluetarget"
 	answersessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/answer"
@@ -135,6 +135,9 @@ import (
 	pressuresession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/pressure"
 	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
+	listactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/list"
+	upsertactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/upsert"
+	listactionruns "naokiagents/service/core/application/usecases/tickets/resources/actionruns/list"
 	uploadattachment "naokiagents/service/core/application/usecases/tickets/resources/attachments/upload"
 	createcommentpinmessage "naokiagents/service/core/application/usecases/tickets/resources/commentpinmessages/create"
 	createcommentpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/create"
@@ -153,12 +156,12 @@ import (
 	addrelation "naokiagents/service/core/application/usecases/tickets/resources/relations/add"
 	listrelations "naokiagents/service/core/application/usecases/tickets/resources/relations/list"
 	removerelation "naokiagents/service/core/application/usecases/tickets/resources/relations/remove"
-	createsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/create"
-	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
-	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
 	deletesessioninbound "naokiagents/service/core/application/usecases/tickets/resources/sessioninbounds/delete"
 	listsessioninbounds "naokiagents/service/core/application/usecases/tickets/resources/sessioninbounds/list"
 	updatesessioninbound "naokiagents/service/core/application/usecases/tickets/resources/sessioninbounds/update"
+	createsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/create"
+	getsession "naokiagents/service/core/application/usecases/tickets/resources/sessions/get"
+	listsessions "naokiagents/service/core/application/usecases/tickets/resources/sessions/list"
 	createthread "naokiagents/service/core/application/usecases/tickets/resources/threads/create"
 	deletethread "naokiagents/service/core/application/usecases/tickets/resources/threads/delete"
 	listthreads "naokiagents/service/core/application/usecases/tickets/resources/threads/list"
@@ -170,9 +173,6 @@ import (
 	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
 	deletetracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/delete"
 	gettracker "naokiagents/service/core/application/usecases/tickets/resources/trackers/get"
-	listactionruns "naokiagents/service/core/application/usecases/tickets/resources/actionruns/list"
-	listactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/list"
-	upsertactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/upsert"
 	listtrackers "naokiagents/service/core/application/usecases/tickets/resources/trackers/list"
 	overlaysdelete "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/delete"
 	overlayslist "naokiagents/service/core/application/usecases/tickets/resources/variableoverlays/list"
@@ -187,11 +187,11 @@ import (
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
+	"naokiagents/services/ecosystem"
 )
 
 // PlatformRepos holds platform-scoped singleton repositories shared across org scopes.
@@ -307,7 +307,10 @@ type RegisterDeps struct {
 	MCPOAuthSigner      output.MCPOAuthStateSigner
 	MCPOAuthRedirectURI string
 
-	PodDriver          pod.Driver
+	// Ecosystem is the configured driver through the Ecosystems service contract.
+	// The pod.Driver that used to sit beside it was retired here when the last
+	// consumer moved: nothing this package registers names the legacy port now.
+	Ecosystem                     ecosystem.Ecosystem
 	EnvironmentDomain             string
 	EnvironmentPublicBaseURL      string
 	EnvironmentTTL                time.Duration
@@ -1424,7 +1427,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Installations: deps.Platform.VCSInstallation,
 			VCS:           deps.VCSRegistry,
 			Envs:          envs,
-			Provider:      deps.PodDriver,
+			Provider:      deps.Ecosystem,
 			LLM:           deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Sessions.MaxIterations,
@@ -1622,7 +1625,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		// Read-only: agentic inspects an environment a session or an execution
 		// job already booted, and never provisions one of its own.
 		var agenticEnvs output.EnvironmentRepository
-		if deps.PodDriver != nil {
+		if deps.Ecosystem != nil {
 			agenticEnvs = di.MustGet[output.EnvironmentRepository](r)
 		}
 		wallClock, _, err := config.LiveAgenticBudgets()
@@ -1641,7 +1644,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			MCPProvider: agenticMCPProvider,
 			MCPServers:  agenticMCPServers,
 			Envs:        agenticEnvs,
-			Provider:    deps.PodDriver,
+			Provider:    deps.Ecosystem,
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Agentic.MaxIterations,
 				MaxWallClock:  wallClock,

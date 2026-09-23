@@ -338,3 +338,36 @@ func TestCollect_NoTreeIsAnError(t *testing.T) {
 		t.Fatal("want an error when no source tree exists, got nil")
 	}
 }
+
+// TestCollect_PresentationImportsUsecaseLibrary pins the rule that keeps a CLI
+// out of a use case's internals, and pins what it must NOT catch: importing the
+// use case itself is what a composition root does.
+func TestCollect_PresentationImportsUsecaseLibrary(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+
+	write(t, root, "source/service/presentation/nkfile/cmd_up.go",
+		`package main
+import _ "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"`)
+	write(t, root, "source/service/presentation/service/internal/bootstrap/composition/register.go",
+		`package composition
+import _ "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process"`)
+
+	got, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var caught []Violation
+	for _, v := range got {
+		if v.Rule == "presentation-imports-usecase-library" {
+			caught = append(caught, v)
+		}
+	}
+	if len(caught) != 1 {
+		t.Fatalf("caught %d violation(s), want exactly the library import: %+v", len(caught), caught)
+	}
+	if caught[0].Path != "source/service/presentation/nkfile/cmd_up.go" {
+		t.Errorf("caught %q", caught[0].Path)
+	}
+}

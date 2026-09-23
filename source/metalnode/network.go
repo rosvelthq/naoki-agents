@@ -8,10 +8,12 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"naokiagents/services/ecosystem"
 )
@@ -305,10 +307,51 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dnsmasq: %w", err)
 	}
+	if err := stayedUp(cmd, dnsStartGrace); err != nil {
+		return fmt.Errorf("dnsmasq on %s: %w", p.gateway, err)
+	}
 	p.mu.Lock()
 	p.dnsmasqPID = cmd.Process.Pid
 	p.mu.Unlock()
 	return nil
+}
+
+// dnsStartGrace is how long refreshJobDNS waits to see whether dnsmasq stayed
+// up. The failure that matters -- "failed to create listening socket for
+// <gateway>: Address already in use" -- happens within a couple of milliseconds
+// of exec, so a fraction of a second separates a dead server from a live one
+// without slowing a boot down.
+const dnsStartGrace = 750 * time.Millisecond
+
+// stayedUp returns nil when cmd was still running after grace, and why it
+// stopped when it was not.
+//
+// Start() returns as soon as the process exists, which for a server is not the
+// same question as "is it serving". Without this the node recorded a pid,
+// answered the client status "running", and described a network whose DNS server
+// had already died. That is not a hypothesis: reproduced against a real node,
+// whose reply carried a host, a published port and an endpoint, while dnsmasq had
+// exited two milliseconds after exec because another process held the gateway
+// address. refreshJobDNS's caller already rolls the create back and answers
+// status "failed" when this returns an error -- the error was the missing half.
+//
+// On the happy path the Wait goroutine outlives this call and reaps the process
+// when it eventually exits, which is one goroutine per live project and exactly
+// what stops dnsmasq becoming a zombie. That makes this function the owner of
+// cmd.Wait: a caller that waits as well has two concurrent Waits on one Cmd,
+// which is a data race.
+func stayedUp(cmd *exec.Cmd, grace time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			return fmt.Errorf("exited immediately without an error, so it is not serving")
+		}
+		return err
+	case <-time.After(grace):
+		return nil
+	}
 }
 
 func configureJobHosts(ctx context.Context, p *project) {
@@ -347,21 +390,105 @@ func configureJobHosts(ctx context.Context, p *project) {
 	}
 }
 
+// stopJobDNS kills the project's DNS server.
+//
+// Two things here are not obvious. The recorded pid is sudo's, not dnsmasq's:
+// the server is started as `sudo dnsmasq …` with Setsid, so sudo leads a new
+// session and dnsmasq is its child in that group. Killing the pid alone leaves
+// dnsmasq running, reparented to init, still bound to the project's gateway --
+// which is why the group is signalled and not the process.
+//
+// And the pid is not enough on its own. It is only valid while this node process
+// lives; after a restart it names whatever the OS reused it for, and the real
+// dnsmasq is unreachable through it. So the gateway address is used as the
+// identity of last resort: a dnsmasq holding --listen-address=<gateway> is this
+// project's, whatever pid it has today.
+//
+// The leak this closes was measured, not imagined. A node whose state.json
+// listed no projects at all had 34 orphan dnsmasq processes, one per project
+// that had ever existed, each still holding a /24 gateway. The subnet octet is
+// derived from the project id, so every burned gateway poisons one project name
+// for as long as the node lives -- and until stayedUp existed, a project that
+// landed on a burned octet was answered "running".
 func stopJobDNS(p *project) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
 	pid := p.dnsmasqPID
+	gateway := p.gateway
 	p.dnsmasqPID = 0
 	p.mu.Unlock()
-	if pid <= 0 {
-		return
+
+	if pid > 0 {
+		// Negative pid: the process group sudo leads, dnsmasq included.
+		if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
+			if proc, findErr := os.FindProcess(pid); findErr == nil {
+				_ = proc.Kill()
+			}
+		}
 	}
-	proc, err := os.FindProcess(pid)
-	if err == nil {
-		_ = proc.Kill()
+	for _, orphan := range findDNSByGateway(gateway) {
+		if orphan == pid {
+			continue
+		}
+		_ = syscall.Kill(-orphan, syscall.SIGTERM)
+		if proc, err := os.FindProcess(orphan); err == nil {
+			_ = proc.Kill()
+		}
 	}
+}
+
+// findDNSByGateway returns the pids of every dnsmasq listening on gateway.
+//
+// It reads /proc, so it finds nothing on a platform without one -- which is the
+// right answer there, because this node only ever runs on Linux.
+func findDNSByGateway(gateway string) []int {
+	gateway = strings.TrimSpace(gateway)
+	if gateway == "" {
+		return nil
+	}
+	entries, err := filepath.Glob("/proc/[0-9]*/cmdline")
+	if err != nil {
+		return nil
+	}
+	want := "--listen-address=" + gateway
+	var out []int
+	for _, entry := range entries {
+		raw, readErr := os.ReadFile(entry)
+		if readErr != nil {
+			// The process exited between the glob and the read. Normal.
+			continue
+		}
+		if !isDNSCmdline(string(raw), want) {
+			continue
+		}
+		pid, convErr := strconv.Atoi(filepath.Base(filepath.Dir(entry)))
+		if convErr != nil {
+			continue
+		}
+		out = append(out, pid)
+	}
+	return out
+}
+
+// isDNSCmdline reports whether a /proc cmdline is a dnsmasq holding want. The
+// arguments are NUL-separated, so an exact match on one argument is possible and
+// a substring match over the whole blob is not: --address=/x/10.57.31.2 must not
+// be mistaken for --listen-address=10.57.31.2.
+func isDNSCmdline(cmdline, want string) bool {
+	args := strings.Split(strings.TrimRight(cmdline, "\x00"), "\x00")
+	found := false
+	isDNS := false
+	for _, arg := range args {
+		if strings.HasSuffix(arg, "dnsmasq") {
+			isDNS = true
+		}
+		if arg == want {
+			found = true
+		}
+	}
+	return isDNS && found
 }
 
 func teardownVMNetwork(v *vm) {

@@ -12,11 +12,11 @@ type remoteURLEnv struct {
 	url string
 }
 
-func (e *remoteURLEnv) Key() string                     { return "ws" }
-func (e *remoteURLEnv) Ref() string { return "ws" }
-func (e *remoteURLEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *remoteURLEnv) Key() string        { return "ws" }
+func (e *remoteURLEnv) Ref() string        { return "ws" }
+func (e *remoteURLEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (e *remoteURLEnv) Status() pod.Status { return pod.StatusActive }
-func (e *remoteURLEnv) Disconnect() error                { return nil }
+func (e *remoteURLEnv) Disconnect() error  { return nil }
 func (e *remoteURLEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	joined := strings.Join(command, " ")
 	if strings.Contains(joined, "remote get-url origin") {

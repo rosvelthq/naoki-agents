@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
-func ensureFetchBase(ctx context.Context, env pod.Pod, ws, base string) error {
+func ensureFetchBase(ctx context.Context, env unit.Executor, ws, base string) error {
 	// Boot clones are often --depth=1 on the exec branch only; widen remotes then
 	// materialize origin/<base> so HEAD..origin/<base> is countable.
 	_, _ = env.Exec(ctx, []string{"git", "-C", ws, "remote", "set-branches", "origin", "*"}, ws)
@@ -52,7 +52,7 @@ func ensureFetchBase(ctx context.Context, env pod.Pod, ws, base string) error {
 	return nil
 }
 
-func isShallowRepo(ctx context.Context, env pod.Pod, ws string) (bool, error) {
+func isShallowRepo(ctx context.Context, env unit.Executor, ws string) (bool, error) {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "--is-shallow-repository"}, ws)
 	if err != nil {
 		return false, err
@@ -63,7 +63,7 @@ func isShallowRepo(ctx context.Context, env pod.Pod, ws string) (bool, error) {
 	return strings.TrimSpace(res.Stdout) == "true", nil
 }
 
-func countDivergence(ctx context.Context, env pod.Pod, ws, base string) (behind, ahead int, headSHA string, err error) {
+func countDivergence(ctx context.Context, env unit.Executor, ws, base string) (behind, ahead int, headSHA string, err error) {
 	mergeBaseRef := "origin/" + base
 	script := fmt.Sprintf(`
 set -e
@@ -113,7 +113,7 @@ echo AHEAD=$AHEAD
 	return behind, ahead, headSHA, nil
 }
 
-func conflictPaths(ctx context.Context, env pod.Pod, ws string) []string {
+func conflictPaths(ctx context.Context, env unit.Executor, ws string) []string {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "diff", "--name-only", "--diff-filter=U"}, ws)
 	if err != nil || res.ExitCode != 0 {
 		return nil
@@ -128,7 +128,7 @@ func conflictPaths(ctx context.Context, env pod.Pod, ws string) []string {
 	return paths
 }
 
-func revParse(ctx context.Context, env pod.Pod, ws, rev string) (string, error) {
+func revParse(ctx context.Context, env unit.Executor, ws, rev string) (string, error) {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", rev}, ws)
 	if err != nil {
 		return "", err
@@ -139,7 +139,7 @@ func revParse(ctx context.Context, env pod.Pod, ws, rev string) (string, error) 
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-func revParseAbbrev(ctx context.Context, env pod.Pod, ws string) (string, error) {
+func revParseAbbrev(ctx context.Context, env unit.Executor, ws string) (string, error) {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "--abbrev-ref", "HEAD"}, ws)
 	if err != nil {
 		return "", err
@@ -150,7 +150,7 @@ func revParseAbbrev(ctx context.Context, env pod.Pod, ws string) (string, error)
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-func setRemoteURL(ctx context.Context, env pod.Pod, ws, url string) error {
+func setRemoteURL(ctx context.Context, env unit.Executor, ws, url string) error {
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "remote", "set-url", "origin", url}, ws)
 	if err != nil {
 		return err

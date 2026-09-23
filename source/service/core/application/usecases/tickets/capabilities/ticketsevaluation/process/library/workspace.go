@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 // RepoInventory pairs a resolved repo with inventory text for the agent prompt.
@@ -22,7 +22,7 @@ func SanitizeRepoKey(k string) string {
 }
 
 // OriginRemote returns git remote.origin.url from common workspace roots.
-func OriginRemote(ctx context.Context, env pod.Pod) (string, bool) {
+func OriginRemote(ctx context.Context, env unit.Executor) (string, bool) {
 	if env == nil {
 		return "", false
 	}
@@ -70,7 +70,7 @@ exit 1
 
 // EnsureVCSToolInstalled checks whether git is present inside the environment
 // and installs it via the OS package manager when missing.
-func EnsureVCSToolInstalled(ctx context.Context, env pod.Pod) error {
+func EnsureVCSToolInstalled(ctx context.Context, env unit.Executor) error {
 	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", VCSInstallScript}, "/")
 	if err != nil {
 		return fmt.Errorf("ensure vcs tool: %w", err)
@@ -94,7 +94,7 @@ else echo "naoki: no supported package manager (apk/apt-get/dnf/yum/zypper/pacma
 fi`
 
 // SeedRootListDir runs list_dir at the workspace root (limit 25, full TOON fields).
-func SeedRootListDir(ctx context.Context, env pod.Pod) (string, error) {
+func SeedRootListDir(ctx context.Context, env unit.Executor) (string, error) {
 	if env == nil {
 		return "", fmt.Errorf("seed list_dir: nil pod")
 	}

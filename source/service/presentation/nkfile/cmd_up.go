@@ -12,7 +12,6 @@ import (
 
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
 	envlib "naokiagents/service/core/application/library/environments"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/naokifile"
 )
 
@@ -43,7 +42,11 @@ func runUp(inv invocation, args []string) error {
 	ctx := context.Background()
 	project := projectName(inv.project)
 
-	images, err := ensureImages(ctx, gf.services, planRes.Group.Workspaces)
+	workspaces := make([]envlib.Service, len(planRes.Group.Workspaces))
+	for i, ws := range planRes.Group.Workspaces {
+		workspaces[i] = envlib.Service{ShortName: ws.ShortName, Naoki: ws.Naoki}
+	}
+	images, err := ensureImages(ctx, gf.services, workspaces)
 	if err != nil {
 		return err
 	}
@@ -60,7 +63,7 @@ func runUp(inv invocation, args []string) error {
 	// tree, and the two are free to differ — so the pairing has to be made here,
 	// where both are in hand, rather than looked up by name later.
 	clones := map[string]*repoSource{}
-	for i, ws := range planRes.Group.Workspaces {
+	for i, ws := range workspaces {
 		spec := gf.services[i]
 		slug := envlib.ServiceName(ws)
 		svcPlan, ok := planServiceBySlug(plan, slug)
@@ -145,7 +148,7 @@ func runUp(inv invocation, args []string) error {
 
 const proxySlug = "nkfile-proxy"
 
-func composeServiceFor(spec serviceSpec, ws proclib.Workspace, svcPlan servicePlan, image, project string, proxied bool) composeService {
+func composeServiceFor(spec serviceSpec, ws envlib.Service, svcPlan servicePlan, image, project string, proxied bool) composeService {
 	workdir := containerWorkdir(ws.Naoki)
 	service := composeService{
 		Image:       image,
@@ -221,7 +224,7 @@ func cloneIntoService(svc sessionService, repo *repoSource) error {
 // ensureImages resolves every service to a runnable image, compiling the ones
 // the daemon does not already have. Builds run concurrently because they are
 // independent and a cold group is otherwise a long serial wait.
-func ensureImages(ctx context.Context, specs []serviceSpec, workspaces []proclib.Workspace) (map[string]string, error) {
+func ensureImages(ctx context.Context, specs []serviceSpec, workspaces []envlib.Service) (map[string]string, error) {
 	refs := make([]string, len(workspaces))
 	slugs := make([]string, len(workspaces))
 	var pending []int

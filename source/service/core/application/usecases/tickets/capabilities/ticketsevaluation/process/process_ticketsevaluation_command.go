@@ -6,7 +6,7 @@ import "naokiagents/service/core/application/interfaces"
 // use case never depends on the queue row shape.
 type Command struct {
 	interfaces.UseCaseBaseCommand
-	JobID     string
+	JobID string
 	// JobLogID is the orc_job_logs.id for this claim/attempt (SYSTEM transcript marker).
 	JobLogID  string
 	TicketIDs []string

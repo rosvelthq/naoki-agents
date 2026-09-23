@@ -5,13 +5,13 @@ import (
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	resolveenv "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // Resolved is the workspace topology produced by preflight.
@@ -44,10 +44,21 @@ type GateFailure struct {
 
 // Session is a bootstrapped workspace environment.
 type Session struct {
-	Env         Workspace
-	Pod pod.Pod
-	BranchName  string
-	BaseSHA     string
+	Env Workspace
+
+	// Face is the unit's name inside its ecosystem — the endpoint container name
+	// for a preview, the boot key for a legacy boot. It is carried separately
+	// because an executor is a way to run a command and knows nothing else; the
+	// name used to be read back off the pod handle.
+	Face string
+
+	// Ref is the opaque runtime id of the unit, which is how the Ecosystems
+	// service addresses it. Face is a name inside the ecosystem; this is not.
+	Ref string
+
+	Pod        unit.Executor
+	BranchName string
+	BaseSHA    string
 }
 
 // ApplyLoopMetrics updates attempt fields from an agent loop result.

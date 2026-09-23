@@ -3,11 +3,13 @@ package listdir_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output/pod"
 )
 
@@ -182,17 +184,46 @@ func TestRun_PrefersPodTools(t *testing.T) {
 	}
 }
 
+// TestRun_FallsBackWhenTheUnitHasNoSuchTool is the branch the whole in-unit tool
+// path depends on. A unit that runs tools can still not have this one — nkpod answers
+// per tool name — and the tool has to finish the job over a shell instead of failing.
+func TestRun_FallsBackWhenTheUnitHasNoSuchTool(t *testing.T) {
+	t.Parallel()
+	env := &toolEnv{err: unit.ErrToolUnsupported}
+	ctx := core.WithWorkspaceTools(context.Background(), env)
+	if _, err := listdir.Run(ctx, env, json.RawMessage(`{"path":".","recursive":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	if env.execs == 0 {
+		t.Fatal("an absent tool must fall through to the shell listing, not fail")
+	}
+}
+
+// And the opposite: a tool that broke is not a tool that is missing. Falling back
+// there hides an outage behind a slower answer nobody asked for.
+func TestRun_ToolFailureIsNotAFallback(t *testing.T) {
+	t.Parallel()
+	env := &toolEnv{err: errors.New("nkpod closed the connection")}
+	ctx := core.WithWorkspaceTools(context.Background(), env)
+	if _, err := listdir.Run(ctx, env, json.RawMessage(`{"path":".","recursive":false}`)); err == nil {
+		t.Fatal("expected the tool failure to surface")
+	}
+	if env.execs != 0 {
+		t.Fatalf("must not shell out after a real failure, execs=%d", env.execs)
+	}
+}
+
 type toolEnv struct {
 	result pod.ToolResult
 	err    error
 	execs  int
 }
 
-func (*toolEnv) Key() string                     { return "tool" }
-func (*toolEnv) Ref() string { return "tool" }
-func (*toolEnv) Spec() pod.Spec { return pod.Spec{} }
+func (*toolEnv) Key() string        { return "tool" }
+func (*toolEnv) Ref() string        { return "tool" }
+func (*toolEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (*toolEnv) Status() pod.Status { return pod.StatusActive }
-func (*toolEnv) Disconnect() error                { return nil }
+func (*toolEnv) Disconnect() error  { return nil }
 
 func (e *toolEnv) Exec(_ context.Context, _ []string, _ string) (pod.ExecResult, error) {
 	e.execs++
@@ -221,11 +252,11 @@ type scriptEnv struct {
 	i        int
 }
 
-func (*scriptEnv) Key() string                     { return "script" }
-func (*scriptEnv) Ref() string { return "script" }
-func (*scriptEnv) Spec() pod.Spec { return pod.Spec{} }
+func (*scriptEnv) Key() string        { return "script" }
+func (*scriptEnv) Ref() string        { return "script" }
+func (*scriptEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (*scriptEnv) Status() pod.Status { return pod.StatusActive }
-func (*scriptEnv) Disconnect() error                { return nil }
+func (*scriptEnv) Disconnect() error  { return nil }
 
 func (e *scriptEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
 	joined := strings.Join(command, " ")

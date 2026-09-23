@@ -23,6 +23,7 @@ import (
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 type bfRuntime struct {
@@ -88,23 +89,71 @@ type bfCreateConfig struct {
 	NetworkMode pod.NetMode
 }
 
-type bfPodDriver struct{ rt *bfRuntime }
+// bfSvc is the Ecosystems service over the same in-memory runtime the old
+// bfPodDriver drove. Provision creates one unit per spec and hands back its refs;
+// Destroy stops and removes every unit it created, which is what this test asserts
+// happens when one workspace's clone fails.
+type bfSvc struct {
+	rt    *bfRuntime
+	mu    sync.Mutex
+	units map[ecosystem.EcosystemRef][]string
+}
 
-func (p *bfPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { return newBFGroup(p.rt) }
-func (*bfPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
-	return nil, nil
+func newBFSvc(rt *bfRuntime) *bfSvc {
+	return &bfSvc{rt: rt, units: map[ecosystem.EcosystemRef][]string{}}
 }
-func (*bfPodDriver) Remove(context.Context, string) error { return nil }
-func (*bfPodDriver) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
-	return pod.ExecResult{}, nil
-}
-func (*bfPodDriver) CopyPath(context.Context, string, string, string) error { return nil }
 
-func (*bfPodDriver) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "127.0.0.1:8080", nil
+func (s *bfSvc) Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error) {
+	out := ecosystem.Provisioned{Ref: ecosystem.EcosystemRef(spec.Name), Status: ecosystem.StatusActive}
+	var created []string
+	for _, u := range spec.Units {
+		labels := map[string]string{"naoki.workspace": u.Name}
+		for k, v := range u.Labels {
+			labels[k] = v
+		}
+		id, err := s.rt.Create(ctx, bfCreateConfig{Image: u.Image, Labels: labels, NetworkMode: pod.NetMode(u.Net)})
+		if err != nil {
+			return ecosystem.Provisioned{}, err
+		}
+		if err := s.rt.Start(ctx, id); err != nil {
+			return ecosystem.Provisioned{}, err
+		}
+		created = append(created, id)
+		out.Units = append(out.Units, ecosystem.ProvisionedUnit{
+			Name: u.Name, Ref: ecosystem.UnitRef(id), Status: ecosystem.StatusActive,
+		})
+	}
+	s.mu.Lock()
+	s.units[out.Ref] = created
+	s.mu.Unlock()
+	return out, nil
 }
-func (*bfPodDriver) PruneOrphanNets(context.Context) error { return nil }
-func (*bfPodDriver) Close() error                                 { return nil }
+
+func (s *bfSvc) Exec(ctx context.Context, ref ecosystem.UnitRef, c ecosystem.Command) (ecosystem.ExecResult, error) {
+	res, err := s.rt.Exec(ctx, string(ref), c.Argv, c.WorkDir)
+	return res, err
+}
+
+func (s *bfSvc) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {
+	s.mu.Lock()
+	ids := s.units[ref]
+	delete(s.units, ref)
+	s.mu.Unlock()
+	for _, id := range ids {
+		_ = s.rt.Stop(ctx, id, 0)
+		_ = s.rt.Remove(ctx, id)
+	}
+	return nil
+}
+
+func (s *bfSvc) Declaration() ecosystem.Declaration {
+	// Labels are declared because the runtime keys its workspaces by
+	// naoki.workspace, which is how the clone-failure case finds the right unit.
+	return ecosystem.Declaration{
+		Driver:       "bf",
+		Capabilities: []ecosystem.Capability{ecosystem.CapBridgeNet, ecosystem.CapLabels},
+	}
+}
 
 type bfProvider struct{}
 
@@ -254,9 +303,9 @@ type bfEnv struct {
 	id string
 }
 
-func (e *bfEnv) Key() string                     { return e.id }
-func (e *bfEnv) Ref() string { return e.id }
-func (e *bfEnv) Spec() pod.Spec { return pod.Spec{} }
+func (e *bfEnv) Key() string        { return e.id }
+func (e *bfEnv) Ref() string        { return e.id }
+func (e *bfEnv) Spec() pod.Spec     { return pod.Spec{} }
 func (e *bfEnv) Status() pod.Status { return pod.StatusActive }
 func (e *bfEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
 	return e.rt.Exec(ctx, e.id, cmd, wd)
@@ -269,10 +318,10 @@ func (e *bfEnv) Disconnect() error {
 func testBootstrapUseCase(t *testing.T, rt *bfRuntime) *UseCase {
 	t.Helper()
 	return &UseCase{
-		podDriver: &bfPodDriver{rt: rt},
-		broadcast:   broadcastutil.NoopBroadcast,
-		shellUC:     shellsteps.NewUseCase(),
-		log:         output.Discard,
+		ecosystems: newBFSvc(rt),
+		broadcast:  broadcastutil.NoopBroadcast,
+		shellUC:    shellsteps.NewUseCase(),
+		log:        output.Discard,
 	}
 }
 
@@ -304,7 +353,7 @@ func TestBootstrapWorkspaces_FailedCloneClosesAll(t *testing.T) {
 		},
 	}
 
-	_, _, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
+	_, _, _, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
 	if err == nil {
 		t.Fatal("expected error from clone failure, got nil")
 	}
@@ -338,7 +387,7 @@ func TestBootstrapWorkspaces_AllSucceed(t *testing.T) {
 		},
 	}
 
-	sessions, group, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
+	sessions, _, release, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -358,7 +407,10 @@ func TestBootstrapWorkspaces_AllSucceed(t *testing.T) {
 		t.Errorf("Stop called %d times on success, want 0", nStopped)
 	}
 
-	_ = group.Disconnect()
+	// The cleanup the bootstrap returned, which for a legacy boot tears the
+	// workspaces down. It used to be group.Disconnect() through an interface that
+	// made a preview's no-op look like the same call.
+	release()
 }
 
 type mockDependencyAnalyzer struct {
@@ -467,5 +519,125 @@ func TestGateResponse_BlockedDependencyAttempt(t *testing.T) {
 	}
 	if resp.Attempt.Status != ticketexecution.StatusFailed {
 		t.Fatalf("status = %q, want FAILED", resp.Attempt.Status)
+	}
+}
+
+// TestExecutionUnitDropsWorkingDirWhenTheDriverCannotCarryIt: WorkingDir travels
+// with Command under one capability, and this path sets a WorkingDir even though it
+// sets no Command. A driver that honours neither must be asked for neither.
+func TestExecutionUnitDropsWorkingDirWhenTheDriverCannotCarryIt(t *testing.T) {
+	u := &UseCase{}
+	ws := testWorkspace("acme", "repo-a")
+
+	with := u.executionUnitFor("job-1", "t-1", ws, "branch", ecosystem.Declaration{
+		Driver: "d", Capabilities: []ecosystem.Capability{ecosystem.CapBootCommand},
+	})
+	if with.WorkingDir == "" {
+		t.Error("a driver that declares boot-command was not given a working dir")
+	}
+
+	without := u.executionUnitFor("job-1", "t-1", ws, "branch", ecosystem.Declaration{Driver: "d"})
+	if without.WorkingDir != "" {
+		t.Errorf("WorkingDir = %q; the driver cannot carry it", without.WorkingDir)
+	}
+}
+
+// TestExecutionUnitDropsLabelsWhenTheDriverHasNowhereForThem is the other gate on
+// the same function.
+func TestExecutionUnitDropsLabelsWhenTheDriverHasNowhereForThem(t *testing.T) {
+	u := &UseCase{}
+	ws := testWorkspace("acme", "repo-a")
+
+	with := u.executionUnitFor("job-1", "t-1", ws, "branch", ecosystem.Declaration{
+		Driver: "d", Capabilities: []ecosystem.Capability{ecosystem.CapLabels},
+	})
+	if with.Labels["naoki.repo_key"] != "acme/repo-a" {
+		t.Errorf("labels = %v, want the repo key", with.Labels)
+	}
+
+	without := u.executionUnitFor("job-1", "t-1", ws, "branch", ecosystem.Declaration{Driver: "d"})
+	if len(without.Labels) != 0 {
+		t.Errorf("labels = %v; the driver has nowhere to put them", without.Labels)
+	}
+}
+
+// TestBootstrapRefusesAProvisionMissingAUnit: an ecosystem that comes back without
+// a unit the spec asked for is the empty success this contract refuses, and it must
+// not leave the rest running either.
+func TestBootstrapRefusesAProvisionMissingAUnit(t *testing.T) {
+	rt := &bfRuntime{}
+	svc := &bfSvcMissingUnit{bfSvc: newBFSvc(rt), skip: "repo-b"}
+	u := &UseCase{ecosystems: svc, broadcast: broadcastutil.NoopBroadcast, shellUC: shellsteps.NewUseCase(), log: output.Discard}
+
+	r := &proclib.Resolved{
+		Ticket: &ticket.Ticket{ID: "t-1"},
+		Workspaces: []proclib.Workspace{
+			testWorkspace("acme", "repo-a"),
+			testWorkspace("acme", "repo-b"),
+		},
+	}
+	_, _, _, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
+	if err == nil {
+		t.Fatal("a provision that skipped a unit was accepted")
+	}
+	if !strings.Contains(err.Error(), "repo-b") {
+		t.Errorf("error = %v, want it to name the missing unit", err)
+	}
+	rt.mu.Lock()
+	removed := len(rt.removed)
+	rt.mu.Unlock()
+	if removed == 0 {
+		t.Error("the units that did come up were left running")
+	}
+}
+
+// bfSvcMissingUnit provisions everything and then forgets to report one unit, which
+// is the shape of a driver that half-succeeded and said nothing.
+type bfSvcMissingUnit struct {
+	*bfSvc
+	skip string
+}
+
+func (s *bfSvcMissingUnit) Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error) {
+	out, err := s.bfSvc.Provision(ctx, spec)
+	if err != nil {
+		return out, err
+	}
+	kept := make([]ecosystem.ProvisionedUnit, 0, len(out.Units))
+	for _, u := range out.Units {
+		if u.Name == s.skip {
+			continue
+		}
+		kept = append(kept, u)
+	}
+	out.Units = kept
+	return out, nil
+}
+
+// TestBootstrapCarriesFaceAndRefOntoEachSession: the prompt's workspace catalog
+// reads Session.Face, and Face used to come from the pod handle's Key(). An
+// executor knows neither its name nor its ref, so both have to be carried
+// explicitly — and leaving them empty would have emptied the catalog in silence.
+func TestBootstrapCarriesFaceAndRefOntoEachSession(t *testing.T) {
+	rt := &bfRuntime{}
+	u := &UseCase{ecosystems: newBFSvc(rt), broadcast: broadcastutil.NoopBroadcast, shellUC: shellsteps.NewUseCase(), log: output.Discard}
+
+	r := &proclib.Resolved{
+		Ticket:     &ticket.Ticket{ID: "t-1"},
+		Workspaces: []proclib.Workspace{testWorkspace("acme", "repo-a")},
+	}
+	sessions, _, release, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if len(sessions) != 1 {
+		t.Fatalf("got %d sessions", len(sessions))
+	}
+	if sessions[0].Face != "repo-a" {
+		t.Errorf("Face = %q, want repo-a", sessions[0].Face)
+	}
+	if sessions[0].Ref == "" {
+		t.Error("Ref is empty; nothing downstream can address the unit")
 	}
 }

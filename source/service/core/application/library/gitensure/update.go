@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 const defaultWorkspace = "/workspace"
@@ -37,7 +37,7 @@ type UpdateResult struct {
 
 // Update fetches origin/<base>, merges into HEAD (merge, not rebase), and pushes
 // the exec branch without --force. On conflict: merge --abort and report.
-func Update(ctx context.Context, env pod.Pod, opt UpdateOptions) (UpdateResult, error) {
+func Update(ctx context.Context, env unit.Executor, opt UpdateOptions) (UpdateResult, error) {
 	if env == nil {
 		return UpdateResult{}, fmt.Errorf("gitensure: environment is nil")
 	}

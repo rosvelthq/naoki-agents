@@ -9,9 +9,9 @@ import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
 	"naokiagents/service/core/application/library/tracing"
+	"naokiagents/service/core/application/unit"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // NaokifileCompletionGate refuses done while a workspace has an unverified
@@ -82,7 +82,7 @@ func naokifileChangedInWorkspace(ctx context.Context, s *Session) (bool, error) 
 	return completiongate.DiffIncludesNaokifile(untracked), nil
 }
 
-func gitPaths(ctx context.Context, env pod.Pod, workdir string, command []string) ([]string, error) {
+func gitPaths(ctx context.Context, env unit.Executor, workdir string, command []string) ([]string, error) {
 	res, err := env.Exec(ctx, command, workdir)
 	if err != nil {
 		return nil, err

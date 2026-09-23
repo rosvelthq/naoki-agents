@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // TipReader reads remote branch tips (subset of VCSProvider).
@@ -92,7 +92,7 @@ func DetectRemote(ctx context.Context, tips TipReader, owner, repo, baseBranch, 
 
 // DetectWorkspace reports whether the RUNNING workspace is behind origin/<base>.
 // Deepens shallow clones as needed before counting.
-func DetectWorkspace(ctx context.Context, env pod.Pod, workspaceDir, baseBranch string) (DetectResult, error) {
+func DetectWorkspace(ctx context.Context, env unit.Executor, workspaceDir, baseBranch string) (DetectResult, error) {
 	if env == nil {
 		return DetectResult{}, fmt.Errorf("gitensure: environment is nil")
 	}

@@ -10,15 +10,15 @@ import (
 
 	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, RunCommand)
 }
 
-func RunCommand(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
+func RunCommand(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Command        string `json:"command"`
 		TimeoutSeconds int    `json:"timeout_seconds"`
@@ -40,7 +40,7 @@ func RunCommand(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Res
 	defer cancel()
 
 	var (
-		res     pod.ExecResult
+		res     unit.Result
 		err     error
 		lastErr error
 	)
@@ -123,7 +123,7 @@ func shellCandidates() []shellCandidate {
 	}
 }
 
-func shellBinaryMissing(res pod.ExecResult, shell string) bool {
+func shellBinaryMissing(res unit.Result, shell string) bool {
 	if res.ExitCode == 0 {
 		return false
 	}

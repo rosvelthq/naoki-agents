@@ -63,7 +63,7 @@ type WireUnitSpec struct {
 	// cap: growRootfs never shrinks below the template, so a smaller value is
 	// ignored. nknode has had this field since image builds needed room for
 	// docker layers, but the control plane's own client never declared it, so
-	// no caller could ask for it. Limits.DiskSizeBytes maps here.
+	// no caller could ask for it. Limits.DiskMiB maps here.
 	RootfsSizeMB int `json:"rootfsSizeMB,omitempty"`
 }
 

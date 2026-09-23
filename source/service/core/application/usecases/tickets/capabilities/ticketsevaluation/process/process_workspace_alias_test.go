@@ -6,26 +6,29 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/library/sessionworkspace"
+	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/application/unit"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
-type stubPod struct {
-	key, ref, remote string
+// stubExec answers the one command this test's subject runs: git remote get-url
+// origin. It used to be a full pod.Pod with a Status() hardcoded to ACTIVE and a
+// Spec() nobody read.
+type stubExec struct{ remote string }
+
+func (s stubExec) Exec(_ context.Context, cmd []string, _ string) (unit.Result, error) {
+	if strings.Contains(strings.Join(cmd, " "), "remote get-url origin") {
+		return unit.Result{ExitCode: 0, Stdout: s.remote + "\n"}, nil
+	}
+	return unit.Result{ExitCode: 0}, nil
 }
 
-func (s *stubPod) Key() string        { return s.key }
-func (s *stubPod) Ref() string        { return s.ref }
-func (s *stubPod) Spec() pod.Spec     { return pod.Spec{} }
-func (s *stubPod) Status() pod.Status { return pod.StatusActive }
-func (s *stubPod) Disconnect() error  { return nil }
-func (s *stubPod) Exec(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
-	if strings.Contains(strings.Join(cmd, " "), "remote get-url origin") {
-		return pod.ExecResult{ExitCode: 0, Stdout: s.remote + "\n"}, nil
-	}
-	return pod.ExecResult{ExitCode: 0}, nil
+// ws is one attached workspace as this package models it.
+func ws(name, ref, remote string) attachedWorkspace {
+	return attachedWorkspace{name: name, ref: ecosystem.UnitRef(ref), exec: stubExec{remote: remote}}
 }
 
 type aliasEnvRepo struct {
@@ -57,27 +60,22 @@ func (f *aliasEnvRepo) GetEndpoint(context.Context, string, string, int) (*domai
 }
 func (f *aliasEnvRepo) DeleteEndpointsByEnvironmentID(context.Context, string) error { return nil }
 
-type aliasPodDriver struct {
-	remotes map[string]string // container ref → origin URL
+// aliasSvc is the Ecosystems service: exec by ref, and a declaration. It answers
+// the origin URL per ref, which is how faceKeyForRepo tells the units apart.
+type aliasSvc struct {
+	remotes map[string]string // unit ref → origin URL
 }
 
-func (d aliasPodDriver) NewEcosystem(pod.EcosystemID) pod.Ecosystem { return nil }
-func (d aliasPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
-	return nil, nil
-}
-func (d aliasPodDriver) Remove(context.Context, string) error { return nil }
-func (d aliasPodDriver) Exec(_ context.Context, id string, cmd []string, _ string) (pod.ExecResult, error) {
-	if strings.Contains(strings.Join(cmd, " "), "remote get-url origin") {
-		return pod.ExecResult{ExitCode: 0, Stdout: d.remotes[id] + "\n"}, nil
+func (d aliasSvc) Exec(_ context.Context, ref ecosystem.UnitRef, c ecosystem.Command) (ecosystem.ExecResult, error) {
+	if strings.Contains(strings.Join(c.Argv, " "), "remote get-url origin") {
+		return ecosystem.ExecResult{ExitCode: 0, Stdout: d.remotes[string(ref)] + "\n"}, nil
 	}
-	return pod.ExecResult{ExitCode: 0}, nil
+	return ecosystem.ExecResult{ExitCode: 0}, nil
 }
-func (d aliasPodDriver) CopyPath(context.Context, string, string, string) error { return nil }
-func (d aliasPodDriver) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "", nil
+
+func (d aliasSvc) Declaration() ecosystem.Declaration {
+	return ecosystem.Declaration{Driver: "alias"}
 }
-func (d aliasPodDriver) PruneOrphanNets(context.Context) error { return nil }
-func (d aliasPodDriver) Close() error                         { return nil }
 
 func TestAliasReposOntoFaces_AcmeFaces(t *testing.T) {
 	t.Parallel()
@@ -85,13 +83,17 @@ func TestAliasReposOntoFaces_AcmeFaces(t *testing.T) {
 		{Owner: "acme-org", Name: "acme-supabase"},
 		{Owner: "acme-org", Name: "acme-app"},
 	}
-	api := &stubPod{key: "api", ref: "ctr-supabase", remote: "https://github.com/acme-org/acme-supabase.git"}
-	web := &stubPod{key: "web", ref: "ctr-app", remote: "git@github.com:acme-org/acme-app.git"}
-	attached := map[string]pod.Pod{
-		"api":    api,
-		"studio": &stubPod{key: "studio", ref: "ctr-supabase", remote: api.remote},
-		"mail":   &stubPod{key: "mail", ref: "ctr-supabase", remote: api.remote},
-		"web":    web,
+	const (
+		supabaseRemote = "https://github.com/acme-org/acme-supabase.git"
+		appRemote      = "git@github.com:acme-org/acme-app.git"
+	)
+	// Three faces on one unit — api, studio, mail all live in ctr-supabase — which
+	// is the shape acme-supabase's real NAOKIFILE declares.
+	attached := map[string]attachedWorkspace{
+		"api":    ws("api", "ctr-supabase", supabaseRemote),
+		"studio": ws("studio", "ctr-supabase", supabaseRemote),
+		"mail":   ws("mail", "ctr-supabase", supabaseRemote),
+		"web":    ws("web", "ctr-app", appRemote),
 	}
 	if _, err := workspaceForRepo(attached, repos[0]); err == nil {
 		t.Fatal("expected miss before aliases")
@@ -106,43 +108,43 @@ func TestAliasReposOntoFaces_AcmeFaces(t *testing.T) {
 			{ContainerName: "web", ContainerRef: "ctr-app"},
 		},
 	}
-	driver := aliasPodDriver{remotes: map[string]string{
-		"ctr-supabase": "https://github.com/acme-org/acme-supabase.git",
-		"ctr-app":      "git@github.com:acme-org/acme-app.git",
+	svc := aliasSvc{remotes: map[string]string{
+		"ctr-supabase": supabaseRemote,
+		"ctr-app":      appRemote,
 	}}
-	group := sessionworkspace.NewGroup("t-1", envs, driver)
+	group := sessionworkspace.NewGroup("t-1", envs)
 	if err := aliasReposOntoFaces(context.Background(), group, attached, repos); err != nil {
 		t.Fatalf("aliasReposOntoFaces: %v", err)
 	}
-	resolved := group.Pods()
+	resolved := resolveAll(agentlooptools.NewHost(svc, group), group)
 	got, err := workspaceForRepo(resolved, repos[0])
 	if err != nil {
 		t.Fatalf("acme-supabase: %v", err)
 	}
-	if got.Ref() != "ctr-supabase" {
-		t.Fatalf("acme-supabase ref=%q", got.Ref())
+	if got.ref != "ctr-supabase" {
+		t.Fatalf("acme-supabase ref=%q", got.ref)
 	}
 	got, err = workspaceForRepo(resolved, repos[1])
 	if err != nil {
 		t.Fatalf("acme-app: %v", err)
 	}
-	if got.Ref() != "ctr-app" {
-		t.Fatalf("acme-app ref=%q", got.Ref())
+	if got.ref != "ctr-app" {
+		t.Fatalf("acme-app ref=%q", got.ref)
 	}
 }
 
 func TestWorkspaceForRepo_UniqueContainerMultiFace(t *testing.T) {
 	t.Parallel()
-	api := &stubPod{key: "api", ref: "ctr-1"}
-	attached := map[string]pod.Pod{
-		"api":    api,
-		"studio": &stubPod{key: "studio", ref: "ctr-1"},
+	// One unit, two faces: the repo must resolve through either.
+	attached := map[string]attachedWorkspace{
+		"api":    ws("api", "ctr-1", ""),
+		"studio": ws("studio", "ctr-1", ""),
 	}
 	got, err := workspaceForRepo(attached, proclib.ResolvedRepo{Owner: "acme", Name: "backend"})
 	if err != nil {
 		t.Fatalf("unique container: %v", err)
 	}
-	if got.Ref() != "ctr-1" {
-		t.Fatalf("ref=%q", got.Ref())
+	if got.ref != "ctr-1" {
+		t.Fatalf("ref=%q", got.ref)
 	}
 }

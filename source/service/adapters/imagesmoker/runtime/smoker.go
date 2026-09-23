@@ -1,5 +1,5 @@
 // Package runtime implements [output.ImageSmoker] on top of any
-// [pod.Driver]. Every primitive the smoker needs —
+// the Ecosystems service. Every primitive the smoker needs —
 // create, copy, exec, stop, remove — already lives on the runtime
 // port, so the same adapter runs against docker locally, mock in
 // tests, and ECS in production once that adapter lands.
@@ -20,12 +20,13 @@ import (
 	"strings"
 	"time"
 
+	envlib "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	helpers "naokiagents/service/core/application/usecases/workspace/library"
-	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 // logTailCap bounds [output.SmokeResult.LogTail]. The port doc commits
@@ -41,11 +42,11 @@ const (
 	failedSmoke = "SMOKE"
 )
 
-// Smoker satisfies [output.ImageSmoker] via [pod.Driver].
+// Smoker satisfies [output.ImageSmoker] over the Ecosystems service.
 type Smoker struct {
-	provider    pod.Driver
+	provider    bootstrap.Provisioner
 	hostTempDir string
-	networkMode pod.NetMode
+	networkMode ecosystem.NetMode
 }
 
 var _ output.ImageSmoker = (*Smoker)(nil)
@@ -59,11 +60,11 @@ var _ output.ImageSmoker = (*Smoker)(nil)
 // pass a path visible to both sides.
 //
 // networkMode controls the smoke container's networking. Defaults to
-// [pod.NetBridge] when empty; SETUP scripts that need network
+// bridge when empty; SETUP scripts that need network
 // (npm install etc.) require bridge.
-func New(provider pod.Driver, hostTempDir string, networkMode pod.NetMode) *Smoker {
+func New(provider bootstrap.Provisioner, hostTempDir string, networkMode ecosystem.NetMode) *Smoker {
 	if networkMode == "" {
-		networkMode = pod.NetBridge
+		networkMode = ecosystem.NetBridge
 	}
 	return &Smoker{provider: provider, hostTempDir: hostTempDir, networkMode: networkMode}
 }
@@ -117,7 +118,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		Image:          pullRef,
 		ReadOnly:       false,
 		Env:            mergeEnv(in.ResolvedEnv, in.ResolvedSecrets),
-		ResourceLimits: resourceLimitsFromEnvironment(in.Scheduler),
+		ResourceLimits: envlib.LimitsFromNaokifile(in.Scheduler),
 		NetworkMode:    s.networkMode,
 		// JobID is embedded in Docker network/container names (<prefix><jobID>-<key>).
 		// Prefix defaults to njob-; presentation layers may override ResourceNamePrefix.
@@ -169,9 +170,9 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 
 	if len(in.Setup) > 0 {
 		setupOut, err := runUC.Execute(ctx, shellsteps.Command{
-			Pod: sess.Pod(),
-			WorkingDir:  sess.ExecWorkingDir(),
-			Script:      in.Setup,
+			Pod:        sess.Pod(),
+			WorkingDir: sess.ExecWorkingDir(),
+			Script:     in.Setup,
 			Emit: func(so, se string) {
 				logBuf.WriteString(so)
 				logBuf.WriteString(se)
@@ -192,9 +193,9 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 
 	if len(in.Smoke) > 0 {
 		smokeOut, err := runUC.Execute(ctx, shellsteps.Command{
-			Pod: sess.Pod(),
-			WorkingDir:  sess.ExecWorkingDir(),
-			Script:      in.Smoke,
+			Pod:        sess.Pod(),
+			WorkingDir: sess.ExecWorkingDir(),
+			Script:     in.Smoke,
 			Emit: func(so, se string) {
 				logBuf.WriteString(so)
 				logBuf.WriteString(se)
@@ -223,7 +224,7 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 // fetchRepoArchive downloads a gzipped-tar snapshot (no .git) into mount
 // inside the environment. One Exec: curl|tar. The URL is a short-lived
 // provider redirect target (GitHub archive) — never logged by callers.
-func fetchRepoArchive(ctx context.Context, env pod.Pod, mount, archiveURL string) error {
+func fetchRepoArchive(ctx context.Context, env unit.Executor, mount, archiveURL string) error {
 	archiveURL = strings.TrimSpace(archiveURL)
 	if archiveURL == "" {
 		return fmt.Errorf("empty archive url")
@@ -278,7 +279,7 @@ func shellSingleQuote(s string) string {
 // ceiling so aws-lambda (one ECS Exec / SSM session per chunk) finishes inside
 // the default 30m smoke budget. Plain 48KiB uncompressed chunks timed out on
 // stage (see inject deadline on NAOKIFILE_EVALUATION).
-func (s *Smoker) injectRepoTar(ctx context.Context, env pod.Pod, repoTar io.Reader) error {
+func (s *Smoker) injectRepoTar(ctx context.Context, env unit.Executor, repoTar io.Reader) error {
 	parent, err := os.MkdirTemp(s.hostTempDir, "naoki-smoke-stage-")
 	if err != nil {
 		return fmt.Errorf("alloc staging dir: %w", err)
@@ -366,7 +367,7 @@ func gzipBytes(p []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func writeBase64Tar(ctx context.Context, env pod.Pod, mount string, archive []byte) error {
+func writeBase64Tar(ctx context.Context, env unit.Executor, mount string, archive []byte) error {
 	mkdir := fmt.Sprintf("mkdir -p %s", mount)
 	if res, err := env.Exec(ctx, []string{"/bin/sh", "-c", mkdir}, "/"); err != nil {
 		return fmt.Errorf("mkdir workspace: %w", err)
@@ -388,7 +389,7 @@ func writeBase64Tar(ctx context.Context, env pod.Pod, mount string, archive []by
 	return nil
 }
 
-func writeBytesChunked(ctx context.Context, env pod.Pod, path string, data []byte) error {
+func writeBytesChunked(ctx context.Context, env unit.Executor, path string, data []byte) error {
 	if len(data) <= maxSmokeTarChunk {
 		return writeBase64Chunk(ctx, env, path, data, true)
 	}
@@ -407,7 +408,7 @@ func writeBytesChunked(ctx context.Context, env pod.Pod, path string, data []byt
 	return nil
 }
 
-func writeBase64Chunk(ctx context.Context, env pod.Pod, path string, chunk []byte, truncate bool) error {
+func writeBase64Chunk(ctx context.Context, env unit.Executor, path string, chunk []byte, truncate bool) error {
 	enc := base64.StdEncoding.EncodeToString(chunk)
 	script := injectChunkScript(path, enc, truncate)
 	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
@@ -487,14 +488,6 @@ func mergeEnv(envs, secrets map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
-}
-
-func resourceLimitsFromEnvironment(env naokifile.Environment) pod.Limits {
-	lim := env.ResolvedLimits()
-	return pod.Limits{
-		CPUCores:    lim.CPUCores,
-		MemoryBytes: lim.MemoryBytes,
-	}
 }
 
 // sanitizeJobID makes a digest like "sha256:abc..." safe to embed in

@@ -54,10 +54,10 @@ func (s *service) tools(req interfaces.AgenticAgentTurnRequest) []agentloopsvc.T
 // git tools (git_commit) stay out — commits belong to the surfaces that own the
 // checkout and run the persist judge.
 func (s *service) gitReadTools(req interfaces.AgenticAgentTurnRequest) []agentloopsvc.Tool {
-	if s.envs == nil || s.provider == nil || req.Ticket == nil {
+	if s.envs == nil || s.ecosystems == nil || req.Ticket == nil {
 		return nil
 	}
-	host := agentlooptools.NewHost(sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider))
+	host := agentlooptools.NewHost(s.ecosystems, sessionworkspace.NewGroup(req.Ticket.ID, s.envs))
 	return []agentloopsvc.Tool{
 		gitstatus.New(host),
 		gitdiff.New(host),

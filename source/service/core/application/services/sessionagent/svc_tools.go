@@ -84,8 +84,8 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 	// the same turn can use write_file after naoki_enable_workspace returns
 	// (Group re-reads RUNNING mid-turn). Missing-workspace tool hints must not
 	// force a boot while the user is still planning — see core.workspaceMissingHint.
-	if s.envs != nil && s.provider != nil {
-		host := agentlooptools.NewHost(sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider))
+	if s.envs != nil && s.ecosystems != nil {
+		host := agentlooptools.NewHost(s.ecosystems, sessionworkspace.NewGroup(req.Ticket.ID, s.envs))
 		tools = append(tools, sessionWorkspaceToolset(host)...)
 		// A session can edit the repository, so it can break the NAOKIFILE — and
 		// it can be asked to change the runtime, which lives nowhere else. It
@@ -384,10 +384,10 @@ func (s *service) waitEnvironmentReady(
 }
 
 func (s *service) workspaceNames(ctx context.Context, ticketID string) []string {
-	if s.envs == nil || s.provider == nil {
+	if s.envs == nil || s.ecosystems == nil {
 		return nil
 	}
-	return agentlooptools.NewHost(sessionworkspace.NewGroup(ticketID, s.envs, s.provider)).WorkspaceNames()
+	return agentlooptools.NewHost(s.ecosystems, sessionworkspace.NewGroup(ticketID, s.envs)).WorkspaceNames()
 }
 
 func enableWorkspaceFail(code, lastError string, doNotRetry bool, environmentID string) string {

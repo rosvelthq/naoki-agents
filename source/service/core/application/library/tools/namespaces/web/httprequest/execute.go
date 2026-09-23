@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/web/safenet"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 const httpResponseLimit = 100 * 1024
@@ -44,7 +44,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Method         string            `json:"method"`
 		URL            string            `json:"url"`
@@ -117,7 +117,7 @@ func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, er
 	return core.Result{Content: truncateResponse(content)}, nil
 }
 
-func detectHTTPClient(ctx context.Context, env pod.Pod, method string) (string, error) {
+func detectHTTPClient(ctx context.Context, env unit.Executor, method string) (string, error) {
 	probes := [][]string{
 		{"/bin/sh", "-c", posixDetectScript, "sh", method},
 		{"sh", "-c", posixDetectScript, "sh", method},
@@ -153,7 +153,7 @@ func buildHTTPCommand(client, method, url string, headers map[string]string, bod
 	}
 }
 
-func stageBody(ctx context.Context, env pod.Pod, body string) (path string, cleanup func(), err error) {
+func stageBody(ctx context.Context, env unit.Executor, body string) (path string, cleanup func(), err error) {
 	if strings.TrimSpace(body) == "" {
 		return "", nil, nil
 	}

@@ -23,7 +23,7 @@ import (
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 // TicketEventGetByIDNoop embed in partial TicketEventRepository test fakes.
@@ -129,7 +129,7 @@ type MockOrganizationRepository struct {
 	CountOwnersFn              func(ctx context.Context, organizationID string) (int, error)
 	ListByAccountFn            func(ctx context.Context, accountID string) ([]organization.OrganizationWithMembership, error)
 	GetOrganizationIDByTokenFn func(ctx context.Context, token string) (string, error)
-	CountActiveMembersFn        func(ctx context.Context, organizationID string) (int64, error)
+	CountActiveMembersFn       func(ctx context.Context, organizationID string) (int64, error)
 }
 
 func (m *MockOrganizationRepository) Create(ctx context.Context, org organization.Organization) (string, error) {
@@ -218,11 +218,11 @@ func (m *MockOrganizationRepository) CountActiveMembers(ctx context.Context, org
 }
 
 type MockProjectRepository struct {
-	CreateFn  func(ctx context.Context, p project.Project) (string, error)
-	GetByIDFn func(ctx context.Context, projectID string) (*project.Project, error)
-	ListFn    func(ctx context.Context, offset, limit int) ([]project.Summary, int, error)
-	UpdateFn  func(ctx context.Context, projectID, name string) error
-	DeleteFn             func(ctx context.Context, projectID string) error
+	CreateFn              func(ctx context.Context, p project.Project) (string, error)
+	GetByIDFn             func(ctx context.Context, projectID string) (*project.Project, error)
+	ListFn                func(ctx context.Context, offset, limit int) ([]project.Summary, int, error)
+	UpdateFn              func(ctx context.Context, projectID, name string) error
+	DeleteFn              func(ctx context.Context, projectID string) error
 	CountByOrganizationFn func(ctx context.Context, organizationID string) (int64, error)
 }
 
@@ -526,19 +526,19 @@ func (m *MockTicketRepository) PublishMessages(ctx context.Context, messageIDs [
 }
 
 type MockSessionStateRepository struct {
-	EnsureFn                    func(ctx context.Context, ticketID, chatThreadID string) error
-	GetByTicketIDFn             func(ctx context.Context, ticketID string) (*ticket.SessionState, error)
-	AcquireSendLeaseFn          func(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
-	ReleaseSendLeaseFn          func(ctx context.Context, ticketID, leaseID string) error
-	IncrementTurnCountFn        func(ctx context.Context, ticketID string) error
-	SetThreadIDsFn              func(ctx context.Context, ticketID, chatThreadID string) error
-	EnqueueInboundFn            func(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error)
-	GetInboundByIDFn            func(ctx context.Context, inboundID string) (*ticket.SessionInbound, error)
-	ClaimInboundPendingFn       func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) ([]ticket.SessionInbound, error)
-	ClaimAllInboundPendingFn    func(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
-	ListInboundPendingFn        func(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
-	SetPendingInboundDeliveryFn func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) (int, error)
-	UpdateInboundPendingFn      func(ctx context.Context, inboundID, content string, attachmentIDs *[]string) (*ticket.SessionInbound, error)
+	EnsureFn                         func(ctx context.Context, ticketID, chatThreadID string) error
+	GetByTicketIDFn                  func(ctx context.Context, ticketID string) (*ticket.SessionState, error)
+	AcquireSendLeaseFn               func(ctx context.Context, ticketID, accountID, leaseID string, timeout time.Duration) (ticket.SessionLeaseAcquireResult, error)
+	ReleaseSendLeaseFn               func(ctx context.Context, ticketID, leaseID string) error
+	IncrementTurnCountFn             func(ctx context.Context, ticketID string) error
+	SetThreadIDsFn                   func(ctx context.Context, ticketID, chatThreadID string) error
+	EnqueueInboundFn                 func(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error)
+	GetInboundByIDFn                 func(ctx context.Context, inboundID string) (*ticket.SessionInbound, error)
+	ClaimInboundPendingFn            func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) ([]ticket.SessionInbound, error)
+	ClaimAllInboundPendingFn         func(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
+	ListInboundPendingFn             func(ctx context.Context, ticketID string) ([]ticket.SessionInbound, error)
+	SetPendingInboundDeliveryFn      func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) (int, error)
+	UpdateInboundPendingFn           func(ctx context.Context, inboundID, content string, attachmentIDs *[]string) (*ticket.SessionInbound, error)
 	CancelInboundPendingFn           func(ctx context.Context, inboundID string) error
 	ListCancelledInboundMessageIDsFn func(ctx context.Context, ticketID string) ([]string, error)
 	ListPendingInboundMessageIDsFn   func(ctx context.Context, ticketID string) ([]string, error)
@@ -770,8 +770,8 @@ type MockVCSRepositoryLinkRepository struct {
 	RemoveFn                       func(ctx context.Context, id string) error
 	GetByIDFn                      func(ctx context.Context, id string) (*vcs.RepositoryLink, error)
 	ExistsByProjectAndRepositoryFn func(ctx context.Context, projectID, repositoryID string) (bool, error)
-	GetProjectIDByRepositoryIDFn      func(ctx context.Context, repositoryID string) (string, error)
-	ListProjectIDsByRepositoryIDFn    func(ctx context.Context, repositoryID string) ([]string, error)
+	GetProjectIDByRepositoryIDFn   func(ctx context.Context, repositoryID string) (string, error)
+	ListProjectIDsByRepositoryIDFn func(ctx context.Context, repositoryID string) ([]string, error)
 	CountByOrganizationFn          func(ctx context.Context, organizationID string) (int64, error)
 }
 
@@ -1442,6 +1442,7 @@ type MockEnvironmentRepository struct {
 	GetActiveByTicketIDFn          func(ctx context.Context, ticketID string) (*environment.Environment, error)
 	ListFn                         func(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error)
 	ListEndpointsByEnvironmentIDFn func(ctx context.Context, environmentID string) ([]environment.Endpoint, error)
+	UpdateFn                       func(ctx context.Context, env environment.Environment) error
 }
 
 func (m *MockEnvironmentRepository) Insert(context.Context, environment.Environment) (*environment.Environment, error) {
@@ -1465,7 +1466,10 @@ func (m *MockEnvironmentRepository) List(ctx context.Context, filter output.Envi
 	}
 	return nil, 0, nil
 }
-func (m *MockEnvironmentRepository) Update(context.Context, environment.Environment) error {
+func (m *MockEnvironmentRepository) Update(ctx context.Context, env environment.Environment) error {
+	if m.UpdateFn != nil {
+		return m.UpdateFn(ctx, env)
+	}
 	return nil
 }
 func (m *MockEnvironmentRepository) ReplaceEndpoints(context.Context, string, []environment.Endpoint) error {
@@ -1602,14 +1606,14 @@ func (m *MockNaokifileParser) Marshal(naokifile.Naokifile) ([]byte, error) { ret
 var _ output.NaokifileParser = (*MockNaokifileParser)(nil)
 
 type MockNaokifileRepository struct {
-	GetByRepoIDFn              func(ctx context.Context, repoID string) (output.VirtualNaokifile, error)
-	UpsertFn                   func(ctx context.Context, repoID string, content []byte) (output.VirtualNaokifile, error)
-	EnsureUnconfiguredFn       func(ctx context.Context, repoID string) error
-	SetWorkspaceStatusFn       func(ctx context.Context, repoID string, status naokifile.WorkspaceStatus, lastError string, markEvaluated bool) error
-	GetWorkspaceFn             func(ctx context.Context, repoID string) (output.NaokifileWorkspace, error)
-	ListWorkspacesByRepoIDsFn  func(ctx context.Context, repoIDs []string) (map[string]output.NaokifileWorkspace, error)
-	MarkSupersededFn           func(ctx context.Context, repoID string) error
-	DeleteFn                   func(ctx context.Context, repoID string) error
+	GetByRepoIDFn             func(ctx context.Context, repoID string) (output.VirtualNaokifile, error)
+	UpsertFn                  func(ctx context.Context, repoID string, content []byte) (output.VirtualNaokifile, error)
+	EnsureUnconfiguredFn      func(ctx context.Context, repoID string) error
+	SetWorkspaceStatusFn      func(ctx context.Context, repoID string, status naokifile.WorkspaceStatus, lastError string, markEvaluated bool) error
+	GetWorkspaceFn            func(ctx context.Context, repoID string) (output.NaokifileWorkspace, error)
+	ListWorkspacesByRepoIDsFn func(ctx context.Context, repoIDs []string) (map[string]output.NaokifileWorkspace, error)
+	MarkSupersededFn          func(ctx context.Context, repoID string) error
+	DeleteFn                  func(ctx context.Context, repoID string) error
 }
 
 func (m *MockNaokifileRepository) GetByRepoID(ctx context.Context, repoID string) (output.VirtualNaokifile, error) {
@@ -1663,34 +1667,49 @@ func (m *MockNaokifileRepository) Delete(ctx context.Context, repoID string) err
 
 var _ output.NaokifileRepository = (*MockNaokifileRepository)(nil)
 
-type MockPodDriver struct {
-	NewEcosystemFn func() pod.Ecosystem
-	CopyPathFn func(ctx context.Context, srcID, dstID, path string) error
+// MockEcosystem is the Ecosystems service as a stub: it declares nothing and
+// refuses everything, which is what a use case test that never gets as far as
+// provisioning needs. A test that does reach a provision should build its own fake
+// with the answers it cares about, next to the assertions that read them.
+//
+// Declaring nothing is deliberate. A stub that declared every capability would let
+// a use case ask for anything and hide exactly the branch that matters — the one
+// where a driver cannot honour a field and the caller has to decide out loud.
+type MockEcosystem struct {
+	ProvisionFunc func(context.Context, ecosystem.Spec) (ecosystem.Provisioned, error)
+	ExecFunc      func(context.Context, ecosystem.UnitRef, ecosystem.Command) (ecosystem.ExecResult, error)
+	DestroyFunc   func(context.Context, ecosystem.EcosystemRef) error
+	Decl          ecosystem.Declaration
 }
 
-func (m *MockPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
-	if m.NewEcosystemFn != nil {
-		return m.NewEcosystemFn()
+func (m *MockEcosystem) Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error) {
+	if m.ProvisionFunc != nil {
+		return m.ProvisionFunc(ctx, spec)
+	}
+	return ecosystem.Provisioned{}, ecosystem.Errorf(ecosystem.CodeUnavailable, "Provision", "mock ecosystem")
+}
+
+func (m *MockEcosystem) Inspect(_ context.Context, ref ecosystem.EcosystemRef) (ecosystem.Provisioned, error) {
+	return ecosystem.Provisioned{}, ecosystem.Errorf(ecosystem.CodeNotFound, "Inspect", "mock ecosystem has no %q", ref)
+}
+
+func (m *MockEcosystem) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error) {
+	if m.ExecFunc != nil {
+		return m.ExecFunc(ctx, ref, cmd)
+	}
+	return ecosystem.ExecResult{}, ecosystem.Errorf(ecosystem.CodeUnavailable, "Exec", "mock ecosystem")
+}
+
+func (m *MockEcosystem) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {
+	if m.DestroyFunc != nil {
+		return m.DestroyFunc(ctx, ref)
 	}
 	return nil
 }
-func (m *MockPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
-	return nil, nil
-}
-func (m *MockPodDriver) Remove(context.Context, string) error { return nil }
-func (m *MockPodDriver) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
-	return pod.ExecResult{}, nil
-}
-func (m *MockPodDriver) CopyPath(ctx context.Context, srcID, dstID, path string) error {
-	if m.CopyPathFn != nil {
-		return m.CopyPathFn(ctx, srcID, dstID, path)
-	}
-	return nil
-}
-func (m *MockPodDriver) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "", nil
-}
-func (m *MockPodDriver) PruneOrphanNets(context.Context) error { return nil }
-func (m *MockPodDriver) Close() error                                 { return nil }
 
-var _ pod.Driver = (*MockPodDriver)(nil)
+func (m *MockEcosystem) Declaration() ecosystem.Declaration {
+	if m.Decl.Driver == "" {
+		return ecosystem.Declaration{Driver: "mock-ecosystem"}
+	}
+	return m.Decl
+}

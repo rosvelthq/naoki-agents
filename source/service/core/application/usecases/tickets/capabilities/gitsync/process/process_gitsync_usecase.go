@@ -3,26 +3,26 @@
 package process
 
 import (
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // UseCase boots (or reuses) a ticket environment, merges the base branch into
 // the exec branch without force-push, then always tears the environment down.
 type UseCase struct {
-	tickets   output.TicketRepository
-	trackers  output.TicketTrackerRepository
-	envs      output.EnvironmentRepository
-	links     output.VCSRepositoryLinkRepository
-	lifecycle interfaces.EnvironmentLifecycleService
-	envBoot   *bootenvironment.UseCase
-	vcs       output.VCSProviderRegistry
-	podDriver pod.Operator
+	tickets    output.TicketRepository
+	trackers   output.TicketTrackerRepository
+	envs       output.EnvironmentRepository
+	links      output.VCSRepositoryLinkRepository
+	lifecycle  interfaces.EnvironmentLifecycleService
+	envBoot    *bootenvironment.UseCase
+	vcs        output.VCSProviderRegistry
+	ecosystems agentlooptools.Provisioner
 
 	// Phase C resolve (optional — without these, conflict aborts as Fase B).
 	loop                 agentloopsvc.AgentLoop
@@ -43,20 +43,20 @@ func NewUseCase(
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot *bootenvironment.UseCase,
 	vcs output.VCSProviderRegistry,
-	podDriver pod.Operator,
+	ecosystems agentlooptools.Provisioner,
 ) *UseCase {
-	if tickets == nil || trackers == nil || envs == nil || links == nil || lifecycle == nil || podDriver == nil {
+	if tickets == nil || trackers == nil || envs == nil || links == nil || lifecycle == nil || ecosystems == nil {
 		panic("process gitsync: required dependency is nil")
 	}
 	return &UseCase{
-		tickets:   tickets,
-		trackers:  trackers,
-		envs:      envs,
-		links:     links,
-		lifecycle: lifecycle,
-		envBoot:   envBoot,
-		vcs:       vcs,
-		podDriver: podDriver,
+		tickets:    tickets,
+		trackers:   trackers,
+		envs:       envs,
+		links:      links,
+		lifecycle:  lifecycle,
+		envBoot:    envBoot,
+		vcs:        vcs,
+		ecosystems: ecosystems,
 	}
 }
 

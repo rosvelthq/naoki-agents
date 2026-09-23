@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	agentlooptools "naokiagents/service/core/application/library/tools"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticketexecution"
-	"naokiagents/service/core/ports/output/pod"
 )
 
-func WorkspaceDirtySample(ctx context.Context, env pod.Pod) (bool, string) {
+func WorkspaceDirtySample(ctx context.Context, env unit.Executor) (bool, string) {
 	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "status", "--porcelain"}, agentlooptools.WorkspacePath)
 	if err != nil || res.ExitCode != 0 {
@@ -27,7 +27,7 @@ func WorkspaceDirtySample(ctx context.Context, env pod.Pod) (bool, string) {
 	return true, out
 }
 
-func PushBranch(ctx context.Context, env pod.Pod, branch string) error {
+func PushBranch(ctx context.Context, env unit.Executor, branch string) error {
 	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "push", "--set-upstream", "origin", branch},
 		agentlooptools.WorkspacePath)
@@ -40,7 +40,7 @@ func PushBranch(ctx context.Context, env pod.Pod, branch string) error {
 	return nil
 }
 
-func CaptureDiff(ctx context.Context, env pod.Pod, baseSHA string) (diff, headSHA string) {
+func CaptureDiff(ctx context.Context, env unit.Executor, baseSHA string) (diff, headSHA string) {
 	_, _ = env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "add", "-A"}, agentlooptools.WorkspacePath)
 	res, err := env.Exec(ctx,
@@ -80,7 +80,7 @@ func StatusForReason(r ticketexecution.StoppedReason) ticketexecution.Status {
 
 func SanitizeRepoKey(k string) string { return strings.ReplaceAll(k, "/", "__") }
 
-func HeadSHA(ctx context.Context, env pod.Pod) (string, error) {
+func HeadSHA(ctx context.Context, env unit.Executor) (string, error) {
 	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "rev-parse", "HEAD"}, agentlooptools.WorkspacePath)
 	if err != nil {

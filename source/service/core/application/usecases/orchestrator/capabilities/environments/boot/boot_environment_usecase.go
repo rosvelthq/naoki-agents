@@ -1,14 +1,30 @@
 package boot
 
 import (
+	"context"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
+
+// Provisioner is what booting a preview environment needs of the Ecosystems
+// service: bring every unit of the environment up at once, run commands in them,
+// tear the whole thing down, and say what it can honour.
+//
+// Declaration is in the list because this use case sets three things a driver may
+// not honour — a boot command, per-unit labels, and the DNS aliases a NAOKIFILE's
+// secondary service slugs depend on — and a caller that must degrade reads the
+// declaration instead of guessing. See unitSpecFor.
+type Provisioner interface {
+	Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error)
+	Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error)
+	Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error
+	Declaration() ecosystem.Declaration
+}
 
 type Config struct {
 	ReadinessTimeout  time.Duration
@@ -28,7 +44,7 @@ type UseCase struct {
 	naokifileRes  resolvenaokifile.Service
 	naokifilePars output.NaokifileParser
 	envResolver   declaredreqs.Service
-	podDriver   pod.Driver
+	ecosystems    Provisioner
 	shellSteps    interfaces.WorkspaceShellStepsService
 	broadcast     interfaces.BroadcastService
 }
@@ -45,7 +61,7 @@ func NewUseCase(
 	naokifileRes resolvenaokifile.Service,
 	naokifilePars output.NaokifileParser,
 	envResolver declaredreqs.Service,
-	podDriver pod.Driver,
+	ecosystems Provisioner,
 	shellSteps interfaces.WorkspaceShellStepsService,
 	broadcast interfaces.BroadcastService,
 ) *UseCase {
@@ -82,8 +98,8 @@ func NewUseCase(
 	if envResolver == nil {
 		panic("boot_environment: runtime env resolver is required")
 	}
-	if podDriver == nil {
-		panic("boot_environment: environments provider is required")
+	if ecosystems == nil {
+		panic("boot_environment: ecosystems service is required")
 	}
 	if shellSteps == nil {
 		panic("boot_environment: workspace shell steps service is required")
@@ -92,7 +108,7 @@ func NewUseCase(
 		cfg: cfg, environments: environments, tickets: tickets,
 		trackers: trackers, links: links, installations: installations, vcs: vcs,
 		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
-		envResolver: envResolver, podDriver: podDriver,
+		envResolver: envResolver, ecosystems: ecosystems,
 		shellSteps: shellSteps, broadcast: broadcast,
 	}
 }

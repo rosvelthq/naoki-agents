@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/billingprovider/stripe
 
-go 1.23
+go 1.25.0
 
 require (
 	github.com/stripe/stripe-go/v82 v82.5.1
@@ -9,6 +9,11 @@ require (
 
 replace naokiagents/service/core/ports => ../../../core/ports
 
-require naokiagents/service/core/domain v0.0.0 // indirect
+require (
+	naokiagents/service/core/domain v0.0.0 // indirect
+	naokiagents/services/ecosystem v0.0.0 // indirect
+)
 
 replace naokiagents/service/core/domain => ../../../core/domain
+
+replace naokiagents/services/ecosystem => ../../../../services/ecosystem

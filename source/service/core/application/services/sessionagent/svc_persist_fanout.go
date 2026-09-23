@@ -11,7 +11,7 @@ import (
 	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 const emergencyFallbackReason = "emergency fallback"
@@ -19,10 +19,19 @@ const emergencyFallbackReason = "emergency fallback"
 // persistFanout runs one persist sub-agent loop per active workspace after the
 // principal turn. No persist_* SSE — outcomes become optional final-message notes.
 func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgentTurnRequest) string {
-	if s.envs == nil || s.provider == nil || req.Ticket == nil {
+	if s.envs == nil || s.ecosystems == nil || req.Ticket == nil {
 		return ""
 	}
-	envs := sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider).Pods()
+	// Resolve through the host rather than asking a fake ecosystem for its pods.
+	// The resolver re-reads on every call, so a workspace enabled earlier in this
+	// turn is visible here.
+	host := agentlooptools.NewHost(s.ecosystems, sessionworkspace.NewGroup(req.Ticket.ID, s.envs))
+	envs := make(map[string]unit.Executor)
+	for _, name := range host.WorkspaceNames() {
+		if env, ok := host.ResolveWorkspace(name); ok {
+			envs[name] = env
+		}
+	}
 	if len(envs) == 0 {
 		return ""
 	}
@@ -42,14 +51,14 @@ func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgent
 	return strings.Join(filterEmpty(notes), "\n")
 }
 
-func (s *service) persistOne(ctx context.Context, name string, env pod.Pod, model string, req interfaces.SessionAgentTurnRequest) workspacePersistOutcome {
+func (s *service) persistOne(ctx context.Context, name string, env unit.Executor, model string, req interfaces.SessionAgentTurnRequest) workspacePersistOutcome {
 	out := workspacePersistOutcome{Name: name}
 	ticketID := ""
 	if req.Ticket != nil {
 		ticketID = req.Ticket.ID
 	}
 	result, err := s.persistAgent.Run(ctx, interfaces.PersistAgentInput{
-		Pod:      env,
+		Pod:              env,
 		WorkspacePath:    agentlooptools.WorkspacePath,
 		Model:            model,
 		OrganizationID:   req.OrgID,
@@ -93,7 +102,7 @@ func (s *service) persistOne(ctx context.Context, name string, env pod.Pod, mode
 	return out
 }
 
-func (s *service) emergencyFallback(ctx context.Context, name string, env pod.Pod, ticketID string, out *workspacePersistOutcome) {
+func (s *service) emergencyFallback(ctx context.Context, name string, env unit.Executor, ticketID string, out *workspacePersistOutcome) {
 	res, err := gitpersist.Persist(ctx, env, gitpersist.Options{
 		Message:          gitpersist.DefaultEmergencyMessage,
 		Force:            true,
@@ -109,7 +118,7 @@ func (s *service) emergencyFallback(ctx context.Context, name string, env pod.Po
 	}
 }
 
-func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]pod.Pod, ticketID string) []workspacePersistOutcome {
+func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]unit.Executor, ticketID string) []workspacePersistOutcome {
 	out := make([]workspacePersistOutcome, 0, len(envs))
 	for name, env := range envs {
 		o := workspacePersistOutcome{Name: name}
@@ -142,7 +151,7 @@ func (s *service) emergencyPersistAll(ctx context.Context, envs map[string]pod.P
 // origin owner/repo. Multi-repo sessions share one environment row, so using
 // only that row's RepositoryID would rewrite every workspace remote to the
 // same repo and break push ("index-pack" / missing objects).
-func (s *service) refreshRemoteURLForEnv(ticketID string, env pod.Pod) func(context.Context) (string, error) {
+func (s *service) refreshRemoteURLForEnv(ticketID string, env unit.Executor) func(context.Context) (string, error) {
 	ticketID = strings.TrimSpace(ticketID)
 	if ticketID == "" || env == nil || s.envs == nil || s.repos == nil || s.vcs == nil {
 		return nil
@@ -182,7 +191,7 @@ func (s *service) installationRIDForTicket(ctx context.Context, ticketID string)
 	return rid, nil
 }
 
-func originOwnerRepo(ctx context.Context, env pod.Pod) (owner, repo string, err error) {
+func originOwnerRepo(ctx context.Context, env unit.Executor) (owner, repo string, err error) {
 	ws := agentlooptools.WorkspacePath
 	res, err := env.Exec(ctx, []string{"git", "-C", ws, "remote", "get-url", "origin"}, ws)
 	if err != nil {

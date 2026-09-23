@@ -12,13 +12,14 @@ import (
 	"naokiagents/service/core/application/library/environments/phases"
 	"naokiagents/service/core/application/library/integrationrefs"
 	resolveenv "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/unit"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -206,25 +207,61 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 	entryPort := resolved.Entry.Port
 	healthPath := resolved.Entry.HealthPath
 
-	group := u.podDriver.NewEcosystem("")
-
-	type bootResult struct {
-		key          string
-		containerRef string
-		ports        []envshared.PublishedPort
-		err          error
+	// Every unit spec is built before anything boots. It is pure computation, so a
+	// spec that cannot be built fails while nothing is running — which matters more
+	// now than it did, because Provision is all-or-nothing and there is no partial
+	// group left behind to roll back.
+	decl := u.ecosystems.Declaration()
+	units := make([]ecosystem.Unit, 0, len(workspaces))
+	plans := make([]servicePlan, 0, len(workspaces))
+	for _, ws := range workspaces {
+		key := envshared.ServiceName(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
+		u1, plan, err := u.unitSpecFor(environmentID, ticketID, ws, key, bindings[key], peerEnv, nki, branchName, decl)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		units = append(units, u1)
+		plans = append(plans, plan)
 	}
-	results := make([]bootResult, len(workspaces))
+
+	spec := ecosystem.Spec{Name: environmentID, Units: units}
+	if decl.Supports(ecosystem.CapLabels) {
+		spec.Labels = envshared.EnvironmentLabels(environmentID)
+	}
+
+	provisioned, err := u.ecosystems.Provision(ctx, spec)
+	if err != nil {
+		// A ref can come back on a failure nobody could observe, and then it is the
+		// only handle to what may still be running.
+		if provisioned.Ref != "" {
+			_ = u.ecosystems.Destroy(ctx, provisioned.Ref)
+		}
+		return nil, err
+	}
+	destroy := func() { _ = u.ecosystems.Destroy(ctx, provisioned.Ref) }
+
+	// Setting each unit up is independent and slow — clone, SETUP, supervisor — so
+	// it still runs concurrently. What changed is that booting no longer does.
+	type setupResult struct {
+		key   string
+		ref   ecosystem.UnitRef
+		ports []envshared.PublishedPort
+		err   error
+	}
+	results := make([]setupResult, len(plans))
 	var wg sync.WaitGroup
-	for i, ws := range workspaces {
+	for i, plan := range plans {
+		booted, ok := provisioned.Unit(plan.key)
+		if !ok {
+			destroy()
+			return nil, fmt.Errorf("%s: provisioned ecosystem has no unit by that name", plan.key)
+		}
 		wg.Add(1)
-		go func(idx int, ws proclib.Workspace) {
+		go func(idx int, plan servicePlan, booted ecosystem.ProvisionedUnit) {
 			defer wg.Done()
-			key := envshared.ServiceName(ws)
-			b := bindings[key]
-			ref, ports, err := u.bootOneService(ctx, environmentID, ticketID, group, ws, key, peerEnv, nki, b, branchName, runMode)
-			results[idx] = bootResult{key: key, containerRef: ref, ports: ports, err: err}
-		}(i, ws)
+			ports, err := u.setupService(ctx, environmentID, plan, booted, runMode)
+			results[idx] = setupResult{key: plan.key, ref: booted.Ref, ports: ports, err: err}
+		}(i, plan, booted)
 	}
 	wg.Wait()
 
@@ -235,11 +272,11 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 		if res.err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", res.key, res.err)
 		}
-		if res.containerRef == "" {
+		if res.err != nil {
 			continue
 		}
 		ws := workspaces[i]
-		slugs, err := envshared.DeclaredNkiServiceSlugs(ws)
+		slugs, err := envshared.DeclaredNkiServiceSlugs(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", res.key, err)
 			continue
@@ -256,12 +293,12 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 				endpoints = append(endpoints, domainenvironment.Endpoint{
 					ID:            b.RouteID,
 					EnvironmentID: environmentID,
-					// Face slug (not Boot key): multi-face shares one container/host
-					// port; distinct names are required to persist each public route.
+					// Face slug (not the unit name): multi-face shares one unit and
+					// host port; distinct names are required to persist each route.
 					ContainerName: slug,
 					HostPort:      pub.HostPort,
 					ContainerPort: pub.ContainerPort,
-					ContainerRef:  res.containerRef,
+					ContainerRef:  string(res.ref),
 				})
 				break
 			}
@@ -271,66 +308,97 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 		}
 	}
 	if firstErr != nil {
-		_ = group.Disconnect()
+		destroy()
 		return nil, firstErr
 	}
 	if !entryReady {
-		_ = group.Disconnect()
+		destroy()
 		return nil, fmt.Errorf("entry service %q did not boot", entryKey)
 	}
 
-	entryEnv, err := group.Get(entryKey)
-	if err != nil {
-		_ = group.Disconnect()
-		return nil, err
+	entry, ok := provisioned.Unit(entryKey)
+	if !ok {
+		destroy()
+		return nil, fmt.Errorf("entry service %q is not in the provisioned ecosystem", entryKey)
 	}
-	if err := envshared.WaitEnvironmentReady(ctx, entryEnv, int(entryPort), healthPath, u.cfg.ReadinessTimeout); err != nil {
-		_ = group.Disconnect()
+	if err := envshared.WaitEnvironmentReady(ctx, u.executorFor(entry.Ref), int(entryPort), healthPath, u.cfg.ReadinessTimeout); err != nil {
+		destroy()
 		return nil, err
 	}
 
-	for _, ws := range workspaces {
-		key := envshared.ServiceName(ws)
-		if err := group.Release(key); err != nil {
-			_ = group.Disconnect()
-			return nil, fmt.Errorf("release environment %s: %w", key, err)
-		}
-	}
+	// No release step. The legacy port needed one — "drop this unit from the group
+	// without stopping it" — because the caller held a live group object. Here the
+	// caller holds refs and the service owns the ecosystem, so letting go is simply
+	// returning. Teardown finds it later by the same ref.
 	return envshared.OrderEndpointsEntryLast(endpoints, entryKey), nil
 }
 
-func (u *UseCase) bootOneService(
-	ctx context.Context,
+// servicePlan is what setting one unit up needs, computed before anything booted.
+type servicePlan struct {
+	key        string
+	ws         proclib.Workspace
+	portSpecs  []naokifile.PortSpec
+	workingDir string
+	meta       envshared.MetaEnvInput
+}
+
+// unitSpecFor builds one unit's spec, asking only for what decl says the driver
+// honours.
+//
+// Aliases are the one that matters here and they are not cosmetic. A workspace
+// declares one service slug per ${nki.service.<name>.port} token, PeerServiceEnv
+// turns each slug into an in-ecosystem URL (http://<slug>:<port>), and only the
+// FIRST slug becomes the unit's name. Every other slug exists only as an alias, so
+// on a driver without CapAliases those names do not resolve. Measured on real
+// NAOKIFILEs: two of five declare three slugs on one unit and reference all three.
+//
+// Dropping them is what happens today — the microVM mapper never reads Aliases and
+// the wire has no field for them — so this preserves behaviour and moves the
+// decision to where a reader will find it. Refusing instead would take those
+// environments down; that trade is a product decision, not this function's.
+func (u *UseCase) unitSpecFor(
 	environmentID string,
 	ticketID string,
-	group pod.Ecosystem,
 	ws proclib.Workspace,
 	serviceKey string,
+	binding envshared.ServiceBinding,
 	peerEnv map[string]string,
 	nki *envshared.NkiResolver,
-	binding envshared.ServiceBinding,
 	branchName string,
-	runMode variable.RunMode,
-) (string, []envshared.PublishedPort, error) {
+	decl ecosystem.Declaration,
+) (ecosystem.Unit, servicePlan, error) {
 	portSpecs := binding.PortSpec
 	if len(portSpecs) == 0 {
-		return "", nil, fmt.Errorf("ports: no assigned host ports for %s", serviceKey)
+		return ecosystem.Unit{}, servicePlan{}, fmt.Errorf("ports: no assigned host ports for %s", serviceKey)
 	}
-	bootCfg, err := envshared.BootConfig(environmentID, ws, serviceKey, peerEnv, portSpecs)
+	spec, err := envshared.BootConfig(environmentID, ws, serviceKey, peerEnv, portSpecs)
 	if err != nil {
-		return "", nil, err
+		return ecosystem.Unit{}, servicePlan{}, err
 	}
-	if aliases, err := envshared.DeclaredNkiServiceSlugs(ws); err == nil {
-		bootCfg.Aliases = aliases
-	} else {
-		return "", nil, err
+
+	if decl.Supports(ecosystem.CapAliases) {
+		aliases, err := envshared.DeclaredNkiServiceSlugs(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
+		if err != nil {
+			return ecosystem.Unit{}, servicePlan{}, err
+		}
+		spec.Aliases = aliases
 	}
-	previewIn := envshared.PreviewRuntimeInput{
+	if !decl.Supports(ecosystem.CapBootCommand) {
+		// The keep-alive waits for the supervisor pid file. A unit that boots its
+		// own init does not need it, and a driver that cannot carry the field would
+		// drop it anyway. WorkingDir travels with Command under one capability.
+		spec.Command = nil
+		spec.WorkingDir = ""
+	}
+	if !decl.Supports(ecosystem.CapLabels) {
+		spec.Labels = nil
+	}
+
+	envshared.ApplyPreviewRuntimeEnv(spec.Env, envshared.PreviewRuntimeInput{
 		RouteID:           binding.RouteID,
 		EnvironmentDomain: u.cfg.EnvironmentDomain,
 		PublicBaseURL:     u.cfg.PublicBaseURL,
-	}
-	envshared.ApplyPreviewRuntimeEnv(bootCfg.Variables, previewIn)
+	})
 	// Ticket identity for the workload (external resource naming / git compare).
 	// Overlays win; nkfile/local paths never call this with a ticket id.
 	meta := envshared.MetaEnvInput{
@@ -338,13 +406,58 @@ func (u *UseCase) bootOneService(
 		BranchBase: ws.Branch,
 		BranchHead: branchName,
 	}
-	envshared.ApplyMetaEnv(bootCfg.Variables, meta)
-
-	booted, err := phases.BootService(ctx, group, serviceKey, bootCfg, nki)
-	if err != nil {
-		return "", nil, err
+	envshared.ApplyMetaEnv(spec.Env, meta)
+	if err := phases.PrepareSpec(&spec, nki); err != nil {
+		return ecosystem.Unit{}, servicePlan{}, err
 	}
-	wsEnv, wsPath := booted.Pod, booted.WorkingDir
+
+	return spec, servicePlan{
+		key:        serviceKey,
+		ws:         ws,
+		portSpecs:  portSpecs,
+		workingDir: envshared.EffectiveWorkspaceDir(spec),
+		meta:       meta,
+	}, nil
+}
+
+// executorFor binds a unit ref to the service so the setup steps keep taking a
+// handle they can run one command in.
+func (u *UseCase) executorFor(ref ecosystem.UnitRef) unit.Executor {
+	return boundUnit{provisioner: u.ecosystems, ref: ref}
+}
+
+type boundUnit struct {
+	provisioner Provisioner
+	ref         ecosystem.UnitRef
+}
+
+func (b boundUnit) Exec(ctx context.Context, argv []string, workdir string) (unit.Result, error) {
+	res, err := b.provisioner.Exec(ctx, b.ref, ecosystem.Command{Argv: argv, WorkDir: workdir})
+	if err != nil {
+		return unit.Result{}, err
+	}
+	return res, nil
+}
+
+// setupService does everything that happens to one unit after it is up: clear the
+// ephemeral workspace, clone into it, run SETUP (and BUILD when asked), start the
+// RUN supervisor, and report where its ports landed.
+//
+// None of it provisions or tears anything down, which is why it takes a
+// ProvisionedUnit and an executor rather than a driver. Its predecessor booted the
+// unit first and did all of this after; splitting the two is what let booting
+// become one atomic call for the whole environment.
+func (u *UseCase) setupService(
+	ctx context.Context,
+	environmentID string,
+	plan servicePlan,
+	booted ecosystem.ProvisionedUnit,
+	runMode variable.RunMode,
+) ([]envshared.PublishedPort, error) {
+	ws := plan.ws
+	wsEnv := u.executorFor(booted.Ref)
+	wsPath := plan.workingDir
+	phase := phases.Booted{Key: plan.key, Pod: wsEnv, WorkingDir: wsPath}
 
 	// Platform-only from here to the SETUP call: the workspace is ephemeral storage
 	// that gets cleared and populated from VCS. The nkfile devtool bind-mounts the
@@ -354,35 +467,35 @@ func (u *UseCase) bootOneService(
 		[]string{"/bin/sh", "-c", fmt.Sprintf("rm -rf %s/* %s/.[!.]* %s/..?* 2>/dev/null || true", wsPath, wsPath, wsPath)},
 		"/",
 	); err != nil {
-		return "", nil, fmt.Errorf("clear workspace: %w", err)
+		return nil, fmt.Errorf("clear workspace: %w", err)
 	} else if res.ExitCode != 0 {
-		return "", nil, fmt.Errorf("clear workspace exit %d", res.ExitCode)
+		return nil, fmt.Errorf("clear workspace exit %d", res.ExitCode)
 	}
 
 	cloneURL, err := ws.Provider.InstallationCloneURL(ctx, ws.Owner, ws.Name)
 	if err != nil {
-		return "", nil, fmt.Errorf("clone url: %w", err)
+		return nil, fmt.Errorf("clone url: %w", err)
 	}
-	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, ws.Branch, cloneURL, branchName, wsPath); err != nil {
-		return "", nil, err
+	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, ws.Branch, cloneURL, plan.meta.BranchHead, wsPath); err != nil {
+		return nil, err
 	}
-	if err := execlib.MaterializeRemoteBranch(ctx, wsEnv, repoKey, branchName, wsPath); err != nil {
-		return "", nil, err
+	if err := execlib.MaterializeRemoteBranch(ctx, wsEnv, repoKey, plan.meta.BranchHead, wsPath); err != nil {
+		return nil, err
 	}
-	if err := u.ensureExecutionPR(ctx, environmentID, ws, branchName); err != nil {
-		return "", nil, err
+	if err := u.ensureExecutionPR(ctx, environmentID, ws, plan.meta.BranchHead); err != nil {
+		return nil, err
 	}
 
 	values := phases.ScriptValues{
-		EnvValues:    envshared.EnvValuesWithMeta(ws.Env.EnvValues, meta),
+		EnvValues:    envshared.EnvValuesWithMeta(ws.Env.EnvValues, plan.meta),
 		SecretValues: ws.Env.SecretValues,
 	}
-	if err := u.runBootScript(ctx, booted, ws, naokifile.SetupScriptName, values); err != nil {
-		return "", nil, err
+	if err := u.runBootScript(ctx, phase, ws, naokifile.SetupScriptName, values); err != nil {
+		return nil, err
 	}
 	if runMode == variable.RunModeBuildStart {
-		if err := u.runBootScript(ctx, booted, ws, naokifile.BuildScriptName, values); err != nil {
-			return "", nil, err
+		if err := u.runBootScript(ctx, phase, ws, naokifile.BuildScriptName, values); err != nil {
+			return nil, err
 		}
 	}
 
@@ -394,19 +507,15 @@ func (u *UseCase) bootOneService(
 	}
 	if !ok {
 		if runMode == variable.RunModeBuildStart {
-			return "", nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.START (and RUN fallback)")
+			return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.START (and RUN fallback)")
 		}
-		return "", nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.RUN")
+		return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.RUN")
 	}
-	if err := phases.StartSupervisor(ctx, booted, run); err != nil {
-		return "", nil, err
+	if err := phases.StartSupervisor(ctx, phase, run); err != nil {
+		return nil, err
 	}
 
-	ports, err := phases.PublishedPorts(ctx, u.podDriver, booted, environmentID, portSpecs)
-	if err != nil {
-		return "", nil, err
-	}
-	return wsEnv.Ref(), ports, nil
+	return phases.PublishedPortsFrom(booted.Address, plan.portSpecs)
 }
 
 // runBootScript runs an optional boot-time script (SETUP, BUILD). A NAOKIFILE that

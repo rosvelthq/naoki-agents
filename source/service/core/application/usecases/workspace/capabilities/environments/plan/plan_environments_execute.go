@@ -54,7 +54,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	services := make([]ServicePlan, 0)
 	for _, ws := range workspaces {
-		slugs, err := environments.DeclaredNkiServiceSlugs(ws)
+		slugs, err := environments.DeclaredNkiServiceSlugs(environments.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 		if err != nil {
 			return Response{}, err
 		}

@@ -6,7 +6,6 @@ import (
 	"log"
 
 	"naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // ErrPushQueueFull is returned when the buffered push queue cannot accept another event.
@@ -42,8 +41,12 @@ func (q *GitHubPushQueue) Dispatch(ctx context.Context, cmd push.Command) error 
 }
 
 // StartPushWorker processes GitHub push commands until ctx is cancelled.
-// rt may be nil; real isolation work is added in later tickets.
-func StartPushWorker(ctx context.Context, provider pod.Driver, ch <-chan push.Command) {
+//
+// It took a pod.Driver it never used — the body was a literal `_ = provider` — held
+// for isolation work that a later ticket would add. The parameter is gone rather than
+// retyped: whatever that work needs, it will name then, and a dependency nothing calls
+// is not a head start on it. It is the last thing in this library naming the driver.
+func StartPushWorker(ctx context.Context, ch <-chan push.Command) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -52,16 +55,15 @@ func StartPushWorker(ctx context.Context, provider pod.Driver, ch <-chan push.Co
 			if !ok {
 				return
 			}
-			handlePush(ctx, provider, cmd)
+			handlePush(ctx, cmd)
 		}
 	}
 }
 
-func handlePush(ctx context.Context, provider pod.Driver, cmd push.Command) {
+func handlePush(ctx context.Context, cmd push.Command) {
 	if err := ctx.Err(); err != nil {
 		return
 	}
-	_ = provider
 	log.Printf("push worker: repo=%s ref=%s head=%s forced=%v delivery=%s",
 		cmd.RepoFullName, cmd.Ref, cmd.HeadSHA, cmd.Forced, cmd.DeliveryID)
 }

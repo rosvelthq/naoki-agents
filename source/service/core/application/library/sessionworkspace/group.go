@@ -2,22 +2,30 @@ package sessionworkspace
 
 import (
 	"context"
-	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
-	agentlooptools "naokiagents/service/core/application/library/tools"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
-// Group is a live Ecosystem backed by orc_environments endpoints.
-// Resolve/Get re-read RUNNING state so tools work in the same turn after boot.
+// Group resolves workspace names to the units of the session's active
+// environment, reading orc_environments every time it is asked.
+//
+// It used to impersonate a whole live Ecosystem: it implemented Boot (which always
+// errored), Release and Disconnect (which did nothing), and handed out pod.Pod
+// values whose Status() returned ACTIVE unconditionally — a readiness answer with
+// nothing behind it. All of that existed only because the tools layer demanded an
+// Ecosystem. It needs a name-to-ref resolver, so that is what this is.
+//
+// The re-read on every call is the load-bearing behaviour, not an inefficiency: a
+// workspace booted earlier in the same turn has to be visible to the tools that
+// run after it.
 type Group struct {
 	ticketID string
 	envs     output.EnvironmentRepository
-	provider pod.Operator
 
 	// aliases maps prompt/repo names (ShortName, etc.) onto endpoint
 	// container_name keys. Preview boots expose services as NAOKIFILE
@@ -25,15 +33,15 @@ type Group struct {
 	// advertise repo ShortName (e.g. "Landing-Page").
 	aliases map[string]string
 
-	// ecosystemID is the active product-environment id used as isolation scope.
-	ecosystemID pod.EcosystemID
-
 	mu sync.Mutex
 }
 
-// NewGroup attaches workspace tools to the active environment for ticketID.
-func NewGroup(ticketID string, envs output.EnvironmentRepository, provider pod.Operator) *Group {
-	return &Group{ticketID: ticketID, envs: envs, provider: provider}
+// NewGroup resolves workspace tools against the active environment for ticketID.
+//
+// It no longer takes a pod.Operator. Executing inside a unit is the Ecosystems
+// service's job, and the host that uses this resolver already holds it.
+func NewGroup(ticketID string, envs output.EnvironmentRepository) *Group {
+	return &Group{ticketID: ticketID, envs: envs}
 }
 
 // Alias registers an alternate workspace key that resolves to the same
@@ -52,131 +60,89 @@ func (g *Group) Alias(alias, primary string) {
 	g.aliases[alias] = primary
 }
 
-var _ pod.Ecosystem = (*Group)(nil)
-
-// ID returns the active environment id used as Ecosystem isolation scope.
-// It refreshes from the repository so callers do not need a prior Pods/Get.
-func (g *Group) ID() pod.EcosystemID {
-	if g == nil {
+// EnvironmentID is the active environment id, which is also the ecosystem ref the
+// product addresses it by. Empty when there is no running environment.
+func (g *Group) EnvironmentID() ecosystem.EcosystemRef {
+	row := g.activeRow(context.Background())
+	if row == nil {
 		return ""
+	}
+	return ecosystem.EcosystemRef(row.ID)
+}
+
+// Unit resolves one workspace name to the unit ref stored for it.
+func (g *Group) Unit(name string) (ecosystem.UnitRef, bool) {
+	units := g.snapshot(context.Background())
+	ref, ok := units[name]
+	return ref, ok
+}
+
+// Names is every workspace name the session can reach, aliases included.
+func (g *Group) Names() []string {
+	units := g.snapshot(context.Background())
+	out := make([]string, 0, len(units))
+	for name := range units {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (g *Group) activeRow(ctx context.Context) *domainenvironment.Environment {
+	if g == nil {
+		return nil
 	}
 	g.mu.Lock()
 	ticketID, envs := g.ticketID, g.envs
 	g.mu.Unlock()
 	if envs == nil || ticketID == "" {
-		g.mu.Lock()
-		g.ecosystemID = ""
-		g.mu.Unlock()
-		return ""
+		return nil
 	}
-	row, err := envs.GetActiveByTicketID(context.Background(), ticketID)
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	row, err := envs.GetActiveByTicketID(ctx, ticketID)
 	if err != nil || row == nil || row.Status != domainenvironment.StatusRunning {
-		g.ecosystemID = ""
-		return ""
+		return nil
 	}
-	g.ecosystemID = pod.EcosystemID(row.ID)
-	return g.ecosystemID
+	return row
 }
 
-func (g *Group) Boot(context.Context, string, pod.Spec) (pod.Pod, error) {
-	return nil, fmt.Errorf("sessionworkspace: Boot is not supported; use naoki_enable_workspace")
-}
-
-func (g *Group) Get(key string) (pod.Pod, error) {
-	envs, err := g.snapshot(context.Background())
-	if err != nil {
-		return nil, err
+// snapshot reads the endpoints of the active environment. An unreadable
+// repository answers with nothing rather than an error, because every caller of
+// this treats "cannot resolve that workspace" and "no workspaces" the same way,
+// and a tool that cannot name its workspace says so in its own words.
+func (g *Group) snapshot(ctx context.Context) map[string]ecosystem.UnitRef {
+	row := g.activeRow(ctx)
+	if row == nil {
+		return map[string]ecosystem.UnitRef{}
 	}
-	env, ok := envs[key]
-	if !ok {
-		return nil, fmt.Errorf("workspace %q not found in session environment", key)
-	}
-	return env, nil
-}
-
-func (g *Group) Pods() map[string]pod.Pod {
-	envs, err := g.snapshot(context.Background())
-	if err != nil {
-		return map[string]pod.Pod{}
-	}
-	return envs
-}
-
-func (g *Group) Release(string) error { return nil }
-
-func (g *Group) Disconnect() error { return nil }
-
-func (g *Group) snapshot(ctx context.Context) (map[string]pod.Pod, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.envs == nil || g.provider == nil || g.ticketID == "" {
-		return map[string]pod.Pod{}, nil
-	}
-	row, err := g.envs.GetActiveByTicketID(ctx, g.ticketID)
-	if err != nil {
-		return nil, err
-	}
-	if row == nil || row.Status != domainenvironment.StatusRunning {
-		g.ecosystemID = ""
-		return map[string]pod.Pod{}, nil
-	}
-	g.ecosystemID = pod.EcosystemID(row.ID)
 	endpoints, err := g.envs.ListEndpointsByEnvironmentID(ctx, row.ID)
 	if err != nil {
-		return nil, err
+		return map[string]ecosystem.UnitRef{}
 	}
-	out := make(map[string]pod.Pod)
+
+	out := make(map[string]ecosystem.UnitRef, len(endpoints))
 	for _, ep := range endpoints {
-		name := ep.ContainerName
-		ref := ep.ContainerRef
-		if name == "" || ref == "" {
+		if ep.ContainerName == "" || ep.ContainerRef == "" {
 			continue
 		}
-		if _, exists := out[name]; exists {
+		if _, exists := out[ep.ContainerName]; exists {
 			continue
 		}
-		out[name] = &attachedPod{
-			name:     name,
-			ref:      ref,
-			provider: g.provider,
-			cfg: pod.Spec{
-				WorkingDir:  agentlooptools.WorkspacePath,
-				NetMode:     pod.NetBridge,
-				EcosystemID: pod.EcosystemID(row.ID),
-			},
-		}
+		out[ep.ContainerName] = ecosystem.UnitRef(ep.ContainerRef)
 	}
-	for alias, primary := range g.aliases {
+
+	g.mu.Lock()
+	aliases := make(map[string]string, len(g.aliases))
+	for k, v := range g.aliases {
+		aliases[k] = v
+	}
+	g.mu.Unlock()
+	for alias, primary := range aliases {
 		if _, exists := out[alias]; exists {
 			continue
 		}
-		if env, ok := out[primary]; ok {
-			out[alias] = env
+		if ref, ok := out[primary]; ok {
+			out[alias] = ref
 		}
 	}
-	return out, nil
-}
-
-type attachedPod struct {
-	name     string
-	ref      string
-	provider pod.Operator
-	cfg      pod.Spec
-}
-
-var _ pod.Pod = (*attachedPod)(nil)
-
-func (e *attachedPod) Key() string    { return e.name }
-func (e *attachedPod) Ref() string    { return e.ref }
-func (e *attachedPod) Spec() pod.Spec { return e.cfg }
-func (e *attachedPod) Status() pod.Status { return pod.StatusActive }
-func (e *attachedPod) Disconnect() error  { return nil }
-
-func (e *attachedPod) Exec(ctx context.Context, command []string, workdir string) (pod.ExecResult, error) {
-	if e.provider == nil {
-		return pod.ExecResult{}, pod.ErrDriverUnavailable
-	}
-	return e.provider.Exec(ctx, e.ref, command, workdir)
+	return out
 }

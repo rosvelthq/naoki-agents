@@ -7,20 +7,32 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/job"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
-type fakeProvider struct {
-	containers []pod.Listed
+// fakeSweeper is the Ecosystems service as the reaper sees it: four methods, all of
+// them about finding and removing what nobody holds a ref to. It replaced a
+// nine-method fake driver that had to implement NewEcosystem (which panicked), Exec,
+// CopyPath, ReachableAddr and Close to satisfy an interface the reaper never used.
+type fakeSweeper struct {
+	containers []ecosystem.Listed
 	removed    []string
 	pruned     bool
+	decl       ecosystem.Declaration
 }
 
-func (f *fakeProvider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { panic("unused") }
-func (f *fakeProvider) Close() error                       { return nil }
+func (f *fakeSweeper) Declaration() ecosystem.Declaration {
+	if f.decl.Driver == "" {
+		return ecosystem.Declaration{
+			Driver:       "fake",
+			Capabilities: []ecosystem.Capability{ecosystem.CapMaintenance},
+		}
+	}
+	return f.decl
+}
 
-func (f *fakeProvider) List(_ context.Context, sel map[string]string) ([]pod.Listed, error) {
-	var out []pod.Listed
+func (f *fakeSweeper) List(_ context.Context, sel map[string]string) ([]ecosystem.Listed, error) {
+	var out []ecosystem.Listed
 	for _, c := range f.containers {
 		ok := true
 		for k, v := range sel {
@@ -36,10 +48,10 @@ func (f *fakeProvider) List(_ context.Context, sel map[string]string) ([]pod.Lis
 	return out, nil
 }
 
-func (f *fakeProvider) Remove(_ context.Context, id string) error {
-	f.removed = append(f.removed, id)
+func (f *fakeSweeper) Remove(_ context.Context, ref ecosystem.UnitRef) error {
+	f.removed = append(f.removed, string(ref))
 	for i, c := range f.containers {
-		if c.ID == id {
+		if c.Ref == ref {
 			f.containers = append(f.containers[:i], f.containers[i+1:]...)
 			break
 		}
@@ -47,17 +59,7 @@ func (f *fakeProvider) Remove(_ context.Context, id string) error {
 	return nil
 }
 
-func (*fakeProvider) Exec(context.Context, string, []string, string) (pod.ExecResult, error) {
-	return pod.ExecResult{}, nil
-}
-
-func (*fakeProvider) CopyPath(context.Context, string, string, string) error { return nil }
-
-func (*fakeProvider) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "127.0.0.1:8080", nil
-}
-
-func (f *fakeProvider) PruneOrphanNets(context.Context) error {
+func (f *fakeSweeper) PruneOrphanNets(context.Context) error {
 	f.pruned = true
 	return nil
 }
@@ -101,14 +103,14 @@ func (f *fakeJobQueue) getByID(jobID string) (*job.Job, error) {
 
 func TestReaper_RemovesOldContainers(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	p := &fakeProvider{containers: []pod.Listed{
+	p := &fakeSweeper{containers: []ecosystem.Listed{
 		{
-			ID:        "c-old",
+			Ref:       "c-old",
 			Labels:    map[string]string{"naoki.phase": "evaluation", "naoki.job_id": "job-old"},
 			CreatedAt: now.Add(-30 * time.Minute),
 		},
 		{
-			ID:        "c-fresh",
+			Ref:       "c-fresh",
 			Labels:    map[string]string{"naoki.phase": "evaluation", "naoki.job_id": "job-fresh"},
 			CreatedAt: now.Add(-1 * time.Minute),
 		},
@@ -140,8 +142,8 @@ func TestReaper_RemovesOldContainers(t *testing.T) {
 
 func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
 	now := time.Now()
-	p := &fakeProvider{containers: []pod.Listed{
-		{ID: "c-fresh", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: now},
+	p := &fakeSweeper{containers: []ecosystem.Listed{
+		{Ref: "c-fresh", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: now},
 	}}
 	r := NewReaper(p, nil, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now.Add(time.Minute) }
@@ -156,8 +158,8 @@ func TestReaper_LeavesFreshContainersAlone(t *testing.T) {
 
 func TestReaper_ReapsOldExecutionPhase(t *testing.T) {
 	now := time.Now()
-	p := &fakeProvider{containers: []pod.Listed{
-		{ID: "c-exec", Labels: map[string]string{"naoki.phase": "execution"}, CreatedAt: now.Add(-time.Hour)},
+	p := &fakeSweeper{containers: []ecosystem.Listed{
+		{Ref: "c-exec", Labels: map[string]string{"naoki.phase": "execution"}, CreatedAt: now.Add(-time.Hour)},
 	}}
 	r := NewReaper(p, nil, ReaperConfig{ReapAge: 10 * time.Minute}, nil)
 	r.now = func() time.Time { return now }
@@ -172,9 +174,9 @@ func TestReaper_ReapsOldExecutionPhase(t *testing.T) {
 func TestReaper_KeepsRunningJobWithRecentActivity(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	recent := now.Add(-2 * time.Minute)
-	p := &fakeProvider{containers: []pod.Listed{
+	p := &fakeSweeper{containers: []ecosystem.Listed{
 		{
-			ID:        "c-active",
+			Ref:       "c-active",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-active"},
 			CreatedAt: now.Add(-2 * time.Hour),
 		},
@@ -197,9 +199,9 @@ func TestReaper_KeepsRunningJobWithRecentActivity(t *testing.T) {
 func TestReaper_ReapsRunningJobWithStaleActivity(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-30 * time.Minute)
-	p := &fakeProvider{containers: []pod.Listed{
+	p := &fakeSweeper{containers: []ecosystem.Listed{
 		{
-			ID:        "c-stale",
+			Ref:       "c-stale",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-stale"},
 			CreatedAt: now.Add(-2 * time.Hour),
 		},
@@ -221,9 +223,9 @@ func TestReaper_ReapsRunningJobWithStaleActivity(t *testing.T) {
 
 func TestReaper_ReapsFinishedJobImmediately(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	p := &fakeProvider{containers: []pod.Listed{
+	p := &fakeSweeper{containers: []ecosystem.Listed{
 		{
-			ID:        "c-leak",
+			Ref:       "c-leak",
 			Labels:    map[string]string{"naoki.phase": "evaluation", "naoki.job_id": "job-done"},
 			CreatedAt: now.Add(-1 * time.Minute),
 		},
@@ -242,9 +244,9 @@ func TestReaper_ReapsFinishedJobImmediately(t *testing.T) {
 
 func TestReaper_KeepsQueuedJobContainer(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
-	p := &fakeProvider{containers: []pod.Listed{
+	p := &fakeSweeper{containers: []ecosystem.Listed{
 		{
-			ID:        "c-queued",
+			Ref:       "c-queued",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-queued"},
 			CreatedAt: now.Add(-2 * time.Hour),
 		},
@@ -264,9 +266,9 @@ func TestReaper_KeepsQueuedJobContainer(t *testing.T) {
 func TestReaper_SkipsReapWhenJobLookupFails(t *testing.T) {
 	now := time.Date(2026, 4, 22, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-2 * time.Hour)
-	p := &fakeProvider{containers: []pod.Listed{
+	p := &fakeSweeper{containers: []ecosystem.Listed{
 		{
-			ID:        "c-stale",
+			Ref:       "c-stale",
 			Labels:    map[string]string{"naoki.phase": "execution", "naoki.job_id": "job-stale"},
 			CreatedAt: stale,
 		},
@@ -287,7 +289,7 @@ func TestReaper_SkipsReapWhenJobLookupFails(t *testing.T) {
 }
 
 func TestReaper_RunStopsOnContextCancel(t *testing.T) {
-	p := &fakeProvider{}
+	p := &fakeSweeper{}
 	r := NewReaper(p, nil, ReaperConfig{Interval: time.Hour}, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -297,5 +299,46 @@ func TestReaper_RunStopsOnContextCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("reaper did not stop on cancel")
+	}
+}
+
+// TestSweepSkipsADriverThatCannotSweep is the behaviour the capability preserves.
+// The remote protocol has no label field and no discovery endpoint, so a node-backed
+// deployment has nothing to sweep by label. Before the declaration existed, its List
+// answered an empty slice and the reaper found nothing; returning an error every tick
+// instead would be a louder lie, not a truer one.
+func TestSweepSkipsADriverThatCannotSweep(t *testing.T) {
+	p := &fakeSweeper{
+		decl: ecosystem.Declaration{Driver: "remote"}, // no CapMaintenance
+		containers: []ecosystem.Listed{
+			{Ref: "ctr-1", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: time.Now().Add(-48 * time.Hour)},
+		},
+	}
+	r := NewReaper(p, nil, ReaperConfig{ReapAge: time.Hour}, nil)
+	if err := r.sweepOnce(context.Background()); err != nil {
+		t.Fatalf("sweepOnce on a driver that cannot sweep: %v", err)
+	}
+	if len(p.removed) != 0 {
+		t.Errorf("removed %v; a driver that declares no maintenance must not be swept", p.removed)
+	}
+	if p.pruned {
+		t.Error("pruned networks on a driver that cannot list them")
+	}
+}
+
+// And the other direction: a driver that declares it gets swept, or the skip above
+// would be indistinguishable from a reaper that never works.
+func TestSweepRunsForADriverThatDeclaresMaintenance(t *testing.T) {
+	p := &fakeSweeper{
+		containers: []ecosystem.Listed{
+			{Ref: "ctr-1", Labels: map[string]string{"naoki.phase": "evaluation"}, CreatedAt: time.Now().Add(-48 * time.Hour)},
+		},
+	}
+	r := NewReaper(p, nil, ReaperConfig{ReapAge: time.Hour}, nil)
+	if err := r.sweepOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.removed) != 1 || p.removed[0] != "ctr-1" {
+		t.Errorf("removed = %v, want [ctr-1]", p.removed)
 	}
 }

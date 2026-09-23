@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/library/tools/internal/core"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 const grepFallbackMaxScopeBytes = 32 << 20 // 32 MiB
@@ -17,7 +17,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
 }
 
-func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, error) {
+func Run(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Result, error) {
 	var a struct {
 		Pattern string `json:"pattern"`
 		Path    string `json:"path"`
@@ -72,7 +72,7 @@ func Run(ctx context.Context, env pod.Pod, raw json.RawMessage) (core.Result, er
 	return core.Result{Content: res.Stdout}, nil
 }
 
-func fallbackSearch(ctx context.Context, env pod.Pod, scope, pattern, include string, excludes []string) (core.Result, error) {
+func fallbackSearch(ctx context.Context, env unit.Executor, scope, pattern, include string, excludes []string) (core.Result, error) {
 	scopeBytes, err := core.EnvTreeBytes(ctx, env, scope)
 	if err != nil {
 		return core.Feedback("%s: scope size check failed: %v", Name, err)

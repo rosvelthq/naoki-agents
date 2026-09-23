@@ -11,10 +11,10 @@ import (
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
+	"naokiagents/service/core/application/unit"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // Execute runs BOOT → MERGE → CLOSE. Conflict: Phase C resolve when wired,
@@ -92,12 +92,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (resp Response, err 
 		}
 	}()
 
-	group := sessionworkspace.NewGroup(cmd.TicketID, u.envs, u.podDriver)
-	pods := group.Pods()
+	group := sessionworkspace.NewGroup(cmd.TicketID, u.envs)
+	host := agentlooptools.NewHost(u.ecosystems, group)
+	pods := resolveAll(host)
 	if len(pods) == 0 {
 		return resp, fmt.Errorf("gitsync: environment %s has no workspace pods", envRow.ID)
 	}
-	var workspace pod.Pod
+	var workspace unit.Executor
 	for _, p := range pods {
 		workspace = p
 		break

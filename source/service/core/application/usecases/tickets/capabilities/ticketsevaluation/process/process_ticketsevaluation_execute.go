@@ -32,7 +32,6 @@ import (
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // Execute is the entry point. See type doc for the pipeline.
@@ -97,8 +96,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	if u.podDriver == nil {
-		return Response{}, errors.New("processevaluation: environments provider not configured")
+	if u.ecosystems == nil {
+		return Response{}, errors.New("processevaluation: ecosystems service not configured")
 	}
 	if u.environments == nil || u.lifecycle == nil || u.envBoot == nil {
 		return Response{}, errors.New("processevaluation: preview environment boot not configured")
@@ -173,16 +172,17 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 		}()
 	}
 
-	group := sessionworkspace.NewGroup(ticketID, u.environments, u.podDriver)
-	attached := group.Pods()
+	group := sessionworkspace.NewGroup(ticketID, u.environments)
+	host := agentlooptools.NewHost(u.ecosystems, group)
+	attached := resolveAll(host, group)
 	if len(attached) == 0 {
 		err = fmt.Errorf("environment %s has no attached workspaces", row.ID)
 		return out, err
 	}
 	// Preview endpoints are keyed by NKI face (api/web/…), not repo short name.
 	// Alias ShortName → face like execution so inventory/tools resolve either.
-	for _, env := range uniquePods(attached) {
-		if err = proclib.EnsureVCSToolInstalled(ctx, env); err != nil {
+	for _, ws := range uniquePods(attached) {
+		if err = proclib.EnsureVCSToolInstalled(ctx, ws.exec); err != nil {
 			err = fmt.Errorf("ensure vcs: %w", err)
 			return out, err
 		}
@@ -190,7 +190,7 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 	if err = aliasReposOntoFaces(ctx, group, attached, topo.Repos); err != nil {
 		return out, err
 	}
-	attached = group.Pods()
+	attached = resolveAll(host, group)
 
 	eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, row.ID)
 	if err != nil {
@@ -209,19 +209,18 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 			err = fmt.Errorf("repo %s: %w", repo.Key(), findErr)
 			return out, err
 		}
-		seed, seedErr := seedRootListDir(ctx, wsEnv)
+		seed, seedErr := seedRootListDir(ctx, wsEnv.exec)
 		if seedErr != nil {
 			err = fmt.Errorf("repo %s: %w", repo.Key(), seedErr)
 			return out, err
 		}
-		workdir := strings.TrimSpace(wsEnv.Spec().WorkingDir)
-		if workdir == "" {
-			workdir = agentlooptools.WorkspacePath
-		}
+		// The workdir was read off the pod's Spec, which this path always built with
+		// agentlooptools.WorkspacePath. Same value, one less fiction.
+		workdir := agentlooptools.WorkspacePath
 		repoRows = append(repoRows, proclib.RepoWorkspaceRow{
 			RepoKey: repo.Key(),
 			Branch:  repo.DefaultBranch,
-			Face:    wsEnv.Key(),
+			Face:    wsEnv.name,
 			Workdir: workdir,
 			ListDir: seed,
 		})
@@ -230,8 +229,8 @@ func (u *UseCase) prepareEnvironments(ctx context.Context, cmd Command, topo pro
 
 	repoByRef := map[string]string{}
 	for _, r := range repoRows {
-		if env, ok := attached[r.Face]; ok && env != nil {
-			repoByRef[env.Ref()] = r.RepoKey
+		if ws, ok := attached[r.Face]; ok && ws.ref != "" {
+			repoByRef[string(ws.ref)] = r.RepoKey
 		}
 	}
 	services := make([]proclib.ServiceWorkspaceRow, 0, len(eps))
@@ -331,7 +330,7 @@ func (u *UseCase) extendAgenticIdle(ctx context.Context, row *domainenvironment.
 	return nil
 }
 
-func workspaceForRepo(envs map[string]pod.Pod, repo proclib.ResolvedRepo) (pod.Pod, error) {
+func workspaceForRepo(envs map[string]attachedWorkspace, repo proclib.ResolvedRepo) (attachedWorkspace, error) {
 	candidates := []string{
 		proclib.SanitizeRepoKey(repo.Name),
 		repo.Name,
@@ -353,17 +352,17 @@ func workspaceForRepo(envs map[string]pod.Pod, repo proclib.ResolvedRepo) (pod.P
 	for k := range envs {
 		keys = append(keys, k)
 	}
-	return nil, fmt.Errorf("no workspace matching repo %s (have %v)", repo.Key(), keys)
+	return attachedWorkspace{}, fmt.Errorf("no workspace matching repo %s (have %v)", repo.Key(), keys)
 }
 
-func uniquePods(envs map[string]pod.Pod) []pod.Pod {
-	out := make([]pod.Pod, 0, len(envs))
+func uniquePods(envs map[string]attachedWorkspace) []attachedWorkspace {
+	out := make([]attachedWorkspace, 0, len(envs))
 	seen := make(map[string]struct{}, len(envs))
 	for _, e := range envs {
-		if e == nil {
+		if e.ref == "" {
 			continue
 		}
-		ref := e.Ref()
+		ref := string(e.ref)
 		if _, ok := seen[ref]; ok {
 			continue
 		}
@@ -375,7 +374,7 @@ func uniquePods(envs map[string]pod.Pod) []pod.Pod {
 
 type facePod struct {
 	key string
-	env pod.Pod
+	env attachedWorkspace
 }
 
 // aliasReposOntoFaces registers repo ShortName / owner/name onto the NKI face
@@ -383,7 +382,7 @@ type facePod struct {
 func aliasReposOntoFaces(
 	ctx context.Context,
 	group *sessionworkspace.Group,
-	attached map[string]pod.Pod,
+	attached map[string]attachedWorkspace,
 	repos []proclib.ResolvedRepo,
 ) error {
 	if group == nil || len(attached) == 0 || len(repos) == 0 {
@@ -392,10 +391,10 @@ func aliasReposOntoFaces(
 	uniques := make([]facePod, 0, len(attached))
 	seenRef := make(map[string]struct{}, len(attached))
 	for k, env := range attached {
-		if env == nil {
+		if env.ref == "" {
 			continue
 		}
-		ref := env.Ref()
+		ref := string(env.ref)
 		if _, ok := seenRef[ref]; ok {
 			continue
 		}
@@ -420,16 +419,16 @@ func aliasReposOntoFaces(
 
 func faceKeyForRepo(
 	ctx context.Context,
-	attached map[string]pod.Pod,
+	attached map[string]attachedWorkspace,
 	uniques []facePod,
 	repo proclib.ResolvedRepo,
 ) (string, error) {
-	if env, err := workspaceForRepo(attached, repo); err == nil && env != nil {
-		return env.Key(), nil
+	if env, err := workspaceForRepo(attached, repo); err == nil && env.ref != "" {
+		return env.name, nil
 	}
 	want := strings.ToLower(repo.Key())
 	for _, u := range uniques {
-		remote, ok := proclib.OriginRemote(ctx, u.env)
+		remote, ok := proclib.OriginRemote(ctx, u.env.exec)
 		if !ok {
 			continue
 		}
@@ -502,7 +501,7 @@ func (u *UseCase) runAgent(
 		virtualgiveup.New(),
 	}
 	if prepared.group != nil {
-		wsHost := agentlooptools.NewHost(prepared.group)
+		wsHost := agentlooptools.NewHost(u.ecosystems, prepared.group)
 		tools = append(tools,
 			fsreadfile.New(wsHost),
 			fslistdir.New(wsHost),

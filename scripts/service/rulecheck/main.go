@@ -94,6 +94,13 @@ type crossing struct {
 	File, Imp string
 }
 
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 func main() {
 	fs := flag.NewFlagSet("service-rulecheck", flag.ExitOnError)
 	update := fs.Bool("update", false, "rewrite baseline.txt from the current tree")
@@ -141,7 +148,17 @@ func main() {
 		fmt.Fprintln(os.Stderr, "rules: docs/source/service/rules/ — fix the violation or discuss the rule; do not add to baseline.txt silently")
 		os.Exit(1)
 	}
-	fmt.Printf("OK: no new violations (%d baselined)\n", len(violations)-len(fixed))
+	// The live count is what the tree has, and it is the only number worth reporting
+	// debt with. Subtracting the fixed entries was wrong twice over: they are baseline
+	// lines that no longer match anything, so they were never in this total, and the
+	// result understated the live debt by exactly the number of fixes not yet written
+	// to the file — which is how a commit message came to claim a baseline shrank when
+	// only the live count had moved.
+	fmt.Printf("OK: no new violations (%d live)\n", len(violations))
+	if len(fixed) > 0 {
+		fmt.Printf("baseline.txt carries %d entr%s that no longer match; run -update to shrink it to %d\n",
+			len(fixed), plural(len(fixed), "y", "ies"), len(violations))
+	}
 }
 
 // Collect walks every tree of the migration and returns each rule violation
@@ -246,6 +263,7 @@ func Collect(root string) ([]Violation, error) {
 func importViolations(rel string, imports []string) []Violation {
 	inUsecases := strings.Contains(rel, "/application/usecases/")
 	inServices := strings.Contains(rel, "/application/services/")
+	inPresentation := strings.HasPrefix(rel, dirLegacyRoot)
 	inAppLibrary := strings.HasPrefix(rel, dirAppLibrary)
 	inAdapters := strings.HasPrefix(rel, dirAdapters)
 	inCore := strings.HasPrefix(rel, dirCore)
@@ -283,6 +301,18 @@ func importViolations(rel string, imports []string) []Violation {
 		case inUsecases && strings.HasPrefix(imp, impUsecases) && !strings.Contains(imp, "/library"):
 			// RAP-02: usecase -> usecase composition is forbidden; extract a service.
 			out = append(out, Violation{Rule: "usecase-imports-usecase", Path: rel, Detail: imp})
+		case inPresentation && strings.HasPrefix(imp, impUsecases) && strings.Contains(imp, "/library"):
+			// A use case's library/ is its own internals: helpers factored out of
+			// one capability, not an API anybody outside it should read. A
+			// presentation layer that reaches in depends on the shape of somebody
+			// else's implementation, and the module graph follows it -- the CLI
+			// imported the whole ticket execution pipeline to use one struct, of
+			// whose ten fields it read two.
+			//
+			// Importing a use case itself stays allowed: that is what a
+			// composition root does, and presentation/service does it four times
+			// on purpose. This rule is only about the library/ underneath one.
+			out = append(out, Violation{Rule: "presentation-imports-usecase-library", Path: rel, Detail: imp})
 		case inCore && imp == "log":
 			// Core logs through output.Logger, not the stdlib global logger.
 			out = append(out, Violation{Rule: "core-imports-log", Path: rel, Detail: imp})

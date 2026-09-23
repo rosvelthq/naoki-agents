@@ -66,7 +66,7 @@ func TestTools_IncludesWorkspaceAndSessionWriteTools(t *testing.T) {
 		Trackers: &testutil.MockTicketTrackerRepository{},
 		Links:    &testutil.MockVCSRepositoryLinkRepository{},
 		Envs:     &testutil.MockEnvironmentRepository{},
-		Provider: &testutil.MockPodDriver{},
+		Provider: &testutil.MockEcosystem{},
 		Loop:     stubLoop{},
 	}).(*service)
 

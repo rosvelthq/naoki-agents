@@ -25,7 +25,12 @@ import (
 )
 
 func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolver) input.CurrentOrganization) {
-	if deps.PodDriver == nil {
+	// Nothing here names the legacy driver any more, so the guard names what these
+	// registrations actually use. The two are built from the same value — the bridge
+	// over the configured driver, nil when there is no driver — so this does not change
+	// which deployments register environments; it stops the guard from outliving the
+	// dependency it was guarding.
+	if deps.Ecosystem == nil {
 		return
 	}
 
@@ -35,7 +40,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 	AddScoped(app, func(r di.Resolver) (interfaces.EnvironmentLifecycleService, error) {
 		return environmentlifecycle.NewService(
 			di.MustGet[output.EnvironmentRepository](r),
-			deps.PodDriver,
+			deps.Ecosystem,
 			deps.JobDispatch,
 			deps.Broadcast,
 			deps.Platform.VCSRepository,
@@ -97,7 +102,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			di.MustGet[resolverepofile.Service](r),
 			deps.Parser,
 			di.MustGet[declaredreqs.Service](r),
-			deps.PodDriver,
+			deps.Ecosystem,
 			di.MustGet[interfaces.WorkspaceShellStepsService](r),
 			deps.Broadcast,
 		), nil
@@ -128,7 +133,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 				TTL:               deps.EnvironmentTTL,
 			},
 			di.MustGet[output.EnvironmentRepository](r),
-			deps.PodDriver,
+			deps.Ecosystem,
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			deps.Broadcast,
 		), nil
@@ -142,7 +147,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			di.MustGet[*bootenvironment.UseCase](r),
 			deps.VCSRegistry,
-			deps.PodDriver,
+			deps.Ecosystem,
 		)
 		// Phase C: agent resolve on merge_conflict (W3809). Uses default model
 		// when job-specific config is not available on this registration path.

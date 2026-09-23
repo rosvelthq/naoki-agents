@@ -15,13 +15,14 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/unit"
 	agenthelpers "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library"
 	setnaokifiletool "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile"
 	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -60,28 +61,57 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		branch = "main"
 	}
 
-	if u.podDriver == nil {
-		return Response{}, errors.New("naokifileagent: environments provider not configured")
+	if u.ecosystems == nil {
+		return Response{}, errors.New("naokifileagent: ecosystems service not configured")
 	}
-	group := u.podDriver.NewEcosystem("")
-	defer func() { _ = group.Disconnect() }()
 
-	wsEnv, err := group.Boot(ctx, u.cfg.WorkspaceName, pod.Spec{
-		Image:       u.cfg.Image,
-		Mounts:      []pod.Mount{{Path: "/workspace", Ephemeral: true}},
-		WorkingDir:  "/workspace",
-		Variables:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
-		NetMode: pod.NetBridge,
-		EcosystemID: pod.EcosystemID(cmd.JobID),
-		Labels: map[string]string{
-			"naoki.job_id":    cmd.JobID,
+	decl := u.ecosystems.Declaration()
+	ws := ecosystem.Unit{
+		Name:       u.cfg.WorkspaceName,
+		Image:      u.cfg.Image,
+		WorkingDir: "/workspace",
+		Env:        map[string]string{"GIT_TERMINAL_PROMPT": "0"},
+		Mounts:     []ecosystem.Mount{{Path: "/workspace", Ephemeral: true}},
+		Net:        ecosystem.NetBridge,
+	}
+	if !decl.Supports(ecosystem.CapBootCommand) {
+		// WorkingDir travels with Command under one capability, and this unit has no
+		// Command to begin with — the image keeps itself alive.
+		ws.WorkingDir = ""
+	}
+	if decl.Supports(ecosystem.CapLabels) {
+		ws.Labels = map[string]string{
 			"naoki.repo_key":  owner + "/" + repoName,
 			"naoki.workspace": u.cfg.WorkspaceName,
-			"naoki.phase":     "naokifile_evaluation",
-		},
-	})
+		}
+	}
+	spec := ecosystem.Spec{Name: cmd.JobID, Units: []ecosystem.Unit{ws}}
+	if decl.Supports(ecosystem.CapLabels) {
+		spec.Labels = map[string]string{
+			"naoki.job_id": cmd.JobID,
+			"naoki.phase":  "naokifile_evaluation",
+		}
+	}
+
+	provisioned, err := u.ecosystems.Provision(ctx, spec)
 	if err != nil {
+		// A ref can come back on a failure nobody could observe, and then it is the
+		// only handle to what may still be running.
+		if provisioned.Ref != "" {
+			_ = u.ecosystems.Destroy(ctx, provisioned.Ref)
+		}
 		return Response{}, fmt.Errorf("naokifileagent: bootstrap: %w", err)
+	}
+	defer func() { _ = u.ecosystems.Destroy(ctx, provisioned.Ref) }()
+
+	booted, ok := provisioned.Unit(u.cfg.WorkspaceName)
+	if !ok {
+		return Response{}, fmt.Errorf("naokifileagent: provisioned ecosystem has no unit %q", u.cfg.WorkspaceName)
+	}
+	host := agentlooptools.NewHost(u.ecosystems, agentlooptools.Snapshot(provisioned))
+	wsEnv, ok := host.ResolveWorkspace(u.cfg.WorkspaceName)
+	if !ok {
+		return Response{}, fmt.Errorf("naokifileagent: cannot reach unit %q", booted.Name)
 	}
 	if err := agenthelpers.EnsureGit(ctx, wsEnv); err != nil {
 		return Response{}, err
@@ -109,7 +139,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		domainlog.Fields("has_content", len(volatile) > 0, "content_bytes", len(volatile)),
 	))
 
-	host := agentlooptools.NewHost(group)
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{{
 			Role:    output.LLMRoleSystem,
@@ -172,7 +201,7 @@ func failureNote(reason agentloopsvc.StopReason, setFailures, maxSet int) string
 	}
 }
 
-func (u *UseCase) loadVolatileNaokifile(ctx context.Context, env pod.Pod, repoID string) []byte {
+func (u *UseCase) loadVolatileNaokifile(ctx context.Context, env unit.Executor, repoID string) []byte {
 	res, err := env.Exec(ctx, []string{"cat", "/workspace/.naoki/NAOKIFILE"}, "/workspace")
 	if err == nil && res.ExitCode == 0 && strings.TrimSpace(res.Stdout) != "" {
 		return []byte(res.Stdout)

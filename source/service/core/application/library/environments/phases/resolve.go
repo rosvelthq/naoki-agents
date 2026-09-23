@@ -144,7 +144,7 @@ func Resolve(workspaces []proclib.Workspace, opts ResolveOptions) (Group, error)
 		return Group{}, err
 	}
 	entry := environments.EntryWorkspace(workspaces)
-	entryKey := environments.ServiceName(entry)
+	entryKey := environments.ServiceName(environments.Service{ShortName: entry.ShortName, Naoki: entry.Naoki})
 	entryPort, err := entry.Naoki.Image.PrimaryPort()
 	if err != nil {
 		return Group{}, fmt.Errorf("entry %s: %w", entryKey, err)

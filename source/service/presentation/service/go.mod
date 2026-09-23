@@ -15,6 +15,7 @@ require (
 	naokiagents/service/adapters/environments/docker v0.0.0
 	naokiagents/service/adapters/environments/microvm v0.0.0
 	naokiagents/service/adapters/environments/mock v0.0.0
+	naokiagents/service/adapters/environments/podbridge v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/httpapi/platform v0.0.0
 	naokiagents/service/adapters/imagebuilder/codebuild v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
@@ -87,6 +88,7 @@ require (
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
+	naokiagents/services/ecosystem v0.0.0
 )
 
 require (
@@ -114,7 +116,6 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	naokiagents/service/infrastructure/retry v0.0.0 // indirect
-	naokiagents/services/ecosystem v0.0.0 // indirect
 )
 
 require (
@@ -179,6 +180,7 @@ replace (
 	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
 	naokiagents/service/adapters/environments/microvm => ../../adapters/environments/microvm
 	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
+	naokiagents/service/adapters/environments/podbridge => ../../adapters/environments/podbridge
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
 	naokiagents/service/adapters/imagebuilder/codebuild => ../../adapters/imagebuilder/codebuild
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs

@@ -36,9 +36,9 @@ func (e *gateEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecR
 
 func gateSession(env pod.Pod) []*Session {
 	return []*Session{{
-		Env:         Workspace{ShortName: "api"},
-		Pod: env,
-		BaseSHA:     "basesha",
+		Env:     Workspace{ShortName: "api"},
+		Pod:     env,
+		BaseSHA: "basesha",
 	}}
 }
 

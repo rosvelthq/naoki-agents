@@ -1,8 +1,11 @@
 package ecosystem
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 )
 
 // A Code is part of the contract, not a detail of one implementation. It has
@@ -77,12 +80,21 @@ type Error struct {
 	Cause error
 
 	// fromStatus records that Code was inferred from an HTTP status because the
-	// body carried none — an older driver, or a proxy answering in its place. A
-	// driver that must distinguish two failures sharing one status can only do
-	// that when the code is the body's; this says when it is not. Unexported:
-	// callers branch on Code, never on where it came from.
+	// body carried none — an older driver, or a proxy answering in its place.
+	// Read it through CodeFromStatus.
 	fromStatus bool
 }
+
+// CodeFromStatus reports whether Code was inferred from an HTTP status because
+// the response body carried none.
+//
+// A driver needs this where one status answers two different questions: on this
+// protocol a 404 means "no such tool" and also "no such ecosystem", and only
+// the body's code separates them. Against a node that sends no code there is
+// nothing to separate them with, and a driver has to say so rather than pick.
+//
+// Callers branch on Code. This is for drivers deciding how much to trust it.
+func (e *Error) CodeFromStatus() bool { return e != nil && e.fromStatus }
 
 func (e *Error) Error() string {
 	op := e.Op
@@ -176,4 +188,33 @@ func (w WireError) Err(op string) *Error {
 // operation label.
 func (e *Error) Wire() WireError {
 	return WireError{Code: e.Code, Message: e.Message}
+}
+
+// ErrorFromResponse builds the error a non-2xx response describes: the body's
+// code when it has one, the HTTP status as a fallback when it does not, and the
+// body's text as the message either way.
+//
+// It lives here, next to the codes, because every driver that speaks this
+// protocol needs exactly this decision and none of them should be writing their
+// own copy of the code table to make it. A driver that did would drift the day
+// a code is added, and drift silently, because an unrecognized code reads as
+// CodeInternal by design.
+func ErrorFromResponse(op string, status int, payload []byte) *Error {
+	var wire WireError
+	if err := json.Unmarshal(payload, &wire); err != nil {
+		wire = WireError{}
+	}
+	inferred := wire.Code == ""
+	if inferred {
+		wire.Code = CodeForStatus(status)
+	}
+	if strings.TrimSpace(wire.Message) == "" {
+		wire.Message = strings.TrimSpace(string(payload))
+	}
+	if wire.Message == "" {
+		wire.Message = http.StatusText(status)
+	}
+	out := wire.Err(op)
+	out.fromStatus = inferred
+	return out
 }

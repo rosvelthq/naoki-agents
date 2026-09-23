@@ -17,7 +17,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/services/ecosystem"
 )
 
 type lifeCount struct {
@@ -40,11 +40,25 @@ func (l *lifeCount) Teardown(context.Context, string) (interfaces.EnvironmentTea
 
 type remapOp struct{ workspace string }
 
-func (o *remapOp) Exec(_ context.Context, _ string, cmd []string, _ string) (pod.ExecResult, error) {
+// Exec is the Ecosystems service's, addressing by ref instead of by container id.
+// The body is unchanged: it still remaps /workspace onto a real directory, which is
+// the only thing these tests ever wanted from it.
+func (o *remapOp) Exec(_ context.Context, _ ecosystem.UnitRef, c ecosystem.Command) (ecosystem.ExecResult, error) {
+	cmd := c.Argv
+	return o.run(cmd)
+}
+
+// Declaration: these tests exercise git conflict resolution, not capabilities, so
+// the fake declares nothing and the host offers no tools.
+func (o *remapOp) Declaration() ecosystem.Declaration {
+	return ecosystem.Declaration{Driver: "remap"}
+}
+
+func (o *remapOp) run(cmd []string) (ecosystem.ExecResult, error) {
 	if len(cmd) >= 3 && cmd[0] == "sh" && cmd[1] == "-c" {
 		script := strings.ReplaceAll(cmd[2], "/workspace", o.workspace)
 		out, err := exec.Command(cmd[0], cmd[1], script).CombinedOutput()
-		res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+		res := ecosystem.ExecResult{Stdout: string(out), Stderr: string(out)}
 		if err != nil {
 			if ee, ok := err.(*exec.ExitError); ok {
 				res.ExitCode = ee.ExitCode()
@@ -61,7 +75,7 @@ func (o *remapOp) Exec(_ context.Context, _ string, cmd []string, _ string) (pod
 		}
 	}
 	out, err := exec.Command(cmd[0], args...).CombinedOutput()
-	res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+	res := ecosystem.ExecResult{Stdout: string(out), Stderr: string(out)}
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			res.ExitCode = ee.ExitCode()
@@ -71,10 +85,6 @@ func (o *remapOp) Exec(_ context.Context, _ string, cmd []string, _ string) (pod
 	}
 	return res, nil
 }
-func (o *remapOp) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "", nil
-}
-func (o *remapOp) CopyPath(context.Context, string, string, string) error { return nil }
 
 func TestExecute_RequiresTicketID(t *testing.T) {
 	t.Parallel()

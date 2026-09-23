@@ -15,7 +15,7 @@ func TestRequestTeardown_EnqueuesWithoutTouchingProvider(t *testing.T) {
 	repo.rows["env-1"] = &domainenvironment.Environment{
 		ID: "env-1", OrganizationID: "org-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning,
 	}
-	provider := &fakePodDriver{}
+	provider := &fakeEcosystems{}
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
 	svc := NewService(repo, provider, dispatch, broadcast, nil, nil)
@@ -39,8 +39,8 @@ func TestRequestTeardown_EnqueuesWithoutTouchingProvider(t *testing.T) {
 	}
 	// The provider wait belongs to the worker: touching it here reintroduces the
 	// request deadline that stranded rows as RUNNING.
-	if provider.listCalls != 0 || len(provider.removed) != 0 {
-		t.Fatalf("provider touched: list=%d removed=%v", provider.listCalls, provider.removed)
+	if len(provider.execs) != 0 || len(provider.destroyed) != 0 {
+		t.Fatalf("provider touched: execs=%v destroyed=%v", provider.execs, provider.destroyed)
 	}
 	// Teardown runs for minutes. Without an immediate STOPPING row and broadcast the
 	// UI keeps showing a live environment and the destroy looks like it did nothing.
@@ -58,7 +58,7 @@ func TestRequestTeardown_AlreadyStoppedDoesNotReviveRow(t *testing.T) {
 		ID: "env-1", OrganizationID: "org-1", TicketID: "tkt-1", Status: domainenvironment.StatusStopped,
 	}
 	dispatch := &fakeJobDispatch{}
-	svc := NewService(repo, &fakePodDriver{}, dispatch, &fakeBroadcast{}, nil, nil)
+	svc := NewService(repo, &fakeEcosystems{}, dispatch, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "env-1"})
 	if err != nil {
@@ -79,7 +79,7 @@ func TestRequestTeardown_RestoresStatusWhenEnqueueFails(t *testing.T) {
 	repo.rows["env-1"] = &domainenvironment.Environment{
 		ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning,
 	}
-	svc := NewService(repo, &fakePodDriver{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{}, nil, nil)
+	svc := NewService(repo, &fakeEcosystems{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{}, nil, nil)
 
 	if _, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1",
@@ -99,7 +99,7 @@ func TestRequestTeardown_RebootMarksRebootingAndFlagsJob(t *testing.T) {
 	}
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakePodDriver{}, dispatch, broadcast, nil, nil)
+	svc := NewService(repo, &fakeEcosystems{}, dispatch, broadcast, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1", Reboot: true, CreatedBy: "acct-1",
@@ -127,7 +127,7 @@ func TestRequestTeardown_RebootRestoresStatusWhenEnqueueFails(t *testing.T) {
 	repo.rows["env-1"] = &domainenvironment.Environment{
 		ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusRunning,
 	}
-	svc := NewService(repo, &fakePodDriver{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{}, nil, nil)
+	svc := NewService(repo, &fakeEcosystems{}, &fakeJobDispatch{enqueueErr: errors.New("queue down")}, &fakeBroadcast{}, nil, nil)
 
 	if _, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1", Reboot: true,
@@ -150,7 +150,7 @@ func TestRequestTeardown_SameIntentDoesNotRebroadcast(t *testing.T) {
 	}
 	dispatch := &fakeJobDispatch{}
 	broadcast := &fakeBroadcast{}
-	svc := NewService(repo, &fakePodDriver{}, dispatch, broadcast, nil, nil)
+	svc := NewService(repo, &fakeEcosystems{}, dispatch, broadcast, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "env-1"})
 	if err != nil {
@@ -176,7 +176,7 @@ func TestRequestTeardown_RebootOverStoppingSwitchesIntent(t *testing.T) {
 		ID: "env-1", OrganizationID: "org-1", TicketID: "tkt-1", Status: domainenvironment.StatusStopping,
 	}
 	dispatch := &fakeJobDispatch{}
-	svc := NewService(repo, &fakePodDriver{}, dispatch, &fakeBroadcast{}, nil, nil)
+	svc := NewService(repo, &fakeEcosystems{}, dispatch, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{
 		EnvironmentID: "env-1", Reboot: true,
@@ -201,7 +201,7 @@ func TestRequestTeardown_RebootOverStoppingSwitchesIntent(t *testing.T) {
 
 func TestRequestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
 	dispatch := &fakeJobDispatch{}
-	svc := NewService(newFakeEnvironmentRepository(), &fakePodDriver{}, dispatch, &fakeBroadcast{}, nil, nil)
+	svc := NewService(newFakeEnvironmentRepository(), &fakeEcosystems{}, dispatch, &fakeBroadcast{}, nil, nil)
 
 	res, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{EnvironmentID: "gone"})
 	if err != nil {
@@ -216,7 +216,7 @@ func TestRequestTeardown_UnknownEnvironmentIsIdempotent(t *testing.T) {
 }
 
 func TestRequestTeardown_RequiresID(t *testing.T) {
-	svc := NewService(newFakeEnvironmentRepository(), &fakePodDriver{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
+	svc := NewService(newFakeEnvironmentRepository(), &fakeEcosystems{}, &fakeJobDispatch{}, &fakeBroadcast{}, nil, nil)
 	if _, err := svc.RequestTeardown(context.Background(), interfaces.EnvironmentTeardownRequest{}); err == nil {
 		t.Fatal("expected error")
 	}

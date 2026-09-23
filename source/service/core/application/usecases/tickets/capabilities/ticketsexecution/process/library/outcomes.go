@@ -57,7 +57,7 @@ func WorkspaceCatalog(sessions []*Session) []WorkspaceCatalogEntry {
 	for _, s := range sessions {
 		name := strings.TrimSpace(s.Env.ShortName)
 		if s.Pod != nil {
-			if live := strings.TrimSpace(s.Pod.Key()); live != "" {
+			if live := strings.TrimSpace(s.Face); live != "" {
 				name = live
 			}
 		}

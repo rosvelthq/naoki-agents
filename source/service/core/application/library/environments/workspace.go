@@ -24,6 +24,18 @@ func EntryWorkspace(workspaces []proclib.Workspace) proclib.Workspace {
 	return workspaces[len(workspaces)-1]
 }
 
+// Service is what this package needs in order to name a service: a workspace's
+// short name and its NAOKIFILE.
+//
+// It exists because ServiceName used to take a use case's Workspace, and a
+// library function that names a use case's type cannot be called without it —
+// which is how the CLI ended up constructing a ticket-pipeline value just to ask
+// for a service name. Two fields is what the question actually needs.
+type Service struct {
+	ShortName string
+	Naoki     naokifile.Naokifile
+}
+
 // ServiceName is the workspace's primary service identity in an environment group.
 // It is not a declared config field: it is read from the generative token the
 // service puts in its own IMAGE.PORTS (${nki.service.<name>.port}:<listen>) — that
@@ -31,8 +43,8 @@ func EntryWorkspace(workspaces []proclib.Workspace) proclib.Workspace {
 // port token (a plain non-generative NAOKIFILE) it falls back to the repo short
 // name. This name is the Ecosystem.Boot key, the primary network name,
 // and the default NKI__SERVICE__* face when the NAOKIFILE declares only one slug.
-func ServiceName(ws proclib.Workspace) string {
-	specs, err := ws.Naoki.Image.ResolvedPorts()
+func ServiceName(s Service) string {
+	specs, err := s.Naoki.Image.ResolvedPorts()
 	if err == nil {
 		for _, s := range specs {
 			if s.HostExpr == "" {
@@ -43,7 +55,7 @@ func ServiceName(ws proclib.Workspace) string {
 			}
 		}
 	}
-	return ws.ShortName
+	return s.ShortName
 }
 
 // routedContainerPort returns the container port to expose publicly and whether the
@@ -72,7 +84,7 @@ func routedContainerPort(specs []naokifile.PortSpec) (containerPort uint16, rout
 func ServiceKeys(workspaces []proclib.Workspace) []string {
 	keys := make([]string, len(workspaces))
 	for i, ws := range workspaces {
-		keys[i] = ServiceName(ws)
+		keys[i] = ServiceName(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 	}
 	return keys
 }
@@ -106,7 +118,7 @@ type ServiceBinding struct {
 func AssignServiceBindings(workspaces []proclib.Workspace) (map[string]ServiceBinding, error) {
 	out := make(map[string]ServiceBinding)
 	for _, ws := range workspaces {
-		envKey := ServiceName(ws)
+		envKey := ServiceName(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 		specs, err := ws.Naoki.Image.ResolvedPorts()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", envKey, err)
@@ -125,7 +137,7 @@ func AssignServiceBindings(workspaces []proclib.Workspace) (map[string]ServiceBi
 		}
 		// Multi-face NAOKIFILEs may list the same listen port several times; publish once.
 		assigned = naokifile.UniquePublishPorts(assigned)
-		slugs, err := DeclaredNkiServiceSlugs(ws)
+		slugs, err := DeclaredNkiServiceSlugs(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 		if err != nil {
 			return nil, err
 		}
@@ -228,10 +240,10 @@ func AssertHostPortBindingsUnique(workspaces []proclib.Workspace) error {
 // first — because one NAOKIFILE may expose several faces and a second workspace
 // must not reuse any of those slugs. With no nki port token, the claim is the
 // repo short name (legacy / non-generative NAOKIFILE).
-func DeclaredNkiServiceSlugs(ws proclib.Workspace) ([]string, error) {
-	specs, err := ws.Naoki.Image.ResolvedPorts()
+func DeclaredNkiServiceSlugs(svc Service) ([]string, error) {
+	specs, err := svc.Naoki.Image.ResolvedPorts()
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ws.ShortName, err)
+		return nil, fmt.Errorf("%s: %w", svc.ShortName, err)
 	}
 	seen := make(map[string]struct{})
 	var out []string
@@ -251,7 +263,7 @@ func DeclaredNkiServiceSlugs(ws proclib.Workspace) ([]string, error) {
 		out = append(out, name)
 	}
 	if len(out) == 0 {
-		key := strings.TrimSpace(ws.ShortName)
+		key := strings.TrimSpace(svc.ShortName)
 		if key == "" {
 			return nil, fmt.Errorf("environment: empty service identity (no nki port token and empty repo name)")
 		}
@@ -271,7 +283,7 @@ func AssertUniqueContainerNames(workspaces []proclib.Workspace) error {
 	}
 	seen := make(map[string]claim, len(workspaces))
 	for _, ws := range workspaces {
-		slugs, err := DeclaredNkiServiceSlugs(ws)
+		slugs, err := DeclaredNkiServiceSlugs(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 		if err != nil {
 			return err
 		}
@@ -297,13 +309,13 @@ func AssertUniqueContainerNames(workspaces []proclib.Workspace) error {
 func PeerServiceEnv(workspaces []proclib.Workspace) (map[string]string, error) {
 	out := make(map[string]string)
 	for _, ws := range workspaces {
-		slugs, err := DeclaredNkiServiceSlugs(ws)
+		slugs, err := DeclaredNkiServiceSlugs(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
 		if err != nil {
 			return nil, err
 		}
 		specs, err := ws.Naoki.Image.ResolvedPorts()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", ServiceName(ws), err)
+			return nil, fmt.Errorf("%s: %w", ServiceName(Service{ShortName: ws.ShortName, Naoki: ws.Naoki}), err)
 		}
 		for _, slug := range slugs {
 			port, _, found := slugPortFromSpecs(specs, slug)

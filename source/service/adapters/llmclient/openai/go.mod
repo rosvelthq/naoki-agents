@@ -1,6 +1,6 @@
 module naokiagents/service/adapters/llmclient/openai
 
-go 1.23.0
+go 1.25.0
 
 require (
 	naokiagents/service/adapters/llmclient/openaicompat v0.0.0
@@ -14,6 +14,11 @@ replace (
 	naokiagents/service/infrastructure/retry => ../../../infrastructure/retry
 )
 
-require naokiagents/service/core/domain v0.0.0 // indirect
+require (
+	naokiagents/service/core/domain v0.0.0 // indirect
+	naokiagents/services/ecosystem v0.0.0 // indirect
+)
 
 replace naokiagents/service/core/domain => ../../../core/domain
+
+replace naokiagents/services/ecosystem => ../../../../services/ecosystem

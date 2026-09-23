@@ -106,6 +106,7 @@ func buildEcosystem(envCfg config.EnvironmentsConfig, driver pod.Driver) (depend
 func ecosystemDeclarationFor(providerMode string) (ecosystem.Declaration, bool) {
 	switch strings.TrimSpace(strings.ToLower(providerMode)) {
 	case "docker":
+		// Disk limits are not promised (no CapDiskLimit); see docker/resources.go.
 		return podbridge.Docker, true
 	case "microvm":
 		return podbridge.MicroVM, true

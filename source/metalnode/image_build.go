@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"naokiagents/services/ecosystem"
 )
 
 const (
@@ -241,13 +243,13 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		return fail(fmt.Errorf("bridge: %w", err))
 	}
 
-	env := envReq{
+	env := ecosystem.WireUnitSpec{
 		Name:         imageBuildEnvName,
 		Image:        strings.TrimSpace(req.Base),
 		CPU:          vcpu,
 		Memory:       memMiB * 1024 * 1024,
 		Env:          req.Env,
-		Ports:        []portReq{{Port: 8022}},
+		Ports:        []ecosystem.WirePort{{Port: 8022}},
 		RootfsSizeMB: rootfsMB,
 	}
 	if _, err := s.bootEnv(ctx, p, env); err != nil {
@@ -269,8 +271,8 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	// IMAGE.BUILD has no repo checkout — /workspace/repo (etc.) must still exist.
 	if workdir != "/" {
 		mkdirCtx, mkdirCancel := context.WithTimeout(ctx, 2*time.Minute)
-		result, err := podExec(mkdirCtx, v.podIP, execReq{
-			Command:        []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(workdir)},
+		result, err := podExec(mkdirCtx, v.podIP, ecosystem.WirePodExecRequest{
+			Argv:           []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(workdir)},
 			TimeoutSeconds: 60,
 		})
 		mkdirCancel()
@@ -298,9 +300,9 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 			timeout = time.Duration(req.StepTimeoutMinutes) * time.Minute
 		}
 		stepCtx, cancel := context.WithTimeout(ctx, timeout)
-		result, err := podExec(stepCtx, v.podIP, attachBootEnv(execReq{
-			Command:        []string{"/bin/sh", "-c", step},
-			Workdir:        workdir,
+		result, err := podExec(stepCtx, v.podIP, attachBootEnv(ecosystem.WireExecRequest{
+			Argv:           []string{"/bin/sh", "-c", step},
+			WorkDir:        workdir,
 			TimeoutSeconds: int(timeout.Seconds()),
 		}, v.env))
 		cancel()
@@ -322,8 +324,8 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 
 	// Persist filesystem before we kill Firecracker and mount the disk.
 	syncCtx, syncCancel := context.WithTimeout(ctx, 2*time.Minute)
-	_, _ = podExec(syncCtx, v.podIP, execReq{
-		Command:        []string{"/bin/sh", "-c", "sync; sync"},
+	_, _ = podExec(syncCtx, v.podIP, ecosystem.WirePodExecRequest{
+		Argv:           []string{"/bin/sh", "-c", "sync; sync"},
 		TimeoutSeconds: 60,
 	})
 	syncCancel()

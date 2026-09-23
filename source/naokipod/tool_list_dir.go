@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"naokiagents/services/ecosystem"
 )
 
 const (
@@ -86,36 +88,36 @@ func (k kindFilter) allow(isDir bool) bool {
 	return k.file
 }
 
-func runListDir(raw json.RawMessage) (toolResult, error) {
+func runListDir(raw json.RawMessage) (ecosystem.ToolResult, error) {
 	var a listDirArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
-		return toolResult{OK: false, Error: "invalid arguments: " + err.Error()}, nil
+		return ecosystem.ToolResult{OK: false, Error: "invalid arguments: " + err.Error()}, nil
 	}
 	root := strings.TrimSpace(a.Path)
 	if root == "" {
-		return toolResult{OK: false, Error: "path: empty"}, nil
+		return ecosystem.ToolResult{OK: false, Error: "path: empty"}, nil
 	}
 	if !filepath.IsAbs(root) {
-		return toolResult{OK: false, Error: "path: must be absolute"}, nil
+		return ecosystem.ToolResult{OK: false, Error: "path: must be absolute"}, nil
 	}
 	root = filepath.Clean(root)
 	st, err := os.Stat(root)
 	if err != nil {
-		return toolResult{OK: false, Error: fmt.Sprintf("path %q: %v", root, err)}, nil
+		return ecosystem.ToolResult{OK: false, Error: fmt.Sprintf("path %q: %v", root, err)}, nil
 	}
 	if !st.IsDir() {
-		return toolResult{OK: false, Error: fmt.Sprintf("path %q: not a directory", root)}, nil
+		return ecosystem.ToolResult{OK: false, Error: fmt.Sprintf("path %q: not a directory", root)}, nil
 	}
 
 	opts, err := resolveListOpts(a)
 	if err != nil {
-		return toolResult{OK: false, Error: err.Error()}, nil
+		return ecosystem.ToolResult{OK: false, Error: err.Error()}, nil
 	}
 	gitRoot, gitOK := detectGitRoot(root)
 
 	base, omitted, err := listBase(root, gitOK, gitRoot, opts)
 	if err != nil {
-		return toolResult{OK: false, Error: err.Error()}, nil
+		return ecosystem.ToolResult{OK: false, Error: err.Error()}, nil
 	}
 
 	pageBase, hasMore := paginateChildren(base, opts.offset, opts.limit)
@@ -162,7 +164,7 @@ func runListDir(raw json.RawMessage) (toolResult, error) {
 		return omitted[i].path < omitted[j].path
 	})
 
-	return toolResult{
+	return ecosystem.ToolResult{
 		OK: true,
 		Content: encodeTOON(listed, omitted, truncated, chunkMeta{
 			Offset:     opts.offset,

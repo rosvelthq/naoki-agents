@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/ports/output/pod"
+	ecosystemwire "naokiagents/services/ecosystem"
 )
 
 const bootCoalesceWindow = 50 * time.Millisecond
@@ -159,7 +160,7 @@ func (g *ecosystem) flushPending(ctx context.Context) {
 		return
 	}
 
-	requests := make([]environmentRequest, 0, len(pending))
+	requests := make([]ecosystemwire.WireUnitSpec, 0, len(pending))
 	for _, item := range pending {
 		req := environmentRequestFromConfig(item.key, item.cfg)
 		req.Image = resolvePullRef(
@@ -170,9 +171,9 @@ func (g *ecosystem) flushPending(ctx context.Context) {
 		requests = append(requests, req)
 	}
 
-	created, createErr := g.provider.client.create(ctx, projectID, createRequest{
-		Environments: requests,
-		TTLMinutes:   g.provider.cfg.TTLMinutes,
+	created, createErr := g.provider.client.create(ctx, projectID, ecosystemwire.WireProvisionRequest{
+		Units:      requests,
+		TTLMinutes: g.provider.cfg.TTLMinutes,
 	})
 	if createErr != nil {
 		accepted := make(map[string]bool, len(pending))
@@ -259,7 +260,7 @@ func (g *ecosystem) environmentAlreadyAccepted(
 	if err != nil {
 		return false
 	}
-	for _, env := range project.Environments {
+	for _, env := range project.Units {
 		if env.Name == key {
 			return true
 		}
@@ -270,13 +271,13 @@ func (g *ecosystem) environmentAlreadyAccepted(
 func responsesFromCreate(
 	ctx context.Context,
 	g *ecosystem,
-	created projectResponse,
+	created ecosystemwire.WireEcosystem,
 	keys []string,
 	createErr error,
-) (map[string]environmentResponse, error) {
+) (map[string]ecosystemwire.WireUnit, error) {
 	if createErr == nil && created.Status == "running" {
-		found := make(map[string]environmentResponse, len(keys))
-		for _, env := range created.Environments {
+		found := make(map[string]ecosystemwire.WireUnit, len(keys))
+		for _, env := range created.Units {
 			if env.Status != "running" {
 				reason := strings.TrimSpace(env.Error)
 				if reason == "" {
@@ -318,7 +319,7 @@ func responsesFromCreate(
 func (g *ecosystem) waitForEnvironments(
 	ctx context.Context,
 	keys []string,
-) (map[string]environmentResponse, error) {
+) (map[string]ecosystemwire.WireUnit, error) {
 	want := make(map[string]struct{}, len(keys))
 	for _, key := range keys {
 		want[key] = struct{}{}
@@ -340,8 +341,8 @@ func (g *ecosystem) waitForEnvironments(
 			return nil, fmt.Errorf("boot environments: %w: %s", pod.ErrInfrastructure, reason)
 		}
 
-		found := make(map[string]environmentResponse, len(want))
-		for _, env := range project.Environments {
+		found := make(map[string]ecosystemwire.WireUnit, len(want))
+		for _, env := range project.Units {
 			if _, ok := want[env.Name]; !ok {
 				continue
 			}
@@ -505,7 +506,7 @@ func (e *environment) setActive(active bool) {
 	e.mu.Unlock()
 }
 
-func environmentRequestFromConfig(key string, cfg pod.Spec) environmentRequest {
+func environmentRequestFromConfig(key string, cfg pod.Spec) ecosystemwire.WireUnitSpec {
 	ports := portsFromConfig(cfg)
 	mem := int(cfg.Resources.MemoryBytes)
 	if mem <= 0 {
@@ -519,7 +520,7 @@ func environmentRequestFromConfig(key string, cfg pod.Spec) environmentRequest {
 	if len(command) == 0 {
 		command = []string{"/bin/sh", "-c", "trap : TERM INT; tail -f /dev/null & wait"}
 	}
-	return environmentRequest{
+	return ecosystemwire.WireUnitSpec{
 		Name:       key,
 		Image:      cfg.Image,
 		Ports:      ports,
@@ -532,14 +533,14 @@ func environmentRequestFromConfig(key string, cfg pod.Spec) environmentRequest {
 	}
 }
 
-func mountsFromConfig(cfg pod.Spec) []mountRequest {
-	out := make([]mountRequest, 0, len(cfg.Mounts))
+func mountsFromConfig(cfg pod.Spec) []ecosystemwire.WireMount {
+	out := make([]ecosystemwire.WireMount, 0, len(cfg.Mounts))
 	for _, m := range cfg.Mounts {
 		path := strings.TrimSpace(m.Path)
 		if path == "" {
 			continue
 		}
-		out = append(out, mountRequest{
+		out = append(out, ecosystemwire.WireMount{
 			Path:      path,
 			Ephemeral: m.Ephemeral,
 			ReadOnly:  m.ReadOnly,
@@ -548,8 +549,8 @@ func mountsFromConfig(cfg pod.Spec) []mountRequest {
 	return out
 }
 
-func portsFromConfig(cfg pod.Spec) []portRequest {
-	ports := make([]portRequest, 0, len(cfg.Ports))
+func portsFromConfig(cfg pod.Spec) []ecosystemwire.WirePort {
+	ports := make([]ecosystemwire.WirePort, 0, len(cfg.Ports))
 	for _, mapping := range cfg.Ports {
 		port := int(mapping.PodPort)
 		if port <= 0 {
@@ -559,14 +560,14 @@ func portsFromConfig(cfg pod.Spec) []portRequest {
 			continue
 		}
 		protocol := strings.ToLower(strings.TrimSpace(mapping.Protocol))
-		req := portRequest{Port: port}
+		req := ecosystemwire.WirePort{Port: port}
 		if protocol != "" && protocol != "tcp" {
 			req.Protocol = protocol
 		}
 		ports = append(ports, req)
 	}
 	if len(ports) == 0 {
-		ports = []portRequest{{Port: 8022}}
+		ports = []ecosystemwire.WirePort{{Port: 8022}}
 	}
 	return ports
 }
@@ -578,7 +579,7 @@ func boundedContext(parent context.Context, limit time.Duration) (context.Contex
 	return context.WithTimeout(parent, limit)
 }
 
-func publishedHostPort(env environmentResponse, containerPort int) (host string, hostPort int, ok bool) {
+func publishedHostPort(env ecosystemwire.WireUnit, containerPort int) (host string, hostPort int, ok bool) {
 	host = strings.TrimSpace(env.PublishedHost)
 	if host == "" {
 		host = publishHostDefault

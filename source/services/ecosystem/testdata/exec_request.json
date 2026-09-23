@@ -1,0 +1,9 @@
+{
+  "command": [
+    "/bin/sh",
+    "-c",
+    "go test ./..."
+  ],
+  "workDir": "/workspace",
+  "timeoutSeconds": 900
+}

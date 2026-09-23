@@ -21,6 +21,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"naokiagents/services/ecosystem"
 )
 
 const (
@@ -36,7 +38,7 @@ type server struct {
 	projects           map[string]*project
 	imageBuilds        map[string]*pendingImageBuild
 	scripts            string
-	bootEnvironment    func(context.Context, *project, envReq) (envResp, error)
+	bootEnvironment    func(context.Context, *project, ecosystem.WireUnitSpec) (ecosystem.WireUnit, error)
 	refreshNetwork     func(context.Context, *project) error
 	configureHostFiles func(context.Context, *project)
 }
@@ -47,7 +49,7 @@ type project struct {
 	jobID         string
 	vms           map[string]*vm
 	status        string
-	statusEnvs    []envResp
+	statusEnvs    []ecosystem.WireUnit
 	bridge        string
 	gateway       string
 	subnetOctet   int
@@ -70,67 +72,6 @@ type vm struct {
 	containerPorts []int
 	publishedPorts []int
 	forwards       []*exec.Cmd
-}
-
-type portReq struct {
-	Port     int    `json:"port"`
-	Protocol string `json:"protocol,omitempty"`
-}
-
-type envReq struct {
-	Name       string            `json:"name"`
-	Image      string            `json:"image"`
-	Ports      []portReq         `json:"ports"`
-	CPU        int               `json:"cpu,omitempty"`
-	Memory     int               `json:"memory,omitempty"`
-	Env        map[string]string `json:"env,omitempty"`
-	Command    []string          `json:"command,omitempty"`
-	WorkingDir string            `json:"workingDir,omitempty"`
-	Mounts     []mountReq        `json:"mounts,omitempty"`
-	// RootfsSizeMB grows the per-VM disk after cloning the template (image builds
-	// that pull docker layers need far more than the 4GiB template).
-	RootfsSizeMB int `json:"rootfsSizeMB,omitempty"`
-}
-
-type createReq struct {
-	Environments []envReq `json:"environments"`
-	TTLMinutes   int      `json:"ttlMinutes"`
-}
-
-type envResp struct {
-	Name           string `json:"name"`
-	Host           string `json:"host"`
-	Ports          []int  `json:"ports"`
-	ContainerPorts []int  `json:"containerPorts,omitempty"`
-	PublishedHost  string `json:"publishedHost,omitempty"`
-	PublishedPorts []int  `json:"publishedPorts,omitempty"`
-	Endpoint       string `json:"endpoint"`
-	Status         string `json:"status"`
-	Error          string `json:"error,omitempty"`
-}
-
-type projectResp struct {
-	ProjectID    string    `json:"projectId"`
-	Namespace    string    `json:"namespace"`
-	Status       string    `json:"status"`
-	Error        string    `json:"error,omitempty"`
-	Environments []envResp `json:"environments"`
-}
-
-type execReq struct {
-	Command        []string `json:"command"`
-	Workdir        string   `json:"workDir,omitempty"`
-	TimeoutSeconds int      `json:"timeoutSeconds"`
-	// Env is set by nknode from the VM boot snapshot before podExec.
-	// Callers of /exec must not rely on supplying secrets here.
-	Env map[string]string `json:"env,omitempty"`
-}
-
-type execResp struct {
-	ExitCode int    `json:"exitCode"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	Error    string `json:"error,omitempty"`
 }
 
 func metalnodeRootfsDir() string {
@@ -171,20 +112,7 @@ func runServe() {
 	}
 	s.reconcileRuntime()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-	mux.HandleFunc("GET /v1/projects/{projectId}/environments", s.handleGet)
-	mux.HandleFunc("POST /v1/projects/{projectId}/environments", s.handleCreate)
-	mux.HandleFunc("DELETE /v1/projects/{projectId}/environments", s.handleDelete)
-	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", s.handleExec)
-	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/tools/{tool}", s.handleTool)
-	// Image build = same microVM lifecycle, then capture rootfs → OCI (no CodeBuild/DinD path).
-	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/build", s.handleImageBuild)
-	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/verify", s.handleImageVerify)
-	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/publish", s.handleImagePublish)
+	mux := s.routes()
 
 	addr := os.Getenv("NAOKI_METALNODE_ADDR")
 	if addr == "" {
@@ -216,13 +144,34 @@ func runServe() {
 	}
 }
 
+// routes is the node's real routing table. It is a method so a test can drive
+// the same mux production serves instead of rebuilding a subset of it and
+// believing the subset.
+func (s *server) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("GET /v1/projects/{projectId}/environments", s.handleGet)
+	mux.HandleFunc("POST /v1/projects/{projectId}/environments", s.handleCreate)
+	mux.HandleFunc("DELETE /v1/projects/{projectId}/environments", s.handleDelete)
+	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", s.handleExec)
+	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/tools/{tool}", s.handleTool)
+	// Image build = same microVM lifecycle, then capture rootfs → OCI (no CodeBuild/DinD path).
+	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/build", s.handleImageBuild)
+	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/verify", s.handleImageVerify)
+	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/publish", s.handleImagePublish)
+	return mux
+}
+
 func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectId")
 	s.mu.Lock()
 	p, ok := s.projects[projectID]
 	s.mu.Unlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, s.projectResp(p))
@@ -231,22 +180,22 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	projectID := strings.TrimSpace(r.PathValue("projectId"))
 	if projectID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "projectId required"})
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "projectId required")
 		return
 	}
-	var req createReq
+	var req ecosystem.WireProvisionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, err.Error())
 		return
 	}
-	if len(req.Environments) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "environments required"})
+	if len(req.Units) == 0 {
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "environments required")
 		return
 	}
 
 	p, created, err := s.lockProjectForCreate(projectID)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, err.Error())
 		return
 	}
 	defer p.opMu.Unlock()
@@ -257,29 +206,30 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if created {
 		if err := ensureJobBridge(ctx, p); err != nil {
 			_ = s.destroyProjectLocked(projectID, p)
-			writeJSON(w, http.StatusAccepted, projectResp{
-				ProjectID: projectID,
+			writeJSON(w, http.StatusAccepted, ecosystem.WireEcosystem{
+				ID:        projectID,
 				Namespace: projectID + ".naoki.local",
-				Status:    "failed",
+				Status:    ecosystem.WireStatusFailed,
 				Error:     err.Error(),
+				Code:      ecosystem.CodeInternal,
 			})
 			return
 		}
 	}
 
 	existing := p.environmentNames()
-	wanted := make(map[string]struct{}, len(req.Environments))
-	pending := make([]envReq, 0, len(req.Environments))
-	for _, env := range req.Environments {
+	wanted := make(map[string]struct{}, len(req.Units))
+	pending := make([]ecosystem.WireUnitSpec, 0, len(req.Units))
+	for _, env := range req.Units {
 		name := strings.TrimSpace(env.Name)
 		if name == "" {
 			s.rollbackCreate(projectID, p, created, nil)
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "environment name required"})
+			writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "environment name required")
 			return
 		}
 		if _, duplicate := wanted[name]; duplicate {
 			s.rollbackCreate(projectID, p, created, nil)
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "duplicate environment " + name})
+			writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "duplicate environment "+name)
 			return
 		}
 		wanted[name] = struct{}{}
@@ -296,20 +246,26 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	responses := make([]envResp, 0, len(pending))
+	responses := make([]ecosystem.WireUnit, 0, len(pending))
 	added := make([]string, 0, len(pending))
 	for _, env := range pending {
 		resp, bootErr := s.bootEnvironmentForCreate(ctx, p, env)
 		if bootErr != nil {
-			resp = envResp{Name: env.Name, Status: "failed", Error: bootErr.Error()}
+			resp = ecosystem.WireUnit{
+				Name:   env.Name,
+				Status: ecosystem.WireStatusFailed,
+				Error:  bootErr.Error(),
+				Code:   ecosystem.CodeInternal,
+			}
 			responses = append(responses, resp)
 			s.rollbackCreate(projectID, p, created, added)
-			writeJSON(w, http.StatusAccepted, projectResp{
-				ProjectID:    projectID,
-				Namespace:    projectID + ".naoki.local",
-				Status:       "failed",
-				Error:        bootErr.Error(),
-				Environments: responses,
+			writeJSON(w, http.StatusAccepted, ecosystem.WireEcosystem{
+				ID:        projectID,
+				Namespace: projectID + ".naoki.local",
+				Status:    ecosystem.WireStatusFailed,
+				Error:     bootErr.Error(),
+				Code:      ecosystem.CodeInternal,
+				Units:     responses,
 			})
 			return
 		}
@@ -319,12 +275,13 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.refreshProjectNetwork(ctx, p); err != nil {
 		s.rollbackCreate(projectID, p, created, added)
-		writeJSON(w, http.StatusAccepted, projectResp{
-			ProjectID:    projectID,
-			Namespace:    projectID + ".naoki.local",
-			Status:       "failed",
-			Error:        err.Error(),
-			Environments: responses,
+		writeJSON(w, http.StatusAccepted, ecosystem.WireEcosystem{
+			ID:        projectID,
+			Namespace: projectID + ".naoki.local",
+			Status:    ecosystem.WireStatusFailed,
+			Error:     err.Error(),
+			Code:      ecosystem.CodeInternal,
+			Units:     responses,
 		})
 		return
 	}
@@ -335,7 +292,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, s.projectResp(p))
 }
 
-func (s *server) bootEnvironmentForCreate(ctx context.Context, p *project, env envReq) (envResp, error) {
+func (s *server) bootEnvironmentForCreate(ctx context.Context, p *project, env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
 	if s.bootEnvironment != nil {
 		return s.bootEnvironment(ctx, p, env)
 	}
@@ -360,7 +317,7 @@ func (s *server) configureProjectHosts(ctx context.Context, p *project) {
 func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectId")
 	if err := s.destroyProject(r.Context(), projectID); err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -463,16 +420,16 @@ func (s *server) expireProject(projectID string, p *project, generation uint64) 
 func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectId")
 	name := r.PathValue("name")
-	var req execReq
+	var req ecosystem.WireExecRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, err.Error())
 		return
 	}
 	s.mu.Lock()
 	p, ok := s.projects[projectID]
 	if !ok {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "project not found")
 		return
 	}
 	s.mu.Unlock()
@@ -480,7 +437,7 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 	v, ok := p.vms[name]
 	p.mu.RUnlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "environment not found"})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "environment not found")
 		return
 	}
 	timeout := time.Duration(req.TimeoutSeconds) * time.Second
@@ -493,7 +450,10 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 	// call handleExec and therefore never see project/ticket secrets.
 	result, err := podExec(ctx, v.podIP, attachBootEnv(req, v.env))
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, execResp{Error: err.Error()})
+		writeJSON(w, http.StatusBadGateway, ecosystem.WireExecResult{
+			Error: err.Error(),
+			Code:  ecosystem.CodeUnavailable,
+		})
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -504,19 +464,19 @@ func (s *server) handleTool(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	tool := strings.TrimSpace(r.PathValue("tool"))
 	if tool == "" || tool == "run" {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "tool not found"})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeUnsupported, "tool not found")
 		return
 	}
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, err.Error())
 		return
 	}
 	s.mu.Lock()
 	p, ok := s.projects[projectID]
 	if !ok {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "project not found"})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "project not found")
 		return
 	}
 	s.mu.Unlock()
@@ -524,14 +484,14 @@ func (s *server) handleTool(w http.ResponseWriter, r *http.Request) {
 	v, ok := p.vms[name]
 	p.mu.RUnlock()
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "environment not found"})
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "environment not found")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	result, status, err := podTool(ctx, v.podIP, tool, raw)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeErr(w, http.StatusBadGateway, ecosystem.CodeUnavailable, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -539,7 +499,7 @@ func (s *server) handleTool(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(result)
 }
 
-func (s *server) projectResp(p *project) projectResp {
+func (s *server) projectResp(p *project) ecosystem.WireEcosystem {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if len(p.statusEnvs) > 0 {
@@ -547,22 +507,22 @@ func (s *server) projectResp(p *project) projectResp {
 		if st == "" {
 			st = "running"
 		}
-		return projectResp{
-			ProjectID:    p.jobID,
-			Namespace:    p.jobID + ".naoki.local",
-			Status:       st,
-			Environments: p.statusEnvs,
+		return ecosystem.WireEcosystem{
+			ID:        p.jobID,
+			Namespace: p.jobID + ".naoki.local",
+			Status:    st,
+			Units:     p.statusEnvs,
 		}
 	}
-	envs := make([]envResp, 0, len(p.vms))
+	envs := make([]ecosystem.WireUnit, 0, len(p.vms))
 	for name, v := range p.vms {
 		envs = append(envs, vmEnvResp(name, v))
 	}
-	return projectResp{
-		ProjectID:    p.jobID,
-		Namespace:    p.jobID + ".naoki.local",
-		Status:       "running",
-		Environments: envs,
+	return ecosystem.WireEcosystem{
+		ID:        p.jobID,
+		Namespace: p.jobID + ".naoki.local",
+		Status:    "running",
+		Units:     envs,
 	}
 }
 
@@ -579,7 +539,7 @@ func (p *project) environmentNames() map[string]struct{} {
 func (p *project) refreshRunningStatus() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	envs := make([]envResp, 0, len(p.vms))
+	envs := make([]ecosystem.WireUnit, 0, len(p.vms))
 	for name, v := range p.vms {
 		envs = append(envs, vmEnvResp(name, v))
 	}
@@ -587,11 +547,11 @@ func (p *project) refreshRunningStatus() {
 	p.statusEnvs = envs
 }
 
-func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, error) {
+func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
 	name := strings.TrimSpace(env.Name)
 	image := strings.TrimSpace(env.Image)
 	if name == "" || image == "" {
-		return envResp{}, errors.New("name and image required")
+		return ecosystem.WireUnit{}, errors.New("name and image required")
 	}
 	memMiB := env.Memory / (1024 * 1024)
 	if memMiB <= 0 {
@@ -603,27 +563,27 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	}
 
 	if err := runScript(ctx, filepath.Join(s.scripts, "ensure-kernel.sh")); err != nil {
-		return envResp{}, fmt.Errorf("kernel: %w", err)
+		return ecosystem.WireUnit{}, fmt.Errorf("kernel: %w", err)
 	}
 
 	nkpodBin := filepath.Join(dataDir, "nkpod")
 	if err := s.buildNkpod(ctx, nkpodBin); err != nil {
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
 	mountBin := filepath.Join(dataDir, "naoki-mount-ext4")
 	if err := s.buildNaokiMountExt4(ctx, mountBin); err != nil {
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
 
 	template, err := ensureTemplateRootfs(ctx, s.scripts, image, nkpodBin)
 	if err != nil {
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
 
 	tap := tapName(p.jobID, name)
 	podIP := p.allocPodIP()
 	if err := attachTapToBridge(ctx, tap, p.bridge); err != nil {
-		return envResp{}, fmt.Errorf("network: %w", err)
+		return ecosystem.WireUnit{}, fmt.Errorf("network: %w", err)
 	}
 
 	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
@@ -634,20 +594,20 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	}
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		_ = teardownTap(tap)
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
 	if err := cloneRootfsForVM(template, rootfs); err != nil {
 		abortNet()
-		return envResp{}, fmt.Errorf("rootfs clone: %w", err)
+		return ecosystem.WireUnit{}, fmt.Errorf("rootfs clone: %w", err)
 	}
 	if err := injectVariables(rootfs, env.Env); err != nil {
 		abortNet()
-		return envResp{}, fmt.Errorf("runtime env: %w", err)
+		return ecosystem.WireUnit{}, fmt.Errorf("runtime env: %w", err)
 	}
 	if env.RootfsSizeMB > 0 {
 		if err := growRootfs(rootfs, env.RootfsSizeMB); err != nil {
 			abortNet()
-			return envResp{}, fmt.Errorf("rootfs grow: %w", err)
+			return ecosystem.WireUnit{}, fmt.Errorf("rootfs grow: %w", err)
 		}
 	}
 
@@ -665,7 +625,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 		volPath := filepath.Join(vmDir, fmt.Sprintf("ephemeral-%d.ext4", i))
 		if err := createEmptyExt4(volPath, sizeMB); err != nil {
 			abortNet()
-			return envResp{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
+			return ecosystem.WireUnit{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
 		}
 		drives = append(drives, map[string]any{
 			"drive_id":       fmt.Sprintf("ephemeral%d", i),
@@ -705,19 +665,19 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	}
 	if err := writeJSONFile(cfgPath, cfg); err != nil {
 		abortNet()
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
 
 	pid, err := startFirecracker(fcSock, cfgPath)
 	if err != nil {
 		abortNet()
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
-	fail := func(err error) (envResp, error) {
+	fail := func(err error) (ecosystem.WireUnit, error) {
 		_ = stopFirecracker(pid)
 		_ = teardownTap(tap)
 		_ = os.RemoveAll(vmDir)
-		return envResp{}, err
+		return ecosystem.WireUnit{}, err
 	}
 
 	if err := waitNkpod(ctx, podIP); err != nil {
@@ -768,7 +728,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env envReq) (envResp, 
 	return vmEnvResp(name, vm), nil
 }
 
-func containerPortsFromReq(env envReq) []int {
+func containerPortsFromReq(env ecosystem.WireUnitSpec) []int {
 	ports := make([]int, 0, len(env.Ports))
 	for _, p := range env.Ports {
 		if p.Port > 0 {
@@ -781,8 +741,8 @@ func containerPortsFromReq(env envReq) []int {
 	return ports
 }
 
-func vmEnvResp(name string, v *vm) envResp {
-	resp := envResp{
+func vmEnvResp(name string, v *vm) ecosystem.WireUnit {
+	resp := ecosystem.WireUnit{
 		Name:           name,
 		Host:           v.podIP,
 		Ports:          append([]int(nil), v.containerPorts...),
@@ -1047,10 +1007,10 @@ func waitNkpod(ctx context.Context, podIP string) error {
 	return errors.New("nkpod timeout")
 }
 
-func podExec(ctx context.Context, podIP string, req execReq) (execResp, error) {
+func podExec(ctx context.Context, podIP string, req ecosystem.WirePodExecRequest) (ecosystem.WireExecResult, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
-		return execResp{}, err
+		return ecosystem.WireExecResult{}, err
 	}
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
@@ -1059,24 +1019,24 @@ func podExec(ctx context.Context, podIP string, req execReq) (execResp, error) {
 		bytes.NewReader(body),
 	)
 	if err != nil {
-		return execResp{}, err
+		return ecosystem.WireExecResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return execResp{}, err
+		return ecosystem.WireExecResult{}, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return execResp{}, err
+		return ecosystem.WireExecResult{}, err
 	}
 	if resp.StatusCode >= 400 {
-		return execResp{}, fmt.Errorf("nkpod exec HTTP %d: %s", resp.StatusCode, raw)
+		return ecosystem.WireExecResult{}, fmt.Errorf("nkpod exec HTTP %d: %s", resp.StatusCode, raw)
 	}
-	var out execResp
+	var out ecosystem.WireExecResult
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return execResp{}, err
+		return ecosystem.WireExecResult{}, err
 	}
 	return out, nil
 }
@@ -1143,6 +1103,16 @@ func sanitizeID(s string) string {
 		return "x"
 	}
 	return s
+}
+
+// writeErr answers with a coded error. The body keeps its "error" field and
+// gains a "code": an HTTP status cannot tell a caller on the far side of the
+// network whether a capability is missing or a project is gone, and on the
+// provisioning path there is not even a failing status to read, because a
+// failure arrives with 202. Callers branch on the code; the message is for
+// people.
+func writeErr(w http.ResponseWriter, status int, code ecosystem.Code, message string) {
+	writeJSON(w, status, ecosystem.WireError{Code: code, Message: message})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

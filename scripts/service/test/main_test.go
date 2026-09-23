@@ -62,3 +62,30 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestModuleRoots_CoverDestinationTree(t *testing.T) {
+	// A runner scoped to source/service only is how a service in the
+	// destination tree lands with no tests in CI.
+	for _, want := range []string{"source/services", "source/host", "source/platform"} {
+		found := false
+		for _, r := range moduleRoots {
+			if r == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("moduleRoots is missing %q: %v", want, moduleRoots)
+		}
+	}
+}
+
+func TestFindGoMods_missingRootIsNotAnError(t *testing.T) {
+	// The destination trees are listed before they exist.
+	mods, err := findGoMods(filepath.Join(t.TempDir(), "source", "services"))
+	if err != nil {
+		t.Fatalf("missing root returned %v, want nil", err)
+	}
+	if len(mods) != 0 {
+		t.Fatalf("mods = %v, want none", mods)
+	}
+}

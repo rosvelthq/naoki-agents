@@ -1,5 +1,12 @@
+//go:build linux
+
 // Command naoki-mount-ext4 mounts an ext4 block device (Naoki ephemeral volumes).
 // Shipped into every guest so images without util-linux `mount` still get /workspace.
+//
+// Linux only: unix.Mount has a different signature on every other platform, so
+// without this constraint the package fails to compile anywhere else — which
+// made the repository's own test runner impossible to pass on a developer
+// machine that is not Linux, while CI stayed green because CI is Linux.
 package main
 
 import (

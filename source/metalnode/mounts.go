@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"naokiagents/services/ecosystem"
 )
 
 const (
@@ -15,17 +17,11 @@ const (
 	defaultEphemeralMB    = 2048
 )
 
-type mountReq struct {
-	Path      string `json:"path"`
-	Ephemeral bool   `json:"ephemeral"`
-	ReadOnly  bool   `json:"readOnly,omitempty"`
-}
-
 // resolveEphemeralMounts returns writable ephemeral mounts for this VM.
 // Naoki always needs an empty /workspace volume (Docker anonymous volume
 // equivalent). Callers may send more; /workspace is ensured if missing.
-func resolveEphemeralMounts(in []mountReq) []mountReq {
-	out := make([]mountReq, 0, len(in)+1)
+func resolveEphemeralMounts(in []ecosystem.WireMount) []ecosystem.WireMount {
+	out := make([]ecosystem.WireMount, 0, len(in)+1)
 	seen := map[string]bool{}
 	for _, m := range in {
 		path := strings.TrimSpace(m.Path)
@@ -36,10 +32,10 @@ func resolveEphemeralMounts(in []mountReq) []mountReq {
 			continue
 		}
 		seen[path] = true
-		out = append(out, mountReq{Path: path, Ephemeral: true})
+		out = append(out, ecosystem.WireMount{Path: path, Ephemeral: true})
 	}
 	if !seen[defaultWorkspaceMount] {
-		out = append([]mountReq{{Path: defaultWorkspaceMount, Ephemeral: true}}, out...)
+		out = append([]ecosystem.WireMount{{Path: defaultWorkspaceMount, Ephemeral: true}}, out...)
 	}
 	return out
 }
@@ -77,7 +73,7 @@ func createEmptyExt4(path string, sizeMB int) error {
 
 // mountEphemeralInPod attaches /dev/vdX (index 1+) over mount paths so image
 // seed content under those paths is hidden — same contract as Docker volumes.
-func mountEphemeralInPod(ctx context.Context, podIP string, mounts []mountReq) error {
+func mountEphemeralInPod(ctx context.Context, podIP string, mounts []ecosystem.WireMount) error {
 	for i, m := range mounts {
 		dev := fmt.Sprintf("/dev/vd%c", 'b'+i) // vdb, vdc, …
 		script := fmt.Sprintf(
@@ -103,8 +99,8 @@ rm -rf %q/lost+found
 `,
 			m.Path, m.Path, dev, dev, dev, dev, m.Path, dev, m.Path, m.Path,
 		)
-		res, err := podExec(ctx, podIP, execReq{
-			Command:        []string{"/bin/sh", "-c", script},
+		res, err := podExec(ctx, podIP, ecosystem.WirePodExecRequest{
+			Argv:           []string{"/bin/sh", "-c", script},
 			TimeoutSeconds: 60,
 		})
 		if err != nil {

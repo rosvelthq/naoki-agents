@@ -4,17 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"naokiagents/services/ecosystem"
 )
 
 // toolFunc runs an allowlisted in-guest tool. "run" / shell is NOT registered here;
 // arbitrary commands stay on POST /exec only.
-type toolFunc func(args json.RawMessage) (toolResult, error)
-
-type toolResult struct {
-	OK      bool   `json:"ok"`
-	Content string `json:"content,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
+type toolFunc func(args json.RawMessage) (ecosystem.ToolResult, error)
 
 var tools = map[string]toolFunc{
 	"list_dir": runListDir,

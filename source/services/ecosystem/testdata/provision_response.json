@@ -1,0 +1,26 @@
+{
+  "projectId": "job-8f21",
+  "namespace": "job-8f21.naoki.local",
+  "status": "running",
+  "environments": [
+    {
+      "name": "agent",
+      "host": "10.88.0.4",
+      "ports": [
+        8080,
+        9090
+      ],
+      "containerPorts": [
+        8080,
+        9090
+      ],
+      "publishedHost": "nknode-03.example.internal",
+      "publishedPorts": [
+        34011,
+        34012
+      ],
+      "endpoint": "nknode-03.example.internal:34011",
+      "status": "running"
+    }
+  ]
+}

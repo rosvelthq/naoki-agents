@@ -158,3 +158,27 @@ func TestFindGoModsSkipsVendor(t *testing.T) {
 		t.Fatalf("findGoMods = %v, want only a/go.mod", mods)
 	}
 }
+
+func TestLintRoots_CoverDestinationTree(t *testing.T) {
+	for _, want := range []string{"source/services", "source/host", "source/platform"} {
+		found := false
+		for _, r := range lintRoots {
+			if r == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("lintRoots is missing %q: %v", want, lintRoots)
+		}
+	}
+}
+
+func TestFindGoMods_missingRootIsNotAnError(t *testing.T) {
+	mods, err := findGoMods(filepath.Join(t.TempDir(), "source", "services"))
+	if err != nil {
+		t.Fatalf("missing root returned %v, want nil", err)
+	}
+	if len(mods) != 0 {
+		t.Fatalf("mods = %v, want none", mods)
+	}
+}

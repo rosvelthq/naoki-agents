@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/ports/output/pod"
+	ecosystemwire "naokiagents/services/ecosystem"
 )
 
 // ErrUnsupported marks port operations deferred beyond v0.
@@ -68,7 +69,7 @@ func (p *Provider) List(
 		}
 		return nil, fmt.Errorf("list project %q: %w", projectID, err)
 	}
-	if len(project.Environments) == 0 {
+	if len(project.Units) == 0 {
 		return []pod.Listed{}, nil
 	}
 	return []pod.Listed{{
@@ -133,7 +134,7 @@ func (p *Provider) ReachableAddr(
 	if err != nil {
 		return "", err
 	}
-	for _, env := range project.Environments {
+	for _, env := range project.Units {
 		if env.Name != environmentName {
 			continue
 		}
@@ -189,9 +190,9 @@ func (p *Provider) exec(
 			timeoutSeconds = 900
 		}
 	}
-	resp, err := p.client.exec(ctx, projectID, environmentName, execRequest{
-		Command:        command,
-		WorkingDir:     workdir,
+	resp, err := p.client.exec(ctx, projectID, environmentName, ecosystemwire.WireExecRequest{
+		Argv:           command,
+		WorkDir:        workdir,
 		TimeoutSeconds: timeoutSeconds,
 	})
 	if err != nil {

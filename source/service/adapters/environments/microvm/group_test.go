@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"naokiagents/service/core/ports/output/pod"
+	ecosystemwire "naokiagents/services/ecosystem"
 )
 
 func testBootConfig(jobID, image string) pod.Spec {
 	return pod.Spec{
 		Image:       image,
-		NetMode: pod.NetBridge,
+		NetMode:     pod.NetBridge,
 		EcosystemID: pod.EcosystemID(jobID),
 	}
 }
@@ -27,13 +28,13 @@ func TestBootCoalescesConcurrentCreates(t *testing.T) {
 
 	var createCount atomic.Int32
 	var mu sync.Mutex
-	var lastCreate createRequest
+	var lastCreate ecosystemwire.WireProvisionRequest
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/environments"):
 			createCount.Add(1)
-			var req createRequest
+			var req ecosystemwire.WireProvisionRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				t.Errorf("decode create: %v", err)
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -43,9 +44,9 @@ func TestBootCoalescesConcurrentCreates(t *testing.T) {
 			lastCreate = req
 			mu.Unlock()
 
-			envs := make([]environmentResponse, 0, len(req.Environments))
-			for _, item := range req.Environments {
-				envs = append(envs, environmentResponse{
+			envs := make([]ecosystemwire.WireUnit, 0, len(req.Units))
+			for _, item := range req.Units {
+				envs = append(envs, ecosystemwire.WireUnit{
 					Name:           item.Name,
 					Host:           "10.57.1.2",
 					ContainerPorts: []int{8080},
@@ -55,11 +56,11 @@ func TestBootCoalescesConcurrentCreates(t *testing.T) {
 				})
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(projectResponse{
-				ProjectID:    "job-1",
-				Namespace:    "job-1.naoki.local",
-				Status:       "running",
-				Environments: envs,
+			_ = json.NewEncoder(w).Encode(ecosystemwire.WireEcosystem{
+				ID:        "job-1",
+				Namespace: "job-1.naoki.local",
+				Status:    "running",
+				Units:     envs,
 			})
 		default:
 			http.NotFound(w, r)
@@ -98,8 +99,8 @@ func TestBootCoalescesConcurrentCreates(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(lastCreate.Environments) != 2 {
-		t.Fatalf("coalesced environments=%d want 2", len(lastCreate.Environments))
+	if len(lastCreate.Units) != 2 {
+		t.Fatalf("coalesced environments=%d want 2", len(lastCreate.Units))
 	}
 }
 
@@ -111,10 +112,10 @@ func TestDisconnectDestroysProject(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/environments"):
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(projectResponse{
-				ProjectID: "job-2",
-				Status:    "running",
-				Environments: []environmentResponse{{
+			_ = json.NewEncoder(w).Encode(ecosystemwire.WireEcosystem{
+				ID:     "job-2",
+				Status: "running",
+				Units: []ecosystemwire.WireUnit{{
 					Name:   "api",
 					Host:   "10.57.1.2",
 					Status: "running",

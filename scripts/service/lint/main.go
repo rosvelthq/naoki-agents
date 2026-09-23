@@ -17,6 +17,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -39,10 +40,11 @@ func main() {
 		fail(fmt.Errorf("golangci-lint not on PATH — install: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest"))
 	}
 
-	mods, err := findGoMods(
-		filepath.Join(root, "source", "service"),
-		filepath.Join(root, "scripts"),
-	)
+	var roots []string
+	for _, rel := range lintRoots {
+		roots = append(roots, filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	mods, err := findGoMods(roots...)
 	if err != nil {
 		fail(err)
 	}
@@ -219,8 +221,8 @@ func (g *modGraph) withDependents(seeds map[string]bool) map[string]bool {
 // buildModGraph parses each module's path and internal requires to build the
 // reverse-dependency edges used to expand a lint scope.
 func buildModGraph(root string, gomods []string) (*modGraph, error) {
-	pathToDir := map[string]string{}     // module path -> repo-relative dir
-	requires := map[string][]string{}    // repo-relative dir -> required module paths
+	pathToDir := map[string]string{}  // module path -> repo-relative dir
+	requires := map[string][]string{} // repo-relative dir -> required module paths
 	dirs := make([]string, 0, len(gomods))
 
 	for _, gomod := range gomods {
@@ -314,9 +316,24 @@ func lintJobs() int {
 	return n
 }
 
+// lintRoots are every tree whose modules must be linted. The destination trees
+// of the services migration are listed before they exist, so the first service
+// is not born unlinted.
+var lintRoots = []string{
+	"source/service",
+	"source/services",
+	"source/host",
+	"source/platform",
+	"scripts",
+}
+
 func findGoMods(roots ...string) ([]string, error) {
 	var out []string
 	for _, base := range roots {
+		// A tree that does not exist yet is not an error.
+		if _, err := os.Stat(base); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		err := filepath.WalkDir(base, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

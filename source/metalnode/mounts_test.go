@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"naokiagents/services/ecosystem"
 )
 
 func TestResolveEphemeralMounts_DefaultsWorkspace(t *testing.T) {
@@ -14,7 +16,7 @@ func TestResolveEphemeralMounts_DefaultsWorkspace(t *testing.T) {
 }
 
 func TestResolveEphemeralMounts_PreservesExtras(t *testing.T) {
-	got := resolveEphemeralMounts([]mountReq{
+	got := resolveEphemeralMounts([]ecosystem.WireMount{
 		{Path: "/workspace", Ephemeral: true},
 		{Path: "/cache", Ephemeral: true},
 		{Path: "/ro", Ephemeral: true, ReadOnly: true},

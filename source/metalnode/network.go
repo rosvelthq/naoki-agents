@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"naokiagents/services/ecosystem"
 )
 
 var (
@@ -338,8 +340,8 @@ func configureJobHosts(ctx context.Context, p *project) {
 		resolv,
 	)
 	for _, vm := range vms {
-		_, _ = podExec(ctx, vm.podIP, execReq{
-			Command:        []string{"/bin/sh", "-c", script},
+		_, _ = podExec(ctx, vm.podIP, ecosystem.WirePodExecRequest{
+			Argv:           []string{"/bin/sh", "-c", script},
 			TimeoutSeconds: 30,
 		})
 	}

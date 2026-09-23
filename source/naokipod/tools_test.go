@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"naokiagents/services/ecosystem"
 	"time"
 )
 
@@ -380,7 +382,7 @@ func TestTools_Unknown(t *testing.T) {
 	}
 }
 
-func postListDir(t *testing.T, args map[string]any) toolResult {
+func postListDir(t *testing.T, args map[string]any) ecosystem.ToolResult {
 	t.Helper()
 	body, _ := json.Marshal(args)
 	req := httptest.NewRequest(http.MethodPost, "/tools/list_dir", bytes.NewReader(body))
@@ -389,7 +391,7 @@ func postListDir(t *testing.T, args map[string]any) toolResult {
 	if rr.Code != http.StatusOK && rr.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
 	}
-	var res toolResult
+	var res ecosystem.ToolResult
 	if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}

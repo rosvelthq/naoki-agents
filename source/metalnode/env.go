@@ -1,6 +1,10 @@
 package main
 
-import "maps"
+import (
+	"maps"
+
+	"naokiagents/services/ecosystem"
+)
 
 // cloneEnvMap copies boot-time env for one VM. Nil/empty → nil (no alloc).
 // Secrets stay in process memory only — never written to rootfs templates,
@@ -12,9 +16,12 @@ func cloneEnvMap(in map[string]string) map[string]string {
 	return maps.Clone(in)
 }
 
-// attachBootEnv stamps the VM's boot-time env onto an exec request.
-// Client-supplied Env on the HTTP body is ignored (only the boot snapshot applies).
-func attachBootEnv(req execReq, bootEnv map[string]string) execReq {
-	req.Env = cloneEnvMap(bootEnv)
-	return req
+// attachBootEnv stamps the VM's boot-time env onto a pod exec request.
+func attachBootEnv(req ecosystem.WireExecRequest, bootEnv map[string]string) ecosystem.WirePodExecRequest {
+	return ecosystem.WirePodExecRequest{
+		Argv:           req.Argv,
+		WorkDir:        req.WorkDir,
+		TimeoutSeconds: req.TimeoutSeconds,
+		Env:            cloneEnvMap(bootEnv),
+	}
 }

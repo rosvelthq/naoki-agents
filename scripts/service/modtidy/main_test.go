@@ -54,3 +54,27 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestTidyRoots_CoverDestinationTree(t *testing.T) {
+	for _, want := range []string{"source/services", "source/host", "source/platform"} {
+		found := false
+		for _, r := range tidyRoots {
+			if r == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("tidyRoots is missing %q: %v", want, tidyRoots)
+		}
+	}
+}
+
+func TestFindGoMods_missingRootIsNotAnError(t *testing.T) {
+	mods, err := findGoMods(filepath.Join(t.TempDir(), "source", "services"))
+	if err != nil {
+		t.Fatalf("missing root returned %v, want nil", err)
+	}
+	if len(mods) != 0 {
+		t.Fatalf("mods = %v, want none", mods)
+	}
+}

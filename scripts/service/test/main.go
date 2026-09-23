@@ -1,5 +1,6 @@
 // Command service-test runs Go unit tests for every module under source/service,
-// source/metalnode, and source/naokipod.
+// source/services, source/host, source/platform, source/metalnode and
+// source/naokipod.
 // Presentation/service uses go list + e2e path exclusion (same behavior as legacy CI shell).
 //
 // Modules run in parallel (default: GOMAXPROCS). Override with SERVICE_TEST_JOBS.
@@ -7,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -21,6 +23,18 @@ import (
 )
 
 const presentationRel = "source/service/presentation/service"
+
+// moduleRoots are every tree that holds Go modules to test. The destination
+// trees of the services migration are listed before they exist: a runner scoped
+// to source/service only is how a new service lands with no tests in CI.
+var moduleRoots = []string{
+	"source/service",
+	"source/services",
+	"source/host",
+	"source/platform",
+	"source/metalnode",
+	"source/naokipod",
+}
 
 func main() {
 	root, err := gitTopLevel()
@@ -45,7 +59,7 @@ func gitTopLevel() (string, error) {
 
 func runAll(root string) error {
 	var mods []string
-	for _, rel := range []string{"source/service", "source/metalnode", "source/naokipod"} {
+	for _, rel := range moduleRoots {
 		base := filepath.Join(root, filepath.FromSlash(rel))
 		found, err := findGoMods(base)
 		if err != nil {
@@ -123,6 +137,11 @@ func testJobs() int {
 }
 
 func findGoMods(root string) ([]string, error) {
+	// A tree that does not exist yet is not an error: the destination layout
+	// grows one service at a time.
+	if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	var out []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {

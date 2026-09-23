@@ -1,0 +1,18 @@
+{
+  "projectId": "job-8f21",
+  "namespace": "job-8f21.naoki.local",
+  "status": "failed",
+  "error": "no capacity for 2 vcpu on this node",
+  "code": "EXHAUSTED",
+  "environments": [
+    {
+      "name": "agent",
+      "host": "",
+      "ports": null,
+      "endpoint": "",
+      "status": "failed",
+      "error": "no capacity for 2 vcpu on this node",
+      "code": "EXHAUSTED"
+    }
+  ]
+}

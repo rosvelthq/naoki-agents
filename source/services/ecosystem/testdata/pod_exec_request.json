@@ -1,0 +1,13 @@
+{
+  "command": [
+    "/bin/sh",
+    "-c",
+    "go build ./..."
+  ],
+  "workDir": "/workspace",
+  "env": {
+    "HOME": "/root",
+    "PATH": "/usr/local/bin:/usr/bin:/bin"
+  },
+  "timeoutSeconds": 600
+}

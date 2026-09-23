@@ -3,6 +3,8 @@ package microvm
 import (
 	"context"
 	"testing"
+
+	ecosystemwire "naokiagents/services/ecosystem"
 )
 
 func TestParseContainerRef(t *testing.T) {
@@ -18,7 +20,7 @@ func TestParseContainerRef(t *testing.T) {
 
 func TestPublishedHostPort(t *testing.T) {
 	t.Parallel()
-	host, port, ok := publishedHostPort(environmentResponse{
+	host, port, ok := publishedHostPort(ecosystemwire.WireUnit{
 		PublishedHost:  "127.0.0.1",
 		ContainerPorts: []int{3000, 8080},
 		PublishedPorts: []int{18001, 18002},

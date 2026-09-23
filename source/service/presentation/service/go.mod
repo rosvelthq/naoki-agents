@@ -114,6 +114,7 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	naokiagents/service/infrastructure/retry v0.0.0 // indirect
+	naokiagents/services/ecosystem v0.0.0 // indirect
 )
 
 require (
@@ -254,6 +255,7 @@ replace (
 	naokiagents/service/infrastructure/di => ../../infrastructure/di
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
 	naokiagents/service/infrastructure/retry => ../../infrastructure/retry
+	naokiagents/services/ecosystem => ../../../services/ecosystem
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

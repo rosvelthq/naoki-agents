@@ -8,6 +8,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -79,11 +80,23 @@ func main() {
 	fmt.Printf("OK: %d module(s) tidy\n", len(mods))
 }
 
+// tidyRoots are every tree whose modules must stay tidy. The destination trees
+// of the services migration are listed before they exist, so a new service
+// cannot land with an untidy go.mod that CI never looks at.
+var tidyRoots = []string{
+	"source/service",
+	"source/services",
+	"source/host",
+	"source/platform",
+	"scripts",
+}
+
 func modulesToTidy(root string, stagedOnly bool) ([]string, error) {
-	all, err := findGoMods(
-		filepath.Join(root, "source", "service"),
-		filepath.Join(root, "scripts"),
-	)
+	var roots []string
+	for _, rel := range tidyRoots {
+		roots = append(roots, filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	all, err := findGoMods(roots...)
 	if err != nil {
 		return nil, err
 	}
@@ -149,6 +162,10 @@ func isGoDepRelevant(path string) bool {
 func findGoMods(roots ...string) ([]string, error) {
 	var out []string
 	for _, root := range roots {
+		// A tree that does not exist yet is not an error.
+		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -205,7 +222,8 @@ func gitStagedFiles(root string) ([]string, error) {
 }
 
 func changedGoDepFiles(root string) ([]string, error) {
-	cmd := exec.Command("git", "diff", "--name-only", "--", "source/service", "scripts")
+	args := append([]string{"diff", "--name-only", "--"}, tidyRoots...)
+	cmd := exec.Command("git", args...)
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
